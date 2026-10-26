@@ -1,5 +1,5 @@
-import { budgetItems, events, seatingAssignments, seatingPlans, tasks, weddings } from "@cire/db";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { budgetItems, tasks, weddings } from "@cire/db";
+import { asc, eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService, dbQuery } from "../db";
@@ -11,6 +11,7 @@ import { SERVICE_CATEGORIES } from "../lib/service-categories";
 import { budgetService, lineEstimate } from "./budget";
 import type { PaymentDto } from "./budget";
 import { giftCountSql } from "./gift-export";
+import { allPlansRowCount } from "./seating-export";
 
 /**
  * Row ceiling on one budget or checklist export. A budget file counts its
@@ -219,13 +220,14 @@ export const planningExportService = {
   },
 
   /**
-   * How many rows `budget.csv`, `tasks.csv`, `gifts.csv` and `seating.csv`
-   * would carry, in one statement. The portal asks before it offers a download
-   * from a locked Budget, Checklist, Registry or Seating card, so it offers one
-   * only when there is something in it. Budget payments are not counted: every
-   * payment belongs to a line. Seats are those of each event's selected plan,
-   * the plan the file prints, found through the wedding's events and then by
-   * plan, whose id leads the seats' unique index.
+   * How many rows `budget.csv`, `tasks.csv`, `gifts.csv` and
+   * `seating.csv?plans=all` would carry, in one statement. The portal asks
+   * before it offers a download from a locked Budget, Checklist, Registry or
+   * Seating card, so it offers one only when there is something in it. Budget
+   * payments are not counted: every payment belongs to a line. `seats` is the
+   * every-plan file's rows (`allPlansRowCount`): every plan's seats, and a row
+   * for each table nobody sits at, so the card's count, its offer and its note
+   * on the ceiling all match the file.
    */
   moduleRows(
     weddingId: string,
@@ -242,27 +244,7 @@ export const planningExportService = {
             budgetLines: db.$count(budgetItems, eq(budgetItems.weddingId, weddingId)),
             tasks: db.$count(tasks, eq(tasks.weddingId, weddingId)),
             gifts: giftCountSql(db, weddingId),
-            seats: db.$count(
-              seatingAssignments,
-              inArray(
-                seatingAssignments.planId,
-                db
-                  .select({ id: seatingPlans.id })
-                  .from(seatingPlans)
-                  .where(
-                    and(
-                      inArray(
-                        seatingPlans.eventId,
-                        db
-                          .select({ id: events.id })
-                          .from(events)
-                          .where(eq(events.weddingId, weddingId)),
-                      ),
-                      eq(seatingPlans.selected, true),
-                    ),
-                  ),
-              ),
-            ),
+            seats: allPlansRowCount(weddingId),
           })
           .from(weddings)
           .where(eq(weddings.id, weddingId))

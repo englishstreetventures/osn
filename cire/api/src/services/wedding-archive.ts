@@ -41,7 +41,6 @@ import {
   registryItems,
   seatingAssignments,
   seatingPlans,
-  seatingTables,
   tasks,
   vendors,
   weddingFaqs,
@@ -67,7 +66,7 @@ import { MAX_REGISTRY_EXPORT_ROWS, registryExportService } from "./registry-expo
 import type { GiftPicture } from "./registry-export";
 import { MAX_HOUSEHOLD_EXPORT_ROWS, rosterExportService } from "./roster-export";
 import { rsvpExportService, toCsv } from "./rsvp-export";
-import { MAX_SEATING_EXPORT_ROWS, seatingExportService } from "./seating-export";
+import { allPlansRowCount, MAX_SEATING_EXPORT_ROWS, seatingExportService } from "./seating-export";
 import {
   inviteCsvOf,
   MAX_QUESTION_EXPORT_ROWS,
@@ -219,7 +218,7 @@ function readCounts(weddingId: string) {
           tasks: db.$count(tasks, eq(tasks.weddingId, weddingId)),
           gifts: giftCountSql(db, weddingId),
           seats: db.$count(seatingAssignments, inArray(seatingAssignments.planId, selectedPlanIds)),
-          planRows: sql<number>`(SELECT count(*) FROM ${seatingTables} LEFT JOIN ${seatingAssignments} ON ${seatingAssignments.tableId} = ${seatingTables.id} WHERE ${seatingTables.eventId} IN (SELECT ${events.id} FROM ${events} WHERE ${events.weddingId} = ${weddingId}))`,
+          planRows: allPlansRowCount(weddingId),
           households: db.$count(
             families,
             and(eq(families.weddingId, weddingId), ne(families.kind, "host")),

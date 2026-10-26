@@ -7,7 +7,7 @@ import {
   seatingPlans,
   seatingTables,
 } from "@cire/db";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { EffectDbService } from "../db/effect-handle";
@@ -23,15 +23,31 @@ import { serialiseCsv } from "../lib/csv";
  * for 2,000 fourteen-cell rows against the 10 ms Workers Free allows). A
  * seating row is six short cells. Measured side by side with `serialiseCsv`,
  * 2,000 seating rows took half the time of 2,000 gift-shaped rows, so twice the
- * gift ceiling costs about what it does.
+ * gift ceiling costs about what it does. The every-plan file's rows are eight
+ * cells: 4,000 of them took 1.2 times as long as 2,000 gift rows (bun, median
+ * of 50 runs), so about 7 ms against the 10 ms.
  *
  * The ceiling bounds the read as well as the file: the query orders and cuts
  * in the database at one row past it, so the Worker never receives a row it
- * will not print. A cut is logged, never silent.
+ * will not print. A cut is logged, never silent. The every-plan file can pass
+ * it at one event (five plans of 1,000 guests): it prints the plans in use
+ * first, so a cut drops plans not in use, and both places that offer it say
+ * when it holds fewer (the archive's manifest, the locked Seating card).
  */
 export const MAX_SEATING_EXPORT_ROWS = 4000;
 
-const HEADER = ["Event", "Table", "Capacity", "Guest", "Household", "RSVP"];
+/**
+ * How many rows `allPlansCsv` holds uncut: one per seat and one per table
+ * nobody sits at, in every plan of every event. A subquery for a caller's
+ * one-statement count (the archive's manifest, `module-rows`). It reaches the
+ * tables through the wedding's events, whose ids lead
+ * `seating_tables_event_id_uniq`: the seating tables have no index on the
+ * wedding.
+ */
+export const allPlansRowCount = (weddingId: string) =>
+  sql<number>`(SELECT count(*) FROM ${seatingTables} LEFT JOIN ${seatingAssignments} ON ${seatingAssignments.tableId} = ${seatingTables.id} WHERE ${seatingTables.eventId} IN (SELECT ${events.id} FROM ${events} WHERE ${events.weddingId} = ${weddingId}))`;
+
+const HEADER =["Event", "Table", "Capacity", "Guest", "Household", "RSVP"];
 
 const PLANS_HEADER = ["Event", "Plan", "In Use", "Table", "Capacity", "Guest", "Household", "RSVP"];
 
@@ -165,13 +181,17 @@ export const seatingExportService = {
   },
 
   /**
-   * Every seating plan of every event, in use or not, for the whole-wedding
-   * archive (`services/wedding-archive.ts`): the venue file above prints only
+   * Every seating plan of every event, in use or not: the whole-wedding
+   * archive's `seating-plans.csv` (`services/wedding-archive.ts`), and
+   * `seating.csv?plans=all`, the file a wedding below Gold takes its seating
+   * back with from the locked Seating card. The venue file above prints only
    * the plans in use, and a plan the couple set aside is theirs too. One row
    * per seated guest, and one with no guest for a table nobody sits at, so the
-   * layout survives as well as who sits where. Event order, then each event's
-   * plans oldest first, then table and household order. The same ceiling as
-   * the venue file, cut one row past it in the read.
+   * layout survives as well as who sits where. Every event's plan in use
+   * first, then every other plan; within each, event order, each event's plans
+   * oldest first, then table and household order. The same ceiling as the
+   * venue file, cut one row past it in the read, so a cut drops plans not in
+   * use first.
    */
   allPlansCsv(weddingId: string): Effect.Effect<string, never, EffectDbService> {
     return Effect.gen(function* () {
@@ -207,6 +227,7 @@ export const seatingExportService = {
         )
         .where(eq(seatingTables.weddingId, weddingId))
         .orderBy(
+          desc(seatingPlans.selected),
           asc(events.sortOrder),
           asc(events.id),
           asc(seatingPlans.createdAt),
