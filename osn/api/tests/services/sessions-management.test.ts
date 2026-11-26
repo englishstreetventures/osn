@@ -20,6 +20,7 @@ import {
   createTestLayerWithSqlite,
 } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { registerWithPasskey } from "../helpers/passkey-row";
 import { confirmedEmailChange, profileOf } from "../helpers/step-up-link";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
@@ -44,7 +45,7 @@ beforeAll(async () => {
 describe("listAccountSessions", () => {
   it.effect("returns all sessions for the account and flags the caller's current one", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("list-s@example.com", "lists");
+      const profile = yield* registerWithPasskey(auth, "list-s@example.com", "lists");
       const t1 = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -85,8 +86,8 @@ describe("listAccountSessions", () => {
 
   it.effect("does not expose sessions from other accounts", () =>
     Effect.gen(function* () {
-      const alice = yield* auth.registerProfile("list-a@example.com", "lista");
-      const bob = yield* auth.registerProfile("list-b@example.com", "listb");
+      const alice = yield* registerWithPasskey(auth, "list-a@example.com", "lista");
+      const bob = yield* registerWithPasskey(auth, "list-b@example.com", "listb");
       yield* auth.issueTokens(
         alice.id,
         alice.accountId,
@@ -103,7 +104,7 @@ describe("listAccountSessions", () => {
 
   it.effect("a cookie the device has refreshed past still flags the device's session", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("list-past@example.com", "listpast");
+      const profile = yield* registerWithPasskey(auth, "list-past@example.com", "listpast");
       const open = () =>
         auth.issueTokens(
           profile.id,
@@ -133,7 +134,7 @@ describe("listAccountSessions", () => {
     Effect.gen(function* () {
       const { layer, sqlite } = createTestLayerWithSqlite();
       return yield* Effect.gen(function* () {
-        const profile = yield* auth.registerProfile("list-stale@example.com", "liststale");
+        const profile = yield* registerWithPasskey(auth, "list-stale@example.com", "liststale");
         const me = (yield* auth.issueTokens(
           profile.id,
           profile.accountId,
@@ -159,7 +160,7 @@ describe("listAccountSessions", () => {
 
   it.effect("a cookie rotated past within the grace window flags the live session", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("list-tabs@example.com", "listtabs");
+      const profile = yield* registerWithPasskey(auth, "list-tabs@example.com", "listtabs");
       const me = (yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -184,7 +185,7 @@ describe("listAccountSessions", () => {
 describe("revokeAccountSession", () => {
   it.effect("revokes a non-current session and leaves the current one intact", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("rev-s@example.com", "revs");
+      const profile = yield* registerWithPasskey(auth, "rev-s@example.com", "revs");
       const me = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -219,7 +220,7 @@ describe("revokeAccountSession", () => {
 
   it.effect("revoking your own session reports revokedSelf=true", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("rev-me@example.com", "revme");
+      const profile = yield* registerWithPasskey(auth, "rev-me@example.com", "revme");
       const me = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -242,8 +243,8 @@ describe("revokeAccountSession", () => {
   // found", so revoke can't be weaponised as a handle-existence oracle.
   it.effect("silently ignores a handle that doesn't belong to the caller's account", () =>
     Effect.gen(function* () {
-      const alice = yield* auth.registerProfile("rev-a@example.com", "reva");
-      const bob = yield* auth.registerProfile("rev-b@example.com", "revb");
+      const alice = yield* registerWithPasskey(auth, "rev-a@example.com", "reva");
+      const bob = yield* registerWithPasskey(auth, "rev-b@example.com", "revb");
       const bobSess = yield* auth.issueTokens(
         bob.id,
         bob.accountId,
@@ -265,7 +266,7 @@ describe("revokeAccountSession", () => {
 describe("session metadata carry-through on rotation", () => {
   it.effect("refreshTokens copies uaLabel to the rotated session row", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("rot-meta@example.com", "rotmeta");
+      const profile = yield* registerWithPasskey(auth, "rot-meta@example.com", "rotmeta");
       const original = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -294,7 +295,7 @@ describe("session metadata carry-through on rotation", () => {
 describe("revokeAllOtherAccountSessions", () => {
   it.effect("keeps the current session and kills the rest", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("revall@example.com", "revall");
+      const profile = yield* registerWithPasskey(auth, "revall@example.com", "revall");
       const me = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -361,7 +362,7 @@ describe("revoke holds against a refresh", () => {
 
   const signIn = (email: string, handle: string) =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(email, handle);
+      const profile = yield* registerWithPasskey(auth, email, handle);
       const { refreshToken } = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -519,7 +520,7 @@ describe("account-wide deletes keep the caller's device across its own refresh",
   /** The caller's device and one other, which has refreshed once. */
   const twoDevices = (handle: string) =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);
+      const profile = yield* registerWithPasskey(auth, `${handle}@example.com`, handle);
       const open = () =>
         auth.issueTokens(
           profile.id,
@@ -717,7 +718,7 @@ describe("logout and revoke follow the caller's device across its own refresh", 
   /** The caller's device and one other, each signed in once. */
   const twoDevices = (handle: string) =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);
+      const profile = yield* registerWithPasskey(auth, `${handle}@example.com`, handle);
       const open = () =>
         auth.issueTokens(
           profile.id,
@@ -888,7 +889,7 @@ describe("logout of a rotated-out token", () => {
     const queries = holdQueries(plain);
     const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);
     const setUp = Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);
+      const profile = yield* registerWithPasskey(auth, `${handle}@example.com`, handle);
       const old = (yield* auth.issueTokens(
         profile.id,
         profile.accountId,

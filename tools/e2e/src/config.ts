@@ -730,7 +730,7 @@ export const RECOVERY_PERSON = {
  * account, and the other person whose weddings must come through untouched.
  * Rows `seedOsn` writes: each account and profile, and the remover's live
  * Musubi session, whose raw token the flow puts in its browser, as a sign-in
- * would. The flow writes the cire organiser sessions itself, each row holding
+ * would, and the passkey of theirs the flow's authenticator holds. The flow writes the cire organiser sessions itself, each row holding
  * its token's SHA-256, as cire's own sign-in leaves it: two for the remover
  * (one for a second browser that holds a confirmation's code but not the
  * cookie that binds it) and one for the keeper. cire's weddings
@@ -748,6 +748,8 @@ export const CIRE_REMOVAL_PERSON = {
   handle: "e2e_remover",
   name: "Remover E2E",
   session: { token: "e2e-removal-person-session", familyId: "sfam_e2e_remover" },
+  /** Its passkey, derived from this id (`src/passkey.ts`); the flow's authenticator holds it. */
+  passkeyId: "pk_e2e_remover",
   cireSessions: ["e2e-removal-cire-session", "e2e-removal-cire-second-session"],
   alone: { id: "wed_e2e_rm_alone", name: "Remover Alone Wedding" },
   shared: { id: "wed_e2e_rm_shared", name: "Remover Shared Wedding" },
@@ -768,8 +770,9 @@ export const CIRE_REMOVAL_PERSON = {
  * `seedOsn` writes: the account, its one profile, an open Pulse enrolment (as
  * Pulse's onboarding writes one) and one live session, whose raw token the
  * flow puts in its browser's cookie jar, as a sign-in would, so it spends none
- * of the run's sign-up or sign-in windows; and an organisation it owns, with an
- * heir who also holds a seeded session. Its token is readable on purpose:
+ * of the run's sign-up or sign-in windows; its passkey, which the flow's
+ * authenticator holds; and an organisation it owns, with an heir who also
+ * holds a seeded session and a passkey. Its token is readable on purpose:
  * it is a fixture of a local stack, like `DEV_LOGIN_SECRET`, and grants
  * nothing anywhere else. cire's `wed_e2e_leaver` (`seedE2eOrganiser` in
  * `cire/api/src/db/setup.ts`) has this profile as its only owner.
@@ -786,6 +789,8 @@ export const DELETION_PERSON = {
     token: "e2e-deletion-person-session",
     familyId: "sfam_e2e_leaver",
   },
+  /** Its passkey, derived from this id (`src/passkey.ts`); the flow's authenticator holds it. */
+  passkeyId: "pk_e2e_leaver",
   wedding: { id: "wed_e2e_leaver", name: "Leaver Wedding", seatId: "whost_e2e_leaver_owner" },
   /**
    * An organisation the person owns. `heir`, an admin from another account,
@@ -801,6 +806,8 @@ export const DELETION_PERSON = {
     handle: "e2e_heir",
     name: "Heir E2E",
     session: { token: "e2e-deletion-heir-session", familyId: "sfam_e2e_heir" },
+    /** Its passkey (`src/passkey.ts`), which no authenticator in the run holds. */
+    passkeyId: "pk_e2e_heir",
   },
   member: {
     accountId: "acc_e2e_next",

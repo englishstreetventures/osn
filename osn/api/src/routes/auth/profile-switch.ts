@@ -86,7 +86,9 @@ export function createProfileSwitchRoutes(ctx: AuthRouteContext) {
             }
             // A switch mints an access token, so the caller must hold a live,
             // ordinary session, named by its cookie or its token's `osn_sid`
-            // binding; checked before the per-account switch cap is spent.
+            // binding, on an account that holds a passkey or a deletion job
+            // (the gate checks that for this endpoint); checked before the
+            // per-account switch cap is spent.
             // The new token is bound to that session under the new profile.
             const live = await ctx.liveSession(
               "profile_switch",

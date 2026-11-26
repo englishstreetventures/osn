@@ -333,8 +333,8 @@ token:
 
 | How the row was created | Stamp |
 |---|---|
-| Bootstrap — the account had **zero** passkeys and no recovery in the last 72 hours | `webauthn` |
-| `passkey_register` step-up with `amr: ["otp"]` | `otp` |
+| Bootstrap — a sign-up's session enrolling the account's first passkey, with no recovery in the last 72 hours | `webauthn` |
+| `passkey_register` step-up with `amr: ["otp"]` — a passkey past the first, or an ordinary session's first passkey with no recovery in the last 72 hours | `otp` |
 | `passkey_register` step-up with `amr: ["totp"]` | `totp` |
 | `passkey_register` step-up with `amr: ["webauthn"]` | the asserting credential's own provenance |
 | Any enrolment from a restricted recovery session, and an account's first passkey within 72 hours of any recovery (a recovery code signs in with an ordinary session) | `recovery` |
@@ -360,6 +360,10 @@ it. It is the account's root of trust. The sign-up's own session is a
 restricted one until then, and its row records `signup`: that value, read
 positively, is what makes the first passkey `webauthn` rather than the
 `recovery` every other restricted caller's gets ([[sessions#A sign-up's session before its first passkey]]).
+An ordinary session is no bootstrap: it enrols the account's first passkey
+behind a `passkey_register` step-up, which stamps it, since such a session on
+an account with no passkey was not handed out by sign-up or recovery
+([[sessions#An ordinary session needs a passkey]]).
 A first passkey enrolled after a
 recovery is not a bootstrap: whether a restricted recovery session enrols it or
 the ordinary session a recovery code opened does, within the 72 hours the

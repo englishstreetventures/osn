@@ -32,6 +32,7 @@ import {
   MAX_PASSKEYS_PER_ACCOUNT,
   RECOVERY_ENROLMENT_PASSKEY_CEILING,
 } from "../../src/services/auth/constants";
+import { signUpCaller } from "../helpers/passkey-row";
 import { completePasskeyStepUp, mintStepUpToken } from "../helpers/step-up-session";
 
 /**
@@ -170,7 +171,13 @@ describe("the cooldown is asymmetric — the owner acts, the recovery waits", ()
     const h = makeApp();
     const profile = await h.svc(h.auth.registerProfile("cd-owner@example.com", "cdowner"));
 
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
     // The second enrolment is past the bootstrap, so it needs a step-up. A
     // `webauthn` one, asserting the first credential — this is ordinary
@@ -227,7 +234,13 @@ describe("the cooldown is asymmetric — the owner acts, the recovery waits", ()
     // or on stamping the recovery-session bypass `webauthn`.
     const h = makeApp();
     const profile = await h.svc(h.auth.registerProfile("cd-enrol@example.com", "cdenrol"));
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
     const [original] = await h.svc(
       Effect.promise(() =>
@@ -399,7 +412,13 @@ describe("one recovery per account per 72 hours", () => {
     // second-recovery guard is applied in `consumeRecoveryCode`.
     const h = makeApp();
     const profile = await h.svc(h.auth.registerProfile("cd-code@example.com", "cdcode"));
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
 
     // An email recovery opens the window.
@@ -461,7 +480,13 @@ describe("POST /recovery/disown", () => {
   /** Recover, enrol through the bypass, and hand back everything the tests need. */
   async function recoverAndEnrol(h: ReturnType<typeof makeApp>, email: string, handle: string) {
     const profile = await h.svc(h.auth.registerProfile(email, handle));
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
     const [original] = await h.svc(
       Effect.promise(() =>
@@ -819,7 +844,13 @@ describe("the provenance gate through the routes", () => {
   /** Recover, enrol through the bypass, and return both credentials + a session. */
   async function recoveredAccount(h: ReturnType<typeof makeApp>, email: string, handle: string) {
     const profile = await h.svc(h.auth.registerProfile(email, handle));
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
     const [original] = await h.svc(
       Effect.promise(() =>
@@ -1088,7 +1119,13 @@ describe("POST /recovery/disown — when the write fails", () => {
 
   async function recoverAndEnrol(h: ReturnType<typeof makeApp>, email: string, handle: string) {
     const profile = await h.svc(h.auth.registerProfile(email, handle));
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
 
     const done = await recoveredResponse(h.app, h.recorded, email);
@@ -1222,7 +1259,13 @@ describe("the passkey ceiling, over the real recovery routes", () => {
     const email = "ceil-route@example.com";
     const profile = await h.svc(h.auth.registerProfile(email, "ceilroute"));
     // Bootstrap one real credential, then fill to the cap.
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
     await seedToCap(h, profile.accountId, 1);
 
@@ -1275,7 +1318,13 @@ describe("the passkey ceiling, over the real recovery routes", () => {
     const h = makeApp();
     const email = "ceil-second@example.com";
     const profile = await h.svc(h.auth.registerProfile(email, "ceilsecond"));
-    await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+    await h.svc(
+      h.auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        await h.svc(signUpCaller(profile.accountId)),
+      ),
+    );
     await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
     await seedToCap(h, profile.accountId, 1);
     // The slot the first recovery lent, a full cooldown and an hour ago.

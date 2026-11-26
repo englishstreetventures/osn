@@ -27,6 +27,7 @@ import { bound } from "../../lib/bound";
 import { ROTATION_RACE_MESSAGE } from "../../lib/grant-failure";
 import {
   metricSessionFamilyRevoked,
+  metricSessionPasskeylessRefused,
   metricSessionReuseDetected,
   metricSessionRotationRace,
   withAuthTokenRefresh,
@@ -57,7 +58,7 @@ import {
 } from "./helpers";
 import type { AccessTokenClaims } from "./helpers";
 import { selectProfileById, type ProfilesModule } from "./profiles";
-import { inLiveFamilyOf } from "./sessions";
+import { inLiveFamilyOf, ordinarySessionAllowed } from "./sessions";
 import type {
   ProfileWithEmail,
   RecoveryFactorAmr,
@@ -645,6 +646,15 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
    * a restricted session into full access at a different service, which is
    * exactly what the audience exists to prevent. `refreshTokens` is the only
    * caller that opts in.
+   *
+   * **An ordinary session of an account that may not hold one is rejected
+   * too**, with no option to admit it: an account with no passkey and no
+   * deletion job ({@link ordinarySessionAllowed}). Sign-up and recovery give
+   * such an account only a restricted session, so a row like this was written
+   * some other way — by an earlier osn-api, a recovery code, a cancelled
+   * deletion's kept session — and it neither renews nor signs anyone in to a
+   * relying party. Read in the same statement as the row; refused, never
+   * deleted, so the session counts again once its account holds a passkey.
    */
   const verifyRefreshToken = (
     token: string,
@@ -666,7 +676,15 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       const { db } = yield* Db;
 
       const result = yield* Effect.tryPromise({
-        try: () => db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1),
+        try: () =>
+          db
+            .select({
+              ...getTableColumns(sessions),
+              ordinaryAllowed: sql<number>`${ordinarySessionAllowed(db, sessions.accountId)}`,
+            })
+            .from(sessions)
+            .where(eq(sessions.id, sessionId))
+            .limit(1),
         catch: (cause) => new DatabaseError({ cause }),
       });
       const session = result[0];
@@ -708,6 +726,16 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       // Same error again.
       if (session.replacedAt !== null && !options?.allowReplaced) {
         return yield* Effect.fail(new AuthError({ message: "Invalid or expired session" }));
+      }
+
+      // Nor is an ordinary session of an account with no passkey and no
+      // deletion job. Same error again; counted as `forbidden`, since the
+      // cookie is live and the session is not one.
+      if (session.restrictedUntil === null && !Number(session.ordinaryAllowed)) {
+        metricSessionPasskeylessRefused("session_cookie");
+        return yield* Effect.fail(
+          new AuthError({ message: "Invalid or expired session", metricResult: "forbidden" }),
+        );
       }
 
       // Sliding window: extend when less than half the TTL remains.

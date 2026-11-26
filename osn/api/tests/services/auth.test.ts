@@ -20,6 +20,7 @@ import {
   createTestLayer,
   createTestLayerWithSqlite,
 } from "../helpers/db";
+import { registerWithPasskey, signUpCaller } from "../helpers/passkey-row";
 import { latestLinkTo, registerThroughService } from "../helpers/registration";
 
 /**
@@ -932,7 +933,11 @@ describe("passkey registration", () => {
   it.effect("beginPasskeyRegistration returns options with @handle as userName", () =>
     Effect.gen(function* () {
       const profile = yield* auth.registerProfile("passkey@example.com", "passkeyuser");
-      const result = yield* auth.beginPasskeyRegistration(profile.accountId);
+      const result = yield* auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        yield* signUpCaller(profile.accountId),
+      );
       expect(result.options).toBeTruthy();
       expect(result.options.challenge).toBeTruthy();
       expect(result.options.user.name).toBe("@passkeyuser");
@@ -956,7 +961,11 @@ describe("passkey registration", () => {
   it.effect("beginPasskeyRegistration uses residentKey 'preferred' + UV 'required'", () =>
     Effect.gen(function* () {
       const profile = yield* auth.registerProfile("pk-opts@example.com", "pkopts");
-      const result = yield* auth.beginPasskeyRegistration(profile.accountId);
+      const result = yield* auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        yield* signUpCaller(profile.accountId),
+      );
       expect(result.options.authenticatorSelection).toMatchObject({
         residentKey: "preferred",
         userVerification: "required",
@@ -1072,7 +1081,7 @@ describe("passkey login", () => {
 describe("token refresh", () => {
   it.effect("refreshTokens issues new tokens from a valid refresh token", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("quinn@example.com", "quinn");
+      const profile = yield* registerWithPasskey(auth, "quinn@example.com", "quinn");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1265,7 +1274,7 @@ describe("LogEmailLive local-mode behaviour", () => {
 describe("two-tier token model", () => {
   it.effect("verifyRefreshToken resolves the accountId from a session token", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("tier@example.com", "tier", "Tier");
+      const profile = yield* registerWithPasskey(auth, "tier@example.com", "tier", "Tier");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1284,7 +1293,7 @@ describe("two-tier token model", () => {
 
   it.effect("session token is opaque with ses_ prefix", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("sesprefix@example.com", "sesprefix");
+      const profile = yield* registerWithPasskey(auth, "sesprefix@example.com", "sesprefix");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1298,7 +1307,7 @@ describe("two-tier token model", () => {
 
   it.effect("refreshTokens resolves the default profile from account-scoped session token", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("refresh2@example.com", "refresh2");
+      const profile = yield* registerWithPasskey(auth, "refresh2@example.com", "refresh2");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1315,7 +1324,7 @@ describe("two-tier token model", () => {
 
   it.effect("refreshTokens rotates the session token and refuses the old one", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("sametoken@example.com", "sametoken");
+      const profile = yield* registerWithPasskey(auth, "sametoken@example.com", "sametoken");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1338,7 +1347,7 @@ describe("two-tier token model", () => {
 
   it.effect("findDefaultProfile returns the default profile for an account", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("default@example.com", "defaultp");
+      const profile = yield* registerWithPasskey(auth, "default@example.com", "defaultp");
       const found = yield* auth.findDefaultProfile(profile.accountId);
       expect(found).not.toBeNull();
       expect(found!.id).toBe(profile.id);
@@ -1355,7 +1364,7 @@ describe("two-tier token model", () => {
 
   it.effect("rejects a random string used as a session token", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("typemix@example.com", "typemix");
+      const profile = yield* registerWithPasskey(auth, "typemix@example.com", "typemix");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1480,7 +1489,7 @@ describe("listAccountProfiles", () => {
 describe("server-side sessions", () => {
   it.effect("invalidateSession makes the session token unusable", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("revoke@example.com", "revoke");
+      const profile = yield* registerWithPasskey(auth, "revoke@example.com", "revoke");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1505,7 +1514,7 @@ describe("server-side sessions", () => {
 
   it.effect("invalidateSession is idempotent (no error on double-invalidate)", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("idem@example.com", "idem");
+      const profile = yield* registerWithPasskey(auth, "idem@example.com", "idem");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1528,7 +1537,7 @@ describe("server-side sessions", () => {
 
   it.effect("invalidated session cannot be used for refreshTokens", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("norefresh@example.com", "norefresh");
+      const profile = yield* registerWithPasskey(auth, "norefresh@example.com", "norefresh");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1545,7 +1554,7 @@ describe("server-side sessions", () => {
 
   it.effect("each issueTokens call creates a distinct session", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("distinct@example.com", "distinct");
+      const profile = yield* registerWithPasskey(auth, "distinct@example.com", "distinct");
       const t1 = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1607,7 +1616,7 @@ describe("server-side sessions", () => {
 describe("refresh token rotation", () => {
   it.effect("refreshed token can be used for a second refresh (chain)", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("chain@example.com", "chain");
+      const profile = yield* registerWithPasskey(auth, "chain@example.com", "chain");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1631,7 +1640,7 @@ describe("refresh token rotation", () => {
         // just-rotated token within ROTATION_GRACE_MS. This must NOT revoke the
         // family — otherwise the user is logged out across every device. The
         // losing grant still fails; the winning rotation (r1) stays valid.
-        const profile = yield* auth.registerProfile("reuse-grace@example.com", "reusegrace");
+        const profile = yield* registerWithPasskey(auth, "reuse-grace@example.com", "reusegrace");
         const tokens = yield* auth.issueTokens(
           profile.id,
           profile.accountId,
@@ -1658,7 +1667,7 @@ describe("refresh token rotation", () => {
       // A genuine reuse: a stolen rotated token replayed long after rotation
       // (outside ROTATION_GRACE_MS). Force "outside grace" deterministically
       // by moving the rotation record's timestamp back to epoch 0.
-      const profile = yield* auth.registerProfile("reuse-old@example.com", "reuseold");
+      const profile = yield* registerWithPasskey(auth, "reuse-old@example.com", "reuseold");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1683,7 +1692,7 @@ describe("refresh token rotation", () => {
 
   it.effect("verifyRefreshToken returns familyId and sessionId", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("family@example.com", "family");
+      const profile = yield* registerWithPasskey(auth, "family@example.com", "family");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1701,7 +1710,7 @@ describe("refresh token rotation", () => {
   it.effect("verifyRefreshToken's authentication time is a fresh session's creation time", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("verify-meta@example.com", "verifymeta");
+      const profile = yield* registerWithPasskey(auth, "verify-meta@example.com", "verifymeta");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -1735,7 +1744,7 @@ describe("refresh token rotation", () => {
         .query("SELECT ua_label AS uaLabel, ip_hash AS ipHash FROM sessions WHERE id = ?")
         .get(sessionId) as { uaLabel: string | null; ipHash: string | null };
     return Effect.gen(function* () {
-      const profile = yield* svc.registerProfile("rot-carry@example.com", "rotcarry");
+      const profile = yield* registerWithPasskey(svc, "rot-carry@example.com", "rotcarry");
       const tokens = yield* svc.issueTokens(
         profile.id,
         profile.accountId,
@@ -1772,7 +1781,7 @@ describe("refresh token rotation", () => {
 describe("invalidateOtherAccountSessions", () => {
   it.effect("revokes all sessions except the specified one", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("h1@example.com", "h1user");
+      const profile = yield* registerWithPasskey(auth, "h1@example.com", "h1user");
 
       const t1 = yield* auth.issueTokens(
         profile.id,

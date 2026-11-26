@@ -18,6 +18,7 @@ import { CurrentBackgroundSink } from "../../src/lib/background";
 import { createIssuerNetwork } from "../../src/services/auth/email-verification-network";
 import { settle } from "../helpers/background";
 import { createFakeIssuer } from "../helpers/email-verification";
+import { signUpCaller } from "../helpers/passkey-row";
 import { linksTo } from "../helpers/registration";
 
 // Registration's verifier is stubbed so an account can hold a passkey: a unit
@@ -154,7 +155,11 @@ describe("POST /login/passkey/begin with an identifier", () => {
       const h = harness();
       return Effect.gen(function* () {
         const withKey = yield* h.auth.registerProfile("seq-pk@example.com", "seqpk");
-        yield* h.auth.beginPasskeyRegistration(withKey.accountId);
+        yield* h.auth.beginPasskeyRegistration(
+          withKey.accountId,
+          undefined,
+          yield* signUpCaller(withKey.accountId),
+        );
         yield* h.auth.completePasskeyRegistration(withKey.accountId, fakeAttestation(), null);
         yield* h.auth.registerProfile("seq-nopk@example.com", "seqnopk");
 
@@ -175,7 +180,11 @@ describe("POST /login/passkey/begin with an identifier", () => {
     const h = harness();
     return Effect.gen(function* () {
       const withKey = yield* h.auth.registerProfile("seq-pkcaps@example.com", "seqpkcaps");
-      yield* h.auth.beginPasskeyRegistration(withKey.accountId);
+      yield* h.auth.beginPasskeyRegistration(
+        withKey.accountId,
+        undefined,
+        yield* signUpCaller(withKey.accountId),
+      );
       yield* h.auth.completePasskeyRegistration(withKey.accountId, fakeAttestation(), null);
 
       const real = yield* h.record(h.auth.beginPasskeyLogin("SEQ-PkCaps@Example.com"));
@@ -190,7 +199,11 @@ describe("POST /login/passkey/begin with an identifier", () => {
     const h = harness();
     return Effect.gen(function* () {
       const withKey = yield* h.auth.registerProfile("seq-pkdown@example.com", "seqpkdown");
-      yield* h.auth.beginPasskeyRegistration(withKey.accountId);
+      yield* h.auth.beginPasskeyRegistration(
+        withKey.accountId,
+        undefined,
+        yield* signUpCaller(withKey.accountId),
+      );
       yield* h.auth.completePasskeyRegistration(withKey.accountId, fakeAttestation(), null);
       h.fake.failWhen(() => true);
 
@@ -236,7 +249,11 @@ describe("POST /login/passkey/complete with an identifier", () => {
       } as never;
       return Effect.gen(function* () {
         const withKey = yield* auth.registerProfile("seq-pkc@example.com", "seqpkc");
-        yield* auth.beginPasskeyRegistration(withKey.accountId);
+        yield* auth.beginPasskeyRegistration(
+          withKey.accountId,
+          undefined,
+          yield* signUpCaller(withKey.accountId),
+        );
         yield* auth.completePasskeyRegistration(withKey.accountId, fakeAttestation(), null);
 
         yield* auth.beginPasskeyLogin("SEQ-PKC@Example.com");

@@ -34,6 +34,7 @@ import {
   linkForRequest,
   stepUpThroughRoutes,
 } from "../helpers/step-up-link";
+import { mintStepUpToken } from "../helpers/step-up-session";
 
 /** Builds a `LogEmailLive` + merged test layer and the mails it recorded. */
 function buildEmailCapture(baseLayer: ReturnType<typeof createTestLayer>) {
@@ -808,6 +809,17 @@ describe("auth routes", () => {
   // -------------------------------------------------------------------------
   describe("POST /passkey/register/begin (Authorization gating)", () => {
     /**
+     * A `passkey_register` step-up for `accountId`: an ordinary caller enrols
+     * every passkey behind one, the account's first included.
+     */
+    const stepUpFor = (accountId: string) =>
+      Effect.runPromise(
+        mintStepUpToken(createAuthService(config), accountId, "otp", "passkey_register").pipe(
+          Effect.provide(layer),
+        ),
+      );
+
+    /**
      * Helper: register a user, then mint an access token directly via the
      * service. The UI uses the access token the completing sign-up poll returns
      * for the same purpose — this helper covers both that path and the
@@ -858,11 +870,10 @@ describe("auth routes", () => {
     // Authorization is bound to the access token's own `sub`, not to a
     // client-echoed `body.profileId`. A mismatching profileId is therefore
     // IGNORED rather than rejected: the begin still proceeds for the token's
-    // own account (bootstrap path here). The companion "foreign
-    // body.profileId" test below proves a profileId on another account cannot
-    // redirect the enrolment there.
+    // own account. The companion "foreign body.profileId" test below proves a
+    // profileId on another account cannot redirect the enrolment there.
     it("ignores a body.profileId that mismatches the token sub (proceeds for the token's account)", async () => {
-      const { accessToken } = await setupProfileAndAccessToken();
+      const { accountId, accessToken } = await setupProfileAndAccessToken();
       const res = await app.handle(
         new Request("http://localhost/passkey/register/begin", {
           method: "POST",
@@ -870,7 +881,10 @@ describe("auth routes", () => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({ profileId: "usr_someoneelse" }),
+          body: JSON.stringify({
+            profileId: "usr_someoneelse",
+            step_up_token: await stepUpFor(accountId),
+          }),
         }),
       );
       expect(res.status).toBe(200);
@@ -879,7 +893,7 @@ describe("auth routes", () => {
     });
 
     it("accepts a valid access token whose sub matches body.profileId", async () => {
-      const { profileId, accessToken } = await setupProfileAndAccessToken();
+      const { profileId, accountId, accessToken } = await setupProfileAndAccessToken();
       const res = await app.handle(
         new Request("http://localhost/passkey/register/begin", {
           method: "POST",
@@ -887,7 +901,7 @@ describe("auth routes", () => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({ profileId }),
+          body: JSON.stringify({ profileId, step_up_token: await stepUpFor(accountId) }),
         }),
       );
       expect(res.status).toBe(200);
@@ -903,7 +917,7 @@ describe("auth routes", () => {
     // unconditionally, the route never passes it, and nothing else here would
     // notice it vanishing.
     it("returns the full creation options, including the injected credProps extension", async () => {
-      const { profileId, accessToken } = await setupProfileAndAccessToken();
+      const { profileId, accountId, accessToken } = await setupProfileAndAccessToken();
       const res = await app.handle(
         new Request("http://localhost/passkey/register/begin", {
           method: "POST",
@@ -911,7 +925,7 @@ describe("auth routes", () => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${accessToken}`,
           },
-          body: JSON.stringify({ profileId }),
+          body: JSON.stringify({ profileId, step_up_token: await stepUpFor(accountId) }),
         }),
       );
       expect(res.status).toBe(200);
@@ -998,7 +1012,7 @@ describe("auth routes", () => {
           )
           .pipe(Effect.provide(layer)),
       );
-      // Seed one passkey to flip the account out of the bootstrap path.
+      // Seed one passkey: the refusal below is the gate on a second one.
       const { passkeys: passkeysTable } = await import("@osn/db/schema");
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -1086,7 +1100,7 @@ describe("auth routes", () => {
       );
 
       // Token sub = profile.id (default), body.profileId = secondProfileId.
-      // Same account, no passkey yet ⇒ bootstrap path ⇒ no step-up needed.
+      // Same account, so the caller's own step-up lets the begin proceed.
       const res = await app.handle(
         new Request("http://localhost/passkey/register/begin", {
           method: "POST",
@@ -1094,7 +1108,10 @@ describe("auth routes", () => {
             "Content-Type": "application/json",
             Authorization: `Bearer ${tokens.accessToken}`,
           },
-          body: JSON.stringify({ profileId: secondProfileId }),
+          body: JSON.stringify({
+            profileId: secondProfileId,
+            step_up_token: await stepUpFor(profile.accountId),
+          }),
         }),
       );
       expect(res.status).toBe(200);
@@ -1130,11 +1147,14 @@ describe("auth routes", () => {
             Authorization: `Bearer ${tokens.accessToken}`,
           },
           // Foreign profileId: the victim's profile on a DIFFERENT account.
-          body: JSON.stringify({ profileId: victim.id }),
+          body: JSON.stringify({
+            profileId: victim.id,
+            step_up_token: await stepUpFor(caller.accountId),
+          }),
         }),
       );
 
-      // The begin proceeds for the CALLER'S own account (bootstrap path).
+      // The begin proceeds for the CALLER'S own account, behind its step-up.
       expect(res.status).toBe(200);
       const json = (await res.json()) as {
         challenge?: string;

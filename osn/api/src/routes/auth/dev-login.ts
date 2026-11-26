@@ -20,7 +20,7 @@
  * it.
  */
 
-import { accounts, organisationMembers, organisations, users } from "@osn/db/schema";
+import { accounts, organisationMembers, organisations, passkeys, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { commitBatch } from "@shared/db-utils";
@@ -54,6 +54,16 @@ export const DEV_PRINCIPAL = {
   displayName: "Dev Bootstrap",
   organisationHandle: "dev_bootstrap_org",
   organisationName: "Dev Bootstrap Org",
+  /**
+   * The principal's passkey, which no authenticator holds: an ordinary
+   * session counts only on an account that holds a passkey
+   * (`ordinarySessionAllowed`), and nobody can enrol one for this account.
+   * The id has the shape of any passkey's, so Settings can rename or remove
+   * it; the next sign-in writes it again. The public key is not a key, so no
+   * assertion ever verifies against it.
+   */
+  passkeyId: "pk_000000000001",
+  passkeyCredentialId: "ZGV2LWxvZ2luLXByaW5jaXBhbC1uby1hdXRoZW50aWNhdG9y",
 } as const;
 
 export interface DevLoginConfig {
@@ -128,6 +138,31 @@ const provision = Effect.gen(function* () {
         })
         .onConflictDoNothing(),
     ]),
+  );
+});
+
+/**
+ * Gives the dev principal its passkey when it holds none by that id: one
+ * statement, idempotent. Runs on every sign-in once the account exists (the
+ * row references it), not only when provisioning ran, since a database
+ * provisioned before the principal had a passkey holds the account already.
+ */
+const ensurePasskey = Effect.gen(function* () {
+  const { db } = yield* Db;
+  yield* Effect.tryPromise(() =>
+    db
+      .insert(passkeys)
+      .values({
+        id: DEV_PRINCIPAL.passkeyId,
+        accountId: DEV_PRINCIPAL.accountId,
+        credentialId: DEV_PRINCIPAL.passkeyCredentialId,
+        publicKey: "AAAA",
+        counter: 0,
+        createdAt: new Date(),
+        label: "Dev sign-in (no device)",
+        provenanceAmr: "webauthn",
+      })
+      .onConflictDoNothing(),
   );
 });
 
@@ -209,6 +244,9 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
         profile = yield* auth.findProfileById(DEV_PRINCIPAL.profileId);
       }
       if (!profile) return null;
+      // A failure here fails the sign-in: a session written without the
+      // passkey would be refused at its first `/token` and `/authorize`.
+      yield* ensurePasskey;
 
       // `findProfileById` finds no account whose deletion is pending.
       const session = yield* auth.issueTokens(

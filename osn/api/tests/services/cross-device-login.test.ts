@@ -16,6 +16,7 @@ import { settle } from "../helpers/background";
 import { createFakeNamespace } from "../helpers/coordination-namespace";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { registerWithPasskey } from "../helpers/passkey-row";
 import { registerThroughService } from "../helpers/registration";
 
 function makeAuth() {
@@ -782,7 +783,7 @@ describe("cross-device login on the shared store", () => {
   it.live("device B's session is a row of its own family, opened by its own tokens", () => {
     const { svc, layer } = harness();
     return Effect.gen(function* () {
-      const profile = yield* svc.registerProfile("cdl-row@example.com", "cdlrow");
+      const profile = yield* registerWithPasskey(svc, "cdl-row@example.com", "cdlrow");
       const { requestId, cdlSecret } = yield* svc.beginCrossDeviceLogin({ uaLabel: "Device B" });
       yield* svc.approveCrossDeviceLogin(requestId, cdlSecret, profile.accountId);
       const poll = yield* svc.getCrossDeviceLoginStatus(requestId, cdlSecret);

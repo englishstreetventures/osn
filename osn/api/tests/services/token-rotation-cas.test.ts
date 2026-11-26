@@ -37,6 +37,7 @@ import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { registerWithPasskey } from "../helpers/passkey-row";
 
 /**
  * Build a `Db` layer whose `db` handle behaves normally EXCEPT that the first
@@ -154,7 +155,7 @@ describe("refresh rotation CAS 0-rows → benign race (family preserved)", () =>
       const { layer, realDb, arm } = makeCasLosingLayer();
 
       return Effect.gen(function* () {
-        const profile = yield* auth.registerProfile("cas@example.com", "casuser");
+        const profile = yield* registerWithPasskey(auth, "cas@example.com", "casuser");
         const tokens = yield* auth.issueTokens(
           profile.id,
           profile.accountId,
@@ -240,7 +241,7 @@ describe("refresh rotation CAS 0-rows → benign race (family preserved)", () =>
     const { layer, realDb } = makeCasLosingLayer(); // note: `arm()` never called
 
     return Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("cas-ok@example.com", "casok");
+      const profile = yield* registerWithPasskey(auth, "cas-ok@example.com", "casok");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -283,7 +284,7 @@ describe("refresh rotation CAS 0-rows → benign race (family preserved)", () =>
     const { layer, realDb } = makeD1ShapedLayer();
 
     return Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("d1-shape@example.com", "d1shape");
+      const profile = yield* registerWithPasskey(auth, "d1-shape@example.com", "d1shape");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -337,7 +338,7 @@ describe("a rotation and the requests that land between its statements", () => {
 
   const signIn = (auth: ReturnType<typeof createAuthService>, email: string, handle: string) =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(email, handle);
+      const profile = yield* registerWithPasskey(auth, email, handle);
       const { refreshToken } = yield* auth.issueTokens(
         profile.id,
         profile.accountId,

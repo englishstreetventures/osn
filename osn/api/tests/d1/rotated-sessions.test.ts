@@ -20,6 +20,7 @@ import { createAuthService } from "../../src/services/auth";
 import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
+import { registerWithPasskey } from "../helpers/passkey-row";
 
 /**
  * Rotation records on real D1. bun:sqlite runs `commitBatch` statement by
@@ -67,7 +68,7 @@ afterAll(async () => {
 async function signIn(email: string, handle: string) {
   return run(
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(email, handle);
+      const profile = yield* registerWithPasskey(auth, email, handle);
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,

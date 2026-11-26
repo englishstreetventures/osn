@@ -31,6 +31,7 @@ import { and, eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { signUpCaller } from "../helpers/passkey-row";
 import { completePasskeyStepUp, mintStepUpToken } from "../helpers/step-up-session";
 
 // Both WebAuthn ceremonies are stubbed: a unit test cannot produce a real
@@ -145,10 +146,18 @@ const backdate = (passkeyId: string, ms: number) =>
     );
   });
 
-/** Enrol a passkey, optionally through a step-up token. Returns the new row. */
+/**
+ * Enrol a passkey through a step-up token, or, with none, as the account's
+ * first through a sign-up's session (the only first passkey stamped
+ * `webauthn` on no step-up of its own). Returns the new row.
+ */
 const enrol = (accountId: string, stepUpToken?: string) =>
   Effect.gen(function* () {
-    yield* auth.beginPasskeyRegistration(accountId, stepUpToken);
+    yield* auth.beginPasskeyRegistration(
+      accountId,
+      stepUpToken,
+      stepUpToken === undefined ? yield* signUpCaller(accountId) : undefined,
+    );
     const { passkeyId } = yield* auth.completePasskeyRegistration(
       accountId,
       fakeAttestation(),
@@ -455,9 +464,10 @@ describe("what the rule must not break", () => {
 
   it.effect("the bootstrap credential is webauthn, so its lineage is unrestricted", () =>
     Effect.gen(function* () {
-      // The account's first passkey follows an email-OTP registration. Stamping
-      // it `otp` would, through inheritance, restrict every credential the
-      // account ever derived from it — ordinary rotation would never work.
+      // The account's first passkey, from the session its sign-up hands over,
+      // follows an emailed link. Stamping it `otp` would, through inheritance,
+      // restrict every credential the account ever derived from it — ordinary
+      // rotation would never work.
       const profile = yield* auth.registerProfile("prov-boot@example.com", "provboot");
       const first = yield* enrol(profile.accountId);
       expect(first.provenanceAmr).toBe("webauthn");

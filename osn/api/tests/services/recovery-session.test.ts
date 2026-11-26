@@ -40,6 +40,7 @@ import {
 } from "../../src/services/auth/constants";
 import type { PasskeyProvenance } from "../../src/services/auth/types";
 import { holdQueries } from "../helpers/held-query";
+import { registerWithPasskey, signUpCaller } from "../helpers/passkey-row";
 
 /**
  * Every `metricRecoveryPasskeyReclaim` call, in order.
@@ -449,7 +450,7 @@ describe("restricted recovery session — rotation and expiry", () => {
   it.effect("an ordinary session DOES slide — the control for the test above", () => {
     const { layer, db } = makeHarness();
     return Effect.gen(function* () {
-      const user = yield* auth.registerProfile("rs-slide2@example.com", "rsslide2");
+      const user = yield* registerWithPasskey(auth, "rs-slide2@example.com", "rsslide2");
       const ordinary = yield* auth.issueTokens(
         user.id,
         user.accountId,
@@ -475,7 +476,7 @@ describe("restricted recovery session — rotation and expiry", () => {
   it.effect("a restricted session is dead 15 minutes after issue", () => {
     const { layer } = makeHarness();
     return Effect.gen(function* () {
-      const user = yield* auth.registerProfile("rs-exp@example.com", "rsexp");
+      const user = yield* registerWithPasskey(auth, "rs-exp@example.com", "rsexp");
       const restricted = yield* auth.issueRecoverySession(
         user.id,
         user.accountId,
@@ -753,7 +754,11 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
       );
       const callerHash = auth.hashSessionToken(restricted.refreshToken);
 
-      yield* auth.beginPasskeyRegistration(user.accountId);
+      yield* auth.beginPasskeyRegistration(
+        user.accountId,
+        undefined,
+        yield* signUpCaller(user.accountId),
+      );
       yield* auth.completePasskeyRegistration(user.accountId, fakeAttestation(), callerHash);
 
       const row = yield* sessionRow(db, restricted.refreshToken);
@@ -789,7 +794,11 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
         Effect.result(auth.refreshTokens(restricted.refreshToken)),
       );
       yield* Effect.promise(() => insert.reached);
-      yield* auth.beginPasskeyRegistration(user.accountId);
+      yield* auth.beginPasskeyRegistration(
+        user.accountId,
+        undefined,
+        yield* signUpCaller(user.accountId),
+      );
       yield* Effect.result(
         auth.completePasskeyRegistration(user.accountId, fakeAttestation(), callerHash),
       );
@@ -838,7 +847,11 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
             Effect.result(auth.refreshTokens(restricted.refreshToken)),
           );
           yield* Effect.promise(() => held.reached);
-          yield* auth.beginPasskeyRegistration(user.accountId);
+          yield* auth.beginPasskeyRegistration(
+            user.accountId,
+            undefined,
+            yield* signUpCaller(user.accountId),
+          );
           yield* auth.completePasskeyRegistration(user.accountId, fakeAttestation(), callerHash);
           held.release();
 
@@ -871,7 +884,11 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
         const callerHash = auth.hashSessionToken(restricted.refreshToken);
         const rotated = yield* auth.refreshTokens(restricted.refreshToken);
 
-        yield* auth.beginPasskeyRegistration(user.accountId);
+        yield* auth.beginPasskeyRegistration(
+          user.accountId,
+          undefined,
+          yield* signUpCaller(user.accountId),
+        );
         yield* auth.completePasskeyRegistration(user.accountId, fakeAttestation(), callerHash);
 
         // A rotated-out hash lifts nothing and spares nothing: the replacement
@@ -900,7 +917,11 @@ describe("restricted recovery session — enrolling a passkey lifts the restrict
       vi.useFakeTimers({ toFake: ["Date"] });
       vi.setSystemTime(new Date(Date.now() + 60_000));
 
-      yield* auth.beginPasskeyRegistration(user.accountId);
+      yield* auth.beginPasskeyRegistration(
+        user.accountId,
+        undefined,
+        yield* signUpCaller(user.accountId),
+      );
       yield* auth.completePasskeyRegistration(
         user.accountId,
         fakeAttestation(),
@@ -1201,7 +1222,11 @@ describe("restricted recovery session — what the lift refuses to do", () => {
 
       // The account holds no passkey yet, so the enrolment itself still runs —
       // this is the lift being refused, not the ceremony.
-      yield* auth.beginPasskeyRegistration(user.accountId);
+      yield* auth.beginPasskeyRegistration(
+        user.accountId,
+        undefined,
+        yield* signUpCaller(user.accountId),
+      );
       yield* auth.completePasskeyRegistration(user.accountId, fakeAttestation(), callerHash);
 
       const after = yield* sessionRow(db, restricted.refreshToken);
@@ -1230,7 +1255,11 @@ describe("restricted recovery session — what the lift refuses to do", () => {
       );
       const before = yield* sessionRow(db, restricted.refreshToken);
 
-      yield* auth.beginPasskeyRegistration(other.accountId);
+      yield* auth.beginPasskeyRegistration(
+        other.accountId,
+        undefined,
+        yield* signUpCaller(other.accountId),
+      );
       yield* auth.completePasskeyRegistration(
         other.accountId,
         fakeAttestation(),
@@ -1432,7 +1461,11 @@ describe("restricted recovery session — the passkey ceiling", () => {
         user.displayName,
       );
 
-      yield* auth.beginPasskeyRegistration(user.accountId);
+      yield* auth.beginPasskeyRegistration(
+        user.accountId,
+        undefined,
+        yield* signUpCaller(user.accountId),
+      );
       yield* auth.completePasskeyRegistration(
         user.accountId,
         attestation(),
@@ -1462,7 +1495,11 @@ describe("restricted recovery session — the passkey ceiling", () => {
         user.displayName,
       );
 
-      yield* auth.beginPasskeyRegistration(user.accountId);
+      yield* auth.beginPasskeyRegistration(
+        user.accountId,
+        undefined,
+        yield* signUpCaller(user.accountId),
+      );
       yield* auth.completePasskeyRegistration(
         user.accountId,
         attestation(),

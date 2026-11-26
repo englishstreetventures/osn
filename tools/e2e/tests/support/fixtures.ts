@@ -45,6 +45,7 @@ import {
   TURNSTILE_ORIGIN,
 } from "../../src/config";
 import type { CapturedMail } from "../../src/mail";
+import { heldPasskey } from "../../src/passkey";
 import { requestLine, requestSet, type Assertion, type FlowRecord } from "../../src/record";
 import { RECORD_ATTACHMENT } from "../../src/reporter";
 
@@ -579,10 +580,16 @@ export async function registerThroughApi(
   expect(enrolled, "first passkey").toBe("complete 200");
 }
 
-/** A virtual platform authenticator on `page`, through the Chrome DevTools Protocol. */
+/**
+ * A virtual platform authenticator on `page`, through the Chrome DevTools
+ * Protocol. `hold` puts a seeded person's passkey on it (`src/passkey.ts`):
+ * discoverable, for the RP ID the stack runs osn-api with, under the
+ * account's user handle, so a sign-in with no identifier finds the account.
+ */
 export async function addVirtualAuthenticator(page: Page): Promise<{
   cdp: CDPSession;
   credentials(): Promise<Array<{ rpId?: string; isResidentCredential: boolean }>>;
+  hold(passkeyId: string, passkeyUserId: string): Promise<void>;
 }> {
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("WebAuthn.enable");
@@ -601,6 +608,20 @@ export async function addVirtualAuthenticator(page: Page): Promise<{
     async credentials() {
       const { credentials } = await cdp.send("WebAuthn.getCredentials", { authenticatorId });
       return credentials;
+    },
+    async hold(passkeyId, passkeyUserId) {
+      const { credentialId, privateKey } = heldPasskey(passkeyId);
+      await cdp.send("WebAuthn.addCredential", {
+        authenticatorId,
+        credential: {
+          credentialId,
+          isResidentCredential: true,
+          rpId: "localhost",
+          privateKey,
+          userHandle: Buffer.from(passkeyUserId, "utf8").toString("base64"),
+          signCount: 0,
+        },
+      });
     },
   };
 }

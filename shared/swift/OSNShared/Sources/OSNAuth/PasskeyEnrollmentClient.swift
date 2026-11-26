@@ -19,11 +19,12 @@ public final class PasskeyEnrollmentClient: Sendable {
         self.environment = environment
     }
 
-    /// Registers a new passkey for `profileId`. `stepUpToken` is `nil` for
-    /// the first passkey on an account — the server has no step-up ceremony
-    /// reachable pre-credential and bypasses the gate itself (brief §3); a
-    /// later 4xx is the server's own signal that a step-up was required,
-    /// never a client-side decision.
+    /// Registers a new passkey for `profileId`. `stepUpToken` is `nil` when
+    /// the server lets the session enrol without one: a sign-up's or a
+    /// recovery's restricted session enrolling the account's first passkey,
+    /// or the first passkey within 72 hours of a recovery. Any other session
+    /// steps up, the account's first passkey included; a 4xx is the server's
+    /// own signal that a step-up was required, never a client-side decision.
     ///
     /// Both calls are Bearer-authed off the stored access token, exactly like
     /// management and step-up: `passkey-enroll.ts:44` and `:88` resolve the

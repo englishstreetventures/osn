@@ -34,6 +34,7 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settle } from "../helpers/background";
 import { appStandIns } from "../helpers/deletion-apps";
 import { holdQueries } from "../helpers/held-query";
+import { registerWithPasskey } from "../helpers/passkey-row";
 import { latestLinkTo } from "../helpers/registration";
 import { confirmedEmailChange, NO_LIVE_SESSION } from "../helpers/step-up-link";
 import { mintStepUpToken } from "../helpers/step-up-session";
@@ -422,7 +423,7 @@ describe("graph and organisation writes on D1", () => {
 
 describe("session revoke on D1", () => {
   const signIn = async (handle: string) => {
-    const profile = await run(auth.registerProfile(`${handle}@example.com`, handle));
+    const profile = await run(registerWithPasskey(auth, `${handle}@example.com`, handle));
     const { refreshToken } = await run(
       auth.issueTokens(
         profile.id,

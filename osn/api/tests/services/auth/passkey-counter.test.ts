@@ -14,6 +14,7 @@ import { eq } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, beforeEach, vi } from "vitest";
 
+import { signUpCaller } from "../../helpers/passkey-row";
 import { completePasskeyStepUp } from "../../helpers/step-up-session";
 
 /** The counters the next assertions report, in the order they are verified. */
@@ -98,7 +99,11 @@ const assertion = (credentialId: string) =>
 const withPasskey = (h: ReturnType<typeof harness>, handle: string, counter: number) =>
   Effect.gen(function* () {
     const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);
-    yield* auth.beginPasskeyRegistration(profile.accountId);
+    yield* auth.beginPasskeyRegistration(
+      profile.accountId,
+      undefined,
+      yield* signUpCaller(profile.accountId),
+    );
     const { passkeyId } = yield* auth.completePasskeyRegistration(
       profile.accountId,
       attestation(),

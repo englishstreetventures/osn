@@ -30,6 +30,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
+import { signUpCaller } from "../helpers/passkey-row";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
 // No unit test can produce a real WebAuthn attestation or assertion, so only
@@ -116,9 +117,11 @@ const fakeAssertion = (credentialId: string) => ({
   clientExtensionResults: {},
 });
 
-/** Enrols one passkey on an account; returns its credential id. */
+/** Enrols an account's first passkey, as its sign-up does; returns its credential id. */
 async function enrolPasskey(h: Harness, accountId: string): Promise<string> {
-  await h.svc(h.auth.beginPasskeyRegistration(accountId));
+  await h.svc(
+    h.auth.beginPasskeyRegistration(accountId, undefined, await h.svc(signUpCaller(accountId))),
+  );
   await h.svc(h.auth.completePasskeyRegistration(accountId, fakeAttestation(), null));
   const [row] = await h.db
     .select({ credentialId: passkeys.credentialId })

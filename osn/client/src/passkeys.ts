@@ -51,11 +51,11 @@ export interface PasskeysClient {
   rename(input: { id: string; label: string; stepUpToken: string }): Promise<{ success: true }>;
   delete(input: { id: string; stepUpToken: string }): Promise<{ success: true; remaining: number }>;
   /**
-   * Begin enrolment of an additional passkey for the signed-in account.
-   * Hits the same `/passkey/register/begin` endpoint used by first-passkey
-   * bootstrap; `stepUpToken` is REQUIRED here because the account
-   * already has ≥1 credential — a stolen access token alone must not
-   * bind a new authenticator.
+   * Begin enrolment of a passkey for the signed-in account. Hits the same
+   * `/passkey/register/begin` endpoint a sign-up's first passkey uses;
+   * `stepUpToken` is REQUIRED here because a signed-in session enrols every
+   * passkey behind a step-up, the account's first included — a stolen access
+   * token alone must not bind a new authenticator.
    *
    * Returns the server's WebAuthn creation options verbatim — feed them
    * straight to `navigator.credentials.create` (or `startRegistration` from

@@ -10,6 +10,7 @@ import { createAuthService } from "../src/services/auth";
 import { toPublicProfile } from "../src/services/auth/types";
 import { makeTestAuthConfig } from "./helpers/auth-config";
 import { createTestLayer } from "./helpers/db";
+import { registerWithPasskey, signUpCaller } from "./helpers/passkey-row";
 // Wrapped factories (trust XFF under app.handle). See helpers/routes.
 import { createAuthRoutes, createProfileRoutes } from "./helpers/routes";
 
@@ -62,10 +63,10 @@ describe("privacy invariants", () => {
     auth = createAuthService(config);
   });
 
-  /** Helper: register via service layer, return full context. */
+  /** Helper: register via service layer (an account holding a passkey), return full context. */
   async function registerAccount(email: string, handle: string) {
     const profile = await Effect.runPromise(
-      auth.registerProfile(email, handle).pipe(Effect.provide(layer)),
+      registerWithPasskey(auth, email, handle).pipe(Effect.provide(layer)),
     );
     const tokens = await Effect.runPromise(
       auth
@@ -163,7 +164,9 @@ describe("privacy invariants", () => {
 
   describe("WebAuthn userID isolation", () => {
     it("passkeyUserId is generated on account creation", async () => {
-      const { profile } = await registerAccount("priv6@test.com", "priv6");
+      const profile = await Effect.runPromise(
+        auth.registerProfile("priv6@test.com", "priv6").pipe(Effect.provide(layer)),
+      );
       const result = await Effect.runPromise(
         auth.findProfileByEmail("priv6@test.com").pipe(Effect.provide(layer)),
       );
@@ -186,7 +189,13 @@ describe("privacy invariants", () => {
 
       // The authenticator is given that handle, which names no account.
       const { options } = await Effect.runPromise(
-        auth.beginPasskeyRegistration(profile.accountId).pipe(Effect.provide(layer)),
+        Effect.gen(function* () {
+          return yield* auth.beginPasskeyRegistration(
+            profile.accountId,
+            undefined,
+            yield* signUpCaller(profile.accountId),
+          );
+        }).pipe(Effect.provide(layer)),
       );
       const userHandle = Buffer.from(options.user.id, "base64url").toString("utf8");
       expect(userHandle).toBe(account!.passkeyUserId);
