@@ -4,8 +4,10 @@ import { useAuth } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { Dynamic } from "solid-js/web";
 
 import { osnAuth } from "../lib/auth";
+import { createProfileSheet } from "../lib/create-profile";
 import { PageCacheScope } from "../lib/page-cache";
 import { useShellDialogs } from "./ShellDialogs";
 import { LOAD_FAILED } from "./ShellFrame";
@@ -55,6 +57,10 @@ export function ShellNotices() {
           cleared when the shell goes. In the shell's lazy chunk rather than
           the entry. */}
       <PageCacheScope />
+      {/* Here for the same reason: drawn once, above the shell switch, so a
+          create-profile sheet opened from either shell's account menu stays
+          open across 768px. Nothing until its chunk is in. */}
+      <Show when={createProfileSheet()}>{(Sheet) => <Dynamic component={Sheet()} />}</Show>
       <Show when={signedOut() || listFailed() !== undefined || dialogsFailed()}>
         <div class="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 pt-6 md:px-8 md:pt-8">
           <Show when={signedOut()}>
@@ -66,6 +72,7 @@ export function ShellNotices() {
                 <Button
                   variant="secondary"
                   size="sm"
+                  class="max-md:h-10"
                   onClick={() =>
                     void dialogs.load().then(
                       () => dialogs.open("sign-in"),

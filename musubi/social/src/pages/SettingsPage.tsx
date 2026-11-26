@@ -11,6 +11,7 @@ import { createMemo, lazy, Show, Suspense } from "solid-js";
 import { AccountDataActions } from "../components/AccountDataActions";
 import { AppRowsLoading } from "../components/AppRowsLoading";
 import { ProfileAvatar } from "../components/Avatars";
+import { ProfilesSection } from "../components/ProfilesSection";
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SectionTabs } from "../components/SectionTabs";
 import { SignedOutNote } from "../components/SignedOutNote";
@@ -126,17 +127,7 @@ export function SettingsPage() {
               <p class="text-muted-foreground text-meta">Handles cannot be changed.</p>
             </div>
 
-            <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
-                Display name
-              </Label>
-              <Input
-                value={activeProfile()?.displayName ?? ""}
-                disabled
-                placeholder="No display name set"
-              />
-              <p class="text-muted-foreground text-meta">Profile editing coming soon.</p>
-            </div>
+            <ProfilesSection />
           </Card>
         </Show>
 

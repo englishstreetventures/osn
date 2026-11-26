@@ -1,3 +1,4 @@
+import { clsx } from "@shared/ui/lib/utils";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { A } from "@solidjs/router";
 import { createResource, createSignal, Show } from "solid-js";
@@ -67,20 +68,48 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
       <div class="border-border bg-muted/40 mt-6 flex flex-col gap-2 rounded-md border p-3 md:mt-8">
         <div class="flex items-start justify-between gap-2">
           <span class="font-medium">Set up recovery codes</span>
-          <Button variant="ghost" size="sm" onClick={dismiss} aria-label="Dismiss">
-            &#10005;
+          {/* 28px from `md`, the rail's square; 40px below it, the touch floor. */}
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-7 w-7 shrink-0 max-md:h-10 max-md:w-10"
+            onClick={dismiss}
+            aria-label="Dismiss"
+          >
+            <CloseIcon />
           </Button>
         </div>
-        <p class="text-muted-foreground text-sm">
+        <p class="text-muted-foreground text-body">
           If you lose your passkey, a recovery code gets you back into {PRODUCT_NAME} without your
           email or another device. You get ten single-use codes to keep somewhere safe.
         </p>
         <div class="flex justify-end">
-          <A href="/settings#security" class={buttonVariants({ variant: "outline", size: "sm" })}>
+          <A
+            href="/settings#security"
+            class={clsx(buttonVariants({ variant: "outline", size: "sm" }), "max-md:h-10")}
+          >
             Go to Security settings
           </A>
         </div>
       </div>
     </Show>
+  );
+}
+
+/** A cross, 14px (DESIGN.md §Icons): an inline SVG, never a font glyph. */
+function CloseIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class="h-3.5 w-3.5"
+    >
+      <path d="M18 6 6 18M6 6l12 12" />
+    </svg>
   );
 }

@@ -8,8 +8,9 @@ import type {
 } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { Button } from "@shared/ui/ui/button";
+import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Dialog, DialogDescription } from "@shared/ui/ui/dialog";
+import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
 import { ProfileAvatar } from "../components/Avatars";
@@ -196,7 +197,11 @@ export function ConnectionsPage() {
                 when={(all()?.connections.length ?? 0) > 0}
                 fallback={
                   <EmptyNote size="section">
-                    No connections yet. Discover people to connect with.
+                    No connections yet.{" "}
+                    <A href="/discover" class={buttonVariants({ variant: "link", size: "inline" })}>
+                      Discover
+                    </A>{" "}
+                    people to connect with.
                   </EmptyNote>
                 }
               >
