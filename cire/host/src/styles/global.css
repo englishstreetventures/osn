@@ -14,9 +14,6 @@
 /* `@shared/design-tokens` scans `@shared/ui` for every app, but no portal page
    draws the orb. A page that draws `Orb` needs this line gone. */
 @source not "../../../../shared/ui/src/ui/orb.tsx";
-/* Nor the shared `Dialog`: no page here draws it (cire's dialogs are `Modal`).
-   A page that draws `Dialog` needs this line gone. */
-@source not "../../../../shared/ui/src/ui/dialog.tsx";
 
 /* ── The two ramps ──────────────────────────────────────────────────────────
  * Every colour in the portal is one of the custom properties below, and every
@@ -857,56 +854,6 @@
  * border, never used alone. */
 @utility lip {
   box-shadow: var(--inner-lip);
-}
-
-/* ── Nav sheet motion ───────────────────────────────────────────────────────
- * The phone's module menu is a Kobalte dialog that rises from the bottom bar.
- * Kobalte keeps a closing dialog mounted until its *animation* ends (not its
- * transition), so the enter/exit pair below is keyframes rather than a
- * transition. It enters on `--ease-out` over `--dur-slow`, and leaves faster
- * on `--ease-in-out`, the way something put away goes. The reduced-motion
- * block above zeroes both, and the menu appears and goes at once.
- */
-@keyframes sheet-scrim-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes sheet-scrim-out {
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes sheet-rise-in {
-  from {
-    transform: translateY(100%);
-  }
-}
-
-@keyframes sheet-rise-out {
-  to {
-    transform: translateY(100%);
-  }
-}
-
-@utility sheet-scrim {
-  &[data-expanded] {
-    animation: sheet-scrim-in var(--dur-base) var(--ease-out);
-  }
-  &[data-closed] {
-    animation: sheet-scrim-out var(--dur-fast) var(--ease-in-out);
-  }
-}
-
-@utility sheet-rise {
-  &[data-expanded] {
-    animation: sheet-rise-in var(--dur-slow) var(--ease-out);
-  }
-  &[data-closed] {
-    animation: sheet-rise-out var(--dur-base) var(--ease-in-out);
-  }
 }
 
 /* ── The command palette, arriving ──────────────────────────────────────────

@@ -715,6 +715,27 @@ describe("Stat", () => {
     expect(getComputedStyle(figure).fontVariantNumeric).toContain("tabular-nums");
   });
 
+  it("sets the figure in the working face, never the display face", () => {
+    const { container } = render(() => <Stat value="0" label="Guests" />);
+    const [figure, label] = [...container.querySelectorAll("p")];
+    expect(getComputedStyle(figure!).fontFamily).toBe(getComputedStyle(label!).fontFamily);
+    // The probe is the display face in this tier's stylesheet; the figure must not match it.
+    const display = document.createElement("p");
+    display.className = "font-ui-display";
+    container.append(display);
+    expect(getComputedStyle(figure!).fontFamily).not.toBe(getComputedStyle(display).fontFamily);
+  });
+
+  it("leads a page at `lg`, a step above `md`", () => {
+    const md = render(() => <Stat value="12" label="Days" />).container.querySelector("p")!;
+    const lg = render(() => <Stat value="12" label="Days" size="lg" />).container.querySelector(
+      "p",
+    )!;
+    expect(Number.parseFloat(getComputedStyle(lg).fontSize)).toBeGreaterThan(
+      Number.parseFloat(getComputedStyle(md).fontSize),
+    );
+  });
+
   it("puts the label after the figure, not before it", () => {
     const { container } = render(() => <Stat value="84" label="Guests" hint="of 120" />);
     const text = [...container.querySelectorAll("p")].map((p) => p.textContent);

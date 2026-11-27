@@ -177,8 +177,8 @@ describe("Overview", () => {
     // count floats ±1 across the local-midnight boundary, so read whatever the
     // headline renders and assert no OTHER element on the page holds that same
     // bare number (the old markup printed it twice: a big "30" + "30 days to go").
-    // The figure is the label's sibling, in the same headline paragraph.
-    const headline = screen.getByText(/days to go/i).parentElement!.querySelector(".tabular-nums")!;
+    // The figure comes just before its label.
+    const headline = screen.getByText(/days to go/i).previousElementSibling!;
     const count = headline.textContent!.trim();
     expect(count).toMatch(/^\d+$/);
     // getAllByText(exact) matches only elements whose OWN text is exactly `count`.
@@ -211,7 +211,10 @@ describe("Overview", () => {
         : routed(url),
     );
     const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText(/attending across 2 events/i)).toBeTruthy());
+    // The outline drawn while it loads holds sample replies with the same
+    // words, so the loaded page is the one with no outline.
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     first.unmount();
     const reads = authFetchMock.mock.calls.length;
 
@@ -253,7 +256,10 @@ describe("Overview", () => {
     expect(document.querySelector("[data-skeleton-outline]")).not.toBeNull();
 
     releaseEvents();
-    await waitFor(() => expect(screen.getByText(/attending across 2 events/i)).toBeTruthy());
+    // The outline drawn while it loads holds sample replies with the same
+    // words, so the loaded page is the one with no outline.
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     expect(screen.queryByTestId("getting-started")).toBeNull();
   });
 
@@ -265,7 +271,10 @@ describe("Overview", () => {
       guests: GUESTS,
     });
     const first = render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
-    await waitFor(() => expect(screen.getByText(/attending across 2 events/i)).toBeTruthy());
+    // The outline drawn while it loads holds sample replies with the same
+    // words, so the loaded page is the one with no outline.
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     first.unmount();
     // A schedule save leaves the guests stale; it cannot empty the list.
     invalidateGuests("wed_1");
@@ -515,7 +524,10 @@ describe("Overview", () => {
     render(() => <Overview weddingId="wed_1" tier="ivory" onNavigate={vi.fn()} />);
 
     // The populated page, not the empty state: households and events counted.
-    await waitFor(() => expect(screen.getByText(/attending across 2 events/i)).toBeTruthy());
+    // The outline drawn while it loads holds sample replies with the same
+    // words, so the loaded page is the one with no outline.
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/attending across 2 events/i)).toBeTruthy();
     expect(screen.queryByTestId("getting-started")).toBeNull();
     const counts = screen.getByText("Households").closest("dl")!;
     expect(counts.textContent).toMatch(/Households\s*2/);
@@ -601,6 +613,22 @@ describe("Overview", () => {
     // The RSVP progress bar is present.
     expect(screen.getAllByRole("progressbar").length).toBeGreaterThan(0);
   });
+  it("counts a date gone by in days ago, and one event in the singular", async () => {
+    const past = new Date();
+    past.setDate(past.getDate() - 3);
+    routeFetch({
+      settings: { weddingDate: past.toISOString().slice(0, 10), currency: "AUD" },
+      rsvps: [RSVPS[0]],
+      events: EVENTS,
+      guests: GUESTS,
+    });
+    render(() => <Overview weddingId="wed_1" tier="crimson" onNavigate={vi.fn()} />);
+    await waitFor(() => expect(document.querySelector("[data-skeleton-outline]")).toBeNull());
+    expect(screen.getByText(/days ago$/)).toBeTruthy();
+    expect(screen.queryByText(/to go$/)).toBeNull();
+    expect(screen.getByText("attending across 1 event")).toBeTruthy();
+  });
+
   it("lists the first five events' attending counts, then how many more", async () => {
     const six = Array.from({ length: 6 }, (_, i) => ({
       ...RSVPS[0]!,
