@@ -1,16 +1,16 @@
 import type { SettingsRead, WriteEnd } from "@osn/auth-ui/settings-read";
 import { onCleanup } from "solid-js";
 
-import { passkeysClient, recoveryClient, totpClient } from "./authClients";
+import { passkeysClient, recoveryClient, sessionsClient, totpClient } from "./authClients";
 import { invalidatePages, pageQuery, scopeMark, type PageQuery } from "./page-cache";
 import { PAGE_DATA } from "./page-names";
 
 // Settings → Security's reads, on the page cache (`page-cache.ts`), so the
-// tab shown again draws its passkeys, its authenticator and its recovery
-// count at once and reads them again behind them. Its own module, beside
+// tab shown again draws its passkeys, its authenticator, its recovery count
+// and its sessions at once and reads them again behind them. Its own module, beside
 // `page-data.ts`, so the Security chunk loads only the clients it uses.
 //
-// None of the three reads takes a step-up token, so nothing here outlives a
+// None of the four reads takes a step-up token, so nothing here outlives a
 // step-up or needs one; every entry goes with the session that read it, as
 // every page's does. A write on the tab tells the read how it ended
 // (`WriteEnd`), and the tab never shows a row the write may have changed.
@@ -36,8 +36,24 @@ export const recoveryCodesStatus = pageQuery(
   () => 1,
 );
 
-/** The tab's three reads, by name. */
-const SECURITY_PAGES = [PAGE_DATA.passkeys, PAGE_DATA.authenticator, PAGE_DATA.recoveryCodes];
+/**
+ * The account's sessions, this device's among them. A session's id changes
+ * each time its device renews, so the rows are a moment's view: the panel
+ * signs a device out by the id it drew, which osn-api still finds.
+ */
+export const sessionList = pageQuery(
+  PAGE_DATA.sessions,
+  async () => (await sessionsClient.list()).sessions,
+  (value) => value.length,
+);
+
+/** The tab's four reads, by name. */
+const SECURITY_PAGES = [
+  PAGE_DATA.passkeys,
+  PAGE_DATA.authenticator,
+  PAGE_DATA.recoveryCodes,
+  PAGE_DATA.sessions,
+];
 
 /**
  * `query` as the `@osn/auth-ui` view reads it. Call it in the component that
@@ -45,10 +61,11 @@ const SECURITY_PAGES = [PAGE_DATA.passkeys, PAGE_DATA.authenticator, PAGE_DATA.r
  *
  * A write's end: an exact outcome is written into the rows at once, an
  * unchanged end leaves them, anything else forgets them, so no screen shows a row the write
- * may have changed. Then all three reads are read again — now for those on
+ * may have changed. Then all four reads are read again — now for those on
  * screen, at their next show for the rest — since a write here runs a step-up
- * first, which moves the "Last used" of the factor it used; a write that ran
- * none (an enrolment's confirm) reads only its own.
+ * first, which moves the "Last used" of the factor it used, and a passkey
+ * added or removed signs every other device out; a write that ran none (an
+ * enrolment's confirm, a device signed out) reads only its own.
  *
  * When the session has changed while the write ran (a profile switch keeps
  * the tab mounted), its outcome is never written: the rows now held were read
@@ -89,7 +106,8 @@ export function useSettingsRead<T>(query: PageQuery<[], T>): SettingsRead<T> {
         if (mark !== scopeMark() || (end === "unchanged" && !mounted) || end === "unknown") {
           query.drop();
         } else if (typeof end === "object") query.update([], end.outcome, mark);
-        // A step-up moved a factor's "Last used", on any of the three.
+        // A step-up moved a factor's "Last used", on any of the three, and a
+        // passkey's change signed other devices out.
         if (steppedUp) invalidatePages(...SECURITY_PAGES);
         else query.invalidate();
         if (doubted && mark === scopeMark()) {

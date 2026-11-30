@@ -63,7 +63,7 @@ vi.mock("../../src/lib/api", () => ({
 }));
 vi.mock("../../src/lib/authClients", () => ({
   connectionsClient: { list: () => reads.hold("apps") },
-  // Settings → Security: only the passkey list is held; the other two answer.
+  // Settings → Security: only the passkey list is held; the other three answer.
   passkeysClient: { list: () => reads.hold("passkeys") },
   totpClient: {
     status: () =>
@@ -71,6 +71,21 @@ vi.mock("../../src/lib/authClients", () => ({
   },
   recoveryClient: {
     getRecoveryCodesStatus: () => Promise.resolve({ active: 10, total: 10, generatedAt: null }),
+  },
+  sessionsClient: {
+    list: () =>
+      Promise.resolve({
+        sessions: [
+          {
+            id: "aaaa000000000001",
+            uaLabel: "Firefox on macOS",
+            createdAt: 1_700_000_000,
+            lastUsedAt: 1_700_000_100,
+            expiresAt: 1_702_592_000,
+            isCurrent: true,
+          },
+        ],
+      }),
   },
   stepUpClient: {},
 }));

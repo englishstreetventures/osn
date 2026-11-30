@@ -1,14 +1,19 @@
 import { describeAuthError, type SessionsClient, type SessionSummary } from "@osn/client";
 import { Button } from "@shared/ui/ui/button";
+import { Chip } from "@shared/ui/ui/chip";
+import { Dialog, DialogContent, DialogDescription } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Index, Show } from "solid-js";
 
+import { AuthHeader } from "./AuthHeader";
 import { LoadFailed } from "./LoadFailed";
 import { RowPlaceholder } from "./RowPlaceholder";
+import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { SettingsRow } from "./SettingsRow";
+import { stepAction, ViewStep } from "./ViewParts";
 
 /**
- * Settings-panel surface for listing and revoking the caller's active
+ * Settings-panel surface for listing and signing out the caller's active
  * sessions.
  *
  * Design notes
@@ -17,73 +22,128 @@ import { SettingsRow } from "./SettingsRow";
  *   handle shown to users is the coarse UA label (e.g. "Firefox on
  *   macOS") plus created/last-used timestamps; the real `id` (16 hex
  *   chars) is carried in the DELETE URL only.
- * - "This device" is always at the top and cannot be revoked from this
- *   view — users would lock themselves out mid-settings. The logout
- *   button is the proper way to terminate the current session.
- * - "Sign out everywhere else" revokes all OTHER sessions in one call
- *   after a confirmation prompt. This is the Copenhagen Book H1 remediation
- *   surface, exposed so users can react to a phone loss without having
- *   to enumerate devices manually.
+ * - This device's rows come first, tagged "This device", with no Sign out
+ *   (the owner's D20 A): a person would sign themselves out mid-settings, and
+ *   the app's own Sign out does that. The tag is osn-api's `isCurrent`, which
+ *   marks the device and grants nothing. When it marks no row (a cookie
+ *   osn-api no longer ties to this device), this device's row carries a Sign
+ *   out like any other, and pressing it ends this page's session through
+ *   `onSignedOutHere`.
+ * - "Sign out everywhere else" revokes every other session in one call,
+ *   after a confirm sheet (the owner's D16 B), so a person can react to a lost
+ *   phone without finding it in the list. One device's Sign out asks nothing:
+ *   that device can sign in again.
+ * - A row's Sign out sends the handle it was drawn with, at once, even while
+ *   the list is read again: a session's id changes each time its device
+ *   renews, and osn-api finds a device by a handle it has since moved on from.
+ *   Signing out a device already gone does nothing.
+ * - Neither call runs a step-up, so each tells the read so
+ *   (`steppedUp: false`): no factor's "Last used" moved.
  */
 
 export interface SessionsViewProps {
   client: SessionsClient;
+  /**
+   * The list, read by the host (Musubi's page cache), which may draw it from
+   * memory and read it again behind it. Read once, when the view mounts.
+   * Omitted, the view reads it itself.
+   */
+  read?: SettingsRead<SessionSummary[]>;
+  /**
+   * Called when a row's Sign out ended this page's own session: osn-api
+   * answered that the device signed out was this one, and has cleared its
+   * cookie. The host signs the page out.
+   */
+  onSignedOutHere?: () => void;
 }
+
+/** The name a session's row and its Sign out carry. */
+const deviceName = (s: SessionSummary) => s.uaLabel ?? "Unknown device";
 
 function formatTs(ts: number | null): string {
   if (ts === null) return "never";
   return new Date(ts * 1000).toLocaleString();
 }
 
+/** This device's rows first; the rest in the server's order (most recently used first). */
+function currentFirst(rows: readonly SessionSummary[]): SessionSummary[] {
+  return [...rows.filter((s) => s.isCurrent), ...rows.filter((s) => !s.isCurrent)];
+}
+
 export function SessionsView(props: SessionsViewProps) {
-  const [reloadKey, setReloadKey] = createSignal(0);
-  const [sessions] = createResource(reloadKey, async () => {
-    const res = await props.client.list();
-    return res.sessions;
-  });
+  const sessions = props.read ?? ownRead(async () => (await props.client.list()).sessions);
   /**
    * The list once a read has landed, kept on screen while it is read again,
-   * and nothing before the first read lands or after one fails. It reads
-   * `state` first and never calls `sessions()`: a failed resource throws when
-   * read, and a loading one joins the host's Suspense boundary.
+   * and nothing before the first read lands, after one fails, or after a
+   * write whose effect only the server knows.
    */
-  const list = () => {
-    const state = sessions.state;
-    return state === "ready" || state === "refreshing" ? sessions.latest : undefined;
-  };
-  const [error, setError] = createSignal<string | null>(null);
-  const [busy, setBusy] = createSignal(false);
-  // And while a landed list is read again: a session just revoked is still on
-  // screen until the read lands. Not on the first read, when there is no row.
-  const locked = () => busy() || sessions.state === "refreshing";
+  const list = createMemo(() => {
+    const rows = sessions.value();
+    return rows === undefined ? undefined : currentFirst(rows);
+  });
+  const ids = createMemo(() => list()?.map((row) => row.id) ?? []);
+  const rowById = (id: string) => list()?.find((row) => row.id === id);
 
-  async function revoke(id: string) {
-    setBusy(true);
+  const [error, setError] = createSignal<string | null>(null);
+  // The call out: a device's id, or "others" for every other device.
+  const [busy, setBusy] = createSignal<string | null>(null);
+  const [asking, setAsking] = createSignal(false);
+  const locked = () => busy() !== null || asking();
+  const sheetLineId = createUniqueId();
+
+  /**
+   * Runs a sign-out and tells the read how it ended: `end` reads the rows held
+   * when the call answers and says what the call did to them.
+   */
+  async function run<R>(
+    what: string,
+    request: () => Promise<R>,
+    end: (held: SessionSummary[] | undefined) => WriteEnd<SessionSummary[]>,
+  ): Promise<R | undefined> {
+    setBusy(what);
     setError(null);
+    const finish = sessions.write({ steppedUp: false });
     try {
-      await props.client.revoke({ id });
-      setReloadKey((k) => k + 1);
+      const answer = await request();
+      finish(end(sessions.value()));
+      return answer;
     } catch (e) {
+      finish(writeEnd(e));
       setError(describeAuthError(e));
+      return undefined;
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   }
 
-  async function revokeAllOther() {
-    // Intentional synchronous confirm — this is a destructive action and
-    // a toast-style undo would leave the stolen-session window open.
-    if (!window.confirm("Sign out of every other device?")) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await props.client.revokeAllOther();
-      setReloadKey((k) => k + 1);
-    } catch (e) {
-      setError(describeAuthError(e));
-    } finally {
-      setBusy(false);
-    }
+  async function signOutDevice(s: SessionSummary) {
+    if (locked()) return;
+    const answer = await run(
+      s.id,
+      () => props.client.revoke({ id: s.id }),
+      // Exact only for the rows the press was drawn from: a read that landed
+      // meanwhile may list the device under a new id.
+      (held) =>
+        held?.some((row) => row.id === s.id)
+          ? { outcome: (rows) => rows.filter((row) => row.id !== s.id) }
+          : "unknown",
+    );
+    if (answer?.revokedSelf) props.onSignedOutHere?.();
+  }
+
+  async function signOutEverywhereElse() {
+    if (busy() !== null) return;
+    await run(
+      "others",
+      () => props.client.revokeAllOther(),
+      // osn-api keeps the device its cookie names (the token's, with no
+      // cookie); the list marks that device only when the cookie names it.
+      (held) =>
+        held?.some((row) => row.isCurrent)
+          ? { outcome: (rows) => rows.filter((row) => row.isCurrent) }
+          : "unknown",
+    );
+    setAsking(false);
   }
 
   return (
@@ -91,7 +151,15 @@ export function SessionsView(props: SessionsViewProps) {
       {/* The action goes under the heading when the two do not fit on one line. */}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h2 class="text-ui-ink text-ui-md font-ui-title">Active sessions</h2>
-        <Button variant="outline" class="max-md:h-10" onClick={revokeAllOther} disabled={locked()}>
+        <Button
+          variant="outline"
+          class="max-md:h-10"
+          onClick={() => {
+            setError(null);
+            setAsking(true);
+          }}
+          disabled={locked()}
+        >
           Sign out everywhere else
         </Button>
       </div>
@@ -102,64 +170,111 @@ export function SessionsView(props: SessionsViewProps) {
           </Notice>
         )}
       </Show>
-      {/* The list's place: one row's placeholder until the first read lands
-          (this session is always on it), the failure, or the list. */}
-      <div aria-busy={sessions.loading || undefined}>
-        <Show when={sessions.loading && list() === undefined}>
-          <RowPlaceholder />
+      {/* The list's place: a row's placeholder for each row the list last
+          landed, one when none is known (this device is always on it), until
+          the read lands; the failure; or the list. */}
+      <div aria-busy={sessions.state() === "pending" || undefined}>
+        <Show when={sessions.state() === "pending"}>
+          <div class="flex flex-col gap-2">
+            <Index each={Array.from({ length: Math.max(1, sessions.rows?.() ?? 1) })}>
+              {/* The first row is this device's, which ends in its tag. */}
+              {(_, i) => <RowPlaceholder tagged={i === 0} />}
+            </Index>
+          </div>
         </Show>
-        <Show when={!sessions.loading && sessions.error}>
-          {(err) => (
+        <Show when={sessions.failure()}>
+          {(failure) => (
             <LoadFailed
               lead="Your sessions didn't load."
-              error={err()}
-              onRetry={() => setReloadKey((k) => k + 1)}
+              error={failure().error}
+              onRetry={sessions.retry}
             />
           )}
         </Show>
-        <Show when={list()}>
-          {(rows) => (
-            <ul class="flex flex-col gap-2">
-              <For each={rows()}>
-                {(s: SessionSummary) => (
-                  <li>
-                    <SettingsRow
-                      name={
-                        <>
-                          {s.uaLabel ?? "Unknown device"}
-                          <Show when={s.isCurrent}>
-                            <span class="text-ui-accent-ink text-ui-xs ml-2 font-normal">
-                              (this device)
-                            </span>
+        <Show when={list() !== undefined}>
+          <ul class="flex flex-col gap-2">
+            {/* By id, so a row read again keeps its element, and with it the
+                focus of a Sign out pressed while the read was out. */}
+            <For each={ids()}>
+              {(id) => (
+                <Show when={rowById(id)}>
+                  {(s) => (
+                    <li>
+                      <SettingsRow
+                        name={deviceName(s())}
+                        meta={[
+                          `Created ${formatTs(s().createdAt)}`,
+                          `Last used ${formatTs(s().lastUsedAt)}`,
+                        ]}
+                        actions={
+                          <Show
+                            when={!s().isCurrent}
+                            fallback={
+                              <Chip variant="outline" treatment="tag">
+                                This device
+                              </Chip>
+                            }
+                          >
+                            {/* Named by its device, so it is never one more
+                                "Sign out" beside the app's own. */}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              class="max-md:h-10"
+                              onClick={() => void signOutDevice(s())}
+                              busy={busy() === s().id}
+                              disabled={busy() !== s().id && locked()}
+                              aria-label={`Sign out ${deviceName(s())}`}
+                            >
+                              {busy() === s().id ? "Signing out…" : "Sign out"}
+                            </Button>
                           </Show>
-                        </>
-                      }
-                      meta={[
-                        `Created ${formatTs(s.createdAt)}`,
-                        `Last used ${formatTs(s.lastUsedAt)}`,
-                      ]}
-                      actions={
-                        // Named by its device, so it is never one more "Sign
-                        // out" beside the app's own.
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          class="max-md:h-10"
-                          onClick={() => revoke(s.id)}
-                          disabled={locked() || s.isCurrent}
-                          aria-label={`Sign out ${s.uaLabel ?? "Unknown device"}`}
-                        >
-                          Sign out
-                        </Button>
-                      }
-                    />
-                  </li>
-                )}
-              </For>
-            </ul>
-          )}
+                        }
+                      />
+                    </li>
+                  )}
+                </Show>
+              )}
+            </For>
+          </ul>
         </Show>
       </div>
+      {/* Asked before every other device is signed out (the owner's D16 B).
+          Cancel, Escape, a press outside and a drag down all leave it, except
+          while the call runs. */}
+      <Dialog
+        open={asking()}
+        onOpenChange={(open) => {
+          if (!open && busy() === null) setAsking(false);
+        }}
+      >
+        <DialogContent presentation="sheet" class="md:max-w-sm" dismissible={busy() === null}>
+          <AuthHeader host="dialog" title="Sign out every other device?" />
+          <ViewStep
+            host="dialog"
+            onCancel={() => setAsking(false)}
+            cancelDisabled={busy() !== null}
+            cancelDescribedBy={sheetLineId}
+            action={
+              <Button
+                {...stepAction("dialog")}
+                variant="destructive"
+                busy={busy() === "others"}
+                onClick={() => void signOutEverywhereElse()}
+              >
+                {busy() === "others" ? "Signing out…" : "Sign out everywhere else"}
+              </Button>
+            }
+          >
+            {/* The sheet's description, and Cancel's: a screen reader hears what
+                Cancel answers. */}
+            <DialogDescription id={sheetLineId}>
+              Every other phone, computer and browser signed in to your account is signed out, and
+              has to sign in again. This device stays signed in.
+            </DialogDescription>
+          </ViewStep>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

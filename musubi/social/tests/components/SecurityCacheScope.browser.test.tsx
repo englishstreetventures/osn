@@ -96,6 +96,23 @@ vi.mock("../../src/lib/authClients", () => {
         }),
       generateRecoveryCodes: unused,
     },
+    sessionsClient: {
+      list: () =>
+        held("sessions", (profile) => ({
+          sessions: [
+            {
+              id: "aaaa000000000001",
+              uaLabel: `Device of ${profile}`,
+              createdAt: 1_700_000_000,
+              lastUsedAt: null,
+              expiresAt: 1_702_592_000,
+              isCurrent: true,
+            },
+          ],
+        })),
+      revoke: unused,
+      revokeAllOther: unused,
+    },
     stepUpClient: {
       passkeyBegin: () => Promise.resolve({ options: { challenge: "abc" } }),
       passkeyComplete: () => Promise.resolve({ token: "stpup_x", expiresIn: 300 }),
@@ -179,10 +196,10 @@ function fakeRuntime() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/** Answers every read out for `profile`, once the tab's three are out. */
+/** Answers every read out for `profile`, once the tab's four are out. */
 async function answer(profile: string) {
   await waitFor(() =>
-    expect(reads.out.filter((r) => r.profile === profile).length).toBeGreaterThanOrEqual(3),
+    expect(reads.out.filter((r) => r.profile === profile).length).toBeGreaterThanOrEqual(4),
   );
   await flush(profile);
 }
@@ -196,8 +213,8 @@ async function flush(profile: string) {
   await settle();
 }
 
-/** Every profile id the tab draws: its passkey, its authenticator, its recovery count. */
-const DRAWN = /(?:Key|App) of prof_(\d+)|(\d+) of 10 codes unused/g;
+/** Every profile id the tab draws: its passkey, its authenticator, its recovery count, its device. */
+const DRAWN = /(?:Key|App|Device) of prof_(\d+)|(\d+) of 10 codes unused/g;
 
 afterEach(() => {
   cleanup();
