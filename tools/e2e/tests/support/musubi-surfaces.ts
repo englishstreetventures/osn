@@ -2181,3 +2181,155 @@ export async function securityLoadingSurfaces(flow: Flow, page: Page): Promise<s
   );
   return height;
 }
+
+/** Where Settings → Security's session list and its sheet are shot: the narrowest phone, and the width the layout flips at. */
+const SESSIONS_WIDTHS = [
+  { width: 320, height: 844 },
+  { width: 768, height: 1024 },
+] as const;
+
+/**
+ * Settings → Security's session list (`@osn/auth-ui`'s `SessionsView`), with
+ * this device and one other. This device's tag is the outline chip, its word
+ * in the secondary ink on the hairline edge (DESIGN.md §Chips); at 320px
+ * nothing scrolls sideways and each row's tag or Sign out sits under its
+ * words. The panel is shot at 320 and 768px in both schemes, as
+ * `security-sessions-<width>-<scheme>.png`.
+ */
+export async function sessionsSurfaces(flow: Flow, page: Page, panel: Locator): Promise<void> {
+  const chip = panel.getByText("This device", { exact: true });
+  // The sign-in's toast, gone before the shots, so it covers no row.
+  await expect(page.locator("[data-toast-id]")).toHaveCount(0);
+  flow.check(
+    "sessions: This device's tag takes the secondary ink",
+    await painted(chip, "var(--ui-ink-secondary)"),
+    await computed(chip, "color"),
+  );
+  flow.check(
+    "sessions: This device's tag is edged in the hairline",
+    await painted(chip, "var(--ui-hairline)"),
+    await computed(chip, "border-top-color"),
+  );
+  await restoring(page, async () => {
+    for (const size of SESSIONS_WIDTHS) {
+      await flow.step(`surfaces: shoot the session list at ${size.width}px`, async () => {
+        for (const colorScheme of SCHEMES) {
+          await at(page, size, colorScheme);
+          await panel.scrollIntoViewIfNeeded();
+          await page.mouse.move(0, 0);
+          await panel.screenshot({
+            path: resolve(SHOTS, `security-sessions-${size.width}-${colorScheme}.png`),
+            animations: "disabled",
+          });
+        }
+      });
+      flow.check(
+        `sessions: at ${size.width}px nothing scrolls sideways`,
+        size.width,
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      );
+    }
+    await at(page, SESSIONS_WIDTHS[0], "light");
+    flow.check(
+      "sessions: at 320px this device's tag sits under its words",
+      true,
+      await chip.evaluate((el) => {
+        const words = el.closest("li")!.querySelector("span")!.getBoundingClientRect();
+        return el.getBoundingClientRect().top >= words.bottom;
+      }),
+    );
+  });
+}
+
+/**
+ * The confirm sheet "Sign out everywhere else" opens: the title alone in its
+ * header, its one line describing it, Cancel then the destructive action in
+ * the footer, the action filled with the danger colour. Shot at 320 and 768px
+ * in both schemes, as `security-sessions-sheet-<width>-<scheme>.png`.
+ */
+export async function sessionsSheetSurfaces(flow: Flow, page: Page, sheet: Locator): Promise<void> {
+  const action = sheet.getByRole("button", { name: "Sign out everywhere else" });
+  // No toast over the shots.
+  await expect(page.locator("[data-toast-id]")).toHaveCount(0);
+  flow.check(
+    "sessions sheet: the title sits alone in the header, centred",
+    true,
+    await titleCentred(sheet, sheet.getByRole("heading", { level: 2 })),
+  );
+  flow.check(
+    "sessions sheet: described by its one line",
+    "Every other phone, computer and browser signed in to your account is signed out, and has to sign in again. This device stays signed in.",
+    await sheet.evaluate((el) =>
+      (el.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
+        .join(" ")
+        .trim(),
+    ),
+  );
+  flow.check(
+    "sessions sheet: the footer reads Cancel, then Sign out everywhere else",
+    "Cancel | Sign out everywhere else",
+    await footerRow(sheet.getByRole("button", { name: "Cancel", exact: true })),
+  );
+  flow.check(
+    "sessions sheet: the action is filled with the danger colour",
+    await painted(action, "var(--ui-danger)"),
+    await computed(action, "background-color"),
+  );
+  await restoring(page, async () => {
+    for (const size of SESSIONS_WIDTHS) {
+      await flow.step(`surfaces: shoot the sessions sheet at ${size.width}px`, async () => {
+        for (const colorScheme of SCHEMES) {
+          await at(page, size, colorScheme);
+          await expect(sheet).toBeVisible();
+          await page.mouse.move(0, 0);
+          await page.screenshot({
+            path: resolve(SHOTS, `security-sessions-sheet-${size.width}-${colorScheme}.png`),
+            animations: "disabled",
+          });
+        }
+      });
+    }
+  });
+}
+
+/**
+ * The security-event banner above the signed-in page, with its footer: a
+ * headline per event, the sentence that ends in the same-tab link to
+ * Settings → Security, underlined at rest in the accent ink, and the line
+ * about Acknowledge. Shot at 320 and 768px in both schemes, as
+ * `security-banner-<width>-<scheme>.png`. `link` is the footer's link.
+ */
+export async function securityBannerSurfaces(flow: Flow, page: Page, link: Locator): Promise<void> {
+  const banner = link.locator("xpath=ancestor::div[contains(@class, 'bg-ui-warn')][1]");
+  flow.check(
+    "security banner: the link is underlined at rest",
+    "underline",
+    await computed(link, "text-decoration-line"),
+  );
+  flow.check(
+    "security banner: the link takes the accent ink",
+    await painted(link, "var(--ui-accent-ink)"),
+    await computed(link, "color"),
+  );
+  await restoring(page, async () => {
+    for (const size of SESSIONS_WIDTHS) {
+      await flow.step(`surfaces: shoot the security banner at ${size.width}px`, async () => {
+        for (const colorScheme of SCHEMES) {
+          await at(page, size, colorScheme);
+          await page.mouse.move(0, 0);
+          await banner.screenshot({
+            path: resolve(SHOTS, `security-banner-${size.width}-${colorScheme}.png`),
+            animations: "disabled",
+          });
+        }
+      });
+      flow.check(
+        `security banner: at ${size.width}px nothing scrolls sideways`,
+        size.width,
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      );
+    }
+  });
+}

@@ -75,7 +75,8 @@ A client that sends through `authFetch` lets a rejection about the session
 
 ### `@osn/client/solid`
 
-- `<AuthProvider auth={runtime}>` + `useAuth()` — `session`, `logout`,
+- `<AuthProvider auth={runtime}>` + `useAuth()` — `session`, `logout` (which
+  resolves whether osn-api answered `/logout` and cleared its cookies),
   `adoptSession`, `authFetch`, and the profile management methods. It
   signs itself out when the runtime ends the session. `pendingDeletion()`
   says the session belongs to an account whose deletion is pending (it then

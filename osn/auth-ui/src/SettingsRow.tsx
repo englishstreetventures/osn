@@ -26,7 +26,9 @@ export function SettingsRow(props: {
   meta: readonly [string, string];
   /**
    * The row's buttons: `outline`, `sm`, 40px tall below `md` (`max-md:h-10`),
-   * each named for the row ("Remove Work laptop").
+   * each named for the row ("Remove Work laptop"). Or, on a row nothing can be
+   * done to here, a tag in their place (`SessionsView`'s "This device", 22px
+   * tall, which `RowPlaceholder`'s `tagged` holds).
    */
   actions: JSX.Element;
 }) {

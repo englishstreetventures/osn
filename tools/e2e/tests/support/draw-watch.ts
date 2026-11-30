@@ -42,23 +42,36 @@ interface InPage {
 
 /**
  * Starts watching `page`. `words` are the texts to look for; `heading` is the
- * text of the heading whose first appearance `firstFrame` records.
+ * text of the heading whose first appearance `firstFrame` records. `within`,
+ * a CSS selector, counts a word in `words` only where it is drawn inside an
+ * element that matches it, so the same text elsewhere on the page is not
+ * counted.
  */
 export async function watchDraws(
   page: Page,
-  options: { words?: readonly string[]; heading?: string } = {},
+  options: { words?: readonly string[]; heading?: string; within?: string } = {},
 ): Promise<{ stop: () => Promise<Drawn> }> {
   await page.evaluate(
-    ({ selector, words, heading }) => {
+    ({ selector, words, heading, within }) => {
       const w = window as unknown as { __drawWatch?: InPage };
       w.__drawWatch?.observer.disconnect();
       const drawn: Drawn = { placeholder: false, words: [], firstFrame: null };
       const holds = (text: string) => words.filter((word) => text.includes(word));
+      // The text of `node` that counts: all of it with no `within`; inside
+      // `within`, all of it; around `within`, only the matching parts.
+      const counted = (node: Node): string => {
+        const text = node.textContent ?? "";
+        if (within === undefined) return text;
+        const el = node instanceof Element ? node : node.parentElement;
+        if (el?.closest(within)) return text;
+        if (!(node instanceof Element)) return "";
+        return [...node.querySelectorAll(within)].map((m) => m.textContent ?? "").join("\n");
+      };
       const file = (records: MutationRecord[]) => {
         for (const record of records) {
           const nodes = record.type === "characterData" ? [record.target] : [...record.addedNodes];
           for (const node of nodes) {
-            for (const word of holds(node.textContent ?? "")) {
+            for (const word of holds(counted(node))) {
               if (!drawn.words.includes(word)) drawn.words.push(word);
             }
             if (!(node instanceof Element)) continue;
@@ -82,7 +95,12 @@ export async function watchDraws(
       observer.observe(document.body, { childList: true, subtree: true, characterData: true });
       w.__drawWatch = { observer, file, drawn };
     },
-    { selector: PLACEHOLDER, words: [...(options.words ?? [])], heading: options.heading },
+    {
+      selector: PLACEHOLDER,
+      words: [...(options.words ?? [])],
+      heading: options.heading,
+      within: options.within,
+    },
   );
   return {
     stop: () =>

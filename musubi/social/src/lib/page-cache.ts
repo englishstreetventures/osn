@@ -331,6 +331,8 @@ export interface PageQuery<A extends unknown[], T> {
   drop(...args: A): void;
   /** Placeholder rows to draw for this page's first load. */
   rows(): number;
+  /** Each placeholder row's kind, in order, where `pageQuery`'s `rowKinds` names them. */
+  kinds(): readonly string[] | undefined;
 }
 
 /**
@@ -490,5 +492,6 @@ export function pageQuery<A extends unknown[], T>(
       if (entry) batch(() => forget(entry));
     },
     rows: () => placeholderRows(name),
+    kinds: () => placeholderKinds(name),
   };
 }

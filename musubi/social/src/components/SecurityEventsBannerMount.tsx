@@ -13,9 +13,10 @@ import { runPasskeyCeremony } from "../lib/webauthn-ceremony";
  * never import the enrolment one: the banner mounts on every route a signed-in
  * user sees, while enrolment only ever runs from the Security tab.
  *
- * Mounting it is what makes recovery-code generate and consume events reach
- * the user inside the application, rather than only in an email that a filter
- * or an attacker holding the mailbox can swallow.
+ * Mounting it is what makes security events reach the user inside the
+ * application, rather than only in an email that a filter or an attacker
+ * holding the mailbox can swallow. Its footer links to Settings → Security,
+ * where a device can be signed out and a factor removed.
  */
 export default function SecurityEventsBannerMount(props: {
   onVisibleCountChange?: (count: number) => void;
@@ -27,6 +28,7 @@ export default function SecurityEventsBannerMount(props: {
       runPasskeyCeremony={runPasskeyCeremony}
       totpClient={totpClient}
       productName={PRODUCT_NAME}
+      securityHref="/settings#security"
       onVisibleCountChange={props.onVisibleCountChange}
     />
   );

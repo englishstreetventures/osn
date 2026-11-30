@@ -204,6 +204,51 @@ describe("native session transport", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
+  // A person told they are signed out must be: when osn-api cannot clear its
+  // cookies, a reload can sign the browser back in, so the caller is told.
+  it.effect("logout reports that osn-api cleared the session", () =>
+    Effect.gen(function* () {
+      const server = createFakeNativeTransport();
+      setSessionFetch(server.transport);
+      yield* Effect.promise(server.signIn);
+      const auth = yield* OsnAuth;
+      yield* auth.setSession(cachedSession());
+      expect(yield* auth.logout()).toBe(true);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  /** Signs in, then answers `/logout` with `answer`: what logout reports, and the session after it. */
+  const logoutAnswered = (answer: SessionFetch) =>
+    Effect.gen(function* () {
+      const server = createFakeNativeTransport();
+      setSessionFetch(server.transport);
+      yield* Effect.promise(server.signIn);
+      const auth = yield* OsnAuth;
+      yield* auth.setSession(cachedSession());
+      const logoutCalls = vi.fn(answer);
+      setSessionFetch(logoutCalls);
+      const cleared = yield* auth.logout();
+      return { cleared, calls: logoutCalls.mock.calls.length, session: yield* auth.getSession() };
+    });
+
+  it.effect(
+    "logout reports false when osn-api could not be reached, and still forgets the session",
+    () =>
+      Effect.gen(function* () {
+        const after = yield* logoutAnswered(() => Promise.reject(new TypeError("Failed to fetch")));
+        expect(after).toEqual({ cleared: false, calls: 1, session: null });
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("logout reports false when osn-api failed, and still forgets the session", () =>
+    Effect.gen(function* () {
+      const after = yield* logoutAnswered(() =>
+        Promise.resolve(new Response("{}", { status: 503 })),
+      );
+      expect(after).toEqual({ cleared: false, calls: 1, session: null });
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
   it.effect("setSessionFetch(null) puts plain fetch back", () =>
     Effect.gen(function* () {
       const server = createFakeNativeTransport();

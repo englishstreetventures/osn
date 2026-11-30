@@ -4,8 +4,9 @@ import { defineConfig } from "vitest/config";
 /**
  * The test files that read files outside this package: the organisations
  * client's and the account-deletion calls' contracts with
- * `shared/openapi/osn.json`, and the token grant's with that spec and with
- * osn-api's grant-failure text. They run as the `repo` project (`test:repo`,
+ * `shared/openapi/osn.json`; the token grant's with that spec and with
+ * osn-api's grant-failure text; and the security-event kinds' with the list
+ * `@shared/observability` declares. They run as the `repo` project (`test:repo`,
  * which turbo reruns when those files change, `turbo.json` here); every other
  * file runs as the `package` project (`test`), cached on the package's own
  * files.
@@ -13,6 +14,7 @@ import { defineConfig } from "vitest/config";
 export const READS_REPO = [
   "tests/account-deletion-contract.test.ts",
   "tests/organisations-contract.test.ts",
+  "tests/security-event-kinds-contract.test.ts",
   "tests/token-grant-contract.test.ts",
 ];
 

@@ -24,6 +24,14 @@ describe("normalisePath", () => {
     expect(normalisePath("/x/aZbYcXdWeVfUgThSiRjQkPlOmNnMoLpKqJrIsHtGu_-")).toBe("/x/:id");
   });
 
+  // A session's public handle: the first 16 hex digits of its hash, with no
+  // prefix (`DELETE /sessions/:id`).
+  test("replaces a session's 16-hex-digit handle, a-f only or not", () => {
+    expect(normalisePath("/sessions/3f9a0c11d2e4b578")).toBe("/sessions/:id");
+    expect(normalisePath("/sessions/deadbeefcafebabe")).toBe("/sessions/:id");
+    expect(normalisePath("/sessions/revoke-all-other")).toBe("/sessions/revoke-all-other");
+  });
+
   test("leaves slugs, handles and words alone", () => {
     expect(normalisePath("/api/invite/cire-wedding/registry")).toBe(
       "/api/invite/cire-wedding/registry",

@@ -69,6 +69,7 @@ vi.mock("../../src/lib/authClients", () => ({
   stepUpClient: {},
   totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   recoveryClient: { getRecoveryCodesStatus: () => Promise.resolve({ active: 10, total: 10 }) },
+  sessionsClient: { list: () => reads.hold("sessions") },
 }));
 vi.mock("../../src/lib/webauthn-ceremony", () => ({ runPasskeyCeremony: () => {} }));
 vi.mock("../../src/components/ShellDialogs", async (importOriginal) => ({
@@ -180,6 +181,16 @@ async function land(el: HTMLElement, read: string, value: unknown, landed: strin
 }
 
 const person = (handle: string, displayName: string) => ({ handle, displayName });
+
+/** The session list's one row on a first load: this device's. */
+const THIS_DEVICE = {
+  id: "aaaa000000000001",
+  uaLabel: "Firefox on macOS",
+  createdAt: 1_700_000_000,
+  lastUsedAt: 1_700_005_000,
+  expiresAt: 1_702_592_000,
+  isCurrent: true,
+};
 
 beforeEach(() => {
   reads.clear();
@@ -343,7 +354,10 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
     reads.release("security-chunk", true);
     const add = await screen.findByRole("button", { name: "Add a passkey" });
     expect(fallback.isConnected).toBe(false);
-    // The passkey list's own placeholder, now the page's only busy region.
+    // The session list lands first (its own case is below), so the passkey
+    // list's placeholder is the page's only busy region.
+    await waitFor(() => expect(reads.held("sessions")).toBe(true));
+    reads.release("sessions", { sessions: [THIS_DEVICE] });
     const list = await busyRegion(1);
     expect(add.parentElement!.getBoundingClientRect().height).toBeCloseTo(headBlock!, 0);
     expect(list.getBoundingClientRect().height).toBeCloseTo(rowBlock!, 0);
@@ -366,6 +380,23 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
       },
       "Work laptop",
     );
+    expect(height.landed).toBeCloseTo(height.held, 0);
+  });
+
+  // This device's row ends in its tag, not in buttons, so below `md` it is
+  // shorter than a row with a Sign out; its placeholder is too.
+  it("Settings → Security: the session list's placeholder, then this device's row", async () => {
+    renderAt("/settings#security", "/settings", SettingsPage);
+    await waitFor(() => expect(reads.held("security-chunk")).toBe(true));
+    reads.release("security-chunk", true);
+    await screen.findByRole("heading", { name: "Active sessions" });
+    await waitFor(() => expect(reads.held("passkeys")).toBe(true));
+    reads.release("passkeys", { passkeys: [] });
+    const list = await busyRegion(1);
+    expect(list.parentElement!.textContent).toContain("Active sessions");
+
+    await page.screenshot({ path: `${SHOTS}/security-sessions-${width}.png` });
+    const height = await land(list, "sessions", { sessions: [THIS_DEVICE] }, "This device");
     expect(height.landed).toBeCloseTo(height.held, 0);
   });
 });

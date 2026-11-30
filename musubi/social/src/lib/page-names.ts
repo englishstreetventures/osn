@@ -16,4 +16,5 @@ export const PAGE_DATA = {
   passkeys: "settings.passkeys",
   authenticator: "settings.authenticator",
   recoveryCodes: "settings.recovery-codes",
+  sessions: "settings.sessions",
 } as const;

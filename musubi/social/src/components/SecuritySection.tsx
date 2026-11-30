@@ -1,35 +1,49 @@
 import { PasskeysView } from "@osn/auth-ui/PasskeysView";
 import { RecoveryCodesView, type UnsavedCodes } from "@osn/auth-ui/RecoveryCodesView";
+import { SessionsView } from "@osn/auth-ui/SessionsView";
 import { TotpView } from "@osn/auth-ui/TotpView";
+import { useAuth } from "@osn/client/solid";
 
 import { PRODUCT_NAME } from "../lib/auth";
-import { passkeysClient, recoveryClient, stepUpClient, totpClient } from "../lib/authClients";
+import {
+  passkeysClient,
+  recoveryClient,
+  sessionsClient,
+  stepUpClient,
+  totpClient,
+} from "../lib/authClients";
+import { PAGE_DATA } from "../lib/page-names";
 import { markRecoveryCodesSaved } from "../lib/recovery-codes-prompt";
 import {
   authenticatorStatus,
   passkeyList,
   recoveryCodesStatus,
+  sessionList,
   useSettingsRead,
 } from "../lib/security-data";
+import { signOut } from "../lib/sign-out";
 import { runPasskeyCeremony } from "../lib/webauthn-ceremony";
 import { runPasskeyRegistration } from "../lib/webauthn-registration";
 
 /**
  * Security section of the Settings page — passkey list / add / rename /
- * delete, then the authenticator app, then recovery codes. Lives in its own
+ * delete, then the authenticator app, then recovery codes, then the account's
+ * sessions (the owner's D19 A). Lives in its own
  * module so the Settings route can code-split the `@simplewebauthn/browser`
  * dependency; visitors who never open the Security tab don't pay the parse
  * cost.
  *
- * All three surfaces are step-up gated and share one ceremony runner, so they
+ * The first three are step-up gated and share one ceremony runner, so they
  * belong together. They are also the whole answer to "how do I get back in":
  * a passkey is how you get in, and an authenticator app and recovery codes are
  * the two independent ways back when every passkey is gone.
  *
  * Order is deliberate. Passkeys first because they are the thing in daily use;
  * the authenticator next because it is the recovery factor a user is most
- * likely to set up; recovery codes last because they are the fallback for
- * when even that is gone.
+ * likely to set up; recovery codes because they are the fallback for when
+ * even that is gone. The sessions follow: where a person signs out a device
+ * they lost, or every other device at once. A device signed out there that
+ * turns out to be this one signs the page out, with the account menu's toast.
  *
  * Each view reads through the page cache (`lib/security-data.ts`): the tab
  * shown again draws what it last had at once and reads it again behind it.
@@ -46,9 +60,12 @@ export interface SecuritySectionProps {
 }
 
 export default function SecuritySection(props: SecuritySectionProps) {
-  const passkeys = useSettingsRead(passkeyList);
+  // A passkey added or removed signs every other device out.
+  const passkeys = useSettingsRead(passkeyList, { alsoChanges: [PAGE_DATA.sessions] });
   const authenticator = useSettingsRead(authenticatorStatus);
   const recoveryCodes = useSettingsRead(recoveryCodesStatus);
+  const sessions = useSettingsRead(sessionList);
+  const { logout } = useAuth();
   return (
     <div class="flex flex-col gap-8">
       <PasskeysView
@@ -80,6 +97,14 @@ export default function SecuritySection(props: SecuritySectionProps) {
           read={recoveryCodes}
           onSaved={() => markRecoveryCodesSaved(props.profileId)}
           onUnsavedChange={(unsaved) => props.onUnsavedCodesChange?.(unsaved)}
+        />
+      </section>
+
+      <section class="flex flex-col gap-4 border-t pt-8">
+        <SessionsView
+          client={sessionsClient}
+          read={sessions}
+          onSignedOutHere={() => void signOut(logout)}
         />
       </section>
     </div>

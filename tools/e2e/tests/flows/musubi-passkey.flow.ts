@@ -111,7 +111,10 @@ import {
   phoneTall,
   registerFieldSurfaces,
   removalSheetSurfaces,
+  securityBannerSurfaces,
   securityLoadingSurfaces,
+  sessionsSheetSurfaces,
+  sessionsSurfaces,
   signedOutSurfaces,
   signInLinkSurfaces,
   totpSetupSurfaces,
@@ -587,9 +590,11 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
 
   await flow.step("sign out", async () => {
     await page.getByRole("button", { name: `@${ada.handle}` }).click();
-    await page.getByRole("menuitem", { name: "Log out" }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(shellSignIn()).toBeVisible();
+    await expect(toast("Signed out")).toBeVisible();
   });
+  flow.check("sign-out says so in one toast", 1, await toast("Signed out").count());
   flow.check(
     "session cookie cleared on sign-out",
     false,
@@ -905,6 +910,10 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   let rowHeight = "";
   // The passkey's name as the list shows it, read off its Rename.
   let passkeyName = "";
+  // A passkey row. A signed-in session's row can carry the same
+  // browser-and-system name the passkey started with, so checks that a name
+  // is gone, or was never drawn, look only here.
+  const passkeyRow = 'li:has(button[aria-label^="Rename "])';
   await flow.step("Settings → Security once the passkey list lands", async () => {
     await expect(page.getByRole("button", { name: "Rename" })).toBeVisible();
     passkeyName = (
@@ -1092,19 +1101,21 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     removalDescription.includes("You'll lose it as a way back into your account."),
   );
   await removalSheetSurfaces(flow, page, removal);
-  // The tab's three reads, each a GET: Musubi reads them again after every
-  // write on the tab, and on every visit.
-  const securityReads = ["/passkeys", "/totp/status", "/recovery/status"].map(
+  // The tab's four reads, each a GET, all read on every visit. A write on the
+  // tab that runs a step-up reads the first three again; the sessions only
+  // after a passkey's write, which signs every other device out.
+  const securityReads = ["/passkeys", "/totp/status", "/recovery/status", "/sessions"].map(
     (path) => `${ORIGINS.osnApi}${path}`,
   );
+  const factorReads = securityReads.slice(0, 3);
   const answered = (url: string) =>
     page.waitForResponse(
       (response) => response.url() === url && response.request().method() === "GET",
     );
   await flow.step("remove the authenticator app", async () => {
-    // A write on the tab reads all three again; each is waited for here, so no
+    // The write reads the three factors again; each is waited for here, so no
     // later step's hold or count meets one of them.
-    const reread = Promise.all(securityReads.map(answered));
+    const reread = Promise.all(factorReads.map(answered));
     await removal.getByRole("button", { name: "Use passkey" }).click();
     await expect(page.getByRole("button", { name: "Add an authenticator app" })).toBeVisible();
     await reread;
@@ -1119,7 +1130,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
 
   // Musubi's page cache holds the tab (`musubi/social/src/lib/security-data.ts`).
-  // Shown again with its three reads held, it draws what it had at once, with
+  // Shown again with its four reads held, it draws what it had at once, with
   // no placeholder, and the removed authenticator nowhere; the reads still go
   // out behind it. The return is shot as
   // `screenshots/musubi-page-cache/security-return.png`.
@@ -1132,7 +1143,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   try {
     await flow.step("Security again: drawn at once while its reads are held", async () => {
       const watch = await watchDraws(page, {
-        words: [passkeyName, "Add an authenticator app", recoveryLine],
+        words: [passkeyName, "Add an authenticator app", recoveryLine, "This device"],
         heading: "Passkeys",
       });
       const sent = Promise.all(
@@ -1159,8 +1170,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   }
   flow.check("security return: drawn while its reads are held", true, drawnWhileHeld);
   flow.check(
-    "security return: the first frame holds the passkey, the authenticator's Add and the recovery line",
-    [passkeyName, "Add an authenticator app", recoveryLine].toSorted().join(" | "),
+    "security return: the first frame holds the passkey, the authenticator's Add, the recovery line and this device",
+    [passkeyName, "Add an authenticator app", recoveryLine, "This device"].toSorted().join(" | "),
     [...(returnDrawn?.firstFrame?.words ?? [])].toSorted().join(" | "),
   );
   flow.check(
@@ -1189,7 +1200,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       const reread = page.waitForRequest(
         (request) => request.url() === passkeysUrl && request.method() === "GET",
       );
-      // The other two reads the rename starts answer at once.
+      // The other three reads the rename starts answer at once: the factors, and
+      // the sessions a passkey's write reads again.
       const others = Promise.all(securityReads.slice(1).map(answered));
       await page.getByRole("button", { name: "Save", exact: true }).click();
       await page.getByRole("dialog").getByRole("button", { name: "Use passkey" }).click();
@@ -1198,8 +1210,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       await expect(page.getByText(newName, { exact: true })).toBeVisible();
     });
     await flow.step("leave and come back while the read is out: the new name", async () => {
-      const watch = await watchDraws(page, { words: [passkeyName, newName] });
-      // The show joins the passkeys' read still out, and reads the other two.
+      const watch = await watchDraws(page, { words: [passkeyName, newName], within: passkeyRow });
+      // The show joins the passkeys' read still out, and reads the other three.
       const others = Promise.all(securityReads.slice(1).map(answered));
       await settingsTab("Profile").click();
       await settingsTab("Security").click();
@@ -1219,23 +1231,23 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   await flow.step("the rename's read lands", async () => {
     await expect(page.getByRole("button", { name: `Rename ${newName}` })).toBeVisible();
-    await expect(page.getByText(passkeyName, { exact: true })).toHaveCount(0);
+    await expect(page.locator(passkeyRow).getByText(passkeyName, { exact: true })).toHaveCount(0);
   });
   flow.check(
     "no stored value holds the passkey's name",
     false,
     (await storedValues()).some((v) => v.includes(newName)),
   );
-  // The rename's step-up and its three reads are done before the next step counts.
+  // The rename's step-up and its four reads are done before the next step counts.
   await settingsTab("Profile").click();
 
   // The page's clock has run about 16 s ahead of the servers' since the
   // step-up's deadline above; from here it runs far ahead. osn-api still takes
   // the old access token, so only the client can know it is stale. Each step
   // moves the page past its token's expiry and opens the Security tab, whose
-  // three views each make an authenticated GET. The checks are counts and
-  // sets, never request order across the three, which varies by run.
-  const SECURITY_GETS = ["/passkeys", "/totp/status", "/recovery/status"];
+  // four views each make an authenticated GET. The checks are counts and
+  // sets, never request order across the four, which varies by run.
+  const SECURITY_GETS = ["/passkeys", "/totp/status", "/recovery/status", "/sessions"];
   const securityGets = (suffix = "") =>
     SECURITY_GETS.map((path) => flow.count(`GET osn-api ${path}${suffix}`));
   const sum = (counts: number[]) => counts.reduce((a, b) => a + b, 0);
@@ -1245,7 +1257,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const grantsBefore = flow.count("POST osn-api /token 200");
   const okBefore = securityGets(" 200");
   const refusedGetsBefore = sum(securityGets(" 401"));
-  // Whether the grant answered before any of the three GETs left the page.
+  // Whether the grant answered before any of the four GETs left the page.
   const seen: string[] = [];
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
@@ -1538,6 +1550,140 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   await flow.step("signed in again, the passkey list lands", async () => {
     await expect(page.getByRole("button", { name: `Rename ${newName}` })).toBeVisible();
   });
+
+  // Two sessions now: this sign-in's, and the one the refused renewal left on
+  // osn-api, since only the browser's cookie was cleared. Settings → Security
+  // lists them after Recovery codes, this device first, tagged and with no
+  // Sign out, the other with a Sign out named by its device. "Sign out
+  // everywhere else" asks in the confirm sheet, never the browser's own
+  // dialog, and the list osn-api answers after it holds this device alone. A
+  // row's own Sign out is held by `SessionsView.test.tsx` and
+  // `SecurityCache.test.tsx`: the account has no third session to spend on it.
+  const sessionsHeading = page.getByRole("heading", { name: "Active sessions" });
+  const sessionsPanel = sessionsHeading.locator("xpath=../..");
+  const sessionRows = sessionsPanel.getByRole("listitem");
+  const browserDialogs: string[] = [];
+  const onBrowserDialog = (dialog: { type: () => string; dismiss: () => Promise<void> }) => {
+    browserDialogs.push(dialog.type());
+    void dialog.dismiss();
+  };
+  page.on("dialog", onBrowserDialog);
+  let sessionsAfterRecovery = false;
+  let firstRow = "";
+  let otherDevice = "";
+  await flow.step("sessions: two, after Recovery codes, this device first", async () => {
+    await expect(sessionRows).toHaveCount(2);
+    sessionsAfterRecovery = await page
+      .getByRole("heading", { name: "Recovery codes" })
+      .evaluate(
+        (recovery, sessions) =>
+          (recovery.compareDocumentPosition(sessions!) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+        await sessionsHeading.elementHandle(),
+      );
+    firstRow = `${(await sessionRows.nth(0).textContent())?.includes("This device")} ${await sessionRows.nth(0).getByRole("button").count()}`;
+    otherDevice = (
+      (await sessionRows.nth(1).getByRole("button").getAttribute("aria-label")) ?? ""
+    ).replace(/^Sign out /, "");
+  });
+  flow.check("sessions: the list follows Recovery codes", true, sessionsAfterRecovery);
+  flow.check("sessions: this device first, tagged, with no Sign out", "true 0", firstRow);
+  await sessionsSurfaces(flow, page, sessionsPanel);
+
+  const confirmSheet = page.getByRole("dialog", { name: "Sign out every other device?" });
+  await flow.step(
+    "sessions: Sign out everywhere else asks in a sheet, and Cancel leaves it",
+    async () => {
+      await sessionsPanel.getByRole("button", { name: "Sign out everywhere else" }).click();
+      await expect(confirmSheet).toBeVisible();
+      await sessionsSheetSurfaces(flow, page, confirmSheet);
+      await confirmSheet.getByRole("button", { name: "Cancel" }).click();
+      await expect(confirmSheet).toBeHidden();
+      // The sheet has no trigger: focus goes back to what opened it.
+      await expect(
+        sessionsPanel.getByRole("button", { name: "Sign out everywhere else" }),
+      ).toBeFocused();
+    },
+  );
+  flow.check(
+    "sessions: Cancel signed nothing out",
+    0,
+    flow.count("POST osn-api /sessions/revoke-all-other 200"),
+  );
+
+  flow.check(
+    "sessions: the other device's Sign out is named by it",
+    true,
+    otherDevice.length > 0 && otherDevice !== "Unknown device",
+  );
+
+  // What osn-api answers, in order: the sign-out, then the list read after it.
+  // `bothAnswered` settles once both are filed.
+  const sessionAnswers: string[] = [];
+  const bothAnswered = Promise.withResolvers<void>();
+  const onSessionAnswer = async (response: Response) => {
+    const { pathname } = new URL(response.url());
+    const method = response.request().method();
+    if (pathname === "/sessions/revoke-all-other" && method === "POST") {
+      sessionAnswers.push(`signed out others ${response.status()}`);
+    } else if (pathname === "/sessions" && method === "GET") {
+      const body = (await response.json()) as { sessions?: unknown[] };
+      sessionAnswers.push(`listed ${body.sessions?.length ?? "none"}`);
+    }
+    if (sessionAnswers.length === 2) bothAnswered.resolve();
+  };
+  await flow.step("sessions: Sign out everywhere else, confirmed", async () => {
+    await sessionsPanel.getByRole("button", { name: "Sign out everywhere else" }).click();
+    page.on("response", onSessionAnswer);
+    await confirmSheet.getByRole("button", { name: "Sign out everywhere else" }).click();
+    await expect(confirmSheet).toBeHidden();
+    await expect(sessionRows).toHaveCount(1);
+    await expect(sessionRows.nth(0)).toContainText("This device");
+    await bothAnswered.promise;
+    page.off("response", onSessionAnswer);
+  });
+  page.off("dialog", onBrowserDialog);
+  flow.check(
+    "sessions: osn-api lists this device alone after Sign out everywhere else",
+    "signed out others 200 | listed 1",
+    sessionAnswers.join(" | "),
+  );
+  flow.check(
+    "sessions: every other device signed out once",
+    1,
+    flow.count("POST osn-api /sessions/revoke-all-other 200"),
+  );
+  flow.check("sessions: no browser dialog asked anything", "", browserDialogs.join(", "));
+
+  // The authenticator added and removed above left two events unacknowledged.
+  // The banner gives each its own headline and links to Settings → Security,
+  // which the router opens in this tab.
+  const added = page.getByText("An authenticator app was added to your Musubi account", {
+    exact: true,
+  });
+  const removedApp = page.getByText("The authenticator app on your Musubi account was removed", {
+    exact: true,
+  });
+  const securityLink = page.getByRole("link", { name: "your security settings" });
+  let securityHref = "";
+  await flow.step("the security banner names each event and links to Security", async () => {
+    await settingsTab("Profile").click();
+    await expect(added).toBeVisible();
+    await expect(removedApp).toBeVisible();
+    await securityBannerSurfaces(flow, page, securityLink);
+    securityHref = (await securityLink.getAttribute("href")) ?? "";
+    await securityLink.click();
+    await expect(sessionsHeading).toBeVisible();
+  });
+  flow.check(
+    "security banner: its link goes to Settings → Security",
+    "/settings#security",
+    securityHref,
+  );
+  flow.check(
+    "security banner: the link opened Security in this tab",
+    "/settings#security",
+    where(),
+  );
 
   const refusedBeforeReload = flow.count("POST osn-api /token 400");
   await flow.step(

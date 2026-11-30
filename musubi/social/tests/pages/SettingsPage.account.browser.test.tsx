@@ -52,6 +52,7 @@ vi.mock("../../src/lib/authClients", () => ({
   recoveryClient: {},
   registrationClient: { checkHandle: () => Promise.resolve(true) },
   passkeysClient: {},
+  sessionsClient: {},
   stepUpClient: {},
   totpClient: {},
   accountClient: {},

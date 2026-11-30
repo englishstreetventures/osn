@@ -78,6 +78,21 @@ vi.mock("../../src/lib/authClients", () => ({
   },
   // Enrolled, so the step-up offers the authenticator, whose step is the code row.
   totpClient: { status: () => Promise.resolve({ enrolled: true }) },
+  sessionsClient: {
+    list: () =>
+      Promise.resolve({
+        sessions: [
+          {
+            id: "aaaa000000000001",
+            uaLabel: "Firefox on macOS",
+            createdAt: 1_700_000_000,
+            lastUsedAt: 1_700_000_100,
+            expiresAt: 1_702_592_000,
+            isCurrent: true,
+          },
+        ],
+      }),
+  },
   recoveryClient: {
     getRecoveryCodesStatus: () =>
       Promise.resolve({ active: fixture.codes, total: fixture.codes, generatedAt: null }),

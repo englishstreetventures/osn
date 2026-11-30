@@ -1,11 +1,12 @@
 import {
   describeAuthError,
+  type SecurityEventKind,
   type SecurityEventsClient,
   type SecurityEventSummary,
   type StepUpClient,
   type TotpClient,
 } from "@osn/client";
-import { Button } from "@shared/ui/ui/button";
+import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
 import { createEffect, createResource, createSignal, For, Show } from "solid-js";
 
@@ -34,12 +35,16 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  *   opens `StepUpDialog` (passkey or OTP). On success the step-up token
  *   is posted to `/account/security-events/ack-all`, which clears every
  *   unacked event in one call.
- * - The UI removes rows optimistically from a local signal after
- *   a successful ack. No follow-up GET to the list endpoint — the server
- *   is already consistent and the refetch wasted a rate-limit slot.
- * - `kind` is a bounded string union; the headline switch falls through to
- *   a generic message so a forward-compatible server can ship a new kind
- *   before the client learns about it.
+ * - After an acknowledgement the list is read once more, and what it holds
+ *   stays on screen: osn-api keeps an email change unacknowledged for a
+ *   while after it, and acknowledges events the banner never drew. One read
+ *   per acknowledgement, each behind a step-up.
+ * - Each kind has a headline of its own (`HEADLINES`), all in the one warning
+ *   tone; a kind the client does not list gets a general one, so osn-api can
+ *   ship a new kind before the client learns of it.
+ * - The footer says what to do about an event the reader does not recognise,
+ *   and links to where they can do it when the host says where
+ *   (`securityHref`).
  */
 
 export interface SecurityEventsBannerProps {
@@ -60,6 +65,13 @@ export interface SecurityEventsBannerProps {
   /** Product name shown in this banner's copy — e.g. "Musubi". */
   productName: string;
   /**
+   * Where the person can act on an event they do not recognise: the host's
+   * security settings, where they sign out devices and remove factors (Musubi:
+   * `/settings#security`). Given, the footer's sentence ends in a link there,
+   * in the same tab. Omitted, the sentence names no place.
+   */
+  securityHref?: string;
+  /**
    * Reports how many events the banner is showing, whenever that settles: 0
    * when the account has none, 0 when the list could not be read, and 0 again
    * once an acknowledgement clears them.
@@ -76,34 +88,67 @@ function formatTs(ts: number): string {
   return new Date(ts * 1000).toLocaleString();
 }
 
-function headlineFor(kind: SecurityEventSummary["kind"], productName: string): string {
-  switch (kind) {
-    case "recovery_code_generate":
-      return `Your ${productName} recovery codes were regenerated`;
-    case "recovery_code_consume":
-      return `A recovery code was used on your ${productName} account`;
-    case "recovery_link_declined":
-      return `A request to get back into your ${productName} account was turned down`;
-    case "step_up_link_declined":
-      return `A request to confirm a sensitive action on your ${productName} account was turned down`;
-    default:
-      return "Security event on your account";
-  }
+/**
+ * Each kind's headline, in plain words, all in the one warning tone (the
+ * owner's D18 A). Where osn-api emails a notice for the kind, the headline is
+ * that email's subject (`shared/email/src/templates/security.ts`), so the two
+ * say the same thing. A `Record`, so a kind the client lists without a
+ * headline fails the type check.
+ */
+const HEADLINES = {
+  recovery_code_generate: (p) => `Your ${p} recovery codes were regenerated`,
+  recovery_code_consume: (p) => `A recovery code was used on your ${p} account`,
+  recovery_code_lockout: (p) => `Too many wrong recovery codes were tried on your ${p} account`,
+  account_recovered: (p) => `Your ${p} account was recovered`,
+  recovery_otp_lockout: (p) =>
+    `Too many wrong numbers were entered on links to get back into your ${p} account`,
+  recovery_link_declined: (p) => `A request to get back into your ${p} account was turned down`,
+  step_up_link_lockout: (p) =>
+    `Too many wrong numbers were entered on links to confirm an action on your ${p} account`,
+  step_up_link_declined: (p) =>
+    `A request to confirm a sensitive action on your ${p} account was turned down`,
+  passkey_register: (p) => `A passkey was added to your ${p} account`,
+  passkey_delete: (p) => `A passkey was removed from your ${p} account`,
+  passkey_reclaimed: (p) =>
+    `A passkey was removed from your ${p} account to make room for a new one`,
+  recovery_disowned: (p) =>
+    `A recovery of your ${p} account was undone, and every device was signed out`,
+  totp_enrolled: (p) => `An authenticator app was added to your ${p} account`,
+  totp_disabled: (p) => `The authenticator app on your ${p} account was removed`,
+  cross_device_login: (p) => `A new device signed in to your ${p} account`,
+  account_deletion_scheduled: (p) => `Your ${p} account is scheduled for deletion`,
+  account_deletion_cancelled: (p) => `Your ${p} account will not be deleted`,
+  account_deletion_completed: (p) => `Your ${p} account has been deleted`,
+  app_deletion_scheduled: (p) => `Your data in an app you use with ${p} is scheduled for deletion`,
+  app_deletion_cancelled: (p) => `Your data in an app you use with ${p} will not be deleted`,
+  app_deletion_completed: (p) => `Your data in an app you use with ${p} has been deleted`,
+  email_changed: (p) => `The email on your ${p} account was changed`,
+} satisfies Record<SecurityEventKind, (product: string) => string>;
+
+/**
+ * The event's headline, or a general one for a kind this client does not
+ * list: osn-api types `kind` as a plain string, so it can send a kind before
+ * the client learns of it.
+ */
+function headlineFor(kind: string, productName: string): string {
+  return Object.hasOwn(HEADLINES, kind)
+    ? HEADLINES[kind as SecurityEventKind](productName)
+    : `Something changed on your ${productName} account`;
 }
 
 export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
-  // `events` loads once on mount. Further updates are local-optimistic
-  // — a successful ack-all empties `localEvents` without re-hitting the list
-  // endpoint, which would otherwise burn a rate-limit slot per click.
-  const [serverEvents] = createResource(async () => {
+  // `events` loads once on mount, and once more after each acknowledgement:
+  // osn-api acknowledges every event it holds except an email change still in
+  // its hold, which stays on show whatever is acknowledged, and an event the
+  // banner never drew may have been acknowledged with the rest. What the list
+  // says afterwards is what stays on screen.
+  const [serverEvents, { mutate }] = createResource(async () => {
     const res = await props.client.list();
     return res.events;
   });
-  const [localRemovedAll, setLocalRemovedAll] = createSignal(false);
   const visibleEvents = (): readonly SecurityEventSummary[] => {
-    if (localRemovedAll()) return [];
-    // `.error` before `serverEvents()`: reading a rejected resource rethrows,
-    // and this component renders inside an application shell.
+    // `.error` before the value: reading a rejected resource rethrows, and
+    // this component renders inside an application shell.
     if (serverEvents.error) return [];
     return serverEvents() ?? [];
   };
@@ -124,11 +169,11 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
     setBusy(true);
     setError(null);
     try {
-      await props.client.acknowledgeAll({
-        stepUpToken: token.token,
-      });
-      setLocalRemovedAll(true);
+      await props.client.acknowledgeAll({ stepUpToken: token.token });
+      mutate((await props.client.list()).events);
     } catch (e) {
+      // Whichever call failed, what was shown stays, with the reason: which
+      // events osn-api still holds is known only from the list.
       setError(describeAuthError(e));
     } finally {
       setBusy(false);
@@ -154,7 +199,10 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
             <For each={visibleEvents()}>
               {(event: SecurityEventSummary) => (
                 <div class="flex flex-col gap-0.5">
-                  <span class="text-ui-ink text-ui-sm font-medium">
+                  <span
+                    data-testid="security-event-headline"
+                    class="text-ui-ink text-ui-sm font-medium"
+                  >
                     {headlineFor(event.kind, props.productName)}
                   </span>
                   <span class="text-ui-xs text-ui-ink-secondary">
@@ -164,10 +212,24 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
                 </div>
               )}
             </For>
-            <span class="text-ui-xs text-ui-ink-secondary">
-              If you don't recognise this, review your active sessions and rotate your credentials.
-              Acknowledging requires a fresh passkey or OTP check.
-            </span>
+            <p class="text-ui-xs text-ui-ink-secondary">
+              If this wasn't you, sign out the devices you don't know and remove anything you didn't
+              add
+              <Show when={props.securityHref} fallback=".">
+                {(href) => (
+                  <>
+                    , in{" "}
+                    <a href={href()} class={buttonVariants({ variant: "link", size: "inline" })}>
+                      your security settings
+                    </a>
+                    .
+                  </>
+                )}
+              </Show>
+            </p>
+            <p class="text-ui-xs text-ui-ink-secondary">
+              To put these away, choose Acknowledge and confirm it's you.
+            </p>
             <div class="flex justify-end">
               <Button
                 variant="outline"

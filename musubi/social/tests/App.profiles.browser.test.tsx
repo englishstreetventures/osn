@@ -55,6 +55,12 @@ const control = vi.hoisted(() => ({
   release: null as null | (() => void),
   /** When set, `switchProfile` waits on it. */
   heldSwitch: null as null | (() => void),
+  /** How many times `logout` was called. */
+  logouts: 0,
+  /** When set, `logout` rejects with it. */
+  logoutFails: null as unknown,
+  /** What `logout` resolves: whether osn-api cleared the session. */
+  logoutCleared: true,
   set: null as null | {
     profiles: (list: Profile[]) => void;
     active: (id: string | null) => void;
@@ -92,7 +98,12 @@ vi.mock("@osn/client/solid", async () => {
       activeProfileId: active,
       pendingDeletion: () => false,
       login: () => undefined,
-      logout: () => Promise.resolve(),
+      logout: () => {
+        control.logouts += 1;
+        return control.logoutFails
+          ? Promise.reject(control.logoutFails)
+          : Promise.resolve(control.logoutCleared);
+      },
       handleCallback: () => Promise.resolve(),
       adoptSession: () => Promise.resolve(),
       switchProfile: (id: string) =>
@@ -252,6 +263,9 @@ beforeEach(() => {
   control.heldSwitch = null;
   control.hold = false;
   control.release = null;
+  control.logouts = 0;
+  control.logoutFails = null;
+  control.logoutCleared = true;
   signIn([ALICE, WORK]);
 });
 
@@ -271,6 +285,59 @@ afterEach(async () => {
   document.documentElement.classList.remove("dark");
 });
 
+describe("the account menu's Sign out", () => {
+  /** Every toast on the page, by its message. */
+  const toastTexts = () =>
+    [...document.querySelectorAll<HTMLElement>("[data-toast-id] .ui-toast__message")].map((t) =>
+      t.textContent?.trim(),
+    );
+
+  // Both shells are drawn from one menu; whichever ran it, one toast says so.
+  it.each([
+    ["the top bar", "header", 390, 844],
+    ["the rail", "aside", 1440, 900],
+  ] as const)("from %s signs out once and says so in one toast", async (_, shell, w, h) => {
+    await page.viewport(w, h);
+    renderApp("/");
+    await (shell === "header" ? topBarChunks() : railChunks());
+    await openMenu(shell);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+
+    await waitFor(() => expect(toastTexts()).toContain("Signed out"));
+    expect(control.logouts).toBe(1);
+    expect(toastTexts()).toEqual(["Signed out"]);
+  });
+
+  // osn-api never answered, so its cookies may stand and a reload can sign
+  // the browser back in: the toast must not say "Signed out".
+  it("says the browser may still be signed in, in one toast, when osn-api was not reached", async () => {
+    control.logoutCleared = false;
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await openMenu("aside");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+
+    await waitFor(() => expect(toastTexts()).toHaveLength(1));
+    expect(toastTexts()).toEqual([
+      "We couldn't reach Musubi, so this browser may still be signed in. Reload and sign out again.",
+    ]);
+  });
+
+  it("says it could not sign out, in one toast, when signing out fails", async () => {
+    control.logoutFails = new Error("storage unavailable");
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await openMenu("aside");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+
+    await waitFor(() => expect(toastTexts()).toHaveLength(1));
+    expect(toastTexts()).toEqual(["Couldn't sign out. Try again."]);
+    expect(control.logouts).toBe(1);
+  });
+});
+
 describe("the account menu's Add a profile", () => {
   it("is offered in both shells' menus, and opens the create sheet with focus inside it", async () => {
     await page.viewport(390, 844);
@@ -283,13 +350,13 @@ describe("the account menu's Add a profile", () => {
     await page.viewport(1440, 900);
     await railChunks();
     const add = await openMenu("aside");
-    // After the profile rows, before Log out.
+    // After the profile rows, before Sign out.
     const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')];
     expect(items.map((item) => item.textContent?.trim())).toEqual([
       expect.stringContaining("Alice@alice"),
       expect.stringContaining("@alice_work"),
       "Add a profile",
-      "Log out",
+      "Sign out",
     ]);
     await userEvent.click(add);
     const dialog = await openedSheet();

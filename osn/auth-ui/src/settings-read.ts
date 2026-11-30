@@ -63,6 +63,12 @@ export interface SettingsRead<T> {
    */
   rows?(): number;
   /**
+   * Each placeholder row's kind, in order, where the host keeps them, for a
+   * view whose rows differ in height (`SessionsView`: `"current"` for this
+   * device's, which ends in a tag). Omitted or `undefined`, the view guesses.
+   */
+  rowKinds?(): readonly string[] | undefined;
+  /**
    * Called just before a request that may change what this read shows. Call
    * what it returns once, when that request settles, with how it ended.
    * `steppedUp: false` says the request ran no step-up of its own (an

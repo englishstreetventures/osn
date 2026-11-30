@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { OsnApiError, type PasskeySummary } from "@osn/client";
+import { OsnApiError, type PasskeySummary, type SessionSummary } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createRoot, createSignal, Show } from "solid-js";
@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * show a row a write may have changed, as listed in the branch's plan
  * (F2, F4–F13, F16, F17, F19, F20). The real section, the real `@osn/auth-ui` views and the
  * real cache; only the clients are fakes, answering from `server`, which a
- * test changes as the API would. Each read answers what the server held when
+ * test changes as the API would. The S cases hold the session list in the
+ * same way. Each read answers what the server held when
  * it was sent, so a read held across a write answers the rows before it.
  *
  * The cross-account and scope cases are in `SecurityCacheScope.browser.test.tsx`,
@@ -30,7 +31,8 @@ const server = vi.hoisted(() => ({
     total: number;
     generatedAt: number | null;
   },
-  /** Reads held until `release`, by name: `passkeys`, `totp`, `recovery`. */
+  sessions: [] as SessionSummary[],
+  /** Reads held until `release`, by name: `passkeys`, `totp`, `recovery`, `sessions`. */
   hold: new Set<string>(),
   held: [] as { name: string; go: () => void }[],
   /** A read that fails, by name, with this error. */
@@ -40,7 +42,7 @@ const server = vi.hoisted(() => ({
   heldWrites: [] as (() => void)[],
   /** The next write throws this; `commit` says whether it changed the server first. */
   writeError: null as null | { error: unknown; commit: boolean },
-  reads: { passkeys: 0, totp: 0, recovery: 0 } as Record<string, number>,
+  reads: { passkeys: 0, totp: 0, recovery: 0, sessions: 0 } as Record<string, number>,
   nextId: 0,
 }));
 
@@ -77,6 +79,8 @@ vi.mock("../../src/lib/authClients", () => {
       delete: ({ id }: { id: string }) =>
         write(() => {
           server.passkeys = server.passkeys.filter((p) => p.id !== id);
+          // As osn-api does: every other device is signed out.
+          server.sessions = server.sessions.filter((s) => s.isCurrent);
           return { success: true, remaining: server.passkeys.length };
         }),
       registerBegin: () => Promise.resolve({ challenge: "abc" }),
@@ -108,6 +112,19 @@ vi.mock("../../src/lib/authClients", () => {
       disable: () =>
         write(() => {
           server.totp = { enrolled: false, label: null, lastUsedAt: null, createdAt: null };
+          return { success: true };
+        }),
+    },
+    sessionsClient: {
+      list: () => read("sessions", () => ({ sessions: server.sessions })),
+      revoke: ({ id }: { id: string }) =>
+        write(() => {
+          server.sessions = server.sessions.filter((s) => s.id !== id);
+          return { revokedSelf: false };
+        }),
+      revokeAllOther: () =>
+        write(() => {
+          server.sessions = server.sessions.filter((s) => s.isCurrent);
           return { success: true };
         }),
     },
@@ -167,6 +184,15 @@ const key = (id: string, label: string): PasskeySummary => ({
   backupState: false,
   createdAt: 1_700_000_000,
   lastUsedAt: null,
+});
+
+const device = (id: string, uaLabel: string, isCurrent: boolean): SessionSummary => ({
+  id,
+  uaLabel,
+  createdAt: 1_700_000_000,
+  lastUsedAt: 1_700_000_100,
+  expiresAt: 1_702_592_000,
+  isCurrent,
 });
 
 // The session `AuthProvider` would hold. A getter reads the signal, so a new
@@ -263,13 +289,18 @@ beforeEach(() => {
   server.passkeys = [key("pk_a", "Work laptop"), key("pk_b", "Phone")];
   server.totp = { enrolled: false, label: null, lastUsedAt: null, createdAt: null };
   server.recovery = { active: 8, total: 10, generatedAt: 1_700_000_000 };
+  server.sessions = [
+    device("aaaa000000000001", "Safari on iOS", false),
+    device("aaaa000000000002", "Chrome on Windows", false),
+    device("aaaa000000000003", "Firefox on macOS", true),
+  ];
   server.hold.clear();
   server.held.length = 0;
   server.failRead.clear();
   server.holdWrites = false;
   server.heldWrites.length = 0;
   server.writeError = null;
-  server.reads = { passkeys: 0, totp: 0, recovery: 0 };
+  server.reads = { passkeys: 0, totp: 0, recovery: 0, sessions: 0 };
   server.nextId = 0;
   setShown(true);
   // A session object of this test's own: a new scope, an empty cache.
@@ -943,5 +974,100 @@ describe("what never enters the cache", () => {
     await settle();
     const memory = [held(authenticatorStatus), held(recoveryCodesStatus), held(passkeyList)].join();
     for (const code of CODES) expect(memory).not.toContain(code);
+  });
+});
+
+describe("the account's sessions, after Recovery codes", () => {
+  /** A row's Sign out, named by its device. */
+  const signOut = (name: string) => screen.findByRole("button", { name: `Sign out ${name}` });
+
+  it("S1: are listed after Recovery codes, this device first, with no Sign out on it", async () => {
+    mountTab();
+    await landed();
+    await screen.findByText("Safari on iOS");
+
+    const headings = screen.getAllByRole("heading").map((h) => h.textContent);
+    expect(headings.indexOf("Active sessions")).toBeGreaterThan(headings.indexOf("Recovery codes"));
+    const first = screen
+      .getAllByRole("listitem")
+      .find((li) => /on (iOS|Windows|macOS)/.test(li.textContent ?? ""))!;
+    expect(first.textContent).toContain("Firefox on macOS");
+    expect(within(first).getByText("This device")).toBeTruthy();
+    expect(within(first).queryByRole("button")).toBeNull();
+  });
+
+  it("S2: a device signed out leaves at once, and only the session list is read again", async () => {
+    mountTab();
+    await landed();
+    const before = { ...server.reads };
+    server.hold.add("sessions");
+    fireEvent.click(await signOut("Safari on iOS"));
+
+    await waitFor(() => expect(server.sessions).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText("Safari on iOS")).toBeNull());
+    expect(screen.getByText("Chrome on Windows")).toBeTruthy();
+    // No step-up ran: no factor's "Last used" moved, so nothing else is read.
+    await waitFor(() => expect(server.reads.sessions).toBe(before.sessions! + 1));
+    expect(server.reads.passkeys).toBe(before.passkeys);
+    expect(server.reads.totp).toBe(before.totp);
+    expect(server.reads.recovery).toBe(before.recovery);
+
+    // Shown again with its read still out: the signed-out device never comes back.
+    const watch = watchDrawn();
+    leave();
+    comeBack();
+    await settle();
+    expect(watch.drew("Safari on iOS")).toBe(false);
+    watch.stop();
+  });
+
+  it("S3: Sign out everywhere else asks in a sheet, then leaves only this device", async () => {
+    mountTab();
+    await landed();
+    await screen.findByText("Chrome on Windows");
+    fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere else" }));
+    const sheet = await screen.findByRole("dialog", { name: "Sign out every other device?" });
+    expect(server.sessions).toHaveLength(3);
+    fireEvent.click(within(sheet).getByRole("button", { name: "Sign out everywhere else" }));
+
+    await waitFor(() =>
+      expect(server.sessions.map((s) => s.uaLabel)).toEqual(["Firefox on macOS"]),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.queryByText("Safari on iOS")).toBeNull();
+    expect(screen.queryByText("Chrome on Windows")).toBeNull();
+    expect(screen.getByText("This device")).toBeTruthy();
+  });
+
+  it("S4: shown again, draws the devices it had at once, and the read behind them", async () => {
+    mountTab();
+    await landed();
+    await screen.findByText("Chrome on Windows");
+    server.sessions = server.sessions.filter((s) => s.uaLabel !== "Chrome on Windows");
+    server.hold.add("sessions");
+    leave();
+    const watch = watchDrawn();
+    comeBack();
+    expect(screen.getByText("Chrome on Windows")).toBeTruthy();
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+    await release("sessions");
+    await waitFor(() => expect(screen.queryByText("Chrome on Windows")).toBeNull());
+    watch.stop();
+  });
+
+  // osn-api signs every other device out when a passkey is removed: the
+  // panel reads its list again rather than keep drawing them.
+  it("S5: a passkey removed reads the sessions again, and the devices it signed out leave", async () => {
+    mountTab();
+    await landed();
+    await screen.findByText("Chrome on Windows");
+    const before = server.reads.sessions!;
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Work laptop" }));
+    await passStepUp();
+    await waitFor(() => expect(server.passkeys).toHaveLength(1));
+
+    await waitFor(() => expect(server.reads.sessions).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.queryByText("Chrome on Windows")).toBeNull());
+    expect(screen.getByText("This device")).toBeTruthy();
   });
 });

@@ -56,7 +56,12 @@ interface AuthContextValue {
    * fails: the deletion stands, and the next renewal of a request settles it.
    */
   renewSession: (options?: { readonly pending?: boolean }) => Promise<void>;
-  logout: () => Promise<void>;
+  /**
+   * Signs out: resolves `true` once osn-api answered and cleared its cookies,
+   * `false` when it could not be reached or failed. The page is signed out
+   * either way, but after `false` a reload can sign this browser back in.
+   */
+  logout: () => Promise<boolean>;
   /**
    * Persists a Session obtained out of band — a sign-in, or the ordinary
    * session a new account's cookie renews into once its first passkey is in —
@@ -249,10 +254,11 @@ export function AuthProvider(props: AuthProviderProps) {
   });
 
   const logout = async () => {
-    await run(Effect.flatMap(OsnAuth, (auth) => auth.logout()));
+    const reached = await run(Effect.flatMap(OsnAuth, (auth) => auth.logout()));
     await refetchSession();
     clearProfiles();
     setActiveProfileId(null);
+    return reached;
   };
 
   const adoptSession = async (next: Session) => {

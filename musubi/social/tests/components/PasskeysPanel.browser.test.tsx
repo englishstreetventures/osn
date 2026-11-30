@@ -77,6 +77,21 @@ vi.mock("../../src/lib/authClients", () => ({
     emailStatus: () => new Promise(() => {}),
   },
   totpClient: { status: () => Promise.resolve({ enrolled: false }) },
+  sessionsClient: {
+    list: () =>
+      Promise.resolve({
+        sessions: [
+          {
+            id: "aaaa000000000001",
+            uaLabel: "Firefox on macOS",
+            createdAt: 1_700_000_000,
+            lastUsedAt: 1_700_000_100,
+            expiresAt: 1_702_592_000,
+            isCurrent: true,
+          },
+        ],
+      }),
+  },
   recoveryClient: {
     getRecoveryCodesStatus: () => Promise.resolve({ active: 10, total: 10, generatedAt: null }),
     generateRecoveryCodes: () => new Promise(() => {}),
