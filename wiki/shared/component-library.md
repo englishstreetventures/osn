@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Component Library (Zaidan)
@@ -132,15 +132,17 @@ osn/auth-ui/src/
 │                             (RecoveryLoginForm and TurnstileWidget are barrel-only)
 ├── AuthHeader.tsx          ← Button, DialogHeader, DialogTitle — a sign-in or create-account view's title row,
 │                             and every package dialog's: the title alone, centred
-├── ViewParts.tsx           ← Button, DialogActions — ViewStep, a step's body and its footer in a dialog,
-│                             or its action and links on a page (not exported)
-├── SignIn.tsx              ← AuthHeader, ViewStep, Button, Field, Input, Notice
-├── Register.tsx            ← AuthHeader, ViewStep, Button, Field, InfoPopover, Input, Label, Notice, UsernameInput
+├── ViewParts.tsx           ← Button, Notice, DialogActions — ViewStep, a step's body and its footer in a dialog,
+│                             or its action and links on a page; NoPasskeyHelp, what a browser that cannot
+│                             use passkeys is told; the "Passkey added" words (not exported)
+├── SignIn.tsx              ← AuthHeader, ViewStep, NoPasskeyHelp, Button, Field, Input, Notice
+├── Register.tsx            ← AuthHeader, ViewStep, NoPasskeyHelp, Button, Field, InfoPopover, Input, Label, Notice, UsernameInput
 ├── CheckEmailView.tsx      ← Button, Notice — the wait after a flow emails a link
 ├── ConfirmLinkPage.tsx     ← Button, Card, Notice — the page an emailed link opens
 ├── pairing-code.ts         ← isPairingCode: the number's format, for every view that draws one (not exported)
 ├── CreateProfileForm.tsx   ← UsernameInput, ViewStep
-├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ChangeEmailForm.tsx  ← OtpInput; the first two ViewStep, StepUpDialog AuthHeader
+├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ChangeEmailForm.tsx  ← OtpInput; the first two ViewStep, StepUpDialog AuthHeader,
+│                             RecoveryLoginForm NoPasskeyHelp
 ├── TotpView.tsx            ← OtpInput, RowPlaceholder, SettingsRow
 ├── PasskeysView.tsx  SessionsView.tsx  ← RowPlaceholder, SettingsRow
 ├── RecoveryCodesView.tsx   ← Card (the codes' well), Skeleton; AuthHeader and ViewStep for "Generate a new set?"
@@ -2496,6 +2498,15 @@ For a host:
   (`@osn/client`), never the error's own `message` (`osn/auth-ui/DESIGN.md`
   §7). An answer that is not a failure takes the host's own line: `Register`
   says when the request has sent every link it may.
+- Pass `linkLimit`, the links one request may send in all, to state the
+  request's limit from the first moment: "We can send up to 3 links for this
+  request." It is the rule osn-api keeps on every request
+  (`EMAIL_LINK_MAX_SENDS`), the same whatever the address, so it never says
+  whether an account exists. `RecoveryLoginForm` passes
+  `LINK_SENDS_PER_REQUEST` (`osn/auth-ui/src/link-lockout.ts`), which
+  `tests/link-lockout.contract.test.ts` holds to osn-api's value. The line sits
+  above the junk-mail line, outside the live region, and goes once the link
+  expires.
 - Recovery allows three links a day per account from one client address, and
   three Resends a day per account (`osn/api/src/services/auth/constants.ts`),
   so its host passes a longer `resendWaitSeconds` than the default:

@@ -1,10 +1,10 @@
 import { hasPendingRecovery } from "@osn/auth-ui/pending-recovery";
 import { forgetDraft, forgetEnrolling, hasPendingSignUp } from "@osn/auth-ui/pending-sign-up";
 import { Register } from "@osn/auth-ui/Register";
-import { SignIn } from "@osn/auth-ui/SignIn";
+import { SignIn, type RecoveryHold } from "@osn/auth-ui/SignIn";
 import { useAuth } from "@osn/client/solid";
 import { Dialog } from "@shared/ui/ui/dialog";
-import { createEffect, onMount } from "solid-js";
+import { createEffect, createSignal, onMount } from "solid-js";
 
 import { PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { registrationClient, loginClient, recoveryClient } from "../lib/authClients";
@@ -42,6 +42,13 @@ export function AuthDialogs(props: {
   onCloseAutoFocus?: (event: Event) => void;
 }) {
   const { session } = useAuth();
+
+  // While the sign-in view holds a recovery session, a close would lose a
+  // session the person has just proved they own. The dialog refuses Escape, a
+  // press outside and a drag then, and Escape and a press run the view's
+  // Cancel, which asks first. A focus moving outside asks nothing.
+  const [recoveryHold, setRecoveryHold] = createSignal<RecoveryHold | null>(null);
+  const askBeforeLeaving = () => recoveryHold()?.cancel?.();
 
   // The dialog a cross-link is waiting to open. Kobalte runs a content's
   // `onCloseAutoFocus` as it unmounts, after its exit motion, so that is
@@ -113,6 +120,11 @@ export function AuthDialogs(props: {
         <ResponsiveDialogContent
           onOpenAutoFocus={focusDialog}
           onCloseAutoFocus={openAfterClose("register")}
+          dismissible={recoveryHold() === null}
+          onEscapeKeyDown={askBeforeLeaving}
+          onInteractOutside={(event) => {
+            if (!(event.detail.originalEvent instanceof FocusEvent)) askBeforeLeaving();
+          }}
         >
           <SignIn
             host="dialog"
@@ -128,6 +140,7 @@ export function AuthDialogs(props: {
               swapTo = "register";
               props.onShowSignInChange(false);
             }}
+            onHoldChange={setRecoveryHold}
           />
         </ResponsiveDialogContent>
       </Dialog>

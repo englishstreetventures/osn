@@ -126,6 +126,14 @@ export interface CheckEmailViewProps {
    * Absent, the line names no product.
    */
   productName?: string;
+  /**
+   * How many links the request may send in all, its first included. Given, a
+   * standing line says so from the first moment ("We can send up to 3 links
+   * for this request."), above the junk-mail line and outside the live
+   * region, until the link expires. It states the rule, the same for every
+   * address, and never counts what was sent. Absent, no line.
+   */
+  linkLimit?: number;
 }
 
 const DEFAULT_WAIT_SECONDS = 30;
@@ -365,6 +373,17 @@ export function CheckEmailView(props: CheckEmailViewProps) {
               {NUMBER_CAPTION[PAIRING_MODE[props.purpose]]}
             </p>
           </div>
+        )}
+      </Show>
+
+      {/* The request's limit, standing from the first moment, so the person
+          knows it before spending a Resend. Outside the live region, and gone
+          once the link has expired: a new link starts a new request. */}
+      <Show when={!expired() && props.linkLimit}>
+        {(limit) => (
+          <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
+            We can send up to {limit()} {limit() === 1 ? "link" : "links"} for this request.
+          </p>
         )}
       </Show>
 

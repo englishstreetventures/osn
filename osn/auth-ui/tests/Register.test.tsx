@@ -1759,7 +1759,13 @@ describe("Register component", () => {
       ));
       // No form fields render; only the fallback copy.
       expect(screen.queryByLabelText(/Email/)).toBeNull();
-      expect(screen.getByText(/needs a passkey or security key/i)).toBeTruthy();
+      expect(
+        screen.getByText(
+          /You need a passkey to create a Musubi account, and this browser can't use one/i,
+        ),
+      ).toBeTruthy();
+      expect(screen.getByText(/open it in your browser instead/i)).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/WebAuthn|FIDO2|QR|ceremony|cross-device/i);
       expect(stub.beginRegistration).not.toHaveBeenCalled();
     });
   });

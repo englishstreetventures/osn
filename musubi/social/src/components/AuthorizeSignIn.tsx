@@ -33,6 +33,7 @@ export function AuthorizeSignIn(props: {
   initialMode?: "signIn" | "register";
 }) {
   const [mode, setMode] = createSignal<"signIn" | "register">(props.initialMode ?? "signIn");
+  const [holdingRecovery, setHoldingRecovery] = createSignal(false);
 
   return (
     <AuthProvider auth={osnAuth}>
@@ -49,18 +50,23 @@ export function AuthorizeSignIn(props: {
               turnstileSiteKey={TURNSTILE_SITEKEY}
               productName={PRODUCT_NAME}
               onSuccess={() => props.onSuccess()}
+              onHoldChange={(hold) => setHoldingRecovery(hold !== null)}
             />
-            <p class="text-muted-foreground text-body mt-6 text-center">
-              No account yet?{" "}
-              <Button
-                variant="link"
-                size="inline"
-                type="button"
-                onClick={() => setMode("register")}
-              >
-                Create one
-              </Button>
-            </p>
+            {/* Gone while a recovery session is held: the swap would unmount
+                sign-in and lose a session the person has just proved they own. */}
+            <Show when={!holdingRecovery()}>
+              <p class="text-muted-foreground text-body mt-6 text-center">
+                No account yet?{" "}
+                <Button
+                  variant="link"
+                  size="inline"
+                  type="button"
+                  onClick={() => setMode("register")}
+                >
+                  Create one
+                </Button>
+              </p>
+            </Show>
           </>
         }
       >

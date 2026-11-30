@@ -63,3 +63,11 @@ export function lockoutRule(purpose: CheckEmailPurpose): string {
     rule.scope === "address" ? "links to this address" : "links like this one for this account";
   return `After ${rule.wrong} wrong numbers in ${window}, ${links} stop for up to ${window}.`;
 }
+
+/**
+ * How many links one emailed-link request may send, its first included: the
+ * cap osn-api keeps on every request (`EMAIL_LINK_MAX_SENDS`), whether or not
+ * the address has an account, so a waiting screen can state it for anyone.
+ * `tests/link-lockout.contract.test.ts` fails when the two differ.
+ */
+export const LINK_SENDS_PER_REQUEST = 3;

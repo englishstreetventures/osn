@@ -1,4 +1,5 @@
 import { Button } from "@shared/ui/ui/button";
+import { Notice } from "@shared/ui/ui/notice";
 import { children as resolveChildren, Show, type JSX } from "solid-js";
 
 import { DialogActions } from "./DialogActions";
@@ -41,6 +42,8 @@ export interface ViewStepProps {
   onCancel?: () => void;
   /** True while a call the view started runs, so nothing leaves the view meanwhile. */
   cancelDisabled?: boolean;
+  /** Ids that describe Cancel, for a step that asks a question (`DialogActions`). */
+  cancelDescribedBy?: string;
 }
 
 /**
@@ -80,7 +83,11 @@ export function ViewStep(props: ViewStepProps) {
         </div>
       </Show>
       <Show when={props.onCancel || props.action}>
-        <DialogActions onCancel={props.onCancel} cancelDisabled={props.cancelDisabled}>
+        <DialogActions
+          onCancel={props.onCancel}
+          cancelDisabled={props.cancelDisabled}
+          cancelDescribedBy={props.cancelDescribedBy}
+        >
           {props.action}
         </DialogActions>
       </Show>
@@ -138,5 +145,40 @@ export function SwitchLine(props: {
         {props.action}
       </Button>
     </p>
+  );
+}
+
+/**
+ * Once a passkey is added and the person is still signed out, the heading and
+ * line of that step: `Register`'s added end and `RecoveryLoginForm`'s
+ * `enrolled` step, one meaning in one set of words.
+ */
+export const PASSKEY_ADDED_HEADING = "Passkey added";
+export const PASSKEY_ADDED_LINE =
+  "You're not signed in yet. Sign in with your new passkey to finish.";
+
+/**
+ * What a browser that cannot use passkeys is told, wherever a passkey is the
+ * way on (`SignIn`, `Register`, `RecoveryLoginForm`'s chooser): the view's own
+ * lead in an info `Notice`, then the ways forward that work, in plain words.
+ * It names no API and offers nothing that needs the passkey support this
+ * browser lacks, such as a phone's QR code or a security key.
+ */
+export function NoPasskeyHelp(props: { lead: JSX.Element }) {
+  const line = "text-ui-sm leading-ui-snug text-ui-ink-secondary";
+  return (
+    <div class="flex flex-col gap-2">
+      {/* A blocker that stops the flow here: an info notice, not body copy. */}
+      <Notice tone="info" size="sm">
+        {props.lead}
+      </Notice>
+      <p class={line}>You can:</p>
+      {/* Wrapped lines hang under their text, as Musubi's other lists do. */}
+      <ul class={`${line} list-disc pl-5`}>
+        <li>If this page opened inside another app, open it in your browser instead.</li>
+        <li>Update this browser, then reload this page.</li>
+        <li>Try again on another phone or computer.</li>
+      </ul>
+    </div>
   );
 }

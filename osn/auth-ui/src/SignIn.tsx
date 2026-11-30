@@ -6,17 +6,25 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
-import { createSignal, createUniqueId, Show, onMount } from "solid-js";
+import {
+  batch,
+  createComputed,
+  createEffect,
+  createSignal,
+  createUniqueId,
+  Show,
+  onMount,
+} from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
 import { InlineAction } from "./InlineAction";
 import { describePasskeyError } from "./passkey-errors";
 import { forgetDraft, forgetEnrolling } from "./pending-sign-up";
-import { hasPendingRecovery, RecoveryLoginForm } from "./RecoveryLoginForm";
+import { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";
 import type { RunPasskeyRegistration } from "./StepUpDialog";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
-import { StepLink, stepAction, SwitchLine, ViewStep } from "./ViewParts";
+import { NoPasskeyHelp, StepLink, stepAction, SwitchLine, ViewStep } from "./ViewParts";
 
 /**
  * Shared sign-in component. WebAuthn (passkey or security key) is the only
@@ -33,6 +41,7 @@ type View = "passkey" | "recovery";
 
 // Musubi imports views by subpath, so the recovery wait's probe comes from here.
 export { hasPendingRecovery };
+export type { RecoveryHold };
 
 interface SignInBaseProps {
   client: LoginClient;
@@ -65,6 +74,17 @@ interface SignInBaseProps {
    * form ends with "No account yet? Create one".
    */
   onCreateAccount?: () => void;
+  /**
+   * Told when the recovery view starts holding a restricted recovery session,
+   * and with `null` when it lets go (`RecoveryLoginForm`'s `onHoldChange`).
+   * Meanwhile a close would lose a session the person has just proved they
+   * own: a dialog host refuses Escape, a press outside and a drag
+   * (`dismissible={false}`) and runs `hold.cancel` on Escape and a press
+   * outside, which asks first, as the footer's Cancel does; a page host takes
+   * away its own ways off the view. The page's Cancel in the title row hides
+   * meanwhile.
+   */
+  onHoldChange?: (hold: RecoveryHold | null) => void;
 }
 
 /**
@@ -104,6 +124,9 @@ export function SignIn(props: SignInProps) {
   const [error, setError] = createSignal<(FieldError & { passkey: boolean }) | null>(null);
   const errorId = createUniqueId();
   const [signedIn, setSignedIn] = createSignal(false);
+  // The recovery view's held session, while there is one.
+  const [hold, setHold] = createSignal<RecoveryHold | null>(null);
+  let root: HTMLDivElement | undefined;
   // Turnstile token — REQUIRED only when a sitekey is provided.
   const [turnstileToken, setTurnstileToken] = createSignal<string | null>(null);
   const turnstileOn = () => turnstileEnabled(props.turnstileSiteKey);
@@ -111,10 +134,85 @@ export function SignIn(props: SignInProps) {
   // current one is redeemed by `/login/passkey/begin` (tokens are single-use).
   let resetTurnstile: (() => void) | undefined;
 
+  let continueButton: HTMLButtonElement | undefined;
+  // Where focus waits for Continue to take it, while the verification
+  // challenge has no token yet; null when nothing waits.
+  const [waitingOn, setWaitingOn] = createSignal<HTMLElement | null>(null);
+
+  /**
+   * Moves to `next` with this form's error left behind, and focus on the new
+   * view's marked control (`data-step-focus`): the identifier field, the
+   * recovery chooser's action, or the no-passkey view's action. The passkey
+   * form coming back with the identifier filled in puts focus on Continue
+   * instead, so a phone's keyboard does not rise for a field with nothing left
+   * to type (the owner's "Continue when filled", #2050). Called from handlers
+   * only, so the view is drawn when it looks; the dialog's opening is the
+   * host's, and moves nothing here.
+   */
+  function show(next: View) {
+    batch(() => {
+      setError(null);
+      setView(next);
+      // The passkey form's challenge goes with it, and so does its token: one
+      // held across a recovery may have run out, and the form that comes back
+      // draws a new challenge.
+      if (next !== "passkey") setTurnstileToken(null);
+    });
+    setWaitingOn(null);
+    if (next === "passkey" && identifier().trim() && continueButton) {
+      if (!continueButton.disabled) {
+        continueButton.focus();
+        return;
+      }
+      if (holdForContinue()) return;
+    }
+    root?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
+  }
+
+  /**
+   * While Continue is disabled waiting on the verification challenge's token
+   * (a disabled button takes no focus), the challenge, what Continue waits
+   * on, holds focus: `TurnstileWidget`'s group, `tabindex="-1"`, no mark,
+   * read as "Human verification challenge". Continue takes it once it can,
+   * unless focus leaves the challenge first. False when there is no
+   * challenge to hold it.
+   */
+  function holdForContinue(): boolean {
+    const challenge = root?.querySelector<HTMLElement>('[role="group"][tabindex="-1"]');
+    if (!challenge) return false;
+    challenge.focus();
+    setWaitingOn(challenge);
+    challenge.addEventListener(
+      "focusout",
+      () => {
+        if (waitingOn() === challenge) setWaitingOn(null);
+      },
+      { once: true },
+    );
+    return true;
+  }
+
+  // Continue takes the focus the challenge held for it once it can.
+  createEffect(() => {
+    const held = waitingOn();
+    if (!held || view() !== "passkey" || busy()) return;
+    if (!identifier().trim() || (turnstileOn() && !turnstileToken())) return;
+    setWaitingOn(null);
+    if (document.activeElement === held) continueButton?.focus();
+  });
+
+  // A token that expires, or one a reset drops, disables Continue: if Continue
+  // has focus then, the challenge takes it before the button is disabled, so
+  // it never falls to the page, and hands it back with the next token. A
+  // computation, so it runs before the button is redrawn.
+  createComputed(() => {
+    if (busy() || !turnstileOn() || turnstileToken()) return;
+    if (continueButton && document.activeElement === continueButton) holdForContinue();
+  });
+
   /** The recovery form, with this form's error left behind. */
   function openRecovery() {
-    setError(null);
-    setView("recovery");
+    show("recovery");
   }
 
   /**
@@ -238,7 +336,7 @@ export function SignIn(props: SignInProps) {
   );
 
   return (
-    <div class="flex flex-col">
+    <div class="flex flex-col" ref={root}>
       {/* The one title in the view: the recovery form below draws none, so
           a dialog keeps one name as the view switches. */}
       <Show when={page()} fallback={<AuthHeader host="dialog" title={title()} />}>
@@ -246,7 +344,9 @@ export function SignIn(props: SignInProps) {
           <AuthHeader
             host="page"
             title={title()}
-            onCancel={onPage().onCancel}
+            // Gone while a recovery session is held: leaving the view would
+            // lose it.
+            onCancel={hold() ? undefined : onPage().onCancel}
             cancelLabel={onPage().cancelLabel}
             cancelDisabled={busy()}
           />
@@ -273,6 +373,7 @@ export function SignIn(props: SignInProps) {
               // token, and the widget drops it before the passkey prompt has
               // closed.
               <Button
+                ref={(el: HTMLButtonElement) => (continueButton = el)}
                 type="submit"
                 {...stepAction(props.host)}
                 busy={busy()}
@@ -307,8 +408,13 @@ export function SignIn(props: SignInProps) {
                     autocomplete="username webauthn"
                     autocapitalize="none"
                     spellcheck={false}
+                    data-step-focus
                     value={identifier()}
-                    onInput={(e) => setIdentifier(e.currentTarget.value)}
+                    // Typing in the field the line is about clears the line.
+                    onInput={(e) => {
+                      setIdentifier(e.currentTarget.value);
+                      setError(null);
+                    }}
                     aria-describedby={describedBy(field["aria-describedby"], error() && errorId)}
                     aria-invalid={error()?.invalid || undefined}
                   />
@@ -352,26 +458,16 @@ export function SignIn(props: SignInProps) {
               type="button"
               {...stepAction(props.host)}
               variant={props.host === "dialog" ? "default" : "secondary"}
+              data-step-focus
               onClick={openRecovery}
             >
               Use a recovery code instead
             </Button>
           }
         >
-          {/* A blocker that stops the flow here: an info notice, not body copy. */}
-          <Notice tone="info" size="sm">
-            {props.productName} sign-in needs a passkey or security key, and this browser
-            doesn&apos;t support WebAuthn.
-          </Notice>
-          <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary">You can either:</p>
-          <ul class="text-ui-sm leading-ui-snug text-ui-ink-secondary list-inside list-disc">
-            <li>Sign in on a device that does (iOS 16+, Android 9+, recent desktop browsers).</li>
-            <li>
-              Use your phone via the QR / Bluetooth cross-device flow offered by your password
-              manager on next try.
-            </li>
-            <li>Plug in a FIDO2 security key and reload the page.</li>
-          </ul>
+          <NoPasskeyHelp
+            lead={`You sign in to ${props.productName} with a passkey, and this browser can't use one.`}
+          />
         </ViewStep>
       </Show>
 
@@ -392,7 +488,16 @@ export function SignIn(props: SignInProps) {
             setSignedIn(true);
             props.onSuccess?.();
           }}
-          onCancel={() => setView("passkey")}
+          // Back to sign-in, with the identifier a recovery was granted for
+          // once its passkey is added.
+          onCancel={(signInAs) => {
+            if (signInAs) setIdentifier(signInAs);
+            show("passkey");
+          }}
+          onHoldChange={(next) => {
+            setHold(next);
+            props.onHoldChange?.(next);
+          }}
         />
       </Show>
     </div>

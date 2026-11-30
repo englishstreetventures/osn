@@ -15,10 +15,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 
 vi.mock("@osn/auth-ui/SignIn", () => ({
-  SignIn: (props: { onSuccess?: () => void }) => (
+  SignIn: (props: { onSuccess?: () => void; onHoldChange?: (hold: object | null) => void }) => (
     <div data-testid="signin">
       <button type="button" onClick={() => props.onSuccess?.()}>
         complete sign-in
+      </button>
+      <button type="button" onClick={() => props.onHoldChange?.({})}>
+        hold a recovery session
+      </button>
+      <button type="button" onClick={() => props.onHoldChange?.(null)}>
+        let it go
       </button>
     </div>
   ),
@@ -72,5 +78,19 @@ describe("<AuthorizeSignIn />", () => {
     render(() => <AuthorizeSignIn initialMode="signIn" onSuccess={onSuccess} />);
     fireEvent.click(screen.getByRole("button", { name: /complete sign-in/i }));
     expect(onSuccess).toHaveBeenCalledTimes(2);
+  });
+
+  /**
+   * "Create one" swaps the panel to `Register`, which unmounts `SignIn` and
+   * would lose a recovery session the person has just proved they own. So it
+   * goes while `SignIn` holds one, and comes back once it lets go.
+   */
+  it("hides Create one while sign-in holds a recovery session", () => {
+    render(() => <AuthorizeSignIn initialMode="signIn" onSuccess={() => {}} />);
+    expect(screen.getByRole("button", { name: "Create one" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "hold a recovery session" }));
+    expect(screen.queryByRole("button", { name: "Create one" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "let it go" }));
+    expect(screen.getByRole("button", { name: "Create one" })).toBeTruthy();
   });
 });

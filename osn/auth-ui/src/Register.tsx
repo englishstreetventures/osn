@@ -45,7 +45,14 @@ import {
   type Waiting,
 } from "./pending-sign-up";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
-import { stepAction, SwitchLine, ViewStep } from "./ViewParts";
+import {
+  NoPasskeyHelp,
+  PASSKEY_ADDED_HEADING as ADDED_HEADING,
+  PASSKEY_ADDED_LINE as ADDED_LINE,
+  stepAction,
+  SwitchLine,
+  ViewStep,
+} from "./ViewParts";
 
 type Step = "details" | "verify" | "passkey" | "ran-out" | "added" | "done";
 
@@ -97,9 +104,6 @@ const OLDEST_YEARS = 120;
 const RAN_OUT_HEADING = "This sign-up ran out of time";
 const RAN_OUT_LINE =
   "Your account is saved, but it has no passkey yet. Sign in, choose “Lost your passkey?”, and confirm your email to add one.";
-/** The passkey is in, but this browser holds no session for the account. */
-const ADDED_HEADING = "Your passkey is added";
-const ADDED_LINE = "Sign in with it to finish.";
 /** The passkey is in, and signing the person in failed in a way a retry may mend. */
 const NOT_SIGNED_IN_LINE = "Your passkey is added, but we couldn't sign you in. Try again.";
 /**
@@ -1027,11 +1031,9 @@ export function Register(props: RegisterProps) {
         when={webauthnSupported}
         fallback={
           <ViewStep host={props.host} onCancel={dismiss()}>
-            <Notice tone="info" size="sm">
-              Creating an account on {props.productName} needs a passkey or security key — something
-              this browser doesn&apos;t support. Try a device with WebAuthn (iOS 16+, Android 9+, a
-              recent desktop browser), or plug in a FIDO2 security key.
-            </Notice>
+            <NoPasskeyHelp
+              lead={`You need a passkey to create a ${props.productName} account, and this browser can't use one.`}
+            />
           </ViewStep>
         }
       >

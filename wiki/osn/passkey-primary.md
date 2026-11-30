@@ -14,7 +14,7 @@ packages:
   - "@osn/client"
   - "@osn/auth-ui"
   - "@musubi/social"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Passkey-Primary Login
@@ -102,8 +102,8 @@ UI surface (`@osn/auth-ui`):
 
 - `<SignIn>` — WebAuthn-only. Renders a "Lost your passkey?" link that routes
   to `<RecoveryLoginForm>`. Feature-detects `browserSupportsWebAuthn()`; when
-  false, shows a "passkey or security key required" screen that still lets
-  the user enter a recovery code.
+  false, says the browser cannot use passkeys (`NoPasskeyHelp`) and still
+  lets the user enter a recovery code.
 - `<RecoveryLoginForm>` — the factor chooser behind that link: a recovery code,
   an emailed link, or an authenticator code. Only the first mints an ordinary
   session; see [[#What the recovery screen does with a restricted session]].
@@ -300,17 +300,27 @@ caller is refused at the cap unchanged. See
 
 ## WebAuthn-unsupported environments
 
-`browserSupportsWebAuthn()` is checked on mount in both `SignIn.tsx` and
-`Register.tsx`. When false:
+`browserSupportsWebAuthn()` is read in `SignIn.tsx` (on mount), and as the
+form is built in `Register.tsx` and `RecoveryLoginForm.tsx`. When false:
 
 - **Register** — shows an informational screen, blocks the flow.
   Registration on a WebAuthn-incapable device would produce an account with
   no credentials and is never allowed.
 - **SignIn** — shows an informational screen with these escape paths:
-  - Sign in on a WebAuthn-capable device.
-  - Use the password-manager cross-device / QR (CaBLE / hybrid) flow.
-  - Plug in a FIDO2 security key and reload.
+  - Open the page in the device's own browser, when it opened inside another
+    app.
+  - Update the browser and reload.
+  - Try again on another phone or computer.
   - Use a recovery code.
+
+  Neither the cross-device (QR, hybrid) flow nor a plugged-in security key is
+  offered: both run through the same WebAuthn API the browser lacks.
+- **The recovery chooser** — hides the emailed link and the authenticator,
+  which end in a passkey ceremony, and offers the recovery code with the same
+  ways forward.
+
+`SignIn`, `Register` and the recovery chooser say it in the same words
+(`NoPasskeyHelp`, [osn/auth-ui/DESIGN.md](../../osn/auth-ui/DESIGN.md) §5).
 
 ## Recovery flow
 
@@ -377,6 +387,16 @@ paths behave differently in four ways, each forced by the restriction:
   while they can still recover again if it does not.
 - **Expiry is its own screen**, not a 401 toast. Somebody who has just proved
   who they are and then meets a generic error concludes the product is broken.
+- **Leaving asks first.** While one is held, Cancel asks "Leave without a
+  passkey?", and a dialog host refuses Escape, a press outside and a drag,
+  running the same Cancel on the first two (`onHoldChange`,
+  [osn/auth-ui/DESIGN.md](../../osn/auth-ui/DESIGN.md) §6). Leave, and "Start
+  again" after a failed enrolment, let the session go and stop its renewals;
+  neither posts `/logout`, which ends whatever session the browser's one
+  cookie names — by then possibly another tab's sign-in. A reload never
+  publishes a restricted session: the client's bootstrap drops a restricted
+  token ([`osn/client/src/service.ts`](../../osn/client/src/service.ts),
+  `loadSession`).
 
 > [!note] The screen gets the whole fifteen minutes, and refreshes to hold them
 > Two deadlines are in play. The session row lives `RECOVERY_SESSION_TTL_SEC`

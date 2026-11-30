@@ -16,7 +16,11 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@osn/client/solid", () => ({
-  useAuth: () => ({ adoptSession: hoisted.adoptSession }),
+  useAuth: () => ({
+    adoptSession: hoisted.adoptSession,
+    refreshHeldSession: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
+  }),
 }));
 
 vi.mock("@simplewebauthn/browser", () => ({
@@ -637,7 +641,13 @@ describe("SignIn component", () => {
       await waitFor(() => {
         expect(screen.queryByLabelText(/Email or @handle/)).toBeNull();
       });
-      expect(screen.getByText(/needs a passkey or security key/i)).toBeTruthy();
+      // Plain words, with no browser jargon and no way forward (a QR code, a
+      // security key) that needs the passkey support this browser lacks.
+      expect(
+        screen.getByText(/You sign in to Musubi with a passkey, and this browser can't use one/i),
+      ).toBeTruthy();
+      expect(screen.getByText(/open it in your browser instead/i)).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/WebAuthn|FIDO2|QR|ceremony|cross-device/i);
       fireEvent.click(screen.getByRole("button", { name: /Use a recovery code/i }));
       // The recovery surface opens on a factor chooser. With no WebAuthn it
       // offers only the recovery code, because the other two mint a session
@@ -709,6 +719,42 @@ describe("SignIn component", () => {
       ));
       fireEvent.click(screen.getByRole("button", { name: /^Cancel$/ }));
       expect(onCancel).toHaveBeenCalled();
+    });
+
+    // A page's Cancel would unmount the recovery form and drop a session the
+    // person has just proved they own, so it goes while one is held.
+    it("hides a page's Cancel while a recovery session is held", async () => {
+      const withTotp = {
+        ...recovery,
+        totpRecoveryComplete: vi.fn().mockResolvedValue({
+          session: { ...sampleSession, expiresAt: Date.now() + 300_000 },
+          profile: sampleUser,
+        }),
+      };
+      const onCancel = vi.fn();
+      render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(withTotp)}
+          registrationClient={{} as unknown as RegistrationClient}
+          runPasskeyRegistration={vi.fn()}
+          onCancel={onCancel}
+          productName="Musubi"
+        />
+      ));
+      fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+      expect(screen.getByRole("button", { name: /^Cancel$/ })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+      fillIdentifier("alice");
+      const boxes = screen.getAllByLabelText(/^Digit \d$/);
+      for (const [i, ch] of [..."654321"].entries()) {
+        fireEvent.input(boxes[i]!, { target: { value: ch } });
+      }
+      fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+      await screen.findByRole("heading", { name: "Add a passkey to get back in" });
+      expect(screen.queryByRole("button", { name: /^Cancel$/ })).toBeNull();
+      expect(onCancel).not.toHaveBeenCalled();
     });
 
     it("omits the Cancel button when no onCancel prop is given", () => {
@@ -832,6 +878,61 @@ describe("SignIn component", () => {
       expect(cancel.disabled).toBe(true);
       fireEvent.click(cancel);
       expect(onCancel).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The owner's "Continue when filled" (#2050, 2026-11-30): a sign-in view
+     * that comes back with the identifier already in its field puts focus on
+     * Continue, so a phone's keyboard does not rise for a field with nothing
+     * left to type; an empty field still takes focus.
+     */
+    describe("coming back to sign-in with the identifier filled in", () => {
+      function renderBack(turnstileSiteKey?: string) {
+        render(() => (
+          <Dialog open onOpenChange={() => {}}>
+            <DialogContent presentation="sheet">
+              <SignIn
+                host="dialog"
+                client={asLogin(login)}
+                recoveryClient={asRecovery(recovery)}
+                turnstileSiteKey={turnstileSiteKey}
+                productName="Musubi"
+                onCancel={() => {}}
+              />
+            </DialogContent>
+          </Dialog>
+        ));
+      }
+
+      afterEach(() => {
+        delete (globalThis as unknown as { turnstile?: unknown }).turnstile;
+      });
+
+      it("puts focus on Continue", () => {
+        renderBack();
+        fillIdentifier("alice");
+        fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+        fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Continue" }));
+      });
+
+      // With the challenge on, as Musubi ships, so the identifier check is
+      // what keeps focus off the challenge.
+      it("puts focus in the field when it comes back empty", () => {
+        (globalThis as unknown as { turnstile?: unknown }).turnstile = {
+          render: vi.fn(() => "widget-1"),
+          reset: vi.fn(),
+          remove: vi.fn(),
+        };
+        renderBack("0x4AAAAAADnA2piUnbgG_kVw");
+        fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+        fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+        expect(document.activeElement).toBe(screen.getByLabelText(/Email or @handle/));
+      });
+
+      // Waiting on the verification challenge's token, focus is held on the
+      // challenge and handed to Continue: `SignInFlow.browser.test.tsx`, since
+      // happy-dom's focus() does not tell Kobalte's focus trap where focus is.
     });
 
     it("takes no Cancel words in a dialog", () => {

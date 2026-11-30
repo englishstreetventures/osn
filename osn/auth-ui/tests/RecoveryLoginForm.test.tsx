@@ -18,6 +18,7 @@ import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 const hoisted = vi.hoisted(() => ({
   adoptSession: vi.fn(),
   refreshHeldSession: vi.fn(),
+  logout: vi.fn(),
   webauthnSupported: true,
 }));
 
@@ -25,6 +26,7 @@ vi.mock("@osn/client/solid", () => ({
   useAuth: () => ({
     adoptSession: hoisted.adoptSession,
     refreshHeldSession: hoisted.refreshHeldSession,
+    logout: hoisted.logout,
   }),
 }));
 
@@ -163,6 +165,7 @@ beforeEach(() => {
   registration = makeRegistrationStub();
   hoisted.adoptSession.mockReset();
   hoisted.refreshHeldSession.mockReset();
+  hoisted.logout.mockReset().mockResolvedValue(undefined);
   hoisted.webauthnSupported = true;
 });
 
@@ -266,6 +269,9 @@ describe("RecoveryLoginForm — recovery code", () => {
     expect(screen.queryByText(/User does not exist/)).toBeNull();
     expect(hoisted.adoptSession).not.toHaveBeenCalled();
 
+    // A new code makes the form ready again (the refused one goes: the
+    // browser tier's `SignInFlow.browser.test.tsx` holds that).
+    fill(/Recovery code/i, "abcd-1234-5678-ef00");
     const submit = screen.getByRole("button", {
       name: /Sign in with recovery code/i,
     }) as HTMLButtonElement;
@@ -305,6 +311,23 @@ describe("RecoveryLoginForm — error lines", () => {
       expect(alert.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     },
   );
+
+  // Only a refusal empties a recovery code: a wait or an outage says nothing
+  // about it, and it is 19 characters typed off paper.
+  it.each([
+    ["a 429", apiError("PLANTED-recovery-429", 429, "rate_limited")],
+    ["no answer", apiError("PLANTED-recovery-0", 0, "network")],
+  ])("keeps a recovery code after %s", async (_, error) => {
+    stub.loginWithRecoveryCode.mockRejectedValue(error);
+    mountFull();
+    openRecoveryCode();
+    fill(/Email or @handle/i, "alice");
+    const code = fill(/Recovery code/i, "abcd-1234-5678-ef00");
+    fireEvent.click(screen.getByRole("button", { name: /Sign in with recovery code/i }));
+    await screen.findByRole("alert");
+    expect(code.value).toBe("abcd-1234-5678-ef00");
+    expect(document.activeElement).not.toBe(code);
+  });
 
   it.each([
     ["a 400", apiError("PLANTED-recovery-email"), DETAILS, "true"],
@@ -352,6 +375,30 @@ describe("RecoveryLoginForm — error lines", () => {
       expectTied(boxes, alert.id, invalid);
     },
   );
+
+  // A code the server may have taken goes, since it refuses it again as a
+  // replay: a refusal, and a check that got no answer. A rate limit keeps it.
+  async function refuseAuthenticatorCode(error: Error) {
+    stub.totpRecoveryComplete.mockRejectedValue(error);
+    mountFull();
+    fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+    fill(/Email or @handle/i, "alice");
+    const boxes = await enterCode("Code from your authenticator app", "654321");
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    await screen.findByRole("alert");
+    return boxes;
+  }
+
+  it("empties the authenticator boxes after a check that got no answer, focus in box 1", async () => {
+    const boxes = await refuseAuthenticatorCode(apiError("PLANTED-totp-0", 0, "network"));
+    await waitFor(() => expect(boxes.map((b) => b.value)).toEqual(["", "", "", "", "", ""]));
+    await waitFor(() => expect(document.activeElement).toBe(boxes[0]));
+  });
+
+  it("keeps the authenticator code after a 429", async () => {
+    const boxes = await refuseAuthenticatorCode(apiError("PLANTED-totp-429", 429, "rate_limited"));
+    await waitFor(() => expect(boxes.map((b) => b.value)).toEqual(["6", "5", "4", "3", "2", "1"]));
+  });
 
   describe("with the verification check on", () => {
     afterEach(() => {
@@ -428,9 +475,14 @@ describe("RecoveryLoginForm — which factors are offered", () => {
     expect(screen.queryByRole("button", { name: /Email me a link/i })).toBeNull();
     expect(screen.queryByRole("button", { name: /Use your authenticator app/i })).toBeNull();
     // And says what does work instead, rather than showing a shorter menu
-    // with no explanation.
-    expect(screen.getByText(/cross-device/i)).toBeTruthy();
-    expect(screen.getByText(/security key/i)).toBeTruthy();
+    // with no explanation, in plain words: no browser jargon, and no way
+    // forward (a QR code, a security key) that needs the passkey support
+    // this browser lacks.
+    expect(screen.getByText(/this browser can't add one/i)).toBeTruthy();
+    expect(screen.getByText(/open it in your browser instead/i)).toBeTruthy();
+    expect(screen.getByText(/Update this browser/i)).toBeTruthy();
+    expect(screen.getByText(/another phone or computer/i)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/WebAuthn|FIDO2|QR|ceremony|cross-device/i);
   });
 
   it("hides both restricted factors when the host wired no enrolment path", () => {
@@ -618,7 +670,10 @@ describe("RecoveryLoginForm — the restricted session", () => {
     expect(hoisted.adoptSession).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: /Add a passkey/i }));
-    await waitFor(() => expect(screen.getByText(/You're back in/i)).toBeTruthy());
+    // The person is still signed out, so the screen says what happened, not
+    // that they are back in.
+    await waitFor(() => screen.getByRole("heading", { name: "Passkey added" }));
+    expect(screen.queryByText(/back in/i)).toBeNull();
 
     // The held token has the recovery audience and `/complete` returns no new
     // token set, so publishing it would announce a signed-in user whose token
@@ -901,14 +956,14 @@ describe("RecoveryLoginForm — keeping the restricted session alive", () => {
     // against a session that, by the time it lands, no longer exists.
     complete.settle({ passkeyId: "pk_new" });
     await vi.waitFor(() => expect(hoisted.refreshHeldSession).toHaveBeenCalledTimes(1));
-    expect(screen.getByText(/You're back in/i)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Passkey added" })).toBeTruthy();
 
     // Settling it now must be a no-op.
     grant.settle(heldSessionExpiringIn(TTL_MS, "acc_late"));
     await vi.advanceTimersByTimeAsync(TTL_MS * 3);
 
     expect(hoisted.refreshHeldSession).toHaveBeenCalledTimes(1);
-    expect(screen.getByText(/You're back in/i)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Passkey added" })).toBeTruthy();
   });
 
   it("abandons a grant that resolves after the screen unmounts", async () => {
@@ -1087,7 +1142,9 @@ describe("RecoveryLoginForm in a dialog", () => {
   // Cancel leads the footer, beside each step's own action.
   it("puts Cancel first in the footer, beside each step's action", () => {
     const onDismiss = mountInDialog();
-    expect(names()).toEqual(["Cancel", "Use a recovery code"]);
+    // The emailed link is the chooser's action (the owner's D22); the other
+    // two factors sit above it in the body.
+    expect(names()).toEqual(["Cancel", "Email me a link"]);
     // Back to sign in is a way back inside the view, not the dialog's way out.
     expect(names()).not.toContain("Back to sign in");
     openRecoveryCode();
@@ -1136,5 +1193,333 @@ describe("RecoveryLoginForm in a dialog", () => {
     expect(cancel.disabled).toBe(true);
     fireEvent.click(cancel);
     expect(onDismiss).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A held recovery session, in a dialog.
+ *
+ * The session can do one thing, add a passkey, and the person has just proved
+ * who they are to get it. So nothing leaves it by accident: the host is told
+ * while one is held, and refuses its passive closes; the footer's Cancel (and
+ * the host's Escape and press outside, which run the same handler) asks first;
+ * and every way out ends it the way the others do, so no grant brings it back.
+ * One case per way that can fail (`NEW-FEAT.md`).
+ */
+describe("RecoveryLoginForm — a held session", () => {
+  const TTL_MS = 300_000;
+  // The refresh lead (`REFRESH_LEAD_MS`): a session this close to its end is
+  // renewed at once, or, closer still, waited out.
+  const LEAD_MS = 30_000;
+
+  function sessionExpiringIn(ms: number) {
+    return { accessToken: ACCESS_TOKEN, idToken: null, expiresAt: Date.now() + ms, scopes: [] };
+  }
+
+  function deferred<T>() {
+    let settle!: (value: T) => void;
+    const promise = new Promise<T>((res) => {
+      settle = res;
+    });
+    return { promise, settle };
+  }
+
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  type Hold = { cancel?: () => void } | null;
+
+  /**
+   * In a dialog, as Musubi's sign-in holds it. happy-dom drops a click inside
+   * Kobalte's dialog once timers are faked, so these cases run on real time,
+   * with sessions a few hundred milliseconds from their end where time
+   * matters; the page host below takes the faked clock.
+   */
+  function mountHolding(
+    overrides: { runPasskeyRegistration?: () => Promise<never>; host?: "dialog" | "page" } = {},
+  ): {
+    holds: Hold[];
+    onDismiss: ReturnType<typeof vi.fn>;
+    onCancel: ReturnType<typeof vi.fn>;
+  } {
+    const holds: Hold[] = [];
+    const onDismiss = vi.fn();
+    const onCancel = vi.fn();
+    const shared = {
+      client: asClient(stub),
+      registrationClient: asRegistration(registration),
+      runPasskeyRegistration:
+        overrides.runPasskeyRegistration ?? (async () => attestation as never),
+      onCancel,
+      onHoldChange: (hold: Hold) => holds.push(hold),
+    };
+    if (overrides.host === "page") {
+      render(() => <RecoveryLoginForm host="page" {...shared} />);
+    } else {
+      render(() => (
+        <Dialog open onOpenChange={() => {}}>
+          <DialogContent presentation="sheet">
+            <div>
+              <RecoveryLoginForm host="dialog" onDismiss={onDismiss} {...shared} />
+            </div>
+          </DialogContent>
+        </Dialog>
+      ));
+    }
+    return { holds, onDismiss, onCancel };
+  }
+
+  /**
+   * Authenticator recovery through to the enrolment step, the session ending
+   * `ms` after the server grants it.
+   */
+  async function reachEnrolment(ms = TTL_MS, identifier = "alice") {
+    stub.totpRecoveryComplete.mockImplementation(async () => ({
+      session: sessionExpiringIn(ms),
+      profile: sampleProfile,
+    }));
+    fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+    fill(/Email or @handle/i, identifier);
+    typeCode("654321");
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    await vi.waitFor(() => screen.getByRole("heading", { name: "Add a passkey to get back in" }));
+  }
+
+  const cancel = () => screen.getByRole("button", { name: "Cancel" });
+  const footerNames = () =>
+    [...cancel().parentElement!.querySelectorAll("button")].map((b) => b.textContent);
+  const lastHold = (holds: Hold[]) => holds.at(-1);
+
+  it("tells the host once a session is held, with the footer's Cancel to run", async () => {
+    const { holds } = mountHolding();
+    expect(holds).toEqual([]);
+    await reachEnrolment();
+    expect(holds).toHaveLength(1);
+    expect(typeof lastHold(holds)?.cancel).toBe("function");
+  });
+
+  it("tells the host nothing more when a grant renews the held session", async () => {
+    vi.useFakeTimers();
+    try {
+      hoisted.refreshHeldSession.mockImplementation(() =>
+        Promise.resolve({ held: true, session: sessionExpiringIn(TTL_MS) }),
+      );
+      const { holds } = mountHolding({ host: "page" });
+      await reachEnrolment();
+      await vi.advanceTimersByTimeAsync(TTL_MS);
+      expect(hoisted.refreshHeldSession).toHaveBeenCalled();
+      expect(holds).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [
+      "the passkey is added",
+      async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
+        await screen.findByRole("heading", { name: "Passkey added" });
+      },
+    ],
+    [
+      "Leave is pressed",
+      async () => {
+        fireEvent.click(cancel());
+        fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+      },
+    ],
+    ["the form unmounts", async () => cleanup()],
+  ])("tells the host the session is gone when %s", async (_, end) => {
+    const { holds } = mountHolding();
+    await reachEnrolment();
+    await end();
+    expect(holds).toHaveLength(2);
+    expect(lastHold(holds)).toBeNull();
+  });
+
+  it("tells the host the session is gone when Start again follows a failed passkey", async () => {
+    const { holds } = mountHolding({
+      runPasskeyRegistration: async () => {
+        throw ceremonyError("NotAllowedError", "PLANTED");
+      },
+    });
+    await reachEnrolment();
+    fireEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Start again" }));
+    expect(lastHold(holds)).toBeNull();
+    // Never `/logout`: it ends whatever session the browser's cookie names,
+    // which may be another tab's sign-in by now.
+    expect(hoisted.logout).not.toHaveBeenCalled();
+  });
+
+  it("tells the host the session is gone when it times out", async () => {
+    vi.useFakeTimers();
+    try {
+      const { holds } = mountHolding({ host: "page" });
+      await reachEnrolment(20_000);
+      await vi.advanceTimersByTimeAsync(21_000);
+      expect(screen.getByRole("heading", { name: "That recovery session timed out" })).toBeTruthy();
+      expect(lastHold(holds)).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks before Cancel leaves the session, and Cancel there goes back", async () => {
+    const { holds, onDismiss } = mountHolding();
+    await reachEnrolment();
+
+    fireEvent.click(cancel());
+    const question = screen.getByRole("heading", { name: "Leave without a passkey?" });
+    expect(onDismiss).not.toHaveBeenCalled();
+    // The new step's Cancel, where the old one was, takes focus: the safe
+    // choice, described by the question so a screen reader hears it.
+    expect(footerNames()).toEqual(["Cancel", "Leave"]);
+    expect(document.activeElement).toBe(cancel());
+    expect(cancel().getAttribute("aria-describedby")?.split(" ")).toContain(question.id);
+
+    fireEvent.click(cancel());
+    const back = screen.getByRole("heading", { name: "Add a passkey to get back in" });
+    expect(document.activeElement).toBe(back);
+    expect(footerNames()).toEqual(["Cancel", "Add a passkey"]);
+
+    // The host's Escape and press outside run the same handler.
+    lastHold(holds)?.cancel?.();
+    expect(screen.getByRole("heading", { name: "Leave without a passkey?" })).toBeTruthy();
+    lastHold(holds)?.cancel?.();
+    expect(screen.getByRole("heading", { name: "Add a passkey to get back in" })).toBeTruthy();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  it("leaves the dialog on Leave with the question still showing, and ends no session by the cookie", async () => {
+    const { onDismiss } = mountHolding();
+    await reachEnrolment();
+    fireEvent.click(cancel());
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    // The sheet leaves showing what Leave was pressed on: no taller step
+    // swapped in mid-slide.
+    expect(screen.getByRole("heading", { name: "Leave without a passkey?" })).toBeTruthy();
+    // Never `/logout`: it ends whatever session the browser's cookie names,
+    // which may be another tab's sign-in by now.
+    expect(hoisted.logout).not.toHaveBeenCalled();
+  });
+
+  // The host runs the same Cancel on Escape and a press outside, which the
+  // footer's disabled Cancel does not stop.
+  it("asks nothing, and leaves nothing, while the passkey call runs", async () => {
+    const begin = deferred<{ challenge: string }>();
+    registration.passkeyRegisterBegin.mockReturnValue(begin.promise);
+    const { holds, onDismiss } = mountHolding();
+    await reachEnrolment();
+    fireEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
+    await screen.findByRole("button", { name: "Waiting for your passkey…" });
+    lastHold(holds)?.cancel?.();
+    expect(screen.queryByRole("heading", { name: "Leave without a passkey?" })).toBeNull();
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
+
+  // An emailed link's poll still out from an earlier wait can hold a session
+  // while an authenticator code is checked; the code's refusal then belongs to
+  // no step on screen.
+  it("draws a late refusal on no step when a link's poll has moved the form on", async () => {
+    const poll = deferred<unknown>();
+    stub.emailRecoveryBegin.mockResolvedValue({
+      requestId: "recovery_0123456789ab",
+      claimSecret: "c".repeat(64),
+      pairingCode: "42",
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    stub.emailRecoveryStatus.mockReturnValue(poll.promise);
+    let refuse!: (reason: unknown) => void;
+    stub.totpRecoveryComplete.mockReturnValue(
+      new Promise((_, reject) => {
+        refuse = reject;
+      }),
+    );
+    sessionStorage.clear();
+    mountHolding({ host: "page" });
+    fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
+    fill(/Email address on the account/i, "alice@example.com");
+    fireEvent.click(screen.getByRole("button", { name: /Send the link/i }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    // The first poll goes out two seconds after the link.
+    await vi.waitFor(() => expect(stub.emailRecoveryStatus).toHaveBeenCalled(), {
+      timeout: 4_000,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Back$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+    fill(/Email or @handle/i, "alice");
+    typeCode("654321");
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    poll.settle({ status: "complete", session: sessionExpiringIn(TTL_MS), profile: sampleProfile });
+    await screen.findByRole("heading", { name: "Add a passkey to get back in" });
+
+    refuse(apiError("PLANTED-late", 400));
+    await pause(50);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a passkey" })).toBeTruthy();
+    sessionStorage.clear();
+  });
+
+  it("holds nothing after Leave, however late a grant already on its way lands", async () => {
+    const grant = deferred<{ held: true; session: ReturnType<typeof sessionExpiringIn> }>();
+    hoisted.refreshHeldSession.mockReturnValue(grant.promise);
+    const { holds } = mountHolding();
+    // Just outside the lead, so the grant goes out a moment after the session
+    // is held.
+    await reachEnrolment(LEAD_MS + 200);
+    await vi.waitFor(() => expect(hoisted.refreshHeldSession).toHaveBeenCalledOnce());
+
+    fireEvent.click(cancel());
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    grant.settle({ held: true, session: sessionExpiringIn(TTL_MS) });
+    await pause(300);
+
+    expect(lastHold(holds)).toBeNull();
+    expect(holds).toHaveLength(2);
+    expect(hoisted.refreshHeldSession).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("heading", { name: "Add a passkey to get back in" })).toBeNull();
+  });
+
+  it("shows the timed-out step, not the question, when the session ends under it", async () => {
+    mountHolding();
+    // Inside the lead, so no grant: the session is waited out, a second on.
+    await reachEnrolment(1_000);
+    fireEvent.click(cancel());
+    expect(screen.getByRole("heading", { name: "Leave without a passkey?" })).toBeTruthy();
+
+    const ended = await screen.findByRole(
+      "heading",
+      { name: "That recovery session timed out" },
+      { timeout: 3_000 },
+    );
+    expect(document.activeElement).toBe(ended);
+    expect(screen.queryByRole("heading", { name: "Leave without a passkey?" })).toBeNull();
+
+    // A new session after Start again opens on the enrolment step, not on
+    // the question.
+    fireEvent.click(screen.getByRole("button", { name: "Start again" }));
+    await reachEnrolment();
+    expect(screen.queryByRole("heading", { name: "Leave without a passkey?" })).toBeNull();
+  });
+
+  it("hands sign-in the identifier the session was granted for, not what the field holds later", async () => {
+    const check = deferred<{ session: ReturnType<typeof sessionExpiringIn>; profile: unknown }>();
+    stub.totpRecoveryComplete.mockReturnValue(check.promise);
+    const { onCancel } = mountHolding();
+    fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+    fill(/Email or @handle/i, "  @alice ");
+    typeCode("654321");
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    // Edited while the code is checked.
+    fill(/Email or @handle/i, "@mallory");
+    check.settle({ session: sessionExpiringIn(TTL_MS), profile: sampleProfile });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Add a passkey" }));
+    await screen.findByRole("heading", { name: "Passkey added" });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in with your new passkey" }));
+    expect(onCancel).toHaveBeenCalledWith("@alice");
   });
 });

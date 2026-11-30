@@ -158,6 +158,8 @@ export const Phone: Story = {
           <CheckEmailView
             email={LONG_EMAIL}
             purpose="recovery"
+            // Recovery's host states the request's link limit (`RecoveryLoginForm`).
+            linkLimit={3}
             status="error"
             errorMessage="We couldn't check for your link. Keep this page open."
             onResend={stubResend}
@@ -207,6 +209,8 @@ export const TypedPairingCode: Story = {
           <CheckEmailView
             email={EMAIL}
             purpose="recovery"
+            // Recovery's host states the request's link limit (`RecoveryLoginForm`).
+            linkLimit={3}
             status="waiting"
             pairingCode="47"
             onResend={stubResend}
@@ -290,6 +294,8 @@ export const PhoneWithPairingCode: Story = {
           <CheckEmailView
             email={LONG_EMAIL}
             purpose="recovery"
+            // Recovery's host states the request's link limit (`RecoveryLoginForm`).
+            linkLimit={3}
             status="error"
             errorMessage="We couldn't check for your link. Keep this page open."
             pairingCode="47"
@@ -309,7 +315,7 @@ const FLOWS: { purpose: CheckEmailPurpose; email?: string; changeEmail: boolean;
       purpose: "recovery",
       email: EMAIL,
       changeEmail: true,
-      note: "recovery: promises nothing, since it answers every address alike",
+      note: "recovery: promises nothing, since it answers every address alike, and states the request's link limit",
     },
     {
       purpose: "step-up",
@@ -334,6 +340,8 @@ export const EveryFlow: Story = {
                 <CheckEmailView
                   email={flow.email}
                   purpose={flow.purpose}
+                  // Recovery's host states the request's link limit.
+                  linkLimit={flow.purpose === "recovery" ? 3 : undefined}
                   status="waiting"
                   onResend={stubResend}
                   onChangeEmail={flow.changeEmail ? () => {} : undefined}
