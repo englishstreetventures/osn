@@ -358,7 +358,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.29.1",
+      "version": "0.30.0",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -390,7 +390,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.56.0",
+      "version": "3.56.1",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -422,7 +422,7 @@
     },
     "osn/auth-ui": {
       "name": "@osn/auth-ui",
-      "version": "7.0.1",
+      "version": "7.0.2",
       "dependencies": {
         "@osn/client": "workspace:*",
         "@shared/toast": "workspace:*",
@@ -444,7 +444,7 @@
     },
     "osn/client": {
       "name": "@osn/client",
-      "version": "4.9.0",
+      "version": "4.9.1",
       "dependencies": {
         "effect": "4.1.4",
       },
@@ -918,7 +918,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.3.98",
+      "version": "0.3.99",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
