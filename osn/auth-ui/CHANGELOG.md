@@ -1,5 +1,11 @@
 # @osn/ui
 
+## 7.2.0
+
+### Minor Changes
+
+- 549793f: The sign-up and sign-in bot challenge follows the theme the host passes in `turnstileTheme` (`SignIn`, `Register`, `RecoveryLoginForm`), and draws again when it changes. Musubi passes the theme it shows: the person's choice, or the device's under System.
+
 ## 7.1.0
 
 ### Minor Changes
