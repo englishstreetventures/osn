@@ -8,7 +8,7 @@ related:
   - "[[dsar]]"
   - "[[cire]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-11-30
 ---
 
 # Retention

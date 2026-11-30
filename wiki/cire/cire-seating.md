@@ -9,7 +9,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[cire-guest-event-editor]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-11-06
+last-reviewed: 2026-11-30
 ---
 # Seating chart
 

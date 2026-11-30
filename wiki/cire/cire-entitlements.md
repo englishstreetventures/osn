@@ -18,7 +18,7 @@ related:
   - "[[cire-invite-builder]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-11-16
+last-reviewed: 2026-11-30
 ---
 # Plan tiers — what a wedding has paid for
 

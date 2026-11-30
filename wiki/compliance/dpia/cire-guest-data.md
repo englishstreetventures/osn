@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-30
 ---
 
 # DPIA — Cire guest data (special-category dietary)
