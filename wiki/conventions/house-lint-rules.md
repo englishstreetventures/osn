@@ -11,7 +11,7 @@ related:
   - "[[d1-limits]]"
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-30
 ---
 
 # House lint rules
@@ -135,9 +135,9 @@ Three rules are off, each with its reason beside it in `oxlintrc.json`. `no-test
 
 ### The allow maps
 
-`no-fixed-sleep` and `no-flake-masking` each carry an `allow` map in `oxlintrc.json`: every file that had sites when the rules were turned on, keyed by repo-relative path, sorted, one line per file, with its exact count. They hold 112 sleeps in 48 files and 265 raised timeouts in 41 files; no file retries.
+`no-fixed-sleep` and `no-flake-masking` each carry an `allow` map in `oxlintrc.json`: every file that had sites when the rules were turned on, keyed by repo-relative path, sorted, one line per file, with its exact count. They hold 119 sleeps in 56 files and 281 raised timeouts in 44 files; no file retries.
 
-*Measured 2026-11-19 on e4f812ccb — `bunx --bun oxlint -c oxlintrc.json --format json .` with both rules at `error` and no allow map*
+*Measured 2026-11-30 on main 92a37169f — `bunx --bun oxlint -c oxlintrc.json --format json .` with both rules at `error`, each file over or under its entry counted from its reports*
 
 The rule compares a file with its entry and nothing else:
 
