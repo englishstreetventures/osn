@@ -264,7 +264,7 @@ function UncontrolledSheet(props: {
   tall?: boolean;
   field?: boolean;
   dismissible?: boolean;
-  presentation?: "sheet" | "centred";
+  presentation?: "sheet" | "centred" | "bottom";
 }) {
   return (
     <Dialog>
@@ -737,6 +737,28 @@ describe("a sheet whose body scrolls", () => {
     await f.up(150);
     expect(moved).toBeLessThan(0.5);
     expect(document.activeElement).toBe(field);
+  });
+});
+
+describe("a bottom sheet, at a desk's width", () => {
+  it("sits flush at the foot, full width, takes the handle's cursor, and a drag closes it", async () => {
+    await atSize(1280, 800);
+    const { el, trigger, height } = await openSheet({ presentation: "bottom" });
+    const box = el.getBoundingClientRect();
+    expect(Math.round(box.bottom), "not at the foot").toBe(innerHeight);
+    expect(Math.round(box.left)).toBe(0);
+    expect(Math.round(box.width), "not full width").toBe(innerWidth);
+    const header = getComputedStyle(el.querySelector<HTMLElement>("[data-dialog-header]")!);
+    expect([header.touchAction, header.userSelect, header.cursor]).toEqual([
+      "none",
+      "none",
+      "grab",
+    ]);
+    await page.screenshot({ path: shot("bottom-1280-light") });
+    const from = handle(el);
+    await mouseDrag(from, { x: from.x, y: from.y + height * 0.45 }, 20);
+    await gone();
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
   });
 });
 

@@ -60,8 +60,13 @@ export const ResponsiveDialogContent: ParentComponent<ResponsiveDialogContentPro
     target.focus();
   }
 
-  // `DialogContent` passes every prop on to Kobalte's `Dialog.Content`, whose
-  // focus hooks these are; its own type names only a `div`'s props.
-  const focusHooks = { onOpenAutoFocus, onCloseAutoFocus };
-  return <DialogContent presentation="sheet" class="md:max-w-sm" {...focusHooks} {...others} />;
+  return (
+    <DialogContent
+      presentation="sheet"
+      class="md:max-w-sm"
+      onOpenAutoFocus={onOpenAutoFocus}
+      onCloseAutoFocus={onCloseAutoFocus}
+      {...others}
+    />
+  );
 };

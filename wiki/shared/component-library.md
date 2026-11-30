@@ -1299,6 +1299,16 @@ query after the `max-md` ones, so it would round the sheet's bottom corners.
 `shared/ui/tests/dialog.browser.test.tsx` holds the shadow and the scrim,
 mapped and unmapped, and the sheet's corners at 390, 700, 767, 768 and 1440px.
 
+**`presentation="bottom"` is the sheet at every width.** The same place,
+corners, inset, slide, scrim and drag-to-close as `sheet` below `md`, with no
+`max-md:` gate, for a caller that decides for itself when a sheet is wanted:
+cire's host portal mounts its phone module menu only while its shell's
+container is narrow, which a window breakpoint cannot see. A `bottom` panel
+never takes the centred card's place or shape, so nothing in it fights the
+card's centring. `shared/ui/tests/dialog-drag.browser.test.tsx` holds it flush
+at the foot and full width at 1280px, its title row the handle, and a drag
+closing it; the lab's `shared/ui/overlays/DialogBottomSheet` shows it.
+
 **A sheet slides; a card fades.** Below `md`, `presentation="sheet"` rises
 from its own height below the bottom edge over `--ui-dur-slow` (320ms) and
 falls back over `--ui-dur-base` (200ms), both on `--ui-ease-sheet`, at full

@@ -61,7 +61,7 @@ export const DialogStory = () => {
 
 /** The dialog every Dialog story opens: a title, a sentence and two buttons. */
 function LeaveDialog(props: {
-  presentation?: "centred" | "sheet";
+  presentation?: "centred" | "sheet" | "bottom";
   title?: (el: HTMLHeadingElement) => void;
   children?: JSX.Element;
 }) {
@@ -183,6 +183,15 @@ export const DialogFadeOnly: Story<{ motion: string; presentation: string } & St
  * fades in and out in place with its scrim instead.
  */
 export const DialogSheetSlide = () => <LeaveDialog presentation="sheet" />;
+
+/**
+ * A `Dialog` that is a bottom sheet at every width (`presentation="bottom"`),
+ * for a caller that decides for itself when a sheet is wanted, as the host
+ * portal's phone menu does from its container. Open it in a wide window: it
+ * rises from the foot, full width, and its title row drags it down to close,
+ * as `sheet` does below `md`.
+ */
+export const DialogBottomSheet = () => <LeaveDialog presentation="bottom" />;
 
 /**
  * A `Dialog` sheet dragged down to close, below `md` (#2288). Open the lab with
