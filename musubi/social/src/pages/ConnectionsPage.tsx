@@ -1,15 +1,17 @@
 import { AuthHeader } from "@osn/auth-ui/AuthHeader";
 import { DialogActions } from "@osn/auth-ui/DialogActions";
-import type {
-  ConnectionEntry,
-  PendingRequestEntry,
-  ProfileEntry,
-  SentRequestEntry,
+import {
+  describeAuthError,
+  type ConnectionEntry,
+  type PendingRequestEntry,
+  type ProfileEntry,
+  type SentRequestEntry,
 } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Dialog, DialogDescription } from "@shared/ui/ui/dialog";
+import { Notice } from "@shared/ui/ui/notice";
 import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
@@ -19,7 +21,6 @@ import { ResponsiveDialogContent } from "../components/ResponsiveDialogContent";
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SectionTabs } from "../components/SectionTabs";
 import { SignedOutNote } from "../components/SignedOutNote";
-import { describeActionError } from "../lib/action-error";
 import { graphClient } from "../lib/api";
 import { PRODUCT_NAME } from "../lib/auth";
 import {
@@ -60,6 +61,24 @@ export function ConnectionsPage() {
   const blocked = blockedProfiles.use(() => (tab() === "blocked" ? [] : undefined));
 
   const actions = createRowActions();
+  // A refused row action, as one line above the tab's list: the row's handle,
+  // then the copy map's sentence. Each press clears it first, so a second
+  // refusal is announced again. It is about a row of the tab it was pressed
+  // on, so a tab change takes it away, and a refusal that answers once
+  // another tab shows says nothing there.
+  const [failure, setFailure] = createSignal<string | null>(null);
+  /** Clears the line at a press, and returns what says that press's refusal. */
+  function pressed(lead: string) {
+    setFailure(null);
+    const from = tab();
+    return (err: unknown) => {
+      if (tab() === from) setFailure(`${lead} ${describeAuthError(err)}`);
+    };
+  }
+  function selectTab(next: Tab) {
+    setFailure(null);
+    setTab(next);
+  }
   const without =
     <K extends string>(key: K, handle: string) =>
     <V extends Record<K, { handle: string }[]>>(value: V): V => ({
@@ -86,6 +105,7 @@ export function ConnectionsPage() {
     if (!target) return;
     setRemoveOpen(false);
     const { handle } = target;
+    const refused = pressed(`Couldn't remove @${handle}.`);
     return actions.run(
       `remove:${handle}`,
       all,
@@ -98,7 +118,7 @@ export function ConnectionsPage() {
           connectionsList.invalidate();
           suggestions.invalidate();
         } catch (err) {
-          toast.error(describeActionError(err, "Failed to remove connection"));
+          refused(err);
         }
       },
     );
@@ -108,6 +128,7 @@ export function ConnectionsPage() {
     rows.pending.some((row) => row.handle === handle);
 
   function acceptRequest(handle: string) {
+    const refused = pressed(`Couldn't accept @${handle}'s request.`);
     return actions.run(`accept:${handle}`, pending, hasPending(handle), async (mark) => {
       try {
         await graphClient.acceptConnection(handle);
@@ -117,12 +138,13 @@ export function ConnectionsPage() {
         connectionsList.invalidate();
         suggestions.invalidate();
       } catch (err) {
-        toast.error(describeActionError(err, "Failed to accept request"));
+        refused(err);
       }
     });
   }
 
   function rejectRequest(handle: string) {
+    const refused = pressed(`Couldn't decline @${handle}'s request.`);
     return actions.run(`decline:${handle}`, pending, hasPending(handle), async (mark) => {
       try {
         await graphClient.rejectConnection(handle);
@@ -130,12 +152,13 @@ export function ConnectionsPage() {
         pendingRequests.invalidate();
         suggestions.invalidate();
       } catch (err) {
-        toast.error(describeActionError(err, "Failed to reject request"));
+        refused(err);
       }
     });
   }
 
   function cancelSentRequest(handle: string) {
+    const refused = pressed(`Couldn't cancel your request to @${handle}.`);
     return actions.run(
       `cancel:${handle}`,
       sent,
@@ -148,13 +171,14 @@ export function ConnectionsPage() {
           sentRequests.invalidate();
           suggestions.invalidate();
         } catch (err) {
-          toast.error(describeActionError(err, "Failed to cancel request"));
+          refused(err);
         }
       },
     );
   }
 
   function unblock(handle: string) {
+    const refused = pressed(`Couldn't unblock @${handle}.`);
     return actions.run(
       `unblock:${handle}`,
       blocked,
@@ -166,7 +190,7 @@ export function ConnectionsPage() {
           blockedProfiles.update([], without("blocks", handle), mark);
           suggestions.invalidate();
         } catch (err) {
-          toast.error(describeActionError(err, "Failed to unblock"));
+          refused(err);
         }
       },
     );
@@ -189,9 +213,17 @@ export function ConnectionsPage() {
           label="Connection filters"
           tabs={TABS}
           current={tab()}
-          onSelect={setTab}
+          onSelect={selectTab}
           class="mb-6"
         />
+
+        <Show when={failure()}>
+          {(line) => (
+            <Notice tone="danger" size="inline" alert class="mb-4">
+              {line()}
+            </Notice>
+          )}
+        </Show>
 
         {/* All connections */}
         <Show when={tab() === "all"}>

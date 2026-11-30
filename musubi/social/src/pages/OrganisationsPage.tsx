@@ -1,5 +1,6 @@
 import { AuthHeader } from "@osn/auth-ui/AuthHeader";
 import { DialogActions } from "@osn/auth-ui/DialogActions";
+import { describeAuthError } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
@@ -7,6 +8,7 @@ import { Card } from "@shared/ui/ui/card";
 import { Dialog } from "@shared/ui/ui/dialog";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
+import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { A } from "@solidjs/router";
@@ -16,7 +18,6 @@ import { OrgAvatar } from "../components/Avatars";
 import { EmptyNote } from "../components/EmptyNote";
 import { ResponsiveDialogContent } from "../components/ResponsiveDialogContent";
 import { SignedOutNote } from "../components/SignedOutNote";
-import { describeActionError } from "../lib/action-error";
 import { orgClient } from "../lib/api";
 import { scopeMark } from "../lib/page-cache";
 import { myOrganisations, suggestions } from "../lib/page-data";
@@ -40,10 +41,19 @@ export function OrganisationsPage() {
   const [handle, setHandle] = createSignal("");
   const [name, setName] = createSignal("");
   const [description, setDescription] = createSignal("");
+  // A refused create, above the dialog's buttons: the copy map's sentence for
+  // a form of details. Each submit clears it, and so does opening the dialog.
+  const [failure, setFailure] = createSignal<string | null>(null);
+
+  function openCreate() {
+    setFailure(null);
+    setShowCreate(true);
+  }
 
   async function handleCreate(e: Event) {
     e.preventDefault();
     if (creating() || !handle() || !name()) return;
+    setFailure(null);
     setCreating(true);
     try {
       const mark = scopeMark();
@@ -66,7 +76,7 @@ export function OrganisationsPage() {
       myOrganisations.invalidate();
       suggestions.invalidate();
     } catch (err) {
-      toast.error(describeActionError(err, "Failed to create organisation"));
+      setFailure(`Couldn't create the organisation. ${describeAuthError(err, "details")}`);
     } finally {
       setCreating(false);
     }
@@ -80,7 +90,7 @@ export function OrganisationsPage() {
           <p class="text-muted-foreground text-body mt-1">Groups and teams you belong to.</p>
         </div>
         <Show when={session()}>
-          <Button size="sm" class="max-md:h-10" onClick={() => setShowCreate(true)}>
+          <Button size="sm" class="max-md:h-10" onClick={openCreate}>
             Create
           </Button>
         </Show>
@@ -199,6 +209,15 @@ export function OrganisationsPage() {
                   />
                 )}
               </Field>
+              {/* osn-api's refusal names no field, so the line sits above the
+                  buttons it follows. */}
+              <Show when={failure()}>
+                {(line) => (
+                  <Notice tone="danger" size="inline" alert>
+                    {line()}
+                  </Notice>
+                )}
+              </Show>
             </div>
             <DialogActions onCancel={() => setShowCreate(false)} cancelDisabled={creating()}>
               <Button

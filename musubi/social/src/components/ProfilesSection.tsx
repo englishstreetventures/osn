@@ -7,6 +7,7 @@ import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Chip } from "@shared/ui/ui/chip";
 import { Dialog, DialogDescription } from "@shared/ui/ui/dialog";
+import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
@@ -39,10 +40,12 @@ import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
  * the sheet is open (a switch in another tab). The sheet keeps the profile it
  * names while it closes, so its title never empties as it leaves. Deleting refetches the session, which starts
  * a new page-cache scope (`page-cache.ts`): every cached page reads again, so
- * no list keeps a connection to the profile that went. A refusal says why in
- * a toast, the copy map's sentence after the lead; osn-api answers a `400`
- * for a profile that owns an organisation and for one already gone, so a
- * `400` also lists the profiles again, and a profile deleted elsewhere leaves.
+ * no list keeps a connection to the profile that went. A refusal keeps the
+ * sheet open and says why above its buttons, the copy map's sentence after
+ * the lead; each press clears the line first, and so does opening the sheet.
+ * osn-api answers a `400` for a profile that owns an organisation and for one
+ * already gone, so a `400` also lists the profiles again, and a profile
+ * deleted elsewhere leaves.
  */
 export function ProfilesSection() {
   const { session, profiles, activeProfileId, deleteProfile, refetchProfiles } = useAuth();
@@ -59,8 +62,10 @@ export function ProfilesSection() {
   const [target, setTarget] = createSignal<PublicProfile | null>(null);
   const [confirming, setConfirming] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
+  const [failure, setFailure] = createSignal<string | null>(null);
 
   function askToDelete(profile: PublicProfile) {
+    setFailure(null);
     setTarget(profile);
     setConfirming(true);
   }
@@ -72,16 +77,17 @@ export function ProfilesSection() {
       setConfirming(false);
       return;
     }
+    setFailure(null);
     setDeleting(true);
     try {
       await deleteProfile(profile.id);
+      setConfirming(false);
       toast.success(`Deleted @${profile.handle}`);
     } catch (err) {
-      toast.error(`Couldn't delete @${profile.handle}. ${describeAuthError(err)}`);
+      setFailure(`Couldn't delete @${profile.handle}. ${describeAuthError(err)}`);
       if (statusOf(err) === 400) void refetchProfiles();
     } finally {
       setDeleting(false);
-      setConfirming(false);
     }
   }
 
@@ -153,11 +159,18 @@ export function ProfilesSection() {
       >
         <ResponsiveDialogContent dismissible={!deleting()}>
           <AuthHeader host="dialog" title={`Delete @${target()?.handle ?? ""}?`} />
-          <div class="p-4">
+          <div class="flex flex-col gap-3 p-4">
             <DialogDescription>
               Its connections, blocks and place in any organisation go with it. A profile that owns
               an organisation can't be deleted. This can't be undone.
             </DialogDescription>
+            <Show when={failure()}>
+              {(line) => (
+                <Notice tone="danger" size="inline" alert>
+                  {line()}
+                </Notice>
+              )}
+            </Show>
           </div>
           <DialogActions onCancel={() => setConfirming(false)} cancelDisabled={deleting()}>
             <Button

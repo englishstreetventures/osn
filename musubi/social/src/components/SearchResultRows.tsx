@@ -1,16 +1,17 @@
-import type {
-  OrganisationSearchResult,
-  ProfileSearchResult,
-  SearchConnectionState,
+import {
+  describeAuthError,
+  type OrganisationSearchResult,
+  type ProfileSearchResult,
+  type SearchConnectionState,
 } from "@osn/client";
 import { toast } from "@shared/toast";
 import { clsx } from "@shared/ui/lib/utils";
 import { Button } from "@shared/ui/ui/button";
 import { Chip } from "@shared/ui/ui/chip";
+import { Notice } from "@shared/ui/ui/notice";
 import { A } from "@solidjs/router";
 import { createSignal, Show } from "solid-js";
 
-import { describeActionError } from "../lib/action-error";
 import { graphClient } from "../lib/api";
 import { invalidatePages } from "../lib/page-cache";
 import { PAGE_DATA } from "../lib/page-names";
@@ -21,13 +22,20 @@ import { OrgAvatar, ProfileAvatar } from "./Avatars";
  * Connect / accept actions shared by every search surface. Kept here rather
  * than in each surface so the rail dropdown and the `/search` page can never
  * drift on what a row does.
+ *
+ * A refusal is `failure()`: who the request was for, then the copy map's
+ * sentence, never the error's own text. Each surface draws it as
+ * `SearchFailure` above its results; each press clears it first, so a second
+ * refusal is announced again.
  */
 export function useSearchActions(controller: SearchController) {
   const [pending, setPending] = createSignal<Set<string>>(new Set());
+  const [failure, setFailure] = createSignal<string | null>(null);
 
   /** Runs `run` for `handle` unless one is already running for it. */
   function withPending(handle: string, run: () => Promise<void>) {
     if (pending().has(handle)) return;
+    setFailure(null);
     setPending((prev) => new Set(prev).add(handle));
     void run().finally(() =>
       setPending((prev) => {
@@ -47,7 +55,7 @@ export function useSearchActions(controller: SearchController) {
         // The pages these change, by name: the shell does not load their queries.
         invalidatePages(PAGE_DATA.sentRequests, PAGE_DATA.suggestions);
       } catch (err) {
-        toast.error(describeActionError(err, "Failed to send request"));
+        setFailure(`Couldn't send a request to @${handle}. ${describeAuthError(err)}`);
       }
     });
   }
@@ -60,7 +68,7 @@ export function useSearchActions(controller: SearchController) {
         toast.success(`You and @${handle} are connected`);
         invalidatePages(PAGE_DATA.pendingRequests, PAGE_DATA.connections, PAGE_DATA.suggestions);
       } catch (err) {
-        toast.error(describeActionError(err, "Failed to accept request"));
+        setFailure(`Couldn't accept @${handle}'s request. ${describeAuthError(err)}`);
       }
     });
   }
@@ -72,10 +80,26 @@ export function useSearchActions(controller: SearchController) {
     else if (status === "pending_received") accept(person.handle);
   }
 
-  return { pending, connect, accept, activate };
+  /** Takes the line away: the rail's panel does as it closes. */
+  const dismiss = () => setFailure(null);
+
+  return { pending, failure, dismiss, connect, accept, activate };
 }
 
 type SearchActions = ReturnType<typeof useSearchActions>;
+
+/** A refused connect or accept, as one line above a surface's results. */
+export function SearchFailure(props: { actions: SearchActions; class?: string }) {
+  return (
+    <Show when={props.actions.failure()}>
+      {(line) => (
+        <Notice tone="danger" size="inline" alert class={props.class}>
+          {line()}
+        </Notice>
+      )}
+    </Show>
+  );
+}
 
 /**
  * The label for a person row's affordance, given the caller's state with them.

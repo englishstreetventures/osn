@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -124,38 +123,54 @@ describe("<DiscoverPage />", () => {
     const link = await screen.findByText("Search for someone");
     expect(link.getAttribute("href")).toBe("/search");
   });
+});
 
-  it("words an ended session as a sentence in the toast", async () => {
-    mocks.suggestConnections.mockResolvedValue({
-      suggestions: [suggestion({ reason: "mutual_connections", mutualCount: 2 })],
-    });
-    mocks.sendConnectionRequest.mockRejectedValue(new AuthExpiredError({}));
-    const spy = vi.spyOn(toast, "error");
-    renderDiscover();
-    fireEvent.click(await screen.findByText("Connect"));
-    await waitFor(() => expect(spy).toHaveBeenCalledWith("Your session has ended. Sign in again."));
-  });
+const PLANTED = "PLANTED server text";
 
+describe("<DiscoverPage /> — a refused Connect", () => {
+  // The line names who the request was for and gives the copy map's sentence,
+  // above the cards; never the server's own words, and never a toast.
   it.each([
     [
-      "shows the error's own message for an ordinary failure",
-      "Connection already exists",
-      "Connection already exists",
+      "a server error",
+      new GraphClientError(PLANTED, 500, "internal_error"),
+      "Something went wrong on our side. Try again.",
     ],
     [
-      "falls back to the fixed sentence when the error has no message",
-      "",
-      "Failed to send request",
+      "a rate limit",
+      new GraphClientError(PLANTED, 429, "rate_limited"),
+      "Too many attempts. Wait a while, then try again.",
     ],
-  ])("%s", async (_name, message, expected) => {
+    ["an ended session", new AuthExpiredError({}), "Your session has ended. Sign in again."],
+  ])("says so above the cards for %s, without the server's text", async (_name, err, sentence) => {
     mocks.suggestConnections.mockResolvedValue({
       suggestions: [suggestion({ reason: "mutual_connections", mutualCount: 2 })],
     });
-    mocks.sendConnectionRequest.mockRejectedValue(new GraphClientError(message, 400));
-    const spy = vi.spyOn(toast, "error");
+    mocks.sendConnectionRequest.mockRejectedValue(err);
     renderDiscover();
-    fireEvent.click(await screen.findByText("Connect"));
-    await waitFor(() => expect(spy).toHaveBeenCalledWith(expected));
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(`Couldn't send a request to @bob. ${sentence}`);
+    expect(alert.textContent).not.toContain(PLANTED);
+    const card = screen.getByText("@bob");
+    expect(alert.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The card stays, so Connect can be pressed again.
+    expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
+  });
+
+  it("clears the line as the next Connect starts", async () => {
+    mocks.suggestConnections.mockResolvedValue({
+      suggestions: [suggestion({ reason: "mutual_connections", mutualCount: 2 })],
+    });
+    mocks.sendConnectionRequest
+      .mockRejectedValueOnce(new GraphClientError(PLANTED, 500, "internal_error"))
+      .mockReturnValueOnce(new Promise(() => {}));
+    renderDiscover();
+    fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
 

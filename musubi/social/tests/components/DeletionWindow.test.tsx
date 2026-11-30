@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   cancel: vi.fn(),
   renewSession: vi.fn<(options?: { pending?: boolean }) => Promise<void>>(),
   logout: vi.fn<() => Promise<void>>(),
+  exportAccount: vi.fn(),
   stepUps: [] as string[],
 }));
 
@@ -27,7 +28,7 @@ vi.mock("../../src/lib/authClients", () => ({
   accountClient: {
     getAccountDeletionStatus: mocks.status,
     cancelAccountDeletion: mocks.cancel,
-    exportAccount: vi.fn(),
+    exportAccount: mocks.exportAccount,
     sendDataLink: vi.fn(),
   },
 }));
@@ -61,6 +62,7 @@ function renderWindow() {
 beforeEach(() => {
   mocks.status.mockReset();
   mocks.cancel.mockReset();
+  mocks.exportAccount.mockReset();
   mocks.renewSession.mockReset().mockResolvedValue(undefined);
   mocks.logout.mockReset().mockResolvedValue(undefined);
   mocks.stepUps.length = 0;
@@ -157,6 +159,34 @@ describe("<DeletionWindow />", () => {
       screen.queryByRole("heading", { name: "It's too late to keep this account" }),
     ).toBeNull();
     expect(toast.success).toHaveBeenCalledWith("Your account is back");
+  });
+
+  // The download's line sits with Keep's, above the buttons, and either
+  // press takes the other's away, so the card never shows two.
+  it("says a refused download above the buttons, and Keep takes the line away", async () => {
+    mocks.status.mockResolvedValue({
+      scheduled: true,
+      scheduledFor: SCHEDULED_FOR,
+      softDeletedAt: 0,
+    });
+    mocks.exportAccount.mockRejectedValue(
+      new AccountError("PLANTED server text", 500, "internal_error"),
+    );
+    mocks.cancel.mockReturnValue(new Promise(() => {}));
+    renderWindow();
+    const download = screen.getByRole("button", { name: "Download my data" });
+    fireEvent.click(download);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Couldn't download your data. Something went wrong on our side. Try again.",
+    );
+    expect(alert.textContent).not.toContain("PLANTED");
+    const keep = screen.getByRole("button", { name: "Keep my account" });
+    expect(alert.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    fireEvent.click(keep);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 
   it("says a refused restore failed, and stays", async () => {

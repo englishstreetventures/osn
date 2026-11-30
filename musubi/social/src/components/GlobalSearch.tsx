@@ -4,7 +4,7 @@ import { useNavigate } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
 import { createSearchController, type SearchRow } from "../lib/search";
-import { OrganisationRow, PersonRow, useSearchActions } from "./SearchResultRows";
+import { OrganisationRow, PersonRow, SearchFailure, useSearchActions } from "./SearchResultRows";
 
 const LISTBOX_ID = "global-search-results";
 const optionId = (index: number) => `global-search-option-${index}`;
@@ -61,6 +61,8 @@ export function GlobalSearch() {
   function close() {
     setOpen(false);
     setActiveIndex(-1);
+    // The line is about a press in this panel; reopened, the panel starts clean.
+    actions.dismiss();
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -161,6 +163,10 @@ export function GlobalSearch() {
           class="border-border bg-popover text-popover-foreground absolute top-14 right-3 left-3 z-30 rounded-md border p-1 shadow-md"
           onMouseDown={(event) => event.preventDefault()}
         >
+          {/* A refused connect or accept, first in the panel and outside the
+              listbox, which may hold only options. Focus stays in the field,
+              so the line is announced, not reached. */}
+          <SearchFailure actions={actions} class="px-3 py-2" />
           {/* The status line lives outside the listbox: a listbox may only
               contain options, so "Searching…" can't be a child of the <ul>. */}
           <Show when={rows().length === 0}>

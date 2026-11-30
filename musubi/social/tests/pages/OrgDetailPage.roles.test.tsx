@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
@@ -63,6 +64,8 @@ function tokenWith(claims: object): string {
 function tokenFor(handle: string): string {
   return tokenWith({ sub: `usr_${handle}`, handle });
 }
+
+const PLANTED = "PLANTED server text";
 
 function renderAs(handle: string, accessToken = tokenFor(handle)) {
   const resource = <T,>(value: T) =>
@@ -259,5 +262,74 @@ describe("<OrgDetailPage /> actions by standing", () => {
     expect(sheet.hasAttribute("data-closed")).toBe(false);
     expect(within(sheet).getByRole("button", { name: "Deleting…" })).toBeTruthy();
     expect(mocks.deleteOrg).toHaveBeenCalledWith("acme");
+  });
+
+  // A refused removal says so above the roster, under its heading: the
+  // member's handle, then the copy map's sentence, never the server's text.
+  it.each([
+    [500, "internal_error", "Something went wrong on our side. Try again."],
+    [429, "rate_limited", "Too many attempts. Wait a while, then try again."],
+  ])("says a refused removal above the roster at %i", async (status, code, sentence) => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    mocks.removeMember.mockRejectedValue(new OrgClientError(PLANTED, status, code));
+    renderAs("alice");
+    await rosterShown();
+    await removeThrough("bob", "Bob");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(`Couldn't remove @bob. ${sentence}`);
+    expect(alert.textContent).not.toContain(PLANTED);
+    const heading = screen.getByRole("heading", { name: "Members" });
+    const first = screen.getByText("@alice");
+    expect(heading.compareDocumentPosition(alert) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(alert.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Bob stays, and so does his Remove.
+    expect(screen.getByRole("button", { name: "Remove @bob" })).toBeTruthy();
+  });
+
+  // A write that answers once the page has moved to another organisation
+  // says nothing there: the line would sit on a page it is not about. Its
+  // sheet closes, as it would have at the move.
+  it("says nothing on the next organisation when a delete started on this one fails", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    let refuse!: (err: unknown) => void;
+    mocks.deleteOrg.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = reject;
+      }),
+    );
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
+    await within(sheet).findByRole("button", { name: "Deleting…" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+
+    refuse(new OrgClientError(PLANTED, 500, "internal_error"));
+    await waitFor(() => expect(sheetClosed()).toBe(true));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says nothing on the next organisation when a removal started on this one fails", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    let refuse!: (err: unknown) => void;
+    const answer = new Promise((_resolve, reject) => {
+      refuse = reject;
+    });
+    mocks.removeMember.mockReturnValue(answer);
+    const history = renderAs("alice");
+    await rosterShown();
+    await removeThrough("bob", "Bob");
+    await screen.findByRole("button", { name: "Removing @bob" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+
+    refuse(new OrgClientError(PLANTED, 500, "internal_error"));
+    // The page awaited the answer first, so its handler has run once this
+    // later one does.
+    await answer.catch(() => undefined);
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

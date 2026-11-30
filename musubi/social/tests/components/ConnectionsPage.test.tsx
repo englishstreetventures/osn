@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the graph client before importing the page under test so the
@@ -219,58 +218,160 @@ describe("<ConnectionsPage /> — a row the list read in flight removes", () => 
   });
 });
 
-describe("<ConnectionsPage /> — failed actions", () => {
-  it.each([
-    [new AuthExpiredError({}), "Your session has ended. Sign in again."],
-    [new GraphClientError("Pending request not found", 400), "Pending request not found"],
-    [new GraphClientError("", 400), "Failed to remove connection"],
-  ])("toasts the right words when a removal fails", async (err, expected) => {
-    await renderConnectionsPage();
-    mocks.removeConnection.mockRejectedValue(err);
-    const spy = vi.spyOn(toast, "error");
+const PLANTED = "PLANTED server text";
+const SERVER = "Something went wrong on our side. Try again.";
+const WAIT = "Too many attempts. Wait a while, then try again.";
 
-    fireEvent.click(screen.getByText("Remove"));
-    await screen.findByText(/Remove Bob Jones as a friend\?/);
-    const removeButtons = screen.getAllByText("Remove");
-    fireEvent.click(removeButtons[removeButtons.length - 1]);
+/** A refusal at each status the copy map words its own way, each carrying text the page must not show. */
+const FAILURES = [
+  ["a server error", 500, "internal_error", SERVER],
+  ["a rate limit", 429, "rate_limited", WAIT],
+] as const;
 
-    await waitFor(() => expect(spy).toHaveBeenCalledWith(expected));
+const CAROL = {
+  handle: "carol",
+  displayName: "Carol Smith",
+  requestedAt: new Date().toISOString(),
+};
+
+/** Each row action: its tab, how it is pressed, the call it makes, and the line's lead. */
+const ACTIONS = [
+  {
+    name: "remove",
+    tab: "All",
+    call: () => mocks.removeConnection,
+    lead: "Couldn't remove @carol.",
+    press: async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      const dialog = await screen.findByRole("dialog");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    },
+  },
+  {
+    name: "accept",
+    tab: "Pending",
+    call: () => mocks.acceptConnection,
+    lead: "Couldn't accept @carol's request.",
+    press: async () => fireEvent.click(screen.getByRole("button", { name: "Accept" })),
+  },
+  {
+    name: "decline",
+    tab: "Pending",
+    call: () => mocks.rejectConnection,
+    lead: "Couldn't decline @carol's request.",
+    press: async () => fireEvent.click(screen.getByRole("button", { name: "Decline" })),
+  },
+  {
+    name: "cancel",
+    tab: "Sent",
+    call: () => mocks.removeConnection,
+    lead: "Couldn't cancel your request to @carol.",
+    press: async () => fireEvent.click(screen.getByRole("button", { name: "Cancel" })),
+  },
+  {
+    name: "unblock",
+    tab: "Blocked",
+    call: () => mocks.unblockProfile,
+    lead: "Couldn't unblock @carol.",
+    press: async () => fireEvent.click(screen.getByRole("button", { name: "Unblock" })),
+  },
+] as const;
+
+/** Every tab holds Carol, so each action has her row to act on. */
+async function renderWithCarol() {
+  await renderConnectionsPage();
+  mocks.listConnections.mockResolvedValue({ connections: [CAROL] });
+  mocks.listPendingRequests.mockResolvedValue({ pending: [CAROL] });
+  mocks.listSentRequests.mockResolvedValue({ sent: [CAROL] });
+  mocks.listBlocks.mockResolvedValue({ blocks: [{ handle: "carol", displayName: null }] });
+}
+
+/** Opens `tab` and waits for Carol's row on it. */
+async function openTab(tab: string) {
+  // "All" was read before Carol was added: away and back reads it again.
+  if (tab === "All") fireEvent.click(screen.getByRole("button", { name: "Pending" }));
+  fireEvent.click(screen.getByRole("button", { name: tab }));
+  await screen.findByText(tab === "Blocked" ? "@carol" : "Carol Smith");
+}
+
+describe("<ConnectionsPage /> — a refused row action", () => {
+  // The line names the row and gives the copy map's sentence, above the tab's
+  // list; never the server's own words, and never a toast.
+  describe.each(ACTIONS)("$name", (action) => {
+    it.each(FAILURES)(
+      "says so above the list for %s, without the server's text",
+      async (_name, status, code, sentence) => {
+        await renderWithCarol();
+        action.call().mockRejectedValue(new GraphClientError(PLANTED, status, code));
+        await openTab(action.tab);
+        await action.press();
+
+        const alert = await screen.findByRole("alert");
+        expect(alert.textContent).toContain(`${action.lead} ${sentence}`);
+        expect(alert.textContent).not.toContain(PLANTED);
+        const row = screen.getByText(action.tab === "Blocked" ? "@carol" : "Carol Smith");
+        expect(alert.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      },
+    );
   });
-});
 
-describe("<ConnectionsPage /> — fallback sentences", () => {
-  it.each([
-    ["Pending", "Accept", "Failed to accept request"],
-    ["Pending", "Decline", "Failed to reject request"],
-    ["Sent", "Cancel", "Failed to cancel request"],
-    ["Blocked", "Unblock", "Failed to unblock"],
-  ])("falls back on the %s tab's %s button", async (tab, button, expected) => {
-    await renderConnectionsPage();
-    const row = {
-      handle: "carol",
-      displayName: "Carol Smith",
-      requestedAt: new Date().toISOString(),
-    };
-    mocks.listPendingRequests.mockResolvedValue({ pending: [row] });
-    mocks.listSentRequests.mockResolvedValue({ sent: [row] });
-    mocks.listBlocks.mockResolvedValue({
-      blocks: [{ handle: "carol", displayName: "Carol Smith" }],
+  it("words an ended session as the copy map's sentence", async () => {
+    await renderWithCarol();
+    mocks.acceptConnection.mockRejectedValue(new AuthExpiredError({}));
+    await openTab("Pending");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Couldn't accept @carol's request. Your session has ended. Sign in again.",
+    );
+  });
+
+  // A line about one tab's row is not left above another tab's list.
+  it("takes the line away when the tab changes", async () => {
+    await renderWithCarol();
+    mocks.acceptConnection.mockRejectedValue(new GraphClientError(PLANTED, 500, "internal_error"));
+    await openTab("Pending");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Sent" }));
+    await screen.findByText("Carol Smith");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // A refusal that answers once another tab shows is about a row that tab
+  // does not hold: it says nothing there.
+  it("says nothing on another tab when a refusal answers after the tab changed", async () => {
+    await renderWithCarol();
+    let refuse!: (err: unknown) => void;
+    const answer = new Promise((_resolve, reject) => {
+      refuse = reject;
     });
-    for (const fn of [
-      mocks.acceptConnection,
-      mocks.rejectConnection,
-      mocks.removeConnection,
-      mocks.unblockProfile,
-    ]) {
-      fn.mockRejectedValue(new GraphClientError("", 400));
-    }
-    const spy = vi.spyOn(toast, "error");
+    mocks.acceptConnection.mockReturnValue(answer);
+    await openTab("Pending");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(mocks.acceptConnection).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole("button", { name: "Sent" }));
+    await screen.findByText("Carol Smith");
+    refuse(new GraphClientError(PLANTED, 500, "internal_error"));
+    // The page awaited the answer first, so its handler has run once this
+    // later one does.
+    await answer.catch(() => undefined);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 
-    fireEvent.click(screen.getByText(tab));
-    await screen.findByText(tab === "Blocked" ? "@carol" : "Carol Smith");
-    fireEvent.click(screen.getByText(button));
-
-    await waitFor(() => expect(spy).toHaveBeenCalledWith(expected));
+  // Each press clears the line first, so a second refusal mounts it again and
+  // is announced again.
+  it("clears the line as the next action starts", async () => {
+    await renderWithCarol();
+    mocks.acceptConnection.mockRejectedValueOnce(
+      new GraphClientError(PLANTED, 500, "internal_error"),
+    );
+    mocks.acceptConnection.mockReturnValueOnce(new Promise(() => {}));
+    await openTab("Pending");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Accept" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
 

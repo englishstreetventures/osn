@@ -2,7 +2,12 @@ import { useAuth } from "@osn/client/solid";
 import { Input } from "@shared/ui/ui/input";
 import { For, onMount, Show } from "solid-js";
 
-import { OrganisationLink, PersonRow, useSearchActions } from "../components/SearchResultRows";
+import {
+  OrganisationLink,
+  PersonRow,
+  SearchFailure,
+  useSearchActions,
+} from "../components/SearchResultRows";
 import { SignedOutNote } from "../components/SignedOutNote";
 import { usePageTitle } from "../lib/page-title";
 import { createSearchController } from "../lib/search";
@@ -62,6 +67,10 @@ export function SearchPage() {
             onInput={(event) => controller.setQuery(event.currentTarget.value)}
           />
         </div>
+
+        {/* A refused connect or accept: under the field, above the results
+            whose row it names. */}
+        <SearchFailure actions={actions} class="mb-4" />
 
         <Show
           when={!controller.tooShort()}

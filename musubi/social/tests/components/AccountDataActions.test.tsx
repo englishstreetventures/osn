@@ -31,13 +31,14 @@ vi.mock("../../src/components/StepUpSheet", () => ({
 
 import { AccountDataActions } from "../../src/components/AccountDataActions";
 
+const PLANTED = "PLANTED server text";
+
 beforeEach(() => {
   mocks.exportAccount.mockReset();
   mocks.sendDataLink.mockReset();
   mocks.saveFile.mockReset();
   mocks.stepUps.length = 0;
   vi.spyOn(toast, "success");
-  vi.spyOn(toast, "error");
 });
 
 afterEach(() => {
@@ -58,28 +59,61 @@ describe("<AccountDataActions />", () => {
     expect(mocks.saveFile).toHaveBeenCalledWith(blob, "musubi-account-export.ndjson");
   });
 
-  it("says a download is once a day when refused at 429", async () => {
-    mocks.exportAccount.mockRejectedValue(new AccountError("limited", 429, "rate_limited"));
-    render(() => <AccountDataActions />);
-    fireEvent.click(screen.getByRole("button", { name: "Download my data" }));
+  // Each refusal is a line above the two buttons: a limit reached says when
+  // to try again, anything else the lead and the copy map's sentence; never
+  // the server's own words, and never a toast.
+  it.each([
+    [
+      "Download my data",
+      429,
+      () => mocks.exportAccount,
+      "rate_limited",
+      "You can download your data once a day. Try again tomorrow.",
+    ],
+    [
+      "Download my data",
+      500,
+      () => mocks.exportAccount,
+      "internal_error",
+      "Couldn't download your data. Something went wrong on our side. Try again.",
+    ],
+    [
+      "Send me a link",
+      429,
+      () => mocks.sendDataLink,
+      "rate_limited",
+      "You can ask for three links a day. Try again tomorrow.",
+    ],
+    [
+      "Send me a link",
+      500,
+      () => mocks.sendDataLink,
+      "internal_error",
+      "Couldn't send the link. Something went wrong on our side. Try again.",
+    ],
+  ] as const)(
+    "says a refused %s at %i above the buttons",
+    async (label, status, call, code, line) => {
+      call().mockRejectedValue(new AccountError(PLANTED, status, code));
+      render(() => <AccountDataActions />);
+      const button = screen.getByRole("button", { name: label });
+      fireEvent.click(button);
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "You can download your data once a day. Try again tomorrow.",
-      ),
-    );
-    expect(mocks.saveFile).not.toHaveBeenCalled();
-  });
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(line);
+      expect(alert.textContent).not.toContain(PLANTED);
+      expect(alert.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(mocks.saveFile).not.toHaveBeenCalled();
+    },
+  );
 
-  it("says a link is three a day when refused at 429", async () => {
-    mocks.sendDataLink.mockRejectedValue(new AccountError("limited", 429, "rate_limited"));
+  it("clears the line as either button is pressed again", async () => {
+    mocks.sendDataLink.mockRejectedValueOnce(new AccountError(PLANTED, 500, "internal_error"));
+    mocks.exportAccount.mockReturnValue(new Promise(() => {}));
     render(() => <AccountDataActions />);
     fireEvent.click(screen.getByRole("button", { name: "Send me a link" }));
-
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        "You can ask for three links a day. Try again tomorrow.",
-      ),
-    );
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Download my data" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });

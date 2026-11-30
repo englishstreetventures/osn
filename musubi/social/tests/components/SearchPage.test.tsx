@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,6 +64,8 @@ const org = (handle: string, name: string, isMember = false) => ({
   avatarUrl: null,
   isMember,
 });
+
+const PLANTED = "PLANTED server text";
 
 function renderPage(signedIn = true) {
   return render(() => (
@@ -211,38 +212,54 @@ describe("<SearchPage />", () => {
     expect(screen.queryByLabelText("Search people and organisations")).toBeNull();
   });
 
+  // The line names who the request was for and gives the copy map's
+  // sentence, above the results; never the server's own words, and never a
+  // toast. Each press clears it first.
   it.each([
-    ["connect", "none", "Connect", "Failed to send request", () => mocks.sendConnectionRequest],
+    [
+      "connect",
+      "none",
+      "Connect",
+      "Couldn't send a request to @alice.",
+      () => mocks.sendConnectionRequest,
+    ],
     [
       "accept",
       "pending_received",
       "Accept",
-      "Failed to accept request",
+      "Couldn't accept @alice's request.",
       () => mocks.acceptConnection,
     ],
   ] as const)(
-    "words an ended session, a server message and a missing message on %s",
-    async (_n, status, label, fallback, call) => {
+    "says a refused %s above the results, in the copy map's words",
+    async (_n, status, label, lead, call) => {
       mocks.search.mockResolvedValue({ people: [person("alice", status)], organisations: [] });
-      const spy = vi.spyOn(toast, "error");
       renderPage();
       await type("ali");
       await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeDefined());
 
-      call().mockRejectedValueOnce(new AuthExpiredError({}));
-      fireEvent.click(screen.getByRole("button", { name: label }));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(spy).toHaveBeenLastCalledWith("Your session has ended. Sign in again.");
-
-      call().mockRejectedValueOnce(new GraphClientError("Connection already exists", 400));
-      fireEvent.click(screen.getByRole("button", { name: label }));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(spy).toHaveBeenLastCalledWith("Connection already exists");
-
-      call().mockRejectedValueOnce(new GraphClientError("", 400));
-      fireEvent.click(screen.getByRole("button", { name: label }));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(spy).toHaveBeenLastCalledWith(fallback);
+      for (const [err, sentence] of [
+        [
+          new GraphClientError(PLANTED, 500, "internal_error"),
+          "Something went wrong on our side. Try again.",
+        ],
+        [
+          new GraphClientError(PLANTED, 429, "rate_limited"),
+          "Too many attempts. Wait a while, then try again.",
+        ],
+        [new AuthExpiredError({}), "Your session has ended. Sign in again."],
+      ] as const) {
+        call().mockRejectedValueOnce(err);
+        fireEvent.click(screen.getByRole("button", { name: label }));
+        // Cleared as the press starts, so each refusal is a new alert.
+        expect(screen.queryByRole("alert")).toBeNull();
+        await vi.advanceTimersByTimeAsync(0);
+        const alert = screen.getByRole("alert");
+        expect(alert.textContent).toContain(`${lead} ${sentence}`);
+        expect(alert.textContent).not.toContain(PLANTED);
+        const row = screen.getByText("@alice");
+        expect(alert.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      }
     },
   );
 });

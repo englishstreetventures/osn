@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 
+import { GraphClientError } from "@osn/client";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -154,6 +155,35 @@ describe("<GlobalSearch />", () => {
     // A request that never landed must not read as sent.
     await waitFor(() => expect(screen.getByText("Connect")).toBeDefined());
     expect(screen.queryByText("Requested")).toBeNull();
+  });
+
+  // In the rail the line sits in the panel, outside the listbox (which may
+  // hold only options), in the copy map's words; the panel closing takes it.
+  it("says a refused connect in the panel, outside the listbox, and drops it on close", async () => {
+    mocks.search.mockResolvedValue(results([person("alice")]));
+    mocks.sendConnectionRequest.mockRejectedValue(
+      new GraphClientError("PLANTED server text", 429, "rate_limited"),
+    );
+    renderSearch();
+    const input = await type("ali");
+
+    await waitFor(() => expect(screen.getByText("Connect")).toBeDefined());
+    fireEvent.click(screen.getByRole("option"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain(
+      "Couldn't send a request to @alice. Too many attempts. Wait a while, then try again.",
+    );
+    expect(alert.textContent).not.toContain("PLANTED");
+    expect(alert.closest('[role="listbox"]')).toBeNull();
+    expect(alert.parentElement?.contains(screen.getByRole("listbox"))).toBe(true);
+
+    fireEvent.keyDown(input, { key: "Escape" });
+    fireEvent.focusIn(input);
+    // The panel is back, without the line about a press it had before.
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("surfaces a failed search instead of spinning forever", async () => {

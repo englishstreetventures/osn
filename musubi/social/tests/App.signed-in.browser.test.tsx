@@ -95,6 +95,7 @@ vi.mock("../src/lib/authClients", () => ({
 }));
 
 import { Layout } from "../src/App";
+import { clearShellError } from "../src/lib/shell-error";
 import { railChunks, topBarChunks } from "./test-support/shell-chunks";
 
 /** Relative to this file: the repository's `e2e-artifacts/`. */
@@ -143,6 +144,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  // The shell's line is the page's, and outlives an unmount.
+  clearShellError();
   vi.restoreAllMocks();
   document.documentElement.classList.remove("dark");
 });
@@ -208,7 +211,6 @@ describe("the account menu's profiles", () => {
   }, 30_000);
 
   it("switch on a choice, hold every row while the switch runs, and let go however it ends", async () => {
-    const failed = vi.spyOn(toast, "error");
     const switched = vi.spyOn(toast, "success");
     await page.viewport(1440, 900);
     renderApp();
@@ -249,26 +251,37 @@ describe("the account menu's profiles", () => {
     await page.viewport(1440, 900);
     await railChunks();
 
-    // It fails: the copy map's sentence, and the rows let go.
+    // It fails: the shell's line names the profile and gives the copy map's
+    // sentence, and the rows let go.
     control.running!.fail(new AuthExpiredError({}));
-    await waitFor(() =>
-      expect(failed).toHaveBeenCalledWith("Your session has ended. Sign in again."),
+    const ended = await screen.findByRole("alert");
+    expect(ended.textContent).toContain(
+      "Couldn't switch to @alice_work. Your session has ended. Sign in again.",
     );
     await openMenu("aside");
     expect(held()).toEqual([false, false]);
 
-    // It fails with no message of its own: the fixed sentence.
+    // It fails with text of its own: the line never shows it.
     await userEvent.click(rows()[1]!);
     await closed();
     expect(control.calls).toEqual(["usr_alice_work", "usr_alice_work"]);
-    control.running!.fail(new Error(""));
-    await waitFor(() => expect(failed).toHaveBeenCalledWith("Failed to switch profile"));
+    // Cleared as the switch starts, so the next refusal is announced afresh.
+    expect(screen.queryByRole("alert")).toBeNull();
+    control.running!.fail(
+      Object.assign(new Error("PLANTED server text"), { status: 429, code: "rate_limited" }),
+    );
+    const limited = await screen.findByRole("alert");
+    expect(limited.textContent).toContain(
+      "Couldn't switch to @alice_work. Too many attempts. Wait a while, then try again.",
+    );
+    expect(limited.textContent).not.toContain("PLANTED");
 
     // A new choice switches, and lands.
     await openMenu("aside");
     await userEvent.click(rows()[1]!);
     await closed();
     expect(control.calls).toEqual(["usr_alice_work", "usr_alice_work", "usr_alice_work"]);
+    expect(screen.queryByRole("alert")).toBeNull();
     control.running!.land();
     await waitFor(() => expect(switched).toHaveBeenCalledWith("Switched to @alice_work"));
     await openMenu("aside");
