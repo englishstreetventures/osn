@@ -1,5 +1,12 @@
 # @osn/ui
 
+## 6.6.2
+
+### Patch Changes
+
+- Updated dependencies [92a3716]
+  - @osn/client@4.8.1
+
 ## 6.6.1
 
 ### Patch Changes
