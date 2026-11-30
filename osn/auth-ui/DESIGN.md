@@ -26,8 +26,9 @@ types.
 **Hosts today.** `@musubi/social` is the one workspace that depends on the
 package. Its `DESIGN.md` §Auth surfaces says where each view mounts and what
 the app supplies ([musubi/social/DESIGN.md](../../musubi/social/DESIGN.md)).
-Two views mount in no app: `SessionsView` (#2055) and `ChangeEmailForm`
-(#2056). Only their tests and lab stories render them. Musubi's profile
+One view mounts in no app: `ChangeEmailForm` (#2056). Only its tests and
+lab stories render it. Musubi mounts `SessionsView` in Settings → Security,
+after Recovery codes. Musubi's profile
 switcher is its own, the account menu's radio rows; the package draws none.
 Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 `DialogActions`), so every dialog in the product has one shape, and
@@ -53,14 +54,14 @@ Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 
 | View                   | Props a host passes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | Context it reads                                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `SignIn`               | `client` (`LoginClient`), `recoveryClient`, `productName`, `host`: `"dialog"` with `onCancel`, or `"page"` with an optional `onCancel` and `cancelLabel`; `registrationClient` and `runPasskeyRegistration` (both, or recovery offers the recovery code only); `turnstileSiteKey`; `onSuccess`; `onCreateAccount` (the host's create-account view; given, the passkey form ends with "No account yet? Create one"); `onHoldChange` (told when the recovery view starts and stops holding a recovery session, §6 Cancel: a dialog host passes `dismissible={hold === null}` and runs `hold.cancel` on Escape and a press outside; a page host takes away its own ways off the view) | `AuthProvider`, `Toaster`; the `Dialog`'s context with `host="dialog"`                                        |
-| `Register`             | `client` (`RegistrationClient`), `productName`, `legal` (`termsHref` and `privacyHref`, the host's own terms of service and privacy notice), `onCancel`, `host`: `"dialog"`, or `"page"` with an optional `cancelLabel`; `turnstileSiteKey`; `onSuccess`; `onSignIn` (the host's sign-in; given, the details step ends with "Already have an account? Sign in", and the two signed-out ends' Sign in goes there rather than to `onCancel`)                                                                                                                                                                                                                                         | `AuthProvider` (`adoptSession`, `refreshHeldSession`), `Toaster`; the `Dialog`'s context with `host="dialog"` |
-| `RecoveryLoginForm`    | `client` (`RecoveryClient`), `host`: `"dialog"` with `onDismiss` (the dialog's Cancel), or `"page"`; `registrationClient` and `runPasskeyRegistration`; `turnstileSiteKey`, `productName`; `onSuccess`, `onCancel` (back to sign-in; once a passkey is added, called with the identifier the recovery was granted for), `onHoldChange`                                                                                                                                                                                                                                                                                                                                             | `AuthProvider` (`adoptSession`, `refreshHeldSession`)                                                         |
+| `SignIn`               | `client` (`LoginClient`), `recoveryClient`, `productName`, `host`: `"dialog"` with `onCancel`, or `"page"` with an optional `onCancel` and `cancelLabel`; `registrationClient` and `runPasskeyRegistration` (both, or recovery offers the recovery code only); `turnstileSiteKey`, `turnstileTheme` (the host's resolved theme; absent, the challenge follows the device); `onSuccess`; `onCreateAccount` (the host's create-account view; given, the passkey form ends with "No account yet? Create one"); `onHoldChange` (told when the recovery view starts and stops holding a recovery session, §6 Cancel: a dialog host passes `dismissible={hold === null}` and runs `hold.cancel` on Escape and a press outside; a page host takes away its own ways off the view) | `AuthProvider`, `Toaster`; the `Dialog`'s context with `host="dialog"`                                        |
+| `Register`             | `client` (`RegistrationClient`), `productName`, `legal` (`termsHref` and `privacyHref`, the host's own terms of service and privacy notice), `onCancel`, `host`: `"dialog"`, or `"page"` with an optional `cancelLabel`; `turnstileSiteKey`, `turnstileTheme` (the host's resolved theme; absent, the challenge follows the device); `onSuccess`; `onSignIn` (the host's sign-in; given, the details step ends with "Already have an account? Sign in", and the two signed-out ends' Sign in goes there rather than to `onCancel`)                                                                                                                                                                                                                                         | `AuthProvider` (`adoptSession`, `refreshHeldSession`), `Toaster`; the `Dialog`'s context with `host="dialog"` |
+| `RecoveryLoginForm`    | `client` (`RecoveryClient`), `host`: `"dialog"` with `onDismiss` (the dialog's Cancel), or `"page"`; `registrationClient` and `runPasskeyRegistration`; `turnstileSiteKey`, `turnstileTheme` (the host's resolved theme; absent, the challenge follows the device), `productName`; `onSuccess`, `onCancel` (back to sign-in; once a passkey is added, called with the identifier the recovery was granted for), `onHoldChange`                                                                                                                                                                                                                                                                                                                                             | `AuthProvider` (`adoptSession`, `refreshHeldSession`)                                                         |
 | `PasskeysView`         | `client`, `stepUpClient`; `profileId` and `runPasskeyRegistration` (both, or "Add a passkey" is hidden); `runPasskeyCeremony`, `totpClient`, `passkeyOnly`; `read` (a `SettingsRead` of the list, or the view reads `client.list()` itself)                                                                                                                                                                                                                                                                                                                                                                                                                                        | `Toaster`                                                                                                     |
 | `TotpView`             | `client` (`TotpClient`), `stepUpClient`; `runPasskeyCeremony`, `passkeyOnly`; `read` (of the status)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `Toaster`                                                                                                     |
 | `RecoveryCodesView`    | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `passkeyOnly`, `onSaved`; `read` (of the count); `onUnsavedChange` (told when new codes are on their way or on screen unsaved, with `UnsavedCodes.askToLeave`, the view's question before leaving them, and `null` once saved, ticked, none came, or gone: a host with a router runs it before any in-app move that would unmount the view, and goes on only on `true`; §6)                                                                                                                                                                                                                           | —                                                                                                             |
-| `SecurityEventsBanner` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `onVisibleCountChange`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | —                                                                                                             |
-| `SessionsView`         | `client`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | —                                                                                                             |
+| `SecurityEventsBanner` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `securityHref`, `onVisibleCountChange`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | —                                                                                                             |
+| `SessionsView`         | `client`; `read` (a `SettingsRead` of the list, which may carry `rowKinds`); `onSignedOutHere`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | —                                                                                                             |
 | `ChangeEmailForm`      | `accountClient`, `stepUpClient`; `runPasskeyCeremony`, `onChanged`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | —                                                                                                             |
 | `CheckEmailView`       | `purpose`, `status`, `onResend`; `email`, `errorMessage`, `onChangeEmail`, `resendWaitSeconds`, `pairingCode`, `productName`, `linkLimit` (the host's rules for each are in [component-library §CheckEmailView](../../wiki/shared/component-library.md))                                                                                                                                                                                                                                                                                                                                                                                                                           | —                                                                                                             |
 | `ConfirmLinkPage`      | `purpose`, `onConfirm`, and one of `candidates`, `typeNumber` (recovery, step-up) or `initialOutcome`; `email`, `onContinue`, `showLockoutRule` (the host's rules for each are in [component-library §ConfirmLinkPage](../../wiki/shared/component-library.md))                                                                                                                                                                                                                                                                                                                                                                                                                    | —                                                                                                             |
@@ -90,7 +91,7 @@ value.
 
 **As built.** Every view follows the rule: the `@shared/ui` parts render
 through the contract, and the views' own classes are `ui-*` utilities alone —
-`text-ui-ink`, `text-ui-ink-secondary`, `text-ui-accent-ink`,
+`text-ui-ink`, `text-ui-ink-secondary`,
 `bg-ui-surface-sunk`, `border-ui-ink-tertiary` (the leading edge of
 `CheckEmailView`'s wait fill, an ornament in the faintest ink),
 `border-ui-hairline`, `rounded-ui-sm`, `rounded-ui-md`,
@@ -115,7 +116,6 @@ an arbitrary value, or a checkbox the view draws itself.
   `Register` and `RecoveryLoginForm`'s chooser.
 - `ui-danger` — ink for a failure: every view's error line, drawn by
   `Notice` (`tone="danger"`).
-- `ui-accent-ink` — "(this device)" in `SessionsView`.
 
 ## 3. Type
 
@@ -132,7 +132,6 @@ the title weight 500):
 | Heading of a step inside a view           | `text-ui-ink text-ui-base font-medium` (with `focus:outline-none` where focus is put on it, §9) | `RecoveryLoginForm`'s `enrol`, `enrolled` and `expired` steps and its question before leaving a held session; `Register`'s ran-out and added ends; `TotpView`'s "Scan this with your authenticator app"; `CheckEmailView`, `ConfirmLinkPage`                                                                                                                                                                                                     |
 | Body copy                                 | `text-ui-sm leading-ui-snug text-ui-ink-secondary`                                              | the views' own paragraphs and lines, `Register`'s agreement line and its two ends' lines among them, and `SwitchLine`'s sentence; a done line ("Your email is now …") in `text-ui-ink`                                                                                                                                                                                                                                                           |
 | Meta lines (dates, "(synced)")            | `text-ui-xs text-ui-ink-secondary`                                                              | the list rows, the banner                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| "(this device)"                           | `text-ui-xs text-ui-accent-ink`                                                                 | `SessionsView`                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Field hints                               | `Field`'s hint, `text-ui-xs` in the secondary ink                                               | the handle in `Register` and `CreateProfileForm` (one `HANDLE_HINT`, `src/handle-copy.ts`), `Register`'s date of birth                                                                                                                                                                                                                                                                                                                           |
 | Names in a row                            | `text-ui-ink text-ui-base font-medium`; the banner's headlines `text-ui-sm`                     | `PasskeysView`, `TotpView`, `SessionsView`, `SecurityEventsBanner`                                                                                                                                                                                                                                                                                                                                                                               |
 | Codes                                     | `font-ui-mono text-ui-sm`                                                                       | `RecoveryCodesView`'s list, `TotpView`'s setup key. Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 16 characters in four groups, is an `Input` in a `Field` with `Input`'s `code` face (mono), checked character by character as `ConfirmLinkPage`'s typed number is |
@@ -277,10 +276,13 @@ As built:
   the smaller ([the owner's call](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893), 2026-11-06). A row holds a name,
   two meta lines ("Added …" or "Created …", then "Last used …" or "Never
   used", one each, so
-  a long date never wraps into a third) and `outline` `sm` actions. From `md`
-  the actions sit at the row's end beside the words; below `md` they sit
-  under them, 12px down, at the start, 40px tall (`max-md:h-10`), so the
-  words get the card's whole width on a phone. The words give way (`min-w-0
+  a long date never wraps into a third). A row ends in its actions, `outline`
+  `sm` buttons, or in a tag: `SessionsView`'s "This device" is an outline
+  neutral `Chip` (`treatment="tag"`) in the actions slot, on the row nothing
+  can be done to here. From `md` the actions, or the tag, sit at the row's
+  end beside the words; below `md` the actions sit under them, 12px down, at
+  the start, 40px tall (`max-md:h-10`), and the tag sits 12px under the
+  words, so the words get the card's whole width on a phone. The words give way (`min-w-0
   flex-1`) and the name breaks inside a word (`wrap-break-word`), so
   `PasskeysView`'s 64-character name, or `SessionsView`'s device line, wraps
   and keeps the actions inside the card at 320px. A row in rename swaps its
@@ -332,6 +334,8 @@ As built:
 - **A first load's placeholder** stands for one row whose words take one
   line each (`RowPlaceholder`, internal): 92px from `md` (three 18px lines
   in Musubi) and 144px below it, where the 40px actions sit under the words.
+  A `tagged` row, which ends in a tag (`SessionsView`'s "This device"), is 126px
+  below `md`, where the 22px tag sits under the words.
   `Skeleton` takes its height inline, so each width draws its own block. A
   row whose name wraps is taller than its placeholder. The heights hold in
   Musubi's type mapping only: a host whose `--ui-text-*` steps carry other
@@ -382,7 +386,9 @@ As built:
 - **The banner** (`SecurityEventsBanner`) is one `rounded-ui-md` box with
   the warn border and wash and 12px inside: each event as a headline and a
   meta line, a footer line, and Acknowledge (`outline`, `sm`, 40px tall below
-  `md`, `max-md:h-10`) at the right.
+  `md`, `max-md:h-10`) at the right. The footer is two lines in the meta
+  lines' type (`text-ui-xs`, the secondary ink); a link in the first is
+  `buttonVariants` `link` at `inline`, in the same tab.
   It is the one message box the package draws by hand: `Notice tone="warn"`
   would paint the words warn too, and Musubi keeps them in its ink
   (`musubi/social/DESIGN.md` §Status colours).
@@ -461,36 +467,36 @@ besides the default:
 
 | View                                                                                  | Parts                                                                                                                                     | Button variants                                                                                                               |
 | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `SignIn`                                                                              | Button, Field, Input, Notice; `AuthHeader`, `ViewStep`, `NoPasskeyHelp`                                                                   | `secondary` (a dialog's Cancel; "Use a recovery code instead" on a page), `link`, `link` at `inline` (`SwitchLine`)           |
+| `SignIn`                                                                              | Button, Field, Input, Notice, NoticeAction; `AuthHeader`, `ViewStep`, `NoPasskeyHelp`                                                     | `secondary` (a dialog's Cancel; "Use a recovery code instead" on a page), `link`, `link` at `inline` (`SwitchLine`)           |
 | `Register`                                                                            | Button, Field, InfoPopover, Input, Label, Notice, UsernameInput; `AuthHeader`, `ViewStep`, `NoPasskeyHelp`; `CheckEmailView` for the wait | `secondary` (a dialog's Cancel), `link` at `inline` (the agreement line's two `<a>`s, through `buttonVariants`; `SwitchLine`) |
 | `RecoveryLoginForm`                                                                   | Button, Field, Input, Notice, OtpInput; `ViewStep`, `NoPasskeyHelp`; `CheckEmailView` for the emailed link's wait                         | `outline`, `secondary` (a dialog's Cancel), `link`                                                                            |
 | `StepUpDialog`                                                                        | Button, Dialog, Notice, OtpInput; `AuthHeader`, `ViewStep`; `CheckEmailView` for the emailed link's wait                                  | `outline`, `secondary`, `link`                                                                                                |
 | `AuthHeader`                                                                          | Button, Dialog (`DialogHeader`, `DialogTitle`)                                                                                            | `ghost` (Cancel on a page, where it switches views and dismisses nothing)                                                     |
 | `ViewStep`, `StepLink`, `SwitchLine`, `NoPasskeyHelp` (`src/ViewParts.tsx`, internal) | Button, Notice; `DialogActions`                                                                                                           | `link`; `link` at `inline` (`SwitchLine`)                                                                                     |
 | `DialogActions` (`src/DialogActions.tsx`, exported for the host's own dialogs)        | Button, Dialog (`DialogFooter`)                                                                                                           | `secondary` (a dialog's Cancel, as every dialog's dismiss button)                                                             |
-| `PasskeysView`                                                                        | Button, Card, Input, Notice, Skeleton                                                                                                     | `outline`, `ghost`                                                                                                            |
-| `TotpView`                                                                            | Button, Card, Field, Input, Notice, OtpInput, QrCode, Skeleton                                                                            | `outline`, `ghost`                                                                                                            |
-| `RecoveryCodesView`                                                                   | Button, Card, Checkbox, Dialog (two sheets), Notice, Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                                     | `outline` (Copy, "Download .txt"), `secondary` (Generate once a set may exist; a dialog's Cancel)                             |
-| `SessionsView`                                                                        | Button, Card, Notice, Skeleton                                                                                                            | `outline`                                                                                                                     |
-| `SecurityEventsBanner`                                                                | Button, Notice                                                                                                                            | `outline`                                                                                                                     |
+| `PasskeysView`                                                                        | Button, Card, Input, Notice, NoticeAction (through `LoadFailed`), Skeleton                                                                                                     | `outline`, `ghost`                                                                                                            |
+| `TotpView`                                                                            | Button, Card, Field, Input, Notice, NoticeAction (through `LoadFailed`), OtpInput, QrCode, Skeleton                                                                            | `outline`, `ghost`                                                                                                            |
+| `RecoveryCodesView`                                                                   | Button, Card, Checkbox, Dialog (two sheets), Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                                     | `outline` (Copy, "Download .txt"), `secondary` (Generate once a set may exist; a dialog's Cancel)                             |
+| `SessionsView`                                                                        | Button, Card, Chip, Dialog, `DialogDescription`, Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                                                                                                            | `outline`, `destructive` (the sheet's "Sign out everywhere else"), `secondary` (the sheet's Cancel) |
+| `SecurityEventsBanner`                                                                | Button, Notice                                                                                                                            | `outline`; `link` at `inline` (through `buttonVariants`, the footer's link) |
 | `ChangeEmailForm`                                                                     | Button, Field, Input, Notice; `CheckEmailView` for the new address's link, `StepUpDialog`                                                 | —                                                                                                                             |
 | `CheckEmailView`                                                                      | Button, Notice                                                                                                                            | `ghost`                                                                                                                       |
 | `ConfirmLinkPage`                                                                     | Button, Card, Field, Input, Notice                                                                                                        | `outline`, `ghost`                                                                                                            |
 | `CreateProfileForm`                                                                   | Button, Field, Input, Notice, UsernameInput; `ViewStep`                                                                                   | `secondary`                                                                                                                   |
 | `ProfileOnboarding`                                                                   | Button, Card; `DismissButton`                                                                                                             | —                                                                                                                             |
 | `DismissButton`                                                                       | Button                                                                                                                                    | `ghost`                                                                                                                       |
-| `TurnstileWidget`                                                                     | Notice (through `LoadFailed`)                                                                                                             | —                                                                                                                             |
+| `TurnstileWidget`                                                                     | Notice, NoticeAction (through `LoadFailed`)                                                                                                            | —                                                                                                                             |
 
 **Drawn by hand.** Besides those parts, the views draw these controls
 themselves:
 
-- `InlineAction` (`src/InlineAction.tsx`, exported as `./InlineAction`, so
-  Musubi ends its own error lines with it): the button that ends an
-  error line — "Lost your passkey?" in `SignIn`'s passkey error, "Try again"
-  in a failed load, a settings list's or the verification challenge's. It keeps the line's ink and is underlined, so the action
-  never relies on colour alone, and takes Button's focus ring (§9).
-  `LoadFailed` (`src/LoadFailed.tsx`, internal) is the failed-load line built
-  on it (§7).
+- `LoadFailed` (`src/LoadFailed.tsx`, exported as `./LoadFailed`, which
+  Musubi's shell draws for its profile list) is the failed-load line (§7).
+  Its Try again, and `SignIn`'s "Lost your passkey?", are `@shared/ui`'s
+  `NoticeAction`: the line's ink, underlined at rest, 500, Button's focus ring
+  (§9). `retrying` takes Try again away while a retry is out; a Try again
+  pressed with focus on it leaves focus on the line meanwhile and gets it back
+  if the retry fails.
 - A `<details>` disclosure, "Signing in somewhere new?", under the list in
   `PasskeysView`; its `<summary>` takes Button's ring (§9), and below `md`
   12px above and below its words make it a 42px target (`max-md:py-3`). `@cire/ui`'s
@@ -511,13 +517,16 @@ page, centred under the step's action. They are "Lost your passkey?" (under
 `SignIn`'s field in a dialog, under Continue on a page), "Use another method"
 on the step-up's emailed-link wait and code step, and `RecoveryLoginForm`'s
 "Back to sign in", "Back" and, after a failed enrolment, "Start again".
-`InlineAction`, above, is the
-link that ends an error line. A link inside a sentence is an `<a>` wearing
+`@shared/ui`'s `NoticeAction` is the action that ends an error line
+(`wiki/shared/component-library.md` §Notice). A link inside a sentence is an `<a>` wearing
 `buttonVariants({ variant: "link", size: "inline" })`: `Register`'s "Terms of
 Service" and "Privacy Notice", in the agreement line on its details step, each
 to the address the host passes in `legal`, each opening a tab of its own
 (`target="_blank"`, `rel="noopener noreferrer"`) so the form keeps what was
-typed. Musubi's rules for all three are `musubi/social/DESIGN.md` §Links.
+typed. `SecurityEventsBanner`'s "your security settings" is the same-tab case
+of it: it goes to the host's `securityHref`, a page of the host's own, so it
+opens no tab. Musubi's rules for all three are `musubi/social/DESIGN.md`
+§Links.
 
 **The way across.** The sentence that leads from one view of the pair to the
 other — `SignIn`'s "No account yet? Create one", `Register`'s "Already have an
@@ -641,18 +650,21 @@ own.
 **`StepUpDialog`** — §8.
 
 **A first load.** Each Settings panel shows `@shared/ui`'s `Skeleton` in place
-of what it loads, never a "Loading…" line: one row's block for `PasskeysView`
-(one per passkey its host's read last landed, below) and `SessionsView`
-(every account has a passkey and a session), one for
+of what it loads, never a "Loading…" line: one row's block for each row its
+host's read last landed in `PasskeysView` and `SessionsView` (one when none
+is known; every account has a passkey and a session), one for
 `TotpView`'s set-up row, a line's for `RecoveryCodesView`'s count. The region
 that holds the block and what replaces it carries `aria-busy` while the read
 is out: the list's place in `PasskeysView` and `SessionsView`, the count's in
 `RecoveryCodesView`, the status row's in `TotpView` (drawn only while it
 holds something, so an account with no app set up gets no empty slot).
-`PasskeysView` draws one block for each passkey the host's read last landed
-(`SettingsRead.rows`), one when none is known.
+`PasskeysView` and `SessionsView` draw one block for each row the host's read last landed
+(`SettingsRead.rows`), one when none is known. `SessionsView` draws each by
+kind (`SettingsRead.rowKinds`): this device's row ends in a tag, so its block
+is the tagged one (§4), and with no kinds known the first is tagged, since
+this device is on every list.
 
-`PasskeysView`, `TotpView` and `RecoveryCodesView` read through a
+`PasskeysView`, `TotpView`, `RecoveryCodesView` and `SessionsView` read through a
 `SettingsRead` (`src/settings-read.ts`): the host's, when it passes `read`
 (Musubi's page cache, which draws what it last had at once and reads it again
 behind it), or their own. It is plain signals, so a read never joins a host's
@@ -679,10 +691,11 @@ set up.") and its heading takes focus, so focus never falls to `<body>` with
 the button. A Remove whose read finds its passkey still there and the only
 one opens nothing: its Remove is disabled now, and focus goes to the line
 under the list that says why. `PasskeysView` keeps each row's element across a read, by id, so
-a pressed action keeps focus. `SessionsView` keeps what it showed on a read
-again and disables every row's actions, and the header's, while a list it has
-shown is read again: a session just revoked stays on screen until the read
-lands. `StepUpDialog` reads its `GET /totp/status` by `state`, so opening a
+a pressed action keeps focus. `SessionsView` keeps each row's element across a
+read, by id, as `PasskeysView` does, and a device's Sign out acts at once,
+busy "Signing out…", on the handle the row was drawn with, even while the list
+is read again: a session's id changes each time its device renews, and a
+Sign out already pressed must still reach it. `StepUpDialog` reads its `GET /totp/status` by `state`, so opening a
 step-up never swaps its host for the host's fallback.
 
 **`PasskeysView`** — heading "Passkeys" with "Add a passkey". States:
@@ -781,18 +794,36 @@ codes stay valid on the server.
 
 **`SecurityEventsBanner`** — renders nothing until there is an unacknowledged
 event, and nothing if the list cannot be read. With events: one headline per
-event (by kind — "A request to get back into your {productName} account was
-turned down" for a declined recovery link, "A request to confirm a sensitive
-action on your {productName} account was turned down" for a declined step-up
-link — with a general line for a kind it does not know) and its time and device, a footer line, Acknowledge, then a
-step-up.
+event, with a headline of its own for each of the 22 kinds the client lists
+("A request to get back into your {productName} account was turned down" for
+a declined recovery link, "A request to confirm a sensitive action on your
+{productName} account was turned down" for a declined step-up link) and
+"Something changed on your {productName} account" for any other kind, and its
+time and device; a footer of two lines, "If this wasn't you, sign out the
+devices you don't know and remove anything you didn't add, in [your security
+settings]." (the link, to the host's `securityHref`, opens in the same tab;
+with no `securityHref` the sentence ends after "didn't add" and links
+nowhere) and "To put these away, choose Acknowledge and confirm it's you.";
+Acknowledge, then a step-up. After an acknowledgement the list is read again:
+what it holds stays on screen, and if that read fails, what was shown stays,
+with the reason.
 
 **`SessionsView`** — heading "Active sessions" with "Sign out everywhere else".
-States: loading (one row's placeholder); failed to load ("Your sessions didn't load.", §7); the list,
-each row the device ("Unknown device" when
-unnamed, "(this device)" on the current one), "Created … · Last used …",
-Sign out, named "Sign out {device}" so it is never one more "Sign out" beside
-the app's own (disabled on the current one).
+It reads its list through a `SettingsRead` (the host's, or its own).
+States: loading (one placeholder per row the list last held, one when none is
+known, each by kind, so this device's row holds a tagged one); failed to load
+("Your sessions didn't load.", §7); the list, this device first with the tag
+"This device" and no Sign out, then the rest in the server's order, each row
+the device ("Unknown device" when unnamed), "Created … · Last used …", Sign
+out, named "Sign out {device}" so it is never one more "Sign out" beside the
+app's own. A device's Sign out acts at once and asks nothing, busy "Signing
+out…"; every other action is disabled while it runs. "Sign out everywhere
+else" opens a confirm sheet, "Sign out every other device?", with the line
+"Every other phone, computer and browser signed in to your account is signed
+out, and has to sign in again. This device stays signed in."; Cancel, then a
+`destructive` "Sign out everywhere else", busy "Signing out…", while which
+Escape, a press outside and a drag down do not close the sheet. If the device
+a Sign out ended turns out to be this one, the view calls `onSignedOutHere`.
 
 **`ChangeEmailForm`** — heading "Change email". Phases: new email ("New email",
 "Send a link" ("Sending…")); the wait (`CheckEmailView` for email change: "We
@@ -855,7 +886,10 @@ no earlier dismissal: the card "Add another profile", "Create profile", which
 opens the host's sheet, and `DismissButton` when `dismissible`.
 
 **`TurnstileWidget`** — renders nothing without a site key; with one, the
-challenge. When it cannot load — the script refused, a load still unfinished
+challenge in the host's theme (`theme`; `"auto"`, the device's, when the host
+gives none). Turnstile fixes the theme when it draws, so a change of theme
+draws an unsolved challenge again; a solved one keeps its theme and its token
+until its next draw. When it cannot load — the script refused, a load still unfinished
 after 15 seconds, or the challenge's own error — `LoadFailed`'s line: "Couldn't
 load the verification challenge. A content blocker, a browser extension or a
 network that blocks challenges.cloudflare.com can stop it. Turn the blocker
@@ -992,7 +1026,7 @@ look.
 
 **A failed load.** A list or status a settings view reads — `PasskeysView`,
 `TotpView`, `SessionsView`, `RecoveryCodesView` — that fails to load shows
-`LoadFailed` in its place instead of throwing: a lead in the view's words ("Your passkeys didn't
+`LoadFailed` (§5) in its place instead of throwing: a lead in the view's words ("Your passkeys didn't
 load."), the map's sentence only when it adds something (a `429` says to
 wait, status `0` to check the connection, an ended session to sign in), and a
 "Try again" that loads it again, left out once the session has ended. The
@@ -1155,11 +1189,11 @@ a control the package draws itself takes the same treatment as `@shared/ui`'s
 Button, `focus-visible:ring-2 focus-visible:ring-ui-focus`. A focus indicator
 appears at once, never animated.
 
-**As built.** The `@shared/ui` parts draw their own ring, and the two
-controls the views draw by hand draw Button's (`focus-visible:ring-2
-focus-visible:ring-ui-focus focus-visible:outline-hidden`): `InlineAction`,
-and the "Signing in somewhere new?" `<summary>` in `PasskeysView`, on a
-`rounded-ui-sm` corner.
+**As built.** The `@shared/ui` parts draw their own ring, and the one
+control the views draw by hand, the "Signing in somewhere new?" `<summary>`
+in `PasskeysView`, draws Button's (`focus-visible:ring-2
+focus-visible:ring-ui-focus focus-visible:outline-hidden`), on a
+`rounded-ui-sm` corner; `@shared/ui`'s `NoticeAction` draws the same ring.
 
 **The step-up sheet.** As it opens, focus moves to "Use passkey", the
 footer's action, which the sheet puts it on itself (`onOpenAutoFocus`), since
@@ -1187,6 +1221,14 @@ In `RecoveryCodesView` the
 new codes replace the panel Generate sat in, so once they draw, focus goes to
 the view's heading ("Recovery codes", `tabindex="-1"`, no mark), and again
 after Done, which goes with the codes: focus never falls to `<body>`.
+
+**`SessionsView`.** The confirm sheet, "Sign out every other device?", opens
+on Cancel, the first control in its footer, which reads the sheet's line as
+its description (`aria-describedby`). As it closes, however it closes, focus
+goes back to "Sign out everywhere else", which the sheet has no trigger to
+return it to. After a device's Sign out, whose row and button go at once,
+focus goes to the view's heading ("Active sessions", `tabindex="-1"`, no
+mark).
 
 **A view change.** Each change of view in `SignIn`, and of step in
 `RecoveryLoginForm`, puts focus in the new one, so it never stays on a button
@@ -1302,6 +1344,8 @@ new view takes its words from here, and a new action adds its row here.
 | When a passkey was added and used   | "Added {day}"; "Last used today", "yesterday", "{n} days ago", "{n} weeks ago", "{n} months ago", "{n} years ago"; "Never used"        | `PasskeysView`                                                                                                                                                                                |
 | Take a factor off                   | "Remove", named "Remove {name}"; the step-up sheet titled "Remove {name}?"                                                             | `PasskeysView`, `TotpView`                                                                                                                                                                    |
 | End one session                     | "Sign out", named "Sign out {device}"; all others "Sign out everywhere else"                                                           | `SessionsView`                                                                                                                                                                                |
+| Ask before signing out the rest     | "Sign out every other device?", answered by "Sign out everywhere else"; "Cancel" answers no                                            | `SessionsView`'s sheet                                                                                                                                                                        |
+| Mark this device                    | "This device", a tag with no action                                                                                                    | `SessionsView`'s row                                                                                                                                                                          |
 | Leave a dialog or view              | "Cancel"; on a page, a host's `cancelLabel` where leaving means something else ("Sign in instead"); on a question, "Cancel" answers no | `DialogActions`, every dialog's footer; `AuthHeader` on a page (`cancelLabel` there only)                                                                                                     |
 | Go back a step                      | "Back"; to sign-in "Back to sign in"; to the factors "Use another method"; redo "Start again"                                          | `RecoveryLoginForm`, `StepUpDialog`, `CheckEmailView`                                                                                                                                         |
 | Say no to a link                    | "I didn't ask for this", answered by "Cancelled"                                                                                       | `ConfirmLinkPage`                                                                                                                                                                             |
@@ -1364,8 +1408,8 @@ As built:
   (two rows, one, none, loading, failed, 320px), `TotpView` (none, set up, loading,
   failed, 320px), `RecoveryCodesView` (codes held, running low, every code
   used, none, checking, status unread, 320px; new codes follow a step-up, so
-  Musubi's browser test draws them), `SessionsView` (two rows, loading) and
-  `SecurityEventsBanner` (one event, 320px). And for `TurnstileWidget`,
+  Musubi's browser test draws them), `SessionsView` (`List`, `Phone`, `Loading`) and
+  `SecurityEventsBanner` (`Events`, `SeveralKinds`, `NoLink`, `Phone`). And for `TurnstileWidget`,
   `osn/auth-ui/TurnstileWidget` in `turnstile-widget.story.tsx`: a failed
   load with Try again, with and without a host's `alternative`, against a
   stand-in `window.turnstile`.
@@ -1541,8 +1585,7 @@ As built:
   until the first read lands, and `RecoveryCodesView` never shows the old
   set's count after a new set. `PasskeysView` takes a deleted row off at once
   and holds a Remove pressed while the list is read again, and opens nothing
-  for one whose read leaves its passkey the only one; `SessionsView`
-  disables every action while the list is read again after a revoke.
+  for one whose read leaves its passkey the only one.
   Musubi's `tests/components/SecurityCache.test.tsx` holds the views through
   its page cache, one case for each way a write could leave a row it may have
   changed.
@@ -1729,11 +1772,11 @@ held (not while disabled or busy, nor a link inside a sentence); a busy
 button's `Orb`; `Skeleton`, the loading
 placeholder in `PasskeysView`, `TotpView`, `SessionsView` and
 `RecoveryCodesView`, which pulses in opacity; the open and close of `Dialog`,
-in `RecoveryCodesView` (two) and `StepUpDialog`, all sheets; the open and close of a
+in `RecoveryCodesView` (two), `StepUpDialog` and `SessionsView`, all sheets; the open and close of a
 popover, `Register`'s `InfoPopover` beside the email field; the fade
 under a dialog's header as its body scrolls (below); and the drag that
 closes a sheet. Below `md` the
-two sheets slide up from the bottom edge and back down, as every
+four sheets slide up from the bottom edge and back down, as every
 `@shared/ui` sheet does (`musubi/social/DESIGN.md` §Motion, the owner's
 "B: slide up" on #2045), and follow a finger dragged down their title row,
 closing on a spring once let go far or fast enough (`musubi/social/DESIGN.md`

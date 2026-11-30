@@ -100,8 +100,10 @@ Three hues, each held to its uses:
   (`tone="warn"`) and only there: its words and its circled "!" mark, on the
   notice's own wash (`ui-warn/5`, edged `ui-warn/20`). Everywhere else warn
   is a border and a wash, never ink. Uses today: the legal pages' draft
-  notice (`Notice tone="warn" size="sm"`, `LegalDocument.tsx`) and the
-  security-events banner (`border-ui-warn/40 bg-ui-warn/10`, in
+  notice (`Notice tone="warn" size="sm"`, `LegalDocument.tsx`);
+  `RecoveryCodesView`'s "You don't have any recovery codes yet.", its
+  running-low line and its used-every-code line, and `PasskeysView`'s
+  "You don't have any passkeys yet." (all `Notice tone="warn" size="sm"`); and the security-events banner (`border-ui-warn/40 bg-ui-warn/10`, in
   `@osn/auth-ui`'s `SecurityEventsBanner`), a wash with no warn ink.
 - **Red** — `--destructive`. Remove and delete: the `destructive` Button (red
   fill, at rest) and `ghostDanger` (red ink on hover only, with no hover fill — red text never
@@ -424,6 +426,9 @@ only when the OS explicitly asks for light, or the user opts into light.
   draws the account menu's rows, focus and trailing check, and a screen reader
   hears which theme is on (`menuitemradio`, `aria-checked`), as it hears which
   profile is (§Layout, The account menu).
+- `resolvedTheme()` (`src/lib/theme.ts`) is the scheme on screen, as a signal.
+  A third party's widget that takes a theme (Turnstile) is given it, never
+  `themePref()` or the device's.
 
 ## Focus
 
@@ -1209,11 +1214,13 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   `text-destructive text-meta` line with `role="alert"` (`ShellFrame.tsx`),
   sized so the phone top bar's 48px row holds it at 320px.
 - **A failed load with a retry** is the same line with a lead that names what
-  did not load, then an underlined "Try again" that loads it again in place;
-  the button is gone while the retry is out, so clicks never stack. The
-  copy map's sentence (`describeAuthError`) follows the lead only when it
-  adds something — a `429` says to wait, a lost connection to check it —
-  never a "something went wrong, try again" beside the button. Uses: the
+  did not load, then an underlined "Try again" that loads it again in place,
+  drawn by `@osn/auth-ui`'s `LoadFailed`; the button is gone while the retry
+  is out, so clicks never stack, and focus waits on the line meanwhile when
+  Try again had it. The copy map's sentence (`describeAuthError`) follows the
+  lead only when it adds something — a `429` says to wait, a lost connection
+  to check it, an ended session to sign in, with Try again left out — never a
+  "something went wrong, try again" beside the button. Uses: the
   profile list ("Your profiles didn't load.", `ShellNotices`), and the
   Security views' lists (§Auth surfaces).
 - **On a bare route**, whose one card is what failed to load (`/authorize`,
@@ -1339,11 +1346,12 @@ apart by its underline or by standing alone at 500.
   `/authorize`'s ended card's "Go to Musubi" (`secondary`, `lg`, full width,
   `max-md:h-11`, §Empty states and failed loads).
 - **The action that ends an error line is neither.** It keeps the line's ink
-  and is underlined at rest: `@osn/auth-ui`'s `InlineAction`
-  (`@osn/auth-ui/InlineAction`), which draws "Try again" in `ShellNotices`,
-  the deletion flow and its window screen, and the flow's "Sign in again".
-  `PageErrorBoundary` draws the same button itself, with the same classes:
-  it is in the entry chunk, which names nothing from `@osn/auth-ui`
+  and is underlined at rest: `@shared/ui`'s `NoticeAction`
+  (`@shared/ui/ui/notice`). It draws "Try again" in `ShellNotices` (through
+  `@osn/auth-ui/LoadFailed`), `PageErrorBoundary`, the deletion flow, its
+  window screen and `/confirm/:requestId`, and the flow's "Sign in again".
+  `PageErrorBoundary` can draw it because `@shared/ui/ui/notice` is already
+  in the entry chunk, which names nothing from `@osn/auth-ui`
   (`tests/webauthn-chunks.test.ts`). `link` would paint it the accent ink,
   and a call site may not recolour a `Button` (`shadcn/no-restyle`).
 
@@ -1540,7 +1548,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
 | `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
-| `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading and intro, and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?" (the owner's D16 B), whose action is `destructive` (§Status colours); a device signed out there that turns out to be this one (its row was not marked) signs the page out with the account menu's toast. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
+| `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading, and an intro where it has one (`PasskeysView` and `SessionsView` draw the heading alone), and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?" (the owner's D16 B), whose action is `destructive` (§Status colours); a device signed out there that turns out to be this one (its row was not marked) signs the page out with the account menu's toast. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
 | `SecurityEventsBanner` | The account banner stack, above every signed-in page; its footer's link, "your security settings", goes to `/settings#security` in the same tab (`securityHref`) | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
 | `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
 | `SettingsPage`'s guard on `RecoveryCodesView` | `SettingsPage` holds `RecoveryCodesView`'s `UnsavedCodes` and asks through `useBeforeLeave` before a link, a Settings tab, Back or Forward, including while new codes are still on their way | `pages/SettingsPage.tsx` |
@@ -1605,7 +1613,8 @@ passed on" or "Organisation deleted".
   (`src/lib/webauthn-registration.ts`) to `PasskeysView`;
   `runPasskeyRegistrationDeferred` (`src/lib/webauthn-registration-deferred.ts`)
   to `SignIn`.
-- The Turnstile site key, `TURNSTILE_SITEKEY` (`src/lib/auth.ts`).
+- The Turnstile site key, `TURNSTILE_SITEKEY` (`src/lib/auth.ts`), and the
+  challenge's theme, `resolvedTheme()` (`src/lib/theme.ts`).
 - `AuthProvider` around the shell, and on `/authorize` one inside
   `AuthorizeSignIn` and one inside `AuthorizeDeletionWindow`, all on the same
   `osnAuth` runtime; the `Toaster` in `App.tsx`; and the
