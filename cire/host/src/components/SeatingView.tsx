@@ -300,9 +300,6 @@ export default function SeatingView(props: SeatingViewProps) {
 
   /** Runs one plan write with the controls held, and says a refusal. */
   async function planWrite(write: () => Promise<void>, failed: string) {
-    // The locked buttons swallow a press; this refuses the rest, the rename
-    // field's Enter among them.
-    if (planBusy()) return;
     setPlanBusy(true);
     try {
       await write();
