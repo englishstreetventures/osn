@@ -344,12 +344,21 @@ export function resolveSeeds(
 }
 
 /**
+ * Whether a colour reads as dark: below half lightness in OKLCH. The one place
+ * the palette splits light from dark, so the hero scrim and anything that has
+ * to match a surface (`toneScheme`) never disagree.
+ */
+function isDark(color: Oklch): boolean {
+  return color.l < 0.5;
+}
+
+/**
  * The hero scrim at a given alpha: the page's own hue driven to whichever
  * extreme the page itself sits near, so it deepens a dark invite and veils a
  * light one instead of greying it.
  */
 function scrim(ground: Oklch, alpha: number): Oklch {
-  const dark = ground.l < 0.5;
+  const dark = isDark(ground);
   return { l: dark ? 0.08 : 0.97, c: ground.c * 0.4, h: ground.h, a: alpha };
 }
 
@@ -886,4 +895,33 @@ export function paletteContrastWarnings(tokens: Record<string, string>): Palette
     });
   }
   return out;
+}
+
+// ── Tone scheme ───────────────────────────────────────────────────────────────
+
+/** Whether a surface reads as light or dark. */
+export type ColorScheme = "light" | "dark";
+
+/** The derived token that holds each tone's surface colour. */
+const TONE_SURFACE = {
+  ground: "--color-bg",
+  card: "--color-surface",
+  raised: "--color-surface-raised",
+} as const satisfies Record<SectionTone, DerivedToken>;
+
+/**
+ * Whether a section on `tone` sits on a light or a dark surface, for content a
+ * third party draws that takes only a light or a dark theme (the Turnstile
+ * challenge). Reads the tone's own derived surface, not the page ground: a
+ * card can sit on the other side of half lightness from the page. An absent or
+ * unknown tone is the ground, as in `sectionToneVars`.
+ */
+export function toneScheme(
+  seeds: Partial<PaletteSeeds> | null | undefined,
+  preset: string | null | undefined,
+  tone: string | null | undefined,
+): ColorScheme {
+  const key = tone && isSectionTone(tone) ? tone : DEFAULT_SECTION_TONE;
+  const surface = parseColor(derivePalette(seeds, preset)[TONE_SURFACE[key]]);
+  return surface && isDark(surface) ? "dark" : "light";
 }

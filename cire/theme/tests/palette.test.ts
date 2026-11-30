@@ -19,6 +19,8 @@ import {
   type PaletteSeeds,
   rgbToOklch,
   sectionToneVars,
+  SECTION_TONES,
+  toneScheme,
   WCAG_TEXT_MIN,
   WCAG_UI_MIN,
 } from "../src/index";
@@ -958,5 +960,56 @@ describe("toast tokens", () => {
     const toast = parseColor(tokens["--toast-error"])!;
     // Lightness may move to clear the surface; hue must not.
     expect(Math.abs(toast.h - page.h)).toBeLessThan(1);
+  });
+});
+
+describe("toneScheme", () => {
+  const DARK_PRESETS = ["evergreen", "jewel"] as const;
+  const LIGHT_PRESETS = ["fog", "chapel", "garden"] as const;
+
+  test("every preset's surfaces read on the side its ground does, on every tone", () => {
+    expect([...DARK_PRESETS, ...LIGHT_PRESETS].sort()).toEqual([...PALETTE_PRESET_KEYS].sort());
+    for (const tone of SECTION_TONES) {
+      for (const preset of DARK_PRESETS) expect(toneScheme(null, preset, tone)).toBe("dark");
+      for (const preset of LIGHT_PRESETS) expect(toneScheme(null, preset, tone)).toBe("light");
+    }
+  });
+
+  test("reads the tone's own surface, not the page ground", () => {
+    // A dark card on a cream page: the ground is light, the card and the
+    // raised step beyond it are dark.
+    const seeds = { card: "oklch(25% 0.03 85)" };
+    expect(toneScheme(seeds, "chapel", "ground")).toBe("light");
+    expect(toneScheme(seeds, "chapel", "card")).toBe("dark");
+    expect(toneScheme(seeds, "chapel", "raised")).toBe("dark");
+    // And the other way round: a lit card on a dark page.
+    const lit = { card: "oklch(92% 0.01 150)" };
+    expect(toneScheme(lit, "evergreen", "ground")).toBe("dark");
+    expect(toneScheme(lit, "evergreen", "card")).toBe("light");
+    expect(toneScheme(lit, "evergreen", "raised")).toBe("light");
+  });
+
+  test("an absent or unknown tone reads as the ground", () => {
+    const seeds = { card: "oklch(25% 0.03 85)" };
+    expect(toneScheme(seeds, "chapel", null)).toBe("light");
+    expect(toneScheme(seeds, "chapel", undefined)).toBe("light");
+    expect(toneScheme(seeds, "chapel", "sideways")).toBe("light");
+  });
+
+  test("splits at half lightness, as the hero scrim does", () => {
+    expect(toneScheme({ ground: "oklch(49% 0 0)" }, "fog", "ground")).toBe("dark");
+    expect(toneScheme({ ground: "oklch(50% 0 0)" }, "fog", "ground")).toBe("light");
+    // The scrim makes the same call from the same ground.
+    expect(derivePalette({ ground: "oklch(49% 0 0)" }, "fog")["--invite-scrim-from"]).toMatch(
+      /^oklch\(8%/,
+    );
+    expect(derivePalette({ ground: "oklch(50% 0 0)" }, "fog")["--invite-scrim-from"]).toMatch(
+      /^oklch\(97%/,
+    );
+  });
+
+  test("an unknown preset falls back to the default, which is dark", () => {
+    expect(toneScheme(null, "nope", "ground")).toBe("dark");
+    expect(toneScheme(null, null, "ground")).toBe("dark");
   });
 });
