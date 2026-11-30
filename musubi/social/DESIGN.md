@@ -317,8 +317,10 @@ written in sentence case, on the pill corner. Uses today: the roster's role
 ("Admin", "Member", from `ROLE_LABEL` in `OrgDetailPage.tsx`, never the API's
 raw value), "Member" on an organisation the searcher belongs to (`/search`
 and the rail's results panel, `SearchResultRows.tsx`), `/authorize`'s
-"Third-party app", and "Active" on the profile in use in Settings' profiles
-(`ProfilesSection.tsx`).
+"Third-party app", "Active" on the profile in use in Settings' profiles
+(`ProfilesSection.tsx`), and "This device" on the current device's row in
+Settings → Security's session list (`@osn/auth-ui`'s `SessionsView`, which
+draws it as this tag in place of a Sign out, the owner's D20 A).
 
 - **Not filled.** The filled neutral chip paints `--ui-surface` at 60%, which
   Musubi maps to `--card`: white on a white page, so its shape vanishes in
@@ -520,7 +522,7 @@ than the screen either way, so the name does not move;
 390×844 and 1280×800.*
 
 **Sheets slide; cards and menus fade, with no scale.** Below `md` every
-dialog is a sheet (`ResponsiveDialogContent`, and `@osn/auth-ui`'s three,
+dialog is a sheet (`ResponsiveDialogContent`, and `@osn/auth-ui`'s four,
 §Responsive layout), and it slides up from the bottom edge as it opens and
 back down as it closes, as an iOS sheet does: the owner's choice ("B: slide
 up"), recorded on #2045 on 2026-11-13. It rises from its own height below the
@@ -778,7 +780,13 @@ its three motions that are not a colour or opacity change.
   one `DropdownMenuRadioItem` per profile — a 20px avatar, the display name
   (or the handle), the handle after it in the secondary ink, truncated — the
   active one checked; then "Add a profile", a plain row led by a 14px plus in
-  a 20px box so its words line up with the names above; then Log out.
+  a 20px box so its words line up with the names above; then Sign out,
+  which says how it went in one toast (`src/lib/sign-out.ts`): "Signed out"
+  once osn-api has cleared its cookies; "We couldn't reach Musubi, so this
+  browser may still be signed in. Reload and sign out again." when it could
+  not be reached, since a reload can then sign the browser back in; "Couldn't
+  sign out. Try again." when the page could not forget the session. One
+  toast, whichever shell's menu ran it.
   Choosing another switches to it and
   closes the menu; the check moves once the switch has landed, and while it
   runs every profile row is disabled, in either shell's menu
@@ -1154,7 +1162,11 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   and acts only if its row is still there. On Settings → Security the action
   that waits reads "Checking…", since what it starts is the step-up sheet,
   and the panel's other actions are disabled with it, as an open step-up
-  disables them. A first load draws as many
+  disables them. The session list's Sign out is the one row action that does
+  not wait: it sends the handle its row was drawn with at once, busy
+  "Signing out…", since a session's id changes each time its device renews
+  and osn-api finds a device by a handle it has moved on from; signing out a
+  device already gone does nothing. A first load draws as many
   placeholders as that page last landed, one when nothing is known; the
   count goes with the session that saw it
   (`tests/components/PlaceholderRows.browser.test.tsx`). Connected apps'
@@ -1368,7 +1380,8 @@ roster's Remove ("Removing…"), Try again on a bare route's failed card
 ("Checking…"), `/authorize`'s Allow ("Allowing…") and every Cancel there
 ("Cancelling…"), Settings → Security's Remove, Save, "Add an
 authenticator app" and Generate while the read they act on is out
-("Checking…"), Download my data ("Downloading…"), Send me a link
+("Checking…"), a session row's Sign out and the confirm sheet's "Sign out
+everywhere else" ("Signing out…"), Download my data ("Downloading…"), Send me a link
 ("Sending…"), Delete my account ("Deleting…"), an app's request's "Confirm
 it's you" ("Confirming…", then "Taking you back…" while the tab leaves), Keep my account
 ("Restoring…"), `/authorize`'s Back to <app> on the deletion window ("Taking you
@@ -1517,8 +1530,8 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
 | `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
-| `PasskeysView`, `TotpView`, `RecoveryCodesView` | Settings → Security, in that order, inside Settings' card, so their rows are nested 8px cards; each draws its own heading and intro. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
-| `SecurityEventsBanner` | The account banner stack, above every signed-in page | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
+| `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading and intro, and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?", whose action is `destructive` (the owner's D16 B); a device signed out there that turns out to be this one (its row was not marked) signs the page out with the account menu's toast. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
+| `SecurityEventsBanner` | The account banner stack, above every signed-in page; its footer's link, "your security settings", goes to `/settings#security` in the same tab (`securityHref`) | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
 | `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
 | `SettingsPage`'s guard on `RecoveryCodesView` | `SettingsPage` holds `RecoveryCodesView`'s `UnsavedCodes` and asks through `useBeforeLeave` before a link, a Settings tab, Back or Forward, including while new codes are still on their way | `pages/SettingsPage.tsx` |
 | `RecoveryCodesPrompt` | The shell's recovery-code prompt keeps quiet on every Settings tab | `components/RecoveryCodesPrompt.tsx` |
@@ -1546,9 +1559,10 @@ to renew it, and when another tab signs out or signs in to another account.
 The shell then shows "You've been signed out." with a Sign in button, above
 the account banners: `Notice`, `tone="info"`, `size="sm"`, `alert`, at the
 banners' width (`ShellNotices`). One notice however many requests failed,
-cleared by the next session. A log out in this tab and a cold load with no
-session show none: the runtime reports no end for either. So a person who
-logs out in one tab sees the notice in every other open tab, which is true.
+cleared by the next session. A sign-out in this tab and a cold load with no
+session show none: the runtime reports no end for either, and the account
+menu's Sign out says so in its own toast. So a person who signs out in one
+tab sees the notice in every other open tab, which is true.
 
 The notice's Sign in opens the shell's sign-in dialog through
 `useShellDialogs()`, as the shells' own buttons do (§Responsive layout).

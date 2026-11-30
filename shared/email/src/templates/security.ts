@@ -24,9 +24,9 @@ const wrap = (bodyHtml: string): string =>
   `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
 export function renderRecoveryGenerated({ instanceName: name }: InstanceNameData): RenderedEmail {
-  const text = `Somebody generated a new set of recovery codes for your ${name} account. If that was you, no further action is needed — your previous codes are no longer valid.\n\nIf this wasn't you: sign in and review your active sessions at the Sessions tab, then acknowledge the alert.`;
+  const text = `Somebody generated a new set of recovery codes for your ${name} account. If that was you, no further action is needed — your previous codes are no longer valid.\n\nIf this wasn't you: sign in and sign out any device you don't know in Settings, under Security, then acknowledge the alert.`;
   const html = wrap(
-    `<h2>Your ${esc(name)} recovery codes were regenerated</h2><p>Somebody generated a new set of recovery codes for your ${esc(name)} account. If that was you, no further action is needed &mdash; your previous codes are no longer valid.</p><p>If this wasn't you: sign in and review your active sessions at the Sessions tab, then acknowledge the alert.</p>`,
+    `<h2>Your ${esc(name)} recovery codes were regenerated</h2><p>Somebody generated a new set of recovery codes for your ${esc(name)} account. If that was you, no further action is needed &mdash; your previous codes are no longer valid.</p><p>If this wasn't you: sign in and sign out any device you don't know in Settings, under Security, then acknowledge the alert.</p>`,
   );
   return { subject: `Your ${name} recovery codes were regenerated`, text, html };
 }

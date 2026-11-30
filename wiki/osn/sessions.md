@@ -9,6 +9,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[cire-auth]]"
   - "[[coordination-store]]"
+  - "[[social]]"
 last-reviewed: 2026-11-30
 ---
 
@@ -462,7 +463,11 @@ erasure (by account) and a detected reuse (by account and family).
 
 ## UI
 
-- `@osn/auth-ui/SessionsView` — a settings panel; no app mounts it (#2055). "(this device)" on the current row, each row's "Sign out" (named "Sign out {device}") disabled for current, "Sign out everywhere else" with a synchronous `confirm()` (toast-style undo would leave the stolen-session window open).
+- `@osn/auth-ui/SessionsView` — a settings panel, "Active sessions". `@musubi/social` mounts it in Settings, in the Security tab, after Recovery codes ([[social]]; `musubi/social/src/components/SecuritySection.tsx`), reading through the page cache (`sessionList` in `src/lib/security-data.ts`), which every step-up write on the tab reads again, since a passkey added or removed signs every other device out.
+  - **The current device** comes first, tagged "This device" (`@shared/ui`'s outline `Chip`) in place of a Sign out: signing this device out mid-settings is the account menu's Sign out. The tag is `isCurrent`, which marks the device the request's cookie names and grants nothing. When it marks no row (a cookie rotated out past the grace window), that row carries a Sign out like any other; `DELETE` then answers `revokedSelf: true` and clears the cookie, and the view hands the host `onSignedOutHere`, which Musubi answers by signing the page out.
+  - **One device**: its row's "Sign out" (named "Sign out {device}"), with no confirm, since the device can sign in again. It sends the handle the row was drawn with at once, even while the list is read again: a session's id changes each time its device renews, and `revokeAccountSession` finds a device by a handle it has rotated away from ([[#Public revocation handle]]).
+  - **Every other device**: "Sign out everywhere else" asks first in a confirm sheet, "Sign out every other device?", whose action is `destructive` and busy "Signing out…" while the call runs; Cancel, Escape, a press outside and a drag down leave it, except while the call runs. No browser dialog.
+  - The list after a write: the device signed out leaves at once; after "everywhere else", only the rows marked as this device stay, and when none is marked the list is read again before it shows.
 
 **Device / passkey management (#155).** The companion `@osn/auth-ui/PasskeysView` surfaces the *credential* side of device management — list / add / rename / remove passkeys, each destructive operation step-up-gated. It mounts in `@musubi/social`'s Settings Security section. Cire's organiser portal does not mount it: its `SecurityPanel` links to that section instead ([[passkey-primary]] §Surfaces that mount `<PasskeysView>`). New-device help (a backed-up/synced passkey, the cross-device QR ceremony above, or a recovery code) is covered on [[passkey-primary]].
 
@@ -470,8 +475,8 @@ erasure (by account) and a detected reuse (by account and family).
 
 Gives the user a fast lever to react to:
 
-- Lost / stolen device → `Revoke` that specific session.
-- Suspected compromise → `Sign out everywhere else` from a known-good device.
-- Routine hygiene → surface all devices currently holding a valid cookie.
+- Lost or stolen device: `Sign out` on that device's row (Settings, Security, in Musubi).
+- Suspected compromise: `Sign out everywhere else` from a known-good device.
+- Routine hygiene: surface all devices currently holding a valid cookie.
 
 With 5-min access tokens and rotation-on-refresh, the attacker's window after revocation is under 5 minutes.

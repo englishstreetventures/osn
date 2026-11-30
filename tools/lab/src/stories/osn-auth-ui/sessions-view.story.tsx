@@ -6,8 +6,9 @@ import { Gallery } from "../design-system/chrome.tsx";
 import { ADDED, never, SettingsCard } from "./settings-bench.tsx";
 
 /**
- * The session list, which no app mounts yet, in the card musubi would draw it
- * in. Each row's Sign out is named by its device.
+ * The session list in the card Settings → Security draws it in: this device
+ * first, tagged and with no Sign out; each other row's Sign out named by its
+ * device. "Sign out everywhere else" opens the confirm sheet, whose call holds.
  */
 export const meta = { title: "osn/auth-ui/SessionsView", layout: "padded" as const };
 
@@ -38,9 +39,22 @@ export const List: Story = {
   render: () => (
     <Gallery
       title="osn/auth-ui SessionsView — two sessions"
-      intro="This device, marked in the accent ink, and one other."
+      intro="This device, tagged, and one other. Sign out everywhere else asks in a sheet first."
     >
       <SettingsCard>
+        <SessionsView client={client(() => Promise.resolve({ sessions: rows }))} />
+      </SettingsCard>
+    </Gallery>
+  ),
+};
+
+export const Phone: Story = {
+  render: () => (
+    <Gallery
+      title="osn/auth-ui SessionsView — a 320px phone"
+      intro="The card's column on a 320px screen: each row's tag or Sign out under its words."
+    >
+      <SettingsCard phone>
         <SessionsView client={client(() => Promise.resolve({ sessions: rows }))} />
       </SettingsCard>
     </Gallery>
