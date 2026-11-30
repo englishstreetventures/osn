@@ -699,6 +699,14 @@ wrong once on the way to the households, and the helper handles it:
   containing block for the bar that sticks inside it; list order keeps Tab in
   screen order. The row holding focus and its neighbours stay drawn, and print
   draws every row with the box at `height: auto` and the rows static.
+- **Keep a menu's row without counting on focus.** A click on a button need not
+  focus it (Safari's does not), so the row whose menu is open stays drawn by
+  the menu, until focus is back on its trigger, not by focus alone.
+- **Put focus back after `<For>` moves a row.** Solid's reconciliation can take
+  a row out of the document and put it back to reorder the rows around it; the
+  control inside it is blurred, with focus left on `<body>`. A
+  `MutationObserver` on the box hands focus back when focus went nowhere and the
+  control's row was among the rows moved.
 
 `cire/host/tests/components/GuestsStack.browser.test.tsx` holds one case for
 each, on 300 households ([[browser-tests]]); `cire/host/DESIGN.md` §Long lists

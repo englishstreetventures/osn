@@ -106,7 +106,7 @@ export interface WindowList<T> {
 }
 
 /** A px length from CSS, measured with a probe in `scope`. */
-export function cssPx(value: string, scope: Element): number {
+function cssPx(value: string, scope: Element): number {
   const probe = document.createElement("div");
   probe.style.cssText = `position:absolute;visibility:hidden;height:${value}`;
   scope.append(probe);
@@ -116,7 +116,7 @@ export function cssPx(value: string, scope: Element): number {
 }
 
 /** `fixed + perPart × parts`, fitted by least squares to measured rows. */
-export function fitRows(
+function fitRows(
   samples: readonly (readonly [parts: number, size: number])[],
 ): { fixed: number; perPart: number } | null {
   const n = samples.length;
@@ -289,30 +289,18 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     queueMicrotask(flush);
   }
 
-  // Every row drawn this turn, measured together once it is in the page:
-  // the library sees each one (it watches it for later changes), then each
-  // gets its size, read in one layout. The library skips that read while the
-  // page scrolls and waits for its observer, which reports after the frame's
-  // first layout; measured here, a row drawn mid-scroll is in its place
-  // before anything reads the page.
+  // Every row drawn this turn, handed to the library once it is in the page:
+  // it watches each for size changes, and measures it at once unless the
+  // page is scrolling, when its observer reports before the frame is painted.
   function flush() {
     queued = false;
     const els = [...pending].filter((el) => el.isConnected);
     pending.clear();
     if (els.length === 0) return;
-    const measured: [index: number, size: number][] = [];
     batch(() => {
       for (const el of els) virtualizer.measureElement(el);
-      for (const el of els) {
-        const attr = el.getAttribute("data-index");
-        const index = attr === null ? Number.NaN : Number(attr);
-        if (!Number.isInteger(index) || index < 0) continue;
-        const size = el.getBoundingClientRect().height;
-        measured.push([index, size]);
-        virtualizer.resizeItem(index, size);
-      }
     });
-    learn(measured);
+    learn(els);
   }
 
   // The first rows measured in a layout fit its estimate, once, and every
@@ -320,10 +308,16 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // old estimate and left so would take the new one at whatever later
   // measurement next laid it out, and move the rows after it then, with
   // nothing to say the page should move with them.
-  function learn(measured: readonly (readonly [number, number])[]) {
+  function learn(els: readonly HTMLElement[]) {
     if (fits.has(layoutNow)) return;
     const seen = samples.get(layoutNow) ?? [];
-    for (const [index, size] of measured) seen.push([partsByIndex[index] ?? 1, size]);
+    const keyOf = getItemKey();
+    for (const el of els) {
+      const index = Number(el.getAttribute("data-index") ?? Number.NaN);
+      if (!Number.isInteger(index) || index < 0) continue;
+      const size = virtualizer.itemSizeCache.get(keyOf(index));
+      if (size !== undefined) seen.push([partsByIndex[index] ?? 1, size]);
+    }
     samples.set(layoutNow, seen);
     const fit = fitRows(seen);
     if (!fit) return;
@@ -454,6 +448,26 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
         }
       }
     });
+    // Solid's `<For>` can take a row out of the document and put it back to
+    // reorder the rows around it as the set drawn changes, and a control
+    // taken out loses focus. When focus went nowhere and the control's row
+    // was among the rows moved, focus goes back to it.
+    let blurred: Element | null = null;
+    el.addEventListener("focusout", (event) => {
+      blurred = event.relatedTarget === null ? (event.target as Element) : null;
+    });
+    const moved = new MutationObserver((records) => {
+      const target = blurred;
+      blurred = null;
+      if (!(target instanceof HTMLElement) || !target.isConnected) return;
+      if (document.activeElement !== null && document.activeElement !== document.body) return;
+      const wasMoved = records.some((record) =>
+        [...record.removedNodes].some((node) => node.contains(target)),
+      );
+      if (wasMoved) target.focus({ preventScroll: true });
+    });
+    moved.observe(el, { childList: true });
+    onCleanup(() => moved.disconnect());
   }
 
   onMount(() => {
