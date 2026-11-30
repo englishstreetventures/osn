@@ -4,7 +4,8 @@
  * colour fade that leaves the focus ring out, the house focus outline (inset
  * where a box would clip it), the 8px corner a text field's edge sits on, the
  * theme menu's radio rows and their 8px corner, the bar that marks the
- * current bottom-bar tab, and the legal pages' head and prose, and
+ * current bottom-bar tab, every button and link in the shell and Settings
+ * 40px tall on a phone, and the legal pages' head and prose, and
  * (`musubiNotice`) the notices the shell draws. Each rule lives in
  * `musubi/social/src/App.css` or one shared shell part and reaches many
  * screens at once, so a lost rule shows here before it shows on any one of
@@ -533,7 +534,8 @@ async function menus(flow: Flow, page: Page): Promise<void> {
 
   await at(page, PHONE, "light");
   const header = page.locator("header");
-  const avatar = header.getByRole("button").last();
+  // Found by its name: the avatar says nothing, so the trigger names itself.
+  const avatar = header.getByRole("button", { name: /^Account menu, @/ });
   await flow.step("surfaces: reach the top bar's account menu from the keyboard", () =>
     tabTo(page, header.getByRole("button", { name: /^Theme:/ }), avatar),
   );
@@ -542,11 +544,12 @@ async function menus(flow: Flow, page: Page): Promise<void> {
     "solid 2px 2px",
     await outline(avatar),
   );
-  const logOut = page.getByRole("menuitem", { name: "Log out" });
+  // With one profile, the first row the keyboard reaches is the one to add another.
+  const add = page.getByRole("menuitem", { name: "Add a profile" });
   const barOpened = await holdOverlay(page, '[role="menu"]', "ui-enter", 0);
   await flow.step("surfaces: open the top bar's account menu", async () => {
     await page.keyboard.press("Enter");
-    await expect(logOut).toBeFocused();
+    await expect(add).toBeFocused();
   });
   flow.check(
     "account menu: one profile, so no profile rows to switch between",
@@ -556,7 +559,7 @@ async function menus(flow: Flow, page: Page): Promise<void> {
   fadesOnly(flow, "top bar's account menu", "open", await barOpened());
   await menuSeparator(flow, "top bar's account menu separator (light)", rule);
   await flow.step("surfaces: shoot the top bar's account menu", () =>
-    shoot(page, "account-menu", () => expect(logOut).toBeFocused(), { widths: [PHONE] }),
+    shoot(page, "account-menu", () => expect(add).toBeFocused(), { widths: [PHONE] }),
   );
   await menuSeparator(flow, "top bar's account menu separator (dark)", rule);
   await at(page, PHONE, "light");
@@ -696,7 +699,8 @@ async function security(flow: Flow, page: Page, profileName: string): Promise<vo
     await rail(page).getByRole("link", { name: "Settings" }).click();
     await expect(hint).toBeVisible();
   });
-  const name = page.getByRole("main").getByText(profileName, { exact: true });
+  // The card's head, first in the page; Settings' profiles list names it again.
+  const name = page.getByRole("main").getByText(profileName, { exact: true }).first();
   flow.check(
     "settings: the profile's name is at title size and 500",
     await probedType(name, "text-title font-medium"),
@@ -804,6 +808,10 @@ async function securityPanelSurfaces(flow: Flow, page: Page, row: Locator): Prom
     await phoneTall(flow, row.getByRole("button", { name: /^Rename / }), "security: Rename");
     await phoneTall(flow, row.getByRole("button", { name: /^Remove / }), "security: Remove");
   });
+  // `onPhone` hands the scheme back to the system, which the app follows
+  // live: pin light again and wait for `.dark` to follow, or the probe and
+  // the summary below can be read either side of the switch.
+  await at(page, DESKTOP, "light");
   const summary = page.getByText("Signing in somewhere new?", { exact: true });
   await tabTo(page, row.getByRole("button", { name: /^Remove / }), summary);
   flow.check(
@@ -1004,9 +1012,51 @@ export async function musubiSurfaces(flow: Flow, page: Page, profileName: string
   await shell(flow, page);
   await menus(flow, page);
   await security(flow, page, profileName);
+  await phoneTargets(flow, page);
   await legal(flow, page);
   if (viewport) await page.setViewportSize(viewport);
   await page.emulateMedia({ colorScheme: null });
+}
+
+/**
+ * Every button and link in the shell and each Settings tab at 390px, read
+ * where `security` leaves the page: the top bar, the bottom bar, the banners
+ * and notices, and the page. A link inside a sentence is left out, as WCAG
+ * 2.5.8 leaves it: it is set in the sentence's own line. Moves between tabs
+ * inside the page, so no page load lists the profiles again.
+ */
+async function phoneTargets(flow: Flow, page: Page): Promise<void> {
+  const sections = page.getByRole("navigation", { name: "Settings sections" });
+  // By name and height, once each: the shell's controls are on every tab.
+  const short = new Set<string>();
+  await at(page, PHONE, "light");
+  for (const tab of ["Profile", "Account", "Security", "Connected apps"]) {
+    await flow.step(`surfaces: Settings → ${tab} at 390px`, async () => {
+      await sections.getByRole("button", { name: tab, exact: true }).click();
+      await expect(sections.getByRole("button", { name: tab, exact: true })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+      await animationsSettled(page);
+    });
+    const found = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>("a[href], button, summary")]
+        .filter((el) => el.checkVisibility() && getComputedStyle(el).display !== "inline")
+        .map((el) => ({
+          name: (el.getAttribute("aria-label") ?? el.textContent ?? "").trim(),
+          height: Math.round(el.getBoundingClientRect().height),
+        }))
+        .filter((el) => el.height < 40)
+        .map((el) => `${el.name} ${el.height}`),
+    );
+    for (const entry of found) short.add(entry);
+  }
+  flow.check(
+    "phone: every button and link in the shell and Settings is at least 40px tall",
+    "",
+    [...short].toSorted().join(" | "),
+  );
 }
 
 /**

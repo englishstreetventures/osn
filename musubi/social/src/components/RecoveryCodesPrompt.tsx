@@ -1,4 +1,7 @@
-import { Button, buttonVariants } from "@shared/ui/ui/button";
+import { DismissButton } from "@osn/auth-ui/DismissButton";
+import { clsx } from "@shared/ui/lib/utils";
+import { buttonVariants } from "@shared/ui/ui/button";
+import { Card } from "@shared/ui/ui/card";
 import { A } from "@solidjs/router";
 import { createResource, createSignal, Show } from "solid-js";
 
@@ -64,23 +67,26 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
           the only thing that knows whether the status read cleared it to
           render, and a wrapper outside it would leave dead vertical space on
           every route for the accounts that already have codes. */}
-      <div class="border-border bg-muted/40 mt-6 flex flex-col gap-2 rounded-md border p-3 md:mt-8">
+      {/* A card standing alone above the page: the 16px corner, on the sunk
+          fill the tinted box it replaces drew. */}
+      <Card variant="muted" padding="sm" class="mt-6 flex flex-col gap-2 md:mt-8">
         <div class="flex items-start justify-between gap-2">
           <span class="font-medium">Set up recovery codes</span>
-          <Button variant="ghost" size="sm" onClick={dismiss} aria-label="Dismiss">
-            &#10005;
-          </Button>
+          <DismissButton onClick={dismiss} />
         </div>
-        <p class="text-muted-foreground text-sm">
+        <p class="text-muted-foreground text-body">
           If you lose your passkey, a recovery code gets you back into {PRODUCT_NAME} without your
           email or another device. You get ten single-use codes to keep somewhere safe.
         </p>
         <div class="flex justify-end">
-          <A href="/settings#security" class={buttonVariants({ variant: "outline", size: "sm" })}>
+          <A
+            href="/settings#security"
+            class={clsx(buttonVariants({ variant: "outline", size: "sm" }), "max-md:h-10")}
+          >
             Go to Security settings
           </A>
         </div>
-      </div>
+      </Card>
     </Show>
   );
 }

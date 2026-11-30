@@ -8,8 +8,9 @@ import type {
 } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { Button } from "@shared/ui/ui/button";
+import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Dialog, DialogDescription } from "@shared/ui/ui/dialog";
+import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
 import { ProfileAvatar } from "../components/Avatars";
@@ -69,17 +70,21 @@ export function ConnectionsPage() {
   // Two-step friend removal: clicking "Remove" on a row opens a confirmation
   // dialog rather than mutating immediately, guarding against accidental
   // removals. The pending target (full ConnectionEntry) is kept in local
-  // state so the dialog can render the friend's display name / handle.
+  // state so the dialog can render the friend's display name / handle. It
+  // stays set while the dialog closes, so the closing title keeps the name;
+  // whether the dialog is open is its own signal.
   const [removeTarget, setRemoveTarget] = createSignal<ConnectionEntry | null>(null);
+  const [removeOpen, setRemoveOpen] = createSignal(false);
 
   function requestRemove(conn: ConnectionEntry) {
     setRemoveTarget(conn);
+    setRemoveOpen(true);
   }
 
   function confirmRemove() {
     const target = removeTarget();
     if (!target) return;
-    setRemoveTarget(null);
+    setRemoveOpen(false);
     const { handle } = target;
     return actions.run(
       `remove:${handle}`,
@@ -196,7 +201,11 @@ export function ConnectionsPage() {
                 when={(all()?.connections.length ?? 0) > 0}
                 fallback={
                   <EmptyNote size="section">
-                    No connections yet. Discover people to connect with.
+                    No connections yet.{" "}
+                    <A href="/discover" class={buttonVariants({ variant: "link", size: "inline" })}>
+                      Discover
+                    </A>{" "}
+                    people to connect with.
                   </EmptyNote>
                 }
               >
@@ -332,12 +341,13 @@ export function ConnectionsPage() {
         </Show>
 
         {/* Remove-friend confirmation dialog. Rendered once at the page
-            level and driven by the `removeTarget` signal so a single
-            instance handles removal from any row in the "All" tab. */}
+            level and driven by the `removeOpen` signal, naming `removeTarget`,
+            so a single instance handles removal from any row in the "All"
+            tab. */}
         <Dialog
-          open={removeTarget() !== null}
+          open={removeOpen()}
           onOpenChange={(open) => {
-            if (!open) setRemoveTarget(null);
+            if (!open) setRemoveOpen(false);
           }}
         >
           <ResponsiveDialogContent>
@@ -348,7 +358,7 @@ export function ConnectionsPage() {
             <div class="p-4">
               <DialogDescription>You can always add them again later.</DialogDescription>
             </div>
-            <DialogActions onCancel={() => setRemoveTarget(null)}>
+            <DialogActions onCancel={() => setRemoveOpen(false)}>
               <Button
                 type="button"
                 variant="destructive"

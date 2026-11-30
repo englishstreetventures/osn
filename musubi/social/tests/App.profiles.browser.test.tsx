@@ -1,0 +1,710 @@
+import { resetToasts, toast } from "@shared/toast";
+import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
+import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { page, userEvent } from "vitest/browser";
+
+import "../src/App.css";
+
+/**
+ * Adding and deleting profiles, signed in, in a real browser: `Layout` with a
+ * session and two profiles whose list changes as the provider's does. The
+ * account menu offers "Add a profile", which opens the create sheet over the
+ * page; Settings' Profile tab lists every profile and deletes any but the one
+ * in use, after asking (DESIGN.md §Layout, The account menu; Settings'
+ * profiles).
+ *
+ * The provider is a stand-in: `createProfile` adds to the list and
+ * `deleteProfile` takes from it, as the real ones do once their refetch
+ * lands. `CreateProfileForm` is `@osn/auth-ui`'s own, with no handle check
+ * (the mocked `registrationClient` has none), so a valid handle is enough.
+ *
+ * Each width's shots go under the gitignored `e2e-artifacts/musubi-profiles/`.
+ */
+
+interface Profile {
+  id: string;
+  handle: string;
+  displayName: string | null;
+  avatarUrl: null;
+}
+
+const ALICE: Profile = { id: "usr_alice", handle: "alice", displayName: "Alice", avatarUrl: null };
+const WORK: Profile = {
+  id: "usr_alice_work",
+  handle: "alice_work",
+  displayName: null,
+  avatarUrl: null,
+};
+
+/** An unsigned token carrying the claims the shell reads for display. */
+const tokenFor = (claims: Record<string, string>) => `e30.${btoa(JSON.stringify(claims))}.sig`;
+
+// What the stand-in provider was asked, and the switches to its state.
+const control = vi.hoisted(() => ({
+  created: [] as [string, string | undefined][],
+  switched: [] as string[],
+  deleted: [] as string[],
+  refetches: 0,
+  /** When set, `deleteProfile` rejects with it. */
+  deleteFails: null as unknown,
+  /** When set, `createProfile` rejects with it. */
+  createFails: null as unknown,
+  /** When true, `createProfile` and `deleteProfile` wait on `release`. */
+  hold: false,
+  release: null as null | (() => void),
+  /** When set, `switchProfile` waits on it. */
+  heldSwitch: null as null | (() => void),
+  set: null as null | {
+    profiles: (list: Profile[]) => void;
+    active: (id: string | null) => void;
+    token: (token: string | null) => void;
+  },
+}));
+
+vi.mock("@osn/client/solid", async () => {
+  const actual = await vi.importActual<typeof import("@osn/client/solid")>("@osn/client/solid");
+  const { createMemo, createRoot, createSignal } = await import("solid-js");
+  return createRoot(() => {
+    const [profiles, setProfiles] = createSignal<Profile[]>([]);
+    const [active, setActive] = createSignal<string | null>(null);
+    const [token, setToken] = createSignal<string | null>(null);
+    control.set = { profiles: setProfiles, active: setActive, token: setToken };
+    // One object per token, as the real resource: the page cache keys on it.
+    const current = createMemo(() => {
+      const accessToken = token();
+      return accessToken ? { accessToken, expiresAt: Date.now() + 300_000 } : null;
+    });
+    const resource = <T,>(read: () => T) =>
+      Object.assign(read, {
+        state: "ready",
+        loading: false,
+        error: undefined,
+        get latest() {
+          return read();
+        },
+        refetch: () => {},
+        mutate: () => {},
+      });
+    const signedIn = {
+      session: resource(current),
+      profiles: resource(profiles),
+      activeProfileId: active,
+      pendingDeletion: () => false,
+      login: () => undefined,
+      logout: () => Promise.resolve(),
+      handleCallback: () => Promise.resolve(),
+      adoptSession: () => Promise.resolve(),
+      switchProfile: (id: string) =>
+        new Promise((resolve) => {
+          control.switched.push(id);
+          control.heldSwitch = () => {
+            setActive(id);
+            resolve({ session: {}, profile: profiles().find((p) => p.id === id) });
+          };
+        }),
+      createProfile: (handle: string, displayName?: string) => {
+        control.created.push([handle, displayName]);
+        if (control.createFails) return Promise.reject(control.createFails);
+        const made: Profile = {
+          id: `usr_${handle}`,
+          handle,
+          displayName: displayName ?? null,
+          avatarUrl: null,
+        };
+        const land = () => {
+          setProfiles([...profiles(), made]);
+          return made;
+        };
+        if (!control.hold) return Promise.resolve(land());
+        return new Promise((resolve) => {
+          control.release = () => resolve(land());
+        });
+      },
+      deleteProfile: (id: string) => {
+        control.deleted.push(id);
+        if (control.deleteFails) return Promise.reject(control.deleteFails);
+        const land = () => {
+          setProfiles(profiles().filter((p) => p.id !== id));
+        };
+        if (!control.hold) return Promise.resolve(land());
+        return new Promise<void>((resolve) => {
+          control.release = () => resolve(land());
+        });
+      },
+      profilesError: () => undefined,
+      refetchProfiles: () => {
+        control.refetches += 1;
+        return Promise.resolve();
+      },
+    };
+    return {
+      ...actual,
+      AuthProvider: (props: { children?: unknown }) => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required
+        <actual.AuthContext.Provider value={signedIn as any}>
+          {props.children as never}
+        </actual.AuthContext.Provider>
+      ),
+    };
+  });
+});
+// The banners fetch account state; this file tests profiles.
+vi.mock("../src/components/AccountBanners", () => ({ AccountBanners: () => null }));
+vi.mock("../src/lib/authClients", () => ({
+  accountClient: {},
+  loginClient: {},
+  recoveryClient: {},
+  registrationClient: {},
+  passkeysClient: {},
+  stepUpClient: {},
+}));
+
+import { Layout } from "../src/App";
+import { closeCreateProfile } from "../src/lib/create-profile";
+import { switching } from "../src/lib/profile-switch";
+import { SettingsPage } from "../src/pages/SettingsPage";
+import { railChunks, topBarChunks } from "./test-support/shell-chunks";
+
+/** Relative to this file: the repository's `e2e-artifacts/`. */
+const SHOTS = "../../../e2e-artifacts/musubi-profiles";
+
+/** `ProfileOnboarding`'s own key, which its dismiss sets; cleared after each case. */
+const DISMISSED_KEY = "@osn/ui:profile_onboarding_dismissed";
+
+function renderApp(path: string) {
+  const history = createMemoryHistory();
+  history.set({ value: path });
+  return render(() => (
+    <MemoryRouter root={Layout} history={history}>
+      <Route
+        path="/"
+        component={() => (
+          <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
+            <h1 class="text-foreground text-display font-medium">Connections</h1>
+          </main>
+        )}
+      />
+      <Route path="/settings" component={SettingsPage} />
+    </MemoryRouter>
+  ));
+}
+
+/** Signed in as alice, with `list`, the active id known or not. */
+function signIn(
+  list: Profile[] | undefined,
+  options: { active?: string | null; sub?: boolean } = {},
+) {
+  control.set!.profiles(list as Profile[]);
+  control.set!.active(options.active === undefined ? ALICE.id : options.active);
+  control.set!.token(
+    tokenFor(options.sub === false ? { handle: "alice" } : { sub: ALICE.id, handle: "alice" }),
+  );
+}
+
+const trigger = (shell: "aside" | "header") =>
+  document.querySelector<HTMLElement>(`${shell} [data-account-menu]`);
+const radioRows = () => screen.queryAllByRole("menuitemradio");
+const sheet = () => screen.queryByRole("dialog", { name: "Create a new profile" });
+/** The create sheet, once it has opened. */
+const openedSheet = () => screen.findByRole("dialog", { name: "Create a new profile" });
+/** Until no dialog is left on the page, its closing fade included. */
+const noDialog = () => waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+
+async function openMenu(shell: "aside" | "header") {
+  await waitFor(() => expect(trigger(shell)).not.toBeNull());
+  await userEvent.click(trigger(shell)!);
+  return waitFor(() => screen.getByRole("menuitem", { name: "Add a profile" }));
+}
+
+/** A press outside every open layer, as a tap on the scrim is. */
+function pressOutside() {
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+}
+
+/** Every animation on the page that ends: a sheet's rise, a menu's fade. */
+async function settle() {
+  const ending = document
+    .getAnimations()
+    .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? 0));
+  await Promise.all(ending.map((a) => a.finished.catch(() => {})));
+}
+
+/** The Profiles section on Settings' Profile tab. */
+const profilesSection = () =>
+  waitFor(() => screen.getByRole("region", { name: "Profiles" }) as HTMLElement);
+const rowOf = (section: HTMLElement, handle: string) =>
+  within(section)
+    .getAllByRole("listitem")
+    .find((li) => li.textContent?.includes(`@${handle}`))!;
+
+beforeAll(() => {
+  document.documentElement.classList.remove("dark");
+});
+
+beforeEach(() => {
+  control.created.length = 0;
+  control.switched.length = 0;
+  control.deleted.length = 0;
+  control.refetches = 0;
+  control.deleteFails = null;
+  control.createFails = null;
+  control.heldSwitch = null;
+  control.hold = false;
+  control.release = null;
+  signIn([ALICE, WORK]);
+});
+
+afterEach(async () => {
+  control.heldSwitch?.();
+  control.release?.();
+  // The sheet's open flag is the page's, and outlives an unmount: close it,
+  // and let its closing run out, or its scrim outlives the render.
+  closeCreateProfile();
+  await noDialog();
+  cleanup();
+  // The toast queue is the page's too: a toast one case raised would sit over
+  // the next case's shots.
+  resetToasts();
+  vi.restoreAllMocks();
+  localStorage.removeItem(DISMISSED_KEY);
+  document.documentElement.classList.remove("dark");
+});
+
+describe("the account menu's Add a profile", () => {
+  it("is offered in both shells' menus, and opens the create sheet with focus inside it", async () => {
+    await page.viewport(390, 844);
+    renderApp("/");
+    await topBarChunks();
+    await openMenu("header");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryAllByRole("menu")).toHaveLength(0));
+
+    await page.viewport(1440, 900);
+    await railChunks();
+    const add = await openMenu("aside");
+    // After the profile rows, before Log out.
+    const items = [...document.querySelectorAll<HTMLElement>('[role="menu"] [role^="menuitem"]')];
+    expect(items.map((item) => item.textContent?.trim())).toEqual([
+      expect.stringContaining("Alice@alice"),
+      expect.stringContaining("@alice_work"),
+      "Add a profile",
+      "Log out",
+    ]);
+    await userEvent.click(add);
+    const dialog = await openedSheet();
+    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
+  }, 30_000);
+
+  it("gives focus back to the trigger when the sheet closes", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    await settle();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(sheet()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger("aside")));
+  }, 30_000);
+
+  it("adds a third profile: the form's create reaches the provider and the menu lists three", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect(create.getAttribute("aria-disabled")).not.toBe("true"));
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await waitFor(() => expect(sheet()).toBeNull());
+    expect(control.created).toEqual([["alice_side", undefined]]);
+
+    await openMenu("aside");
+    expect(radioRows().map((row) => row.textContent)).toEqual([
+      expect.stringContaining("@alice"),
+      expect.stringContaining("@alice_work"),
+      expect.stringContaining("@alice_side"),
+    ]);
+  }, 30_000);
+
+  it("says the profile was made, with an action that switches to it", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await noDialog();
+    const toastShown = await waitFor(() =>
+      [...document.querySelectorAll<HTMLElement>("[data-toast-id]")].find((t) =>
+        t.textContent?.includes("Profile @alice_side created"),
+      )!,
+    );
+    expect(control.switched).toEqual([]);
+    await userEvent.click(
+      within(toastShown).getByRole("button", { name: "Switch to @alice_side" }),
+    );
+    expect(control.switched).toEqual(["usr_alice_side"]);
+    control.heldSwitch!();
+    await waitFor(() => expect(switching()).toBe(false));
+  }, 30_000);
+
+  it("will not close while its create runs: Escape, a press outside and Cancel all wait", async () => {
+    control.hold = true;
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await within(dialog).findByRole("button", { name: "Creating…" });
+
+    await userEvent.keyboard("{Escape}");
+    pressOutside();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(sheet()).toBe(dialog);
+    expect(
+      (within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    control.release!();
+    await noDialog();
+  }, 30_000);
+
+  it("stays open across 768px with what was typed, and gives focus to the shell's trigger", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+
+    await page.viewport(390, 844);
+    await topBarChunks();
+    await waitFor(() => expect(trigger("header")).not.toBeNull());
+    const after = await openedSheet();
+    expect((within(after).getByLabelText("Handle") as HTMLInputElement).value).toBe("alice_side");
+    await settle();
+    await userEvent.keyboard("{Escape}");
+    await noDialog();
+    await waitFor(() => expect(document.activeElement).toBe(trigger("header")));
+  }, 30_000);
+
+  it("closes on Escape again once a create is refused", async () => {
+    control.createFails = Object.assign(new Error(""), { status: 400, code: "invalid_request" });
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await within(dialog).findByRole("alert");
+    await userEvent.keyboard("{Escape}");
+    await noDialog();
+  }, 30_000);
+
+  it("closes a sheet left open when the session ends, so the next sign-in does not reopen it", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    await waitFor(() => expect(sheet()).not.toBeNull());
+    control.set!.token(null);
+    await waitFor(() => expect(sheet()).toBeNull());
+    signIn([ALICE, WORK]);
+    await waitFor(() => expect(trigger("aside")).not.toBeNull());
+    // Long enough for a reopen to have drawn.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(sheet()).toBeNull();
+  }, 30_000);
+});
+
+describe("Settings' profiles", () => {
+  it("lists every profile, marks the one in use and offers Delete on the others", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    const alice = rowOf(section, "alice");
+    const work = rowOf(section, "alice_work");
+    expect(within(alice).getByText("Active")).toBeTruthy();
+    expect(within(alice).queryByRole("button", { name: /^Delete/ })).toBeNull();
+    expect(within(work).queryByText("Active")).toBeNull();
+    expect(within(work).getByRole("button", { name: "Delete @alice_work" })).toBeTruthy();
+    // The field that said "coming soon" is gone; the name heads the card.
+    expect(screen.queryByText("Profile editing coming soon.")).toBeNull();
+    expect(screen.queryByText("Display name", { exact: true })).toBeNull();
+    expect(screen.queryByPlaceholderText("No display name set")).toBeNull();
+  }, 30_000);
+
+  it("offers no Delete while it cannot tell which profile is in use", async () => {
+    signIn([ALICE, WORK], { active: null, sub: false });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(within(section).queryAllByRole("button", { name: /^Delete/ })).toHaveLength(0);
+    expect(within(section).queryByText("Active")).toBeNull();
+  }, 30_000);
+
+  it("falls back to the token's profile when the active id has not landed", async () => {
+    signIn([ALICE, WORK], { active: null });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(within(rowOf(section, "alice")).getByText("Active")).toBeTruthy();
+    expect(within(section).getAllByRole("button", { name: /^Delete/ })).toHaveLength(1);
+  }, 30_000);
+
+  it("offers no Delete to an account of one profile", async () => {
+    signIn([ALICE]);
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(within(section).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(section).queryAllByRole("button", { name: /^Delete/ })).toHaveLength(0);
+  }, 30_000);
+
+  it("asks before deleting, then deletes the one asked about and says so", async () => {
+    const said = vi.spyOn(toast, "success");
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    expect(control.deleted).toEqual([]);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(control.deleted).toEqual(["usr_alice_work"]);
+    expect(said).toHaveBeenCalledWith("Deleted @alice_work");
+    await waitFor(() => expect(within(section).getAllByRole("listitem")).toHaveLength(1));
+  }, 30_000);
+
+  it("will not close the confirmation while its delete runs, and closes on Escape before it", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    const del = within(section).getByRole("button", { name: "Delete @alice_work" });
+    // Before the request: Escape closes it.
+    await userEvent.click(del);
+    await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
+    await settle();
+    await userEvent.keyboard("{Escape}");
+    await noDialog();
+
+    control.hold = true;
+    await userEvent.click(del);
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
+    await within(confirm).findByRole("button", { name: "Deleting…" });
+    await userEvent.keyboard("{Escape}");
+    pressOutside();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.getByRole("dialog", { name: "Delete @alice_work?" })).toBe(confirm);
+    expect(
+      (within(confirm).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    control.release!();
+    await noDialog();
+    expect(control.deleted).toEqual(["usr_alice_work"]);
+  }, 30_000);
+
+  it("keeps the profile it names in the title while the confirmation closes", async () => {
+    await page.viewport(390, 844);
+    renderApp("/settings");
+    await topBarChunks();
+    const section = await profilesSection();
+    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    await settle();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    // Mid-exit: the sheet is still on the page, sliding out, and still names the profile.
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Delete @alice_work?");
+    await noDialog();
+  }, 30_000);
+
+  it("deletes nothing when the profile it names became the one in use while it was open", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    // Another tab switched to it.
+    control.set!.active(WORK.id);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
+    await noDialog();
+    expect(control.deleted).toEqual([]);
+  }, 30_000);
+
+  it.each([320, 1440])(
+    "holds the profile in use's place with a placeholder of its height while the list loads (%ipx)",
+    async (width) => {
+      signIn(undefined);
+      await page.viewport(width, 900);
+      renderApp("/settings");
+      await (width < 768 ? topBarChunks() : railChunks());
+      const section = await profilesSection();
+      const list = section.querySelector("ul")!;
+      expect(list.getAttribute("aria-busy")).toBe("true");
+      const placeholder = list.querySelector("li")!.getBoundingClientRect().height;
+      const add = within(section).getByRole("button", { name: "Add a profile" });
+      // From the list's top: the add-a-profile card above the tabs arrives with
+      // a one-profile list too, and moves the whole card.
+      const addTop = add.getBoundingClientRect().top - list.getBoundingClientRect().top;
+
+      control.set!.profiles([ALICE]);
+      await waitFor(() => expect(within(section).getAllByRole("listitem")).toHaveLength(1));
+      await waitFor(() => expect(list.getAttribute("aria-busy")).toBeNull());
+      const row = within(section).getByRole("listitem").getBoundingClientRect().height;
+      expect(Math.abs(row - placeholder)).toBeLessThanOrEqual(0.5);
+      const addTopNow = add.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      expect(Math.abs(addTopNow - addTop)).toBeLessThanOrEqual(0.5);
+    },
+    30_000,
+  );
+
+  it("keeps the row and says why when the delete is refused, and lists again after a 400", async () => {
+    const failed = vi.spyOn(toast, "error");
+    control.deleteFails = Object.assign(new Error(""), { status: 429, code: "rate_limited" });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
+    await waitFor(() =>
+      expect(failed).toHaveBeenCalledWith(
+        "Couldn't delete @alice_work. Too many attempts. Wait a while, then try again.",
+      ),
+    );
+    await noDialog();
+    expect(within(section).getAllByRole("listitem")).toHaveLength(2);
+    expect(control.refetches).toBe(0);
+
+    control.deleteFails = Object.assign(new Error(""), { status: 400, code: "invalid_request" });
+    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+    const again = await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
+    await userEvent.click(within(again).getByRole("button", { name: "Delete profile" }));
+    await waitFor(() => expect(control.refetches).toBe(1));
+  }, 30_000);
+
+  it("holds Delete while a profile switch runs", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    await openMenu("aside");
+    await userEvent.click(radioRows()[1]!);
+    await waitFor(() => expect(switching()).toBe(true));
+    const section = await profilesSection();
+    const del = within(section).getByRole("button", { name: "Delete @alice_work" });
+    expect((del as HTMLButtonElement).disabled).toBe(true);
+    control.heldSwitch!();
+    await waitFor(() => expect(switching()).toBe(false));
+  }, 30_000);
+
+  it("opens the same sheet from the add-a-profile card, for an account of one profile", async () => {
+    signIn([ALICE]);
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    await profilesSection();
+    await userEvent.click(screen.getByRole("button", { name: "Create profile" }));
+    await openedSheet();
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  }, 30_000);
+
+  it("opens the create sheet from Add a profile", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    await userEvent.click(within(section).getByRole("button", { name: "Add a profile" }));
+    await waitFor(() => expect(sheet()).not.toBeNull());
+  }, 30_000);
+});
+
+describe("the shell and Settings on a phone", () => {
+  it("draw every button and link at least 40px tall below md", async () => {
+    await page.viewport(390, 844);
+    renderApp("/settings");
+    await topBarChunks();
+    await profilesSection();
+    const short = [
+      ...document.querySelectorAll<HTMLElement>("header button, header a, nav a, nav button"),
+      ...document.querySelectorAll<HTMLElement>("main button, main a"),
+    ]
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => [el.getAttribute("aria-label") ?? el.textContent?.trim(), el.offsetHeight])
+      .filter(([, height]) => (height as number) < 40);
+    expect(short).toEqual([]);
+  }, 30_000);
+});
+
+describe("pictures", () => {
+  it.each([320, 390, 768])(
+    "shoots the shell, Settings' profiles and both sheets at %ipx",
+    async (width) => {
+      for (const theme of ["light", "dark"] as const) {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        await page.viewport(width, 900);
+        const { unmount } = renderApp("/settings");
+        await (width < 768 ? topBarChunks() : railChunks());
+        const section = await profilesSection();
+        // Off every row, so no hover wash or red Delete is in the shot.
+        await userEvent.hover(screen.getByRole("heading", { level: 1 }));
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/settings-profiles-${width}-${theme}.png` });
+
+        await openMenu(width < 768 ? "header" : "aside");
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/account-menu-${width}-${theme}.png` });
+        await userEvent.click(screen.getByRole("menuitem", { name: "Add a profile" }));
+        await waitFor(() => expect(sheet()).not.toBeNull());
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/create-sheet-${width}-${theme}.png` });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => expect(sheet()).toBeNull());
+        await settle();
+
+        await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+        await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/delete-sheet-${width}-${theme}.png` });
+        await userEvent.keyboard("{Escape}");
+        await noDialog();
+        unmount();
+        resetToasts();
+      }
+    },
+    60_000,
+  );
+});

@@ -10,13 +10,17 @@ interface GridColumnClasses {
   readonly [count: number]: string;
 }
 
+// Equal cells, but never narrower than a cell's own label: below about
+// 355px "Connections" is wider than a fifth of the screen, and an equal cell
+// would push it off the left edge. Its cell takes the room it needs and the
+// others share the rest, every one still at least 56px wide at 320px.
 const GRID_COLS: GridColumnClasses = {
-  4: "grid-cols-4",
-  5: "grid-cols-5",
+  4: "grid-cols-[repeat(4,minmax(min-content,1fr))]",
+  5: "grid-cols-[repeat(5,minmax(min-content,1fr))]",
 };
 
 const gridCols = (count: number): string =>
-  Object.hasOwn(GRID_COLS, count) ? GRID_COLS[count] : "grid-cols-4";
+  Object.hasOwn(GRID_COLS, count) ? GRID_COLS[count]! : GRID_COLS[4]!;
 
 /**
  * The mobile shell's primary navigation: a fixed bottom tab bar, rendered
@@ -33,8 +37,9 @@ export function MobileNav() {
       class="border-border bg-background pb-safe px-safe fixed inset-x-0 bottom-0 z-40 border-t md:hidden"
     >
       {/* Column count is derived, not hardcoded, but Tailwind only sees static
-          class names — so the map below is the allow-list of supported widths.
-          Adding a sixth NAV_ITEM means adding `grid-cols-6` here. */}
+          class names — so `GRID_COLS` above is the allow-list of supported
+          counts. A sixth NAV_ITEM means adding
+          `6: "grid-cols-[repeat(6,minmax(min-content,1fr))]"` there. */}
       <div class={clsx("grid h-14", gridCols(NAV_ITEMS.length))}>
         <For each={NAV_ITEMS}>
           {(item) => {
@@ -50,6 +55,8 @@ export function MobileNav() {
               <A
                 href={item.href}
                 aria-current={active() ? "page" : undefined}
+                // Named by the whole label where the bar shows a shorter word.
+                aria-label={item.shortLabel ? item.label : undefined}
                 class={clsx(
                   "active:bg-muted/60 flex flex-col items-center justify-center gap-1 border-t-2 transition-ui-colors focus-visible:-outline-offset-2",
                   active()
@@ -58,7 +65,9 @@ export function MobileNav() {
                 )}
               >
                 <item.icon class={clsx("h-5 w-5", !active() && "text-subtle")} />
-                <span class="text-meta leading-none font-medium">{item.label}</span>
+                <span class="text-meta leading-none font-medium">
+                  {item.shortLabel ?? item.label}
+                </span>
               </A>
             );
           }}

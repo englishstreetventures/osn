@@ -12,14 +12,15 @@ import {
 } from "@shared/ui/ui/dropdown-menu";
 import { createMemo, For, type JSX, Show } from "solid-js";
 
+import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
 import { switching, switchToProfile } from "../lib/profile-switch";
 import { getTokenClaims } from "../lib/utils";
 import { ProfileAvatar } from "./Avatars";
 
 /**
  * The signed-in account menu, shared by the desktop rail and the mobile top
- * bar: who is signed in, the account's profiles to switch between, and Log
- * out. The caller supplies the trigger's content and styling; the menu itself
+ * bar: who is signed in, the account's profiles to switch between, a row to
+ * add one, and Log out. The caller supplies the trigger's content and styling; the menu itself
  * is identical in both shells.
  *
  * The profiles are the switcher: one `menuitemradio` row each, the active one
@@ -28,6 +29,10 @@ import { ProfileAvatar } from "./Avatars";
  * landed; while one runs every row is disabled, in this menu and the other
  * shell's. A single profile is not a choice, so an account with one shows no
  * rows.
+ *
+ * "Add a profile" opens the create-profile sheet once the menu has closed and
+ * handed focus back to its trigger, so the sheet gives focus back there when
+ * it closes. The sheet's chunk is fetched as the menu opens.
  */
 export function AccountMenu(props: {
   triggerClass?: string;
@@ -42,13 +47,21 @@ export function AccountMenu(props: {
   const claims = createMemo(() => getTokenClaims(session()?.accessToken ?? null));
   const all = () => profiles() ?? [];
 
+  // Set by "Add a profile", read as the menu closes: the close hook runs for
+  // every way out, and only this one opens the sheet.
+  let addOnClose = false;
+
   function choose(id: string) {
     const profile = all().find((p) => p.id === id);
     if (profile) void switchToProfile(switchProfile, profile);
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(isOpen) => {
+        if (isOpen) preloadCreateProfile();
+      }}
+    >
       <DropdownMenuTrigger
         class={props.triggerClass}
         aria-label={props.triggerLabel}
@@ -56,7 +69,16 @@ export function AccountMenu(props: {
       >
         {props.children}
       </DropdownMenuTrigger>
-      <DropdownMenuContent class="w-60">
+      <DropdownMenuContent
+        class="w-60"
+        onCloseAutoFocus={() => {
+          if (!addOnClose) return;
+          addOnClose = false;
+          // Kobalte gives the trigger focus once this returns; the sheet opens
+          // after it, so the trigger is what it gives focus back to.
+          setTimeout(() => void openCreateProfile(), 0);
+        }}
+      >
         <DropdownMenuGroup>
           <DropdownMenuLabel tone="identity">@{claims().handle ?? "…"}</DropdownMenuLabel>
         </DropdownMenuGroup>
@@ -84,9 +106,42 @@ export function AccountMenu(props: {
             </For>
           </DropdownMenuRadioGroup>
         </Show>
+        <Show when={all().length <= 1}>
+          <DropdownMenuSeparator />
+        </Show>
+        <DropdownMenuItem
+          onSelect={() => {
+            addOnClose = true;
+          }}
+        >
+          {/* A 20px box, as the profile rows' avatars, so the words line up
+              with their names. */}
+          <span class="text-subtle mr-2.5 inline-flex size-5 shrink-0 items-center justify-center">
+            <PlusIcon />
+          </span>
+          Add a profile
+        </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => logout()}>Log out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** A plus, 14px, in the resting icon's ink (DESIGN.md §Icons). */
+function PlusIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      class="h-3.5 w-3.5"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
   );
 }

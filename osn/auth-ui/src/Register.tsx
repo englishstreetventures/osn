@@ -825,7 +825,8 @@ export function Register(props: RegisterProps) {
     setProfileId(done.profileId);
     setAccessToken(done.session.accessToken);
     setRegistered(done.handle);
-    toast.success("Email verified");
+    // No toast: the passkey step replacing the wait is the news, and the
+    // welcome, once the passkey is in, is the sign-up's one toast.
     setStep("passkey");
   }
 

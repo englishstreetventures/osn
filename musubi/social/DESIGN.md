@@ -60,11 +60,12 @@ values; `muted/60` composited first, each sRGB channel `0.6 × muted + 0.4 ×
 --background`. `tests/styles/design-token-contract.test.ts` re-checks 3:1 on
 the five contract grounds in both themes.*
 
-`text-subtle` rests in five places: the rail's small-caps "Social" tag, part of
+`text-subtle` rests in six places: the rail's small-caps "Social" tag, part of
 the wordmark, which WCAG 1.4.3 exempts as a logotype (`RailHead` in
 `ShellFrame.tsx`, drawn by the rail and its loading frame); the
 rail's and the bottom bar's resting nav icons (`Sidebar.tsx`, `MobileNav.tsx`);
-the theme menu's option icons (`ThemeToggle.tsx`); and the organisation list's
+the theme menu's option icons (`ThemeToggle.tsx`); the account menu's plus
+beside "Add a profile" (`AccountMenu.tsx`); and the organisation list's
 row chevron (`OrganisationsPage.tsx`).
 
 ### Borders
@@ -247,7 +248,6 @@ rest at 3:1 and unwaived (§Choices).
 Where the app does not follow this yet — known breaks include:
 
 - `@shared/ui`'s `AvatarFallback`: weight 600.
-- `text-sm` on the recovery-codes prompt's body (`RecoveryCodesPrompt.tsx`).
 
 ## Radii — two families + pill
 
@@ -265,9 +265,9 @@ Where the app does not follow this yet — known breaks include:
   (`GlobalSearch`), a floating panel drawn as the menus are: `rounded-md`,
   `bg-popover`, `shadow-md`. A bordered row nested inside a card takes 8px
   too, the card's own corner already spent; a row standing alone takes 16px ([the owner's
-  call](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893), 2026-11-06): `@osn/auth-ui`'s Settings rows and Settings'
-  connected apps, each a `Card radius="md" padding="sm"` inside Settings' card,
-  and the new recovery codes' well.
+  call](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893), 2026-11-06): `@osn/auth-ui`'s Settings rows, Settings'
+  connected apps and Settings' profiles, each a `Card radius="md" padding="sm"`
+  inside Settings' card, and the new recovery codes' well.
 - **16px** (`rounded-card`; the contract's `--ui-radius-lg`) — card surfaces
   (`@shared/ui`'s `Card`: Settings' sections, Discover's suggestions, the
   organisations list's rows, `/authorize`'s scope rows and its dead-end and
@@ -316,8 +316,9 @@ secondary ink, 12px (`--ui-text-xs`, which Musubi maps to `text-meta`), set as
 written in sentence case, on the pill corner. Uses today: the roster's role
 ("Admin", "Member", from `ROLE_LABEL` in `OrgDetailPage.tsx`, never the API's
 raw value), "Member" on an organisation the searcher belongs to (`/search`
-and the rail's results panel, `SearchResultRows.tsx`), and `/authorize`'s
-"Third-party app".
+and the rail's results panel, `SearchResultRows.tsx`), `/authorize`'s
+"Third-party app", and "Active" on the profile in use in Settings' profiles
+(`ProfilesSection.tsx`).
 
 - **Not filled.** The filled neutral chip paints `--ui-surface` at 60%, which
   Musubi maps to `--card`: white on a white page, so its shape vanishes in
@@ -346,6 +347,17 @@ and the rail's results panel, `SearchResultRows.tsx`), and `/authorize`'s
   bar's tabs). An active nav item draws icon and label in `text-foreground`,
   and marks itself with a shape as well: the rail's with the `bg-muted` fill,
   the bottom bar's with a 2px bar along its top edge (§Responsive layout).
+- **Never a font glyph.** A "✕", "✓" or "›" takes the font's shape, size and
+  baseline, which differ from face to face and from the icon boxes above, and
+  a screen reader may read its name. A close is `@osn/auth-ui`'s
+  `DismissButton`, a 14px cross in a `ghost` icon Button 28px square from `md`
+  and 40px below, which the recovery-codes prompt and the add-a-profile card
+  both draw; an add is a 14px plus in a 20px box (the account menu's "Add a
+  profile").
+  `tests/styles/no-glyph-icons.test.ts` fails on a glyph or a character
+  reference for one anywhere in `src/` outside comments. One remains outside
+  `src/`: `@shared/toast` marks each tone with a glyph, and its own pull
+  request turns them to SVG. `@osn/auth-ui` reads its own `src/` the same way.
 
 ## Avatars
 
@@ -443,7 +455,11 @@ holds at 3:1. A focus mark appears at once, never animated.
   with focus on the dialog itself (`AuthDialogs`, `onOpenAutoFocus`): their
   first control is a text field, which would raise a phone's keyboard over
   the sheet, or the "i" beside Email. A screen reader hears the dialog's
-  name, and Tab reaches the first field.
+  name, and Tab reaches the first field. A view change inside the sign-in
+  dialog moves focus as `osn/auth-ui/DESIGN.md` §9 says: to the new view's
+  first field, or to Continue when the identifier comes back filled in
+  ([the owner's call](https://github.com/englishstreetventures/osn/issues/2050#issuecomment-7267301999),
+  2026-11-30).
 - **Where focus goes when a dialog closes.** Back to the element that had it
   when the dialog opened, if it is still in the page: `ResponsiveDialogContent`
   does this for every app dialog. No app dialog has a `Dialog.Trigger`, so
@@ -456,7 +472,11 @@ holds at 3:1. A focus mark appears at once, never animated.
 - **Where focus goes when a menu closes.** Back to its trigger, Kobalte's own
   (`DropdownMenuTrigger`), choosing a profile in the account menu included:
   the trigger stays while the switch runs. A menu open as the window crosses
-  768px goes with its shell, and focus falls to the page.
+  768px goes with its shell, and focus falls to the page. "Add a profile"
+  opens its sheet only after the menu has handed focus back to the trigger,
+  so the sheet, as it closes, gives focus back to the trigger; if the shell
+  switched while the sheet was open, to the account trigger of the shell now
+  drawn.
 - **Contrast themes.** Windows forced colours drop the ring and the fill, and
   `outline-hidden` there is a 2px system-colour outline, so a `Button` or a menu
   row still shows focus, and a drawn radio's outline is an outline already. `outline-none` removes that outline
@@ -558,7 +578,8 @@ finger on a critically damped spring with a 0.3s response, started at the
 sheet's speed, with no bounce. The spring is the release's alone: Cancel,
 Escape and the scrim keep the 200ms close on `--ui-ease-sheet` above. A sheet
 that cannot close — the step-up, "Create a new profile" and the
-delete-organisation confirmation while their call runs — gives on the band
+delete-organisation and delete-profile confirmations while their call runs,
+and the sign-in sheet while it holds a recovery session — gives on the band
 both ways and comes back; a press on it while it springs back stops it under
 the finger once the finger moves, and a tap goes through. A sheet already on
 its way out is not caught: a close is final once let go, the owner's default
@@ -567,7 +588,10 @@ motion the drag still follows the finger; let go, a close fades where the
 sheet was, and a return fades out where it is, moves to rest unseen and fades
 back in, over `--ui-dur-base` in all, so nothing moves by itself. From `md`
 the card never drags. Cancel, Escape and the scrim stay the ways out that
-need no drag. The owner chose it on #2288 (2026-11-23): "Soft spring,
+need no drag; while the sign-in sheet holds a recovery session, Escape and
+a press on the scrim ask "Leave without a passkey?" first
+(`osn/auth-ui/DESIGN.md` §6), and focus moving outside the sheet asks
+nothing. The owner chose it on #2288 (2026-11-23): "Soft spring,
 300-360ms", "Follows finger, fades on release", "Title row, plus body at its
 top; no grabber", and for the thresholds "Yes, those numbers". The spring has
 no token, since it differs with every release; `@shared/ui` samples it into
@@ -725,12 +749,54 @@ its three motions that are not a colour or opacity change.
   on #2046, 2026-11-26: "Menu of menuitemradio"): under the identity label,
   one `DropdownMenuRadioItem` per profile — a 20px avatar, the display name
   (or the handle), the handle after it in the secondary ink, truncated — the
-  active one checked; then Log out. Choosing another switches to it and
+  active one checked; then "Add a profile", a plain row led by a 14px plus in
+  a 20px box so its words line up with the names above; then Log out.
+  Choosing another switches to it and
   closes the menu; the check moves once the switch has landed, and while it
   runs every profile row is disabled, in either shell's menu
   (`src/lib/profile-switch.ts`). An account of one profile shows no profile
-  rows. `tests/App.signed-in.browser.test.tsx` holds the rows, their
-  `aria-checked`, the hold and its end after a failure.
+  rows, and "Add a profile" follows the identity label.
+  "Add a profile" opens "Create a new profile", the app's sheet around
+  `@osn/auth-ui`'s form (`CreateProfileSheet.tsx`), once the menu has closed
+  (§Focus). The sheet is one for the page, drawn above the shell switch, and
+  a chunk of its own, fetched as the menu opens; a press before it is in
+  waits for it, and a load that fails says "Musubi could not finish loading.
+  Reload and try again." in a toast and opens nothing. It closes when the
+  session ends. Settings' profiles and `@osn/auth-ui`'s add-a-profile card
+  (through its `onCreate`) open the same sheet. A profile made there is said
+  in a toast, "Profile @handle created", whose action "Switch to @handle"
+  switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
+  `aria-checked`, the hold and its end after a failure;
+  `tests/App.profiles.browser.test.tsx` the add row in both shells, the sheet
+  and the profile it adds; `tests/App.profile-sheet-load-failure.browser.test.tsx`
+  the failed load.
+- **Settings' profiles** (`ProfilesSection.tsx`), in Settings → Profile's card
+  under the handle, as a section of its own (a hairline above, 16px, a
+  `text-title` heading at 500, a `text-body` line in the secondary ink): every
+  profile of the account as a nested row (`Card radius="md" padding="sm"`,
+  §Radii) with its 36px avatar, its name at `text-title` and 500 and its
+  handle under it; then "Add a profile" (`secondary`, `sm`, `max-md:h-10`),
+  which opens the same sheet. The profile in use carries the outline tag
+  "Active" and no Delete, as the current device's session row carries no
+  Revoke (the owner's D20 A); with no way to tell which profile is in use
+  (no active profile and no `sub` in the token), no row offers Delete. Every
+  other row carries Delete (`ghostDanger`, `sm`, `h-7 max-md:h-10`, named
+  "Delete @handle"), held while a profile switch runs, and only on an account
+  of more than one profile. Delete asks first in a confirmation sheet, since
+  osn-api asks for no step-up to delete a profile (the owner's D16 B):
+  "Delete @handle?", what goes with the profile, that a profile which owns an
+  organisation cannot be deleted, then Cancel and "Delete profile"
+  (`destructive`, busy "Deleting…"), all its words one `DialogDescription`.
+  The sheet keeps naming the profile while it closes, and its "Delete
+  profile" asks the same rules again as it is pressed, so a profile that
+  became the one in use meanwhile (a switch in another tab) is not deleted.
+  It says "Deleted @handle" in a toast; a refusal says "Couldn't delete
+  @handle." and the copy map's sentence. While the list loads, one row's
+  placeholder holds its place (§Empty states and failed loads). The
+  Profile tab draws no display-name field until a profile can be edited.
+  `tests/App.profiles.browser.test.tsx` holds the rows, each refusal of
+  Delete, the confirmation and both outcomes, and shoots the tab and both
+  sheets at 320, 390 and 768px in both schemes.
 - **An organisation's page offers what the reader may do**, by the standing
   osn-api sends with the organisation (`caller`): Edit for an admin, Delete
   for the owner, and on the roster Remove on a member's row for an admin and
@@ -863,7 +929,15 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   control, in a 48px row, `--topbar-h` in `App.css`; every control 40px tall,
   the theme toggle a 40px square, `TOGGLE_BOX` in `ShellFrame.tsx`) above the
   scroll column + `MobileNav` (fixed bottom tab bar, the
-  five primary destinations, 20px icons + `text-meta` labels). The current tab
+  five primary destinations, 20px icons + `text-meta` labels). The tabs share
+  the width equally, but no cell is narrower than its own label, so below
+  about 355px "Connections" takes the room it needs and the others share the
+  rest. Organisations' label reads "Orgs" in the bar, the owner's choice on
+  [#2057](https://github.com/englishstreetventures/osn/issues/2057#issuecomment-7266167830)
+  (2026-11-30): "Organisations" is wider than a fifth of a 320px screen. The
+  tab keeps "Organisations" as its name, and the rail shows the whole word.
+  `tests/components/MobileNav.browser.test.tsx` holds every label clear of
+  its neighbours and on screen at 320, 360, 390 and 767px. The current tab
   draws a 2px `--foreground` bar along its top edge as well as full ink, as
   `SectionTabs` underlines its current tab, so ink is not its only mark. Nav
   items are
@@ -879,8 +953,9 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   The nav item is marked `mobileOnly` and filtered out of the rail
   (`DESKTOP_NAV_ITEMS`) so the same destination never has two doors on one
   shell. `MobileNav`'s column count is derived from the item count against a
-  static Tailwind allow-list — adding a sixth destination means adding
-  `grid-cols-6` there.
+  static Tailwind allow-list (`GRID_COLS`) — adding a sixth destination means
+  adding `6: "grid-cols-[repeat(6,minmax(min-content,1fr))]"` there, so no tab
+  is narrower than its label.
 - **Viewport** = `h-dvh` (never `h-screen`/`100vh` — iOS toolbars),
   `viewport-fit=cover` with `pt-safe`/`pb-safe`/`px-safe` utilities padding
   the fixed chrome out of the notch and home-indicator regions. The scroll
@@ -952,7 +1027,16 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   `ghost` `sm` Button, 44px below `md`. Tab rows scroll (`overflow-x-auto`)
   rather than wrap or shrink. Buttons keep these call-site heights: no
   `Button` size draws 40px at `sm`'s padding, and `default` would widen the
-  top bar's pair past what 320px holds.
+  top bar's pair past what 320px holds. A link inside a sentence is set in
+  its line and takes no touch height (§Links). `tools/e2e`
+  (`musubi-surfaces.ts`, `phoneTargets`) reads every other button and link in
+  the shell and each Settings tab at 390px, and `tests/App.profiles.browser.test.tsx`
+  the top bar, the bottom bar and Settings → Profile. `@osn/auth-ui`'s
+  controls there take the same heights (`osn/auth-ui/DESIGN.md` §4).
+
+  *Measured 2026-11-26 — `getBoundingClientRect().height` of every visible
+  `a[href]`, `button` and `summary` not set inline, Chromium at 390×844
+  (`tools/e2e` `musubi-passkey`, `phoneTargets`).*
 - **Text fields** take `Input`'s own sizes, with no height class: the rail's
   search is `md`, 36px. One exception: `/search`'s field keeps `h-11`, 44px
   at every width. `Input`'s `touch` size, the only one that tall, steps from
@@ -996,7 +1080,10 @@ the step-up sheet, "Generate a new set?" and "Create a new profile".
   the Remove height only for a reader who is an admin or the owner, the only
   readers Remove shows to; a member's is 56px at both), a Discover card 114px and
   126px, a connected app 70px and 74px, and 110px and 126px with its app's
-  removal link (§Links); an organisation card is 74px at both. Settings'
+  removal link (§Links); an organisation card is 74px at both; Settings'
+  profiles stand one row for the profile in use while the list loads, 70px at
+  both widths (17.5 spacing steps; that row carries no Delete), with
+  `aria-busy` on the list. Settings'
   Security fallback stands for `@osn/auth-ui`'s passkey
   head, 32px and 40px below `md`, and one of its rows, 92px and 144px,
   copying the package's own placeholder, which it keeps internal; `/authorize`'s
@@ -1137,7 +1224,8 @@ apart by its underline or by standing alone at 500.
   another address is an `<A>` or `<a>` wearing
   `buttonVariants({ variant: "link", size: "inline" })`. Uses:
   `/authorize`'s "No account yet? Create one" (a button: it swaps the panel to
-  sign-up), Discover's empty note "Search for someone" (an `<A>`), the
+  sign-up), Discover's empty note "Search for someone" (an `<A>`),
+  Connections' empty note "Discover" (an `<A>` to `/discover`), the
   confirm card's "Settings" on `/confirm/:requestId` (an `<A>` to
   `/settings#security`), the contact address on `/privacy` ("email …") and
   `/terms`, and sign-up's "Terms
@@ -1240,7 +1328,8 @@ authenticator app" and Generate while the read they act on is out
 it's you" ("Confirming…", then "Taking you back…" while the tab leaves), Keep my account
 ("Restoring…"), `/authorize`'s Back to <app> on the deletion window ("Taking you
 back…"), an organisation's Decline ("Declining…") and the Delete in
-its confirmation dialog ("Deleting…"). The
+its confirmation dialog ("Deleting…"), and "Delete profile" in Settings'
+profiles' confirmation ("Deleting…"). The
 rail's results panel shows the same words as text, since
 a listbox option holds no button (`SearchResultRows.tsx`). The auth views' are
 in `osn/auth-ui/DESIGN.md` §6.
@@ -1378,14 +1467,14 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | View | Where | Host file |
 | --- | --- | --- |
 | `SignIn`, `Register` | The sign-in and create-account dialogs: a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
-| `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
+| `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". While a recovery session is held, "Create one" and the title row's Cancel are hidden, since leaving the view would lose it. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
 | `CheckEmailView` | Inside `Register` once its link is sent, and inside `RecoveryLoginForm` once a recovery link is | — |
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
 | `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
 | `PasskeysView`, `TotpView`, `RecoveryCodesView` | Settings → Security, in that order, inside Settings' card, so their rows are nested 8px cards; the last under the app's own "Recovery codes" heading, `text-title` at 500 over a `text-body` intro, as the panels' own headings read. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
 | `SecurityEventsBanner` | The account banner stack, above every signed-in page | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
-| `ProfileOnboarding` | Settings, above the tabs, dismissible; its dialog holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
+| `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
 | `StepUpDialog` | A sheet over the view that opened it — `PasskeysView`, `TotpView`, `RecoveryCodesView` or `SecurityEventsBanner`, or the data download, the account's deletion and its undo, or an app's request on `/confirm/:requestId` (`components/StepUpSheet.tsx`, through `createStepUp` in `lib/step-up.tsx`, which loads the sheet with the passkey ceremony on the first ask) — when an action needs it: as wide as the screen below `md`, a centred card capped at 384px above, as Musubi's dialogs are by default | — |
 
 **When the session ends.** The runtime ends a session when the issuer refuses

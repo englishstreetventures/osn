@@ -339,6 +339,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
                 the read again it waits on; a count not yet known and an open
                 step-up hold it disabled. */}
             <Button
+              class="max-md:h-10"
               onClick={requestGenerate}
               busy={busy() || checking()}
               disabled={!busy() && !checking() && (pending() || firstLoad())}
@@ -367,10 +368,10 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
             </ul>
           </Card>
           <div class="flex flex-wrap gap-2">
-            <Button variant="outline" onClick={copyToClipboard}>
+            <Button variant="outline" class="max-md:h-10" onClick={copyToClipboard}>
               Copy
             </Button>
-            <Button variant="outline" onClick={downloadTxt}>
+            <Button variant="outline" class="max-md:h-10" onClick={downloadTxt}>
               Download .txt
             </Button>
           </div>
@@ -381,7 +382,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
             onChange={setAcknowledged}
             label="I've saved these codes somewhere safe."
           />
-          <Button onClick={acknowledge} disabled={!acknowledged()}>
+          <Button class="max-md:h-10" onClick={acknowledge} disabled={!acknowledged()}>
             Done
           </Button>
         </div>

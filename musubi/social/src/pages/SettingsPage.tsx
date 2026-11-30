@@ -6,16 +6,17 @@ import { Card } from "@shared/ui/ui/card";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { A, useLocation, useNavigate } from "@solidjs/router";
-import { createMemo, lazy, Show, Suspense } from "solid-js";
+import { createEffect, createMemo, lazy, Show, Suspense } from "solid-js";
 
 import { AccountDataActions } from "../components/AccountDataActions";
 import { AppRowsLoading } from "../components/AppRowsLoading";
 import { ProfileAvatar } from "../components/Avatars";
+import { ProfilesSection } from "../components/ProfilesSection";
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SectionTabs } from "../components/SectionTabs";
 import { SignedOutNote } from "../components/SignedOutNote";
 import { PRODUCT_NAME } from "../lib/auth";
-import { registrationClient } from "../lib/authClients";
+import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
 import { usePageTitle } from "../lib/page-title";
 import { getTokenClaims } from "../lib/utils";
 
@@ -79,6 +80,13 @@ export function SettingsPage() {
     () => profiles()?.find((p) => p.id === activeProfileId()) ?? null,
   );
 
+  // Signed in, every tab can open the create-profile sheet (the add-a-profile
+  // card shows above them all), so its chunk is fetched with the page and a
+  // press opens it at once. One fetch for the page's life.
+  createEffect(() => {
+    if (session()) preloadCreateProfile();
+  });
+
   return (
     <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
       <div class="mb-6">
@@ -94,7 +102,8 @@ export function SettingsPage() {
       >
         {/* Profile onboarding banner */}
         <div class="mb-4">
-          <ProfileOnboarding checkHandle={registrationClient.checkHandle} dismissible />
+          {/* Its Create profile opens the app's one create-profile sheet. */}
+          <ProfileOnboarding dismissible onCreate={() => void openCreateProfile()} />
         </div>
 
         <SectionTabs
@@ -126,17 +135,7 @@ export function SettingsPage() {
               <p class="text-muted-foreground text-meta">Handles cannot be changed.</p>
             </div>
 
-            <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
-                Display name
-              </Label>
-              <Input
-                value={activeProfile()?.displayName ?? ""}
-                disabled
-                placeholder="No display name set"
-              />
-              <p class="text-muted-foreground text-meta">Profile editing coming soon.</p>
-            </div>
+            <ProfilesSection />
           </Card>
         </Show>
 

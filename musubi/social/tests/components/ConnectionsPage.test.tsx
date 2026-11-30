@@ -2,8 +2,9 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
+import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the graph client before importing the page under test so the
 // page's `graphClient` reference picks up the mocked implementation.
@@ -82,7 +83,19 @@ async function renderConnectionsPage() {
   return result;
 }
 
+// happy-dom reports every element's `animationName` as "", which Kobalte's
+// presence reads as an exit animation still running, so a closed dialog would
+// stay mounted. With every animation `none`, as under reduced motion, a closed
+// dialog unmounts at once, as it does in a browser once its exit has run.
+let noMotion: HTMLStyleElement | undefined;
+beforeEach(() => {
+  noMotion = document.createElement("style");
+  noMotion.textContent = "* { animation-name: none; }";
+  document.head.append(noMotion);
+});
+
 afterEach(() => {
+  noMotion?.remove();
   vi.restoreAllMocks();
   cleanup();
   vi.clearAllMocks();
@@ -258,5 +271,49 @@ describe("<ConnectionsPage /> — fallback sentences", () => {
     fireEvent.click(screen.getByText(button));
 
     await waitFor(() => expect(spy).toHaveBeenCalledWith(expected));
+  });
+});
+
+describe("<ConnectionsPage /> — unblock", () => {
+  it("takes the row off Blocked at once, without reading the list again", async () => {
+    await renderConnectionsPage();
+    mocks.listBlocks.mockResolvedValue({ blocks: [{ handle: "carol", displayName: null }] });
+    mocks.unblockProfile.mockResolvedValue(undefined);
+
+    fireEvent.click(screen.getByText("Blocked"));
+    await screen.findByText("@carol");
+    const reads = mocks.listBlocks.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Unblock" }));
+
+    await screen.findByText("You haven't blocked anyone.");
+    expect(screen.queryByText("@carol")).toBeNull();
+    expect(mocks.unblockProfile).toHaveBeenCalledWith("carol");
+    expect(mocks.listBlocks.mock.calls.length).toBe(reads);
+  });
+});
+
+describe("<ConnectionsPage /> — no connections yet", () => {
+  it("links Discover from the empty note", async () => {
+    mocks.listConnections.mockResolvedValue({ connections: [] });
+    mocks.listPendingRequests.mockResolvedValue({ pending: [] });
+    mocks.listSentRequests.mockResolvedValue({ sent: [] });
+    mocks.listBlocks.mockResolvedValue({ blocks: [] });
+    render(() => (
+      <MemoryRouter>
+        <Route
+          path="/"
+          component={() => (
+            <AuthContext.Provider value={authedProvider()}>
+              <ConnectionsPage />
+            </AuthContext.Provider>
+          )}
+        />
+      </MemoryRouter>
+    ));
+    const link = await screen.findByRole("link", { name: "Discover" });
+    expect(link.getAttribute("href")).toBe("/discover");
+    expect(link.closest("output")?.textContent).toBe(
+      "No connections yet. Discover people to connect with.",
+    );
   });
 });

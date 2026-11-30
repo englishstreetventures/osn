@@ -17,7 +17,8 @@ with the issue that brings the code to the rule.
 `RecoveryCodesView`, `Register`, `SecurityEventsBanner`,
 `SessionsView`, `SignIn`, `StepUpDialog`, `TotpView`, `TurnstileWidget`), one for `AuthHeader`,
 the title row every dialog shares, one for `DialogActions`, every dialog's
-footer (§4: Musubi draws its own dialogs with these two), and a barrel,
+footer (§4: Musubi draws its own dialogs with these two), one for
+`DismissButton`, the control that puts a prompt away (§5), and a barrel,
 `src/index.ts`, which also carries `RecoveryLoginForm`, `TurnstileWidget`,
 `turnstileEnabled` and the `RunPasskeyCeremony` / `RunPasskeyRegistration`
 types.
@@ -65,8 +66,9 @@ Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 | `ConfirmLinkPage` | `purpose`, `onConfirm`, and one of `candidates`, `typeNumber` (recovery, step-up) or `initialOutcome`; `email`, `onContinue`, `showLockoutRule` (the host's rules for each are in [component-library §ConfirmLinkPage](../../wiki/shared/component-library.md)) | — |
 | `StepUpDialog` | `client`, `onToken`, `onCancel`; `runPasskeyCeremony`, `totpClient`, `passkeyOnly`, `title`, `reason`, `warning`, `purpose` | — |
 | `AuthHeader` | `title`, `host`: `"dialog"`, or `"page"` with optional `onCancel`, `cancelLabel`, `cancelDisabled` | the `Dialog`'s context, with `host="dialog"` |
-| `CreateProfileForm` | `checkHandle`, `onSuccess`, `onCancel`, `onBusyChange` | `AuthProvider`, `Toaster` |
-| `ProfileOnboarding` | `checkHandle`, `dismissible` | `AuthProvider`, `Toaster` (through `CreateProfileForm`) |
+| `CreateProfileForm` | `checkHandle`, `onSuccess`, `onCancel`, `onBusyChange`, `successAction` (the success toast's one action, built from the profile made; Musubi's is "Switch to @handle") | `AuthProvider`, `Toaster` |
+| `ProfileOnboarding` | `onCreate` (opens the host's create-profile sheet, which holds `CreateProfileForm`; the card draws none of its own), `dismissible` | `AuthProvider` |
+| `DismissButton` | `onClick`; `label` ("Dismiss") | — |
 | `TurnstileWidget` | `siteKey`, `onToken`; `onReady`, `alternative`, `theme`, `class` | — |
 
 The clients come from `@osn/client`. A view takes no access token: the host
@@ -342,7 +344,8 @@ As built:
   Left-aligned.
 - **The banner** (`SecurityEventsBanner`) is one `rounded-ui-md` box with
   the warn border and wash and 12px inside: each event as a headline and a
-  meta line, a footer line, and Acknowledge (`outline`, `sm`) at the right.
+  meta line, a footer line, and Acknowledge (`outline`, `sm`, 40px tall below
+  `md`, `max-md:h-10`) at the right.
   It is the one message box the package draws by hand: `Notice tone="warn"`
   would paint the words warn too, and Musubi keeps them in its ink
   (`musubi/social/DESIGN.md` §Status colours).
@@ -383,24 +386,34 @@ As built:
   when either goes. A view whose title changes (`SignIn`'s "Recover your
   account") passes the new `title` to the header it has, and a step inside a
   view mounts no second one.
-- **Dialogs a view opens itself** — `ProfileOnboarding`'s "Create a new
-  profile" and `RecoveryCodesView`'s "Generate a new set?" — use
-  `@shared/ui`'s `DialogContent` with `presentation="sheet"`, capped at
-  384px from `md` (`md:max-w-sm`) as the step-up sheet is: a bottom sheet
-  below `md`, a centred card from it. Each has an `AuthHeader`, its title
-  centred, then a dialog `ViewStep`: the body and a footer with Cancel
-  first, then the commit ("Generate new set", "Create profile").
-  `CreateProfileForm`, whose one host is that dialog, draws its own step.
-  While its create request runs, "Create a new profile" refuses Escape, a
-  press outside and a drag down, as its Cancel is disabled then: the form
-  tells `ProfileOnboarding` through `onBusyChange`, and the sheet passes
-  `dismissible={!creating()}`. Success closes it all the same.
+- **A dialog a view opens itself** — `RecoveryCodesView`'s "Generate a new
+  set?" — uses `@shared/ui`'s `DialogContent` with `presentation="sheet"`,
+  capped at 384px from `md` (`md:max-w-sm`) as the step-up sheet is: a
+  bottom sheet below `md`, a centred card from it. It has an `AuthHeader`,
+  its title centred, then a dialog `ViewStep`: the body and a footer with
+  Cancel first, then the commit ("Generate new set").
+- **`CreateProfileForm`** is drawn in its host's sheet, never in one of this
+  package's: Musubi's "Create a new profile" (`CreateProfileSheet`), which
+  the account menu, Settings' profiles and `ProfileOnboarding`'s card all
+  open. The form draws its own dialog step, Cancel first and then "Create
+  profile". While its create request runs it tells the host through
+  `onBusyChange`, and the host's sheet refuses Escape, a press outside and a
+  drag down, as the form's Cancel is disabled then. Success closes it all the
+  same.
   Every dismiss button in a dialog is `secondary`, so it reads as a way out
   beside the commit and not as a second commit ([the owner's
   call](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893), 2026-11-06).
   A Cancel inside a view that closes no dialog (rename, `TotpView`'s
   enrolment) stays `ghost`.
-- **`ProfileOnboarding`** is a `Card` titled "Add another profile".
+- **`ProfileOnboarding`** is a `Card` titled "Add another profile". Its
+  dismiss is `DismissButton`; "Create profile" is `sm`, 40px tall below `md`
+  (`max-md:h-10`), and calls the host's `onCreate`.
+- **`DismissButton`** is a `ghost` icon Button drawing a 14px cross, an
+  inline SVG and never a font glyph, 28px square from `md` and 40px below,
+  named "Dismiss". `ProfileOnboarding` draws it, and so does Musubi's
+  recovery-codes prompt, so the two prompts keep one cross and one target.
+  `tests/no-glyph-icons.test.ts` fails on a glyph used as an icon anywhere in
+  `src/`.
 
 ## 5. Parts
 
@@ -425,7 +438,8 @@ besides the default:
 | `CheckEmailView` | Button, Notice | `ghost` |
 | `ConfirmLinkPage` | Button, Card, Field, Input, Notice | `outline`, `ghost` |
 | `CreateProfileForm` | Button, Field, Input, Notice, UsernameInput; `ViewStep` | `secondary` |
-| `ProfileOnboarding` | Button, Card, Dialog; `AuthHeader` | `ghost` |
+| `ProfileOnboarding` | Button, Card; `DismissButton` | — |
+| `DismissButton` | Button | `ghost` |
 | `TurnstileWidget` | Notice (through `LoadFailed`) | — |
 
 **Drawn by hand.** Besides those parts, the views draw these controls
@@ -439,7 +453,8 @@ themselves:
   `LoadFailed` (`src/LoadFailed.tsx`, internal) is the failed-load line built
   on it (§7).
 - A `<details>` disclosure, "Signing in somewhere new?", under the list in
-  `PasskeysView`; its `<summary>` takes Button's ring (§9). `@cire/ui`'s
+  `PasskeysView`; its `<summary>` takes Button's ring (§9), and below `md`
+  12px above and below its words make it a 42px target (`max-md:py-3`). `@cire/ui`'s
   `Disclosure` would draw it once it moves into `@shared/ui` (#2262).
 - The `SecurityEventsBanner` box (§4).
 - `CheckEmailView`'s wait fill behind Resend's label (§4, §12). No shared
@@ -659,7 +674,8 @@ recovery codes yet. …"); codes held ("{active} of {total} codes unused · crea
 will not see them again.", the codes, Copy, "Download .txt", "I've saved
 these codes somewhere safe.", Done); the confirm dialog before a new set
 replaces the old ("Generate a new set?", Cancel, "Generate new set"); a
-step-up in progress.
+step-up in progress. Its buttons — Generate, Copy, "Download .txt", Done — are
+40px tall below `md` (`max-md:h-10`).
 
 **`SecurityEventsBanner`** — renders nothing until there is an unacknowledged
 event, and nothing if the list cannot be read. With events: one headline per
@@ -733,8 +749,8 @@ since each flow's differs.
 "Create profile" ("Creating…"), Cancel when the host gives `onCancel`.
 
 **`ProfileOnboarding`** — shows only with a session, exactly one profile and
-no earlier dismissal: the card "Add another profile", "Create profile", and
-a dismiss control when `dismissible`.
+no earlier dismissal: the card "Add another profile", "Create profile", which
+opens the host's sheet, and `DismissButton` when `dismissible`.
 
 **`TurnstileWidget`** — renders nothing without a site key; with one, the
 challenge. When it cannot load — the script refused, a load still unfinished
@@ -879,9 +895,11 @@ generate button stays, and a rotation still asks first. `SecurityEventsBanner`
 fails soft, showing nothing (§6). `TurnstileWidget` draws the same line
 under its challenge, with its own sentences for the lead (§6).
 
-**Toasts are for success only** ("Signed in", "Email verified", "Welcome,
-@{handle}", "Authenticator app added", …). No view raises an error
-toast.
+**Toasts are for success only** ("Signed in", "Welcome, @{handle}",
+"Profile @{handle} created", "Authenticator app added", …). No view raises
+an error toast. A sign-up raises one, the welcome: the passkey step that
+replaces the wait for the emailed link raises none. `CreateProfileForm`'s
+carries the host's `successAction` when it gives one.
 
 **The verification challenge.** Every call that spends a Turnstile token —
 `SignIn`'s Continue, `Register`'s send, `RecoveryLoginForm`'s
@@ -1230,8 +1248,10 @@ As built:
   and "Generate a new set?"), `LoadingShapes.browser.test.tsx` (Settings'
   Security fallback against the passkey panel's head and placeholder, and
   that placeholder against the row that lands, at 320 and 1440px),
-  `ProfileOnboarding.browser.test.tsx` ("Create a new profile" a bottom sheet
-  at 390px and a 384px card at 1440px, its Cancel `secondary`),
+  `ProfileOnboarding.browser.test.tsx` ("Create a new profile", opened from
+  the card, a bottom sheet at 390px and a 384px card at 1440px, its Cancel
+  `secondary`), `App.profiles.browser.test.tsx` (the sheet refusing Escape, a
+  press outside and Cancel while its create runs),
   `CheckEmailView.layout.browser.test.tsx`,
   `AuthorizeLoading.browser.test.tsx` and `SignUpFlow.browser.test.tsx`
   (`Register` and `SignIn` walked through `AuthDialogs`: details locked
@@ -1346,7 +1366,7 @@ As built:
   never submitting a form it sits in.
 - **The dialog footer in the package tests** (`SignIn.test.tsx`,
   `Register.test.tsx`, `RecoveryLoginForm.test.tsx`, `StepUpDialog.test.tsx`,
-  `ProfileOnboarding.test.tsx`, `RecoveryCodesView.test.tsx`): no button in a
+  `RecoveryCodesView.test.tsx`): no button in a
   dialog's header; the footer reading Cancel, then the step's action, on every
   step (Cancel alone on a wait); Cancel calling `onCancel` once and never
   asking the dialog to close; the action still the form's submit, so Enter
@@ -1402,10 +1422,8 @@ As built:
   item. `RecoveryCodesView.test.tsx` fails a status read under a host's
   `Suspense`: the panel's own line with Try again, no fallback, the generate
   button kept, and Try again reading the count. `ProfileOnboarding.test.tsx`
-  finds its create dialog by name, and holds its closing: Escape and a press
-  outside close it before a request, are refused while "Creating…" runs, and
-  close it again once the request ends: Escape after a failure, a press
-  outside once a created profile's sheet is opened again.
+  holds when the card shows, its dismiss and the dismissal it keeps, and that
+  "Create profile" calls the host's `onCreate`.
 - **Layout in Musubi's browser tests.**
   `musubi/social/tests/components/SecurityStepUp.browser.test.tsx` opens the
   step-up sheet from "Add a passkey" in Settings → Security: at 390px a bottom
@@ -1515,11 +1533,11 @@ held (not while disabled or busy, nor a link inside a sentence); a busy
 button's `Orb`; `Skeleton`, the loading
 placeholder in `PasskeysView`, `TotpView`, `SessionsView` and
 `RecoveryCodesView`, which pulses in opacity; the open and close of `Dialog`,
-in `ProfileOnboarding`, `RecoveryCodesView` and `StepUpDialog`, all three sheets; the open and close of a
+in `RecoveryCodesView` and `StepUpDialog`, both sheets; the open and close of a
 popover, `Register`'s `InfoPopover` beside the email field; the fade
 under a dialog's header as its body scrolls (below); and the drag that
 closes a sheet. Below `md` the
-three sheets slide up from the bottom edge and back down, as every
+two sheets slide up from the bottom edge and back down, as every
 `@shared/ui` sheet does (`musubi/social/DESIGN.md` §Motion, the owner's
 "B: slide up" on #2045), and follow a finger dragged down their title row,
 closing on a spring once let go far or fast enough (`musubi/social/DESIGN.md`

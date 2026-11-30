@@ -297,8 +297,9 @@ describe("the details, once a link is sent", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Add a passkey" }));
 
     await waitFor(() => expect(adoptSession).toHaveBeenCalledWith(sessionWith(ORDINARY)));
-    expect(hoisted.toastSuccess).toHaveBeenCalledWith("Welcome, @ada_server");
-    expect(hoisted.toastSuccess).not.toHaveBeenCalledWith("Welcome, @ada_two");
+    // One toast for the whole sign-up: the welcome, naming the handle the
+    // server answered. The steps between say themselves on screen.
+    expect(hoisted.toastSuccess.mock.calls).toEqual([["Welcome, @ada_server"]]);
   });
 });
 

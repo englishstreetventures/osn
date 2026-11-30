@@ -11,7 +11,9 @@
  * (`callOsnApiFrom`), so its step-ups and profile lists spend their own
  * windows too. Every step-up is the passkey.
  *
- * The flow opens Settings → Account → Delete account, finds cire's wedding
+ * First it adds a second profile from the account menu and deletes it from
+ * Settings → Profile, asked first, checking the account's profiles in the
+ * database each time. Then the flow opens Settings → Account → Delete account, finds cire's wedding
  * among what needs an answer, answers it, types the handle and steps up; the
  * page gives way to the one screen a pending deletion shows, whose "Download
  * my data" works. Signed out, it starts a sign-in from Pulse: Musubi's
@@ -144,6 +146,56 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     true,
     linkMail?.text.includes(`${ORIGINS.musubi}/settings#account`) ?? false,
   );
+
+  // -------------------------------------------------------------------------
+  // A second profile, added from the account menu and deleted from Settings →
+  // Profile against the real API, before the account's own deletion. This
+  // flow's profile lists and profile writes go from its own address, so they
+  // spend none of the other Musubi flows' windows.
+  // -------------------------------------------------------------------------
+  const sideHandle = "e2e_leaver_side";
+  const toast = (text: string) => page.locator("[data-toast-id]").getByText(text, { exact: true });
+  const accountProfiles = () =>
+    queryOne<{ handles: string }>(
+      DB_FILES.osn,
+      `SELECT group_concat(handle, ' ') AS handles FROM (
+         SELECT handle FROM users WHERE account_id = ? ORDER BY handle
+       )`,
+      P.accountId,
+    )?.handles ?? "";
+  await flow.step("add a second profile from the account menu", async () => {
+    await page.locator("aside").getByRole("button", { name: /@/ }).click();
+    await page.getByRole("menuitem", { name: "Add a profile" }).click();
+    const sheet = page.getByRole("dialog", { name: "Create a new profile" });
+    await sheet.getByLabel("Handle").fill(sideHandle);
+    const create = sheet.getByRole("button", { name: "Create profile" });
+    await expect(create).toBeEnabled();
+    await create.click();
+    await expect(toast(`Profile @${sideHandle} created`)).toBeVisible();
+    await expect(sheet).toHaveCount(0);
+  });
+  flow.check("the account holds both profiles", `${P.handle} ${sideHandle}`, accountProfiles());
+  const deleteSide = page.getByRole("button", { name: `Delete @${sideHandle}` });
+  await flow.step("delete it from Settings → Profile, after the sheet asks", async () => {
+    await page
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: "Profile", exact: true })
+      .click();
+    await deleteSide.click();
+    const confirm = page.getByRole("dialog", { name: `Delete @${sideHandle}?` });
+    await confirm.getByRole("button", { name: "Delete profile" }).click();
+    await expect(toast(`Deleted @${sideHandle}`)).toBeVisible();
+    await expect(confirm).toHaveCount(0);
+    await expect(deleteSide).toHaveCount(0);
+  });
+  flow.check("the deleted profile is gone from the account", P.handle, accountProfiles());
+  await flow.step("back to Settings → Account", async () => {
+    await page
+      .getByRole("navigation", { name: "Settings sections" })
+      .getByRole("button", { name: "Account", exact: true })
+      .click();
+    await expect(page.getByRole("link", { name: "Delete account…" })).toBeVisible();
+  });
 
   // -------------------------------------------------------------------------
   // The first deletion: answer cire's wedding, type the handle, step up.

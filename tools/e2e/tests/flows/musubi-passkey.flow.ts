@@ -3,8 +3,8 @@
  * browser, picking the number the first shows (a wrong pick on a first link
  * before it) — then a passkey; sign out,
  * sign back in with the passkey (a rate-limited try first), keep the session
- * across a reload, add a second profile through Settings and switch to it and
- * back from the account menu, keep the shell when the profile list or a page
+ * across a reload, add a second profile from the account menu's "Add a
+ * profile" and switch to it and back from the same menu, keep the shell when the profile list or a page
  * fails to load, add and remove an authenticator app behind passkey step-ups,
  * keep the session past its access token's expiry, list the connected apps
  * (then authorise Pulse through the API and revoke it there), sign the
@@ -724,15 +724,18 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // reload the page for the legal routes, and each reload posts to /token.
   await musubiSurfaces(flow, page, ada.name);
 
-  // A second profile, made through Settings' "Create a new profile" sheet; no
-  // sign-in. The account menu then switches to it and back through the real
-  // provider, and `/authorize` below offers the two as a choice. Creating it
-  // lists the profiles once more, the list the surfaces' in-app visit to
-  // /terms leaves unspent.
+  // A second profile, made from the account menu's "Add a profile", on
+  // Settings; no sign-in. The account menu then switches to it and back
+  // through the real provider, and `/authorize` below offers the two as a
+  // choice. Creating it lists the profiles once more, the list the surfaces'
+  // in-app visit to /terms leaves unspent. The add-a-profile card opens the
+  // same sheet; the surfaces above open and close it from there, never
+  // submitting it.
   const createSheet = page.getByRole("dialog", { name: "Create a new profile" });
-  await flow.step("create a second profile through Settings' sheet", async () => {
+  await flow.step("create a second profile from the account menu's row", async () => {
     await page.getByRole("link", { name: "Settings" }).first().click();
-    await page.getByRole("button", { name: "Create profile" }).click();
+    await page.locator("aside").getByRole("button", { name: /@/ }).click();
+    await page.getByRole("menuitem", { name: "Add a profile" }).click();
     await createSheet.getByLabel("Handle").fill(second.handle);
     await createSheet.getByLabel("Display name (optional)").fill(second.name);
     const create = createSheet.getByRole("button", { name: "Create profile" });
@@ -1431,10 +1434,14 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const signInHeading = page.getByRole("heading", { name: "Sign in to Musubi" });
   const registerHeading = page.getByRole("heading", { name: "Create your Musubi account" });
   let phoneSignIn = false;
+  let noticeSignInHeight = "";
   let phoneRegister = "";
   await flow.step("on a phone, the notice and the top bar open their dialogs", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     try {
+      noticeSignInHeight = await signedOutNotice
+        .getByRole("button", { name: "Sign in" })
+        .evaluate((el) => getComputedStyle(el).height);
       await signedOutNotice.getByRole("button", { name: "Sign in" }).click();
       await expect(signInHeading).toBeVisible();
       phoneSignIn = true;
@@ -1450,6 +1457,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       if (viewport) await page.setViewportSize(viewport);
     }
   });
+  flow.check("on a phone, the notice's Sign in is 40px tall", "40px", noticeSignInHeight);
   flow.check("on a phone, the notice's Sign in opens sign-in", true, phoneSignIn);
   flow.check(
     "on a phone, the top bar's Create account opens only the register dialog",
