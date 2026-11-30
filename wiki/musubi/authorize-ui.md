@@ -143,9 +143,11 @@ keeps its place and its address stays off the request for the page.
    held, which leaving would lose, and on the way to another account, where
    Back is the way out. While the decline is out the panel is `inert`. A
    decline that leaves ends a recovery link's wait the tab holds, as the
-   recovery view's own Back does. `<SignIn>` reports no busy state, so Cancel
-   stays live while sign-in's own calls run (a passkey begin, a recovery
-   send); pressed then, it leaves as closing the tab would.
+   recovery view's own Back does, and ends it again as the page leaves
+   (`pagehide`), since a recovery send still out writes its wait late.
+   `<SignIn>` reports no busy state, so Cancel stays live while sign-in's own
+   calls run (a passkey begin, a recovery send); pressed then, it leaves
+   without waiting for that call, and the tab keeps no recovery wait.
 4. **Account** (`reason=select_account`, signed in, and no sign-in made on
    this page yet) — the client card, then "Signed in as" with the account's
    profile (avatar, display name, handle) in a bordered row, or, with two or
@@ -380,7 +382,7 @@ this origin's storage and cannot reach it.
   surface a *retryable* error over a grant that actually happened — Allow and
   Cancel become clickable again, the next click hits a consumed request and
   renders "This request has already been used or has expired.", and a live
-  consent sits in Settings → Connected apps the user believes they cancelled. Reads are safe
+  consent sits in Settings' Connected apps the user believes they cancelled. Reads are safe
   to abandon; writes are not. A caller may still pass its own `signal` and
   accept that trade.
 

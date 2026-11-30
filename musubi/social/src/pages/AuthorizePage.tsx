@@ -459,7 +459,9 @@ export function AuthorizePage() {
    * the flow here; any other failure is thrown to the caller, which says so
    * where it was pressed. Leaving ends a recovery link's wait this tab holds,
    * as the recovery view's own Back does, so the next sign-in here does not
-   * open on it.
+   * open on it. A recovery send still out when the decline answers writes its
+   * wait late, after the panel has gone, so the wait is cleared again as the
+   * page leaves.
    */
   async function decline(): Promise<void> {
     const id = requestId();
@@ -467,6 +469,7 @@ export function AuthorizePage() {
     try {
       const { redirectTo } = await authorizeClient.decline(id);
       writeStoredWait(null);
+      window.addEventListener("pagehide", () => writeStoredWait(null), { once: true });
       setRedirecting(true);
       navigateTo(redirectTo);
     } catch (err) {

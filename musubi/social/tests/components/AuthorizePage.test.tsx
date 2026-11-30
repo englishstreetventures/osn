@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { storedWait, writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { AuthorizeError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
@@ -329,6 +330,36 @@ describe("<AuthorizePage />", () => {
       expect(screen.getByText(paragraph("Go back to Cire and start again."))).toBeDefined();
       expect(mocks.decline).toHaveBeenCalledWith(REQUEST_ID);
       expect(assign).not.toHaveBeenCalled();
+    });
+
+    // A recovery send still out when the decline answers writes the tab's wait
+    // after the decline cleared it. Cancel means the tab keeps nothing of the
+    // attempt, so the wait is cleared again as the page leaves.
+    it("leaves no recovery wait in the tab after Cancel, even one written late", async () => {
+      const wait = {
+        requestId: "rec_000000000001",
+        claimSecret: "1".repeat(64),
+        expiresAt: Math.floor(Date.now() / 1000) + 600,
+        email: "alice@example.com",
+      };
+      writeStoredWait(wait);
+      try {
+        mocks.getContext.mockResolvedValue(signedOut());
+        mocks.decline.mockResolvedValue({
+          redirectTo: "https://app.example.com/cb?error=access_denied",
+        });
+
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(assign).toHaveBeenCalled());
+        expect(storedWait()).toBeNull();
+
+        writeStoredWait(wait);
+        window.dispatchEvent(new Event("pagehide"));
+        expect(storedWait()).toBeNull();
+      } finally {
+        sessionStorage.clear();
+      }
     });
 
     // Leaving while a recovery session is held would lose it, as "Create one"

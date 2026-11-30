@@ -1356,8 +1356,8 @@ orb (§The orb).
 - **As it stands.** `/authorize`'s sign-in Cancel cannot see the panel's
   own waits: `@osn/auth-ui`'s `SignIn` reports no busy state, so while its
   Continue or a recovery send is out, Cancel stays live, and pressed then it
-  leaves as closing the tab would. Its own decline it does follow: the panel
-  is `inert` while it runs.
+  leaves without waiting for that call. Its own decline it does follow: the
+  panel is `inert` while it runs.
 
 Uses in the app: the create-organisation dialog's Create ("Creating…"), the
 edit dialog's Save ("Saving…"), Discover's Connect ("Sending…"), Connected
