@@ -11,9 +11,12 @@
  * page out — and say so — when the issuer refuses to renew it, sign out a
  * reload that has no cookie, sign in to Pulse through Musubi's `/authorize` —
  * the profile picker, with none chosen until a pick, then consent, Change
- * back to the picker for the other profile, and Allow as it — then open a
- * third-party client's consent screen, past the picker, and leave it
- * undecided.
+ * back to the picker for the other profile, and Allow as it, busy while its
+ * decision is held — then open a third-party client's consent screen through
+ * its account screen (`prompt=select_account`), and leave it undecided.
+ * `/authorize`'s picker and account screens are shot at 320, 768 and 1440px,
+ * and each screen's tab title read; the signed-out screens are
+ * `musubi-authorize`'s.
  * Signed in, before the authenticator steps, it measures and shoots Musubi's
  * base styles and the notices the shell draws (`musubi-surfaces.ts`); signed
  * out by the refused renewal, the signed-out note's Sign in; on Pulse's
@@ -24,8 +27,8 @@
  * opening the terms in a tab of their own with the typed address kept, the
  * sign-in dialog's label
  * and its standalone "Lost your passkey?" link, Continue busy while
- * `/login/passkey/begin` is held, `/authorize`'s "Create one" link inside
- * its sentence, and Discover's "Search for someone" inside its empty note. It
+ * `/login/passkey/begin` is held, and Discover's "Search for someone" inside
+ * its empty note. It
  * holds the register send and enrol calls, the step-up's begin, the
  * authenticator's confirm and Pulse's revoke long enough to read each busy
  * button and see the ways out beside it disabled, and reads the authenticator
@@ -88,12 +91,14 @@ import {
   offeredNumbers,
   pickWrongNumberOnPage,
   queryOne,
+  refuse,
   test,
   totpCode,
   waitingScreenNumber,
 } from "../support/fixtures";
 import {
-  authorizeSignInSurfaces,
+  AUTHORIZE_TITLES,
+  authorizeShots,
   authorizeThirdPartySurfaces,
   authorizeVerifiedSurfaces,
   busyButtonHeld,
@@ -152,32 +157,6 @@ const MUSUBI_POLICY = `frame-ancestors 'none'; object-src 'none'; base-uri 'none
 /** `describeAuthError`'s sentences the flow reads (`osn/client/src/error-copy.ts`). */
 const WAIT = "Too many attempts. Wait a while, then try again.";
 const CONNECTION = "We couldn't connect. Check your connection and try again.";
-
-/**
- * A route handler that answers an osn-api request with `status` and the
- * error `code` osn-api would send, as a cross-origin answer the page can read
- * (a preflight included), so the page meets the refusal and not a network
- * failure. Only `method` is refused; anything else goes on to osn-api.
- */
-function refuse(method: string, status: number, code: string) {
-  const cors = {
-    "access-control-allow-origin": ORIGINS.musubi,
-    "access-control-allow-credentials": "true",
-    "access-control-allow-headers": "authorization, content-type",
-    "access-control-allow-methods": method,
-  };
-  return (route: Route) => {
-    const sent = route.request().method();
-    if (sent === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-    if (sent !== method) return route.fallback();
-    return route.fulfill({
-      status,
-      headers: cors,
-      contentType: "application/json",
-      body: JSON.stringify({ error: code }),
-    });
-  };
-}
 
 // Musubi's forms load Turnstile, which the fixtures stand in for.
 test.use({ turnstile: true });
@@ -1555,33 +1534,6 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await page.getByRole("button", { name: "Continue with musubi" }).click();
     await expect(page.getByLabel("Email or @handle")).toBeVisible();
   });
-  await authorizeSignInSurfaces(flow, page);
-  // Here Register's Cancel switches back to sign-in, so it says so.
-  const signInInstead = page.getByRole("button", { name: "Sign in instead", exact: true });
-  await flow.step("open /authorize's create-account panel, then go back", async () => {
-    await page.getByRole("button", { name: "Create one" }).click();
-    await expect(signInInstead).toBeVisible();
-  });
-  flow.check(
-    'authorize: Register\'s Cancel reads "Sign in instead"',
-    "Sign in instead",
-    (await signInInstead.textContent())?.trim() ?? "",
-  );
-  flow.check(
-    "authorize: the create-account panel links /terms and /privacy",
-    "/terms /privacy",
-    [
-      await page.getByRole("link", { name: "Terms of Service", exact: true }).getAttribute("href"),
-      await page.getByRole("link", { name: "Privacy Notice", exact: true }).getAttribute("href"),
-    ].join(" "),
-  );
-  await flow.step("go back to sign-in with Sign in instead", async () => {
-    await signInInstead.click();
-    await expect(
-      page.getByRole("heading", { name: "Sign in to Musubi", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByLabel("Email or @handle")).toBeVisible();
-  });
   // Signed in, the account has two profiles and Pulse knows neither since
   // its revoke, so the picker leads, with none chosen: Continue waits for a
   // pick. Its radios choose; only Continue leaves.
@@ -1606,6 +1558,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(picker).toBeVisible();
     await expect(radios).toHaveCount(2);
   });
+  flow.check("authorize picker: names its tab", AUTHORIZE_TITLES.picker, await page.title());
+  await authorizeShots(flow, page, "picker", picker);
   flow.check("authorize picker: a radio per profile", 2, await radios.count());
   flow.check("authorize picker: no profile chosen to start", "false false", await radiosChecked());
   flow.check(
@@ -1632,6 +1586,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     `@${ada.handle}`,
     await consentHandle(),
   );
+  flow.check("authorize consent: names its tab", AUTHORIZE_TITLES.consent, await page.title());
   await flow.step("authorize consent: Change opens the picker again", async () => {
     await change.click();
     await expect(picker).toBeVisible();
@@ -1664,10 +1619,31 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     (request) =>
       request.method() === "POST" && request.url() === `${ORIGINS.osnApi}/authorize/decision`,
   );
-  await flow.step("allow Pulse as the profile chosen", async () => {
-    await allow.click();
-    await expect(page).toHaveURL(`${ORIGINS.pulseWeb}/welcome`);
-  });
+  // Allow is busy for its decision, and Cancel, which would decline, is
+  // disabled meanwhile.
+  const decisionUrl = `${ORIGINS.osnApi}/authorize/decision`;
+  const decisionHeld = holdMethod("POST");
+  const allowing = page.getByRole("button", { name: "Allowing…", exact: true });
+  await page.route(decisionUrl, decisionHeld.handler);
+  try {
+    await flow.step("allow Pulse: Allow waits on the decision", async () => {
+      await allow.click();
+      await expect(allowing).toBeVisible();
+    });
+    await busyButtonHeld(flow, allowing, "Allowing…", "allow busy");
+    flow.check(
+      "allow busy: Cancel is disabled",
+      true,
+      await page.getByRole("button", { name: "Cancel", exact: true }).isDisabled(),
+    );
+    await flow.step("allow Pulse as the profile chosen", async () => {
+      decisionHeld.release();
+      await expect(page).toHaveURL(`${ORIGINS.pulseWeb}/welcome`);
+    });
+  } finally {
+    decisionHeld.release();
+    await page.unroute(decisionUrl, decisionHeld.handler);
+  }
   const decidedId = ((await decision).postDataJSON() as { profileId?: string }).profileId ?? "";
   flow.check(
     "authorize: the decision names the profile chosen",
@@ -1688,18 +1664,21 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     turnstileAfter.script > turnstileBefore.script && turnstileAfter.frame > turnstileBefore.frame,
   );
 
-  // A third-party client always asks for consent. Signed in to OSN by the step
-  // above, the browser goes from osn-api straight to Musubi's `/authorize`,
-  // where the picker leads, as the client knows neither profile; the first is
-  // picked, and Continue brings the consent screen. The flow reads it and
-  // leaves without deciding, so the client's redirect URI is never loaded.
-  await flow.step("open a third-party client's consent screen", async () => {
+  // A third-party client always asks for consent. It asks with
+  // `prompt=select_account`, so, signed in to OSN by the step above, the
+  // browser goes from osn-api straight to Musubi's account screen, which
+  // lists the account's two profiles; the first is picked, and Continue
+  // brings the consent screen. The flow reads it and leaves without deciding,
+  // so the client's redirect URI is never loaded.
+  const signedInAs = page.getByRole("heading", { name: "Signed in as", exact: true });
+  await flow.step("open a third-party client's account screen", async () => {
     const request = new URLSearchParams({
       client_id: THIRD_PARTY_OIDC.clientId,
       redirect_uri: THIRD_PARTY_OIDC.redirectUri,
       response_type: "code",
       scope: "openid profile",
       state: "e2e-third-party",
+      prompt: "select_account",
       // RFC 7636's example challenge: any 43-character S256 value is accepted
       // here, and no code is ever redeemed against it.
       code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
@@ -1707,7 +1686,12 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     });
     await page.goto(`${ORIGINS.osnApi}/authorize?${request}`);
     await expect(page).toHaveURL(new RegExp(`^${ORIGINS.musubi}/authorize\\?`));
-    await expect(picker).toBeVisible();
+    await expect(signedInAs).toBeVisible();
+    await expect(radios).toHaveCount(2);
+  });
+  flow.check("authorize account: names its tab", AUTHORIZE_TITLES.account, await page.title());
+  await authorizeShots(flow, page, "account", signedInAs);
+  await flow.step("authorize account: pick a profile, then Continue to consent", async () => {
     await page
       .locator("[data-profile-choice]")
       .filter({ hasText: `@${ada.handle}` })
@@ -1717,6 +1701,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(allow).toBeVisible();
     await expect(page.getByText("Third-party app", { exact: true })).toBeVisible();
   });
+  flow.check("third-party consent: names its tab", AUTHORIZE_TITLES.consent, await page.title());
   await authorizeThirdPartySurfaces(flow, page);
 
   flow.check(

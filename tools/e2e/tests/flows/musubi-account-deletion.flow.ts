@@ -66,6 +66,7 @@ import {
   test,
   writeRow,
 } from "../support/fixtures";
+import { AUTHORIZE_TITLES } from "../support/musubi-surfaces";
 
 test.use({ turnstile: true });
 
@@ -411,6 +412,11 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     "Pulse's sign-in lands on Musubi's /authorize",
     `${ORIGINS.musubi}/authorize`,
     new URL(page.url()).origin + new URL(page.url()).pathname,
+  );
+  flow.check(
+    "the window screen on /authorize names its tab",
+    AUTHORIZE_TITLES.deletion,
+    await page.title(),
   );
   flow.check(
     "the window screen on /authorize says the person is not signed in to Pulse",

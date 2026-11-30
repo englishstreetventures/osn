@@ -30,12 +30,12 @@
  * viewport, scheme and motion preference it found.
  */
 
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Response } from "@playwright/test";
 
-import { ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { ORIGINS, REPO_ROOT, SCREENSHOT_DIR } from "../../src/config";
 import { expect, type Flow } from "./fixtures";
 import { menuSeparator } from "./menu-separator";
 import { type HeldFrame, holdOverlay } from "./overlay-frames";
@@ -44,6 +44,31 @@ const SHOTS = resolve(SCREENSHOT_DIR, "musubi-surfaces");
 const PHONE = { width: 390, height: 844 } as const;
 const DESKTOP = { width: 1440, height: 900 } as const;
 const WIDTHS = [PHONE, DESKTOP] as const;
+/**
+ * Where every `/authorize` screen is shot: the narrowest phone, the width at
+ * which the layout's one breakpoint flips, and a desktop.
+ */
+const AUTHORIZE_WIDTHS = [
+  { width: 320, height: 640 },
+  { width: 768, height: 1024 },
+  DESKTOP,
+] as const;
+
+/**
+ * The tab title of each `/authorize` screen the flows reach, and of osn-api's
+ * error page, which stands in for it. Each screen names itself, so no two are
+ * the same.
+ */
+export const AUTHORIZE_TITLES = {
+  signIn: "Sign in · Musubi",
+  signUp: "Create your account · Musubi",
+  account: "Choose an account · Musubi",
+  picker: "Choose a profile · Musubi",
+  consent: "Review access · Musubi",
+  deletion: "Your account is set to be deleted · Musubi",
+  ended: "Request ended · Musubi",
+  errorPage: "Can't complete sign-in · Musubi",
+} as const;
 const SCHEMES = ["light", "dark"] as const;
 type Scheme = (typeof SCHEMES)[number];
 
@@ -308,6 +333,29 @@ async function shoot(
       });
     }
   }
+}
+
+/** An `/authorize` screen, which has no shell, at `AUTHORIZE_WIDTHS` in both schemes. */
+function shootAuthorize(page: Page, view: string, settle: () => Promise<void>): Promise<void> {
+  return shoot(page, view, settle, { widths: AUTHORIZE_WIDTHS, bare: true });
+}
+
+/**
+ * Shoots an `/authorize` screen the flow is on as `authorize-<view>`, and
+ * puts back the viewport and scheme it found. `ready` is on screen once the
+ * screen is.
+ */
+export async function authorizeShots(
+  flow: Flow,
+  page: Page,
+  view: string,
+  ready: Locator,
+): Promise<void> {
+  await restoring(page, () =>
+    flow.step(`surfaces: shoot /authorize's ${view}`, () =>
+      shootAuthorize(page, `authorize-${view}`, () => expect(ready).toBeVisible()),
+    ),
+  );
 }
 
 /** Rail, bottom bar, borders and focus, on the signed-in Connections page. */
@@ -1432,7 +1480,8 @@ export async function authorizeDeadSurfaces(flow: Flow, page: Page): Promise<voi
     await page.goto(`${ORIGINS.musubi}/authorize`);
     await expect(heading).toBeVisible();
   });
-  const box = heading.locator("xpath=..");
+  // The heading and its line share a block inside the card.
+  const box = heading.locator("xpath=../..");
   await restoring(page, async () => {
     for (const colorScheme of SCHEMES) {
       await at(page, DESKTOP, colorScheme, true);
@@ -1449,8 +1498,119 @@ export async function authorizeDeadSurfaces(flow: Flow, page: Page): Promise<voi
       await computed(box, "border-top-left-radius"),
     );
     await flow.step("surfaces: shoot /authorize's dead end", () =>
-      shoot(page, "authorize-dead", () => expect(heading).toBeVisible(), { bare: true }),
+      shootAuthorize(page, "authorize-dead", () => expect(heading).toBeVisible()),
     );
+  });
+}
+
+/** The colours a CSS block names: `--name` to its value, as written. */
+function customProperties(block: string): Record<string, string> {
+  return Object.fromEntries(
+    [...block.matchAll(/--([\w-]+):\s*([^;}]+)/g)].map(([, name, value]) => [
+      name!,
+      value!.trim().toLowerCase(),
+    ]),
+  );
+}
+
+/** The first `selector { … }` block at the top level of Musubi's `App.css`. */
+function appCssBlock(css: string, selector: string): Record<string, string> {
+  const start = css.indexOf(`\n${selector} {\n`);
+  return customProperties(css.slice(start, css.indexOf("\n}", start + 1)));
+}
+
+/** osn-api's policy for its own error page: its inline style, and nothing else. */
+const ERROR_PAGE_POLICY =
+  "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'";
+
+/**
+ * osn-api's page for an `/authorize` it cannot hand to Musubi, which the flow
+ * has just opened (`response`): no wire code anywhere in it, no `<code>`, a
+ * title of its own, a policy that allows its inline style alone, and
+ * Musubi's colours — the values in its inline CSS equal to `App.css`'s
+ * (`:root` for light, `.dark` for dark), and what the page paints equal to
+ * them in each scheme. It cannot read Musubi's stylesheet, so a change to
+ * either side fails here. Shot at `AUTHORIZE_WIDTHS` in both schemes, without
+ * `at()`, which waits for Musubi's `.dark` class.
+ */
+export async function authorizeErrorPageSurfaces(
+  flow: Flow,
+  page: Page,
+  response: Response,
+  code: string,
+): Promise<void> {
+  const html = await response.text();
+  flow.check("error page: no <code> element", false, html.includes("<code"));
+  flow.check(`error page: the wire code ${code} appears nowhere`, false, html.includes(code));
+  flow.check(
+    "error page: the code's sentence",
+    true,
+    html.includes("We don't recognise the app that sent you here"),
+  );
+  flow.check("error page: its own title", AUTHORIZE_TITLES.errorPage, await page.title());
+  const headers = response.headers();
+  flow.check(
+    "error page: a policy that allows its inline style alone",
+    ERROR_PAGE_POLICY,
+    headers["content-security-policy"] ?? "",
+  );
+  flow.check("error page: nosniff", "nosniff", headers["x-content-type-options"] ?? "");
+
+  const appCss = readFileSync(resolve(REPO_ROOT, "musubi/social/src/App.css"), "utf8");
+  const style = (await page.locator("style").textContent()) ?? "";
+  const pageDark = customProperties(style.slice(0, style.indexOf("}")));
+  const lightAt = style.indexOf("prefers-color-scheme:light");
+  const pageLight = customProperties(style.slice(lightAt, style.indexOf("}", lightAt)));
+  const ink = {
+    light: [appCssBlock(appCss, ":root"), pageLight],
+    dark: [appCssBlock(appCss, ".dark"), pageDark],
+  } as const;
+  for (const colorScheme of SCHEMES) {
+    const [app, own] = ink[colorScheme];
+    flow.check(
+      `error page (${colorScheme}): five colours in its inline CSS`,
+      "background border card foreground muted-foreground",
+      Object.keys(own).toSorted().join(" "),
+    );
+    for (const [name, value] of Object.entries(own)) {
+      flow.check(`error page (${colorScheme}): --${name} is App.css's`, app[name] ?? "", value);
+    }
+  }
+
+  const card = page.locator(".card");
+  const line = card.locator("p");
+  await restoring(page, async () => {
+    for (const colorScheme of SCHEMES) {
+      await page.emulateMedia({ colorScheme });
+      const app = ink[colorScheme][0];
+      const reads = [
+        ["the page's ground", page.locator("body"), "background-color", "background"],
+        ["the heading's ink", page.locator("h1"), "color", "foreground"],
+        ["the card's fill", card, "background-color", "card"],
+        ["the card's edge", card, "border-top-color", "border"],
+        ["the line's ink", line, "color", "muted-foreground"],
+      ] as const;
+      for (const [what, target, property, name] of reads) {
+        flow.check(
+          `error page (${colorScheme}): ${what} paints App.css's --${name}`,
+          await painted(card, app[name] ?? ""),
+          await computed(target, property),
+        );
+      }
+    }
+    await flow.step("surfaces: shoot osn-api's /authorize error page", async () => {
+      mkdirSync(SHOTS, { recursive: true });
+      for (const size of AUTHORIZE_WIDTHS) {
+        for (const colorScheme of SCHEMES) {
+          await page.setViewportSize(size);
+          await page.emulateMedia({ colorScheme });
+          await page.screenshot({
+            path: resolve(SHOTS, `authorize-error-page-${size.width}-${colorScheme}.png`),
+            animations: "disabled",
+          });
+        }
+      }
+    });
   });
 }
 
@@ -1543,7 +1703,7 @@ export async function authorizeThirdPartySurfaces(flow: Flow, page: Page): Promi
       await computed(scopeRow, "border-top-left-radius"),
     );
     await flow.step("surfaces: shoot /authorize's third-party consent", () =>
-      shoot(page, "authorize-third-party", () => expect(word).toBeVisible(), { bare: true }),
+      shootAuthorize(page, "authorize-third-party", () => expect(word).toBeVisible()),
     );
   });
 }
@@ -1874,7 +2034,7 @@ export async function authorizeSignInSurfaces(flow: Flow, page: Page): Promise<v
     );
     await inlineLink(flow, "authorize: Create one", link);
     await flow.step("surfaces: shoot /authorize's sign-in", () =>
-      shoot(page, "authorize-sign-in", () => expect(link).toBeVisible(), { bare: true }),
+      shootAuthorize(page, "authorize-sign-in", () => expect(link).toBeVisible()),
     );
   });
 }
