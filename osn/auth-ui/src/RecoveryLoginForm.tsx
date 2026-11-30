@@ -566,9 +566,9 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   }
 
   /**
-   * "Start again" from the enrolment step, after a passkey that failed. The
-   * held session is dropped here and runs out on the server: `/logout` would
-   * end whatever session the browser's one cookie names, which by now may be
+   * "Start again" from the enrolment step, after a passkey that failed: the
+   * held session is let go, as Leave lets it go. Never `/logout`: it ends
+   * whatever session the browser's one cookie names, which by now may be
    * another tab's sign-in (`@osn/client`'s `endSession` refuses it for the
    * same reason).
    */
@@ -830,8 +830,8 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   };
 
   /**
-   * Leave on the question: the held session is dropped here, as Start again
-   * drops it, the grants stop before anything else runs, and the dialog goes.
+   * Leave on the question: the held session is let go, as Start again lets
+   * it go, the grants stop before anything else runs, and the dialog goes.
    * The question stays on screen as the sheet leaves, so its height does not
    * jump mid-slide; the dialog's content goes with it.
    */

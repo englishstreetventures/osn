@@ -371,16 +371,15 @@ paths behave differently in four ways, each forced by the restriction:
   while they can still recover again if it does not.
 - **Expiry is its own screen**, not a 401 toast. Somebody who has just proved
   who they are and then meets a generic error concludes the product is broken.
-- **Leaving asks first, and drops the session only here.** While one is held,
-  Cancel asks "Leave without a passkey?", and a dialog host refuses Escape, a
-  press outside and a drag, running the same Cancel on the first two
-  (`onHoldChange`, [osn/auth-ui/DESIGN.md](../../osn/auth-ui/DESIGN.md) §6).
-  Leave, and "Start again" after a failed enrolment, drop the session in this
-  tab and stop its renewals; neither posts `/logout`, which ends whatever
-  session the browser's one cookie names — by then possibly another tab's
-  sign-in. The row runs out on the server within its fifteen minutes, and a
-  reload never publishes it: the client's bootstrap drops a restricted token
-  ([`osn/client/src/service.ts`](../../osn/client/src/service.ts),
+- **Leaving asks first.** While one is held, Cancel asks "Leave without a
+  passkey?", and a dialog host refuses Escape, a press outside and a drag,
+  running the same Cancel on the first two (`onHoldChange`,
+  [osn/auth-ui/DESIGN.md](../../osn/auth-ui/DESIGN.md) §6). Leave, and "Start
+  again" after a failed enrolment, let the session go and stop its renewals;
+  neither posts `/logout`, which ends whatever session the browser's one
+  cookie names — by then possibly another tab's sign-in. A reload never
+  publishes a restricted session: the client's bootstrap drops a restricted
+  token ([`osn/client/src/service.ts`](../../osn/client/src/service.ts),
   `loadSession`).
 
 > [!note] The screen gets the whole fifteen minutes, and refreshes to hold them

@@ -522,16 +522,13 @@ leaving would lose a session the person has just proved they own, and the
 emailed link or authenticator code that got it. So Cancel asks first: the
 step gives way to the question "Leave without a passkey?", with the line
 "To get back in, you'll need to prove it's you again.", and the footer
-Cancel, "Leave". The line promises nothing about the server, which keeps the
-session until it runs out (below). Cancel there goes back to the
-enrolment step; "Leave" drops the session here, stops its renewals and calls
-`onDismiss`, the question still on screen as the sheet leaves, so its height
-does not jump mid-slide. "Start again" after a failed enrolment drops it the
-same way. Neither ends it on the server: `/logout` ends whatever session the
-browser's one cookie names, which by then may be another tab's sign-in
-(`@osn/client`'s `endSession` refuses it for the same reason), and no route
-ends a session by its own token; the session runs out on the server within
-its fifteen minutes, and a reload never publishes it.
+Cancel, "Leave". Cancel there goes back to the enrolment step; "Leave" lets
+the session go, stops its renewals and calls `onDismiss`, the question still
+on screen as the sheet leaves, so its height does not jump mid-slide. "Start
+again" after a failed enrolment lets it go the same way. Neither posts
+`/logout`, which ends whatever session the browser's one cookie names, by then
+possibly another tab's sign-in (`@osn/client`'s `endSession` refuses it for
+the same reason).
 The view tells its host through `onHoldChange` (§1), once as the session is
 held and once as it goes, never on a renewal: a dialog host refuses Escape, a
 press outside and a drag (`dismissible={false}`) and runs `hold.cancel`, the
