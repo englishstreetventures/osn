@@ -442,8 +442,10 @@ The principal holds one passkey that no authenticator holds (`pk_000000000001`,
 a public key that verifies nothing), which every dev sign-in writes if it is
 missing: an ordinary session counts only on an account with a passkey
 ([[sessions#An ordinary session needs a passkey]]), and that rule has no
-exception for this account. Settings can rename or remove it like any other;
-the next dev sign-in writes it again.
+exception for this account. Renaming or removing it takes a passkey step-up,
+so a second, real passkey on the account, and one enrolled behind an emailed
+step-up may act on it only after 72 hours. The next dev sign-in writes it
+again.
 
 It exists only where both gates pass, and both fail closed: the tier is `local`
 or `dev`, and `DEV_LOGIN_SECRET` is set. Otherwise the routes are never mounted

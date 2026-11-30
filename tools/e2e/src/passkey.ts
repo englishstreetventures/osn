@@ -11,9 +11,9 @@
  * keys are fixtures of a local stack, like `DEV_LOGIN_SECRET`: nothing but
  * the E2E seed writes these accounts.
  *
- * The P-256 private scalar is SHA-256 of a label: in range for any label but
- * with odds of about one in 2^32, and `setPrivateKey` throws for one that is
- * not, so a bad label fails the run rather than writing a key that is.
+ * The P-256 private scalar is SHA-256 of a label. It falls outside the P-256
+ * range for about one label in 2^32; `setPrivateKey` throws for such a label,
+ * so the run fails rather than writing a bad key.
  */
 
 import { createECDH, createHash, createPrivateKey } from "node:crypto";

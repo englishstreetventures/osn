@@ -18,6 +18,7 @@ import {
   isNull,
   lte,
   ne,
+  or,
   sql,
 } from "drizzle-orm";
 import { Effect } from "effect";
@@ -1106,8 +1107,11 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
             .where(newRow),
         );
       // 3. The compare-and-swap: the old session goes only while the new one
-      //    stands and the profile minted for is still the account's. The
-      //    grant succeeds only if all three held at this moment.
+      //    stands, the profile minted for is still the account's, and the
+      //    account may still hold the session (restricted, or holding a
+      //    passkey or a deletion job: a cancel that landed since the read
+      //    above leaves an account with no passkey none). The grant succeeds
+      //    only if all four held at this moment.
       const swap = () =>
         db.delete(sessions).where(
           and(
@@ -1119,6 +1123,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
                 .where(newRow),
             ),
             profileStands,
+            or(isNotNull(sessions.restrictedUntil), ordinarySessionAllowed(db, sessions.accountId)),
           ),
         );
 
@@ -1205,7 +1210,9 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
         // gone, by the swap. A concurrent grant of this SAME token rotated it
         // (two tabs bootstrapping on reload, a cold-start bootstrap racing a
         // 401-refresh, a retried grant), a delete took the family or the
-        // account mid-grant, or the profile minted for was deleted. Never
+        // account mid-grant, the profile minted for was deleted, or a cancel
+        // ended the deletion job that let an account with no passkey hold the
+        // session (the retry is refused at `verifyRefreshToken`). Never
         // reuse: a replay of an already-rotated token fails
         // `verifyRefreshToken` and goes down `detectReuse` instead. The
         // family is preserved; this grant removes what it wrote — its new row,
