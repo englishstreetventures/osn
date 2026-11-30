@@ -15,9 +15,11 @@ export type StepUpRequest = {
   title?: string;
 } & StepUpCause;
 
-type Pending = StepUpRequest & {
+/** An open ask: what the sheet says, kept apart from the wait it ends. */
+interface Pending {
+  request: StepUpRequest;
   resolve: (token: string | null) => void;
-};
+}
 
 export interface StepUp {
   /**
@@ -51,23 +53,24 @@ export function createStepUp(): StepUp {
         resolve(null);
         return;
       }
-      setPending({ ...request, resolve });
+      // A copy, so a caller that changes its object later changes nothing here.
+      setPending({ request: { ...request }, resolve });
     });
 
-  const settle = (request: Pending, token: string | null) => {
-    if (pending() !== request) return;
+  const settle = (open: Pending, token: string | null) => {
+    if (pending() !== open) return;
     setPending(null);
-    request.resolve(token);
+    open.resolve(token);
   };
 
   const Sheet = () => (
     <Show when={pending()} keyed>
-      {(request) => (
+      {(open) => (
         <Suspense>
           <StepUpSheet
-            {...request}
-            onToken={(token) => settle(request, token.token)}
-            onCancel={() => settle(request, null)}
+            {...open.request}
+            onToken={(token) => settle(open, token.token)}
+            onCancel={() => settle(open, null)}
           />
         </Suspense>
       )}

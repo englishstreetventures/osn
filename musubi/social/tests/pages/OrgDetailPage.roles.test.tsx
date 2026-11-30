@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   listMembers: vi.fn(),
   removeMember: vi.fn(),
   deleteOrg: vi.fn(),
+  updateOrg: vi.fn(),
 }));
 
 vi.mock("../../src/lib/api", () => ({
@@ -27,6 +28,7 @@ vi.mock("../../src/lib/api", () => ({
     listMembers: mocks.listMembers,
     removeMember: mocks.removeMember,
     deleteOrg: mocks.deleteOrg,
+    updateOrg: mocks.updateOrg,
     declineOwnershipStatus: () => Promise.reject(new Error("unused")),
     listMyOrgs: () => Promise.resolve({ organisations: [] }),
   },
@@ -121,6 +123,7 @@ beforeEach(() => {
   mocks.listMembers.mockReset().mockResolvedValue(ROSTER);
   mocks.removeMember.mockReset();
   mocks.deleteOrg.mockReset();
+  mocks.updateOrg.mockReset();
 });
 
 afterEach(() => {
@@ -198,10 +201,14 @@ describe("<OrgDetailPage /> actions by standing", () => {
     const history = renderAs("alice");
     await rosterShown();
     fireEvent.click(screen.getByRole("button", { name: "Remove @bob" }));
-    await screen.findByRole("dialog", { name: "Remove Bob from Acme?" });
+    const sheet = await screen.findByRole("dialog", { name: "Remove Bob from Acme?" });
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
     await waitFor(() => expect(sheetClosed()).toBe(true));
+    // A press on the sheet while it leaves does nothing either: no row's
+    // Remove starts its wait.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+    expect(screen.queryByRole("button", { name: "Removing @bob" })).toBeNull();
     expect(mocks.removeMember).not.toHaveBeenCalled();
   });
 
@@ -212,11 +219,28 @@ describe("<OrgDetailPage /> actions by standing", () => {
     const history = renderAs("alice");
     await rosterShown();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    await screen.findByRole("dialog", { name: "Delete this organisation?" });
+    const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
     history.set({ value: "/organisations/other" });
     await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
     await waitFor(() => expect(sheetClosed()).toBe(true));
+    // A press on the sheet while it leaves does nothing either.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
     expect(mocks.deleteOrg).not.toHaveBeenCalled();
+  });
+
+  // Edit was filled from one organisation: left open while the page moves,
+  // its Save would write that organisation's name onto the next.
+  it("closes Edit when the page moves to another organisation, and saves nothing", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit organisation" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    await waitFor(() => expect(sheetClosed()).toBe(true));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(mocks.updateOrg).not.toHaveBeenCalled();
   });
 
   // A delete already running holds the handle it started with, so its sheet

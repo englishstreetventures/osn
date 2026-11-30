@@ -205,8 +205,9 @@ export interface StepUpDialogOptions {
 
 /**
  * Why the sheet asks, which every host says: a `reason`, or before a
- * destructive action a `warning`. The type refuses a host that gives neither,
- * so the person always reads what they are confirming.
+ * destructive action a `warning`. The type refuses a host that gives neither;
+ * each host passes a whole sentence, never an empty string, which would leave
+ * the sheet with its title alone.
  */
 export type StepUpCause =
   | {

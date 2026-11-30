@@ -855,10 +855,11 @@ its three motions that are not a colour or opacity change.
   found them, then "They'll no longer be a member or see who belongs to
   it.", then Cancel and Remove (`destructive`). Its Remove closes the sheet
   and the row's Remove shows the wait ("Removing…", §Busy buttons), as the
-  remove-friend dialog does. Both confirmations, Delete's and Remove's,
-  close when the page moves to another organisation (Back, Forward, a
-  link), so neither acts on the next one; Delete's stays while its call
-  runs, holding the handle it started with.
+  remove-friend dialog does. Edit, Delete and Remove each take their
+  organisation as they open, and close when the page moves to another
+  organisation (Back, Forward, a link), so none acts on the next one; a
+  press on a sheet already closing does nothing, and Edit's and Delete's
+  stay while their call runs.
   `tests/pages/OrgDetailPage.roles.test.tsx` holds each standing and the
   close on a move, `tests/pages/OrgDetailPage.decline.browser.test.tsx` the
   sheet at 320px and 768px, and `musubi-org-detail` the owner removing an

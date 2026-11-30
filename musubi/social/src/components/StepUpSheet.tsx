@@ -19,11 +19,12 @@ export type StepUpSheetProps = {
  */
 export default function StepUpSheet(props: StepUpSheetProps) {
   return (
+    // The request first, so nothing in it can stand in for Musubi's clients.
     <StepUpDialog
+      {...props}
       client={stepUpClient}
       totpClient={totpClient}
       runPasskeyCeremony={runPasskeyCeremony}
-      {...props}
     />
   );
 }

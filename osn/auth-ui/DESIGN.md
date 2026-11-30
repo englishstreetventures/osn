@@ -1075,10 +1075,11 @@ host a short-lived token through `onToken`.
   2026-11-13: "one cause line"). The sheet prints `reason` as given, so a
   host passes the whole sentence. It is named by its title and described by
   its one line, so a screen reader hears what the action costs, or why it is
-  asked, as the sheet opens. Every host gives one or the other: the props'
-  type (`StepUpCause`) refuses a sheet with neither, so the person always
-  reads what they confirm. An empty `warning` leaves the `reason` as the
-  line. The line stays through every step, the code step and the emailed
+  asked, as the sheet opens. Every host gives one or the other, as a whole
+  sentence: the props' type (`StepUpCause`) refuses a sheet with neither,
+  though not an empty string, so each Musubi caller's line is held by its
+  browser walk (`musubi/social/DESIGN.md` §Auth surfaces). An empty `warning`
+  leaves the `reason` as the line. The line stays through every step, the code step and the emailed
   link's wait included; nothing else tells the person how to choose.
 - **A destructive action** that leads here: the title
   names the action ("Remove Device passkey?"), `warning` says what it costs

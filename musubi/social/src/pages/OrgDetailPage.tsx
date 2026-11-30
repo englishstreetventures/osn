@@ -103,6 +103,8 @@ export function OrgDetailPage() {
   usePageTitle(() => orgReady()?.name ?? "Organisations");
 
   const [showEdit, setShowEdit] = createSignal(false);
+  // The organisation the form was filled from, so Save writes to it alone.
+  const [editHandle, setEditHandle] = createSignal("");
   const [editName, setEditName] = createSignal("");
   const [editDesc, setEditDesc] = createSignal("");
   const [saving, setSaving] = createSignal(false);
@@ -110,6 +112,7 @@ export function OrgDetailPage() {
   function openEdit() {
     const o = orgReady();
     if (o) {
+      setEditHandle(o.handle);
       setEditName(o.name);
       setEditDesc(o.description ?? "");
       setShowEdit(true);
@@ -118,9 +121,9 @@ export function OrgDetailPage() {
 
   async function handleSave(e: Event) {
     e.preventDefault();
-    if (saving()) return;
+    if (saving() || !showEdit()) return;
     setSaving(true);
-    const handle = params.handle;
+    const handle = editHandle();
     try {
       const mark = scopeMark();
       const { organisation } = await orgClient.updateOrg(handle, {
@@ -147,14 +150,24 @@ export function OrgDetailPage() {
     }
   }
 
-  // Delete asks first, in the app's dialog: Cancel, then a red Delete.
+  // Delete asks first, in the app's dialog: Cancel, then a red Delete. The
+  // organisation is taken as the sheet opens, and a press on a sheet already
+  // closing does nothing, so Delete acts only on what the owner confirmed.
   const [confirmDelete, setConfirmDelete] = createSignal(false);
+  const [deleteHandle, setDeleteHandle] = createSignal("");
   const [deleting, setDeleting] = createSignal(false);
 
+  function openDelete() {
+    const o = orgReady();
+    if (!o) return;
+    setDeleteHandle(o.handle);
+    setConfirmDelete(true);
+  }
+
   async function handleDelete() {
-    if (deleting()) return;
+    if (deleting() || !confirmDelete()) return;
     setDeleting(true);
-    const handle = params.handle;
+    const handle = deleteHandle();
     try {
       const mark = scopeMark();
       await orgClient.deleteOrg(handle);
@@ -273,20 +286,21 @@ export function OrgDetailPage() {
 
   function confirmRemove() {
     const target = removeTarget();
-    if (!target) return;
+    if (!target || !removeOpen()) return;
     setRemoveOpen(false);
     return removeMember(target.org, target.handle);
   }
 
   // The page stays mounted when only the handle changes (Back, Forward, a
-  // link), so a confirmation open on one organisation closes rather than act
-  // on the next. A delete already running keeps its sheet: it has its handle.
+  // link), so a dialog open on one organisation closes rather than act on the
+  // next. A save or delete already running keeps its dialog: it has its handle.
   createEffect(
     on(
       () => params.handle,
       () => {
         setRemoveOpen(false);
         if (!deleting()) setConfirmDelete(false);
+        if (!saving()) setShowEdit(false);
       },
       { defer: true },
     ),
@@ -373,7 +387,7 @@ export function OrgDetailPage() {
                         variant="ghostDanger"
                         size="sm"
                         class="max-md:h-10"
-                        onClick={() => setConfirmDelete(true)}
+                        onClick={openDelete}
                       >
                         Delete
                       </Button>
