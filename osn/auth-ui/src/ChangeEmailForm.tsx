@@ -201,6 +201,8 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       )}
     </Show>
   );
+  /** Puts focus on a line once it is in the document. */
+  const takeFocus = (line: HTMLElement) => queueMicrotask(() => line.focus());
   /**
    * For the address field: its id, the field's own description, then the
    * line, and a mark on a refused input.
@@ -230,7 +232,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
             </>
           )}
         </Field>
-        <Button onClick={begin} busy={busy()} disabled={!busy() && !newEmail()}>
+        <Button class="max-md:h-10" onClick={begin} busy={busy()} disabled={!busy() && !newEmail()}>
           {busy() ? "Sending…" : "Send a link"}
         </Button>
       </Show>
@@ -261,14 +263,27 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         />
       </Show>
 
+      {/* The sheet's close leaves focus nowhere: the wait's heading that
+          opened it is gone. Each line takes focus as it appears, so focus
+          never falls to the page and a screen reader reads where things are. */}
       <Show when={phase() === "finishing"}>
-        <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary" aria-live="polite">
+        <p
+          ref={takeFocus}
+          tabindex="-1"
+          class="text-ui-sm leading-ui-snug text-ui-ink-secondary focus:outline-none"
+        >
           Changing your email…
         </p>
       </Show>
 
       <Show when={phase() === "done"}>
-        <p class="text-ui-sm leading-ui-snug text-ui-ink">Your email is now {newEmail()}.</p>
+        <p
+          ref={takeFocus}
+          tabindex="-1"
+          class="text-ui-sm leading-ui-snug text-ui-ink focus:outline-none"
+        >
+          Your email is now {newEmail()}.
+        </p>
       </Show>
     </div>
   );

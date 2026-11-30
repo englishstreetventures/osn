@@ -1,3 +1,4 @@
+import { ChangeEmailForm } from "@osn/auth-ui/ChangeEmailForm";
 import { PasskeysView } from "@osn/auth-ui/PasskeysView";
 import { RecoveryCodesView, type UnsavedCodes } from "@osn/auth-ui/RecoveryCodesView";
 import { SessionsView } from "@osn/auth-ui/SessionsView";
@@ -6,12 +7,14 @@ import { useAuth } from "@osn/client/solid";
 
 import { PRODUCT_NAME } from "../lib/auth";
 import {
+  accountClient,
   passkeysClient,
   recoveryClient,
   sessionsClient,
   stepUpClient,
   totpClient,
 } from "../lib/authClients";
+import { invalidatePages } from "../lib/page-cache";
 import { PAGE_DATA } from "../lib/page-names";
 import { markRecoveryCodesSaved } from "../lib/recovery-codes-prompt";
 import {
@@ -28,7 +31,7 @@ import { runPasskeyRegistration } from "../lib/webauthn-registration";
 /**
  * Security section of the Settings page — passkey list / add / rename /
  * delete, then the authenticator app, then recovery codes, then the account's
- * sessions (the owner's D19 A). Lives in its own
+ * sessions (the owner's D19 A), then the change of the account's email. Lives in its own
  * module so the Settings route can code-split the `@simplewebauthn/browser`
  * dependency; visitors who never open the Security tab don't pay the parse
  * cost.
@@ -44,6 +47,11 @@ import { runPasskeyRegistration } from "../lib/webauthn-registration";
  * even that is gone. The sessions follow: where a person signs out a device
  * they lost, or every other device at once. A device signed out there that
  * turns out to be this one signs the page out, with the account menu's toast.
+ * Changing the account's email comes last: a link to the new address, then a
+ * step-up for `email_change`. A change signs every other device out, and a
+ * passkey step-up moves that passkey's "Last used", so both lists are read
+ * again behind the rows on screen; the new address goes up through
+ * `onEmailChanged`, since the page's token still names the old one.
  *
  * Each view reads through the page cache (`lib/security-data.ts`): the tab
  * shown again draws what it last had at once and reads it again behind it.
@@ -57,6 +65,8 @@ export interface SecuritySectionProps {
   profileId: string;
   /** The recovery-code view's unsaved codes, or `null` (`RecoveryCodesView.onUnsavedChange`). */
   onUnsavedCodesChange?: (unsaved: UnsavedCodes | null) => void;
+  /** The account's address once a change has moved it (`ChangeEmailForm.onChanged`). */
+  onEmailChanged?: (email: string) => void;
 }
 
 export default function SecuritySection(props: SecuritySectionProps) {
@@ -105,6 +115,18 @@ export default function SecuritySection(props: SecuritySectionProps) {
           client={sessionsClient}
           read={sessions}
           onSignedOutHere={() => void signOut(logout)}
+        />
+      </section>
+
+      <section class="flex flex-col gap-4 border-t pt-8">
+        <ChangeEmailForm
+          accountClient={accountClient}
+          stepUpClient={stepUpClient}
+          runPasskeyCeremony={runPasskeyCeremony}
+          onChanged={(email) => {
+            invalidatePages(PAGE_DATA.sessions, PAGE_DATA.passkeys);
+            props.onEmailChanged?.(email);
+          }}
         />
       </section>
     </div>

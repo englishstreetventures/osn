@@ -1,5 +1,6 @@
 import { ProfileOnboarding } from "@osn/auth-ui/ProfileOnboarding";
 import type { UnsavedCodes } from "@osn/auth-ui/RecoveryCodesView";
+import type { Session } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { clsx } from "@shared/ui/lib/utils";
 import { buttonVariants } from "@shared/ui/ui/button";
@@ -96,6 +97,22 @@ export function SettingsPage() {
   // Claims are read for display and the profile id only; no request carries
   // this token — every client sends through the page's auth runtime.
   const claims = createMemo(() => getTokenClaims(session()?.accessToken ?? null));
+  // The address a change on the Security tab answered, with the session it
+  // was made under. That session's token names the address it was issued
+  // with; the next session loaded (a reload, a switch, another account)
+  // brings a token naming its own.
+  const [changedEmail, setChangedEmail] = createSignal<{
+    readonly session: Session;
+    readonly email: string;
+  } | null>(null);
+  const accountEmail = () => {
+    const changed = changedEmail();
+    return changed && changed.session === session() ? changed.email : claims().email;
+  };
+  const emailChanged = (email: string) => {
+    const current = session();
+    if (current) setChangedEmail({ session: current, email });
+  };
   const activeProfile = createMemo(
     () => profiles()?.find((p) => p.id === activeProfileId()) ?? null,
   );
@@ -166,7 +183,8 @@ export function SettingsPage() {
               <Label tone="muted" size="sm">
                 Email
               </Label>
-              <Input value={claims().email ?? ""} disabled />
+              <Input value={accountEmail() ?? ""} disabled />
+              <p class="text-muted-foreground text-meta">Change it in Security.</p>
             </div>
 
             <div class="flex flex-col gap-1.5">
@@ -204,7 +222,8 @@ export function SettingsPage() {
           </Card>
         </Show>
 
-        {/* Security section — manage passkeys (add / rename / delete). */}
+        {/* Security section — passkeys, the authenticator, recovery codes,
+            sessions and the account's email. */}
         <Show when={section() === "security"}>
           <Card padding="md" class="flex flex-col gap-3">
             <Show
@@ -215,7 +234,11 @@ export function SettingsPage() {
             >
               {(profileId) => (
                 <Suspense fallback={<SecurityLoading />}>
-                  <SecuritySection profileId={profileId()} onUnsavedCodesChange={setUnsavedCodes} />
+                  <SecuritySection
+                    profileId={profileId()}
+                    onUnsavedCodesChange={setUnsavedCodes}
+                    onEmailChanged={emailChanged}
+                  />
                 </Suspense>
               )}
             </Show>
