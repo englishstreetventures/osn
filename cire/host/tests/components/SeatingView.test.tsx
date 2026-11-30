@@ -1615,27 +1615,41 @@ describe("SeatingView — plans", () => {
   });
 
   it("lists what the plan on screen needs a host to look at, and keeps it current", async () => {
-    // Dot said yes too, so one line names two guests.
-    fakeApi({ edit: (state) => void (state.e_rec!.guests[3]!.rsvp = "attending") });
+    // Dot said yes too, so one line names two guests. Gwen, withdrawn and
+    // seated, also declined: she is listed as withdrawn alone. Hal, withdrawn
+    // and seated at Table 2, said yes.
+    fakeApi({
+      edit: (state) => {
+        const guests = state.e_rec!.guests;
+        guests[3]!.rsvp = "attending";
+        guests[4]!.rsvp = "declined";
+        guests.push(guest("g_hal", "Hal", "Gone", { withdrawn: true, tableId: "t2" }));
+      },
+    });
     await renderView();
     const review = () => screen.getByText(/^Needs review/).closest("section")!;
     const lines = () => [...review().querySelectorAll("li")].map((li) => li.textContent);
-    expect(screen.getByText("Needs review: 4 guests in this plan")).toBeTruthy();
+    expect(screen.getByText("Needs review: 5 guests in this plan")).toBeTruthy();
     expect(lines()).toEqual([
       "Seated, but declined (1): Bo Alpha",
-      "Seated, but their invitation was withdrawn (1): Gwen Gone",
+      "Seated, but their invitation was withdrawn (2): Gwen Gone, Hal Gone",
       "Said yes, but not seated (2): Ada Alpha, Dot Delta",
     ]);
     await choose("Seat Ada Alpha", /^Table 2/);
     await choose("Seat Dot Delta", /^Table 2/);
-    await screen.findByText("Needs review: 2 guests in this plan");
+    await screen.findByText("Needs review: 3 guests in this plan");
     // A kind with nobody in it says nothing.
     expect(lines()).toEqual([
       "Seated, but declined (1): Bo Alpha",
-      "Seated, but their invitation was withdrawn (1): Gwen Gone",
+      "Seated, but their invitation was withdrawn (2): Gwen Gone, Hal Gone",
     ]);
     await choose("Move Bo Alpha", "Not seated");
+    await screen.findByText("Needs review: 2 guests in this plan");
+    // Hal said yes, but a withdrawn guest can never be seated: once unseated,
+    // he is not listed as waiting for a seat.
+    await choose("Move Hal Gone", "Not seated");
     await screen.findByText("Needs review: 1 guest in this plan");
+    expect(lines()).toEqual(["Seated, but their invitation was withdrawn (1): Gwen Gone"]);
     await choose("Move Gwen Gone", "Not seated");
     await waitFor(() => expect(screen.queryByText(/^Needs review/)).toBeNull());
   });
