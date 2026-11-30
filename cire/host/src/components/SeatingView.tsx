@@ -151,10 +151,8 @@ export default function SeatingView(props: SeatingViewProps) {
    *  screen is dropped rather than painted over the current one. */
   let loadGeneration = 0;
   /** The event's chart in `planId`, or in its plan in use when `planId` is
-   *  `null`. Nothing for an event no longer on screen: a plan write's
-   *  follow-up read, after the host has moved to another event, would
-   *  otherwise drop that event's read and paint the old event's chart, and
-   *  the next seat would go to the old event's plan. */
+   *  `null`, and nothing for any event but the one on screen: the chart drawn,
+   *  and the plan the next write goes to, are always the on-screen event's. */
   const load = async (id: string, planId: string | null = null) => {
     if (eventId() !== id) return;
     const generation = ++loadGeneration;
