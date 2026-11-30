@@ -1,5 +1,12 @@
 # @shared/billing
 
+## 0.1.27
+
+### Patch Changes
+
+- Updated dependencies [a4ca4f7]
+  - @shared/observability@0.27.0
+
 ## 0.1.26
 
 ### Patch Changes

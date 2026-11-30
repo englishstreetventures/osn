@@ -1,6 +1,6 @@
 {
   "name": "@pulse/web",
-  "version": "0.24.122",
+  "version": "0.24.123",
   "private": true,
   "description": "Pulse - Events platform for OSN",
   "type": "module",

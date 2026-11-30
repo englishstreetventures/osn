@@ -1,5 +1,18 @@
 # @osn/osn
 
+## 3.56.0
+
+### Minor Changes
+
+- a4ca4f7: `POST /login/recovery/end` ends a restricted session by its own access token: it deletes the restricted sessions of the family the token's `osn_sid` names, live or renewed since, and clears the session cookie and its marker only when the cookie names that family. It answers 204 whatever it finds, and has its own per-IP limit of 10 a minute. `@osn/client`'s `RecoveryClient` gains `endRecoverySession({ accessToken })`. `RecoveryLoginForm` sends it whenever it lets a held session go without a passkey: Leave, Start again, the timed-out screen, the form unmounting, and a recovery answer that lands after the form has gone. `@shared/observability` adds the `recovery_end` rate-limited endpoint, the `end_recovery` session action and `RecoverySessionEndResult`, counted as `osn.auth.recovery.session_end`. The lab's recovery stubs carry the new method.
+
+### Patch Changes
+
+- Updated dependencies [a4ca4f7]
+  - @shared/observability@0.27.0
+  - @shared/crypto@0.17.5
+  - @shared/email@0.24.1
+
 ## 3.55.0
 
 ### Minor Changes
