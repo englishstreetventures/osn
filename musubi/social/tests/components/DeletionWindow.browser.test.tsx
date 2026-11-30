@@ -27,6 +27,9 @@ import "../../src/App.css";
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   cancel: vi.fn(),
+  // The real step-up sheet for the walk's case; a stand-in that hands over a
+  // token at once for the rest.
+  realSheet: false,
 }));
 
 vi.mock("@osn/client/solid", async () => {
@@ -60,23 +63,30 @@ vi.mock("@osn/client/solid", async () => {
   };
 });
 vi.mock("../../src/lib/authClients", () => ({
-  stepUpClient: {},
-  totpClient: {},
+  // The sheet's passkey waits; no authenticator on the account.
+  stepUpClient: { passkeyBegin: () => new Promise(() => {}) },
+  totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   accountClient: {
     getAccountDeletionStatus: mocks.status,
     cancelAccountDeletion: mocks.cancel,
     exportAccount: () => new Promise(() => {}),
   },
 }));
-vi.mock("../../src/components/StepUpSheet", () => ({
-  default: (props: { onToken: (token: { token: string }) => void }) => {
-    queueMicrotask(() => props.onToken({ token: "tok" }));
-    return null;
-  },
-}));
+vi.mock("../../src/components/StepUpSheet", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/components/StepUpSheet")>();
+  return {
+    default: (props: StepUpSheetProps) => {
+      if (mocks.realSheet) return actual.default(props);
+      queueMicrotask(() => props.onToken({ token: "tok", expiresIn: 300 }));
+      return null;
+    },
+  };
+});
 
 import { Layout } from "../../src/App";
 import { DeletionWindowFrame } from "../../src/components/DeletionWindowFrame";
+import type { StepUpSheetProps } from "../../src/components/StepUpSheet";
+import { expectCallerSheet, watchBrowserDialogs } from "../test-support/step-up-walk";
 
 /** 23 November 2026, 09:00 UTC. */
 const SCHEDULED_FOR = 1_795_424_400;
@@ -167,6 +177,7 @@ beforeEach(() => {
     softDeletedAt: SCHEDULED_FOR - 7 * 86_400,
   });
   mocks.cancel.mockReset();
+  mocks.realSheet = false;
 });
 
 afterEach(() => {
@@ -259,5 +270,27 @@ describe("the window screen", () => {
         await shot("window-too-late", viewport, theme);
       }, 30_000);
     }
+  }
+});
+
+describe("Keep my account's step-up sheet", () => {
+  for (const viewport of [
+    { width: 320, height: 720 },
+    { width: 768, height: 1024 },
+  ]) {
+    it(`says why it asks, inside the sheet, at ${viewport.width}px`, async () => {
+      mocks.realSheet = true;
+      await open(viewport);
+      const dialogs = watchBrowserDialogs();
+      screen.getByRole("button", { name: "Keep my account" }).click();
+      const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+      await expectCallerSheet(
+        sheet,
+        "To keep your account, confirm it's you.",
+        "keep-account",
+        dialogs,
+      );
+      expect(mocks.cancel).not.toHaveBeenCalled();
+    });
   }
 });

@@ -1,6 +1,6 @@
 import { StepUpError } from "@osn/client";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -29,6 +29,9 @@ const mocks = vi.hoisted(() => ({
   read: vi.fn(),
   confirm: vi.fn(),
   returnTo: vi.fn(),
+  // The real step-up sheet for the walk's case; a stand-in that hands over a
+  // token at once for the rest.
+  realSheet: false,
 }));
 
 vi.mock("@osn/client/solid", async () => {
@@ -81,24 +84,31 @@ vi.mock("../../src/lib/authClients", () => ({
   recoveryClient: {},
   registrationClient: {},
   passkeysClient: {},
-  stepUpClient: {},
-  totpClient: {},
+  // The sheet's passkey waits; no authenticator on the account.
+  stepUpClient: { passkeyBegin: () => new Promise(() => {}) },
+  totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   accountClient: {},
 }));
 vi.mock("../../src/lib/app-step-up-client", () => ({
   appStepUpClient: { read: mocks.read, confirm: mocks.confirm },
 }));
-vi.mock("../../src/components/StepUpSheet", () => ({
-  default: (props: { onToken: (token: { token: string }) => void }) => {
-    queueMicrotask(() => props.onToken({ token: "tok" }));
-    return null;
-  },
-}));
+vi.mock("../../src/components/StepUpSheet", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/components/StepUpSheet")>();
+  return {
+    default: (props: StepUpSheetProps) => {
+      if (mocks.realSheet) return actual.default(props);
+      queueMicrotask(() => props.onToken({ token: "tok", expiresIn: 300 }));
+      return null;
+    },
+  };
+});
 vi.mock("../../src/lib/return-to", () => ({ returnTo: mocks.returnTo }));
 
 import { Layout } from "../../src/App";
+import type { StepUpSheetProps } from "../../src/components/StepUpSheet";
 import { ConfirmRequestPage } from "../../src/pages/ConfirmRequestPage";
 import { railChunks, topBarChunks } from "../test-support/shell-chunks";
+import { expectCallerSheet, watchBrowserDialogs } from "../test-support/step-up-walk";
 
 const SHOTS = "__screenshots__/ConfirmRequestPage.browser.test.tsx";
 const PHONE = { width: 390, height: 900 };
@@ -160,6 +170,7 @@ const confirmButton = () =>
   screen.getByRole("button", { name: /Confirm it's you|Confirming…|Taking you back…/ });
 
 beforeEach(() => {
+  mocks.realSheet = false;
   mocks.signedIn = true;
   mocks.read.mockReset().mockResolvedValue(REQUEST);
   mocks.confirm.mockReset().mockImplementation(never);
@@ -294,5 +305,30 @@ describe("an app's step-up request, in the shell", () => {
         await shot("9-network-failure", viewport, theme);
       });
     }
+  }
+});
+
+describe("an app's request's step-up sheet", () => {
+  for (const viewport of [
+    { width: 320, height: 720 },
+    { width: 768, height: 1024 },
+  ]) {
+    it(`says why the app asks, inside the sheet, at ${viewport.width}px`, async () => {
+      mocks.realSheet = true;
+      await open(viewport);
+      expect(await screen.findByText("host.cireweddings.com")).toBeTruthy();
+      const dialogs = watchBrowserDialogs();
+      fireEvent.click(confirmButton());
+      const sheet = await waitFor(() =>
+        screen.getByRole("dialog", { name: "Remove your Cire data?" }),
+      );
+      await expectCallerSheet(
+        sheet,
+        "Cire asks Musubi to confirm it's you before it removes your data.",
+        "app-request",
+        dialogs,
+      );
+      expect(mocks.confirm).not.toHaveBeenCalled();
+    });
   }
 });
