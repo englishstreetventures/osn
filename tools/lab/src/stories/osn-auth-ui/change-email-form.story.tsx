@@ -33,6 +33,9 @@ const REQUEST: EmailChangeRequest = {
   expiresAt: 1_900_000_000,
 };
 
+/** An address with no space in it, to see the done line wrap in a phone's column. */
+const LONG_EMAIL = "alexandria.whitfield-oduya.newsletters@mail.subdomain.example.com";
+
 /** The step-up: the passkey factor answers with a placeholder token; the rest wait. */
 const stepUpClient: StepUpClient = {
   passkeyBegin: () => Promise.resolve({ options: { challenge: "Zml4dHVyZQ" } }),
@@ -111,10 +114,11 @@ export const Waiting = state(
 );
 
 export const Phone = state(
-  "the address, at 320px",
+  "the address, in a phone's column",
   <>
-    The same at a phone's width, in the column a 320px screen leaves: <Mono>Send a link</Mono> is
-    40px tall below <Mono>md</Mono>, as every Security action is.
+    The same in the column a 320px screen leaves the Security card. Its heights follow the window,
+    not the card: narrow the window below <Mono>md</Mono> to see <Mono>Send a link</Mono> at 40px,
+    as every Security action is there.
   </>,
   () => account({}),
   { phone: true },
@@ -144,6 +148,20 @@ export const Changed = state(
       changeEmailStatus: () => Promise.resolve({ status: "confirmed" }),
       changeEmailComplete: () => after(1500, () => ({ email: "ada.new@example.com" })),
     }),
+);
+
+export const ChangedToALongAddress = state(
+  "changed, to a long address",
+  <>
+    As above, to an address of 65 characters with no space in it. In the phone column the done line
+    breaks it anywhere, as the wait does, and nothing runs past the card.
+  </>,
+  () =>
+    account({
+      changeEmailStatus: () => Promise.resolve({ status: "confirmed" }),
+      changeEmailComplete: () => after(1500, () => ({ email: LONG_EMAIL })),
+    }),
+  { phone: true },
 );
 
 export const RefusedThenChanged = state(

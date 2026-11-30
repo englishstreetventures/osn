@@ -282,9 +282,15 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         <p
           ref={takeFocus}
           tabindex="-1"
-          class="text-ui-sm leading-ui-snug text-ui-ink focus:outline-none"
+          class="text-ui-sm leading-ui-snug text-ui-ink-secondary focus:outline-none"
         >
-          Your email is now {newEmail()}.
+          {/* The address as the wait draws it: full ink, broken anywhere,
+              never translated. */}
+          Your email is now{" "}
+          <strong class="text-ui-ink font-medium wrap-anywhere" translate="no">
+            {newEmail()}
+          </strong>
+          .
         </p>
       </Show>
     </div>

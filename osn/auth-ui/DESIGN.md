@@ -345,7 +345,8 @@ As built:
   one phase at a time. The email phase is a `Field` over a full-width
   Button, 40px tall below `md` (`max-md:h-10`); the wait is `CheckEmailView`;
   the step-up phase opens `StepUpDialog`'s sheet; finishing and done are a
-  single line each.
+  single line each in the secondary ink, the done line naming the address as
+  the wait does (full ink at 500, `wrap-anywhere`, `translate="no"`).
 - **`CheckEmailView`** is a `flex-col gap-4` column for a step inside a dialog:
   its `h3`; the sentence in its live region, with any error line 8px under
   it (`flex-col gap-2`); the line about opening the link; when there is one, the number over its caption
