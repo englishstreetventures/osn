@@ -32,7 +32,7 @@
  * The bar's action, Add household, is the filters' 28px (`Button`'s `sm`). In
  * the guest editor the flow also chooses Spreadsheet import and then Web editor
  * at each width, and reads that the view bar's mode switch does not move, the
- * bar keeps its height, and Add household sits left of the bar's divider. The
+ * bar keeps its height, and Add household is in the bar, left of its divider. The
  * guest site is not a portal: its fields are the ink fill at the touch size,
  * whose heights the forms checks read; here only their 14px corner is.
  *
@@ -231,22 +231,27 @@ function boxOf(
 }
 
 /**
- * The Edit view bar holds still as the host changes mode: Add household sits
- * left of the divider, so leaving the editor for the spreadsheet import takes
- * it away without sliding the mode switch, and coming back puts it back
- * without moving the switch either. The bar keeps its height in both modes.
- * Read at each width; the editor must be open with no unsaved change.
+ * The Edit view bar holds still as the host changes mode: Add household is
+ * the bar's own, left of the divider, so leaving the editor for the
+ * spreadsheet import takes it away without sliding the mode switch, and
+ * coming back puts it back without moving the switch either. The bar keeps
+ * its height in both modes. Read at each width; the editor must be open with
+ * no unsaved change.
  */
 async function editBarHoldsStill(flow: Flow, page: Page, addHousehold: Locator): Promise<void> {
   const bar = page.locator("[data-view-bar]");
   const divider = bar.locator("[data-bar-divider]");
   const modes = page.getByRole("radiogroup", { name: "How do you want to edit?" });
-  // Booleans, not pixels, go in the record: a rerun on another machine
-  // writes the same file.
+  // In the bar, not drawn in the page: at some widths a button drawn in the
+  // page also sits left of the divider.
+  const inBar = bar.getByRole("button", { name: "Add household", exact: true });
+  // Booleans and counts, not pixels, go in the record: a rerun on another
+  // machine writes the same file.
   const still = (a: { left: number; width: number }, b: { left: number; width: number }) =>
     Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.width - b.width) <= 0.5;
   await atEachWidth(page, async (width) => {
     await expect(addHousehold).toBeVisible();
+    flow.check(`edit bar at ${width}: Add household is in the view bar`, 1, await inBar.count());
     const editor = await boxOf(modes);
     const editorBar = await boxOf(bar);
     const add = await boxOf(addHousehold);
@@ -273,6 +278,11 @@ async function editBarHoldsStill(flow: Flow, page: Page, addHousehold: Locator):
       await modes.getByRole("radio", { name: "Web editor" }).click();
       await expect(addHousehold).toBeVisible();
     });
+    flow.check(
+      `edit bar at ${width}: Add household is back in the view bar`,
+      1,
+      await inBar.count(),
+    );
     flow.check(
       `edit bar at ${width}: the mode switch stays put back in the editor`,
       true,
