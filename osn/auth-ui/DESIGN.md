@@ -134,7 +134,7 @@ the title weight 500):
 | Meta lines (dates, "(synced)")            | `text-ui-xs text-ui-ink-secondary`                                                              | the list rows, the banner                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | Field hints                               | `Field`'s hint, `text-ui-xs` in the secondary ink                                               | the handle in `Register` and `CreateProfileForm` (one `HANDLE_HINT`, `src/handle-copy.ts`), `Register`'s date of birth                                                                                                                                                                                                                                                                                                                           |
 | Names in a row                            | `text-ui-ink text-ui-base font-medium`; the banner's headlines `text-ui-sm`                     | `PasskeysView`, `TotpView`, `SessionsView`, `SecurityEventsBanner`                                                                                                                                                                                                                                                                                                                                                                               |
-| Codes                                     | `font-ui-mono text-ui-sm`                                                                       | `RecoveryCodesView`'s list, `TotpView`'s setup key. Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 16 characters in four groups, is an `Input` in a `Field` with `Input`'s `code` face (mono), checked character by character as `ConfirmLinkPage`'s typed number is |
+| Codes                                     | `font-ui-mono text-ui-sm`                                                                       | `RecoveryCodesView`'s list, `TotpView`'s setup key (in groups of four, a space between, §4). Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 16 characters in four groups, is an `Input` in a `Field` with `Input`'s `code` face (mono), checked character by character as `ConfirmLinkPage`'s typed number is |
 
 The `@shared/ui` parts inside the views (Button, Field, Input, Label,
 OtpInput, Card and Dialog titles) take the contract steps.
@@ -258,15 +258,26 @@ As built:
   `<label for>`. The span carries an id from `createUniqueId()`, and the boxes
   name their group by it (`aria-labelledby`), so box N reads "<label> Digit
   N". `TotpView`'s "Or enter this setup key by
-  hand" is the same span over its key.
+  hand" is the same span over its key, and names the group that holds the
+  label, the key and its copy row (`role="group"`, `aria-labelledby`): ARIA
+  lets no name sit on `code` itself.
 
 - **Settings panels** (`PasskeysView`, `TotpView`, `SessionsView`) are a
   `flex-col gap-3` section: a header row with the heading and, on the right,
   the panel's action (a `size="sm"` Button in `PasskeysView` and `TotpView`,
   an `outline` Button at the default size in `SessionsView`, each 40px tall
   below `md`, `max-md:h-10`), which wraps under the heading, 8px below it,
-  when the two do not fit on one line ("Add an authenticator app" at
-  320px); then the list.
+  when the two do not fit on one line; then the list. `TotpView`, whose
+  header holds its intro too, lays out by width instead ([#2054](https://github.com/englishstreetventures/osn/issues/2054):
+  "On a phone, the action button sits under the description, not beside the
+  heading"): below `md` the heading, the intro, then "Add an authenticator
+  app" at its own width at the column's start, 12px under the intro; from
+  `md` the action sits beside the heading at the row's end, the intro under
+  both, and the action still wraps under the heading, 12px below it, in a
+  column too narrow for the two. The page holds them in that order (heading,
+  intro, action), a phone's, so a screen reader reads the intro before the
+  action at every width; the action is the panel's first stop for Tab either
+  way, since the heading takes focus only from code.
   Each row is `SettingsRow` (internal), one markup for all three panels:
   `@shared/ui`'s `Card` with `radius="md"` and `padding="sm"` inside its
   `li`, the card's fill, the hairline edge, 8px corners and 16px inside. A
@@ -276,7 +287,8 @@ As built:
   the smaller ([the owner's call](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893), 2026-11-06). A row holds a name,
   two meta lines ("Added …" or "Created …", then "Last used …" or "Never
   used", one each, so
-  a long date never wraps into a third). A row ends in its actions, `outline`
+  a long date never wraps into a third; the last alone for an authenticator
+  whose status gives no day, which the server never sends for one set up). A row ends in its actions, `outline`
   `sm` buttons, or in a tag: `SessionsView`'s "This device" is an outline
   neutral `Chip` (`treatment="tag"`) in the actions slot, on the row nothing
   can be done to here. From `md` the actions, or the tag, sit at the row's
@@ -330,7 +342,17 @@ As built:
   panel's whole column on a phone (`musubi/social/DESIGN.md` §Responsive
   layout). It is a step, not a row, so it is no `Card`: `Card` cannot drop
   its edge below `md`. Its setup key sits on `bg-ui-surface-sunk` at
-  `rounded-ui-md`.
+  `rounded-ui-md`, `translate="no"`, in groups of four characters with a
+  space between, so a screen reader pauses between groups, moving by word
+  steps a group at a time, and a line breaks only between groups; its lines
+  are balanced (`text-balance`), so a phone's two hold four groups each. A
+  copy of it, by Copy or of a selection inside it, has no spaces. Copy
+  (`outline`, Button's default size, 40px below `md`) sits 12px under the
+  key, at its own width, named "Copy setup key"; "Copied" lands in a live
+  region on Copy's own row, 12px after it, in the secondary ink at the body
+  size, so the step needs no held line under it and nothing moves as the
+  word comes and goes. A refused copy's line sits between the key and Copy
+  (§7).
 - **A first load's placeholder** stands for one row whose words take one
   line each (`RowPlaceholder`, internal): 92px from `md` (three 18px lines
   in Musubi) and 144px below it, where the 40px actions sit under the words.
@@ -737,11 +759,19 @@ Windows #2"). So two passkeys never share a name the server gave them.
 **`TotpView`** — heading "Authenticator app", then "A six-digit code from an
 app on your phone. …". States: loading (a row's placeholder); failed to load ("Your authenticator
 app didn't load.", §7); none set up ("Add an authenticator
-app" in the header); set up (the app's name, or "Authenticator app" when
-unnamed, "Added … · Last used …", Remove, named "Remove {name}"); a removal,
+app" under the intro below `md`, in the header from it, §4); set up (the
+app's name, or "Authenticator app" when unnamed, "Added {day}" and "Last used
+{when}" or "Never used", in the passkey rows' words, and no "Added" line when
+the status gives no day, which the server never sends for an app set up;
+Remove, named "Remove {name}"); a removal,
 which opens the step-up sheet titled "Remove {name}?" (§8); setting up ("Scan this with your authenticator app", the QR code,
-"Or enter this setup key by hand", "Name this device (optional)", "Code from
-the app", Confirm ("Checking…"), Cancel); a step-up in progress.
+"Or enter this setup key by hand", the key in fours, Copy, "Name this device
+(optional)", "Code from the app", Confirm ("Checking…"), Cancel); copied
+("Copied" beside Copy for two seconds, `COPIED_MS`, then gone; Copy stays
+enabled, and a second press says it again); copy refused (the line, §7, and
+no "Copied"); a name that holds the key (the line under the name field, §7,
+and nothing sent); a step-up in progress. "Copied" and a refused line go with
+the setup panel: none of either shows on the next one.
 
 **`RecoveryCodesView`** — heading "Recovery codes", then the intro "A
 recovery code gets you back in without your passkey, your email or another
@@ -937,8 +967,11 @@ future. Enter your date of birth.", "Check the year. That date is more than
 `StepUpDialog`, "A passkey can't be used here." when `StepUpDialog` has no
 ceremony runner — which offers no retry, since none can work — and
 `RecoveryCodesView`'s "Couldn't copy the codes. Copy them by hand or download
-the .txt." when the browser refuses the clipboard write or has no clipboard,
-never the browser's own words.
+the .txt." and `TotpView`'s "Couldn't copy the setup key. Copy it by hand."
+when the browser refuses the clipboard write or has no clipboard, never the
+browser's own words, and `TotpView`'s "That's your setup key. Name the device,
+or leave this blank." for a device name that holds the key, however spaced or
+cased, so the key never becomes a name stored and shown in plain text.
 
 **The line.** Each error is a `@shared/ui` `Notice`, `tone="danger"`,
 `size="inline"`, `alert`, so it is announced the moment it appears. Each
@@ -973,12 +1006,14 @@ typed.
   email, handle (the handle-taken line) and date of birth; `RecoveryLoginForm`'s handle or email and recovery
   code, its email address, and its authenticator step's handle or email;
   `PasskeysView`'s rename field; `ChangeEmailForm`'s email; `CreateProfileForm`'s
-  handle; and every row of code boxes (below).
+  handle; `TotpView`'s device name (the line goes as the name changes, and
+  Confirm puts focus there); and every row of code boxes (below).
 - **Above the action it follows** when no field owns it: `Register`'s send and
   enrolment, `RecoveryLoginForm`'s recovery-code, send and enrolment steps,
   `RecoveryCodesView`'s generate and, under the codes, its copy (a line of
   its own, cleared by each Copy, by Done and by a new set, so it never shows
-  above Generate), `CreateProfileForm`'s submit, and the factor buttons in
+  above Generate), `TotpView`'s copy, between the key and Copy (cleared by
+  each Copy and by the panel's end), `CreateProfileForm`'s submit, and the factor buttons in
   `StepUpDialog`.
 - **Under the heading** in `PasskeysView` (add, remove) and `TotpView` (start,
   remove), and in `SessionsView`; above the `SecurityEventsBanner` box, on
@@ -1346,7 +1381,7 @@ new view takes its words from here, and a new action adds its row here.
 | Say a passkey went in or out        | "Passkey added", "Passkey removed" (toasts)                                                                                            | `PasskeysView`                                                                                                                                                                                |
 | Say the last passkey stays          | "You can't remove your last passkey."                                                                                                  | `PasskeysView`, under the list                                                                                                                                                                |
 | Say there is none                   | "You don't have any passkeys yet."; "You don't have any recovery codes yet."                                                           | `PasskeysView`, `RecoveryCodesView`                                                                                                                                                           |
-| When a passkey was added and used   | "Added {day}"; "Last used today", "yesterday", "{n} days ago", "{n} weeks ago", "{n} months ago", "{n} years ago"; "Never used"        | `PasskeysView`                                                                                                                                                                                |
+| When a factor was added and used    | "Added {day}"; "Last used today", "yesterday", "{n} days ago", "{n} weeks ago", "{n} months ago", "{n} years ago"; "Never used"        | `PasskeysView`, `TotpView` (`dayDate`, `lastUsedLine` in `src/dates.ts`)                                                                                                                      |
 | Take a factor off                   | "Remove", named "Remove {name}"; the step-up sheet titled "Remove {name}?"                                                             | `PasskeysView`, `TotpView`                                                                                                                                                                    |
 | End one session                     | "Sign out", named "Sign out {device}"; all others "Sign out everywhere else"                                                           | `SessionsView`                                                                                                                                                                                |
 | Ask before signing out the rest     | "Sign out every other device?", answered by "Sign out everywhere else"; "Cancel" answers no                                            | `SessionsView`'s sheet                                                                                                                                                                        |
@@ -1360,6 +1395,7 @@ new view takes its words from here, and a new action adds its row here.
 | Leave a held recovery session       | "Leave", answering "Leave without a passkey?"                                                                                          | `RecoveryLoginForm`                                                                                                                                                                           |
 | Leave new recovery codes unsaved    | "Leave", answering "Leave without saving your codes?"                                                                                  | `RecoveryCodesView`                                                                                                                                                                           |
 | Copy recovery codes                 | "Copy", answered under its row by "Copied"                                                                                             | `RecoveryCodesView`                                                                                                                                                                           |
+| Copy the setup key                  | "Copy", named "Copy setup key", answered beside it by "Copied"                                                                         | `TotpView`                                                                                                                                                                                    |
 | Wait out a rate limit               | "Try again in {n}s", the button's own label while it waits                                                                             | `Register`'s Send                                                                                                                                                                             |
 
 A row's action names its item for a screen reader (`aria-label`), so two rows
@@ -1637,6 +1673,27 @@ As built:
   the toast inside the window, and nothing scrolling sideways. Every date is
   fixed but the "3 days ago", so the shots read the same on any day. Shots in
   `e2e-artifacts/musubi-passkeys/`.
+  `musubi/social/tests/components/TotpPanel.browser.test.tsx` walks the
+  authenticator panel's setup screens the same way — none set up, the add's
+  sheet, the setup panel, the key copied, a copy refused, a refused code, set
+  up, a status that failed to load — and holds "Add an authenticator app"
+  12px under the intro at its own width below `md` (320 and 390px) and in
+  the heading's row at the column's end from it; each group of the key on one
+  line, a phone's two lines four groups each; "Copied" on Copy's row with
+  nothing under it moving; a copy of a selection inside the key, made and
+  pasted by Chromium itself, with no spaces; the row's "Added {day}" and
+  "Last used 3 days ago"; Try again reading the status again; nothing
+  scrolling sideways. This tier's Chromium refuses the clipboard write, which
+  is the refused copy's shot; the copied one spies the write. Shots of the
+  panel's section (the sheet's of the page) in `e2e-artifacts/musubi-totp/`.
+  `TotpView.test.tsx` holds the key in fours inside the group its label
+  names; Copy writing the key without spaces, "Copied" beside it, and no
+  accessible name holding the key in any spacing; the refused line with no
+  "Copied"; nothing of a copy, landed or refused, before or after Cancel, on
+  the next setup panel; a device name holding the key refused under the
+  field with nothing sent; and the row's dates, "Never used", and no "Added"
+  line without a day. `musubi-passkey` reads the key from that group and
+  checks it reads in fours.
   `musubi/social/tests/components/SecurityStepUp.browser.test.tsx` opens the
   step-up sheet from "Add a passkey" in Settings → Security: at 390px a bottom
   sheet as wide as the screen with 16px top corners and square bottom ones,
@@ -1812,9 +1869,9 @@ once, with no fade (`musubi/social/DESIGN.md` §Motion), and so do a list
 that lands in place of its placeholder, `PasskeysView`'s rename field as it
 opens and closes (from a key as from a button), its row that a removal or a
 rename changes, the line about the last passkey and the none notice, `CheckEmailView`'s junk-mail line,
-`TurnstileWidget`'s failed-load line, and `RecoveryCodesView`'s "Copied", its
-warnings and its new codes: feedback lands at once, and "Copied" leaves at once
-two seconds later, on a line held for it, so nothing else moves. Leave on its
+`TurnstileWidget`'s failed-load line, `RecoveryCodesView`'s "Copied", its
+warnings and its new codes, and `TotpView`'s "Copied" and its two lines: feedback lands at once, and "Copied" leaves at once
+two seconds later, on a line held for it (`TotpView`'s, Copy's own row), so nothing else moves. Leave on its
 question hands the answer over once the sheet's exit has ended, as the step-up
 does (`src/sheet-exit.ts`, internal): the sheet slides down, as every sheet does as it
 closes (`musubi/social/DESIGN.md` §Motion), and only then does the move it

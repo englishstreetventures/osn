@@ -8,7 +8,7 @@ related:
   - "[[identity-model]]"
   - "[[account-recovery-factors]]"
   - "[[email]]"
-last-reviewed: 2026-11-25
+last-reviewed: 2026-12-01
 ---
 
 # TOTP (RFC 6238) second factor
@@ -264,16 +264,24 @@ chunk that already carries `@simplewebauthn/browser`.
 | State | What it shows |
 |---|---|
 | Not enrolled | "Add an authenticator app", which runs a `totp_enroll` step-up, calls `enrollBegin`, and opens the enrolment panel |
-| Enrolling | The QR code, the base32 key as selectable text, an optional device label, and a six-digit confirmation |
-| Enrolled | The label, `createdAt`, `lastUsedAt`, and a `totp_disable`-gated **Remove** |
+| Enrolling | The QR code, the base32 key as selectable text in groups of four with **Copy**, an optional device label, and a six-digit confirmation |
+| Enrolled | The label, "Added {day}" from `createdAt` and "Last used {when}" or "Never used" from `lastUsedAt` (the passkey rows' words), and a `totp_disable`-gated **Remove** |
 
 Three properties of that panel are load-bearing rather than cosmetic:
 
 - **The secret is shown once.** `enrollBegin` is the only source, `GET /totp/status`
   never returns it, and it lives in one signal cleared on success, on cancel and
-  on unmount. There is no second read to go wrong.
+  on unmount. There is no second read to go wrong. It leaves the page only when
+  the person asks: **Copy**, or a copy of a selection inside the key, puts it on
+  the clipboard without its spaces, and nothing clears it from there later — the
+  page cannot read the clipboard to see whether it still holds the key without a
+  permission prompt, and writing over it blind would discard whatever the person
+  copied since. A device label that holds the key is refused before
+  `enrollComplete`, so the key never becomes a label stored and shown in plain text.
 - **The base32 key is the QR's text alternative**, which is why it is selectable
-  text rather than part of the image. The `aria-label` on the SVG says what the
+  text rather than part of the image. It is drawn in groups of four, a space
+  between, so a screen reader pauses between groups and a line breaks only
+  between them. The `aria-label` on the SVG says what the
   graphic is and points at that key; it never carries the `otpauth://` URI,
   because an accessible name is read aloud and copied into tooling and that URI
   *is* the secret.
