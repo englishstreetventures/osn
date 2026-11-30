@@ -93,4 +93,18 @@ describe("<AuthorizeSignIn />", () => {
     fireEvent.click(screen.getByRole("button", { name: "let it go" }));
     expect(screen.getByRole("button", { name: "Create one" })).toBeTruthy();
   });
+
+  /**
+   * The page hides its own Cancel while a recovery session is held, which
+   * leaving would lose; this report is the only way it learns of one.
+   */
+  it("tells the page when sign-in takes and lets go of a recovery session", () => {
+    const onHoldChange = vi.fn();
+    render(() => (
+      <AuthorizeSignIn initialMode="signIn" onSuccess={() => {}} onHoldChange={onHoldChange} />
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "hold a recovery session" }));
+    fireEvent.click(screen.getByRole("button", { name: "let it go" }));
+    expect(onHoldChange.mock.calls.map(([held]) => held)).toEqual([false, true, false]);
+  });
 });

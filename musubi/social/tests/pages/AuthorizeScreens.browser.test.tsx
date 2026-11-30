@@ -23,6 +23,8 @@ import "../../src/App.css";
 
 const api = vi.hoisted(() => ({
   context: null as unknown,
+  /** When set, the context read fails with it instead. */
+  contextError: null as unknown,
   submitDecision: (() => Promise.resolve({ redirectTo: "" })) as (body: unknown) => Promise<{
     redirectTo: string;
   }>,
@@ -31,7 +33,8 @@ const api = vi.hoisted(() => ({
 
 vi.mock("../../src/lib/authorize", () => ({
   authorizeClient: {
-    getContext: () => Promise.resolve(api.context),
+    getContext: () =>
+      api.contextError ? Promise.reject(api.contextError) : Promise.resolve(api.context),
     submitDecision: (body: unknown) => api.submitDecision(body),
     decline: (id: string) => api.decline(id),
   },
@@ -248,6 +251,7 @@ beforeEach(async () => {
   await page.viewport(DESKTOP.width, DESKTOP.height);
   document.documentElement.classList.remove("dark");
   api.decline = () => new Promise(() => {});
+  api.contextError = null;
 });
 
 afterEach(() => {
@@ -391,4 +395,91 @@ describe("/authorize's sign-in screen, measured", () => {
       expect(box(notice.nextElementSibling!).top - box(notice).bottom).toBe(16);
     },
   );
+});
+
+// DESIGN.md §Busy buttons: while Cancel's decline is out it reads
+// "Cancelling…" and stays focusable, and every other way on (Allow, Continue,
+// a profile, another account) waits with it, so nothing answers the request a
+// second time.
+describe.each([
+  { name: "account", search: "&reason=select_account", context: SPACED[0]!.context },
+  { name: "picker", search: "", context: SPACED[1]!.context },
+  { name: "consent", search: "", context: {} },
+])("/authorize's $name screen while Cancel waits", (where) => {
+  it("holds Cancel busy and every other action disabled", async () => {
+    api.context = context(where.context);
+    renderAt(where.search);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    const cancelling = await screen.findByRole("button", { name: "Cancelling…" });
+    expect(cancelling.getAttribute("aria-busy")).toBe("true");
+    expect((cancelling as HTMLButtonElement).disabled).toBe(false);
+    const others = screen.getAllByRole("button").filter((button) => button !== cancelling);
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.filter((button) => !(button as HTMLButtonElement).disabled)).toEqual([]);
+    const radios = screen.queryAllByRole("radio") as HTMLInputElement[];
+    expect(radios.filter((radio) => !radio.disabled)).toEqual([]);
+  });
+});
+
+// DESIGN.md §Layout: the sign-in screen's Cancel sits 24px under the panel,
+// as wide as the column and 44px tall below 768px, 40px from it. §Empty
+// states: the ended card's line sits 8px under its heading and "Go to Musubi"
+// 24px under the line, as wide as the card's inside, at the same heights.
+// Every screen ends with the legal foot, 40px under the screen and centred
+// with it, its links 40px tall below 768px and 32px from it.
+describe("/authorize's sign-in screen and ended card, measured", () => {
+  const touch = (viewport: { width: number }) => (viewport.width < 768 ? 44 : 40);
+
+  /** The foot sits 40px under the screen's last block, centred, its links one height. */
+  function expectFoot(viewport: { width: number }) {
+    const main = document.querySelector("main")!;
+    const foot = main.querySelector(":scope > footer")!;
+    expect(box(foot).top - box(foot.previousElementSibling!).bottom).toBe(40);
+    const middle = (rect: DOMRect) => rect.left + rect.width / 2;
+    expect(middle(box(foot))).toBe(middle(box(main)));
+    const links = [...foot.querySelectorAll("a")];
+    expect(links.map((link) => link.textContent)).toEqual(["Terms", "Privacy"]);
+    expect(links.map((link) => box(link).height)).toEqual(
+      links.map(() => (viewport.width < 768 ? 40 : 32)),
+    );
+  }
+
+  it.each([PHONE, DESKTOP])("holds the sign-in screen's Cancel at $width px", async (viewport) => {
+    await page.viewport(viewport.width, viewport.height);
+    api.context = context({ signedIn: false, profiles: [] });
+    renderAt("");
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    await screen.findByRole("heading", { name: "Sign in to Musubi" });
+    await settled();
+
+    const wrapper = cancel.parentElement!;
+    expect(box(wrapper).top - box(wrapper.previousElementSibling!).bottom).toBe(24);
+    expect(box(cancel).width).toBe(columnWidth());
+    expect(box(cancel).height).toBe(touch(viewport));
+    expectFoot(viewport);
+  });
+
+  it.each([PHONE, DESKTOP])("holds the ended card at $width px", async (viewport) => {
+    await page.viewport(viewport.width, viewport.height);
+    api.contextError = new AuthorizeError("invalid_request", 404, "Unknown or expired request");
+    renderAt("");
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "This request has already been used or has expired.",
+    });
+    await settled();
+
+    const line = heading.nextElementSibling!;
+    const toMusubi = screen.getByRole("link", { name: "Go to Musubi" });
+    const card = toMusubi.parentElement!;
+    const style = getComputedStyle(card);
+    const inside =
+      card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    expect(box(line).top - box(heading).bottom).toBe(8);
+    expect(box(toMusubi).top - box(line).bottom).toBe(24);
+    expect(box(toMusubi).width).toBe(inside);
+    expect(box(toMusubi).height).toBe(touch(viewport));
+    expectFoot(viewport);
+  });
 });

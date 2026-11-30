@@ -25,7 +25,7 @@ import { createDurableCeremonyStore } from "../../src/lib/coordination/durable";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../../src/observability";
 import { createDefaultAuthRateLimiters } from "../../src/routes/auth/limiters";
-import { renderAuthorizeErrorPage } from "../../src/routes/auth/oidc";
+import { AUTHORIZE_ERROR_HEADERS, renderAuthorizeErrorPage } from "../../src/routes/auth/oidc";
 import { createAuthService, type AuthConfig } from "../../src/services/auth";
 import { createDefaultCeremonyStores } from "../../src/services/auth/stores";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -180,6 +180,19 @@ const goodParams = {
   code_challenge_method: "S256",
 };
 
+/**
+ * Both places `GET /authorize` renders its own page serve it under a policy
+ * that allows its inline style and nothing else, and with no MIME sniffing.
+ */
+function expectErrorPageHeaders(res: Response): void {
+  expect(res.headers.get("content-security-policy")).toBe(
+    AUTHORIZE_ERROR_HEADERS["content-security-policy"],
+  );
+  expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+  expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+}
+
 describe("GET /authorize", () => {
   it("renders (never redirects) an unknown client_id", async () => {
     const h = setup();
@@ -191,6 +204,7 @@ describe("GET /authorize", () => {
     expect(res.headers.get("location")).toBeNull();
     // A top-level navigation renders a branded HTML page, not raw JSON.
     expect(res.headers.get("content-type")).toContain("text/html");
+    expectErrorPageHeaders(res);
     const body = await res.text();
     expect(body).toContain("We don't recognise the app that sent you here");
     expect(body).toContain("<!doctype html>");
@@ -469,6 +483,7 @@ describe("GET /authorize", () => {
 
     expect(res.status).toBe(429);
     expect(res.headers.get("content-type")).toContain("text/html");
+    expectErrorPageHeaders(res);
     const body = await res.text();
     expect(body).toContain("Too many sign-in attempts");
   });

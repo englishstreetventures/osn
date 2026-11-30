@@ -855,6 +855,33 @@ describe("<AuthorizePage />", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://app.example.com/cb"));
   });
 
+  // A client whose freshness demand no sign-in meets would loop the person
+  // through sign-in for ever; the page stops after two fresh sign-ins.
+  it("ends after two fresh sign-ins that still do not satisfy the app", async () => {
+    mocks.getContext.mockResolvedValue(context());
+    mocks.submitDecision.mockRejectedValue(
+      new AuthorizeError("login_required", 400, "Re-authentication required"),
+    );
+
+    renderPage();
+    fireEvent.click(await screen.findByText("Allow"));
+    fireEvent.click(await screen.findByText("finish sign-in"));
+    await waitFor(() => expect(mocks.submitDecision).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByText("finish sign-in"));
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "This app keeps asking for a newer sign-in than we can provide.",
+      }),
+    ).toBeDefined();
+    expect(screen.getByText(paragraph("Go back to Cire and start again."))).toBeDefined();
+    expect(screen.getByRole("link", { name: "Go to Musubi" })).toBeDefined();
+    expect(screen.queryByText("finish sign-in")).toBeNull();
+    expect(mocks.submitDecision).toHaveBeenCalledTimes(3);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("drops the held answer when a different account signs in", async () => {
     mocks.getContext.mockResolvedValueOnce(context());
     mocks.getContext.mockResolvedValue(context({ profiles: [bob] }));
