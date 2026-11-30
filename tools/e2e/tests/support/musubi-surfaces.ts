@@ -2232,6 +2232,8 @@ export async function sessionsSurfaces(flow: Flow, page: Page, panel: Locator): 
  */
 export async function sessionsSheetSurfaces(flow: Flow, page: Page, sheet: Locator): Promise<void> {
   const action = sheet.getByRole("button", { name: "Sign out everywhere else" });
+  // No toast over the shots.
+  await expect(page.locator("[data-toast-id]")).toHaveCount(0);
   flow.check(
     "sessions sheet: the title sits alone in the header, centred",
     true,
@@ -2271,6 +2273,46 @@ export async function sessionsSheetSurfaces(flow: Flow, page: Page, sheet: Locat
           });
         }
       });
+    }
+  });
+}
+
+/**
+ * The security-event banner above the signed-in page, with its footer: a
+ * headline per event, the sentence that ends in the same-tab link to
+ * Settings → Security, underlined at rest in the accent ink, and the line
+ * about Acknowledge. Shot at 320 and 768px in both schemes, as
+ * `security-banner-<width>-<scheme>.png`. `link` is the footer's link.
+ */
+export async function securityBannerSurfaces(flow: Flow, page: Page, link: Locator): Promise<void> {
+  const banner = link.locator("xpath=ancestor::div[contains(@class, 'bg-ui-warn')][1]");
+  flow.check(
+    "security banner: the link is underlined at rest",
+    "underline",
+    await computed(link, "text-decoration-line"),
+  );
+  flow.check(
+    "security banner: the link takes the accent ink",
+    await painted(link, "var(--ui-accent-ink)"),
+    await computed(link, "color"),
+  );
+  await restoring(page, async () => {
+    for (const size of SESSIONS_WIDTHS) {
+      await flow.step(`surfaces: shoot the security banner at ${size.width}px`, async () => {
+        for (const colorScheme of SCHEMES) {
+          await at(page, size, colorScheme);
+          await page.mouse.move(0, 0);
+          await banner.screenshot({
+            path: resolve(SHOTS, `security-banner-${size.width}-${colorScheme}.png`),
+            animations: "disabled",
+          });
+        }
+      });
+      flow.check(
+        `security banner: at ${size.width}px nothing scrolls sideways`,
+        size.width,
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      );
     }
   });
 }
