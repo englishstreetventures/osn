@@ -1459,6 +1459,37 @@ describe("a long list draws near the screen", () => {
     expectPass("print: a screen's worth again after", drawn().length <= 30, `${drawn().length}`);
   });
 
+  it("lays the households out edge to edge after a print that leaves the page elsewhere", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    // Households first drawn while the page prints are not measured then:
+    // those still on screen after it are, or they sit at their estimates,
+    // over or apart from their neighbours.
+    await commands.emulateMedia({ media: "print" });
+    try {
+      window.dispatchEvent(new Event("beforeprint"));
+      await frames();
+      window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
+      await frames();
+    } finally {
+      window.dispatchEvent(new Event("afterprint"));
+      await commands.emulateMedia({ media: null });
+    }
+    await whenStill();
+    const rows = drawnDown();
+    expectPass(
+      "after print: the households drawn cover the window",
+      rows.length > 0 && rect(rows[0]!).top <= 0 && rect(rows.at(-1)!).bottom >= innerHeight,
+      edges(rows),
+    );
+    expectPass(
+      "after print: each household starts where the one before ends",
+      edgeToEdge(rows),
+      edges(rows),
+    );
+  });
+
   /**
    * At the end of the list, the household across the stack's foot moves down
    * by exactly the window's height when the page scrolls up one window: on

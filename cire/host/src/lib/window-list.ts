@@ -272,14 +272,17 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   }
 
   const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
-  // The stack's foot in px, read again whenever the page or what sits above
-  // the box changes size: a probe per scroll event would cost a layout each.
+  // The stack's foot in px, read again whenever the page's width or what
+  // sits above the box changes size: a probe per scroll event would cost a
+  // layout each.
   let footPx = 0;
 
   // ── Measuring rows ───────────────────────────────────────────────────────
   const elements = new Map<string, HTMLElement>();
   const rowKeys = new WeakMap<Element, string>();
   const pending = new Set<HTMLElement>();
+  // Rows drawn while the page prints, measured once it has printed.
+  const unmeasured = new Set<HTMLElement>();
   let queued = false;
 
   function queueMeasure(el: HTMLElement) {
@@ -334,12 +337,33 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       const index = byKey.get(key);
       return index === undefined ? "" : `${index}|${sizeKeys[index]}`;
     });
-    createEffect(on(ident, () => queueMeasure(el)));
+    // Print draws every row in the page's flow and reads no place from the
+    // library, so a row drawn for it is not measured: each measurement would
+    // lay every row after it out again, in a screen layout the printed page
+    // does not use. One still drawn after the print is measured then.
+    createEffect(
+      on(ident, () => {
+        if (printing()) unmeasured.add(el);
+        else queueMeasure(el);
+      }),
+    );
     onCleanup(() => {
       if (elements.get(key) === el) elements.delete(key);
       pending.delete(el);
+      unmeasured.delete(el);
     });
   }
+  createEffect(
+    on(
+      printing,
+      (now) => {
+        if (now) return;
+        for (const el of unmeasured) queueMeasure(el);
+        unmeasured.clear();
+      },
+      { defer: true },
+    ),
+  );
 
   // ── Where rows are ───────────────────────────────────────────────────────
   // Each drawn item, back to the list's own object by its key: the part of
@@ -480,9 +504,26 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     reread();
     setBoxSeen(true);
     // What sits above the box can change height without the window
-    // changing size: watch it, and the page.
-    const observer = new ResizeObserver(reread);
-    observer.observe(document.documentElement);
+    // changing size: watch it, and the page's width, which a resized window
+    // or a scrollbar coming or going changes. The page's height alone
+    // follows the rows inside the box, which move neither the stack's foot
+    // nor the box's top, so a change of it alone reads nothing; the box's
+    // top is read again whenever the library lays the rows out (`onChange`).
+    const root = document.documentElement;
+    let rootWidth = -1;
+    const observer = new ResizeObserver((entries) => {
+      let moved = false;
+      for (const entry of entries) {
+        if (entry.target !== root) moved = true;
+        else {
+          const width = entry.contentBoxSize[0]?.inlineSize ?? entry.contentRect.width;
+          if (width !== rootWidth) moved = true;
+          rootWidth = width;
+        }
+      }
+      if (moved) reread();
+    });
+    observer.observe(root);
     for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
       for (let sib = node.previousElementSibling; sib; sib = sib.previousElementSibling) {
         observer.observe(sib);
@@ -490,12 +531,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     }
     const before = () => setPrinting(true);
     const after = () => setPrinting(false);
-    window.addEventListener("resize", reread);
     window.addEventListener("beforeprint", before);
     window.addEventListener("afterprint", after);
     onCleanup(() => {
       observer.disconnect();
-      window.removeEventListener("resize", reread);
       window.removeEventListener("beforeprint", before);
       window.removeEventListener("afterprint", after);
     });
