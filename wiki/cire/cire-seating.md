@@ -344,7 +344,10 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
   on every event switch.
   A plan control that goes away hands the focus on: to the name field as the
   rename form opens, to Rename as it closes, to the plan picker once Use this
-  plan or Delete plan has done its work. An event with no plan shows no
+  plan or Delete plan has done its work. While a plan write runs, the plan
+  buttons lock with `aria-disabled`, never `disabled`, so the button pressed
+  keeps the focus through the write and after a refusal, and a second press
+  sends nothing. An event with no plan shows no
   picker; its first table goes to the event's own address, which makes "Plan
   1", in use, and the chart is read again. A viewer sees the picker and
   nothing that changes a plan.

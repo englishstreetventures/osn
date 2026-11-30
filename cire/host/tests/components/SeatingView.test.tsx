@@ -1466,8 +1466,8 @@ describe("SeatingView — plans", () => {
     release();
     // The write settles: the plan controls are free again.
     await waitFor(() =>
-      expect((screen.getByRole("button", { name: "New plan" }) as HTMLButtonElement).disabled).toBe(
-        false,
+      expect(screen.getByRole("button", { name: "New plan" }).getAttribute("aria-disabled")).toBe(
+        null,
       ),
     );
     // The ceremony's chart stays on screen: the reception's blank plan is not

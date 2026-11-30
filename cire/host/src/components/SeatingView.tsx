@@ -288,14 +288,19 @@ export default function SeatingView(props: SeatingViewProps) {
 
   // ── Plans ────────────────────────────────────────────────────────────────
 
-  /** A plan write is in flight: every plan control is disabled until it
-   *  answers, so a double press makes one plan, not two. */
+  /** A plan write is in flight: every plan control is locked until it
+   *  answers, so a double press makes one plan, not two. Locked with
+   *  `aria-disabled`, never `disabled`: a disabled button drops the focus to
+   *  `<body>`, and the keyboard user who pressed it loses their place. */
   const [planBusy, setPlanBusy] = createSignal(false);
   const [renaming, setRenaming] = createSignal(false);
   const [planName, setPlanName] = createSignal("");
 
   /** Runs one plan write with the controls held, and says a refusal. */
   async function planWrite(write: () => Promise<void>, failed: string) {
+    // The locked buttons swallow a press; this refuses the rest, the rename
+    // field's Enter among them.
+    if (planBusy()) return;
     setPlanBusy(true);
     try {
       await write();
@@ -695,7 +700,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           <Button
                             variant="primary"
                             size="sm"
-                            disabled={planBusy()}
+                            aria-disabled={planBusy() ? "true" : undefined}
                             onClick={usePlan}
                           >
                             Use this plan
@@ -704,7 +709,7 @@ export default function SeatingView(props: SeatingViewProps) {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={planBusy()}
+                          aria-disabled={planBusy() ? "true" : undefined}
                           onClick={() => void duplicatePlan()}
                         >
                           Duplicate
@@ -712,7 +717,7 @@ export default function SeatingView(props: SeatingViewProps) {
                         <Button
                           variant="outline"
                           size="sm"
-                          disabled={planBusy()}
+                          aria-disabled={planBusy() ? "true" : undefined}
                           onClick={() => void newPlan()}
                         >
                           New plan
@@ -721,7 +726,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           ref={renameButton}
                           variant="quiet"
                           size="sm"
-                          disabled={planBusy()}
+                          aria-disabled={planBusy() ? "true" : undefined}
                           onClick={startRename}
                         >
                           Rename
@@ -730,7 +735,7 @@ export default function SeatingView(props: SeatingViewProps) {
                           <Button
                             variant="quietDanger"
                             size="sm"
-                            disabled={planBusy()}
+                            aria-disabled={planBusy() ? "true" : undefined}
                             onClick={deletePlan}
                           >
                             Delete plan
@@ -755,7 +760,12 @@ export default function SeatingView(props: SeatingViewProps) {
                       />
                     )}
                   </Field>
-                  <Button type="submit" variant="primary" size="form" disabled={planBusy()}>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="form"
+                    aria-disabled={planBusy() ? "true" : undefined}
+                  >
                     Save
                   </Button>
                   <Button type="button" variant="quiet" size="form" onClick={closeRename}>

@@ -282,6 +282,39 @@ describe("SeatingView in Chromium", () => {
     await page.screenshot({ path: `${ARTIFACTS}/plan-not-in-use-phone-dark.png` });
   });
 
+  it("keeps the focus on a plan button pressed from the keyboard, while its write runs and after it fails", async () => {
+    await page.viewport(1280, 900);
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const served = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (url: string, init: RequestInit = {}) => {
+      if (init.method === "POST" && url.endsWith("/plans")) {
+        await held;
+        return new Response(JSON.stringify({ error: "Internal error" }), { status: 500 });
+      }
+      return served(url, init);
+    });
+    await renderChart();
+    const duplicate = screen.getByRole("button", { name: "Duplicate" });
+    duplicate.focus();
+    await userEvent.keyboard("{Enter}");
+    // The write is in flight: the button is locked and still holds the focus,
+    // which a `disabled` button would drop to the page.
+    await waitFor(() => expect(duplicate.matches(":disabled, [aria-disabled='true']")).toBe(true));
+    expect(document.activeElement).toBe(duplicate);
+    // A second press while it runs sends nothing.
+    await userEvent.keyboard("{Enter}");
+    release();
+    await screen.findByText("Could not copy that plan.");
+    expect(duplicate.getAttribute("aria-disabled")).toBeNull();
+    expect(document.activeElement).toBe(duplicate);
+    const copies = authFetch.mock.calls.filter(
+      ([url, init]) =>
+        (init as RequestInit | undefined)?.method === "POST" && String(url).endsWith("/plans"),
+    );
+    expect(copies).toHaveLength(1);
+  });
+
   it("seats a guest from the keyboard, and Escape hands focus back to the row", async () => {
     await page.viewport(1280, 900);
     await renderChart();
