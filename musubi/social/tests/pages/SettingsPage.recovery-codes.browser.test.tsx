@@ -25,14 +25,18 @@ import "../../src/App.css";
  * Each case is one of #2051's checks:
  *
  * - new codes left unsaved: a link, a Settings tab and the router asked while
- *   the question is open, each asked first, and Cancel, Escape and Leave;
+ *   the question is open, each asked first, and Cancel, Escape and Leave,
+ *   which runs the move once the sheet has left; ticked as saved, nothing
+ *   asks, and unticked, it asks again;
  * - each code on one line at 320, 390 and 768px, one column below `md`;
- * - Copy says "Copied" in a live region drawn before the press, and a refused
- *   write says so;
+ * - Copy says "Copied" in a live region drawn before the press, on a line of
+ *   its own that moves nothing under it, and a refused write says so;
  * - the warning at 3 left and at 0, none at 4, and the no-codes notice;
- * - Generate filled only when there are no codes, and at its own width;
- * - the prompt quiet on Security, and gone once a set is saved;
- * - a cold load reads nothing before the session;
+ * - Generate filled only when the count says there are no codes, and Generate
+ *   and Done at their own width;
+ * - the prompt quiet on Settings, and gone once a set is saved;
+ * - a cold load reads nothing before the session, then holds the count's
+ *   place while its read is out;
  * - each screen at 320px and 768px, light and dark, under the gitignored
  *   `e2e-artifacts/musubi-recovery-codes/`.
  *
@@ -49,6 +53,12 @@ const fixture = vi.hoisted(() => ({
     generatedAt: number | null;
   },
   statusReads: 0,
+  /** The status read refuses. */
+  statusFails: false,
+  /** Holds the status read open until it resolves. */
+  statusGate: null as Promise<void> | null,
+  /** Holds Generate's request open until it resolves. */
+  generateGate: null as Promise<void> | null,
 }));
 
 /** Ten codes in the server's format: 16 hex characters in four groups. */
@@ -73,14 +83,17 @@ vi.mock("../../src/lib/authClients", () => ({
   },
   totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   recoveryClient: {
-    getRecoveryCodesStatus: () => {
+    getRecoveryCodesStatus: async () => {
       fixture.statusReads += 1;
-      return Promise.resolve({ ...fixture.status });
+      if (fixture.statusGate) await fixture.statusGate;
+      if (fixture.statusFails) throw new Error("status unavailable");
+      return { ...fixture.status };
     },
     // A new set: the server keeps its count from now on.
-    generateRecoveryCodes: () => {
+    generateRecoveryCodes: async () => {
+      if (fixture.generateGate) await fixture.generateGate;
       fixture.status = { active: 10, total: 10, generatedAt: 1_780_000_000 };
-      return Promise.resolve({ codes: CODES });
+      return { codes: CODES };
     },
   },
 }));
@@ -251,6 +264,9 @@ afterEach(async () => {
   document.documentElement.classList.remove("dark");
   fixture.status = { active: 0, total: 0, generatedAt: null };
   fixture.statusReads = 0;
+  fixture.statusFails = false;
+  fixture.statusGate = null;
+  fixture.generateGate = null;
   await page.viewport(414, 896);
 });
 
@@ -290,7 +306,14 @@ describe("new codes left unsaved", () => {
 
     await userEvent.click(settingsTab("Account"));
     const sheet = await leaveSheet();
+    await settle();
     await userEvent.click(within(sheet).getByRole("button", { name: "Leave" }));
+    // The sheet slides down first, the move held until it has left.
+    expect(sheet.isConnected).toBe(true);
+    expect(sheet.getAnimations({ subtree: true }).some((a) => a.playState === "running")).toBe(
+      true,
+    );
+    expect(history.get()).toBe("/settings#security");
     await waitFor(() => expect(history.get()).toBe("/settings#account"));
     // The page is given back to the accessibility tree once the sheet has gone.
     await sheetGone();
@@ -315,7 +338,7 @@ describe("new codes left unsaved", () => {
 
     await userEvent.click(within(sheet).getByRole("button", { name: "Leave" }));
     await waitFor(() => screen.getByRole("heading", { name: "Connections" }));
-    expect(history.get()).toBe("/connections");
+    await waitFor(() => expect(history.get()).toBe("/connections"));
   });
 
   it("are not left by a question the view takes away as it goes", async () => {
@@ -332,11 +355,59 @@ describe("new codes left unsaved", () => {
     expect(screen.queryByRole("heading", { name: "Connections" })).toBeNull();
   });
 
+  it("are asked about when a move comes while Generate's request is out", async () => {
+    const { history } = mount();
+    let release!: () => void;
+    fixture.generateGate = new Promise<void>((resolve) => (release = resolve));
+    await userEvent.click(await generateButton());
+    const stepUp = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+    await userEvent.click(
+      await waitFor(() => within(stepUp).getByRole("button", { name: "Use passkey" })),
+    );
+    await waitFor(() => screen.getByRole("button", { name: "Generating…" }));
+    await sheetGone();
+
+    // The server may already have replaced the set: the move waits for the codes.
+    await userEvent.click(screen.getByRole("link", { name: "Connections" }));
+    expect(history.get()).toBe("/settings#security");
+    release();
+    const sheet = await leaveSheet();
+    expect(screen.getByText(CODES[0]!)).toBeTruthy();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    await sheetGone();
+    expect(history.get()).toBe("/settings#security");
+    expect(screen.queryByRole("heading", { name: "Connections" })).toBeNull();
+  });
+
+  it("are not asked about once ticked as saved, and are again once unticked", async () => {
+    const { history } = mount();
+    await generate();
+    await saveCodes();
+    await userEvent.click(screen.getByRole("link", { name: "Connections" }));
+    await waitFor(() => screen.getByRole("heading", { name: "Connections" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(history.get()).toBe("/connections");
+
+    cleanup();
+    const again = mount();
+    await generate();
+    await saveCodes();
+    await saveCodes();
+    await userEvent.click(screen.getByRole("link", { name: "Connections" }));
+    await leaveSheet();
+    expect(again.history.get()).toBe("/settings#security");
+  });
+
   it("are not asked about once saved, and Done leaves focus on the panel", async () => {
     const { history } = mount();
     await generate();
     await saveCodes();
-    await userEvent.click(screen.getByRole("button", { name: "Done" }));
+    // At its own width, as Generate: stretched, it would be as wide as the column.
+    const done = screen.getByRole("button", { name: "Done" });
+    expect(done.getBoundingClientRect().width).toBeLessThan(
+      done.parentElement!.getBoundingClientRect().width - 8,
+    );
+    await userEvent.click(done);
     await waitFor(() => expect(document.activeElement).toBe(heading()));
 
     await userEvent.click(screen.getByRole("link", { name: "Connections" }));
@@ -393,22 +464,36 @@ describe("the codes", () => {
 describe("Copy", () => {
   it("says Copied in a region drawn before the press; a refused write says so, and goes with the codes", async () => {
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
+    // The narrowest phone, where Copy, "Download .txt" and the word cannot share a line.
+    await page.viewport(320, 844);
     mount();
     await generate();
     const status = copyStatus();
     // In the page, and empty, before any press: words that arrive in it are read out.
     expect(status.textContent).toBe("");
     expect(status.closest("button")).toBeNull();
+    // The checkbox's distance under Copy: the press may scroll the page.
+    const boxBelowCopy = () =>
+      screen
+        .getByRole("checkbox", { name: "I've saved these codes somewhere safe." })
+        .getBoundingClientRect().top -
+      screen.getByRole("button", { name: "Copy" }).getBoundingClientRect().top;
+    const before = boxBelowCopy();
 
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
-    await waitFor(() => expect(copyStatus().textContent?.trim()).toBe("Copied"));
+    await waitFor(() => expect(copyStatus().textContent).toBe("Copied"));
     expect(copyStatus()).toBe(status);
     expect(write).toHaveBeenCalledWith(CODES.join("\n"));
     expect(screen.queryByRole("alert")).toBeNull();
+    // Its line is held before the word comes, so nothing under it moves.
+    expect(boxBelowCopy()).toBe(before);
     // Copy is never held while it says so.
     expect((screen.getByRole("button", { name: "Copy" }) as HTMLButtonElement).disabled).toBe(
       false,
     );
+    // Said again on a second press: a no-break space makes it a new message.
+    await userEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(copyStatus().textContent).toBe("Copied\u00a0"));
 
     write.mockRejectedValue(new DOMException("Write permission denied.", "NotAllowedError"));
     await userEvent.click(screen.getByRole("button", { name: "Copy" }));
@@ -447,11 +532,15 @@ describe("the count", () => {
     expect(notes).toEqual(words ? [words] : []);
   });
 
-  it.each<[string, Status, "default" | "secondary"]>([
+  it.each<[string, Status | "unread", "default" | "secondary"]>([
     ["no set", { active: 0, total: 0, generatedAt: null }, "default"],
     ["a set held", { active: 7, total: 10, generatedAt: 1_780_000_000 }, "secondary"],
+    ["every code used", { active: 0, total: 10, generatedAt: 1_780_000_000 }, "secondary"],
+    // Unread, the count may hide a set.
+    ["a count unread", "unread", "secondary"],
   ])("with %s draws Generate %s, at its own width", async (_, status, variant) => {
-    fixture.status = status;
+    if (status === "unread") fixture.statusFails = true;
+    else fixture.status = status;
     mount();
     const button = await generateButton();
     // The fill fades as the count lands and picks the variant.
@@ -474,13 +563,23 @@ describe("the count", () => {
 });
 
 describe("the recovery-code prompt", () => {
-  it("keeps quiet on Security, stays while a set is left unsaved, and goes once one is saved", async () => {
+  it("keeps quiet on Settings, stays while a set is left unsaved, and goes once one is saved", async () => {
     const { navigate } = mount("/connections");
     await waitFor(() => screen.getByText(PROMPT));
 
-    navigate("/settings#security");
+    // On every tab, so a tab switch never moves the tabs.
+    navigate("/settings#account");
+    await waitFor(() => screen.getByText("Email"));
+    expect(screen.queryByText(PROMPT)).toBeNull();
+    const tabsTop = screen
+      .getByRole("navigation", { name: "Settings sections" })
+      .getBoundingClientRect().top;
+    await userEvent.click(settingsTab("Security"));
     await generateButton();
     expect(screen.queryByText(PROMPT)).toBeNull();
+    expect(
+      screen.getByRole("navigation", { name: "Settings sections" }).getBoundingClientRect().top,
+    ).toBe(tabsTop);
 
     // Made and left unsaved: the person holds no code, so the offer stands.
     await generate();
@@ -510,15 +609,23 @@ describe("a cold load", () => {
     expect(fixture.statusReads).toBe(0);
     expect(screen.queryByRole("heading", { name: "Recovery codes" })).toBeNull();
 
+    // The read is held open, so its frame can be read.
+    let release!: () => void;
+    fixture.statusGate = new Promise<void>((resolve) => (release = resolve));
     account.land();
     const title = await waitFor(heading);
-    // The panel is never blank: the count's place is held until it lands.
+    await waitFor(() => expect(fixture.statusReads).toBe(1));
+    // The panel is never blank: the count's place is held, busy, by its placeholder.
     const panel = title.parentElement!;
-    expect(
-      panel.querySelector("[aria-busy='true']") !== null ||
-        within(panel).queryByText(/You don't have any recovery codes yet/) !== null,
-    ).toBe(true);
+    const busy = panel.querySelector("[aria-busy='true']")!;
+    expect(busy).not.toBeNull();
+    const placeholder = busy.querySelector("[aria-hidden='true']")!;
+    expect(placeholder.getBoundingClientRect().height).toBeGreaterThan(0);
+    expect(busy.textContent).toBe("");
+
+    release();
     await waitFor(() => within(panel).getByText(/You don't have any recovery codes yet/));
+    expect(panel.querySelector("[aria-busy='true']")).toBeNull();
   });
 });
 

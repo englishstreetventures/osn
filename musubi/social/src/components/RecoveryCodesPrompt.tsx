@@ -35,10 +35,11 @@ import {
  * already has them is worse than staying quiet, and the offer returns on the
  * next load.
  *
- * It keeps quiet on Settings → Security, the place it points to, whose panel
- * says the same; and once a set is saved there (Done), for the rest of the
- * page. A set made and left unsaved leaves it offering setup, which is then
- * the truth: the person holds no code.
+ * It keeps quiet on Settings, whose Security tab is the place it points to
+ * and whose panel there says the same: on every tab, so a tab switch never
+ * moves the tabs under the finger that pressed one. And once a set is saved
+ * there (Done), for the rest of the page. A set made and left unsaved leaves
+ * it offering setup, which is then the truth: the person holds no code.
  *
  * App-local rather than shared: the copy names this product and the link names
  * a route only this app has. See `wiki/shared/osn-and-musubi.md`.
@@ -59,16 +60,16 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
     () => recoveryClient.getRecoveryCodesStatus(),
   );
 
-  // Settings → Security: `/settings#security`, as every link there names it.
+  // Settings, whichever tab the fragment names.
   const location = useLocation();
-  const onSecurity = () => location.pathname === "/settings" && location.hash === "#security";
+  const onSettings = () => location.pathname === "/settings";
 
   // `dismissed()` is checked here as well as in the resource's source. A Solid
   // resource keeps its last value when its source goes falsy, so a dismissal
   // stops the next fetch but does not retract the answer already in hand.
   const visible = () =>
     !dismissed() &&
-    !onSecurity() &&
+    !onSettings() &&
     !recoveryCodesSaved(props.profileId) &&
     status.state === "ready" &&
     status()?.generatedAt === null;
