@@ -1,4 +1,4 @@
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { useLocation } from "@solidjs/router";
 import { createEffect, ErrorBoundary, on, type JSX } from "solid-js";
 
@@ -31,14 +31,7 @@ export function PageErrorBoundary(props: { children?: JSX.Element }) {
         return (
           <div class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
             <Notice tone="danger" size="inline" alert>
-              This page didn't load.{" "}
-              <button
-                type="button"
-                class="focus-visible:ring-ui-focus cursor-pointer font-medium underline underline-offset-4 focus-visible:ring-2 focus-visible:outline-hidden"
-                onClick={() => reset()}
-              >
-                Try again
-              </button>
+              This page didn't load. <NoticeAction onClick={() => reset()}>Try again</NoticeAction>
             </Notice>
           </div>
         );

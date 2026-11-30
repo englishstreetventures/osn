@@ -1,4 +1,3 @@
-import { InlineAction } from "@osn/auth-ui/InlineAction";
 import {
   AccountDeletionRefusedError,
   describeAuthError,
@@ -10,7 +9,7 @@ import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Field } from "@shared/ui/ui/field";
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { UsernameInput } from "@shared/ui/ui/username-input";
 import { A } from "@solidjs/router";
@@ -517,9 +516,9 @@ export function DeleteAccountPage() {
                       {current.kind === "session" ? (
                         <>
                           For your security, sign in again to finish this.{" "}
-                          <InlineAction onClick={() => void signInAgain()}>
+                          <NoticeAction onClick={() => void signInAgain()}>
                             Sign in again
-                          </InlineAction>
+                          </NoticeAction>
                         </>
                       ) : (
                         current.text
@@ -658,7 +657,7 @@ function DeleteEverything(props: { on: boolean; onChange: (on: boolean) => void 
 
 /** The end of a failed load's line (DESIGN.md §Links). */
 function TryAgain(props: { onClick: () => void }) {
-  return <InlineAction onClick={props.onClick}>Try again</InlineAction>;
+  return <NoticeAction onClick={props.onClick}>Try again</NoticeAction>;
 }
 
 /**
