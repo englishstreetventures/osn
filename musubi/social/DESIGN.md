@@ -1304,9 +1304,9 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
     Unblock; Discover's and `/search`'s Connect and Accept; a roster's
     Remove) above its list, 16px over it (a roster's 12px under its heading
     and 12px over the rows), since the row may be read away while the call
-    is out; in the rail's
-    search panel, first in the panel and outside the listbox, which may hold
-    only options;
+    is out; in the rail's search panel, first in the panel and outside the
+    listbox, which may hold only options, with a long handle breaking
+    anywhere so the line stays inside the 215px panel;
   - a dialog's whose call runs inside it (the organisation dialogs' Create
     and Save, Delete's sheets for an organisation and a profile) inside the
     dialog above its buttons, 16px under the last field or 12px under the
@@ -1324,12 +1324,19 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   again and is announced again; opening a dialog clears its line too. A line
   about one view does not follow the person to another: Connections' goes
   when its tab changes, an organisation page's when it moves to another
-  organisation, the shell's when the path changes or a session arrives after
-  none. A refusal that answers once the view has changed says nothing there,
+  organisation, the rail's search line when its panel closes, the shell's
+  when the path changes or a session arrives after none. A refusal that
+  answers once the view has changed (another tab, another organisation, the
+  rail's panel closed) says nothing there,
   as `@osn/auth-ui`'s `PasskeysView` says nothing for a write that answers
-  after the account changed. It arrives at once, with no fade (§Motion). Each
-  page's tests hold each refusal at a server error and at `429`, with text
-  the server sent that never shows.
+  after the account changed. It arrives at once, with no fade (§Motion). The
+  happy-dom tests under `tests/components/` and `tests/pages/` hold each
+  page's refusals at a server error and at `429`, with text the server sent
+  that never shows and no toast; the browser tests hold the shell's lines (a
+  switch at an ended session and at `429`, Sign out's throw at `500`, the
+  sheet's load) and the profile sheet's (`429` and `400`), and
+  `tests/components/FailedActionLines.browser.test.tsx` holds where the lines
+  sit at 390 and 1440px.
 - **A page that throws while it renders** shows "This page didn't load." with
   "Try again" in the content column, inside the shell: `PageErrorBoundary`
   wraps each route, so the rail, the tab bar and the account banners stay

@@ -26,18 +26,33 @@ import { OrgAvatar, ProfileAvatar } from "./Avatars";
  * A refusal is `failure()`: who the request was for, then the copy map's
  * sentence, never the error's own text. Each surface draws it as
  * `SearchFailure` above its results; each press clears it first, so a second
- * refusal is announced again.
+ * refusal is announced again. `dismiss()` takes it away, and a refusal that
+ * answers after a dismiss says nothing: the rail's panel dismisses as it
+ * closes, so a request pressed before it closed does not speak when it opens
+ * again.
  */
 export function useSearchActions(controller: SearchController) {
   const [pending, setPending] = createSignal<Set<string>>(new Set());
   const [failure, setFailure] = createSignal<string | null>(null);
+  /** Counts dismisses; a refusal speaks only if none came since its press. */
+  let dismissals = 0;
 
-  /** Runs `run` for `handle` unless one is already running for it. */
-  function withPending(handle: string, run: () => Promise<void>) {
+  /**
+   * Runs `run` for `handle` unless one is already running for it, handing it
+   * what says this press's refusal.
+   */
+  function withPending(
+    handle: string,
+    run: (refused: (lead: string, err: unknown) => void) => Promise<void>,
+  ) {
     if (pending().has(handle)) return;
     setFailure(null);
+    const pressedAt = dismissals;
+    const refused = (lead: string, err: unknown) => {
+      if (dismissals === pressedAt) setFailure(`${lead} ${describeAuthError(err)}`);
+    };
     setPending((prev) => new Set(prev).add(handle));
-    void run().finally(() =>
+    void run(refused).finally(() =>
       setPending((prev) => {
         const next = new Set(prev);
         next.delete(handle);
@@ -47,7 +62,7 @@ export function useSearchActions(controller: SearchController) {
   }
 
   function connect(handle: string) {
-    withPending(handle, async () => {
+    withPending(handle, async (refused) => {
       try {
         await graphClient.sendConnectionRequest(handle);
         controller.setConnectionStatus(handle, "pending_sent");
@@ -55,20 +70,20 @@ export function useSearchActions(controller: SearchController) {
         // The pages these change, by name: the shell does not load their queries.
         invalidatePages(PAGE_DATA.sentRequests, PAGE_DATA.suggestions);
       } catch (err) {
-        setFailure(`Couldn't send a request to @${handle}. ${describeAuthError(err)}`);
+        refused(`Couldn't send a request to @${handle}.`, err);
       }
     });
   }
 
   function accept(handle: string) {
-    withPending(handle, async () => {
+    withPending(handle, async (refused) => {
       try {
         await graphClient.acceptConnection(handle);
         controller.setConnectionStatus(handle, "connected");
         toast.success(`You and @${handle} are connected`);
         invalidatePages(PAGE_DATA.pendingRequests, PAGE_DATA.connections, PAGE_DATA.suggestions);
       } catch (err) {
-        setFailure(`Couldn't accept @${handle}'s request. ${describeAuthError(err)}`);
+        refused(`Couldn't accept @${handle}'s request.`, err);
       }
     });
   }
@@ -80,22 +95,32 @@ export function useSearchActions(controller: SearchController) {
     else if (status === "pending_received") accept(person.handle);
   }
 
-  /** Takes the line away: the rail's panel does as it closes. */
-  const dismiss = () => setFailure(null);
+  /** Takes the line away, and silences every refusal still out: the rail's panel does as it closes. */
+  function dismiss() {
+    dismissals += 1;
+    setFailure(null);
+  }
 
   return { pending, failure, dismiss, connect, accept, activate };
 }
 
 type SearchActions = ReturnType<typeof useSearchActions>;
 
-/** A refused connect or accept, as one line above a surface's results. */
+/**
+ * A refused connect or accept, as one line above a surface's results. `class`
+ * lays out the line's own wrapper, never `Notice`, which owns its spacing.
+ * The wrapper lets a long handle break anywhere, so the line stays inside the
+ * rail's 215px panel at the longest handle osn-api accepts.
+ */
 export function SearchFailure(props: { actions: SearchActions; class?: string }) {
   return (
     <Show when={props.actions.failure()}>
       {(line) => (
-        <Notice tone="danger" size="inline" alert class={props.class}>
-          {line()}
-        </Notice>
+        <div class={clsx("wrap-anywhere", props.class)}>
+          <Notice tone="danger" size="inline" alert>
+            {line()}
+          </Notice>
+        </div>
       )}
     </Show>
   );

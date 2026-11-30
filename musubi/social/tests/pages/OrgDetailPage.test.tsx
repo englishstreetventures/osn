@@ -100,6 +100,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ declineUntil: "2026-12-16T12:00:00.000Z" });
   vi.spyOn(toast, "success");
+  vi.spyOn(toast, "error");
 });
 
 afterEach(() => {
@@ -192,8 +193,9 @@ const PLANTED = "PLANTED server text";
 const SERVER = "Something went wrong on our side. Try again.";
 const WAIT = "Too many attempts. Wait a while, then try again.";
 
-/** Asserts `alert` reads `line`, not the server's text, and sits before `action`. */
+/** Asserts `alert` reads `line`, not the server's text, sits before `action`, and no toast said it. */
 function expectLine(alert: HTMLElement, line: string, action: HTMLElement) {
+  expect(toast.error).not.toHaveBeenCalled();
   expect(alert.textContent).toContain(line);
   expect(alert.textContent).not.toContain(PLANTED);
   expect(alert.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -266,4 +268,82 @@ describe("<OrgDetailPage /> a refused write", () => {
       expect(history.get()).toBe("/organisations/acme?decline=1");
     },
   );
+
+  it("clears Delete's line as its sheet opens again", async () => {
+    mocks.deleteOrg.mockRejectedValue(new OrgClientError(PLANTED, 500, "internal_error"));
+    renderOrg("/organisations/acme");
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
+    await within(sheet).findByRole("alert");
+    fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(sheet.hasAttribute("data-closed")).toBe(true));
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Delete" })[0]!);
+    const again = await waitFor(() => {
+      const open = screen
+        .getAllByRole("dialog", { name: "Delete this organisation?" })
+        .find((d) => !d.hasAttribute("data-closed"));
+      expect(open).toBeTruthy();
+      return open!;
+    });
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
+  it("clears Edit's line as it opens again", async () => {
+    mocks.updateOrg.mockRejectedValue(new OrgClientError(PLANTED, 500, "internal_error"));
+    renderOrg("/organisations/acme");
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit organisation" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByRole("alert");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(dialog.hasAttribute("data-closed")).toBe(true));
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const again = await waitFor(() => {
+      const open = screen
+        .getAllByRole("dialog", { name: "Edit organisation" })
+        .find((d) => !d.hasAttribute("data-closed"));
+      expect(open).toBeTruthy();
+      return open!;
+    });
+    expect(within(again).queryByRole("alert")).toBeNull();
+  });
+
+  // Decline holds the handle it was pressed on: a refusal once the page shows
+  // another organisation says nothing there, and a line already up goes.
+  it("says nothing on the next organisation when a Decline started on this one fails", async () => {
+    let refuse!: (err: unknown) => void;
+    const answer = new Promise((_resolve, reject) => {
+      refuse = reject;
+    });
+    mocks.declineOwnership.mockReturnValue(answer);
+    const history = renderOrg("/organisations/acme?decline=1");
+    fireEvent.click(await screen.findByRole("button", { name: "Decline" }));
+    await screen.findByRole("button", { name: "Declining…" });
+    history.set({ value: "/organisations/other?decline=1" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+
+    refuse(new OrgClientError(PLANTED, 500, "internal_error"));
+    await answer.catch(() => undefined);
+    // The next organisation's card is up, and no line in it.
+    await screen.findByRole("button", { name: "Decline" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("takes Decline's line away when the page moves to another organisation", async () => {
+    mocks.declineOwnership.mockRejectedValue(new OrgClientError(PLANTED, 500, "internal_error"));
+    const history = renderOrg("/organisations/acme?decline=1");
+    fireEvent.click(await screen.findByRole("button", { name: "Decline" }));
+    await screen.findByRole("alert");
+
+    history.set({ value: "/organisations/other?decline=1" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    // The card hides while the next organisation's standing loads: wait for
+    // it to come back before reading the line.
+    await waitFor(() => expect(mocks.declineOwnershipStatus).toHaveBeenCalledWith("other"));
+    await screen.findByRole("button", { name: "Decline" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });

@@ -173,6 +173,7 @@ describe("<DeletionWindow />", () => {
       new AccountError("PLANTED server text", 500, "internal_error"),
     );
     mocks.cancel.mockReturnValue(new Promise(() => {}));
+    const toastError = vi.spyOn(toast, "error");
     renderWindow();
     const download = screen.getByRole("button", { name: "Download my data" });
     fireEvent.click(download);
@@ -184,6 +185,7 @@ describe("<DeletionWindow />", () => {
     expect(alert.textContent).not.toContain("PLANTED");
     const keep = screen.getByRole("button", { name: "Keep my account" });
     expect(alert.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toastError).not.toHaveBeenCalled();
 
     fireEvent.click(keep);
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
@@ -204,6 +206,11 @@ describe("<DeletionWindow />", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Keep my account" })).toBeTruthy();
     expect(mocks.renewSession).not.toHaveBeenCalled();
+
+    // Download takes Keep's line away as it starts.
+    mocks.exportAccount.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByRole("button", { name: "Download my data" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });
 

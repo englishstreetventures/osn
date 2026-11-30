@@ -95,6 +95,7 @@ describe("<AccountDataActions />", () => {
     "says a refused %s at %i above the buttons",
     async (label, status, call, code, line) => {
       call().mockRejectedValue(new AccountError(PLANTED, status, code));
+      const toastError = vi.spyOn(toast, "error");
       render(() => <AccountDataActions />);
       const button = screen.getByRole("button", { name: label });
       fireEvent.click(button);
@@ -104,6 +105,7 @@ describe("<AccountDataActions />", () => {
       expect(alert.textContent).not.toContain(PLANTED);
       expect(alert.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(mocks.saveFile).not.toHaveBeenCalled();
+      expect(toastError).not.toHaveBeenCalled();
     },
   );
 

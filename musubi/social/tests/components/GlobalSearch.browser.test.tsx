@@ -142,4 +142,32 @@ describe("<GlobalSearch /> under a real pointer", () => {
       document.documentElement.classList.remove("dark");
     },
   );
+
+  // A refusal names the handle, which runs to 30 characters with no space to
+  // break at. In the 240px rail the line stays inside the results panel: the
+  // handle breaks anywhere rather than run over the panel and the rail's edge.
+  it("keeps a refusal naming the longest handle inside the panel", async () => {
+    await page.viewport(1440, 900);
+    const handle = "a".repeat(30);
+    mocks.search.mockResolvedValue({
+      people: [
+        { handle, displayName: null, avatarUrl: null, connectionStatus: "pending_received" },
+      ],
+      organisations: [],
+    });
+    mocks.acceptConnection.mockRejectedValue(
+      Object.assign(new Error("PLANTED"), { status: 429, code: "rate_limited" }),
+    );
+    renderSearch();
+    await userEvent.click(await search("aaa"));
+
+    const alert = await waitFor(() => screen.getByRole("alert"), { timeout: 2000 });
+    expect(alert.textContent).toContain(`Couldn't accept @${handle}'s request.`);
+    const panel = screen.getByRole("listbox").parentElement!.getBoundingClientRect();
+    const words = document.createRange();
+    words.selectNodeContents(alert);
+    const rightmost = Math.max(...[...words.getClientRects()].map((rect) => rect.right));
+    expect(rightmost).toBeLessThanOrEqual(panel.right);
+    expect(alert.getBoundingClientRect().right).toBeLessThanOrEqual(panel.right);
+  });
 });

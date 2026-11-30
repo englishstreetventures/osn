@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -147,6 +148,7 @@ describe("<DiscoverPage /> — a refused Connect", () => {
       suggestions: [suggestion({ reason: "mutual_connections", mutualCount: 2 })],
     });
     mocks.sendConnectionRequest.mockRejectedValue(err);
+    const toastError = vi.spyOn(toast, "error");
     renderDiscover();
     fireEvent.click(await screen.findByRole("button", { name: "Connect" }));
 
@@ -157,6 +159,7 @@ describe("<DiscoverPage /> — a refused Connect", () => {
     expect(alert.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The card stays, so Connect can be pressed again.
     expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("clears the line as the next Connect starts", async () => {

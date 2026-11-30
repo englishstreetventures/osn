@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { toast } from "@shared/toast";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -272,6 +273,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
   ])("says a refused removal above the roster at %i", async (status, code, sentence) => {
     mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
     mocks.removeMember.mockRejectedValue(new OrgClientError(PLANTED, status, code));
+    const toastError = vi.spyOn(toast, "error");
     renderAs("alice");
     await rosterShown();
     await removeThrough("bob", "Bob");
@@ -285,6 +287,7 @@ describe("<OrgDetailPage /> actions by standing", () => {
     expect(alert.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Bob stays, and so does his Remove.
     expect(screen.getByRole("button", { name: "Remove @bob" })).toBeTruthy();
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   // A write that answers once the page has moved to another organisation
@@ -331,5 +334,42 @@ describe("<OrgDetailPage /> actions by standing", () => {
     // later one does.
     await answer.catch(() => undefined);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // Save holds its organisation's handle: one that fails once the page shows
+  // another says nothing there, and its dialog closes.
+  it("says nothing on the next organisation when a save started on this one fails", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    let refuse!: (err: unknown) => void;
+    const answer = new Promise((_resolve, reject) => {
+      refuse = reject;
+    });
+    mocks.updateOrg.mockReturnValue(answer);
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit organisation" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    await within(dialog).findByRole("button", { name: "Saving…" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+
+    refuse(new OrgClientError(PLANTED, 500, "internal_error"));
+    await waitFor(() => expect(sheetClosed()).toBe(true));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // A line about this organisation's roster does not stay over the next one's.
+  it("takes a removal's line away when the page moves to another organisation", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    mocks.removeMember.mockRejectedValue(new OrgClientError(PLANTED, 500, "internal_error"));
+    const history = renderAs("alice");
+    await rosterShown();
+    await removeThrough("bob", "Bob");
+    await screen.findByRole("alert");
+
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });

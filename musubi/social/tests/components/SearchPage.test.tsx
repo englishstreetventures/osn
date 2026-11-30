@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -234,6 +235,7 @@ describe("<SearchPage />", () => {
     "says a refused %s above the results, in the copy map's words",
     async (_n, status, label, lead, call) => {
       mocks.search.mockResolvedValue({ people: [person("alice", status)], organisations: [] });
+      const toastError = vi.spyOn(toast, "error");
       renderPage();
       await type("ali");
       await waitFor(() => expect(screen.getByRole("button", { name: label })).toBeDefined());
@@ -260,6 +262,7 @@ describe("<SearchPage />", () => {
         const row = screen.getByText("@alice");
         expect(alert.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       }
+      expect(toastError).not.toHaveBeenCalled();
     },
   );
 });

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthExpiredError, OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -107,6 +108,7 @@ describe("<OrganisationsPage /> create failure", () => {
     ["an ended session", new AuthExpiredError({}), "Your session has ended. Sign in again."],
   ])("says %s in the dialog, without the server's text", async (_name, err, sentence) => {
     mocks.createOrg.mockRejectedValue(err);
+    const toastError = vi.spyOn(toast, "error");
     await submitCreate();
 
     const dialog = screen.getByRole("dialog", { name: "Create organisation" });
@@ -119,6 +121,7 @@ describe("<OrganisationsPage /> create failure", () => {
     expect(alert.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // What was typed stays, for another try.
     expect((within(dialog).getByLabelText("Handle") as HTMLInputElement).value).toBe("acme");
+    expect(toastError).not.toHaveBeenCalled();
   });
 
   it("clears the line as the dialog opens again", async () => {

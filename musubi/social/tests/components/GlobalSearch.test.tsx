@@ -177,11 +177,40 @@ describe("<GlobalSearch />", () => {
     );
     expect(alert.textContent).not.toContain("PLANTED");
     expect(alert.closest('[role="listbox"]')).toBeNull();
-    expect(alert.parentElement?.contains(screen.getByRole("listbox"))).toBe(true);
+    // In the panel that holds the listbox, ahead of it.
+    const listbox = screen.getByRole("listbox");
+    expect(listbox.parentElement?.contains(alert)).toBe(true);
+    expect(alert.compareDocumentPosition(listbox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.keyDown(input, { key: "Escape" });
     fireEvent.focusIn(input);
     // The panel is back, without the line about a press it had before.
+    expect(screen.getByRole("listbox")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  // A refusal that answers after the panel closed says nothing: the panel
+  // reopens clean, over results that may not hold that row.
+  it("says nothing on reopening for a refusal that answered after the panel closed", async () => {
+    mocks.search.mockResolvedValue(results([person("alice")]));
+    let refuse!: (err: unknown) => void;
+    const answer = new Promise((_resolve, reject) => {
+      refuse = reject;
+    });
+    mocks.sendConnectionRequest.mockReturnValue(answer);
+    renderSearch();
+    const input = await type("ali");
+
+    await waitFor(() => expect(screen.getByText("Connect")).toBeDefined());
+    fireEvent.click(screen.getByRole("option"));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.sendConnectionRequest).toHaveBeenCalledWith("alice");
+    fireEvent.keyDown(input, { key: "Escape" });
+
+    refuse(new GraphClientError("PLANTED server text", 500, "internal_error"));
+    // The hook awaited the answer first, so its handler has run once this one does.
+    await answer.catch(() => undefined);
+    fireEvent.focusIn(input);
     expect(screen.getByRole("listbox")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });

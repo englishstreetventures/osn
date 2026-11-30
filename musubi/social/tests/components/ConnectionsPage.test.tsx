@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
+import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -301,6 +302,7 @@ describe("<ConnectionsPage /> — a refused row action", () => {
     it.each(FAILURES)(
       "says so above the list for %s, without the server's text",
       async (_name, status, code, sentence) => {
+        const toastError = vi.spyOn(toast, "error");
         await renderWithCarol();
         action.call().mockRejectedValue(new GraphClientError(PLANTED, status, code));
         await openTab(action.tab);
@@ -311,6 +313,7 @@ describe("<ConnectionsPage /> — a refused row action", () => {
         expect(alert.textContent).not.toContain(PLANTED);
         const row = screen.getByText(action.tab === "Blocked" ? "@carol" : "Carol Smith");
         expect(alert.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(toastError).not.toHaveBeenCalled();
       },
     );
   });
