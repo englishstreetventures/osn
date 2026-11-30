@@ -375,8 +375,9 @@ component was previously reading a container it did not live in.
   households near the screen are drawn (`lib/window-list.ts`, `cire/host/DESIGN.md`
   §Long lists draw near the screen): a box as tall as the whole list under the
   head strip, each drawn household placed in it at its `top`, the one holding
-  focus and the one whose menu or dialog is open kept drawn, every household
-  in print. A hidden line before the list names the households drawn and the
+  focus and the one whose menu is open kept drawn, every household in print.
+  Narrow, Deactivate's dialog opens once the menu has given focus back to its
+  "⋯", which it gives focus back to as it closes. A hidden line before the list names the households drawn and the
   total; a search says how many match. The outline drawn while the list loads
   draws its three samples whole, inside the same bordered frame
   (`data-household-list`).
