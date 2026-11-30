@@ -253,12 +253,13 @@ screen shows even when consent is on record (pinned in
 A request osn-api cannot trust enough to park — an unknown `client_id`, an
 unregistered `redirect_uri`, a rate limit — never reaches this page: osn-api
 renders its own page on its own origin ([[oidc-provider#What the rules actually protect]]).
-It is drawn as this page's ended card, in Musubi's colours and type, so a
+It copies this page's ended card in Musubi's colours and type, so a
 person sent there by a broken app sees the same product: "Can't complete
 sign-in", then the reason in words, never the error code, and the tab reads
 "Can't complete sign-in · Musubi". It follows the system's light or dark,
 dark when the system states neither; a theme chosen inside Musubi lives in
-this origin's storage and cannot reach it.
+this origin's storage and cannot reach it. Unlike the ended card it has no
+link: no "Go to Musubi" and no Terms and Privacy foot.
 
 ## Rules the page must not break
 

@@ -103,7 +103,8 @@ const hasAuthorizeErrorCopy = (code: string): code is keyof typeof AUTHORIZE_ERR
  * stands in for it on another origin and cannot load Musubi's stylesheet.
  * The colours copy Musubi's (`musubi/social/src/App.css`, `:root` and
  * `.dark`), and so do the font stack, the 13/18 body and 14/20 heading at
- * -0.15px, the 16px card corner and 24px padding, and the 28rem column.
+ * -0.15px, the 16px card corner and 24px padding, and the 28rem column at
+ * the dynamic viewport's height, with the text size the browser keeps.
  * Dark unless the system asks for light, as Musubi resolves a missing
  * preference; a theme chosen inside Musubi lives in its own origin's storage
  * and cannot reach this page. The E2E suite's `musubi-authorize` flow holds
@@ -111,7 +112,8 @@ const hasAuthorizeErrorCopy = (code: string): code is keyof typeof AUTHORIZE_ERR
  */
 const AUTHORIZE_ERROR_STYLE = `:root{color-scheme:dark;--background:#1c1c1c;--foreground:#f2f2f2;--card:#242424;--muted-foreground:#a3a3a3;--border:#333333}
 @media(prefers-color-scheme:light){:root{color-scheme:light;--background:#ffffff;--foreground:#292929;--card:#ffffff;--muted-foreground:#5d5d5d;--border:#ececec}}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--background);color:var(--foreground);
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;background:var(--background);color:var(--foreground);
 font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","SF Pro","Helvetica Neue",Helvetica,Arial,sans-serif;
 font-size:13px;line-height:18px;letter-spacing:-0.15px;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 main{box-sizing:border-box;width:100%;max-width:28rem;padding:40px 24px}

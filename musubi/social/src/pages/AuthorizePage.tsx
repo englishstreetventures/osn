@@ -708,15 +708,9 @@ export function AuthorizePage() {
               // while it sends or waits, which this button could not follow.
               // Never while a recovery session is held, which leaving loses.
               <Show when={shownHalf() === "signIn" && !holdingRecovery()}>
-                <Button
-                  variant="secondary"
-                  size="lg"
-                  class="mt-6 w-full max-md:h-11"
-                  busy={deciding() === "cancel"}
-                  onClick={() => void cancel()}
-                >
-                  {deciding() === "cancel" ? "Cancelling…" : "Cancel"}
-                </Button>
+                <div class="mt-6">
+                  <CancelButton deciding={deciding()} onClick={() => void cancel()} />
+                </div>
               </Show>
             }
           >

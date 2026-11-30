@@ -678,7 +678,7 @@ its three motions that are not a colour or opacity change.
   account and Sign in), and under it, 8px down and centred, "Terms" and
   "Privacy", two links standing alone (§Links) to the legal pages, signed in
   or out. They sit in a `div`, not a `nav`: the rail's one `nav` is the app's
-  own pages. The phone shell carries no legal links yet; a phone reaches both
+  own pages. The phone shell carries no legal links; a phone reaches both
   from sign-up's agreement line.
 - **The shell holds still.** Each shell is a lazy chunk, so on a cold load the
   page can paint before its shell arrives. Until it does, `Layout` draws the
@@ -1525,12 +1525,15 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 **osn-api's own page for `/authorize`.** A request osn-api cannot park
 (an unknown client or redirect URI, a rate limit) never reaches Musubi:
 osn-api renders a page on its own origin (`renderAuthorizeErrorPage`,
-`osn/api/src/routes/auth/oidc.ts`). It is drawn as `/authorize`'s ended card,
-in inline CSS, since it cannot load this app's stylesheet: `--background`,
+`osn/api/src/routes/auth/oidc.ts`). It copies `/authorize`'s ended card,
+heading and line, without its link: no "Go to Musubi" and no legal foot. Its
+look is inline CSS, since it cannot load this app's stylesheet: `--background`,
 `--foreground`, `--card`, `--muted-foreground` and `--border` copied from
 `App.css`'s `:root` and `.dark`, the SF Pro stack at 13/18 and -0.15px, the
 `h1` at 14/20 and 500, a 16px-cornered card padded 24px on the hairline, in a
-`28rem` column padded 40px and 24px. Dark unless the system asks for light,
+`28rem` column padded 40px and 24px and centred in the dynamic viewport's
+height (`100dvh`, `100vh` where that is unknown), with `text-size-adjust`
+held at 100% as Tailwind's base holds it here. Dark unless the system asks for light,
 as `index.html` resolves no preference; a theme chosen here cannot reach that
 origin. Its words name the trouble and never print the error code. A change
 to these colours fails the E2E flow `musubi-authorize`, which compares the
