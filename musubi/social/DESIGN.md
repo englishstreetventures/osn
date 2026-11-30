@@ -101,9 +101,9 @@ Three hues, each held to its uses:
   notice's own wash (`ui-warn/5`, edged `ui-warn/20`). Everywhere else warn
   is a border and a wash, never ink. Uses today: the legal pages' draft
   notice (`Notice tone="warn" size="sm"`, `LegalDocument.tsx`);
-  `RecoveryCodesView`'s "You don't have any recovery codes yet." and
-  `PasskeysView`'s "You don't have any passkeys yet." (both
-  `Notice tone="warn" size="sm"`); and the security-events banner (`border-ui-warn/40 bg-ui-warn/10`, in
+  `RecoveryCodesView`'s "You don't have any recovery codes yet.", its
+  running-low line and its used-every-code line, and `PasskeysView`'s
+  "You don't have any passkeys yet." (all `Notice tone="warn" size="sm"`); and the security-events banner (`border-ui-warn/40 bg-ui-warn/10`, in
   `@osn/auth-ui`'s `SecurityEventsBanner`), a wash with no warn ink.
 - **Red** — `--destructive`. Remove and delete: the `destructive` Button (red
   fill, at rest) and `ghostDanger` (red ink on hover only, with no hover fill — red text never
