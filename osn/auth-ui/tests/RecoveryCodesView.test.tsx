@@ -23,8 +23,9 @@ withoutAnimations();
  *  - generate failures surface an inline error without rendering any codes
  *  - a failed status read never blocks generation, but still warns before it
  *
- * happy-dom ships no `window.confirm`, so every test stubs it. The default
- * answer is "yes" — tests that care about the prompt override it.
+ * The question before leaving unsaved codes, the copy row and the layout are
+ * walked in a real browser, in Musubi:
+ * `musubi/social/tests/pages/SettingsPage.recovery-codes.browser.test.tsx`.
  */
 
 interface ClientStub {
@@ -130,7 +131,6 @@ describe("RecoveryCodesView", () => {
   beforeEach(() => {
     stub = makeClientStub();
     stepUp = makeStepUpStub();
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   });
 
   afterEach(() => {
@@ -448,7 +448,6 @@ describe("RecoveryCodesView — under a host's Suspense", () => {
   beforeEach(() => {
     stub = makeClientStub();
     stepUp = makeStepUpStub();
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   });
 
   afterEach(() => {

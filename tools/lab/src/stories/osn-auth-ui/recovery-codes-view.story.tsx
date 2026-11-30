@@ -6,9 +6,11 @@ import { Gallery } from "../design-system/chrome.tsx";
 import { ADDED, failed, never, SettingsCard, stepUpClient } from "./settings-bench.tsx";
 
 /**
- * Settings → Security's recovery codes, in musubi's card. Its heading is the
- * host's. "Generate new codes" opens the dialog that asks first, a bottom
- * sheet below `md`; its Generate opens the step-up sheet, which holds there.
+ * Settings → Security's recovery codes, in musubi's card, with the view's own
+ * heading and intro. "Generate new codes" opens the dialog that asks first, a
+ * bottom sheet below `md`; its Generate opens the step-up sheet, which holds
+ * there. New codes, Copy and the question before leaving them follow a
+ * step-up, so the lab draws none: Musubi's browser test walks them.
  */
 export const meta = { title: "osn/auth-ui/RecoveryCodesView", layout: "padded" as const };
 
@@ -45,9 +47,31 @@ export const CodesHeld: Story = {
   render: () => (
     <Gallery
       title="osn/auth-ui RecoveryCodesView — codes held"
-      intro="Seven of ten unused. Generate new codes asks first, in a sheet."
+      intro="Seven of ten unused. Generate new codes, secondary at its own width, asks first, in a sheet."
     >
       {panel(() => Promise.resolve({ active: 7, total: 10, generatedAt: ADDED }))}
+    </Gallery>
+  ),
+};
+
+export const RunningLow: Story = {
+  render: () => (
+    <Gallery
+      title="osn/auth-ui RecoveryCodesView — running low"
+      intro="Three of ten unused: the count, then a warn notice to make a new set."
+    >
+      {panel(() => Promise.resolve({ active: 3, total: 10, generatedAt: ADDED }))}
+    </Gallery>
+  ),
+};
+
+export const UsedUp: Story = {
+  render: () => (
+    <Gallery
+      title="osn/auth-ui RecoveryCodesView — every code used"
+      intro="None of ten left: the count, then the notice that every code is used."
+    >
+      {panel(() => Promise.resolve({ active: 0, total: 10, generatedAt: ADDED }))}
     </Gallery>
   ),
 };
@@ -56,7 +80,7 @@ export const NoCodes: Story = {
   render: () => (
     <Gallery
       title="osn/auth-ui RecoveryCodesView — no codes"
-      intro="An account with none: a warn notice, not red text."
+      intro="An account with none: a warn notice, not red text, and Generate filled."
     >
       {panel(() => Promise.resolve({ active: 0, total: 0, generatedAt: null }))}
     </Gallery>
