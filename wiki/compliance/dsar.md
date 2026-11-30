@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-01
 ---
 
 # DSAR Runbook
@@ -94,7 +94,12 @@ Auth: bearer access token + step-up token. Rate-limit: 1 export per 24 h per acc
 
 ### Art. 16 — Rectification
 
-Most fields are user-editable in `@musubi/social` (handle change, displayName, avatar, email change, a passkey's name — whose default the server sets at enrolment from fixed words (the authenticator's kind, the enrolling browser's coarse User-Agent label, or "Passkey", numbered on a clash), and the person renames in Musubi's Security settings). For non-editable fields (security_events metadata, sessions ua_label) — these are observed facts, not user-supplied data; rectification right is narrower under GDPR Recital 65 ("inaccuracy" must be the data itself). Document the refusal under "Refusals" if challenged.
+Two fields are user-editable in `@musubi/social`, both in Settings → Security:
+
+- **The account's email.** "Change email" mails a link to the new address; once its reader picks the number the tab shows, the person confirms it's them with a passkey or a link to the current address (`email_change` step-up, [[step-up]]), and the account moves. The change revokes every other session, mails the old address, and is recorded in `email_changes` (two changes in 7 days at most; [[email-links#Email change]]). Settings → Account says where to change it.
+- **A passkey's name**, whose default the server sets at enrolment from fixed words (the authenticator's kind, the enrolling browser's coarse User-Agent label, or "Passkey", numbered on a clash).
+
+A profile's handle, display name and avatar are set when the profile is made, and Musubi offers no edit of them. For non-editable fields (security_events metadata, sessions ua_label) — these are observed facts, not user-supplied data; rectification right is narrower under GDPR Recital 65 ("inaccuracy" must be the data itself). Document the refusal under "Refusals" if challenged.
 
 ### Art. 17 — Right of erasure
 
