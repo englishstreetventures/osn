@@ -1,5 +1,5 @@
 import { Card } from "@shared/ui/ui/card";
-import { type JSX, Show } from "solid-js";
+import { For, type JSX, Show } from "solid-js";
 
 /**
  * One row of a Settings panel's list: a passkey, the authenticator app, a
@@ -8,7 +8,9 @@ import { type JSX, Show } from "solid-js";
  * actions sit at the row's end beside the words; below `md` they sit under
  * them, 12px down, so the words take the card's whole width on a phone. Each
  * meta line is one line, so a row whose name fits on one is one height at
- * each width, and `RowPlaceholder` holds that height. Internal to this package.
+ * each width, and `RowPlaceholder` holds that height. A row given one meta
+ * line (an authenticator with no added day, which the server never sends for
+ * one set up) is a line shorter. Internal to this package.
  */
 export function SettingsRow(props: {
   /** The name, in the row's name type. May hold a note such as "(synced)". */
@@ -22,8 +24,11 @@ export function SettingsRow(props: {
    * they sit: at the row's end from `md`, under the words below it.
    */
   editorActions?: JSX.Element;
-  /** The two meta lines: when it was added, then when it was last used. */
-  meta: readonly [string, string];
+  /**
+   * The meta lines: when it was added, then when it was last used; the second
+   * alone when the first is not known.
+   */
+  meta: readonly [string] | readonly [string, string];
   /**
    * The row's buttons: `outline`, `sm`, 40px tall below `md` (`max-md:h-10`),
    * each named for the row ("Remove Work laptop"). Or, on a row nothing can be
@@ -49,8 +54,9 @@ export function SettingsRow(props: {
         >
           {props.editor}
         </Show>
-        <span class="text-ui-xs text-ui-ink-secondary">{props.meta[0]}</span>
-        <span class="text-ui-xs text-ui-ink-secondary">{props.meta[1]}</span>
+        <For each={props.meta}>
+          {(line) => <span class="text-ui-xs text-ui-ink-secondary">{line}</span>}
+        </For>
       </div>
       <div class="flex shrink-0 gap-2 max-md:self-start">
         <Show when={props.editing} fallback={props.actions}>

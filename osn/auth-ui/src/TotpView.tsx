@@ -16,6 +16,8 @@ import { OtpInput } from "@shared/ui/ui/otp-input";
 import { QrCode } from "@shared/ui/ui/qr-code";
 import { createSignal, createUniqueId, onCleanup, Show } from "solid-js";
 
+import { createCopy } from "./clipboard";
+import { dayDate, lastUsedLine } from "./dates";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
 import { LoadFailed } from "./LoadFailed";
 import { RowPlaceholder } from "./RowPlaceholder";
@@ -35,11 +37,19 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  *   it, `GET /totp/status` does not, and there is no second read anywhere. It
  *   lives in one signal that is cleared on success, on cancel and on unmount,
  *   so the only window in which it exists in this component is the one where
- *   the user is looking at it.
+ *   the user is looking at it. It leaves the page only when the person asks:
+ *   Copy, or a copy of a selection inside the key, puts it on the clipboard
+ *   without its spaces. Nothing clears it from there later: the page cannot
+ *   read the clipboard to see whether it still holds the key without asking
+ *   for a permission, and writing over it blind would throw away whatever the
+ *   person copied since. A device name that holds the key is refused, so the
+ *   key never becomes a label stored and shown in plain text.
  * - **The base32 key is the QR's text alternative**, which is why it is
  *   selectable text rather than part of the picture. Somebody using a screen
  *   reader, a desktop authenticator, or a phone that cannot photograph its own
- *   screen types it in; the QR is the shortcut, not the path.
+ *   screen types it in; the QR is the shortcut, not the path. It is drawn in
+ *   groups of four, a space between, so it is read aloud and typed a group at
+ *   a time and a line breaks only between groups.
  * - Enrolling and removing are both step-up gated for the reason passkey
  *   registration is: a stolen access token must not silently bind an
  *   attacker's authenticator, and must not silently remove the real one.
@@ -76,9 +86,37 @@ export interface TotpViewProps {
 
 type Pending = "enroll" | "disable" | null;
 
-function formatTs(ts: number | null): string {
-  if (ts === null) return "never";
-  return new Date(ts * 1000).toLocaleString();
+const KEY_COPY_FAILED = "Couldn't copy the setup key. Copy it by hand.";
+const NAME_HOLDS_KEY = "That's your setup key. Name the device, or leave this blank.";
+
+/** The setup key in groups of four, a space between. */
+function groupsOfFour(key: string): string {
+  return key.match(/.{1,4}/g)?.join(" ") ?? key;
+}
+
+/** Whether a device name holds the key, however it was spaced or cased. */
+function holdsKey(name: string, key: string): boolean {
+  const squeeze = (text: string) => text.replace(/[\s-]/g, "").toUpperCase();
+  return squeeze(name).includes(squeeze(key));
+}
+
+/**
+ * A copy of a selection inside the key takes the key without its spaces, as
+ * Copy does. A selection that reaches outside it is copied as the browser
+ * would.
+ */
+function copyKeyWithoutSpaces(event: ClipboardEvent & { currentTarget: HTMLElement }) {
+  const selection = document.getSelection();
+  if (!event.clipboardData || !selection || selection.rangeCount === 0) return;
+  if (!event.currentTarget.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", selection.toString().replace(/\s+/g, ""));
+}
+
+/** The row's meta lines, in the passkey rows' words; no "Added" line without its day. */
+function metaLines(status: TotpStatus): readonly [string] | readonly [string, string] {
+  const used = lastUsedLine(status.lastUsedAt);
+  return status.createdAt === null ? [used] : [`Added ${dayDate(status.createdAt)}`, used];
 }
 
 export function TotpView(props: TotpViewProps) {
@@ -109,11 +147,27 @@ export function TotpView(props: TotpViewProps) {
   const codeError = () => (error()?.code ? error() : null);
   const codeLabelId = createUniqueId();
   const codeErrorId = createUniqueId();
+  const keyLabelId = createUniqueId();
+  // A device name that holds the key: refused here, under the name field.
+  const [nameError, setNameError] = createSignal(false);
+  const nameErrorId = createUniqueId();
+  let nameInput: HTMLInputElement | undefined;
+  // The key's Copy: "Copied" beside it, or the refused line above it. Held
+  // across panels, so a second panel's first "Copied" is still read out.
+  const clip = createCopy(KEY_COPY_FAILED);
 
   function clearEnrollment() {
     setEnrollment(null);
     setCode("");
     setLabel("");
+    setNameError(false);
+    clip.reset();
+  }
+
+  function copyKey() {
+    const shown = enrollment();
+    if (!shown) return;
+    void clip.copy(shown.totpSecret, () => enrollment() === shown);
   }
 
   onCleanup(clearEnrollment);
@@ -198,7 +252,13 @@ export function TotpView(props: TotpViewProps) {
   }
 
   async function confirmEnrollment() {
-    if (busy() || code().length !== 6) return;
+    const shown = enrollment();
+    if (busy() || code().length !== 6 || !shown) return;
+    if (holdsKey(label(), shown.totpSecret)) {
+      setNameError(true);
+      nameInput?.focus();
+      return;
+    }
     setBusy(true);
     setError(null);
     // The confirm runs no step-up: the one before the enrolment began did.
@@ -228,8 +288,11 @@ export function TotpView(props: TotpViewProps) {
 
   return (
     <div class="flex flex-col gap-3">
-      {/* The action goes under the heading when the two do not fit on one line. */}
-      <div class="flex flex-wrap items-center justify-between gap-2">
+      {/* The heading, the intro, then the action: a phone's order. Below `md`
+          the intro takes the row's whole width, so the action sits under it
+          at its own width. From `md` the intro goes last, so the action sits
+          beside the heading, and still wraps under it when the two do not fit. */}
+      <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-3">
         <h2
           ref={setHeading}
           tabindex="-1"
@@ -237,6 +300,10 @@ export function TotpView(props: TotpViewProps) {
         >
           Authenticator app
         </h2>
+        <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary basis-full md:order-last">
+          A six-digit code from an app on your phone. It needs neither your email nor the device
+          holding your passkey, so it works when both are out of reach.
+        </p>
         <Show when={current()?.enrolled === false && enrollment() === null}>
           <Button
             size="sm"
@@ -249,11 +316,6 @@ export function TotpView(props: TotpViewProps) {
           </Button>
         </Show>
       </div>
-
-      <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary">
-        A six-digit code from an app on your phone. It needs neither your email nor the device
-        holding your passkey, so it works when both are out of reach.
-      </p>
 
       <Show when={!error()?.code && error()}>
         {(line) => (
@@ -288,10 +350,7 @@ export function TotpView(props: TotpViewProps) {
           <Show when={current()?.enrolled === true}>
             <SettingsRow
               name={appName()}
-              meta={[
-                `Added ${formatTs(current()?.createdAt ?? null)}`,
-                `Last used ${formatTs(current()?.lastUsedAt ?? null)}`,
-              ]}
+              meta={metaLines(current()!)}
               actions={
                 <Button
                   variant="outline"
@@ -333,29 +392,77 @@ export function TotpView(props: TotpViewProps) {
               label="QR code to set up your authenticator app. If you can't scan it, use the setup key below."
             />
 
-            <div class="flex flex-col gap-1.5">
-              <span class={labelVariants()} id="totp-setup-key-label">
+            {/* The key, its Copy and what the copy did, named together by the
+                label: `code` takes no name of its own. */}
+            <div role="group" aria-labelledby={keyLabelId} class="flex flex-col gap-1.5">
+              <span class={labelVariants()} id={keyLabelId}>
                 Or enter this setup key by hand
               </span>
               {/* Selectable text, not an image: this is the QR's text
-                  alternative and the only path for anyone who cannot scan. */}
+                  alternative and the only path for anyone who cannot scan.
+                  Two lines on a phone break evenly, four groups each. */}
               <code
-                class="bg-ui-surface-sunk rounded-ui-md font-ui-mono text-ui-sm text-ui-ink px-3 py-2 break-all select-all"
-                aria-labelledby="totp-setup-key-label"
+                translate="no"
+                class="bg-ui-surface-sunk rounded-ui-md font-ui-mono text-ui-sm text-ui-ink px-3 py-2 text-balance select-all"
+                onCopy={copyKeyWithoutSpaces}
               >
-                {secret().totpSecret}
+                {groupsOfFour(secret().totpSecret)}
               </code>
+              <Show when={clip.failure()}>
+                {(line) => (
+                  <Notice tone="danger" size="inline" alert>
+                    {line()}
+                  </Notice>
+                )}
+              </Show>
+              {/* "Copied" is said beside Copy, outside it (a button's content
+                  is not reliably read out), by a region drawn before any copy
+                  so the word arriving is announced. On the button's own row,
+                  so nothing moves as it comes and goes. */}
+              <div class="mt-1.5 flex items-center gap-3">
+                <Button
+                  variant="outline"
+                  class="max-md:h-10"
+                  onClick={copyKey}
+                  aria-label="Copy setup key"
+                >
+                  Copy
+                </Button>
+                <output
+                  aria-live="polite"
+                  aria-atomic="true"
+                  class="text-ui-sm leading-ui-snug text-ui-ink-secondary"
+                >
+                  {clip.said()}
+                </output>
+              </div>
             </div>
 
             <Field labelTreatment="plain" label="Name this device (optional)">
               {(field) => (
-                <Input
-                  {...field}
-                  value={label()}
-                  maxLength={64}
-                  placeholder="iPhone"
-                  onInput={(e) => setLabel(e.currentTarget.value)}
-                />
+                <>
+                  <Input
+                    ref={nameInput}
+                    id={field.id}
+                    aria-describedby={describedBy(
+                      field["aria-describedby"],
+                      nameError() && nameErrorId,
+                    )}
+                    aria-invalid={nameError() || undefined}
+                    value={label()}
+                    maxLength={64}
+                    placeholder="iPhone"
+                    onInput={(e) => {
+                      setLabel(e.currentTarget.value);
+                      setNameError(false);
+                    }}
+                  />
+                  <Show when={nameError()}>
+                    <Notice tone="danger" size="inline" alert id={nameErrorId}>
+                      {NAME_HOLDS_KEY}
+                    </Notice>
+                  </Show>
+                </>
               )}
             </Field>
 

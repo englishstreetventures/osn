@@ -40,3 +40,8 @@ export function daysAgo(unixSeconds: number, now: Date = new Date()): string {
   if (months < 12) return relativeCount.format(-months, "month");
   return relativeCount.format(-Math.max(1, Math.floor(days / 365)), "year");
 }
+
+/** A row's "last used" line: how many days ago, never a time; "Never used" for none. */
+export function lastUsedLine(unixSeconds: number | null): string {
+  return unixSeconds === null ? "Never used" : `Last used ${daysAgo(unixSeconds)}`;
+}

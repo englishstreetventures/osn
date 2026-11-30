@@ -1038,8 +1038,19 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   let secret = "";
   await flow.step("add an authenticator app: the setup key", async () => {
-    secret = (await page.getByLabel("Or enter this setup key by hand").textContent()) ?? "";
+    // The group the label names holds the key, in fours; `totpCode` takes
+    // the spaces out.
+    secret =
+      (await page
+        .getByRole("group", { name: "Or enter this setup key by hand" })
+        .locator("code")
+        .textContent()) ?? "";
   });
+  flow.check(
+    "totp: the setup key reads in groups of four",
+    true,
+    /^(?:[A-Z2-7]{4} ){7}[A-Z2-7]{4}$/.test(secret),
+  );
   await totpSetupSurfaces(flow, page);
   await otpDigitSurfaces(
     flow,

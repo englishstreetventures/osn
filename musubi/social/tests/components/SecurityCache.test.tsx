@@ -168,6 +168,8 @@ vi.mock("../../src/lib/webauthn-registration", () => ({
 vi.mock("@shared/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const SECRET = vi.hoisted(() => "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP");
+/** The setup key as the panel draws it: groups of four, a space between. */
+const KEY_SHOWN = "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP";
 const CODES = vi.hoisted(() =>
   Array.from({ length: 10 }, (_, i) => `abcd-efgh-ijkl-${String(i).padStart(4, "0")}`),
 );
@@ -379,7 +381,7 @@ describe("a write, then the tab shown again before its reads land", () => {
     await landed();
     fireEvent.click(await screen.findByRole("button", { name: "Add an authenticator app" }));
     await passStepUp();
-    await screen.findByText(SECRET);
+    await screen.findByText(KEY_SHOWN);
     const boxes = screen.getAllByLabelText(/^Digit \d$/);
     for (const [i, ch] of [..."123456"].entries()) {
       fireEvent.input(boxes[i]!, { target: { value: ch } });
@@ -874,7 +876,7 @@ describe("a step-up with no write after it", () => {
     const before = server.reads.passkeys!;
     fireEvent.click(await screen.findByRole("button", { name: "Add an authenticator app" }));
     await passStepUp();
-    await screen.findByText(SECRET);
+    await screen.findByText(KEY_SHOWN);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(server.reads.passkeys).toBe(before + 1));
     await waitFor(() => expect(screen.queryAllByText(/^Never used$/)).toHaveLength(1));
@@ -887,7 +889,7 @@ describe("a confirm that runs no step-up", () => {
     await landed();
     fireEvent.click(await screen.findByRole("button", { name: "Add an authenticator app" }));
     await passStepUp();
-    await screen.findByText(SECRET);
+    await screen.findByText(KEY_SHOWN);
     await settle();
     const before = { ...server.reads };
     const boxes = screen.getAllByLabelText(/^Digit \d$/);
@@ -913,7 +915,7 @@ describe("a write's end, told once", () => {
     await landed();
     fireEvent.click(await screen.findByRole("button", { name: "Add an authenticator app" }));
     await passStepUp();
-    await screen.findByText(SECRET);
+    await screen.findByText(KEY_SHOWN);
     await settle();
     const before = server.reads.totp!;
     const boxes = screen.getAllByLabelText(/^Digit \d$/);
@@ -950,7 +952,7 @@ describe("what never enters the cache", () => {
     await landed();
     fireEvent.click(await screen.findByRole("button", { name: "Add an authenticator app" }));
     await passStepUp();
-    await screen.findByText(SECRET);
+    await screen.findByText(KEY_SHOWN);
     const boxes = screen.getAllByLabelText(/^Digit \d$/);
     for (const [i, ch] of [..."123456"].entries()) {
       fireEvent.input(boxes[i]!, { target: { value: ch } });

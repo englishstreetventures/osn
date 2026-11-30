@@ -12,7 +12,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 
-import { dayDate, daysAgo } from "./dates";
+import { dayDate, lastUsedLine } from "./dates";
 import { fieldError, plainError, type FieldError } from "./error-lines";
 import { LoadFailed } from "./LoadFailed";
 import { describePasskeyError } from "./passkey-errors";
@@ -93,11 +93,6 @@ export interface PasskeysViewProps {
    * Omitted, the view reads `client.list()` itself.
    */
   read?: SettingsRead<PasskeySummary[]>;
-}
-
-/** A row's "last used" line: how many days ago, never a time. */
-function lastUsedLine(ts: number | null): string {
-  return ts === null ? "Never used" : `Last used ${daysAgo(ts)}`;
 }
 
 /** The step-up sheet's title: a removal names it; the rest take the sheet's own. */
