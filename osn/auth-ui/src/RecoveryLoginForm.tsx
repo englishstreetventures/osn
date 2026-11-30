@@ -118,6 +118,8 @@ interface RecoveryLoginFormBaseProps {
    * challenge and rides the token on `/login/recovery/email/begin`.
    */
   turnstileSiteKey?: string;
+  /** Colour scheme of the Turnstile challenge: the host's theme, else the device's (`"auto"`). */
+  turnstileTheme?: "light" | "dark" | "auto";
   /**
    * The product the recovery email is about, named on the emailed link's
    * waiting screen where it says to look in the junk or spam folder.
@@ -1096,6 +1098,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                 </Field>
                 <TurnstileWidget
                   siteKey={props.turnstileSiteKey}
+                  theme={props.turnstileTheme}
                   onToken={setTurnstileToken}
                   onReady={(c) => (resetTurnstile = c.reset)}
                   alternative="A recovery code doesn't need this challenge: go back and choose “Use a recovery code”."

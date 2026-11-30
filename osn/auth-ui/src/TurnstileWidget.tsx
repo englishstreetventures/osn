@@ -1,4 +1,4 @@
-import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
 
 import { LoadFailed } from "./LoadFailed";
 
@@ -153,6 +153,12 @@ export interface TurnstileWidgetProps {
    * as on `Register`.
    */
   alternative?: string;
+  /**
+   * The challenge's colour scheme. `"auto"` (the default) follows the device;
+   * a host with a theme of its own passes that, so the challenge matches the
+   * page. Turnstile fixes the theme at render time, so a change while the
+   * challenge is shown draws it again, with a fresh token.
+   */
   theme?: "light" | "dark" | "auto";
   class?: string;
 }
@@ -247,6 +253,20 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   }
 
   onMount(show);
+
+  // Turnstile has no call to change a drawn widget's theme: draw it again.
+  createEffect(
+    on(
+      () => props.theme,
+      () => {
+        if (disposed || !container) return;
+        props.onToken(null);
+        removeWidget();
+        show();
+      },
+      { defer: true },
+    ),
+  );
 
   onCleanup(() => {
     disposed = true;
