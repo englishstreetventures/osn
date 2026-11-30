@@ -137,6 +137,10 @@ on the live widget instance (no re-render, no new iframe), and the fresh token
 arrives on the existing `onToken` callback. `SignIn` and `Register` call it
 immediately after each token-consuming `/begin` call.
 
+A change of theme draws the widget again, but only while it is unsolved: an
+unsolved challenge has no token to lose, and a solved one keeps its token until
+its next draw.
+
 **Login-loop regression (fixed):** before this wiring, once the prod sitekey +
 secret went live (**#160**), the organiser `SignIn` form replayed its redeemed
 token on every retry → `/login/passkey/begin` returned `turnstile_failed` → the
