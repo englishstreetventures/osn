@@ -165,11 +165,18 @@ export function SettingsPage() {
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
+              <Label tone="muted" size="sm" for="settings-handle">
                 Handle
               </Label>
-              <Input value={`@${claims().handle ?? ""}`} disabled />
-              <p class="text-muted-foreground text-meta">Handles cannot be changed.</p>
+              <Input
+                id="settings-handle"
+                value={`@${claims().handle ?? ""}`}
+                disabled
+                aria-describedby="settings-handle-note"
+              />
+              <p id="settings-handle-note" class="text-muted-foreground text-meta">
+                Handles cannot be changed.
+              </p>
             </div>
 
             <ProfilesSection />
@@ -180,18 +187,30 @@ export function SettingsPage() {
         <Show when={section() === "account"}>
           <Card padding="md" class="flex flex-col gap-5">
             <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
+              <Label tone="muted" size="sm" for="settings-email">
                 Email
               </Label>
-              <Input value={accountEmail() ?? ""} disabled />
-              <p class="text-muted-foreground text-meta">Change it in Security.</p>
+              <Input
+                id="settings-email"
+                value={accountEmail() ?? ""}
+                disabled
+                aria-describedby="settings-email-note"
+              />
+              <p id="settings-email-note" class="text-muted-foreground text-meta">
+                Change it in Security.
+              </p>
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
+              <Label tone="muted" size="sm" for="settings-profile-id">
                 Profile ID
               </Label>
-              <Input value={claims().profileId ?? ""} disabled face="code" />
+              <Input
+                id="settings-profile-id"
+                value={claims().profileId ?? ""}
+                disabled
+                face="code"
+              />
             </div>
 
             <section aria-labelledby="settings-your-data" class="border-t pt-4">
