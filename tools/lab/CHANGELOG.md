@@ -1,5 +1,15 @@
 # @tools/lab
 
+## 0.3.109
+
+### Patch Changes
+
+- 7bf6464: `shared/ui/overlays/DialogBottomSheet` shows a `Dialog` with `presentation="bottom"`.
+- Updated dependencies [7bf6464]
+- Updated dependencies [9abc079]
+  - @shared/ui@0.22.0
+  - @osn/auth-ui@7.6.2
+
 ## 0.3.108
 
 ### Patch Changes

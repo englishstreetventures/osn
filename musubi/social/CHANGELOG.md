@@ -1,5 +1,15 @@
 # @osn/social
 
+## 0.33.1
+
+### Patch Changes
+
+- 7bf6464: `ResponsiveDialogContent` passes its focus hooks to `DialogContent` by name, now that `DialogContent`'s type names them.
+- Updated dependencies [7bf6464]
+- Updated dependencies [9abc079]
+  - @shared/ui@0.22.0
+  - @osn/auth-ui@7.6.2
+
 ## 0.33.0
 
 ### Minor Changes

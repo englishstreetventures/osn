@@ -1,5 +1,12 @@
 # @shared/ui
 
+## 0.22.0
+
+### Minor Changes
+
+- 7bf6464: `DialogContent` takes `presentation="bottom"`: a bottom sheet at every width, with the same place, corners, safe-area inset, slide, scrim and drag-to-close as `presentation="sheet"` below `md`, for a caller that decides for itself when a sheet is wanted.
+- 9abc079: `Stat` draws its figure in the working face (`--ui-font-body`), light and tabular, rather than the display face, whose old-style 0 reads as the letter O; and takes `size="lg"` for the figure a page leads with.
+
 ## 0.21.0
 
 ### Minor Changes
