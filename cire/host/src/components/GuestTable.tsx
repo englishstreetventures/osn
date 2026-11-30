@@ -278,16 +278,21 @@ interface GuestTableProps {
  */
 const TABLE_MIN_REM = { plusOnes: 47, plain: 41 } as const;
 
-/** Where a focused control in a household's rows must stay below: the top bar,
- *  the view bar, the head strip when there is one, and the household's bar,
- *  and a rem more, because a switch's focusable input sits inside its label,
- *  below the track's top edge. */
-const ROWS_SCROLL_MARGIN =
-  "[&_:is(button,input,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px)+var(--hh-bar-h)+1rem)]";
+/**
+ * The stuck stack a household sits under: the top bar, the view bar, and the
+ * head strip when there is one. Set once, as `--hh-stack`, on the households'
+ * frame (`householdFrame`): a household's bar sticks at it, a focused
+ * control's scroll margin counts from it, and the list drawn near the screen
+ * reads where its rows meet the stack from it, so the three cannot part.
+ */
+const HOUSEHOLD_STACK_VAR =
+  "[--hh-stack:calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))]";
 
-/** The stuck stack a household's rows sit under: the top bar, the view bar,
- *  and the head strip when there is one. */
-const HOUSEHOLD_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px) + var(--heads-h, 0px))";
+/** Where a focused control in a household's rows must stay below: the stuck
+ *  stack and the household's bar, and a rem more, because a switch's
+ *  focusable input sits inside its label, below the track's top edge. */
+const ROWS_SCROLL_MARGIN =
+  "[&_:is(button,input,a,[tabindex])]:scroll-mt-[calc(var(--hh-stack)+var(--hh-bar-h)+1rem)]";
 
 /**
  * A household's height before it is drawn, per layout: its bar and rules,
@@ -301,7 +306,7 @@ const HOUSEHOLD_GUESS = {
 
 /** One row of a household's bar: its name and state, then what can be done. */
 const HOUSEHOLD_BAR =
-  "border-border bg-surface sticky top-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))] z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap";
+  "border-border bg-surface sticky top-(--hh-stack) z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap";
 
 /**
  * What the households draw hollow from while they load (`SkeletonOutline`):
@@ -1530,7 +1535,10 @@ export default function GuestTable(props: GuestTableProps) {
    */
   function householdFrame(rows: JSX.Element) {
     return (
-      <div data-household-list class="border-border flex flex-col rounded-sm border">
+      <div
+        data-household-list
+        class={`border-border flex flex-col rounded-sm border ${HOUSEHOLD_STACK_VAR}`}
+      >
         {/* The column heads, once for the whole list, stuck under the
           view bar. A table of its own with the households' columns, so
           it lines up with every one of them; hidden from assistive
@@ -1590,7 +1598,7 @@ export default function GuestTable(props: GuestTableProps) {
         const key = keyOfFamily(menuHeld());
         return key === undefined ? [] : [key];
       },
-      stack: HOUSEHOLD_STACK,
+      stack: "var(--hh-stack)",
     });
     scrollList = windowed.scrollBy;
     onCleanup(() => {
