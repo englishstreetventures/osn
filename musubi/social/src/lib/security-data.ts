@@ -45,15 +45,16 @@ export const sessionList = pageQuery(
   PAGE_DATA.sessions,
   async () => (await sessionsClient.list()).sessions,
   (value) => value.length,
+  // As the panel draws them, this device's first: its row ends in a tag, the
+  // others in a Sign out, and below `md` the two differ in height.
+  (value) => [
+    ...value.filter((s) => s.isCurrent).map(() => "current"),
+    ...value.filter((s) => !s.isCurrent).map(() => "other"),
+  ],
 );
 
-/** The tab's four reads, by name. */
-const SECURITY_PAGES = [
-  PAGE_DATA.passkeys,
-  PAGE_DATA.authenticator,
-  PAGE_DATA.recoveryCodes,
-  PAGE_DATA.sessions,
-];
+/** The tab's three factor reads, by name: a step-up moves one of their "Last used". */
+const FACTOR_PAGES = [PAGE_DATA.passkeys, PAGE_DATA.authenticator, PAGE_DATA.recoveryCodes];
 
 /**
  * `query` as the `@osn/auth-ui` view reads it. Call it in the component that
@@ -61,11 +62,14 @@ const SECURITY_PAGES = [
  *
  * A write's end: an exact outcome is written into the rows at once, an
  * unchanged end leaves them, anything else forgets them, so no screen shows a row the write
- * may have changed. Then all four reads are read again — now for those on
- * screen, at their next show for the rest — since a write here runs a step-up
- * first, which moves the "Last used" of the factor it used, and a passkey
- * added or removed signs every other device out; a write that ran none (an
- * enrolment's confirm, a device signed out) reads only its own.
+ * may have changed. Then the three factor reads are read again — now for those
+ * on screen, at their next show for the rest — since a write here runs a
+ * step-up first, which moves the "Last used" of the factor it used; a write
+ * that ran none (an enrolment's confirm, a device signed out) reads only its
+ * own. `alsoChanges` names the reads a write through this query changes
+ * besides its own, read again after each of its writes: a passkey added or
+ * removed signs every other device out, so the passkeys' writes name the
+ * sessions.
  *
  * When the session has changed while the write ran (a profile switch keeps
  * the tab mounted), its outcome is never written: the rows now held were read
@@ -78,7 +82,10 @@ const SECURITY_PAGES = [
  * proof: the tab gone when the write ends, or left while that read is out,
  * forgets the rows, and the next visit is a first load.
  */
-export function useSettingsRead<T>(query: PageQuery<[], T>): SettingsRead<T> {
+export function useSettingsRead<T>(
+  query: PageQuery<[], T>,
+  reads?: { readonly alsoChanges?: readonly string[] },
+): SettingsRead<T> {
   const read = query.use(() => []);
   const landed = () => read.state === "ready" || read.state === "refreshing";
   let mounted = true;
@@ -94,6 +101,7 @@ export function useSettingsRead<T>(query: PageQuery<[], T>): SettingsRead<T> {
     failure: () => (read.state === "errored" ? { error: read.error } : null),
     settled: () => read.settled(),
     rows: () => read.rows,
+    rowKinds: () => query.kinds(),
     retry: () => void query.refresh(),
     write(options) {
       const mark = scopeMark();
@@ -106,10 +114,10 @@ export function useSettingsRead<T>(query: PageQuery<[], T>): SettingsRead<T> {
         if (mark !== scopeMark() || (end === "unchanged" && !mounted) || end === "unknown") {
           query.drop();
         } else if (typeof end === "object") query.update([], end.outcome, mark);
-        // A step-up moved a factor's "Last used", on any of the three, and a
-        // passkey's change signed other devices out.
-        if (steppedUp) invalidatePages(...SECURITY_PAGES);
+        // A step-up moved a factor's "Last used", on any of the three.
+        if (steppedUp) invalidatePages(...FACTOR_PAGES);
         else query.invalidate();
+        if (reads?.alsoChanges) invalidatePages(...reads.alsoChanges);
         if (doubted && mark === scopeMark()) {
           doubtedUnder = mark;
           void (async () => {

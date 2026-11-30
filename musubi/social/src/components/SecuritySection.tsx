@@ -12,6 +12,7 @@ import {
   stepUpClient,
   totpClient,
 } from "../lib/authClients";
+import { PAGE_DATA } from "../lib/page-names";
 import { markRecoveryCodesSaved } from "../lib/recovery-codes-prompt";
 import {
   authenticatorStatus,
@@ -59,7 +60,8 @@ export interface SecuritySectionProps {
 }
 
 export default function SecuritySection(props: SecuritySectionProps) {
-  const passkeys = useSettingsRead(passkeyList);
+  // A passkey added or removed signs every other device out.
+  const passkeys = useSettingsRead(passkeyList, { alsoChanges: [PAGE_DATA.sessions] });
   const authenticator = useSettingsRead(authenticatorStatus);
   const recoveryCodes = useSettingsRead(recoveryCodesStatus);
   const sessions = useSettingsRead(sessionList);

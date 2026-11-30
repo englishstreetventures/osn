@@ -23,8 +23,13 @@ import "../../src/App.css";
  * three rows, fails its next read, and is shown again, and its three blocks
  * are as tall as the three rows that land, gaps included. One of Connected
  * apps' three carries its app's removal link, a taller row, so its blocks hold
- * each row's own height rather than one height for all.
+ * each row's own height rather than one height for all. The first of the
+ * session list's three is this device's, which ends in its tag rather than a
+ * Sign out, so its block is shorter below `md` than the other two.
  */
+
+// Which of Settings → Security's lists a case holds: the other answers at once.
+const securityHeld = vi.hoisted(() => ({ name: "passkeys" as "passkeys" | "sessions" }));
 
 const reads = vi.hoisted(() => {
   type Held = { resolve: (value: unknown) => void; reject: (err: unknown) => void };
@@ -63,8 +68,11 @@ vi.mock("../../src/lib/api", () => ({
 }));
 vi.mock("../../src/lib/authClients", () => ({
   connectionsClient: { list: () => reads.hold("apps") },
-  // Settings → Security: only the passkey list is held; the other three answer.
-  passkeysClient: { list: () => reads.hold("passkeys") },
+  // Settings → Security: only the list a case holds waits; the rest answer.
+  passkeysClient: {
+    list: () =>
+      securityHeld.name === "passkeys" ? reads.hold("passkeys") : Promise.resolve({ passkeys: [] }),
+  },
   totpClient: {
     status: () =>
       Promise.resolve({ enrolled: false, label: null, lastUsedAt: null, createdAt: null }),
@@ -74,18 +82,20 @@ vi.mock("../../src/lib/authClients", () => ({
   },
   sessionsClient: {
     list: () =>
-      Promise.resolve({
-        sessions: [
-          {
-            id: "aaaa000000000001",
-            uaLabel: "Firefox on macOS",
-            createdAt: 1_700_000_000,
-            lastUsedAt: 1_700_000_100,
-            expiresAt: 1_702_592_000,
-            isCurrent: true,
-          },
-        ],
-      }),
+      securityHeld.name === "sessions"
+        ? reads.hold("sessions")
+        : Promise.resolve({
+            sessions: [
+              {
+                id: "aaaa000000000001",
+                uaLabel: "Firefox on macOS",
+                createdAt: 1_700_000_000,
+                lastUsedAt: 1_700_000_100,
+                expiresAt: 1_702_592_000,
+                isCurrent: true,
+              },
+            ],
+          }),
   },
   stepUpClient: {},
 }));
@@ -171,6 +181,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   reads.clear();
+  securityHeld.name = "passkeys";
 });
 
 describe.each([320, 1440])("a roster's placeholder rows at %ipx", (width) => {
@@ -214,6 +225,8 @@ const DATA_PAGES: {
   Page: Component;
   rows: unknown;
   last: string;
+  /** Settings → Security's list the case holds, when it is the sessions. */
+  holds?: "sessions";
 }[] = [
   {
     title: "Connections",
@@ -287,6 +300,42 @@ const DATA_PAGES: {
     },
     last: "Key dan",
   },
+  {
+    title: "Security sessions",
+    read: "sessions",
+    Page: () => <SecuritySection profileId="prof_1" />,
+    holds: "sessions",
+    rows: {
+      sessions: three.map((handle, i) => ({
+        id: `aaaa00000000000${i}`,
+        uaLabel: `Device ${handle}`,
+        createdAt: 1_700_000_000,
+        lastUsedAt: 1_700_000_100,
+        expiresAt: 1_702_592_000,
+        isCurrent: i === 0,
+      })),
+    },
+    last: "Device dan",
+  },
+  {
+    // No row marked as this device (a cookie osn-api no longer ties to it):
+    // every row ends in a Sign out, and so does every block.
+    title: "Security sessions, none marked",
+    read: "sessions",
+    Page: () => <SecuritySection profileId="prof_1" />,
+    holds: "sessions",
+    rows: {
+      sessions: three.map((handle, i) => ({
+        id: `bbbb00000000000${i}`,
+        uaLabel: `Device ${handle}`,
+        createdAt: 1_700_000_000,
+        lastUsedAt: 1_700_000_100,
+        expiresAt: 1_702_592_000,
+        isCurrent: false,
+      })),
+    },
+    last: "Device dan",
+  },
 ];
 
 describe.each([320, 1440])("three placeholder rows after a failed read, at %ipx", (width) => {
@@ -294,7 +343,8 @@ describe.each([320, 1440])("three placeholder rows after a failed read, at %ipx"
     await page.viewport(width, 2400);
   });
 
-  it.each(DATA_PAGES)("$title", async ({ title, read, Page, rows, last }) => {
+  it.each(DATA_PAGES)("$title", async ({ title, read, Page, rows, last, holds }) => {
+    if (holds) securityHeld.name = holds;
     const [shown, setShown] = createSignal(true);
     const showAgain = () => {
       setShown(false);

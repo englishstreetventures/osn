@@ -82,6 +82,7 @@ export function SessionsView(props: SessionsViewProps) {
     return rows === undefined ? undefined : currentFirst(rows);
   });
   const ids = createMemo(() => list()?.map((row) => row.id) ?? []);
+  const placeholderKinds = () => sessions.rowKinds?.();
   const rowById = (id: string) => list()?.find((row) => row.id === id);
 
   const [error, setError] = createSignal<string | null>(null);
@@ -90,6 +91,20 @@ export function SessionsView(props: SessionsViewProps) {
   const [asking, setAsking] = createSignal(false);
   const locked = () => busy() !== null || asking();
   const sheetLineId = createUniqueId();
+  const [heading, setHeading] = createSignal<HTMLHeadingElement>();
+  let everywhereElse: HTMLButtonElement | undefined;
+  /**
+   * Focus back to "Sign out everywhere else" as the sheet closes, however it
+   * closes: the sheet has no trigger, so Kobalte would leave it on the page.
+   */
+  function onCloseAutoFocus(event: Event) {
+    if (event.defaultPrevented || !everywhereElse?.isConnected) return;
+    event.preventDefault();
+    everywhereElse.focus();
+  }
+  // `DialogContent` passes every prop on to Kobalte's `Dialog.Content`, whose
+  // focus hook this is; its own type names only a `div`'s props.
+  const focusHooks = { onCloseAutoFocus };
 
   /**
    * Runs a sign-out and tells the read how it ended: `end` reads the rows held
@@ -128,7 +143,10 @@ export function SessionsView(props: SessionsViewProps) {
           ? { outcome: (rows) => rows.filter((row) => row.id !== s.id) }
           : "unknown",
     );
-    if (answer?.revokedSelf) props.onSignedOutHere?.();
+    if (!answer) return;
+    // The pressed Sign out went with its row: focus to the panel's heading.
+    heading()?.focus();
+    if (answer.revokedSelf) props.onSignedOutHere?.();
   }
 
   async function signOutEverywhereElse() {
@@ -150,8 +168,15 @@ export function SessionsView(props: SessionsViewProps) {
     <div class="flex flex-col gap-3">
       {/* The action goes under the heading when the two do not fit on one line. */}
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <h2 class="text-ui-ink text-ui-md font-ui-title">Active sessions</h2>
+        <h2
+          ref={setHeading}
+          tabindex="-1"
+          class="text-ui-ink text-ui-md font-ui-title focus:outline-none"
+        >
+          Active sessions
+        </h2>
         <Button
+          ref={(el) => (everywhereElse = el)}
           variant="outline"
           class="max-md:h-10"
           onClick={() => {
@@ -177,8 +202,13 @@ export function SessionsView(props: SessionsViewProps) {
         <Show when={sessions.state() === "pending"}>
           <div class="flex flex-col gap-2">
             <Index each={Array.from({ length: Math.max(1, sessions.rows?.() ?? 1) })}>
-              {/* The first row is this device's, which ends in its tag. */}
-              {(_, i) => <RowPlaceholder tagged={i === 0} />}
+              {/* This device's rows end in a tag: as the host last saw them,
+                  else the first, since this device is on every list. */}
+              {(_, i) => (
+                <RowPlaceholder
+                  tagged={placeholderKinds()?.[i] === "current" || (!placeholderKinds() && i === 0)}
+                />
+              )}
             </Index>
           </div>
         </Show>
@@ -248,7 +278,12 @@ export function SessionsView(props: SessionsViewProps) {
           if (!open && busy() === null) setAsking(false);
         }}
       >
-        <DialogContent presentation="sheet" class="md:max-w-sm" dismissible={busy() === null}>
+        <DialogContent
+          presentation="sheet"
+          class="md:max-w-sm"
+          dismissible={busy() === null}
+          {...focusHooks}
+        >
           <AuthHeader host="dialog" title="Sign out every other device?" />
           <ViewStep
             host="dialog"

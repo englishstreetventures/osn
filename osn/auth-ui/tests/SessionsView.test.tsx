@@ -153,14 +153,16 @@ describe("signing out every other device", () => {
     expect(await dialogDescription(SHEET)).toMatch(/This device stays signed in/);
   });
 
-  it("does nothing when the sheet is cancelled", async () => {
+  it("does nothing when the sheet is cancelled, and gives focus back to its opener", async () => {
     await landed();
+    everywhereElse().focus();
     fireEvent.click(everywhereElse());
     const sheet = await screen.findByRole("dialog", { name: SHEET });
     fireEvent.click(within(sheet).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(stub.revokeAllOther).not.toHaveBeenCalled();
     expect(screen.getByText("Safari on iOS")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(everywhereElse()));
   });
 
   it("is busy while it runs, with Cancel held, then closes and leaves only this device", async () => {
@@ -181,6 +183,10 @@ describe("signing out every other device", () => {
     ).toBe(true);
     fireEvent.click(busy);
     expect(stub.revokeAllOther).toHaveBeenCalledTimes(1);
+    // Escape does not leave it while the call runs either.
+    fireEvent.keyDown(sheet, { key: "Escape" });
+    await Promise.resolve();
+    expect(screen.getByRole("dialog", { name: SHEET })).toBeTruthy();
 
     finish();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -252,13 +258,17 @@ describe("signing out one other device", () => {
     expect(end.outcome(sessions).map((s) => s.id)).toEqual(["cafebabe12345678"]);
   });
 
-  it("removes the row from its own read at once", async () => {
+  it("removes the row from its own read at once, and puts focus on the panel's heading", async () => {
     stub.revoke.mockResolvedValue({ revokedSelf: false });
     await landed();
     stub.list.mockReturnValue(new Promise(() => {}));
-    fireEvent.click(screen.getByRole("button", { name: "Sign out Safari on iOS" }));
+    const press = screen.getByRole("button", { name: "Sign out Safari on iOS" });
+    press.focus();
+    fireEvent.click(press);
     await waitFor(() => expect(screen.queryByText("Safari on iOS")).toBeNull());
     expect(screen.getByText("Firefox on macOS")).toBeTruthy();
+    // The pressed button went with its row; focus never falls to the page.
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Active sessions" }));
   });
 
   // Session ids change with every renewal, and osn-api finds a device by one
