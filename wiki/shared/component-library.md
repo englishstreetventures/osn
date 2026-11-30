@@ -143,11 +143,11 @@ osn/auth-ui/src/
 ├── CreateProfileForm.tsx   ← UsernameInput, ViewStep
 ├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ChangeEmailForm.tsx  ← OtpInput; the first two ViewStep, StepUpDialog AuthHeader,
 │                             RecoveryLoginForm NoPasskeyHelp
-├── TotpView.tsx            ← OtpInput, RowPlaceholder, SettingsRow, createCopy
-├── clipboard.ts            ← createCopy: a Copy's "Copied" and its refused line, for TotpView and
-│                             RecoveryCodesView (not exported)
+├── TotpView.tsx            ← OtpInput, RowPlaceholder, SettingsRow
 ├── PasskeysView.tsx  SessionsView.tsx  ← RowPlaceholder, SettingsRow
 ├── RecoveryCodesView.tsx   ← Card (the codes' well), Notice, Skeleton, createCopy; AuthHeader and ViewStep for "Generate a new set?" and "Leave without saving your codes?"
+├── clipboard.ts            ← createCopy: a Copy's "Copied" and its refused line, for TotpView and
+│                             RecoveryCodesView (not exported)
 ├── SettingsRow.tsx         ← Card: a Settings panel's row, nested in the host's card (not exported)
 ├── RowPlaceholder.tsx      ← one SettingsRow's Skeleton, a block for each width (not exported)
 ├── DialogActions.tsx       ← Button, DialogFooter — every dialog's footer: Cancel, then the action
