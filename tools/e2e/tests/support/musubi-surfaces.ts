@@ -2075,9 +2075,9 @@ export async function discoverEmptySurfaces(flow: Flow, page: Page): Promise<voi
 
 /**
  * `TotpView`'s setup panel, before the code is in: the two labels `Field`
- * cannot draw, over the setup key and over the code boxes, are spans in the
- * plain label's look, 6px above what they name. The code boxes are a group
- * named by their span, box 1 holds focus once the panel has opened after the
+ * cannot draw, the setup key's caption and the span over the code boxes, are
+ * in the plain label's look, 6px above what they name. The code boxes are a
+ * group named by their span, box 1 holds focus once the panel has opened after the
  * step-up, and on a phone the step drops its frame, so the row takes the
  * Settings card's whole column: recorded at 320 and 390px, and shot at 320.
  */

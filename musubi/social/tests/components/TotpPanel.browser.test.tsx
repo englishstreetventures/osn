@@ -23,8 +23,9 @@ import "../../src/App.css";
  * alone for the key and the copy's two outcomes.
  *
  * This tier's Chromium refuses `navigator.clipboard.writeText` (no permission
- * is granted), which is the refused copy's shot; the copied one spies the
- * write. The browser's own copy and paste work, which the selection case uses.
+ * is granted), so both copy cases set the write's answer themselves: it lands
+ * for the copied shot and is refused for the other. The browser's own copy
+ * and paste work, which the selection case uses.
  * The key is the RFC 6238 example's, a fixture.
  */
 
@@ -260,7 +261,7 @@ describe("Settings → Authenticator app at 390px, the issue's phone", () => {
 });
 
 describe("Settings → Authenticator app: a copy of a selection inside the key", () => {
-  it("is the key without its spaces, whole or in part", async () => {
+  it("is the key without its spaces, whole or in part, and as the browser copies it beyond the key", async () => {
     await security(NONE, 320, "light");
     const key = await openSetup();
     const text = key.firstChild as Text;
@@ -287,6 +288,22 @@ describe("Settings → Authenticator app: a copy of a selection inside the key",
         await userEvent.paste();
         expect(scratch.value).toBe(pasted);
       }
+      // A selection that reaches outside the key, from its caption into it,
+      // is copied as the browser copies it, spaces and all.
+      await userEvent.click(key);
+      const caption = screen.getByText(KEY_LABEL).firstChild as Text;
+      const range = document.createRange();
+      range.setStart(caption, 0);
+      range.setEnd(text, 9);
+      const selection = document.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+      await userEvent.copy();
+      scratch.value = "";
+      await userEvent.click(scratch);
+      await userEvent.paste();
+      expect(scratch.value).toContain(KEY_LABEL);
+      expect(scratch.value).toContain("JBSW Y3DP");
     } finally {
       scratch.remove();
     }
@@ -342,6 +359,8 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     const key = await openSetup();
     const text = key.firstChild as Text;
     expect(text.data).toBe(GROUPED);
+    // The key's text stays inside the well's 12px padding.
+    const well = key.getBoundingClientRect();
     const lines = new Map<number, number>();
     for (let start = 0; start < GROUPED.length; start += 5) {
       const range = document.createRange();
@@ -349,13 +368,13 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
       range.setEnd(text, start + 4);
       const rects = range.getClientRects();
       expect(rects).toHaveLength(1);
+      expect(rects[0]!.left).toBeGreaterThanOrEqual(well.left + 12 - 0.5);
+      expect(rects[0]!.right).toBeLessThanOrEqual(well.right - 12 + 0.5);
       const top = Math.round(rects[0]!.top);
       lines.set(top, (lines.get(top) ?? 0) + 1);
     }
     // One line from `md`; two even lines on a phone, four groups each.
     expect([...lines.values()]).toEqual(width < 768 ? [4, 4] : [8]);
-    const figure = screen.getByRole("figure", { name: KEY_LABEL }).getBoundingClientRect();
-    expect(key.getBoundingClientRect().right).toBeLessThanOrEqual(figure.right);
     expectNoSidewaysScroll();
     await settle();
     await shot("setup");
@@ -387,6 +406,9 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
   it("a copy the browser refused: the line above Copy, and no Copied", async () => {
     await security(NONE, width, theme);
     await openSetup();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(
+      new DOMException("Write permission denied.", "NotAllowedError"),
+    );
     await userEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
     const figure = screen.getByRole("figure", { name: KEY_LABEL });
     const line = await waitFor(() => within(figure).getByRole("alert"));

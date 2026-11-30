@@ -518,14 +518,62 @@ describe("TotpView", () => {
       }
     });
 
-    it("refuses a device name that holds the key, under the name field", async () => {
+    it("says nothing on the next panel for a write from the last one that lands there", async () => {
       totp.status.mockResolvedValue(notEnrolled);
       totp.enrollBegin.mockImplementation(async () => enrolment());
+      const lands: (() => void)[] = [];
+      const restore = stubClipboard({
+        writeText: () => new Promise<void>((resolve) => lands.push(resolve)),
+      });
+      try {
+        mount();
+        await openSetup();
+        fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
+        fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+        await waitFor(() => expect(screen.queryByText(GROUPED)).toBeNull());
+        await openSetup();
+        // The first panel's write lands while the second is on screen.
+        lands[0]!();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(screen.getByRole("status").textContent).toBe("");
+      } finally {
+        restore();
+      }
+    });
+
+    it("says a second panel's first Copied as a new message", async () => {
+      totp.status.mockResolvedValue(notEnrolled);
+      totp.enrollBegin.mockImplementation(async () => enrolment());
+      const restore = stubClipboard({ writeText: vi.fn().mockResolvedValue(undefined) });
+      try {
+        mount();
+        await openSetup();
+        fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
+        await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied"));
+        fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
+        await waitFor(() => expect(screen.queryByText(GROUPED)).toBeNull());
+        await openSetup();
+        fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
+        // VoiceOver skips a message the same as the last it read.
+        await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied\u00a0"));
+      } finally {
+        restore();
+      }
+    });
+
+    it.each([
+      ["as the panel shows it, in lower case", ` ${GROUPED.toLowerCase()} `],
+      ["with hyphens between the groups", (SECRET.match(/.{4}/g) ?? []).join("-")],
+      ["among other words", `My key ${SECRET} here`],
+    ])("refuses a device name that holds the key %s, under the name field", async (_, typed) => {
+      totp.status.mockResolvedValue(notEnrolled);
+      totp.enrollBegin.mockImplementation(async () => enrolment());
+      totp.enrollComplete.mockReturnValue(new Promise(() => {}));
       mount();
       await openSetup();
       const name = screen.getByLabelText(/Name this device/i);
-      // Pasted as the panel shows it, then typed in lower case: still the key.
-      fireEvent.input(name, { target: { value: ` ${GROUPED.toLowerCase()} ` } });
+      fireEvent.input(name, { target: { value: typed } });
       typeCode("123456");
       fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
 
@@ -535,10 +583,15 @@ describe("TotpView", () => {
       );
       expect(name.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
       expect(name.getAttribute("aria-invalid")).toBe("true");
+      expect(document.activeElement).toBe(name);
       expect(totp.enrollComplete).not.toHaveBeenCalled();
-      // The line goes as the name is changed.
+      // The line goes as the name is changed, and the fixed name goes through.
       fireEvent.input(name, { target: { value: "Pixel" } });
       expect(screen.queryByRole("alert")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
+      await waitFor(() =>
+        expect(totp.enrollComplete).toHaveBeenCalledWith({ code: "123456", label: "Pixel" }),
+      );
     });
   });
 

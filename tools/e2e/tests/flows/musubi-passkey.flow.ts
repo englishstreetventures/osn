@@ -1091,6 +1091,22 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     true,
     flow.saw("POST osn-api /totp/enroll/complete 200"),
   );
+  // The row's two lines, from the server's real status: a day in the suite's
+  // locale, never a time, and the passkey rows' words. Booleans only, so the
+  // record holds no date.
+  const appRow = removeApp.locator("xpath=../..");
+  const appAdded = (await appRow.getByText(/^Added /).textContent()) ?? "";
+  const appUsed = (await appRow.getByText(/^(Last used |Never used)/).textContent()) ?? "";
+  flow.check(
+    "totp: the row says the day it was added",
+    true,
+    /^Added \d{1,2} [A-Z][a-z]{2,3} \d{4}$/.test(appAdded),
+  );
+  flow.check(
+    "totp: the row says when it was last used, in days",
+    true,
+    /^(Last used [a-z0-9 ]+|Never used)$/.test(appUsed),
+  );
 
   // The step-up sheet asks first, with no browser dialog: titled with the
   // app, described by what removing it costs.
