@@ -127,9 +127,10 @@ would leave one person's address in storage for the next person on a shared
 device. A dismissed prompt makes no request at all.
 
 The prompt caches nothing: it reads "this account has codes" afresh on each
-sign-in and profile change. It keeps quiet on Settings → Security, where it
-points and where the panel says the same, and for the rest of the page once a
-set is saved there (Done, `markRecoveryCodesSaved` in
+sign-in and profile change. It keeps quiet on Settings, whose Security tab is
+where it points and where the panel says the same — on every tab, so a tab
+switch never moves the tabs — and for the rest of the page once a set is saved
+there (Done, `markRecoveryCodesSaved` in
 `src/lib/recovery-codes-prompt.ts`). A set made and left unsaved leaves it up:
 the person holds no code. Another device can use a code or replace the set
 at any time, and `active` drops to `0` once the last code is used, so one read
