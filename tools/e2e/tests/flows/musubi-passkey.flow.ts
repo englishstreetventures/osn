@@ -917,6 +917,13 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   // Nothing below the list moves when it lands.
   flow.check("a passkey row is as tall as its loading placeholder", placeholderHeight, rowHeight);
+  // osn-api named the sign-up's passkey after the browser that enrolled it:
+  // the suite's Chromium, on whichever system runs it.
+  flow.check(
+    "the passkey is named after the browser that added it",
+    true,
+    /^Chrome on (Linux|macOS|Windows)$/.test(passkeyName),
+  );
 
   // Each step-up below is a passkey assertion the virtual authenticator
   // answers. The code is computed from the setup key the page shows, on the

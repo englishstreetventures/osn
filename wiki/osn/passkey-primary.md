@@ -82,7 +82,9 @@ deletion:
   the enrolling request ("Safari on iOS"), else "Passkey", numbered when the
   account already holds the name ("Chrome on Windows #2")
   (`osn/api/src/services/auth/passkey-label.ts`). No caller text reaches it.
-  Rows from before it keep a null `label` and their `aaguid`.
+  Rows from before it keep a null `label` and their `aaguid`. The row's
+  `transports` keeps only a list of strings, and `storedTransports` reads any
+  other stored shape as none.
   Tests: `osn/api/tests/routes/passkey-default-name.test.ts`.
 - **Deletion.** `deletePasskey` refuses unconditionally if the delete would
   drop the account below 1 passkey (`osn/api/src/services/auth/passkey-management.ts`). Recovery

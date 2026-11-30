@@ -46,7 +46,7 @@ the compliance checklist.
 | `users.avatarUrl` | Public avatar | Art. 6(1)(b) | Same | Same | [[identity-model]] |
 | `passkeys.credentialId` | WebAuthn credential lookup | Art. 6(1)(b) | While passkey enrolled | `@osn/api` only | [[passkey-primary]] |
 | `passkeys.publicKey` | Verify WebAuthn assertions | Art. 6(1)(b) | Same | `@osn/api` only | [[passkey-primary]] |
-| `passkeys.label` | UX — a name the person can change; set at enrolment from fixed words: the authenticator's kind ("Security key") or the enrolling browser's coarse User-Agent label ("Safari on iOS"), the vocabulary `sessions.ua_label` uses | Art. 6(1)(b) | Same | `@osn/api` only | [[passkey-primary]] |
+| `passkeys.label` | UX — a name the person can change; set at enrolment from fixed words: the authenticator's kind ("Security key"), else the enrolling browser's coarse User-Agent label ("Safari on iOS", the vocabulary `sessions.ua_label` uses), else "Passkey", numbered when the account already holds the name ("… #2") | Art. 6(1)(b) | Same | `@osn/api` only | [[passkey-primary]] |
 | `passkeys.aaguid`, `backup_eligible`, `backup_state` | UX — show "synced" badge | Art. 6(1)(f) — legit interest in helpful UX | Same | `@osn/api` only | [[passkey-primary]] |
 | `passkeys.last_used_at` | UX — "Last used 2 days ago" | Art. 6(1)(f) | Same | `@osn/api` only | [[passkey-primary]] |
 | `passkeys.provenance_amr` | Security — records which kind of ceremony enrolled this credential (`webauthn`/`otp`/`totp`/`recovery`), so a credential registered under a weaker factor cannot immediately remove an older one or change the account email | Art. 6(1)(f) — legitimate interest in preventing account takeover | Same | `@osn/api` only | [[step-up]], [[passkey-primary]] |

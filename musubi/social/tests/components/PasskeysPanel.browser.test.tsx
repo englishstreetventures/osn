@@ -21,8 +21,14 @@ import "../../src/App.css";
  * `test-support/` does not resolve in the browser project.
  */
 
-const DAY = 86_400;
-const NOW = Math.floor(Date.now() / 1000);
+// Added on a fixed day, so every shot reads the same "Added …" whenever it
+// runs; used at noon three calendar days before today, so "3 days ago" holds
+// across a change of the clocks.
+const ADDED = Math.floor(new Date(2026, 9, 21, 12).getTime() / 1000);
+const today = new Date();
+const THREE_DAYS_AGO = Math.floor(
+  new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3, 12).getTime() / 1000,
+);
 
 const passkey = (id: string, label: string | null, lastUsedAt: number | null, synced = false) => ({
   id,
@@ -31,12 +37,12 @@ const passkey = (id: string, label: string | null, lastUsedAt: number | null, sy
   transports: null,
   backupEligible: synced,
   backupState: synced,
-  createdAt: NOW - 40 * DAY,
+  createdAt: ADDED,
   lastUsedAt,
 });
 
 const TWO = [
-  passkey("pk_aaaaaaaaaaaa", "Safari on iOS", NOW - 3 * DAY),
+  passkey("pk_aaaaaaaaaaaa", "Safari on iOS", THREE_DAYS_AGO),
   passkey("pk_bbbbbbbbbbbb", "Chrome on Windows", null, true),
 ];
 
@@ -216,13 +222,15 @@ describe.each(SCREENS)("Settings → Passkeys at %ipx, %s", (width, theme) => {
       expect(button.right).toBeLessThanOrEqual(card.right);
       expect(button.left).toBeGreaterThanOrEqual(card.left);
     }
-    // Wide enough for the name: below `md` the whole row, Save and Cancel under it.
+    // Save and Cancel sit where Rename and Remove sat: 12px under the row's
+    // last meta line below `md`, at the row's end beside the words from it.
+    // The field is as wide as the words' column, the card's less its padding
+    // on a phone.
     const box = field.getBoundingClientRect();
-    expect(box.width).toBeGreaterThan(width < 768 ? card.width - 40 : 200);
-    // Save sits 12px under the field below `md`, beside it from `md`.
+    const lastMeta = within(cardOf(field)).getByText("Never used").getBoundingClientRect();
     const save = screen.getByRole("button", { name: "Save" }).getBoundingClientRect();
-    expect(save.top >= box.bottom).toBe(width < 768);
-    expect(width < 768 ? save.top - box.bottom : 12).toBeCloseTo(12, 0);
+    expect(box.width).toBeGreaterThan(width < 768 ? card.width - 40 : card.width / 2);
+    expect(width < 768 ? save.top - lastMeta.bottom : save.left - box.right).toBeCloseTo(12, 0);
     expectNoSidewaysScroll();
     await settle();
     await shot("rename");
@@ -236,8 +244,12 @@ describe.each(SCREENS)("Settings → Passkeys at %ipx, %s", (width, theme) => {
     const sheet = await waitFor(() =>
       screen.getByRole("dialog", { name: "Remove Safari on iOS?" }),
     );
-    expect(within(sheet).getByRole("button", { name: /Use passkey/ })).toBeTruthy();
     await settle();
+    // A server-given name fits the sheet's title, which sits inside the sheet.
+    const title = within(sheet).getByRole("heading", { name: "Remove Safari on iOS?" });
+    const panel = sheet.getBoundingClientRect();
+    expect(title.getBoundingClientRect().right).toBeLessThanOrEqual(panel.right);
+    expect(title.getBoundingClientRect().left).toBeGreaterThanOrEqual(panel.left);
     await shot("remove-sheet");
   });
 
@@ -260,11 +272,16 @@ describe.each(SCREENS)("Settings → Passkeys at %ipx, %s", (width, theme) => {
     await userEvent.keyboard("Phone{Enter}");
     const sheet = await waitFor(() => screen.getByRole("dialog"));
     await userEvent.click(within(sheet).getByRole("button", { name: /Use passkey/ }));
-    await waitFor(() => screen.getByText("Passkey renamed"));
+    const toastLine = await waitFor(() => screen.getByText("Passkey renamed"));
     await waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Rename Phone" })),
     );
     await settle();
+    // The toast lands inside the window.
+    const toastBox = toastLine.getBoundingClientRect();
+    expect(toastBox.left).toBeGreaterThanOrEqual(0);
+    expect(toastBox.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(toastBox.top).toBeGreaterThanOrEqual(0);
     await shot("renamed");
   });
 });
