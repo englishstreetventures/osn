@@ -1,8 +1,9 @@
 /**
  * Musubi's `/authorize`, signed out, end to end: osn-api's own page for a
  * request it cannot hand to Musubi, then a sign-in Pulse starts, the sign-up
- * half and back, a Cancel osn-api refuses with a 429 and one it takes, which
- * returns the person to Pulse with `access_denied`, and the spent request
+ * half and back, a Cancel osn-api refuses with a 429 and one it takes (held
+ * first, to read Cancel busy and the panel inert), which returns the person
+ * to Pulse with `access_denied`, and the spent request
  * opened again, which ends on the one sentence for a request used or expired,
  * with its way to Musubi. Each screen is shot at 320, 768 and 1440px in light
  * and dark (`screenshots/musubi-surfaces/authorize-*`), and each names its tab
@@ -19,12 +20,13 @@
  */
 
 import { ORIGINS, PULSE_OIDC } from "../../src/config";
-import { expect, refuse, test } from "../support/fixtures";
+import { expect, holdMethod, refuse, test } from "../support/fixtures";
 import {
   AUTHORIZE_TITLES,
   authorizeErrorPageSurfaces,
   authorizeShots,
   authorizeSignInSurfaces,
+  busyButtonHeld,
 } from "../support/musubi-surfaces";
 
 /** `describeAuthError`'s sentence for a 429 (`osn/client/src/error-copy.ts`). */
@@ -152,22 +154,46 @@ test("musubi-authorize", async ({ page, flow }) => {
     ((await page.getByRole("alert").filter({ hasText: WAIT }).textContent()) ?? "").trim(),
   );
 
-  // Cancel again, and osn-api takes it: the browser goes back through Pulse's
+  // Cancel again, and osn-api takes it: held first, so the wait shows — Cancel
+  // busy, the sign-in panel inert — then the browser goes back through Pulse's
   // callback with `access_denied` and the request's own `state`, and Pulse
   // says nothing was shared.
   const callback = page.waitForRequest((request) =>
     request.url().startsWith(`${PULSE_OIDC.redirectUri}?`),
   );
-  await flow.step("Cancel: back to Pulse with access_denied", async () => {
-    await cancel.click();
-    await expect(
-      page.getByText("Sign-in was cancelled. Nothing was shared with Pulse."),
-    ).toBeVisible();
-  });
+  const declineHeld = holdMethod("POST");
+  await page.route(declineUrl, declineHeld.handler);
+  try {
+    await flow.step("Cancel, held", async () => {
+      await cancel.click();
+      await expect(page.getByRole("button", { name: "Cancelling…" })).toBeVisible();
+    });
+    await busyButtonHeld(
+      flow,
+      page.getByRole("button", { name: "Cancelling…" }),
+      "Cancelling…",
+      "cancel busy",
+    );
+    flow.check(
+      "cancel busy: the sign-in panel is inert",
+      true,
+      await page.getByLabel("Email or @handle").evaluate((el) => el.closest("[inert]") !== null),
+    );
+    await flow.step("Cancel: back to Pulse with access_denied", async () => {
+      declineHeld.release();
+      await expect(
+        page.getByText("Sign-in was cancelled. Nothing was shared with Pulse."),
+      ).toBeVisible();
+    });
+  } finally {
+    declineHeld.release();
+    await page.unroute(declineUrl, declineHeld.handler);
+  }
   const back = new URL((await callback).url()).searchParams;
   flow.check("the decline was taken", true, flow.saw("POST osn-api /authorize/decline 200"));
   flow.check("Pulse hears access_denied", "access_denied", back.get("error") ?? "");
-  flow.check("Pulse hears its own state back", state, back.get("state") ?? "");
+  // The comparison, not the value: Pulse's `state` is random per run.
+  flow.check("Pulse hears its own state back", true, back.get("state") === state);
   flow.check("the state was the request's", true, state.length > 0);
   flow.check("no code reaches Pulse", false, back.has("code"));
 
@@ -206,6 +232,40 @@ test("musubi-authorize", async ({ page, flow }) => {
       (await railFoot.getByRole("link", { name, exact: true }).getAttribute("href")) ?? "",
     );
   }
+  // DESIGN.md §Layout: the rail's foot sits 8px under the account, its links
+  // 32px tall, and stays on screen on the shortest windows the rail shows in.
+  const railTerms = railFoot.getByRole("link", { name: "Terms", exact: true });
+  flow.check(
+    "the rail's foot sits 8px under the account",
+    8,
+    await railTerms.evaluate((link) => {
+      const links = link.parentElement!;
+      return Math.round(
+        links.getBoundingClientRect().top -
+          links.previousElementSibling!.getBoundingClientRect().bottom,
+      );
+    }),
+  );
+  flow.check(
+    "the rail's legal links are 32px tall",
+    "32 32",
+    await railFoot
+      .getByRole("link")
+      .filter({ hasText: /^(Terms|Privacy)$/ })
+      .evaluateAll((links) => links.map((link) => link.getBoundingClientRect().height).join(" ")),
+  );
+  for (const [width, height] of [
+    [1024, 600],
+    [844, 390],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    flow.check(
+      `at ${width} by ${height}, the rail's foot is on screen`,
+      true,
+      await railTerms.evaluate((link) => link.getBoundingClientRect().bottom <= window.innerHeight),
+    );
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   flow.check(
     "no Content-Security-Policy message on a Musubi page",
     "",
