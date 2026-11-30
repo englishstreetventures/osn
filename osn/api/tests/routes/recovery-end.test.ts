@@ -12,12 +12,14 @@
 import { sessions } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { eq } from "drizzle-orm";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Logger } from "effect";
 import { SignJWT, decodeJwt } from "jose";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildSessionCookies } from "../../src/lib/cookie-session";
+import * as metrics from "../../src/metrics";
 import { createAuthService } from "../../src/services/auth";
+import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
@@ -39,13 +41,16 @@ const cookieFor = (refreshToken: string): string =>
     .map((c) => c.split(";")[0])
     .join("; ");
 
-function harness(dbOverride?: (db: ReturnType<typeof createTestLayerWithSqlite>["db"]) => object) {
+function harness(
+  dbOverride?: (db: ReturnType<typeof createTestLayerWithSqlite>["db"]) => object,
+  loggerLayer?: Layer.Layer<never>,
+) {
   const base = createTestLayerWithSqlite();
   const db = dbOverride ? dbOverride(base.db) : base.db;
   const layer = Layer.merge(Layer.succeed(Db, { db } as never), base.email.layer);
   const auth = createAuthService(config);
   // A fresh in-memory limiter bundle per harness, so each case has its own window.
-  const app = createAuthRoutes(config, layer);
+  const app = createAuthRoutes(config, layer, loggerLayer);
   const run = <A, E>(eff: Effect.Effect<A, E, Db>): Promise<A> =>
     Effect.runPromise(eff.pipe(Effect.provide(layer)) as Effect.Effect<A, never, never>);
 
@@ -136,11 +141,15 @@ describe("POST /login/recovery/end", () => {
     const user = await h.account("end1@example.com", "endone");
     const restricted = await h.recoverySession(user);
     expect(await h.rowsOf(user.accountId)).toHaveLength(1);
+    const counted = vi.spyOn(metrics, "metricRecoverySessionEnd");
 
     const res = await h.end({
       ...bearer(restricted.accessToken),
       cookie: cookieFor(restricted.refreshToken),
     });
+    // Every answer is 204: the counter is what tells an end from a no-op.
+    expect(counted.mock.calls).toEqual([["ended"]]);
+    counted.mockRestore();
 
     expect(res.status).toBe(204);
     expect(await res.text()).toBe("");
@@ -265,6 +274,21 @@ describe("POST /login/recovery/end", () => {
     expect(await h.refreshStatus(renewed.refreshToken)).toBe(400);
   });
 
+  it("ends only the token's own family when the account holds another restricted session", async () => {
+    const user = await h.account("end9@example.com", "endnine");
+    const mine = await h.recoverySession(user);
+    // A second recovery in another browser, still held there.
+    const theirs = await h.recoverySession(user);
+
+    const res = await h.end({ ...bearer(mine.accessToken), cookie: cookieFor(mine.refreshToken) });
+
+    expect(res.status).toBe(204);
+    const left = await h.rowsOf(user.accountId);
+    expect(left.map((row) => row.id)).toEqual([hashSessionToken(theirs.refreshToken)]);
+    expect(left[0]!.restrictedUntil).not.toBeNull();
+    expect(await h.refreshStatus(theirs.refreshToken)).toBe(200);
+  });
+
   it("leaves a session a passkey has lifted, and its cookie, alone", async () => {
     const user = await h.account("end6@example.com", "endsix");
     const restricted = await h.recoverySession(user);
@@ -274,11 +298,14 @@ describe("POST /login/recovery/end", () => {
       "UPDATE sessions SET restricted_until = NULL, restricted_amr = NULL, expires_at = expires_at + 86400 WHERE account_id = ?",
       [user.accountId],
     );
+    const counted = vi.spyOn(metrics, "metricRecoverySessionEnd");
 
     const res = await h.end({
       ...bearer(restricted.accessToken),
       cookie: cookieFor(restricted.refreshToken),
     });
+    expect(counted.mock.calls).toEqual([["none"]]);
+    counted.mockRestore();
 
     expect(res.status).toBe(204);
     expect(res.headers.getSetCookie()).toEqual([]);
@@ -385,7 +412,16 @@ describe("POST /login/recovery/end", () => {
     expect(await h.rowsOf(user.accountId)).toEqual(before);
   });
 
-  it("answers 204 and clears nothing when the database fails", async () => {
+  it("answers 204 and clears nothing when the database fails, and logs no session hash", async () => {
+    const lines: string[] = [];
+    h = harness(
+      undefined,
+      Logger.layer([
+        Logger.map(Logger.formatStructured, (line) => {
+          lines.push(JSON.stringify(line));
+        }),
+      ]),
+    );
     const user = await h.account("end10@example.com", "endten");
     const restricted = await h.recoverySession(user);
     h.sqlite.run("DROP TABLE rotated_sessions");
@@ -398,6 +434,14 @@ describe("POST /login/recovery/end", () => {
     expect(res.status).toBe(204);
     expect(res.headers.getSetCookie()).toEqual([]);
     expect(await h.rowsOf(user.accountId)).toHaveLength(1);
+    const logged = lines.join("\n");
+    expect(logged).toContain("auth.session operation failed");
+    expect(logged).toContain("end_recovery");
+    // The statement's parameters carry the session hash; no line repeats it,
+    // nor the database's own error text.
+    expect(logged).not.toContain(hashSessionToken(restricted.refreshToken));
+    expect(logged).not.toContain(restricted.refreshToken);
+    expect(logged).not.toContain("no such table");
   });
 
   it("refuses an eleventh call a minute from one address", async () => {
