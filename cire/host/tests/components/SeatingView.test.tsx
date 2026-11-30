@@ -1476,6 +1476,25 @@ describe("SeatingView — plans", () => {
     expect(screen.queryByText("No tables yet")).toBeNull();
   });
 
+  it("keeps the event switched to while a plan was being copied, and reads nothing for the event left", async () => {
+    let release!: () => void;
+    const api = fakeApi({
+      hold: { url: /\/plans$/, until: new Promise<void>((resolve) => (release = resolve)) },
+    });
+    await renderView();
+    fireEvent.click(screen.getByRole("button", { name: "Duplicate" }));
+    fireEvent.change(screen.getByLabelText("Event"), { target: { value: "e_cer" } });
+    await screen.findByRole("region", { name: "Front row" });
+    release();
+    await screen.findByText(/^Plan 1 copy made from Plan 1\./);
+    // The copy is not read: the reception is no longer on screen, and its
+    // read would have painted over the ceremony's chart.
+    expect(api.calls.filter((c) => c.method === "GET" && c.url.includes("?plan="))).toEqual([]);
+    expect(screen.getByRole("region", { name: "Front row" })).toBeTruthy();
+    // None of the reception's tables is drawn over it.
+    expect(screen.queryByRole("region", { name: "Table 1" })).toBeNull();
+  });
+
   it("makes one plan for a double press, and says why a plan was refused", async () => {
     let release!: () => void;
     const api = fakeApi({
