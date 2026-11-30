@@ -9,6 +9,7 @@ import {
   filterThemeVars,
   type InviteTheme,
   paletteRootVars,
+  sectionScheme,
   sectionVars,
   styleAttr,
 } from "../../src/components/invite-theme";
@@ -162,6 +163,45 @@ describe("paletteRootVars", () => {
     const partial = { headingFont: "cormorant" } as InviteTheme;
     expect(() => paletteRootVars(partial)).not.toThrow();
     expect(paletteRootVars(partial)["--color-bg"]).toBeDefined();
+  });
+});
+
+describe("sectionScheme", () => {
+  const blank = { headingFont: null, bodyFont: null };
+
+  it("reads the section's tone over the organiser's preset and seeds", () => {
+    // A cream invite whose welcome section sits on a dark card.
+    const theme: InviteTheme = {
+      ...blank,
+      palettePreset: "chapel",
+      palette: { card: "oklch(25% 0.03 85)" },
+      tones: { welcome: "card", details: "ground" },
+    };
+    expect(sectionScheme(theme, "welcome")).toBe("dark");
+    expect(sectionScheme(theme, "details")).toBe("light");
+    // The preset alone decides when nothing is picked.
+    expect(sectionScheme({ ...blank, palettePreset: "fog" }, "welcome")).toBe("light");
+    expect(sectionScheme({ ...blank, palettePreset: "jewel" }, "welcome")).toBe("dark");
+  });
+
+  it("falls back the way the painted palette does", () => {
+    // No theme: the built-in evergreen, which is dark.
+    expect(sectionScheme(null, "welcome")).toBe("dark");
+    expect(sectionScheme(undefined, "welcome")).toBe("dark");
+    // A seed that fails validation is dropped, so the preset's own card wins,
+    // exactly as `paletteRootVars` paints it.
+    const theme: InviteTheme = {
+      ...blank,
+      palettePreset: "chapel",
+      palette: { card: "url(x)" },
+      tones: { welcome: "card" },
+    };
+    expect(paletteRootVars(theme)["--color-surface"]).toBe(
+      derivePalette({}, "chapel")["--color-surface"],
+    );
+    expect(sectionScheme(theme, "welcome")).toBe("light");
+    // An unknown preset key paints the built-in scheme, so it reads dark.
+    expect(sectionScheme({ ...blank, palettePreset: "nope" }, "welcome")).toBe("dark");
   });
 });
 

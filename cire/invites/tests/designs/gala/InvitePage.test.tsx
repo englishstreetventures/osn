@@ -1,4 +1,5 @@
 import { render, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { createRenderEffect } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { noteClaimed } from "../../../src/components/claim-session";
@@ -22,6 +23,18 @@ vi.mock("../../../src/components/EventSheet", () => ({
   EventSheet: (props: Record<string, unknown>) => {
     capturedProps.value = props;
     return <div data-testid={`${String(props.panel)}-sheet-stub`} />;
+  },
+}));
+
+// The claim form's Turnstile challenge, stubbed to record every theme the page
+// hands it, in order. Off, as with no sitekey, so the submit gate is unchanged.
+const turnstileThemes: (string | undefined)[] = [];
+
+vi.mock("../../../src/components/TurnstileWidget", () => ({
+  turnstileEnabled: () => false,
+  TurnstileWidget: (props: { theme?: string }) => {
+    createRenderEffect(() => turnstileThemes.push(props.theme));
+    return null;
   },
 }));
 
@@ -158,6 +171,57 @@ describe("gala InvitePage", () => {
 
     expect(getByText("Enter your code")).toBeTruthy();
     expect(queryByTestId("events-column")).toBeNull();
+  });
+
+  it("draws the claim form's challenge in the welcome section's scheme", () => {
+    const blank = { headingFont: null, bodyFont: null };
+    // The built-in scheme is dark.
+    render(() => <InvitePage apiUrl="https://api.test" />);
+    expect(turnstileThemes.at(-1)).toBe("dark");
+    cleanup();
+    // A cream invite.
+    render(() => (
+      <InvitePage apiUrl="https://api.test" theme={{ ...blank, palettePreset: "chapel" }} />
+    ));
+    expect(turnstileThemes.at(-1)).toBe("light");
+    cleanup();
+    // A cream invite whose welcome section sits on a dark card.
+    render(() => (
+      <InvitePage
+        apiUrl="https://api.test"
+        theme={{
+          ...blank,
+          palettePreset: "chapel",
+          palette: { card: "oklch(25% 0.03 85)" },
+          tones: { welcome: "card" },
+        }}
+      />
+    ));
+    expect(turnstileThemes.at(-1)).toBe("dark");
+  });
+
+  it("hands the challenge a theme the browser-side retry brings in later", async () => {
+    // The route had no payload, so the page starts on the built-in (dark)
+    // scheme; the retried invite is cream, and the challenge must follow it.
+    turnstileThemes.length = 0;
+    const retried = {
+      details: { eyebrow: null, heading: null },
+      welcome: { message: null },
+      theme: { headingFont: null, bodyFont: null, palettePreset: "chapel" },
+    };
+    const fetchMock = vi.fn(() =>
+      Promise.resolve(
+        new Response(JSON.stringify(retried), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      ),
+    );
+    vi.stubGlobal("fetch", noSession(fetchMock));
+
+    render(() => <InvitePage apiUrl="https://api.test" slug="cire-wedding" inviteMissing />);
+
+    await waitFor(() => expect(turnstileThemes).toEqual(["dark", "light"]));
   });
 
   it("renders the events section with a data-event-card wrapper per event after a claim", async () => {
