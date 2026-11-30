@@ -172,7 +172,7 @@ const CALLERS: Caller[] = [
     open: async () => {
       renderSettings("security");
       await press("Rename Work laptop");
-      const field = await waitFor(() => screen.getByRole("textbox"));
+      const field = await waitFor(() => screen.getByRole("textbox", { name: "Passkey name" }));
       await userEvent.clear(field);
       await userEvent.type(field, "Laptop");
       await press("Save");
@@ -301,7 +301,7 @@ describe("a passkey named with no space to break at, at 320px", () => {
     const dialogs = watchBrowserDialogs();
     renderSettings("security");
     await press(`Rename ${LONG}`);
-    const field = await waitFor(() => screen.getByRole("textbox"));
+    const field = await waitFor(() => screen.getByRole("textbox", { name: "Passkey name" }));
     await userEvent.clear(field);
     await userEvent.type(field, "Laptop");
     await press("Save");
