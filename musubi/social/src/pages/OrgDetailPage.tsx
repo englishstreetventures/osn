@@ -13,7 +13,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { useParams, useNavigate, useSearchParams } from "@solidjs/router";
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, on, Show } from "solid-js";
 
 import { OrgAvatar, ProfileAvatar } from "../components/Avatars";
 import { EmptyNote } from "../components/EmptyNote";
@@ -246,8 +246,53 @@ export function OrgDetailPage() {
 
   const actions = createRowActions();
 
-  function removeMember(profileHandle: string) {
-    const handle = params.handle;
+  // Remove asks first, in the app's dialog, as a friend's removal does: Cancel,
+  // then a red Remove. What it removes is taken at the press, the organisation
+  // with it, so the sheet names and acts on the row it opened from. It stays
+  // set while the sheet closes, so the closing title keeps its words; whether
+  // the sheet is open is its own signal.
+  const [removeTarget, setRemoveTarget] = createSignal<{
+    org: string;
+    orgName: string;
+    handle: string;
+    name: string;
+  } | null>(null);
+  const [removeOpen, setRemoveOpen] = createSignal(false);
+
+  function requestRemove(member: OrgMember) {
+    const o = orgReady();
+    if (!o) return;
+    setRemoveTarget({
+      org: o.handle,
+      orgName: o.name,
+      handle: member.handle,
+      name: member.displayName || `@${member.handle}`,
+    });
+    setRemoveOpen(true);
+  }
+
+  function confirmRemove() {
+    const target = removeTarget();
+    if (!target) return;
+    setRemoveOpen(false);
+    return removeMember(target.org, target.handle);
+  }
+
+  // The page stays mounted when only the handle changes (Back, Forward, a
+  // link), so a confirmation open on one organisation closes rather than act
+  // on the next. A delete already running keeps its sheet: it has its handle.
+  createEffect(
+    on(
+      () => params.handle,
+      () => {
+        setRemoveOpen(false);
+        if (!deleting()) setConfirmDelete(false);
+      },
+      { defer: true },
+    ),
+  );
+
+  function removeMember(handle: string, profileHandle: string) {
     return actions.run(
       `remove:${profileHandle}`,
       members,
@@ -432,7 +477,7 @@ export function OrgDetailPage() {
                                   class="h-7 max-md:h-10"
                                   aria-label={`${actions.busy(`remove:${member.handle}`) ? "Removing" : "Remove"} @${member.handle}`}
                                   busy={actions.busy(`remove:${member.handle}`)}
-                                  onClick={() => removeMember(member.handle)}
+                                  onClick={() => requestRemove(member)}
                                 >
                                   {actions.busy(`remove:${member.handle}`) ? "Removing…" : "Remove"}
                                 </Button>
@@ -474,6 +519,39 @@ export function OrgDetailPage() {
               onClick={() => void handleDelete()}
             >
               {deleting() ? "Deleting…" : "Delete"}
+            </Button>
+          </DialogActions>
+        </ResponsiveDialogContent>
+      </Dialog>
+
+      {/* Remove's confirmation: the same shape, naming the member and the
+          organisation as the press found them. Its Remove closes it, and the
+          row's Remove shows the wait. */}
+      <Dialog
+        open={removeOpen()}
+        onOpenChange={(open) => {
+          if (!open) setRemoveOpen(false);
+        }}
+      >
+        <ResponsiveDialogContent>
+          <AuthHeader
+            host="dialog"
+            title={`Remove ${removeTarget()?.name ?? ""} from ${removeTarget()?.orgName ?? ""}?`}
+          />
+          <div class="p-4">
+            <DialogDescription>
+              They'll no longer be a member or see who belongs to it.
+            </DialogDescription>
+          </div>
+          <DialogActions onCancel={() => setRemoveOpen(false)}>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              class="max-md:h-10"
+              onClick={() => void confirmRemove()}
+            >
+              Remove
             </Button>
           </DialogActions>
         </ResponsiveDialogContent>

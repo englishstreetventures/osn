@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthContext } from "@osn/client/solid";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -91,6 +91,14 @@ function renderAs(handle: string, accessToken = tokenFor(handle)) {
       </MemoryRouter>
     </AuthContext.Provider>
   ));
+  return history;
+}
+
+/** Presses the row's Remove, then the confirmation sheet's own Remove. */
+async function removeThrough(handle: string, name: string) {
+  fireEvent.click(screen.getByRole("button", { name: `Remove @${handle}` }));
+  const sheet = await screen.findByRole("dialog", { name: `Remove ${name} from Acme?` });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
 }
 
 /** The roster has landed: every member's handle is on screen. */
@@ -169,10 +177,27 @@ describe("<OrgDetailPage /> actions by standing", () => {
     mocks.removeMember.mockReturnValue(new Promise(() => {}));
     renderAs("alice");
     await rosterShown();
-    fireEvent.click(screen.getByRole("button", { name: "Remove @bob" }));
+    await removeThrough("bob", "Bob");
     await screen.findByRole("button", { name: "Removing @bob" });
     await waitFor(() => expect(mocks.removeMember).toHaveBeenCalledWith("acme", "bob"));
     const other = screen.getByRole("button", { name: "Remove @carol" });
     expect(other.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  // The page stays mounted when only the handle changes, so a confirmation
+  // left open while Back or a link moves it would act on the next
+  // organisation: it closes instead, and removes nobody.
+  it("closes the removal's confirmation when the page moves to another organisation", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Remove @bob" }));
+    await screen.findByRole("dialog", { name: "Remove Bob from Acme?" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    // Closed, or closing: happy-dom never ends a Kobalte exit.
+    const closed = () => screen.queryByRole("dialog")?.hasAttribute("data-closed") ?? true;
+    await waitFor(() => expect(closed()).toBe(true));
+    expect(mocks.removeMember).not.toHaveBeenCalled();
   });
 });

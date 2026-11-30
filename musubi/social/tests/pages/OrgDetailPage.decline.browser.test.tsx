@@ -1,6 +1,6 @@
 import { OrgClientError } from "@osn/client";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -12,7 +12,9 @@ import "../../src/App.css";
  * `md` and `sm`'s 32px from it, that nothing scrolls sideways on a 320px
  * phone, a name with no space to break at included, and writes screenshots
  * of the block offered and refused and of Delete's dialog, light and dark,
- * at 390px and 1280px, to `__screenshots__/`.
+ * at 390px and 1280px, to `__screenshots__/`. The roster's Remove asks in the
+ * same shape of sheet; its words and footer fit a 320px phone, a long
+ * organisation name included, and it is shot at 320px and 768px.
  */
 
 const mocks = vi.hoisted(() => ({
@@ -105,6 +107,7 @@ vi.mock("../../src/lib/api", () => ({
 import { Layout } from "../../src/App";
 import { OrgDetailPage } from "../../src/pages/OrgDetailPage";
 import { railChunks, topBarChunks } from "../test-support/shell-chunks";
+import { settle } from "../test-support/step-up-walk";
 
 async function atViewport(width: number, height: number) {
   const resized =
@@ -196,6 +199,53 @@ describe("the decline block", () => {
         await new Promise((resolve) => setTimeout(resolve, 400));
         await shot("delete-dialog", width, theme);
       }, 30_000);
+    }
+  }
+});
+
+/** The text box `element`'s words take, not the element's own. */
+function textBox(element: Element): DOMRect {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return range.getBoundingClientRect();
+}
+
+describe("the roster's removal", () => {
+  for (const [width, name] of [
+    [320, "AcmeClimbingClubOfTheGreaterMetropolitan"],
+    [320, "Acme Climbing Club"],
+    [768, "Acme Climbing Club"],
+  ] as const) {
+    for (const theme of ["light", "dark"] as const) {
+      it(`asks in a sheet that holds its words at ${width}px in ${theme} (${name.length} characters)`, async () => {
+        if (theme === "dark") document.documentElement.classList.add("dark");
+        mocks.org.name = name;
+        const asked = vi.spyOn(window, "confirm");
+        await open(width, 800);
+        fireEvent.click(screen.getByRole("button", { name: "Remove @carol" }));
+        const sheet = await screen.findByRole("dialog", { name: `Remove @carol from ${name}?` });
+        // The sheet's slide and the card's fade run their course first.
+        await settle();
+        const box = sheet.getBoundingClientRect();
+        const title = within(sheet).getByRole("heading", { level: 2 });
+        const words = within(sheet).getByText(
+          "They'll no longer be a member or see who belongs to it.",
+        );
+        for (const part of [textBox(title), textBox(words)]) {
+          expect(part.left).toBeGreaterThanOrEqual(box.left);
+          expect(part.right).toBeLessThanOrEqual(box.right);
+        }
+        expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
+        // Cancel, then the red Remove, at the touch height below md and sm's from it.
+        const cancel = within(sheet).getByRole("button", { name: "Cancel" });
+        const footer = [...cancel.parentElement!.querySelectorAll("button")];
+        expect(footer.map((button) => button.textContent)).toEqual(["Cancel", "Remove"]);
+        for (const button of footer) {
+          expect(button.getBoundingClientRect().height).toBe(width < 768 ? 40 : 32);
+        }
+        expect(asked).not.toHaveBeenCalled();
+        await shot(`remove-member-${name.length}`, width, theme);
+      });
     }
   }
 });
