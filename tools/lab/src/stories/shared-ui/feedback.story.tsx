@@ -3,10 +3,10 @@ import { Card } from "@shared/ui/ui/card";
 import { Chip, type ChipTone, type ChipTreatment, type ChipVariant } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Input } from "@shared/ui/ui/input";
-import { Notice, type NoticeSize, type NoticeTone } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction, type NoticeSize, type NoticeTone } from "@shared/ui/ui/notice";
 import { Skeleton, type SkeletonStandIn } from "@shared/ui/ui/skeleton";
 import { Stat } from "@shared/ui/ui/stat";
-import { For } from "solid-js";
+import { createSignal, For } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { type CireTheme, cireStyle } from "../cire-ui/cire-mapping.ts";
@@ -185,6 +185,54 @@ export const NoticeInCire = () => (
     <CireRamp theme="light" />
   </div>
 );
+
+/**
+ * `NoticeAction`, the underlined button that ends a line and does something
+ * about it. It keeps the line's ink in every tone, so check it on each: the
+ * underline and its 500 weight tell it from the words, never its colour. Tab
+ * onto it for `Button`'s focus ring; it does not press. Each press counts
+ * below, so the keyboard can be checked too.
+ */
+export const NoticeActions = () => {
+  const [presses, setPresses] = createSignal(0);
+  const press = () => setPresses((n) => n + 1);
+  return (
+    <div class="flex max-w-xl flex-col gap-8">
+      <section class="flex flex-col gap-3">
+        <h3 class="text-meta text-subtle">inline, each tone</h3>
+        <For each={TONES}>
+          {(tone) => (
+            <Notice size="inline" tone={tone}>
+              Your profiles didn't load. <NoticeAction onClick={press}>Try again</NoticeAction>
+            </Notice>
+          )}
+        </For>
+      </section>
+      <section class="flex flex-col gap-3">
+        <h3 class="text-meta text-subtle">in a box</h3>
+        <Notice size="sm" tone="danger">
+          That passkey didn't work. <NoticeAction onClick={press}>Lost your passkey?</NoticeAction>
+        </Notice>
+        <Notice tone="warn">
+          For your security, sign in again to finish this.{" "}
+          <NoticeAction onClick={press}>Sign in again</NoticeAction>
+        </Notice>
+      </section>
+      <section class="flex flex-col gap-3">
+        <h3 class="text-meta text-subtle">a line that wraps, 240px</h3>
+        <div class="w-60">
+          <Notice size="inline" tone="danger">
+            Too many attempts. Wait a while, then try again.{" "}
+            <NoticeAction onClick={press}>Try again</NoticeAction>
+          </Notice>
+        </div>
+      </section>
+      <p class="text-meta text-subtle" aria-live="polite">
+        Pressed {presses()} {presses() === 1 ? "time" : "times"}.
+      </p>
+    </div>
+  );
+};
 
 export const Chips = () => (
   <div class="flex flex-col gap-6">

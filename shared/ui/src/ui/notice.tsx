@@ -260,3 +260,35 @@ export function Notice(props: NoticeProps) {
     </div>
   );
 }
+
+/**
+ * The button that ends a notice's line and does something about it — "Try
+ * again" after "Your profiles didn't load.", "Lost your passkey?" after a
+ * failed sign-in.
+ *
+ * It sets no colour, so it keeps the line's ink, whatever the tone: the line
+ * stays one tone, and the action is told apart by its underline, drawn at
+ * rest, and its weight, 500, so it never relies on colour alone. `Button`'s
+ * `link` is not this: it paints the accent ink, and at `size="inline"` it
+ * takes the sentence's weight. Keyboard focus draws `Button`'s ring and, for
+ * a contrast theme, its hidden outline.
+ *
+ * It does not press. A word inside its sentence never shrinks, as `Button`'s
+ * inline link does not.
+ *
+ * `type="button"`, so a line inside a form never submits it. It takes the
+ * handler and the words and nothing else, as `Notice` takes an allow-list:
+ * no class, so no call site recolours it, and the handler is called with no
+ * arguments, never the click event.
+ */
+export function NoticeAction(props: { onClick: () => void; children: JSX.Element }) {
+  return (
+    <button
+      type="button"
+      class="base:cursor-pointer base:font-medium base:underline base:underline-offset-4 base:focus-visible:outline-hidden base:focus-visible:ring-2 base:focus-visible:ring-ui-focus"
+      onClick={() => props.onClick()}
+    >
+      {props.children}
+    </button>
+  );
+}
