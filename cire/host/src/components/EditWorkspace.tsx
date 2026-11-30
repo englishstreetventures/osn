@@ -133,8 +133,9 @@ export default function EditWorkspace(props: {
           complexity. */}
       <ViewBar slot="end">
         <span ref={setActionsMount} data-edit-actions class="contents [&>div]:contents" />
-        {/* A hairline sets the mode switch apart from the module's sections
-            beside it: two segmented controls, two groups. */}
+        {/* A hairline sets the mode switch apart from whatever comes before
+            it in the row: the module's views, or the editor's own controls
+            in the mount before it. */}
         <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
         {/* A refused choice (an unsaved draft, confirm declined) never shows
             as made: `aria-checked` follows `mode()`, which `choose` leaves. */}

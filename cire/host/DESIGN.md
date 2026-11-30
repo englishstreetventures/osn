@@ -2341,11 +2341,12 @@ section and its state) gets an `aria-label` in sentence case
 `title` as a description).
 
 A view lends its strip to the module's view bar (§The stuck stack), after a
-divider beside the module's own views, outside the module's tab panel. The RSVP
-page's ids carry a per-view prefix, so they never meet the shell's `subtab-*`
-and `subpanel-*`, and its tabs keep `aria-controls` on the view's own panel;
-the builder's section tabs are `${section}-tab` and control their section's
-card.
+divider beside the module's own views, outside the module's tab panel; in Edit,
+the editor's own controls (Add household) come before that divider (§The stuck
+stack, What each Guests tab lends it). The RSVP page's ids carry a per-view
+prefix, so they never meet the shell's `subtab-*` and `subpanel-*`, and its tabs
+keep `aria-controls` on the view's own panel; the builder's section tabs are
+`${section}-tab` and control their section's card.
 
 ### The invite builder's two tiers
 
@@ -2464,7 +2465,8 @@ Households: the count and the search in the first row, and on a phone the
 search alone. Edit: Add household, a divider and the mode switch, icons alone
 below 36rem. Add household comes first in the document as on screen, so Tab
 meets it where the eye does; choosing Spreadsheet import takes it away, and the
-right-aligned switch stays where it was rather than sliding over by its width. "Showing n of m" and the tallies stay in the panel, under the bar.
+right-aligned switch stays where it was rather than sliding over by its width.
+"Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
 
 **One variant, chosen by the panel.** A view names the narrowest panel its wide
