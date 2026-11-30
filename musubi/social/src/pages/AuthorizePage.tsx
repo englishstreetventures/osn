@@ -590,7 +590,11 @@ export function AuthorizePage() {
   }
 
   return (
-    <main class="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center px-6 py-10">
+    // `shrink-0`: the scroll column around it is a flex column, and a screen
+    // taller than the viewport would otherwise be squeezed to `min-h-dvh`,
+    // crushing the buttons that sit directly in it (Cancel, Back) to their
+    // text's height rather than scrolling.
+    <main class="mx-auto flex min-h-dvh w-full max-w-md shrink-0 flex-col justify-center px-6 py-10">
       {/* The region itself is always mounted — a live region added to
           the DOM at the same moment as its text is not reliably announced.
           `<output>` carries an implicit `role="status"` (and with it

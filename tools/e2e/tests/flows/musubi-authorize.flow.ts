@@ -60,6 +60,11 @@ test("musubi-authorize", async ({ page, flow }) => {
   });
   flow.check("the error page answers 401", 401, errorPage?.status() ?? 0);
   await authorizeErrorPageSurfaces(flow, page, errorPage!, "invalid_client");
+  flow.check(
+    "no Content-Security-Policy message on osn-api's error page",
+    "",
+    flow.cspMessages(ORIGINS.osnApi).join("\n"),
+  );
 
   // Signed out, Pulse's sign-in lands on Musubi's sign-in screen.
   const parked = page.waitForRequest((request) =>
@@ -77,6 +82,16 @@ test("musubi-authorize", async ({ page, flow }) => {
   const authorizeUrl = page.url();
   flow.check("the sign-in screen names its tab", AUTHORIZE_TITLES.signIn, await page.title());
   flow.check("the sign-in screen offers one Cancel", 1, await cancel.count());
+  // At 320 by 640 the screen is taller than the viewport: it scrolls, and
+  // Cancel keeps its touch height rather than being squeezed.
+  const viewport = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  flow.check(
+    "at 320px, the sign-in screen's Cancel is 44px tall",
+    "44px",
+    await cancel.evaluate((el) => getComputedStyle(el).height),
+  );
+  if (viewport) await page.setViewportSize(viewport);
   const foot = page.locator("main > footer");
   for (const [name, href] of [
     ["Terms", "/terms"],
@@ -191,4 +206,9 @@ test("musubi-authorize", async ({ page, flow }) => {
       (await railFoot.getByRole("link", { name, exact: true }).getAttribute("href")) ?? "",
     );
   }
+  flow.check(
+    "no Content-Security-Policy message on a Musubi page",
+    "",
+    flow.cspMessages(ORIGINS.musubi).join("\n"),
+  );
 });
