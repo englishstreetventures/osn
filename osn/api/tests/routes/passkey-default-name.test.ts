@@ -10,6 +10,8 @@
  * passkeys never share a default name and a person can tell which to remove.
  */
 
+import { passkeys } from "@osn/db/schema";
+import { Db } from "@osn/db/service";
 import { Effect } from "effect";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -70,16 +72,18 @@ describe("a new passkey's default name", () => {
    */
   async function enrol(
     who: { profileId: string; accountId: string; token: string },
-    userAgent: string,
-    reported: { attachment?: "platform" | "cross-platform"; transports?: string[] } = {},
+    userAgent: string | null,
+    // What the browser reports, as it sends it: a broken client can send any
+    // JSON here, and the name must still come out.
+    reported: { attachment?: string; transports?: unknown } = {},
   ) {
     const stepUp = await Effect.runPromise(
       mintStepUpToken(auth, who.accountId, "otp", "passkey_register").pipe(Effect.provide(layer)),
     );
-    const headers = {
+    const headers: Record<string, string> = {
       Authorization: `Bearer ${who.token}`,
       "Content-Type": "application/json",
-      "User-Agent": userAgent,
+      ...(userAgent === null ? {} : { "User-Agent": userAgent }),
     };
     const begun = await app.handle(
       new Request("http://localhost/passkey/register/begin", {
@@ -109,6 +113,32 @@ describe("a new passkey's default name", () => {
     expect(completed.status).toBe(200);
   }
 
+  /** A passkey row as an older write may have left it, with `transports` stored as given. */
+  async function seedRow(accountId: string, id: string, transports: string) {
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.insert(passkeys).values({
+            id,
+            accountId,
+            credentialId: `cred-${id}`,
+            publicKey: "AAAA",
+            counter: 0,
+            transports,
+            createdAt: new Date(),
+            label: null,
+            lastUsedAt: null,
+            aaguid: null,
+            backupEligible: false,
+            backupState: false,
+            updatedAt: null,
+          }),
+        );
+      }).pipe(Effect.provide(layer)),
+    );
+  }
+
   /**
    * The names `GET /passkeys` lists, sorted: the passkeys of one test share a
    * second, so the list's own order says nothing about which came first.
@@ -118,8 +148,8 @@ describe("a new passkey's default name", () => {
       new Request("http://localhost/passkeys", { headers: { Authorization: `Bearer ${token}` } }),
     );
     expect(res.status).toBe(200);
-    const { passkeys } = (await res.json()) as { passkeys: { label: string | null }[] };
-    return passkeys.map((p) => p.label).toSorted();
+    const listed = (await res.json()) as { passkeys: { label: string | null }[] };
+    return listed.passkeys.map((p) => p.label).toSorted();
   }
 
   it("names two passkeys from different devices differently, and numbers a second from the same one", async () => {
@@ -138,7 +168,23 @@ describe("a new passkey's default name", () => {
   it("says Passkey, never Unknown device, when the browser names nothing it knows", async () => {
     const who = await account("pk-unknown@example.com", "pkunknown");
     await enrol(who, UNRECOGNISED);
-    expect(await names(who.token)).toEqual(["Passkey"]);
+    await enrol(who, null);
+    expect(await names(who.token)).toEqual(["Passkey", "Passkey #2"]);
+  });
+
+  // A broken client can send any JSON as the transports. The name reads only
+  // a list of strings, and only that is stored, so the next enrolment's
+  // options (which list every stored passkey's transports) still answer.
+  it("names and stores only a list of transport strings, so the next enrolment still begins", async () => {
+    const who = await account("pk-malformed@example.com", "pkmalformed");
+    await enrol(who, WINDOWS_CHROME, { attachment: "cross-platform", transports: "usb" });
+    await enrol(who, WINDOWS_CHROME, { attachment: "cross-platform", transports: [7, "hybrid"] });
+    await enrol(who, WINDOWS_CHROME);
+    expect(await names(who.token)).toEqual([
+      "Chrome on Windows",
+      "Phone or tablet",
+      "Security key",
+    ]);
   });
 
   it("names an authenticator off the device by its kind, whatever the browser", async () => {
@@ -155,5 +201,15 @@ describe("a new passkey's default name", () => {
       "Phone or tablet",
       "Security key",
     ]);
+  });
+
+  // Rows stored before only lists were kept: neither the list nor the next
+  // enrolment's options trip over them.
+  it("reads a stored transports value that is not a list as none", async () => {
+    const who = await account("pk-oldrows@example.com", "pkoldrows");
+    await seedRow(who.accountId, "pk_0000000000a1", '"usb"');
+    await seedRow(who.accountId, "pk_0000000000a2", "{not json");
+    await enrol(who, IPHONE_SAFARI);
+    expect(await names(who.token)).toEqual(["Safari on iOS", null, null]);
   });
 });

@@ -124,9 +124,10 @@ export const passkeys = sqliteTable(
      * User-editable friendly name for this passkey, editable from Settings →
      * Passkeys. Set at enrolment to a default from fixed words: the kind of
      * an authenticator off the device ("Security key", "Phone or tablet"),
-     * else the enrolling browser and system ("Safari on iOS"), numbered when
-     * the account already holds that name ("… #2"); `defaultPasskeyLabel` in
-     * `@osn/api`. Null on rows written before the default existed.
+     * else the enrolling browser and system ("Safari on iOS"), else
+     * "Passkey", numbered when the account already holds that name ("… #2");
+     * `defaultPasskeyLabel` in `@osn/api`. Null on rows written before the
+     * default existed.
      */
     label: text("label"),
     /**
