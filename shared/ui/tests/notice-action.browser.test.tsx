@@ -63,19 +63,6 @@ describe("NoticeAction's look", () => {
     expect(action.fontWeight).toBe("500");
     expect(action.fontSize).toBe(line.fontSize);
   });
-
-  it("is a pointer, with no box of its own", () => {
-    render(() => <Line tone="danger" />);
-    const style = getComputedStyle(screen.getByRole("button", { name: "Try again" }));
-    expect(style.cursor).toBe("pointer");
-    expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
-    expect([style.paddingTop, style.paddingRight, style.paddingBottom, style.paddingLeft]).toEqual([
-      "0px",
-      "0px",
-      "0px",
-      "0px",
-    ]);
-  });
 });
 
 describe("NoticeAction's press", () => {

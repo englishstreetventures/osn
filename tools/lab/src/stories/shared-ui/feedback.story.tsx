@@ -191,7 +191,8 @@ export const NoticeInCire = () => (
  * about it. It keeps the line's ink in every tone, so check it on each: the
  * underline and its 500 weight tell it from the words, never its colour. Tab
  * onto it for `Button`'s focus ring; it does not press. Each press counts
- * below, so the keyboard can be checked too.
+ * below, so the keyboard can be checked too. The boxed sample is `warn`:
+ * Musubi, whose stylesheet the lab borrows, draws no boxed `danger` line.
  */
 export const NoticeActions = () => {
   const [presses, setPresses] = createSignal(0);
@@ -209,10 +210,13 @@ export const NoticeActions = () => {
         </For>
       </section>
       <section class="flex flex-col gap-3">
-        <h3 class="text-meta text-subtle">in a box</h3>
-        <Notice size="sm" tone="danger">
+        <h3 class="text-meta text-subtle">under a field</h3>
+        <Notice size="inline" tone="danger">
           That passkey didn't work. <NoticeAction onClick={press}>Lost your passkey?</NoticeAction>
         </Notice>
+      </section>
+      <section class="flex flex-col gap-3">
+        <h3 class="text-meta text-subtle">in a box</h3>
         <Notice tone="warn">
           For your security, sign in again to finish this.{" "}
           <NoticeAction onClick={press}>Sign in again</NoticeAction>

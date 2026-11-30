@@ -293,12 +293,14 @@ is the action after one. A call site may not recolour a `Button`
 
 Uses: `@osn/auth-ui`'s `LoadFailed` (exported as `@osn/auth-ui/LoadFailed`,
 which Musubi's shell draws for its profile list) and `SignIn`'s passkey line;
-Musubi's `PageErrorBoundary`, which `@shared/ui/ui/notice` keeps free of
-`@osn/client` in the entry chunk, and the account-deletion screens.
+Musubi's `PageErrorBoundary`, in the entry chunk, which names nothing from
+`@osn/auth-ui` or `@osn/client` (`musubi/social/tests/webauthn-chunks.test.ts`);
+the account-deletion screens; and `/confirm/:requestId`.
 `shared/ui/tests/notice-action.browser.test.tsx` holds the ink in three tones,
 the underline and weight, a click that submits no form, and the focus mark from
-the keyboard only, in a contrast theme too. The lab's `shared/ui/feedback` →
-`NoticeActions` story shows it in each tone, in a box and on a line that wraps.
+the keyboard only, in a contrast theme too. The lab's `NoticeActions` story, in
+`shared/ui/feedback`, shows it in each tone, under a field, in a box and on a
+line that wraps.
 
 ### `Chip` — a state in a pill: two variants, two treatments
 
