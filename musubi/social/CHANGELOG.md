@@ -1,5 +1,13 @@
 # @osn/social
 
+## 0.28.8
+
+### Patch Changes
+
+- d78c16f: Musubi's sign-in and recovery sign-in clear an error line as the person types and at every change of view, and put focus in each new view's first field, its action where it has none, or its heading. Back on the recovery chooser returns focus to the way that was left. The chooser makes "Email me a link" its action, with the authenticator and the recovery code above it. The recovery-code field takes the code face and asks phones not to capitalise it. A refused recovery code is emptied, and so are the authenticator's boxes after a refusal or a check that got no answer; a refusal that lands after an emailed link's poll has moved the form on draws nothing. While `RecoveryLoginForm` holds a recovery session, Cancel asks "Leave without a passkey?" first, and Leave lets the session go without posting `/logout`, which ends whatever session the browser's cookie names. However the form goes while it waits on an emailed link, the wait goes with it, in the tab's storage too; a reload still resumes it. `SignIn` and `RecoveryLoginForm` take `onHoldChange` (its `RecoveryHold` type is exported), which Musubi uses to refuse Escape, a press outside and a drag meanwhile, running the same Cancel on Escape and a press. `/authorize` hides "No account yet? Create one" meanwhile. Once a passkey is added, recovery and `Register` both read "Passkey added", "You're not signed in yet. Sign in with your new passkey to finish.", and sign-in opens with the identifier the recovery was granted for, focus on Continue. Whenever the passkey form comes back with the identifier filled in, Continue takes focus, or the verification challenge holds it until Continue can; a token that expires under Continue hands focus to the challenge and back, and the form's token goes when the form does. `SignIn`, `Register` and the recovery chooser say in plain words when a browser cannot use passkeys. `CheckEmailView` takes `linkLimit`, and recovery's wait states "We can send up to 3 links for this request." from the first moment; the lab's recovery stories show it. `DialogActions` and `ViewStep` take `cancelDescribedBy`.
+- Updated dependencies [d78c16f]
+  - @osn/auth-ui@6.7.0
+
 ## 0.28.7
 
 ### Patch Changes
