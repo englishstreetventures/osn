@@ -97,10 +97,12 @@ export function SettingsPage() {
   // Claims are read for display and the profile id only; no request carries
   // this token — every client sends through the page's auth runtime.
   const claims = createMemo(() => getTokenClaims(session()?.accessToken ?? null));
-  // The address a change on the Security tab answered, with the session it
-  // was made under. That session's token names the address it was issued
-  // with; the next session loaded (a reload, a switch, another account)
-  // brings a token naming its own.
+  // The address a change on the Security tab answered, with the session the
+  // page held when the answer landed. That session's token names the address
+  // it was issued with; the next session loaded (a reload, a switch, another
+  // account) brings a token naming its own. A change still out when the page
+  // signs out or in never answers here: the auth runtime fails an answer to a
+  // request made for a session it no longer holds.
   const [changedEmail, setChangedEmail] = createSignal<{
     readonly session: Session;
     readonly email: string;
@@ -248,7 +250,7 @@ export function SettingsPage() {
             <Show
               when={claims().profileId}
               fallback={
-                <p class="text-muted-foreground text-body">Sign in to manage your passkeys.</p>
+                <p class="text-muted-foreground text-body">Sign in to manage your security.</p>
               }
             >
               {(profileId) => (
