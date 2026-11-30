@@ -145,7 +145,7 @@ osn/auth-ui/src/
 │                             RecoveryLoginForm NoPasskeyHelp
 ├── TotpView.tsx            ← OtpInput, RowPlaceholder, SettingsRow
 ├── PasskeysView.tsx  SessionsView.tsx  ← RowPlaceholder, SettingsRow
-├── RecoveryCodesView.tsx   ← Card (the codes' well), Skeleton; AuthHeader and ViewStep for "Generate a new set?"
+├── RecoveryCodesView.tsx   ← Card (the codes' well), Notice, Skeleton; AuthHeader and ViewStep for "Generate a new set?" and "Leave without saving your codes?"
 ├── SettingsRow.tsx         ← Card: a Settings panel's row, nested in the host's card (not exported)
 ├── RowPlaceholder.tsx      ← one SettingsRow's Skeleton, a block for each width (not exported)
 ├── DialogActions.tsx       ← Button, DialogFooter — every dialog's footer: Cancel, then the action
