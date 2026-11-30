@@ -90,6 +90,23 @@ The first thing anyone reads, and the reason the pull request exists. One to thr
 - **Tooling, skills and docs have readers too.** The effect is on the agents and people who use them: what they now get right that they got wrong, or how much less they spend.
 - **A tracker fix states only the present effect, and it overrides every rule above.** "Guest sessions now last 14 days." No before value, no "down from", "no longer" or "previously", no "who was exposed" or who is better off for it, nothing about the old behaviour — the same rule as the Summary below. That one sentence is a complete Impact for a branch that only fixes tracker issues; it is not `None`. The same holds when the change is to a skill or a tool: say what it now does, never what it used to get wrong.
 
+### Screenshots, for a change you can see
+
+A pull request that changes how any screen looks or behaves shows it: screenshots straight after the Impact text, before any owner action. The owner reviews on a 34-inch monitor and must see each row whole, side by side, without scrolling.
+
+- **Host them on a branch of their own**, `assets/<branch slug>`, an orphan branch holding only the images, and link each by its raw URL: `https://raw.githubusercontent.com/englishstreetventures/osn/assets/<slug>/<file>.png`. Never commit them to the feature branch.
+- **Side by side, in one HTML table per comparison**, a caption over each image. Two to three images to a row; a row is at most 1000px wide.
+- **Size by `width`, so nothing renders taller than 800px.** A phone shot (390px at 2×) takes `width="360"`; a desktop shot (1280–1440px) takes `width="480"`, two to a row. Never paste an image with no `width`: a 2× phone shot then renders about 1700px tall.
+- **Pair what the reviewer compares**: light beside dark, before beside after, the narrow viewport beside the wide one.
+
+```html
+<table><tr><th>Musubi dark, device light</th><th>Musubi light, device dark</th></tr>
+<tr><td><img src="https://raw.githubusercontent.com/englishstreetventures/osn/assets/osn-2058-challenge-shots/musubi-dark-device-light.png" alt="Musubi dark, device light" width="360"></td>
+<td><img src="https://raw.githubusercontent.com/englishstreetventures/osn/assets/osn-2058-challenge-shots/musubi-light-device-dark.png" alt="Musubi light, device dark" width="360"></td></tr></table>
+```
+
+A tracker fix shows only what the screen now does, under the same rule as its Impact.
+
 ### Owner actions, at the end of Impact
 
 When a person has to do something, the owner reads it straight after the impact: lines at the end of `## Impact`, before `## Summary`, one bold lead-in per moment. When there is no action, nothing goes there.
@@ -260,6 +277,11 @@ Check before sending:
 
 - [ ] No count in the body comes from production data.
 - [ ] Owner actions, if any, at the end of `## Impact`.
+- [ ] A change to a screen carries screenshots after the Impact text, side by side in a table, each `<img>` with a `width` (Step 4 §Screenshots). This prints nothing:
+
+  ```bash
+  perl -ne 'print "$.: $_" if /!\[[^]]*\]\(https:\/\/raw\.githubusercontent|<img (?![^>]*width=)/' PR-BODY.md
+  ```
 - [ ] If it waits on the owner (`prep-pr` Step 9), it opens as a draft and a `**Do not merge until**` line, starting its own line, says what for: the first command prints at least `1`. No such line names a tracker issue: the second prints nothing.
 
   ```bash
