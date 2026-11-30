@@ -699,6 +699,18 @@ wrong once on the way to the households, and the helper handles it:
   containing block for the bar that sticks inside it; list order keeps Tab in
   screen order. The row holding focus and its neighbours stay drawn, and print
   draws every row with the box at `height: auto` and the rows static.
+- **Measure nothing for print.** Print reads no place from the library, and
+  each row measured makes the library place every row after it again: 300 rows
+  measured one at a time is 300 passes over the list before the print dialog
+  opens. A row drawn for print and still drawn once it is over is measured
+  then; left unmeasured, it would sit at its estimate, over or apart from its
+  neighbours.
+- **Read the stack's foot when what sits above the list changes, not the
+  page.** The page's height follows the rows inside the list, which move
+  neither the stuck stack's foot nor the list's top. Watch the elements above
+  the list and the page's width, and leave a change of the page's height alone:
+  reading the foot with a probe costs two forced layouts, and the page grows
+  with every row first measured.
 - **Keep a menu's row without counting on focus.** A click on a button need not
   focus it (Safari's does not), so the row whose menu is open stays drawn by
   the menu, until focus is back on its trigger, not by focus alone.
