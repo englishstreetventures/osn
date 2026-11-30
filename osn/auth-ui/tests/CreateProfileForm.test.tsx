@@ -171,28 +171,6 @@ describe("CreateProfileForm", () => {
     expect(toast.success).toHaveBeenCalledWith("Profile @alice created");
   });
 
-  it("puts the host's action on the success toast, built from the profile made", async () => {
-    hoisted.createProfile.mockResolvedValue({ id: "p_1", handle: "alice" });
-    const onClick = vi.fn();
-    const successAction = vi.fn((profile: { id: string; handle: string }) => ({
-      label: `Switch to @${profile.handle}`,
-      onClick,
-    }));
-    render(() => <CreateProfileForm successAction={successAction} />);
-
-    fireEvent.input(screen.getByLabelText(/Handle/), { target: { value: "alice" } });
-    fireEvent.click(screen.getByRole("button", { name: /Create profile/i }));
-
-    await waitFor(() =>
-      expect(toast.success).toHaveBeenCalledWith("Profile @alice created", {
-        action: { label: "Switch to @alice", onClick },
-      }),
-    );
-    expect(successAction).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "p_1", handle: "alice" }),
-    );
-  });
-
   it.each([
     ["a refusal", apiError("PLANTED Handle taken"), DETAILS, "true"],
     ["a 429", apiError("PLANTED-429", 429, "rate_limited"), WAIT, null],

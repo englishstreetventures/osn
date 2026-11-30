@@ -728,8 +728,9 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // Settings; no sign-in. The account menu then switches to it and back
   // through the real provider, and `/authorize` below offers the two as a
   // choice. Creating it lists the profiles once more, the list the surfaces'
-  // in-app visit to /terms leaves unspent. The card's own sheet is opened and
-  // closed by the surfaces above, never submitted.
+  // in-app visit to /terms leaves unspent. The add-a-profile card opens the
+  // same sheet; the surfaces above open and close it from there, never
+  // submitting it.
   const createSheet = page.getByRole("dialog", { name: "Create a new profile" });
   await flow.step("create a second profile from the account menu's row", async () => {
     await page.getByRole("link", { name: "Settings" }).first().click();
@@ -1433,10 +1434,14 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const signInHeading = page.getByRole("heading", { name: "Sign in to Musubi" });
   const registerHeading = page.getByRole("heading", { name: "Create your Musubi account" });
   let phoneSignIn = false;
+  let noticeSignInHeight = "";
   let phoneRegister = "";
   await flow.step("on a phone, the notice and the top bar open their dialogs", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     try {
+      noticeSignInHeight = await signedOutNotice
+        .getByRole("button", { name: "Sign in" })
+        .evaluate((el) => getComputedStyle(el).height);
       await signedOutNotice.getByRole("button", { name: "Sign in" }).click();
       await expect(signInHeading).toBeVisible();
       phoneSignIn = true;
@@ -1452,6 +1457,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       if (viewport) await page.setViewportSize(viewport);
     }
   });
+  flow.check("on a phone, the notice's Sign in is 40px tall", "40px", noticeSignInHeight);
   flow.check("on a phone, the notice's Sign in opens sign-in", true, phoneSignIn);
   flow.check(
     "on a phone, the top bar's Create account opens only the register dialog",

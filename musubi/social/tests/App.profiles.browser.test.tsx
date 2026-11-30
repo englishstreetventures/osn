@@ -48,6 +48,9 @@ const control = vi.hoisted(() => ({
   refetches: 0,
   /** When set, `deleteProfile` rejects with it. */
   deleteFails: null as unknown,
+  /** When true, `createProfile` and `deleteProfile` wait on `release`. */
+  hold: false,
+  release: null as null | (() => void),
   /** When set, `switchProfile` waits on it. */
   heldSwitch: null as null | (() => void),
   set: null as null | {
@@ -106,14 +109,25 @@ vi.mock("@osn/client/solid", async () => {
           displayName: displayName ?? null,
           avatarUrl: null,
         };
-        setProfiles([...profiles(), made]);
-        return Promise.resolve(made);
+        const land = () => {
+          setProfiles([...profiles(), made]);
+          return made;
+        };
+        if (!control.hold) return Promise.resolve(land());
+        return new Promise((resolve) => {
+          control.release = () => resolve(land());
+        });
       },
       deleteProfile: (id: string) => {
         control.deleted.push(id);
         if (control.deleteFails) return Promise.reject(control.deleteFails);
-        setProfiles(profiles().filter((p) => p.id !== id));
-        return Promise.resolve();
+        const land = () => {
+          setProfiles(profiles().filter((p) => p.id !== id));
+        };
+        if (!control.hold) return Promise.resolve(land());
+        return new Promise<void>((resolve) => {
+          control.release = () => resolve(land());
+        });
       },
       profilesError: () => undefined,
       refetchProfiles: () => {
@@ -197,6 +211,11 @@ async function openMenu(shell: "aside" | "header") {
   return waitFor(() => screen.getByRole("menuitem", { name: "Add a profile" }));
 }
 
+/** A press outside every open layer, as a tap on the scrim is. */
+function pressOutside() {
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+}
+
 /** Every animation on the page that ends: a sheet's rise, a menu's fade. */
 async function settle() {
   const ending = document
@@ -224,11 +243,14 @@ beforeEach(() => {
   control.refetches = 0;
   control.deleteFails = null;
   control.heldSwitch = null;
+  control.hold = false;
+  control.release = null;
   signIn([ALICE, WORK]);
 });
 
 afterEach(async () => {
   control.heldSwitch?.();
+  control.release?.();
   // The sheet's open flag is the page's, and outlives an unmount: close it,
   // and let its closing run out, or its scrim outlives the render.
   closeCreateProfile();
@@ -326,6 +348,50 @@ describe("the account menu's Add a profile", () => {
     await waitFor(() => expect(switching()).toBe(false));
   }, 30_000);
 
+  it("will not close while its create runs: Escape, a press outside and Cancel all wait", async () => {
+    control.hold = true;
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await within(dialog).findByRole("button", { name: "Creating…" });
+
+    await userEvent.keyboard("{Escape}");
+    pressOutside();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(sheet()).toBe(dialog);
+    expect(
+      (within(dialog).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    control.release!();
+    await noDialog();
+  }, 30_000);
+
+  it("stays open across 768px with what was typed, and gives focus to the shell's trigger", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+
+    await page.viewport(390, 844);
+    await topBarChunks();
+    await waitFor(() => expect(trigger("header")).not.toBeNull());
+    const after = await openedSheet();
+    expect((within(after).getByLabelText("Handle") as HTMLInputElement).value).toBe("alice_side");
+    await settle();
+    await userEvent.keyboard("{Escape}");
+    await noDialog();
+    await waitFor(() => expect(document.activeElement).toBe(trigger("header")));
+  }, 30_000);
+
   it("closes a sheet left open when the session ends, so the next sign-in does not reopen it", async () => {
     await page.viewport(1440, 900);
     renderApp("/");
@@ -406,6 +472,39 @@ describe("Settings' profiles", () => {
     expect(control.deleted).toEqual(["usr_alice_work"]);
     expect(said).toHaveBeenCalledWith("Deleted @alice_work");
     await waitFor(() => expect(within(section).getAllByRole("listitem")).toHaveLength(1));
+  }, 30_000);
+
+  it("will not close the confirmation while its delete runs, and closes on Escape before it", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    const del = within(section).getByRole("button", { name: "Delete @alice_work" });
+    // Before the request: Escape closes it.
+    await userEvent.click(del);
+    await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
+    await settle();
+    await userEvent.keyboard("{Escape}");
+    await noDialog();
+
+    control.hold = true;
+    await userEvent.click(del);
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
+    await within(confirm).findByRole("button", { name: "Deleting…" });
+    await userEvent.keyboard("{Escape}");
+    pressOutside();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(screen.getByRole("dialog", { name: "Delete @alice_work?" })).toBe(confirm);
+    expect(
+      (within(confirm).getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    control.release!();
+    await noDialog();
+    expect(control.deleted).toEqual(["usr_alice_work"]);
   }, 30_000);
 
   it("keeps the row and says why when the delete is refused, and lists again after a 400", async () => {

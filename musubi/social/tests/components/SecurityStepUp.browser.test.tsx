@@ -762,6 +762,11 @@ describe("recovery codes in Settings → Security", () => {
     const drawn = box.nextElementSibling as HTMLElement | null;
     const square = (drawn ?? box).getBoundingClientRect();
     expect(square.width).toBeCloseTo(16, 0);
+    // The set's buttons meet the touch floor below `md`.
+    const heights = ["Copy", "Download .txt", "Done"].map(
+      (name) => `${name} ${screen.getByRole("button", { name }).getBoundingClientRect().height}`,
+    );
+    expect(heights).toEqual(["Copy 40", "Download .txt 40", "Done 40"]);
     await settle();
     await page.screenshot({ path: `${SHOTS}/recovery-codes-${width}-${theme}.png` });
   });
