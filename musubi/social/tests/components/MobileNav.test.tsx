@@ -23,7 +23,7 @@ describe("<MobileNav />", () => {
     // The only check that a new nav item gets its column class in MobileNav.
     const result = renderNav();
     const row = result.getByLabelText("Primary").firstElementChild;
-    expect(row?.className).toContain(`grid-cols-${NAV_ITEMS.length}`);
+    expect(row?.className).toContain(`grid-cols-[repeat(${NAV_ITEMS.length},`);
   });
 });
 

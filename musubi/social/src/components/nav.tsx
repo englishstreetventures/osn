@@ -21,6 +21,13 @@ interface NavItem {
    * bottom bar is the reachable surface, so search earns a tab.
    */
   mobileOnly?: boolean;
+  /**
+   * The word the phone's bottom bar shows when `label` is wider than its
+   * cell: five tabs share a 320px screen, 64px each, and "Organisations" at
+   * the meta step is wider. The tab keeps `label` as its name, so a screen
+   * reader hears the whole word; the rail always shows `label`.
+   */
+  shortLabel?: string;
 }
 
 function IconConnections(props: NavIconProps) {
@@ -128,7 +135,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/connections", label: "Connections", icon: IconConnections },
   { href: "/search", label: "Search", icon: IconSearch, mobileOnly: true },
   { href: "/discover", label: "Discover", icon: IconDiscover },
-  { href: "/organisations", label: "Organisations", icon: IconOrganisations },
+  { href: "/organisations", label: "Organisations", shortLabel: "Orgs", icon: IconOrganisations },
   { href: "/settings", label: "Settings", icon: IconSettings },
 ];
 

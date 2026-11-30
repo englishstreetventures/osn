@@ -911,7 +911,15 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   control, in a 48px row, `--topbar-h` in `App.css`; every control 40px tall,
   the theme toggle a 40px square, `TOGGLE_BOX` in `ShellFrame.tsx`) above the
   scroll column + `MobileNav` (fixed bottom tab bar, the
-  five primary destinations, 20px icons + `text-meta` labels). The current tab
+  five primary destinations, 20px icons + `text-meta` labels). The tabs share
+  the width equally, but no cell is narrower than its own label, so below
+  about 355px "Connections" takes the room it needs and the others share the
+  rest. Organisations' label reads "Orgs" in the bar, the owner's choice on
+  [#2057](https://github.com/englishstreetventures/osn/issues/2057#issuecomment-7266167830)
+  (2026-11-30): "Organisations" is wider than a fifth of a 320px screen. The
+  tab keeps "Organisations" as its name, and the rail shows the whole word.
+  `tests/components/MobileNav.browser.test.tsx` holds every label clear of
+  its neighbours and on screen at 320, 360, 390 and 767px. The current tab
   draws a 2px `--foreground` bar along its top edge as well as full ink, as
   `SectionTabs` underlines its current tab, so ink is not its only mark. Nav
   items are
