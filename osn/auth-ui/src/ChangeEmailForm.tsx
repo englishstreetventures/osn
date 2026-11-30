@@ -224,6 +224,8 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
               <Input
                 type="email"
                 autocomplete="email"
+                autocapitalize="none"
+                spellcheck={false}
                 value={newEmail()}
                 onInput={(e) => setNewEmail(e.currentTarget.value)}
                 {...tie(field)}
