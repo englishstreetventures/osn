@@ -433,12 +433,12 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     }
   }
 
-  /** Holds `result`, granted for `identifier`, and moves to the enrolment step. */
-  function beginRestricted(result: HeldRecovery, identifier: string) {
+  /** Holds `result`, granted for `grantedFor`, and moves to the enrolment step. */
+  function beginRestricted(result: HeldRecovery, grantedFor: string) {
     if (disposed) return;
     epoch += 1;
     setHeld(result);
-    setSignInAs(identifier);
+    setSignInAs(grantedFor);
     scheduleRefresh(result.session);
     setCode("");
     show("enrol");
