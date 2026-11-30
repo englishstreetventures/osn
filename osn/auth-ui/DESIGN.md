@@ -26,9 +26,8 @@ types.
 **Hosts today.** `@musubi/social` is the one workspace that depends on the
 package. Its `DESIGN.md` §Auth surfaces says where each view mounts and what
 the app supplies ([musubi/social/DESIGN.md](../../musubi/social/DESIGN.md)).
-One view mounts in no app: `ChangeEmailForm` (#2056). Only its tests and
-lab stories render it. Musubi mounts `SessionsView` in Settings → Security,
-after Recovery codes. Musubi's profile
+Musubi mounts `SessionsView` in Settings → Security, after Recovery codes,
+and `ChangeEmailForm` after it, last on that tab. Musubi's profile
 switcher is its own, the account menu's radio rows; the package draws none.
 Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 `DialogActions`), so every dialog in the product has one shape, and
@@ -252,7 +251,7 @@ As built:
   plain label (`labelTreatment="plain"`), 6px above the control. The two
   labels `Field` does not draw sit 6px above their controls too: `Register`'s
   Email, a bare `Label` beside its "i", and the span over a row of code boxes
-  (`RecoveryLoginForm`, `TotpView`, `StepUpDialog`, `ChangeEmailForm`), which
+  (`RecoveryLoginForm`, `TotpView`, `StepUpDialog`), which
   takes the plain label's classes from `labelVariants()`
   (`@shared/ui/ui/label`) because six boxes have no one id for a
   `<label for>`. The span carries an id from `createUniqueId()`, and the boxes
@@ -344,8 +343,10 @@ As built:
   #2261 gives `Skeleton` a phone height so neither has to.
 - **`ChangeEmailForm`** is the same `flex-col gap-3` column: its heading, then
   one phase at a time. The email phase is a `Field` over a full-width
-  Button; the wait is `CheckEmailView`; the step-up phase opens
-  `StepUpDialog`'s sheet; finishing and done are a single line each.
+  Button, 40px tall below `md` (`max-md:h-10`); the wait is `CheckEmailView`;
+  the step-up phase opens `StepUpDialog`'s sheet; finishing and done are a
+  single line each in the secondary ink, the done line naming the address as
+  the wait does (full ink at 500, `wrap-anywhere`, `translate="no"`).
 - **`CheckEmailView`** is a `flex-col gap-4` column for a step inside a dialog:
   its `h3`; the sentence in its live region, with any error line 8px under
   it (`flex-col gap-2`); the line about opening the link; when there is one, the number over its caption
@@ -835,7 +836,9 @@ once the link expires, "Send a new link" sends a new request to the same
 address); step-up ("To change your email, confirm it's you."), once the link is
 confirmed; finishing ("Changing your email…"); done ("Your email is now
 {email}."). A failed complete goes back to the wait with the error line, and
-its poll says whether to step up again or send a new link.
+its poll says whether to step up again or send a new link. Stepping up again
+opens a new sheet, so the next complete carries a new step-up token, never
+the one the failed complete spent.
 
 **`CheckEmailView`** — the wait after a flow emails a link. Where the host
 gives no `email`, "your email address" stands for the address, and recovery
@@ -985,8 +988,8 @@ typed.
   the page's ground. Never on the warn wash: danger ink there measures 4.16:1
   in light, under the 4.5:1 text floor (`musubi/social/DESIGN.md` §Status
   colours).
-- **Under the code boxes** for a refused code in `RecoveryLoginForm` (both code steps), `TotpView`, `StepUpDialog` (its
-  authenticator step) and `ChangeEmailForm`, tied to the row the same way: the line's id
+- **Under the code boxes** for a refused code in `RecoveryLoginForm` (both code steps), `TotpView` and `StepUpDialog` (its
+  authenticator step), tied to the row the same way: the line's id
   goes to `OtpInput`'s `aria-describedby`, which sets it on every box. The
   boxes' `aria-invalid` comes from `OtpInput`'s `status`: each view passes
   `error` only when the line's `FieldError` is `invalid`, so a wait or an
@@ -1322,8 +1325,10 @@ and takes focus there; after a refused code, or one with no answer, it empties
 the boxes and puts focus in box 1 once they are enabled again. A
 refused code (`status` `error`) puts focus back in box 1 in every row. A refusal that says nothing about the code leaves focus where it
 was: on the busy button that sent it, which kept focus through the wait.
-`ChangeEmailForm` does not yet: a refusal that is not about the code, after
-the step-up, leaves focus on the page (#2056).
+`ChangeEmailForm` has no code boxes. Once its step-up sheet closes, the
+wait's heading that opened it is gone, so the line that follows takes focus
+as it appears (`tabindex="-1"`, no mark): "Changing your email…", then the
+done line; after a refused change, the wait's own heading.
 
 ## 10. Words
 
@@ -1504,9 +1509,9 @@ As built:
   challenge has dropped its spent token. `Register.test.tsx` holds "Send
   verification link" busy, not disabled, with Cancel disabled and the form's
   submit sending nothing, and Cancel disabled while the waiting view's Resend
-  sends. The views no
-  flow reaches hold each of their waits the same way, a second press sending
-  nothing: `RecoveryLoginForm.test.tsx` (four, with Back disabled),
+  sends. Where no
+  flow holds a view's wait, its test holds it the same way, a second press
+  sending nothing: `RecoveryLoginForm.test.tsx` (four, with Back disabled),
   `RecoveryCodesView.test.tsx`, `CreateProfileForm.test.tsx` (Cancel
   disabled), `ChangeEmailForm.test.tsx` ("Send a link"), `StepUpDialog.test.tsx`
   ("Email me a link" and the authenticator's Confirm), `CheckEmailView.test.tsx`

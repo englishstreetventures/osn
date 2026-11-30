@@ -58,6 +58,8 @@ vi.mock("../../src/lib/authClients", () => {
     };
   }
   return {
+    // The change of email asks nothing until its form is used.
+    accountClient: {},
     passkeysClient: {
       list: () =>
         held("passkeys", (profile) => ({

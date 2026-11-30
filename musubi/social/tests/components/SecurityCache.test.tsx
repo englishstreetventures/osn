@@ -115,6 +115,8 @@ vi.mock("../../src/lib/authClients", () => {
           return { success: true };
         }),
     },
+    // The change of email asks nothing until its form is used.
+    accountClient: {},
     sessionsClient: {
       list: () => read("sessions", () => ({ sessions: server.sessions })),
       revoke: ({ id }: { id: string }) =>

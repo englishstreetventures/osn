@@ -1,0 +1,199 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/musubi-change-email",
+    "base_sha": "87130879abfa3a86d259914de989e2429b9e5653",
+    "head_sha": "ff55f0c739c823f201c9f2984555ec946db173d3",
+    "generated_at": "2026-11-30T14:03:06.662Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2056,
+    "type": null,
+    "labels": [
+      "complexity:5",
+      "product:musubi"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-11-30T12:55:41.832Z",
+    "last_ts": "2026-11-30T14:03:04.406Z",
+    "span_seconds": 4043,
+    "active_seconds": 4043,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 70.56845063500005,
+    "tokens": {
+      "input": 1154,
+      "output": 404090,
+      "thinking": 189042,
+      "cache_write_5m": 1559967,
+      "cache_write_1h": 0,
+      "cache_read": 137105116
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1150,
+          "output": 398525,
+          "thinking": 187283,
+          "cache_write_5m": 1549780,
+          "cache_write_1h": 0,
+          "cache_read": 137100880
+        },
+        "usd_equivalent": 70.56435200000004,
+        "messages": 563
+      },
+      "claude-haiku-5-5": {
+        "tokens": {
+          "input": 4,
+          "output": 5565,
+          "thinking": 1759,
+          "cache_write_5m": 10187,
+          "cache_write_1h": 0,
+          "cache_read": 4236
+        },
+        "usd_equivalent": 0.004098635,
+        "messages": 2
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1154,
+          "output": 404090,
+          "thinking": 189042,
+          "cache_write_5m": 1559967,
+          "cache_write_1h": 0,
+          "cache_read": 137105116
+        },
+        "usd_equivalent": 70.56845063500005,
+        "messages": 565
+      }
+    },
+    "effort": {
+      "high": 210,
+      "xhigh": 355
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 8,
+      "docs": 7,
+      "config": 0,
+      "source": 5
+    },
+    "loc": {
+      "generated": {
+        "added": 12,
+        "deleted": 0
+      },
+      "test": {
+        "added": 311,
+        "deleted": 63
+      },
+      "docs": {
+        "added": 49,
+        "deleted": 32
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 297,
+        "deleted": 14
+      }
+    },
+    "packages": [
+      "musubi/social",
+      "osn/auth-ui",
+      "tools/e2e",
+      "tools/lab"
+    ],
+    "touches_migration": false,
+    "commits": 14
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 529,
+      "Read": 27,
+      "Skill": 12,
+      "Write": 6,
+      "Agent": 6,
+      "SubagentHandback": 6,
+      "ToolSearch": 2,
+      "Edit": 1,
+      "WebFetch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 1,
+      "max_edits_one_file": 3
+    },
+    "skills": {
+      "new-feat": 1,
+      "design-system": 1,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "obsidian:obsidian-markdown": 1,
+      "find-animation-opportunities": 1,
+      "web-design-guidelines": 1,
+      "review-performance": 1,
+      "review-design": 1,
+      "review-security": 1,
+      "review-tests": 1,
+      "rate-complexity": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "web-fetch": 1,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 565,
+      "with_tools": 559,
+      "with_one_tool": 533,
+      "context_median": 184744,
+      "context_p90": 498592
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 3,
+    "located": 3,
+    "acted_on": 1,
+    "paired": 3,
+    "acted_on_paired": 1,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-01
 ---
 
 # Component Library (Zaidan)
@@ -141,8 +141,9 @@ osn/auth-ui/src/
 ├── ConfirmLinkPage.tsx     ← Button, Card, Notice — the page an emailed link opens
 ├── pairing-code.ts         ← isPairingCode: the number's format, for every view that draws one (not exported)
 ├── CreateProfileForm.tsx   ← UsernameInput, ViewStep
-├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ChangeEmailForm.tsx  ← OtpInput; the first two ViewStep, StepUpDialog AuthHeader,
+├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ← OtpInput, ViewStep; StepUpDialog AuthHeader,
 │                             RecoveryLoginForm NoPasskeyHelp
+├── ChangeEmailForm.tsx     ← Button, Field, Input, Notice; CheckEmailView, StepUpDialog
 ├── TotpView.tsx            ← OtpInput, RowPlaceholder, SettingsRow
 ├── PasskeysView.tsx  SessionsView.tsx  ← RowPlaceholder, SettingsRow
 ├── RecoveryCodesView.tsx   ← Card (the codes' well), Notice, Skeleton; AuthHeader and ViewStep for "Generate a new set?" and "Leave without saving your codes?"
@@ -1502,8 +1503,8 @@ with no token and follows the token set on an ancestor.
 takes a six-digit code, one digit per box, in
 [otp-input.tsx](../../shared/ui/src/ui/otp-input.tsx). `@osn/auth-ui` is its
 only caller, for every six-digit code it asks for: sign-up (`Register`),
-recovery sign-in (`RecoveryLoginForm`), authenticator enrolment (`TotpView`),
-step-up (`StepUpDialog`) and an email change (`ChangeEmailForm`). Each ties its
+recovery sign-in (`RecoveryLoginForm`), authenticator enrolment (`TotpView`)
+and step-up (`StepUpDialog`). Each ties its
 error line to the boxes and passes `error` only for a refused code
 (`osn/auth-ui/DESIGN.md` §7).
 

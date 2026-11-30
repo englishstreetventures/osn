@@ -69,6 +69,8 @@ vi.mock("../../src/lib/api", () => ({
 vi.mock("../../src/lib/authClients", () => ({
   connectionsClient: { list: () => reads.hold("apps") },
   // Settings → Security: only the list a case holds waits; the rest answer.
+  // The change of email asks nothing until its form is used.
+  accountClient: {},
   passkeysClient: {
     list: () =>
       securityHeld.name === "passkeys" ? reads.hold("passkeys") : Promise.resolve({ passkeys: [] }),
