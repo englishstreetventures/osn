@@ -435,7 +435,7 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   flow.check(
     "each complete carried a step-up token",
     true,
-    sentTokens.every((token) => token.length > 0),
+    sentTokens.every((sent) => sent.length > 0),
   );
   flow.check(
     "the second complete carried a new step-up token",
