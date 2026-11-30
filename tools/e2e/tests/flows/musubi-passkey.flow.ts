@@ -910,6 +910,10 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   let rowHeight = "";
   // The passkey's name as the list shows it, read off its Rename.
   let passkeyName = "";
+  // A passkey row. A signed-in session's row can carry the same
+  // browser-and-system name the passkey started with, so checks that a name
+  // is gone, or was never drawn, look only here.
+  const passkeyRow = 'li:has(button[aria-label^="Rename "])';
   await flow.step("Settings → Security once the passkey list lands", async () => {
     await expect(page.getByRole("button", { name: "Rename" })).toBeVisible();
     passkeyName = (
@@ -1206,7 +1210,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       await expect(page.getByText(newName, { exact: true })).toBeVisible();
     });
     await flow.step("leave and come back while the read is out: the new name", async () => {
-      const watch = await watchDraws(page, { words: [passkeyName, newName] });
+      const watch = await watchDraws(page, { words: [passkeyName, newName], within: passkeyRow });
       // The show joins the passkeys' read still out, and reads the other three.
       const others = Promise.all(securityReads.slice(1).map(answered));
       await settingsTab("Profile").click();
@@ -1227,7 +1231,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   await flow.step("the rename's read lands", async () => {
     await expect(page.getByRole("button", { name: `Rename ${newName}` })).toBeVisible();
-    await expect(page.getByText(passkeyName, { exact: true })).toHaveCount(0);
+    await expect(page.locator(passkeyRow).getByText(passkeyName, { exact: true })).toHaveCount(0);
   });
   flow.check(
     "no stored value holds the passkey's name",
