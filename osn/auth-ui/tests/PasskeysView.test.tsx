@@ -2,14 +2,17 @@
 import {
   AuthExpiredError,
   type PasskeysClient,
+  type PasskeySummary,
   type StepUpClient,
   type StepUpToken,
 } from "@osn/client";
+import { toast } from "@shared/toast";
 import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
-import { Suspense } from "solid-js";
+import { createSignal, Suspense } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { PasskeysView } from "../src/PasskeysView";
+import type { SettingsRead } from "../src/settings-read";
 import { dialogDescription } from "./helpers/dialog";
 import {
   INPUT,
@@ -21,6 +24,10 @@ import {
   ceremonyError,
 } from "./helpers/errors";
 import { withoutAnimations } from "./helpers/motion";
+
+vi.mock("@shared/toast", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}));
 
 // The step-up sheet closes at once, as under reduced motion, and hands its
 // outcome over then (`helpers/motion.ts`).
@@ -130,6 +137,42 @@ const passkeyRows = [
   },
 ];
 
+/** A third passkey, named, for a list that must keep two after a removal. */
+const phoneRow = {
+  id: "pk_cccccccccccc",
+  label: "Phone",
+  aaguid: null,
+  transports: null,
+  backupEligible: false,
+  backupState: false,
+  createdAt: 1_700_000_200,
+  lastUsedAt: null,
+};
+
+/** The rule under the list that a lone passkey's Remove is described by. */
+const LAST_PASSKEY = "You can't remove your last passkey.";
+
+/**
+ * A host's read showing `rows` at once, with its read again still out:
+ * `settled()` waits for `answer`, which says what the read again found.
+ */
+function heldRead(rows: PasskeySummary[]) {
+  let answer: (found: PasskeySummary[]) => void = () => {};
+  const settled = new Promise<PasskeySummary[]>((resolve) => (answer = resolve));
+  const read: SettingsRead<PasskeySummary[]> = {
+    value: () => rows,
+    state: () => "ready",
+    failure: () => null,
+    settled: () => settled,
+    retry: () => {},
+    write: () => () => {},
+  };
+  return { read, answer };
+}
+
+/** The ids an element's `aria-describedby` names. */
+const describedBy = (el: Element) => (el.getAttribute("aria-describedby") ?? "").split(" ");
+
 let pk: PasskeysStub;
 let su: StepUpStub;
 
@@ -144,6 +187,8 @@ describe("PasskeysView", () => {
   beforeEach(() => {
     pk = makePasskeys();
     su = makeStepUp();
+    vi.mocked(toast.success).mockClear();
+    vi.mocked(toast.error).mockClear();
   });
 
   afterEach(() => cleanup());
@@ -259,7 +304,8 @@ describe("PasskeysView", () => {
   // row the read takes off would run a whole step-up for a passkey that is gone.
   it("takes a deleted row off at once, and holds a Remove pressed while the list is read again", async () => {
     let answerReread: (value: unknown) => void = () => {};
-    pk.list.mockResolvedValueOnce({ passkeys: passkeyRows });
+    // Three, so two are left and the next Remove is not the last passkey's.
+    pk.list.mockResolvedValueOnce({ passkeys: [...passkeyRows, phoneRow] });
     pk.list.mockReturnValueOnce(new Promise((resolve) => (answerReread = resolve)));
     pk.delete.mockResolvedValue({ success: true, remaining: 1 });
     armPasskeyStepUp(su);
@@ -386,6 +432,9 @@ describe("PasskeysView", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(WAIT);
     expect(alertsText()).not.toContain("PLANTED");
+    // Toasts are for success only.
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   describe("a list that fails to load", () => {
@@ -494,6 +543,7 @@ describe("PasskeysView", () => {
     );
     // Reload after add.
     await waitFor(() => expect(pk.list).toHaveBeenCalledTimes(2));
+    expect(toast.success).toHaveBeenCalledWith("Passkey added");
   });
 
   it("reads a refused add as the adding sentence, never the error's text", async () => {
@@ -669,5 +719,419 @@ describe("PasskeysView", () => {
     expect(await dialogDescription("Confirm it's you")).toBe(
       "To rename Work laptop, confirm it's you.",
     );
+  });
+  describe("the last passkey", () => {
+    it("disables Remove with one passkey, described by the line that says why", async () => {
+      pk.list.mockResolvedValue({ passkeys: [passkeyRows[0]!] });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+      const remove = (await screen.findByRole("button", {
+        name: "Remove Work laptop",
+      })) as HTMLButtonElement;
+      expect(remove.disabled).toBe(true);
+      const ids = describedBy(remove);
+      const lines = ids.map((id) => document.getElementById(id)?.textContent ?? "");
+      expect(lines).toContain(LAST_PASSKEY);
+      // Rename still works on it.
+      expect(
+        (screen.getByRole("button", { name: "Rename Work laptop" }) as HTMLButtonElement).disabled,
+      ).toBe(false);
+    });
+
+    it("enables every Remove with two passkeys, none described by the rule", async () => {
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+      await screen.findByRole("button", { name: "Remove Work laptop" });
+      const rule = screen.getByText(LAST_PASSKEY);
+      for (const name of ["Remove Work laptop", "Remove Synced passkey"]) {
+        const remove = screen.getByRole("button", { name }) as HTMLButtonElement;
+        expect(remove.disabled).toBe(false);
+        expect(describedBy(remove)).not.toContain(rule.id);
+      }
+    });
+
+    // The pressed row is still there once the list is read again, and is now
+    // the account's only one: nothing opens, and focus goes to the line that
+    // says why. (A pressed row the read took away says it is gone instead.)
+    it("opens nothing for a Remove whose read again leaves it the only passkey", async () => {
+      const { read, answer } = heldRead(passkeyRows);
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          runPasskeyCeremony={runPasskeyCeremony}
+          read={read}
+        />
+      ));
+
+      const remove = screen.getByRole("button", { name: "Remove Work laptop" });
+      remove.focus();
+      fireEvent.click(remove);
+      expect(remove.getAttribute("aria-busy")).toBe("true");
+      answer([passkeyRows[0]!]);
+      await waitFor(() => expect(document.activeElement?.textContent).toBe(LAST_PASSKEY));
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+  });
+
+  describe("the line about the last passkey", () => {
+    it("stands while the list loads, so nothing below moves when one passkey lands", async () => {
+      pk.list.mockReturnValue(new Promise(() => {}));
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+      await waitFor(() => expect(pk.list).toHaveBeenCalled());
+      expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
+      expect(screen.getByText(LAST_PASSKEY)).toBeTruthy();
+    });
+
+    it("is not drawn while a list last known to be empty loads again", () => {
+      const read: SettingsRead<PasskeySummary[]> = {
+        value: () => undefined,
+        state: () => "pending",
+        failure: () => null,
+        settled: () => new Promise(() => {}),
+        retry: () => {},
+        rows: () => 0,
+        write: () => () => {},
+      };
+      render(() => (
+        <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} read={read} />
+      ));
+      expect(screen.queryByText(LAST_PASSKEY)).toBeNull();
+    });
+
+    it("is not drawn under a list that failed to load", async () => {
+      pk.list.mockRejectedValue(apiError("PLANTED-list", 500, "internal_error"));
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+      await screen.findByText("Your passkeys didn't load.", { exact: false });
+      expect(screen.queryByText(LAST_PASSKEY)).toBeNull();
+    });
+  });
+
+  describe("renaming", () => {
+    it("opens a named field, focused and filled with the name, its text selected", async () => {
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Work laptop" }));
+      const field = screen.getByRole("textbox", { name: "Passkey name" }) as HTMLInputElement;
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe("Work laptop");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Work laptop".length]);
+    });
+
+    it("starts an unnamed passkey's field with the name the list shows", async () => {
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Synced passkey" }));
+      expect(
+        (screen.getByRole("textbox", { name: "Passkey name" }) as HTMLInputElement).value,
+      ).toBe("Synced passkey");
+    });
+
+    it("saves on Enter, through the step-up sheet", async () => {
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Work laptop" }));
+      const field = screen.getByRole("textbox", { name: "Passkey name" });
+      fireEvent.input(field, { target: { value: "Desk laptop" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(await dialogDescription("Confirm it's you")).toBe(
+        "To rename Work laptop, confirm it's you.",
+      );
+    });
+
+    it("does not save on an Enter that ends a composition", async () => {
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Work laptop" }));
+      const field = screen.getByRole("textbox", { name: "Passkey name" });
+      fireEvent.input(field, { target: { value: "机" } });
+      fireEvent.keyDown(field, { key: "Enter", isComposing: true });
+      await Promise.resolve();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("textbox", { name: "Passkey name" })).toBeTruthy();
+    });
+
+    it("cancels on Escape, and puts focus back on the row's Rename", async () => {
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Work laptop" }));
+      const field = screen.getByRole("textbox", { name: "Passkey name" });
+      fireEvent.input(field, { target: { value: "Desk laptop" } });
+      fireEvent.keyDown(field, { key: "Escape" });
+      expect(screen.queryByRole("textbox", { name: "Passkey name" })).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Rename Work laptop" }),
+      );
+      expect(screen.getByText("Work laptop")).toBeTruthy();
+    });
+
+    it("closes with no step-up when the name is unchanged", async () => {
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Synced passkey" }));
+      fireEvent.keyDown(screen.getByRole("textbox", { name: "Passkey name" }), { key: "Enter" });
+      await waitFor(() =>
+        expect(screen.queryByRole("textbox", { name: "Passkey name" })).toBeNull(),
+      );
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Rename Synced passkey" }),
+      );
+      expect(pk.rename).not.toHaveBeenCalled();
+    });
+
+    // While Save waits for the list's read again, the rename it waits for
+    // cannot change or close, by key as by button.
+    it("ignores Escape and Enter while its Save is checking", async () => {
+      const { read } = heldRead(passkeyRows);
+      render(() => (
+        <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} read={read} />
+      ));
+
+      fireEvent.click(screen.getByRole("button", { name: "Rename Work laptop" }));
+      const field = screen.getByRole("textbox", { name: "Passkey name" });
+      fireEvent.input(field, { target: { value: "Desk laptop" } });
+      fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
+      fireEvent.keyDown(field, { key: "Escape" });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(screen.getByRole("textbox", { name: "Passkey name" })).toBe(field);
+      expect(screen.getByRole("button", { name: /Checking/ }).getAttribute("aria-busy")).toBe(
+        "true",
+      );
+    });
+
+    it("says it is renamed, and puts focus on the row's Rename", async () => {
+      pk.list.mockResolvedValueOnce({ passkeys: passkeyRows });
+      pk.list.mockReturnValueOnce(new Promise(() => {}));
+      pk.rename.mockResolvedValue({ success: true });
+      armPasskeyStepUp(su);
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Work laptop" }));
+      fireEvent.input(screen.getByRole("textbox", { name: "Passkey name" }), {
+        target: { value: "Desk laptop" },
+      });
+      fireEvent.keyDown(screen.getByRole("textbox", { name: "Passkey name" }), { key: "Enter" });
+      await useThePasskeyFactor();
+
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Passkey renamed"));
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Rename Desk laptop" }),
+      );
+    });
+  });
+
+  describe("dates", () => {
+    // Noon, so a day either side never crosses midnight.
+    const NOW = new Date(2026, 10, 30, 12, 0, 0);
+    const at = (daysAgo: number) => Math.floor(NOW.getTime() / 1000) - daysAgo * 86_400;
+    const row = (id: string, label: string, lastUsedAt: number | null) => ({
+      ...passkeyRows[0]!,
+      id,
+      label,
+      createdAt: at(40) + 37,
+      lastUsedAt,
+    });
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(NOW);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("shows the day a passkey was added and how long ago it was used, never a time", async () => {
+      pk.list.mockResolvedValue({
+        passkeys: [
+          row("pk_000000000001", "Today", at(0) + 30),
+          row("pk_000000000002", "Yesterday", at(1)),
+          row("pk_000000000003", "Days", at(3)),
+          row("pk_000000000004", "Weeks", at(15)),
+          row("pk_000000000005", "Never", null),
+          // A clock behind the server's: a use that reads as later than now.
+          row("pk_000000000006", "Ahead", at(-1)),
+        ],
+      });
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+      await screen.findByText("Today");
+
+      const metaOf = (name: string) =>
+        screen.getByRole("button", { name: `Rename ${name}` }).closest("li")!.textContent ?? "";
+      const added = new Date((at(40) + 37) * 1000).toLocaleDateString(undefined, {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+      expect(metaOf("Today")).toContain(`Added ${added}`);
+      expect(metaOf("Today")).toContain("Last used today");
+      expect(metaOf("Yesterday")).toContain("Last used yesterday");
+      expect(metaOf("Days")).toContain("Last used 3 days ago");
+      expect(metaOf("Weeks")).toContain("Last used 2 weeks ago");
+      expect(metaOf("Never")).toContain("Never used");
+      expect(metaOf("Ahead")).toContain("Last used today");
+      // No time of day, so no seconds.
+      expect(document.querySelector("ul")!.textContent).not.toMatch(/\d{1,2}:\d{2}/);
+    });
+  });
+
+  describe("after a write", () => {
+    it("says a passkey is removed, and puts focus on the heading", async () => {
+      pk.list.mockResolvedValueOnce({ passkeys: passkeyRows });
+      pk.list.mockReturnValueOnce(new Promise(() => {}));
+      pk.delete.mockResolvedValue({ success: true, remaining: 1 });
+      armPasskeyStepUp(su);
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Work laptop" }));
+      await useThePasskeyFactor();
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Passkey removed"));
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Passkeys" }));
+    });
+
+    // An account switch while the request is out: the next account's screen
+    // hears nothing about the last one's passkey.
+    it("says nothing when the profile changed before the removal answered", async () => {
+      const [profile, setProfile] = createSignal("prof_1");
+      let answerDelete: (value: unknown) => void = () => {};
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      pk.delete.mockReturnValue(new Promise((resolve) => (answerDelete = resolve)));
+      armPasskeyStepUp(su);
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          profileId={profile()}
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Work laptop" }));
+      await useThePasskeyFactor();
+      await waitFor(() => expect(pk.delete).toHaveBeenCalled());
+      setProfile("prof_2");
+      answerDelete({ success: true, remaining: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(document.activeElement).not.toBe(screen.getByRole("heading", { name: "Passkeys" }));
+    });
+
+    it("says nothing, and leaves focus, when the profile changed before a rename answered", async () => {
+      const [profile, setProfile] = createSignal("prof_1");
+      let answerRename: (value: unknown) => void = () => {};
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      pk.rename.mockReturnValue(new Promise((resolve) => (answerRename = resolve)));
+      armPasskeyStepUp(su);
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          profileId={profile()}
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Work laptop" }));
+      const field = screen.getByRole("textbox", { name: "Passkey name" });
+      fireEvent.input(field, { target: { value: "Desk laptop" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      await useThePasskeyFactor();
+      await waitFor(() => expect(pk.rename).toHaveBeenCalled());
+      setProfile("prof_2");
+      answerRename({ success: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(toast.success).not.toHaveBeenCalled();
+      // The list is read again behind the write, so the row's name is the
+      // server's: focus is on no row's Rename, whatever it is named.
+      expect(document.activeElement?.getAttribute("aria-label") ?? "").not.toMatch(/^Rename /);
+    });
+
+    it("says nothing when the profile changed before an add answered", async () => {
+      const [profile, setProfile] = createSignal("prof_1");
+      let answerComplete: (value: unknown) => void = () => {};
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      pk.registerBegin.mockResolvedValue({ challenge: "chal" });
+      pk.registerComplete.mockReturnValue(new Promise((resolve) => (answerComplete = resolve)));
+      su.emailBegin.mockResolvedValue(LINK_REQUEST);
+      su.emailStatus.mockResolvedValue({ status: "complete", token: stepUpToken });
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          profileId={profile()}
+          runPasskeyRegistration={vi.fn().mockResolvedValue({ id: "cred_abc" })}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Add a passkey" }));
+      await waitFor(() => screen.getByRole("button", { name: /Email me a link/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
+      await screen.findByRole("heading", { name: "Check your email" });
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(pk.registerComplete).toHaveBeenCalled());
+      setProfile("prof_2");
+      answerComplete({ passkeyId: "pk_ccccccccccccc" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    // The host takes the view away while the request is out, as Musubi's
+    // Settings does when the session ends: the answer says nothing anywhere.
+    it("says nothing when the view has gone before a removal answered", async () => {
+      let answerDelete: (value: unknown) => void = () => {};
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      pk.delete.mockReturnValue(new Promise((resolve) => (answerDelete = resolve)));
+      armPasskeyStepUp(su);
+      const { unmount } = render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          profileId="prof_1"
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Work laptop" }));
+      await useThePasskeyFactor();
+      await waitFor(() => expect(pk.delete).toHaveBeenCalled());
+      unmount();
+      answerDelete({ success: true, remaining: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+  });
+
+  it("says so when the account has no passkey, with no rule about the last one", async () => {
+    pk.list.mockResolvedValue({ passkeys: [] });
+    render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+
+    expect(await screen.findByText("You don't have any passkeys yet.")).toBeTruthy();
+    expect(screen.queryByText(LAST_PASSKEY)).toBeNull();
   });
 });

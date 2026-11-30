@@ -823,7 +823,8 @@ async function security(flow: Flow, page: Page, profileName: string): Promise<vo
  * Settings → Security's own parts, each read against a probe wearing the
  * classes the contract gives it: the panel headings at `DialogTitle`'s type,
  * a passkey row as a nested `Card` (8px corner, 16px inside, the card's
- * fill), its meta line and its actions 40px tall on a phone, and the
+ * fill), its meta line and its actions 40px tall on a phone, the only
+ * passkey's Remove disabled and described by the line that says why, and the
  * "Signing in somewhere new?" summary taking Button's ring from the keyboard.
  */
 async function securityPanelSurfaces(flow: Flow, page: Page, row: Locator): Promise<void> {
@@ -860,8 +861,24 @@ async function securityPanelSurfaces(flow: Flow, page: Page, row: Locator): Prom
   // live: pin light again and wait for `.dark` to follow, or the probe and
   // the summary below can be read either side of the switch.
   await at(page, DESKTOP, "light");
+  // The account's one passkey: its Remove is disabled, and the line under the
+  // list says why. Disabled, it takes no focus, so the keyboard reaches the
+  // summary from Rename.
+  const remove = row.getByRole("button", { name: /^Remove / });
+  flow.check("security: the only passkey's Remove is disabled", true, await remove.isDisabled());
+  flow.check(
+    "security: the only passkey's Remove is described by the line that says why",
+    "You can't remove your last passkey.",
+    await remove.evaluate((el) =>
+      (el.getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent ?? "")
+        .join(" ")
+        .trim(),
+    ),
+  );
   const summary = page.getByText("Signing in somewhere new?", { exact: true });
-  await tabTo(page, row.getByRole("button", { name: /^Remove / }), summary);
+  await tabTo(page, row.getByRole("button", { name: /^Rename / }), summary);
   flow.check(
     "security: the summary takes Button's 2px focus ring, no outline",
     `none ${await probed(summary, "ring-2 ring-ui-focus", "box-shadow")}`,
