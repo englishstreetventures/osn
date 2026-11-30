@@ -1,9 +1,10 @@
 import { PasskeysView } from "@osn/auth-ui/PasskeysView";
-import { RecoveryCodesView } from "@osn/auth-ui/RecoveryCodesView";
+import { RecoveryCodesView, type UnsavedCodes } from "@osn/auth-ui/RecoveryCodesView";
 import { TotpView } from "@osn/auth-ui/TotpView";
 
 import { PRODUCT_NAME } from "../lib/auth";
 import { passkeysClient, recoveryClient, stepUpClient, totpClient } from "../lib/authClients";
+import { markRecoveryCodesSaved } from "../lib/recovery-codes-prompt";
 import {
   authenticatorStatus,
   passkeyList,
@@ -32,9 +33,16 @@ import { runPasskeyRegistration } from "../lib/webauthn-registration";
  *
  * Each view reads through the page cache (`lib/security-data.ts`): the tab
  * shown again draws what it last had at once and reads it again behind it.
+ *
+ * Each view draws its own heading and intro. New recovery codes left unsaved
+ * are handed up through `onUnsavedCodesChange`, so the page can ask before a
+ * navigation unmounts them; a set saved clears the shell's recovery-code
+ * prompt for the page.
  */
 export interface SecuritySectionProps {
   profileId: string;
+  /** The recovery-code view's unsaved codes, or `null` (`RecoveryCodesView.onUnsavedChange`). */
+  onUnsavedCodesChange?: (unsaved: UnsavedCodes | null) => void;
 }
 
 export default function SecuritySection(props: SecuritySectionProps) {
@@ -63,15 +71,6 @@ export default function SecuritySection(props: SecuritySectionProps) {
       </section>
 
       <section class="flex flex-col gap-4 border-t pt-8">
-        <div class="flex flex-col gap-1">
-          {/* The panels' own headings' look: `text-ui-md` at the title weight
-              is `text-title` at 500 here. */}
-          <h2 class="text-foreground text-title font-medium">Recovery codes</h2>
-          <p class="text-muted-foreground text-body">
-            Keep a set somewhere away from your devices — a recovery code works when every other way
-            back in is gone.
-          </p>
-        </div>
         <RecoveryCodesView
           client={recoveryClient}
           stepUpClient={stepUpClient}
@@ -79,6 +78,8 @@ export default function SecuritySection(props: SecuritySectionProps) {
           totpClient={totpClient}
           productName={PRODUCT_NAME}
           read={recoveryCodes}
+          onSaved={() => markRecoveryCodesSaved(props.profileId)}
+          onUnsavedChange={(unsaved) => props.onUnsavedCodesChange?.(unsaved)}
         />
       </section>
     </div>

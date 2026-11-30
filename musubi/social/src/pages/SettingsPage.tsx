@@ -1,12 +1,13 @@
 import { ProfileOnboarding } from "@osn/auth-ui/ProfileOnboarding";
+import type { UnsavedCodes } from "@osn/auth-ui/RecoveryCodesView";
 import { useAuth } from "@osn/client/solid";
 import { clsx } from "@shared/ui/lib/utils";
 import { buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
-import { A, useLocation, useNavigate } from "@solidjs/router";
-import { createEffect, createMemo, lazy, Show, Suspense } from "solid-js";
+import { A, useBeforeLeave, useLocation, useNavigate } from "@solidjs/router";
+import { createEffect, createMemo, createSignal, lazy, Show, Suspense } from "solid-js";
 
 import { AccountDataActions } from "../components/AccountDataActions";
 import { AppRowsLoading } from "../components/AppRowsLoading";
@@ -72,6 +73,25 @@ export function SettingsPage() {
     // tab click leaves the reading position alone.
     navigate(`/settings#${value}`, { replace: true, scroll: false });
   };
+
+  // New recovery codes on screen and not yet saved are the only copy, and the
+  // set they replaced is already revoked, so every in-app move off them asks
+  // first: a link, a Settings tab (a `replace` navigation), Back and Forward.
+  // The question is the view's own sheet; Leave runs the move again past this
+  // guard. A move asked while the question is open is refused. A move to where
+  // the page already is never runs again: the router skips it, and a forced
+  // retry it skips would leave every later move unguarded.
+  const [unsavedCodes, setUnsavedCodes] = createSignal<UnsavedCodes | null>(null);
+  useBeforeLeave((e) => {
+    const unsaved = unsavedCodes();
+    if (!unsaved || e.defaultPrevented) return;
+    e.preventDefault();
+    void (async () => {
+      const leave = await unsaved.askToLeave();
+      const here = `${location.pathname}${location.search}${location.hash}`;
+      if (leave && e.to !== here) e.retry(true);
+    })();
+  });
 
   // Claims are read for display and the profile id only; no request carries
   // this token — every client sends through the page's auth runtime.
@@ -195,7 +215,7 @@ export function SettingsPage() {
             >
               {(profileId) => (
                 <Suspense fallback={<SecurityLoading />}>
-                  <SecuritySection profileId={profileId()} />
+                  <SecuritySection profileId={profileId()} onUnsavedCodesChange={setUnsavedCodes} />
                 </Suspense>
               )}
             </Show>

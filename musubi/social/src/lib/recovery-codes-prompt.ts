@@ -1,3 +1,5 @@
+import { createSignal } from "solid-js";
+
 /**
  * Whether this device has been told to stop offering recovery-code setup, per
  * profile.
@@ -39,4 +41,21 @@ export function dismissRecoveryPrompt(profileId: string | null): void {
   } catch {
     /* ignore write failures — the prompt reappears on the next load */
   }
+}
+
+/**
+ * The profiles that saved a new set of recovery codes on this page (Done in
+ * Settings → Security), for the rest of the page's life. The prompt goes for
+ * them at once: its own read is the page's first, and a set made since then is
+ * known only here. A set made and left unsaved is not marked, so the prompt
+ * keeps offering setup; a reload reads that a set exists, and it goes.
+ */
+const [savedFor, setSavedFor] = createSignal<ReadonlySet<string>>(new Set());
+
+export function markRecoveryCodesSaved(profileId: string): void {
+  setSavedFor((held) => new Set(held).add(profileId));
+}
+
+export function recoveryCodesSaved(profileId: string): boolean {
+  return savedFor().has(profileId);
 }

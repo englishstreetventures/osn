@@ -1,0 +1,7 @@
+---
+"@osn/auth-ui": minor
+"@musubi/social": patch
+"@tools/lab": patch
+---
+
+Recovery codes in Musubi's Settings ask before they are lost. While new codes are on screen and not ticked as saved, a link, a Settings tab, Back and Forward each ask "Leave without saving your codes?" first, in a sheet that says the old codes have already stopped working; Cancel, Escape and a press outside keep the codes and the address, and Leave goes on. `RecoveryCodesView` takes `onUnsavedChange`, handing its host the question (`UnsavedCodes.askToLeave`, exported), which Musubi's `SettingsPage` asks from the router's `useBeforeLeave`; the view guards a reload or a closed tab itself and no longer listens for `hashchange` or `popstate`. Codes sit one to a line, in one column below `md` and two from it, and are not offered for translation. Copy says "Copied" in a live region beside it, and a refused clipboard write says so in a line of its own that goes with the codes. A warning shows when three or fewer codes are left, and again when none are. The view draws its own "Recovery codes" heading and one intro, so Musubi draws neither; Generate sits at its own width, filled only when the account has no codes and `secondary` otherwise; focus goes to the heading as new codes draw and after Done; "Generate a new set?" says the step-up confirms it's you, not your passkey, and reads its line on Cancel. Musubi's recovery-code prompt keeps quiet on Settings → Security and goes for the page once a set is saved there. The lab adds the running-low and used-up stories.
