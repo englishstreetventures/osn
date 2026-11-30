@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { storedWait, writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { AuthorizeError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
@@ -36,18 +37,30 @@ vi.mock("../../src/components/AuthorizeDeletionWindow", () => ({
   ),
 }));
 // The sign-in island carries its own AuthProvider and the WebAuthn client;
-// the page only cares that it reports success. `initialMode` is echoed into the
-// DOM because it is a decision the PAGE makes — which half of the panel leads —
-// and the only way to assert it from out here.
+// the page only cares that it reports success, and a recovery session it holds.
+// `initialMode` is echoed into the DOM because it is a decision the PAGE makes
+// — which half of the panel leads — and the only way to assert it from out here.
 vi.mock("../../src/components/AuthorizeSignIn", () => ({
-  AuthorizeSignIn: (props: { onSuccess: () => void; initialMode?: string }) => (
-    <button
-      type="button"
-      data-initial-mode={props.initialMode ?? "signIn"}
-      onClick={() => props.onSuccess()}
-    >
-      finish sign-in
-    </button>
+  AuthorizeSignIn: (props: {
+    onSuccess: () => void;
+    initialMode?: string;
+    onHoldChange?: (held: boolean) => void;
+  }) => (
+    <>
+      <button
+        type="button"
+        data-initial-mode={props.initialMode ?? "signIn"}
+        onClick={() => props.onSuccess()}
+      >
+        finish sign-in
+      </button>
+      <button type="button" onClick={() => props.onHoldChange?.(true)}>
+        island hold
+      </button>
+      <button type="button" onClick={() => props.onHoldChange?.(false)}>
+        island release
+      </button>
+    </>
   ),
 }));
 vi.mock("../../src/lib/authClients", () => ({
@@ -188,10 +201,17 @@ describe("<AuthorizePage />", () => {
 
     renderPage();
 
-    expect(await screen.findByText("This sign-in request has expired.")).toBeDefined();
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "This request has already been used or has expired.",
+      }),
+    ).toBeDefined();
     // No client name was ever loaded, so the copy stays generic.
-    expect(screen.getByText("Go back to the app you came from and try again.")).toBeDefined();
+    expect(screen.getByText("Go back to the app you came from and start again.")).toBeDefined();
+    expect(screen.getByRole("link", { name: "Go to Musubi" }).getAttribute("href")).toBe("/");
     expect(screen.queryByText("Allow")).toBeNull();
+    expect(screen.queryByText("Try again")).toBeNull();
   });
 
   it("renders the client, the humanised scopes and the email warning", async () => {
@@ -269,22 +289,91 @@ describe("<AuthorizePage />", () => {
     expect(await screen.findByText("Taking you back…")).toBeDefined();
   });
 
-  it("treats Cancel as a decision, not an abandonment", async () => {
+  // A refusal grants nothing, so it asks for no session: Cancel declines
+  // through `/authorize/decline` even where the decision route would first
+  // demand a fresh sign-in.
+  it("declines on Cancel, and asks for no sign-in to refuse", async () => {
+    const redirectTo = "https://app.example.com/cb?error=access_denied";
     mocks.getContext.mockResolvedValue(context());
-    mocks.submitDecision.mockResolvedValue({
-      redirectTo: "https://app.example.com/cb?error=access_denied",
-    });
+    mocks.submitDecision.mockRejectedValue(
+      new AuthorizeError("login_required", 400, "Re-authentication required"),
+    );
+    mocks.decline.mockResolvedValue({ redirectTo });
 
     renderPage();
     fireEvent.click(await screen.findByText("Cancel"));
 
-    await waitFor(() =>
-      expect(mocks.submitDecision).toHaveBeenCalledWith({
-        requestId: REQUEST_ID,
-        profileId: "usr_1",
-        approved: false,
-      }),
-    );
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(redirectTo));
+    expect(mocks.decline).toHaveBeenCalledWith(REQUEST_ID);
+    expect(mocks.submitDecision).not.toHaveBeenCalled();
+    expect(screen.queryByText("finish sign-in")).toBeNull();
+  });
+
+  describe("signed out", () => {
+    const signedOut = () => context({ signedIn: false, profiles: [] });
+
+    it("ends on the used-or-expired sentence when Cancel finds the request gone", async () => {
+      mocks.getContext.mockResolvedValue(signedOut());
+      mocks.decline.mockRejectedValue(
+        new AuthorizeError("invalid_request", 400, "Unknown or expired request"),
+      );
+
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+      expect(
+        await screen.findByRole("heading", {
+          level: 1,
+          name: "This request has already been used or has expired.",
+        }),
+      ).toBeDefined();
+      expect(screen.getByText(paragraph("Go back to Cire and start again."))).toBeDefined();
+      expect(mocks.decline).toHaveBeenCalledWith(REQUEST_ID);
+      expect(assign).not.toHaveBeenCalled();
+    });
+
+    // A recovery send still out when the decline answers writes the tab's wait
+    // after the decline cleared it. Cancel means the tab keeps nothing of the
+    // attempt, so the wait is cleared again as the page leaves.
+    it("leaves no recovery wait in the tab after Cancel, even one written late", async () => {
+      const wait = {
+        requestId: "rec_000000000001",
+        claimSecret: "1".repeat(64),
+        expiresAt: Math.floor(Date.now() / 1000) + 600,
+        email: "alice@example.com",
+      };
+      writeStoredWait(wait);
+      try {
+        mocks.getContext.mockResolvedValue(signedOut());
+        mocks.decline.mockResolvedValue({
+          redirectTo: "https://app.example.com/cb?error=access_denied",
+        });
+
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+        await waitFor(() => expect(assign).toHaveBeenCalled());
+        expect(storedWait()).toBeNull();
+
+        writeStoredWait(wait);
+        window.dispatchEvent(new Event("pagehide"));
+        expect(storedWait()).toBeNull();
+      } finally {
+        sessionStorage.clear();
+      }
+    });
+
+    // Leaving while a recovery session is held would lose it, as "Create one"
+    // would.
+    it("offers no Cancel while the sign-in panel holds a recovery session", async () => {
+      mocks.getContext.mockResolvedValue(signedOut());
+
+      renderPage();
+      expect(await screen.findByRole("button", { name: "Cancel" })).toBeDefined();
+      fireEvent.click(screen.getByText("island hold"));
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      fireEvent.click(screen.getByText("island release"));
+      expect(screen.getByRole("button", { name: "Cancel" })).toBeDefined();
+    });
   });
 
   // Three separate decisions are load-bearing and all invisible to
@@ -407,7 +496,7 @@ describe("<AuthorizePage />", () => {
     expect(await screen.findByText("Please sign in again to continue.")).toBeDefined();
     // Not terminal: the client card is still on screen, the expired copy is not.
     expect(screen.getByText("Cire")).toBeDefined();
-    expect(screen.queryByText("This sign-in request has expired.")).toBeNull();
+    expect(screen.queryByText("This request has already been used or has expired.")).toBeNull();
   });
 
   it("goes terminal when the client is disabled mid-flow", async () => {
@@ -582,23 +671,18 @@ describe("<AuthorizePage />", () => {
 
     it("treats Cancel on the account screen as a decision", async () => {
       mocks.getContext.mockResolvedValue(context());
-      mocks.submitDecision.mockResolvedValue({ redirectTo: "https://app.example.com/cb?e" });
+      mocks.decline.mockResolvedValue({ redirectTo: "https://app.example.com/cb?e" });
 
       renderPage(SELECT);
       fireEvent.click(await screen.findByText("Cancel"));
 
-      await waitFor(() =>
-        expect(mocks.submitDecision).toHaveBeenCalledWith({
-          requestId: REQUEST_ID,
-          profileId: "usr_1",
-          approved: false,
-        }),
-      );
+      await waitFor(() => expect(mocks.decline).toHaveBeenCalledWith(REQUEST_ID));
+      expect(mocks.submitDecision).not.toHaveBeenCalled();
     });
 
     it("shows a failed Cancel on the account screen itself", async () => {
       mocks.getContext.mockResolvedValue(context());
-      mocks.submitDecision.mockRejectedValue(new Error("PLANTED Network down."));
+      mocks.decline.mockRejectedValue(new Error("PLANTED Network down."));
 
       renderPage(SELECT);
       fireEvent.click(await screen.findByText("Cancel"));
@@ -652,8 +736,9 @@ describe("<AuthorizePage />", () => {
 
     renderPage();
     fireEvent.click(await screen.findByRole("radio", { name: /Bob/ }));
-    // Cancel from the picker asks for a fresh sign-in first.
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    // Allow asks for a fresh sign-in first, and another account signs in.
+    fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
     fireEvent.click(await screen.findByText("finish sign-in"));
 
     expect(await screen.findByText("Choose a profile")).toBeDefined();
@@ -770,6 +855,33 @@ describe("<AuthorizePage />", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://app.example.com/cb"));
   });
 
+  // A client whose freshness demand no sign-in meets would loop the person
+  // through sign-in for ever; the page stops after two fresh sign-ins.
+  it("ends after two fresh sign-ins that still do not satisfy the app", async () => {
+    mocks.getContext.mockResolvedValue(context());
+    mocks.submitDecision.mockRejectedValue(
+      new AuthorizeError("login_required", 400, "Re-authentication required"),
+    );
+
+    renderPage();
+    fireEvent.click(await screen.findByText("Allow"));
+    fireEvent.click(await screen.findByText("finish sign-in"));
+    await waitFor(() => expect(mocks.submitDecision).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByText("finish sign-in"));
+
+    expect(
+      await screen.findByRole("heading", {
+        level: 1,
+        name: "This app keeps asking for a newer sign-in than we can provide.",
+      }),
+    ).toBeDefined();
+    expect(screen.getByText(paragraph("Go back to Cire and start again."))).toBeDefined();
+    expect(screen.getByRole("link", { name: "Go to Musubi" })).toBeDefined();
+    expect(screen.queryByText("finish sign-in")).toBeNull();
+    expect(mocks.submitDecision).toHaveBeenCalledTimes(3);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it("drops the held answer when a different account signs in", async () => {
     mocks.getContext.mockResolvedValueOnce(context());
     mocks.getContext.mockResolvedValue(context({ profiles: [bob] }));
@@ -823,13 +935,15 @@ describe("<AuthorizePage />", () => {
       renderPage();
       fireEvent.click(await screen.findByText("island back"));
 
-      expect(await screen.findByText("This sign-in request has expired.")).toBeDefined();
+      expect(
+        await screen.findByText("This request has already been used or has expired."),
+      ).toBeDefined();
       expect(screen.getByText(paragraph("Go back to Cire and start again."))).toBeDefined();
       expect(mocks.decline).toHaveBeenCalledWith(REQUEST_ID);
       expect(assign).not.toHaveBeenCalled();
     });
 
-    it("says the account is back but the sign-in expired, naming the app, when the request is gone after a keep", async () => {
+    it("says the account is back and the request used or expired, naming the app, when it is gone after a keep", async () => {
       mocks.getContext
         .mockResolvedValueOnce(pending())
         .mockRejectedValueOnce(
@@ -840,9 +954,11 @@ describe("<AuthorizePage />", () => {
       fireEvent.click(await screen.findByText("island kept"));
 
       expect(
-        await screen.findByText("Your account is back, but this sign-in has expired."),
+        await screen.findByText("This request has already been used or has expired."),
       ).toBeDefined();
-      expect(screen.getByText(paragraph("Go back to Cire and start again."))).toBeDefined();
+      expect(
+        screen.getByText(paragraph("Your account is back. Go back to Cire and start again.")),
+      ).toBeDefined();
       expect(screen.queryByText("Allow")).toBeNull();
     });
 

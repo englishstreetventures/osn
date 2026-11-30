@@ -25,7 +25,7 @@ import { createDurableCeremonyStore } from "../../src/lib/coordination/durable";
 import { createInMemoryCoordination } from "../../src/lib/coordination/memory";
 import { osnLoggerLayer } from "../../src/observability";
 import { createDefaultAuthRateLimiters } from "../../src/routes/auth/limiters";
-import { renderAuthorizeErrorPage } from "../../src/routes/auth/oidc";
+import { AUTHORIZE_ERROR_HEADERS, renderAuthorizeErrorPage } from "../../src/routes/auth/oidc";
 import { createAuthService, type AuthConfig } from "../../src/services/auth";
 import { createDefaultCeremonyStores } from "../../src/services/auth/stores";
 import { makeTestAuthConfig } from "../helpers/auth-config";
@@ -180,6 +180,19 @@ const goodParams = {
   code_challenge_method: "S256",
 };
 
+/**
+ * Both places `GET /authorize` renders its own page serve it under a policy
+ * that allows its inline style and nothing else, and with no MIME sniffing.
+ */
+function expectErrorPageHeaders(res: Response): void {
+  expect(res.headers.get("content-security-policy")).toBe(
+    AUTHORIZE_ERROR_HEADERS["content-security-policy"],
+  );
+  expect(res.headers.get("content-security-policy")).toContain("default-src 'none'");
+  expect(res.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+}
+
 describe("GET /authorize", () => {
   it("renders (never redirects) an unknown client_id", async () => {
     const h = setup();
@@ -191,8 +204,9 @@ describe("GET /authorize", () => {
     expect(res.headers.get("location")).toBeNull();
     // A top-level navigation renders a branded HTML page, not raw JSON.
     expect(res.headers.get("content-type")).toContain("text/html");
+    expectErrorPageHeaders(res);
     const body = await res.text();
-    expect(body).toContain("invalid_client");
+    expect(body).toContain("We don't recognise the app that sent you here");
     expect(body).toContain("<!doctype html>");
   });
 
@@ -208,7 +222,7 @@ describe("GET /authorize", () => {
     expect(res.headers.get("location")).toBeNull();
     expect(res.headers.get("content-type")).toContain("text/html");
     const body = await res.text();
-    expect(body).toContain("invalid_request");
+    expect(body).toContain("This sign-in link is malformed or has expired");
     // Never reflect the attacker-supplied redirect URI into the page.
     expect(body).not.toContain("attacker.example");
   });
@@ -469,36 +483,45 @@ describe("GET /authorize", () => {
 
     expect(res.status).toBe(429);
     expect(res.headers.get("content-type")).toContain("text/html");
+    expectErrorPageHeaders(res);
     const body = await res.text();
     expect(body).toContain("Too many sign-in attempts");
   });
 });
 
 describe("renderAuthorizeErrorPage", () => {
-  it("renders each known code's own copy", () => {
-    const invalidClient = renderAuthorizeErrorPage("invalid_client");
+  // The page names the trouble in words; the wire code means nothing to the
+  // person reading and is printed nowhere in it.
+  it("renders each known code's own copy, and never the code", () => {
+    const invalidClient = renderAuthorizeErrorPage("invalid_client", "Musubi");
     expect(invalidClient).toContain("We don't recognise the app that sent you here");
-    expect(invalidClient).toContain("<code>invalid_client</code>");
     // The three codes are distinguishable, not three copies of one assertion.
     expect(invalidClient).not.toContain("This sign-in link is malformed or has expired");
 
-    const invalidRequest = renderAuthorizeErrorPage("invalid_request");
+    const invalidRequest = renderAuthorizeErrorPage("invalid_request", "Musubi");
     expect(invalidRequest).toContain("This sign-in link is malformed or has expired");
-    expect(invalidRequest).toContain("<code>invalid_request</code>");
 
-    const rateLimited = renderAuthorizeErrorPage("rate_limited");
+    const rateLimited = renderAuthorizeErrorPage("rate_limited", "Musubi");
     expect(rateLimited).toContain("Too many sign-in attempts");
-    expect(rateLimited).toContain("<code>rate_limited</code>");
+
+    for (const [code, html] of [
+      ["invalid_client", invalidClient],
+      ["invalid_request", invalidRequest],
+      ["rate_limited", rateLimited],
+    ] as const) {
+      expect(html).not.toContain(code);
+      expect(html).not.toContain("<code");
+    }
   });
 
   it("falls back to the invalid_request copy for an unrecognised code", () => {
-    const html = renderAuthorizeErrorPage("server_error");
+    const html = renderAuthorizeErrorPage("server_error", "Musubi");
     expect(html).toContain("This sign-in link is malformed or has expired");
-    expect(html).toContain("<code>server_error</code>");
+    expect(html).not.toContain("server_error");
   });
 
   it("does not leak the built-in Object.prototype.constructor", () => {
-    const html = renderAuthorizeErrorPage("constructor");
+    const html = renderAuthorizeErrorPage("constructor", "Musubi");
     expect(html).toContain("This sign-in link is malformed or has expired");
     expect(html).not.toContain("native code");
   });
@@ -517,7 +540,7 @@ describe("renderAuthorizeErrorPage", () => {
       writable: true,
     });
     try {
-      const html = renderAuthorizeErrorPage("plantedCopy");
+      const html = renderAuthorizeErrorPage("plantedCopy", "Musubi");
       expect(html).not.toContain("Leaked copy");
       expect(html).toContain("This sign-in link is malformed or has expired");
     } finally {
@@ -2085,7 +2108,7 @@ describe("token typing", () => {
       expect(res.status).toBe(401);
       expect(res.headers.get("location")).toBeNull();
       expect(res.headers.get("content-type")).toContain("text/html");
-      expect(await res.text()).toContain("invalid_client");
+      expect(await res.text()).toContain("We don't recognise the app that sent you here");
     },
   );
 });

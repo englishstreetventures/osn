@@ -12,7 +12,7 @@ related:
   - "[[passkey-primary]]"
   - "[[sessions]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Authorize UI — the OIDC consent screen
@@ -74,8 +74,8 @@ along. If the user opens the link in a *different* browser, every call
 | Call | When | Notes |
 |---|---|---|
 | `GET /authorize/context?request=<id>` | On load, and again after any sign-in, keep or sign-out | Returns `{ client: { clientId, name, logoUrl, firstParty, redirectDomain }, scopes: string[], signedIn: boolean, pendingDeletion: boolean, profiles: PublicProfile[], linkedProfileId: string \| null }`. `pendingDeletion` is true while the signed-in account's deletion is pending: show the deletion screen (state 9) and ignore `profiles`. 404 ⇒ expired (10 min TTL), consumed, or wrong browser. |
-| `POST /authorize/decision` `{ requestId, profileId, approved }` | On Allow / Cancel | Success ⇒ `{ redirectTo }` — assign `window.location`. The request id is single-use on success either way. |
-| `POST /authorize/decline` `{ requestId }` | On the deletion screen's Back to <app> | A refusal with no profile and no session read: success ⇒ `{ redirectTo }`, the refusal a Cancel sends. `400 invalid_request` ⇒ terminal, as for the decision. |
+| `POST /authorize/decision` `{ requestId, profileId, approved }` | On Allow (`approved: true`) | Success ⇒ `{ redirectTo }` — assign `window.location`. The request id is single-use on success. The route also takes `approved: false`, which the page does not send: a refusal there must first pass the request's freshness demand. |
+| `POST /authorize/decline` `{ requestId }` | On every Cancel, signed in or out, and the deletion screen's Back to <app> | A refusal with no profile, no session read and no freshness demand: success ⇒ `{ redirectTo }` carrying `access_denied`. `400 invalid_request` ⇒ terminal, as for the decision. |
 | Existing sign-in surface (`/passkey/login/*`, registration, recovery) | When `signedIn` is false or a fresh login is demanded | Reuse the `@osn/auth-ui` `<SignIn>`/`<Register>` components; no new auth UI. `AuthorizeSignIn` holds both and swaps between them — a "No account yet? Create one" link under sign-in, and Cancel back from registration. Without that second half, a relying party's "Create account" button would land on a screen demanding a passkey the visitor has not got. |
 
 ### Decision error handling — exhaustive
@@ -83,11 +83,11 @@ along. If the user opens the link in a *different* browser, every call
 | Response | Meaning | UI behaviour |
 |---|---|---|
 | `400 { error: "login_required" }` | The flow demands a session **created after the request was parked** (`prompt=login`, or `max_age` exceeded — including ageing out while sitting on this screen). The parked request is **still alive**. | Show "Please sign in again to continue", run the sign-in ceremony, then POST the **same** requestId again. Do not restart the flow. |
-| `400 { error: "invalid_request", error_description: "Unknown or expired request" }` | Expired (10 min), already consumed, or this browser doesn't hold the binding cookie. Deliberately indistinguishable. | Terminal: "This sign-in request has expired.", then "Go back to <app> and start again." No retry button. |
+| `400 { error: "invalid_request", error_description: "Unknown or expired request" }` | Expired (10 min), already consumed, or this browser doesn't hold the binding cookie. Deliberately indistinguishable. "Unknown profile" — the chosen profile deleted meanwhile — comes after the request is spent, so it is a used request too. | Terminal: "This request has already been used or has expired.", then "Go back to <app> and start again." and Go to Musubi. No retry button. |
 | `401 { error: "unauthorized" }` | No session cookie at all. | Same as `login_required` but the sign-in is a first sign-in, not a re-auth. |
 | `400 { error: "invalid_client" }` | Client disabled mid-flow. | Terminal error naming no client details beyond what context already showed. |
 | `400 { error: "access_denied" }` | An approval from an account whose deletion is pending (asked for since the screen loaded). The parked request is **still alive**. | Read the context again, which shows the deletion screen. |
-| `429` | Rate limited. | Generic "try again in a minute". |
+| `429` | Rate limited. | The copy map's sentence ("Too many attempts. Wait a while, then try again.") in the screen's notice slot; the button pressed is ready again. A Cancel's decline is answered the same way. |
 
 ## Screen states
 
@@ -96,9 +96,27 @@ Every screen that decides (3 to 6) is one layout (`musubi/social/DESIGN.md`
 `h2` through `@osn/auth-ui`'s `AuthHeader`; one notice slot directly above
 the actions (`info` for "Please sign in again to continue.", "You signed
 in as a different account…" and, on the way to another account, "Sign in with
-the account you want to use.", `danger` for a failed decision, the copy map's
-sentence, which takes the slot over any guidance); and the actions in one full-width column, Cancel last and
-`secondary`, one per screen.
+the account you want to use.", `danger` for a failed decision or Cancel, the
+copy map's sentence, which takes the slot over any guidance); and the actions
+in one full-width column, Cancel last and `secondary`, one per screen.
+
+**Every Cancel declines** (`POST /authorize/decline`): a refusal grants
+nothing, so it needs no session and makes no freshness demand, and no screen
+asks for a sign-in only to say no. While a call is out, the button that made it
+is busy with its own words — Allow "Allowing…", Cancel "Cancelling…" — and
+every other action on the screen is disabled.
+
+**Every screen names its tab** ("<title> · Musubi", `usePageTitle`): loading
+"Checking this request", load error "Could not load this request", signed out
+"Sign in" or, on the sign-up half, "Create your account", account "Choose an
+account", picker "Choose a profile", consent "Review access", deletion "Your
+account is set to be deleted", redirecting "Taking you back", ended "Request
+ended". No title names the app: the client chose those words, and the `h1`
+carries them.
+
+**Under every screen**, 40px down, "Terms" and "Privacy" link the legal
+pages, each opening a tab of its own (`noopener noreferrer`), so the request
+keeps its place and its address stays off the request for the page.
 
 1. **Loading** — "Checking this request…" while the context loads. 404 ⇒
    *Ended* state.
@@ -117,11 +135,25 @@ sentence, which takes the slot over any guidance); and the actions in one full-w
    success, re-fetch context and continue. A sign-in performed
    here creates a fresh session, which by construction satisfies
    `requireAuthAfter` — the retry loop needs no special casing.
+   **Cancel**, 24px under the panel, declines and returns the person to the
+   app with `access_denied`. It shows on the sign-in half only: on the
+   sign-up half `<Register>`'s own "Sign in instead" leads back to it, and
+   `<Register>` keeps its way out disabled while it sends or waits, which a
+   page button could not follow. It is hidden while a recovery session is
+   held, which leaving would lose, and on the way to another account, where
+   Back is the way out. While the decline is out the panel is `inert`. A
+   decline that leaves ends a recovery link's wait the tab holds, as the
+   recovery view's own Back does, and ends it again as the page leaves
+   (`pagehide`), since a recovery send still out writes its wait late.
+   `<SignIn>` reports no busy state, so Cancel stays live while sign-in's own
+   calls run (a passkey begin, a recovery send); pressed then, it leaves
+   without waiting for that call, and the tab keeps no recovery wait.
 4. **Account** (`reason=select_account`, signed in, and no sign-in made on
    this page yet) — the client card, then "Signed in as" with the account's
    profile (avatar, display name, handle) in a bordered row, or, with two or
    more, every profile as a radio (`ProfileChoice`, the linked profile
-   checked). Buttons: **Continue**, **Use another account**, **Cancel**. Shown for every account, one profile or many, and for
+   checked). Buttons: **Continue**, **Use another account**, **Cancel** (a
+   decline). Shown for every account, one profile or many, and for
    first-party clients too. Continue fixes the profile and moves to consent
    (state 6) — never straight to a decision, because the page sees only
    `reason` and the app may have paired `select_account` with `consent`.
@@ -144,8 +176,7 @@ sentence, which takes the slot over any guidance); and the actions in one full-w
    goes to consent. A choice made for one account never stands for another:
    a sign-in that lands as a different account starts the picker afresh on
    that account's own profiles, none checked. A **Cancel**
-   under Continue posts `approved: false`, as Cancel on the consent screen
-   does.
+   under Continue declines, as Cancel on the consent screen does.
 6. **Consent** — the heart of the page:
    - Client identity: `name`, `logoUrl` (render as `<img src>` ONLY —
      never interpolate into markup; treat the URL as untrusted even
@@ -164,19 +195,23 @@ sentence, which takes the slot over any guidance); and the actions in one full-w
      only while that row is on screen, so the profile it posts is the one the
      person sees.
    - Buttons: **Allow** (primary) over **Cancel** (secondary), and under them
-     "You can undo this later in your Musubi settings." Cancel
-     POSTs `approved: false` — the relying party gets `access_denied`;
-     it must NOT just close the tab, or the request lingers for its TTL.
-7. **Redirecting** — "Taking you back…" after either decision, while the
-   page assigns `redirectTo`. Show nothing clickable; the decision cannot
-   be re-posted (single-use).
-8. **Ended** — terminal: one heading, then "Go back to <app> and start
-   again." with the app's name if context was ever loaded, else "Go back to
-   the app you came from and try again." The heading says which ending:
-   - "This sign-in request has expired." — expired, consumed, or opened in
-     a different browser.
-   - "Your account is back, but this sign-in has expired." — the same, read
-     again after a keep on the deletion screen.
+     "You can undo this later in your Musubi settings." Allow reads
+     "Allowing…" while its decision is out. Cancel declines — the relying
+     party gets `access_denied`; it must NOT just close the tab, or the
+     request lingers for its TTL.
+7. **Redirecting** — "Taking you back…" after an Allow or a Cancel, while the
+   page assigns `redirectTo`. Show nothing clickable; the request cannot
+   be answered again (single-use).
+8. **Ended** — terminal: a card with one heading, then "Go back to <app> and
+   start again." with the app's name if context was ever loaded, else "Go
+   back to the app you came from and start again.", then **Go to Musubi**, a
+   link to the app's home. No retry: nothing revives the request, and the
+   app it came from is not the page's to link. The heading says which ending:
+   - "This request has already been used or has expired." — expired,
+     consumed, or opened in a different browser, whether the context read,
+     Allow or a Cancel found it so. One sentence, defined once
+     (`USED_OR_EXPIRED` in `AuthorizePage.tsx`). Read again after a keep on
+     the deletion screen, the line under it opens "Your account is back."
    - "Your account is back, but this sign-in can't carry on." — read again
      after a keep, the request still says `pendingDeletion` (the deletion's
      status and the account disagree); the page stops rather than show the
@@ -184,10 +219,9 @@ sentence, which takes the slot over any guidance); and the actions in one full-w
    - "This app is no longer able to sign you in." — `invalid_client`.
    - "This sign-in link is not valid." — the URL carries no well-formed
      `request`.
-   - "This app keeps asking for a newer sign-in than we can provide. Go
-     back to the app and try again." — the decision still answered
-     `login_required` after two fresh sign-ins on this page, so the page
-     stops rather than ask for a third.
+   - "This app keeps asking for a newer sign-in than we can provide." —
+     Allow still answered `login_required` after two fresh sign-ins on this
+     page, so the page stops rather than ask for a third.
 9. **Deletion screen** (signed in, `pendingDeletion: true`, after any fresh
    sign-in the request demands) — the client card, then 24px under it the
    account-deletion window as a card (`DeletionWindow` with `app`, in the
@@ -214,6 +248,19 @@ both the stored-consent and the first-party short-cuts, so the account
 screen shows even when consent is on record (pinned in
 `osn/api/tests/routes/oidc.test.ts`).
 
+## When osn-api cannot hand the request over
+
+A request osn-api cannot trust enough to park — an unknown `client_id`, an
+unregistered `redirect_uri`, a rate limit — never reaches this page: osn-api
+renders its own page on its own origin ([[oidc-provider#What the rules actually protect]]).
+It copies this page's ended card in Musubi's colours and type, so a
+person sent there by a broken app sees the same product: "Can't complete
+sign-in", then the reason in words, never the error code, and the tab reads
+"Can't complete sign-in · Musubi". It follows the system's light or dark,
+dark when the system states neither; a theme chosen inside Musubi lives in
+this origin's storage and cannot reach it. Unlike the ended card it has no
+link: no "Go to Musubi" and no Terms and Privacy foot.
+
 ## Rules the page must not break
 
 - **Never render OAuth parameters from its own URL** — it has none, keep
@@ -225,8 +272,8 @@ screen shows even when consent is on record (pinned in
   "helpfully" parse or rewrite it.
 - **No local persistence** of anything from context (no localStorage) —
   the request id in the URL plus server state is the entire session.
-- **A denial is a decision** — Cancel must POST, not abandon; the deletion
-  screen's Back to <app>, with no profile to post, declines.
+- **A denial is a decision** — every Cancel, and the deletion screen's Back
+  to <app>, declines through `POST /authorize/decline`; none abandons.
 
 ## Build order (estimate: one focused PR)
 
@@ -335,8 +382,8 @@ screen shows even when consent is on record (pinned in
   mints the code. A client deadline firing while the server commits would
   surface a *retryable* error over a grant that actually happened — Allow and
   Cancel become clickable again, the next click hits a consumed request and
-  renders "this sign-in request has expired", and a live consent sits in
-  Settings → Connected apps the user believes they cancelled. Reads are safe
+  renders "This request has already been used or has expired.", and a live
+  consent sits in Settings' Connected apps the user believes they cancelled. Reads are safe
   to abandon; writes are not. A caller may still pass its own `signal` and
   accept that trade.
 

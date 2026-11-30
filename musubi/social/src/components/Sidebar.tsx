@@ -1,6 +1,6 @@
 import { useAuth } from "@osn/client/solid";
 import { clsx } from "@shared/ui/lib/utils";
-import { Button } from "@shared/ui/ui/button";
+import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { A, useLocation } from "@solidjs/router";
 import { createMemo, For, Show } from "solid-js";
 
@@ -108,6 +108,16 @@ export function Sidebar() {
             </div>
           </AccountMenu>
         </Show>
+        {/* The legal pages, under the account, signed in or out. Not a `nav`:
+            the rail's one `nav` is the app's own pages. */}
+        <div class="mt-2 flex justify-center">
+          <A href="/terms" class={buttonVariants({ variant: "link", size: "sm" })}>
+            Terms
+          </A>
+          <A href="/privacy" class={buttonVariants({ variant: "link", size: "sm" })}>
+            Privacy
+          </A>
+        </div>
       </div>
     </RailAside>
   );

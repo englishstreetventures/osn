@@ -751,6 +751,32 @@ export async function routeOidcLegsFrom(
 }
 
 /**
+ * A route handler that answers an osn-api request with `status` and the
+ * error `code` osn-api would send, as a cross-origin answer the page can read
+ * (a preflight included), so the page meets the refusal and not a network
+ * failure. Only `method` is refused; anything else goes on to osn-api.
+ */
+export function refuse(method: string, status: number, code: string) {
+  const cors = {
+    "access-control-allow-origin": ORIGINS.musubi,
+    "access-control-allow-credentials": "true",
+    "access-control-allow-headers": "authorization, content-type",
+    "access-control-allow-methods": method,
+  };
+  return (route: Route) => {
+    const sent = route.request().method();
+    if (sent === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
+    if (sent !== method) return route.fallback();
+    return route.fulfill({
+      status,
+      headers: cors,
+      contentType: "application/json",
+      body: JSON.stringify({ error: code }),
+    });
+  };
+}
+
+/**
  * Holds the browser's `method` requests to the URL it is routed on until
  * `release` runs; the preflight and every other method go on. Route it with
  * `page.route(url, handler)`, and once released undo it with

@@ -10,10 +10,10 @@ import "../../src/App.css";
 /**
  * `/authorize` as one layout, screen by screen, in a real browser: each
  * screen that decides draws its one notice slot directly above its actions,
- * holds one Cancel (none on the sign-in screen until its Decline, #2048), and
+ * holds one Cancel (on the way to another account, Back in its place), and
  * leads with the app's name as an `h1` larger than every other heading (the
  * owner's D2). Each screen's notice is raised the way the page raises it: a
- * decision that fails, drawn in the danger ink, or one that asks for a fresh
+ * decision or a Cancel that fails, drawn in the danger ink, or one that asks for a fresh
  * sign-in, drawn in the info tone's secondary ink; on the way to another
  * account the slot carries the guidance, in the info tone. Then the spacing
  * DESIGN.md §Layout and §Choices fix, read off the rendered page at 390 and
@@ -23,16 +23,20 @@ import "../../src/App.css";
 
 const api = vi.hoisted(() => ({
   context: null as unknown,
+  /** When set, the context read fails with it instead. */
+  contextError: null as unknown,
   submitDecision: (() => Promise.resolve({ redirectTo: "" })) as (body: unknown) => Promise<{
     redirectTo: string;
   }>,
+  decline: (() => new Promise(() => {})) as (id: string) => Promise<{ redirectTo: string }>,
 }));
 
 vi.mock("../../src/lib/authorize", () => ({
   authorizeClient: {
-    getContext: () => Promise.resolve(api.context),
+    getContext: () =>
+      api.contextError ? Promise.reject(api.contextError) : Promise.resolve(api.context),
     submitDecision: (body: unknown) => api.submitDecision(body),
-    decline: () => new Promise(() => {}),
+    decline: (id: string) => api.decline(id),
   },
 }));
 vi.mock("../../src/lib/auth", () => ({
@@ -114,7 +118,7 @@ function renderAt(search: string) {
   ));
 }
 
-/** A decision that fails without ending the request: the copy map's sentence. */
+/** A decision or a decline that fails without ending the request: the copy map's sentence. */
 const failing = () => Promise.reject(new AuthorizeError("rate_limited", 429, "Too many attempts."));
 
 async function settled() {
@@ -172,7 +176,7 @@ const SCREENS: Screen[] = [
     search: "&reason=select_account",
     context: { profiles: [ada, work], linkedProfileId: "usr_ada" },
     raise: async () => {
-      api.submitDecision = failing;
+      api.decline = failing;
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     },
     ready: () => screen.getByRole("heading", { name: "Signed in as" }),
@@ -186,7 +190,7 @@ const SCREENS: Screen[] = [
     search: "",
     context: { profiles: [ada, work] },
     raise: async () => {
-      api.submitDecision = failing;
+      api.decline = failing;
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     },
     ready: () => screen.getByRole("heading", { name: "Choose a profile" }),
@@ -221,7 +225,7 @@ const SCREENS: Screen[] = [
       await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
     },
     ready: () => screen.getByRole("heading", { name: "Sign in to Musubi" }),
-    cancels: 0,
+    cancels: 1,
     tone: "info",
     after: (next) => next.querySelector("h2")?.textContent,
     expectedAfter: "Sign in to Musubi",
@@ -246,6 +250,8 @@ const SCREENS: Screen[] = [
 beforeEach(async () => {
   await page.viewport(DESKTOP.width, DESKTOP.height);
   document.documentElement.classList.remove("dark");
+  api.decline = () => new Promise(() => {});
+  api.contextError = null;
 });
 
 afterEach(() => {
@@ -339,6 +345,7 @@ describe.each(SPACED)("/authorize's $name screen, measured", (where) => {
     await page.viewport(viewport.width, viewport.height);
     api.context = context(where.context);
     api.submitDecision = failing;
+    api.decline = failing;
     renderAt(where.search);
     await screen.findByRole("button", { name: "Cancel" });
     await settled();
@@ -388,4 +395,91 @@ describe("/authorize's sign-in screen, measured", () => {
       expect(box(notice.nextElementSibling!).top - box(notice).bottom).toBe(16);
     },
   );
+});
+
+// DESIGN.md §Busy buttons: while Cancel's decline is out it reads
+// "Cancelling…" and stays focusable, and every other way on (Allow, Continue,
+// a profile, another account) waits with it, so nothing answers the request a
+// second time.
+describe.each([
+  { name: "account", search: "&reason=select_account", context: SPACED[0]!.context },
+  { name: "picker", search: "", context: SPACED[1]!.context },
+  { name: "consent", search: "", context: {} },
+])("/authorize's $name screen while Cancel waits", (where) => {
+  it("holds Cancel busy and every other action disabled", async () => {
+    api.context = context(where.context);
+    renderAt(where.search);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+    const cancelling = await screen.findByRole("button", { name: "Cancelling…" });
+    expect(cancelling.getAttribute("aria-busy")).toBe("true");
+    expect((cancelling as HTMLButtonElement).disabled).toBe(false);
+    const others = screen.getAllByRole("button").filter((button) => button !== cancelling);
+    expect(others.length).toBeGreaterThan(0);
+    expect(others.filter((button) => !(button as HTMLButtonElement).disabled)).toEqual([]);
+    const radios = screen.queryAllByRole("radio") as HTMLInputElement[];
+    expect(radios.filter((radio) => !radio.disabled)).toEqual([]);
+  });
+});
+
+// DESIGN.md §Layout: the sign-in screen's Cancel sits 24px under the panel,
+// as wide as the column and 44px tall below 768px, 40px from it. §Empty
+// states: the ended card's line sits 8px under its heading and "Go to Musubi"
+// 24px under the line, as wide as the card's inside, at the same heights.
+// Every screen ends with the legal foot, 40px under the screen and centred
+// with it, its links 40px tall below 768px and 32px from it.
+describe("/authorize's sign-in screen and ended card, measured", () => {
+  const touch = (viewport: { width: number }) => (viewport.width < 768 ? 44 : 40);
+
+  /** The foot sits 40px under the screen's last block, centred, its links one height. */
+  function expectFoot(viewport: { width: number }) {
+    const main = document.querySelector("main")!;
+    const foot = main.querySelector(":scope > footer")!;
+    expect(box(foot).top - box(foot.previousElementSibling!).bottom).toBe(40);
+    const middle = (rect: DOMRect) => rect.left + rect.width / 2;
+    expect(middle(box(foot))).toBe(middle(box(main)));
+    const links = [...foot.querySelectorAll("a")];
+    expect(links.map((link) => link.textContent)).toEqual(["Terms", "Privacy"]);
+    expect(links.map((link) => box(link).height)).toEqual(
+      links.map(() => (viewport.width < 768 ? 40 : 32)),
+    );
+  }
+
+  it.each([PHONE, DESKTOP])("holds the sign-in screen's Cancel at $width px", async (viewport) => {
+    await page.viewport(viewport.width, viewport.height);
+    api.context = context({ signedIn: false, profiles: [] });
+    renderAt("");
+    const cancel = await screen.findByRole("button", { name: "Cancel" });
+    await screen.findByRole("heading", { name: "Sign in to Musubi" });
+    await settled();
+
+    const wrapper = cancel.parentElement!;
+    expect(box(wrapper).top - box(wrapper.previousElementSibling!).bottom).toBe(24);
+    expect(box(cancel).width).toBe(columnWidth());
+    expect(box(cancel).height).toBe(touch(viewport));
+    expectFoot(viewport);
+  });
+
+  it.each([PHONE, DESKTOP])("holds the ended card at $width px", async (viewport) => {
+    await page.viewport(viewport.width, viewport.height);
+    api.contextError = new AuthorizeError("invalid_request", 404, "Unknown or expired request");
+    renderAt("");
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "This request has already been used or has expired.",
+    });
+    await settled();
+
+    const line = heading.nextElementSibling!;
+    const toMusubi = screen.getByRole("link", { name: "Go to Musubi" });
+    const card = toMusubi.parentElement!;
+    const style = getComputedStyle(card);
+    const inside =
+      card.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    expect(box(line).top - box(heading).bottom).toBe(8);
+    expect(box(toMusubi).top - box(line).bottom).toBe(24);
+    expect(box(toMusubi).width).toBe(inside);
+    expect(box(toMusubi).height).toBe(touch(viewport));
+    expectFoot(viewport);
+  });
 });
