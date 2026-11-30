@@ -529,6 +529,18 @@ const CHANGED = seats(
   [cy.guestId, tables.one],
 );
 
+/** Whether `target` holds the page's focus. */
+const holdsFocus = (target: Locator) => target.evaluate((el) => el === document.activeElement);
+
+/** The guests the "Not seated" list shows, by name, in order. */
+async function notSeated(page: Page): Promise<string> {
+  const names = await page
+    .getByRole("region", { name: "Not seated" })
+    .getByRole("button", { name: /^Seat / })
+    .evaluateAll((buttons) => buttons.map((b) => b.getAttribute("aria-label") ?? ""));
+  return names.map((label) => label.replace(/^Seat /, "")).join(", ");
+}
+
 /** The "Needs review" lines the plan on screen shows, in order. */
 async function reviewLines(page: Page): Promise<string> {
   const notice = page.locator("section", { has: page.getByText(/^Needs review/) });
@@ -771,14 +783,17 @@ test("cire-seating", async ({ page, flow }) => {
         r.request().method() === "POST" &&
         r.url() === `${WEDDING_API}/seating/events/${eventId}/plans`,
     );
-    await page.getByRole("button", { name: "Duplicate" }).click();
+    const duplicate = page.getByRole("button", { name: "Duplicate" });
+    await duplicate.focus();
+    await page.keyboard.press("Enter");
     const status = (await response).status();
     await expect(
       page.getByText(`${planName} copy made from ${planName}.`, { exact: false }),
     ).toBeVisible();
-    return status;
+    return { status, focused: await holdsFocus(duplicate) };
   });
-  flow.check("plan duplicated", 200, copied);
+  flow.check("plan duplicated", 200, copied.status);
+  flow.check("Duplicate, pressed from the keyboard, keeps the focus", true, copied.focused);
   flow.check(
     "the copy holds the same seats under new tables",
     ORIGINAL,
@@ -855,18 +870,26 @@ test("cire-seating", async ({ page, flow }) => {
   );
 
   const renamed = await flow.step(`rename the copy ${COPY}`, async () => {
-    await page.getByRole("button", { name: "Rename" }).click();
-    await page.getByLabel("Plan name").fill(COPY);
+    await page.getByRole("button", { name: "Rename" }).focus();
+    await page.keyboard.press("Enter");
+    const field = page.getByLabel("Plan name");
+    await expect(field).toBeFocused();
+    const fieldFocused = await holdsFocus(field);
+    await field.fill(COPY);
     const response = page.waitForResponse(
       (r) =>
         r.request().method() === "PATCH" && r.url().startsWith(`${WEDDING_API}/seating/plans/`),
     );
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.keyboard.press("Enter");
     const status = (await response).status();
     await expect(page.getByText(`${planName} copy renamed ${COPY}.`)).toBeVisible();
-    return status;
+    const rename = page.getByRole("button", { name: "Rename" });
+    await expect(rename).toBeFocused();
+    return { status, fieldFocused, renameFocused: await holdsFocus(rename) };
   });
-  flow.check("copy renamed", 200, renamed);
+  flow.check("copy renamed", 200, renamed.status);
+  flow.check("Rename hands the focus to the name field", true, renamed.fieldFocused);
+  flow.check("the saved rename hands the focus back to Rename", true, renamed.renameFocused);
   flow.check("the original plan still in use", 1, plansInDb()[planName]?.selected ?? -1);
   flow.check("the renamed copy not in use", 0, plansInDb()[COPY]?.selected ?? -1);
 
@@ -912,9 +935,12 @@ test("cire-seating", async ({ page, flow }) => {
     await page.getByRole("button", { name: "Use this plan" }).click();
     const status = (await response).status();
     await expect(page.getByText(`${COPY} is now in use. The venue file prints it.`)).toBeVisible();
-    return status;
+    const picker = page.getByLabel("Plan", { exact: true });
+    await expect(picker).toBeFocused();
+    return { status, focused: await holdsFocus(picker) };
   });
-  flow.check("plan put in use", 200, used);
+  flow.check("plan put in use", 200, used.status);
+  flow.check("Use this plan hands the focus to the plan picker", true, used.focused);
   flow.check(`${COPY} in use`, 1, plansInDb()[COPY]?.selected ?? -1);
   flow.check(`${planName} no longer in use`, 0, plansInDb()[planName]?.selected ?? -1);
 
@@ -940,15 +966,64 @@ test("cire-seating", async ({ page, flow }) => {
     await page.getByRole("button", { name: "Delete plan" }).click();
     const status = (await response).status();
     await expect(page.getByText(`${planName} deleted.`)).toBeVisible();
-    await expect(page.getByLabel("Plan", { exact: true }).locator("option")).toHaveText([
-      `${COPY} (in use)`,
-    ]);
-    return status;
+    const picker = page.getByLabel("Plan", { exact: true });
+    await expect(picker.locator("option")).toHaveText([`${COPY} (in use)`]);
+    await expect(picker).toBeFocused();
+    return { status, focused: await holdsFocus(picker) };
   });
-  flow.check("unused plan deleted", 200, deleted);
+  flow.check("unused plan deleted", 200, deleted.status);
+  flow.check("Delete plan hands the focus to the plan picker", true, deleted.focused);
   flow.check("only the plan in use remains", COPY, Object.keys(plansInDb()).join(","));
   flow.check(`${COPY} still in use`, 1, plansInDb()[COPY]?.selected ?? -1);
   flow.check(`${COPY}'s seats as they were`, CHANGED, plansInDb()[COPY]?.seats ?? "missing");
+
+  // A blank plan is drawn from the chart the view holds, with no read; a real
+  // read of it afterwards must show the same guests waiting for a seat.
+  const BLANK = "Plan 2";
+  const blank = await flow.step("start a blank plan", async () => {
+    const reads: string[] = [];
+    const onRequest = (request: { method(): string; url(): string }) => {
+      if (request.method() === "GET" && request.url().includes("/seating/events/")) {
+        reads.push(request.url());
+      }
+    };
+    page.on("request", onRequest);
+    const response = page.waitForResponse(
+      (r) =>
+        r.request().method() === "POST" &&
+        r.url() === `${WEDDING_API}/seating/events/${eventId}/plans`,
+    );
+    await page.getByRole("button", { name: "New plan" }).click();
+    const status = (await response).status();
+    await expect(page.getByText(`${BLANK} added, with no tables.`)).toBeVisible();
+    page.off("request", onRequest);
+    return { status, reads: reads.length, drawn: await notSeated(page) };
+  });
+  flow.check("blank plan made", 200, blank.status);
+  flow.check("the blank plan is drawn with no chart read", 0, blank.reads);
+  const blankRow = queryOne<{ selected: number; tables: number }>(
+    DB_FILES.cire,
+    `SELECT p.selected, (SELECT count(*) FROM seating_tables t WHERE t.plan_id = p.id) AS tables
+       FROM seating_plans p WHERE p.event_id = ? AND p.name = ?`,
+    eventId,
+    BLANK,
+  );
+  flow.check(
+    "the blank plan is stored, not in use, with no tables",
+    "0,0",
+    [blankRow?.selected ?? -1, blankRow?.tables ?? -1].join(","),
+  );
+  flow.check(`${COPY} stays in use beside a new plan`, 1, plansInDb()[COPY]?.selected ?? -1);
+  const reread = await flow.step(`read ${BLANK} again from the picker`, async () => {
+    await openPlan(page, COPY, `${COPY} (in use)`);
+    await openPlan(page, BLANK);
+    return notSeated(page);
+  });
+  flow.check(
+    "the blank plan drawn without a read lists the guests the API serves",
+    reread,
+    blank.drawn,
+  );
 
   const locked = CIRE_ORGANISER.seatingLocked;
   const taken = await flow.step("take every plan back from a wedding below Gold", async () => {

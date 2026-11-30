@@ -2681,6 +2681,9 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
       seated: ["gst_e2e_locked_ada", "gst_e2e_locked_bo"],
     },
   ];
+  // The plan in use is the newer by a minute, so only the in-use term of the
+  // every-plan file's order prints it first.
+  const later = new Date(now.getTime() + 60_000);
   for (const plan of plans) {
     db.insert(schema.seatingPlans)
       .values({
@@ -2689,7 +2692,7 @@ function seedE2eSeatingLocked(db: TestDb, now: Date): void {
         eventId,
         name: plan.name,
         selected: plan.selected,
-        createdAt: now,
+        createdAt: plan.selected ? later : now,
         updatedAt: now,
       })
       .run();
