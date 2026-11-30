@@ -238,9 +238,8 @@ with a second factor (UV = PIN, biometric, or device unlock).
 
 `/passkey/register/begin` requires a fresh step-up token (`X-Step-Up-Token`
 header or `step_up_token` body field; webauthn, otp or totp AMR), the
-account's first passkey included. This closes the "stolen access token →
-silent authenticator binding" vector that the enrollmentToken deletion
-otherwise opened. Three callers enrol with none:
+account's first passkey included, so a stolen access token alone cannot bind
+an authenticator to the account. Three callers enrol with none:
 
 | Caller | When | Stamped |
 |---|---|---|
