@@ -12,31 +12,29 @@ import { Checkbox } from "@shared/ui/ui/checkbox";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
-import {
-  createEffect,
-  createSignal,
-  createUniqueId,
-  For,
-  on,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { LoadFailed } from "./LoadFailed";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
+import { exitWaitMs, OnUnmount } from "./sheet-exit";
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
 import { stepAction, ViewStep } from "./ViewParts";
 
-/** What the view hands its host while new codes are on screen and not yet saved. */
+/**
+ * What the view hands its host while new codes are on their way (Generate's
+ * request out) or on screen and not yet saved.
+ */
 export interface UnsavedCodes {
   /**
    * Asks "Leave without saving your codes?" in the view's own sheet. Resolves
-   * `true` once the person chooses Leave, and `false` on Cancel, Escape, a
-   * press outside or a drag down. Asked again while the question is open, it
-   * resolves `false` at once, so a second navigation is refused rather than
-   * run after the first. The view going while it asks answers `false`.
+   * `true` once the person chooses Leave and the sheet has left, and `false`
+   * on Cancel, Escape, a press outside or a drag down. With the codes on
+   * their way, it waits for them first, and resolves `true` without asking
+   * when none come. Asked again while it waits, while the question is open or
+   * while the sheet leaves, it resolves `false` at once, so a second
+   * navigation is refused rather than run after the first. The view going
+   * while it asks answers `false`.
    */
   readonly askToLeave: () => Promise<boolean>;
 }
@@ -79,8 +77,9 @@ const COPY_FAILED = "Couldn't copy the codes. Copy them by hand or download the 
  *   forgets the old count at once, so it is never shown again; the count is
  *   read again behind the codes on screen.
  * - New codes on screen and not yet saved are the only copy anywhere, and the
- *   set they replaced is already revoked. The view guards a reload or a
- *   closed tab itself (`beforeunload`). An in-app move is the host's to see,
+ *   set they replaced is already revoked; the same holds while Generate's
+ *   request is out. The view guards a reload or a closed tab itself
+ *   (`beforeunload`). An in-app move is the host's to see,
  *   since only the host has the router: the view hands it the question to ask
  *   (`onUnsavedChange`), and asks it in its own sheet.
  */
@@ -108,9 +107,9 @@ export interface RecoveryCodesViewProps {
   /** Fires once the user has acknowledged saving the codes. */
   onSaved?: () => void;
   /**
-   * Told when new codes go on screen unsaved, with the question to ask before
-   * leaving them, and `null` once they are saved, ticked as saved, or the view
-   * goes. Not called as the view mounts. A host runs `askToLeave` before any
+   * Told when new codes are on their way (Generate's request out) or on
+   * screen unsaved, with the question to ask before leaving them, and `null`
+   * once they are saved, ticked as saved, none came, or the view goes. Not called as the view mounts. A host runs `askToLeave` before any
    * in-app navigation that would unmount the view, and goes on only on `true`
    * (Musubi: the router's `useBeforeLeave`). Without it, only a reload or a
    * closed tab asks first.
@@ -171,9 +170,14 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
 
   // The freshly-shown codes are the ONLY copy the client ever holds, and the
   // previous set is already revoked server-side by the time they render — so
-  // leaving before the user saves loses the codes silently. Ticking "I've
-  // saved these" is the person saying they are safe.
-  const unsaved = () => codes() !== null && !acknowledged();
+  // leaving before the user saves loses the codes silently. That holds from
+  // the moment Generate's request leaves: the server may mint the set and
+  // revoke the old one whether or not the page is still here to show it.
+  // Ticking "I've saved these" is the person saying they are safe.
+  const unsaved = () => busy() || (codes() !== null && !acknowledged());
+  // Generate's request, while it is out: a question waits for its codes.
+  let generating: Promise<void> | null = null;
+  let disposed = false;
 
   function handleBeforeUnload(e: BeforeUnloadEvent) {
     if (!unsaved()) return;
@@ -182,22 +186,50 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     e.returnValue = "";
   }
 
-  // One question at a time: a second ask while one is open is refused, so the
-  // host never runs two navigations off one Leave.
+  // One question at a time, from the ask until its answer is handed over: a
+  // second ask meanwhile is refused, so the host never runs two navigations
+  // off one Leave.
+  let questionOut = false;
   let settleAsk: ((leave: boolean) => void) | null = null;
-  function askToLeave(): Promise<boolean> {
-    if (!unsaved()) return Promise.resolve(true);
-    if (settleAsk) return Promise.resolve(false);
-    return new Promise<boolean>((resolve) => {
-      settleAsk = resolve;
-      setAsking(true);
-    });
+  // Leave chosen, and the sheet on its way out: the answer waits for its exit
+  // to end, as `StepUpDialog` hands over its token (`sheet-exit.ts`), so the
+  // move it lets run never cuts the slide short.
+  let leaving: (() => void) | null = null;
+  let leaveFallback: ReturnType<typeof setTimeout> | undefined;
+  let leavePanel: HTMLDivElement | undefined;
+  async function askToLeave(): Promise<boolean> {
+    if (!unsaved()) return true;
+    if (questionOut) return false;
+    questionOut = true;
+    try {
+      // Codes on their way: ask about them once they are here, or not at all
+      // if none come.
+      if (generating) await generating;
+      if (disposed) return false;
+      if (!unsaved()) return true;
+      return await new Promise<boolean>((resolve) => {
+        settleAsk = resolve;
+        setAsking(true);
+      });
+    } finally {
+      questionOut = false;
+    }
   }
   function answer(leave: boolean) {
     const settle = settleAsk;
+    if (!settle) return;
     settleAsk = null;
     setAsking(false);
-    settle?.(leave);
+    if (!leave) {
+      settle(false);
+      return;
+    }
+    leaving = () => {
+      leaving = null;
+      clearTimeout(leaveFallback);
+      settle(true);
+    };
+    leaveFallback = setTimeout(() => leaving?.(), exitWaitMs(leavePanel));
   }
   const unsavedCodes: UnsavedCodes = { askToLeave };
 
@@ -217,14 +249,23 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     ),
   );
 
+  // Listened for only while codes are unsaved: a page holding a
+  // `beforeunload` listener can be kept out of the back/forward cache.
+  createEffect(
+    on(unsaved, (now) => {
+      if (typeof window === "undefined") return;
+      if (now) window.addEventListener("beforeunload", handleBeforeUnload);
+      else window.removeEventListener("beforeunload", handleBeforeUnload);
+    }),
+  );
+
   let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-  onMount(() => {
-    if (typeof window === "undefined") return;
-    window.addEventListener("beforeunload", handleBeforeUnload);
-  });
   onCleanup(() => {
+    disposed = true;
     clearTimeout(copiedTimer);
     answer(false);
+    // Leave was chosen: the move it lets run goes ahead.
+    leaving?.();
     if (reported) props.onUnsavedChange?.(null);
     if (typeof window === "undefined") return;
     window.removeEventListener("beforeunload", handleBeforeUnload);
@@ -295,6 +336,8 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     setBusy(true);
     setError(null);
     const finish: (end: WriteEnd<RecoveryCodesStatus>) => void = status.write();
+    let landed!: () => void;
+    generating = new Promise<void>((resolve) => (landed = resolve));
     try {
       const res = await props.client.generateRecoveryCodes({
         stepUpToken: token.token,
@@ -312,6 +355,8 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
       setError(describeAuthError(e));
     } finally {
       setBusy(false);
+      generating = null;
+      landed();
     }
   }
 
@@ -484,24 +529,25 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
             </Notice>
           )}
         </Show>
-        {/* "Copied" is said in the row, outside the buttons (a button's
-            content is not reliably read out), by a region drawn before any
-            copy so the words arriving are announced. */}
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap gap-2">
           <Button variant="outline" class="max-md:h-10" onClick={copyToClipboard}>
             Copy
           </Button>
           <Button variant="outline" class="max-md:h-10" onClick={downloadTxt}>
             Download .txt
           </Button>
-          <output
-            aria-live="polite"
-            aria-atomic="true"
-            class="text-ui-sm leading-ui-snug text-ui-ink-secondary"
-          >
-            {copied()}
-          </output>
         </div>
+        {/* "Copied" is said under the buttons, outside them (a button's
+            content is not reliably read out), by a region drawn before any
+            copy so the words arriving are announced. Its line is held empty,
+            so nothing under it moves as the word comes and goes. */}
+        <output
+          aria-live="polite"
+          aria-atomic="true"
+          class="text-ui-sm leading-ui-snug text-ui-ink-secondary block min-h-lh"
+        >
+          {copied()}
+        </output>
         <Checkbox
           size="sm"
           touch
@@ -509,7 +555,8 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
           onChange={setAcknowledged}
           label="I've saved these codes somewhere safe."
         />
-        <Button class="max-md:h-10" onClick={acknowledge} disabled={!acknowledged()}>
+        {/* At its own width, as every action in the Security panels. */}
+        <Button class="self-start max-md:h-10" onClick={acknowledge} disabled={!acknowledged()}>
           Done
         </Button>
       </Show>
@@ -539,14 +586,16 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         </DialogContent>
       </Dialog>
       {/* Asked by the host before it leaves codes unsaved (`askToLeave`).
-          Cancel, Escape, a press outside and a drag down all stay. */}
+          Cancel, Escape, a press outside and a drag down all stay; Leave
+          answers once the sheet has left. */}
       <Dialog
         open={asking()}
         onOpenChange={(open) => {
           if (!open) answer(false);
         }}
       >
-        <DialogContent presentation="sheet" class="md:max-w-sm">
+        <DialogContent ref={(el) => (leavePanel = el)} presentation="sheet" class="md:max-w-sm">
+          <OnUnmount onGone={() => queueMicrotask(() => leaving?.())} />
           <AuthHeader host="dialog" title="Leave without saving your codes?" />
           <ViewStep
             host="dialog"

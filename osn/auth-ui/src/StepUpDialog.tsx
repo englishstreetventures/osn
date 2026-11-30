@@ -21,7 +21,6 @@ import {
   onMount,
   Show,
   Switch,
-  type JSX,
 } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
@@ -36,6 +35,7 @@ import {
 } from "./error-lines";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
 import { describePasskeyError } from "./passkey-errors";
+import { exitWaitMs, OnUnmount } from "./sheet-exit";
 import { StepLink, stepAction, ViewStep } from "./ViewParts";
 
 /**
@@ -122,47 +122,6 @@ const RESEND_WAIT_SECONDS = 120;
 const LIMIT_LINE =
   "We've sent all the links we can for this request. Use the newest one, or cancel and start again.";
 const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a moment.";
-
-/**
- * How long after closing the sheet hands its outcome over even though its
- * exit has not ended, at least. The exit is the host's: below `md` the sheet
- * slides down, or under reduced motion fades, over `--ui-dur-base` (200ms
- * unless the host retimes it), and from `md` the card fades over
- * `--ui-dur-exit` (80ms in Musubi). A sheet dragged down and let go leaves on
- * a spring instead, as long as its release needs (about 300 to 460ms), which
- * it writes as the panel's `animation-duration`; so the wait is this or that
- * run plus {@link EXIT_MARGIN_MS}, whichever is longer, read as the sheet
- * closes. It must stay above the exit, or the outcome arrives while the sheet
- * is still on its way out. A tab the browser has hidden runs no animation, so
- * its end never comes; without this the token would wait for the person to
- * come back.
- *
- * The outcome waits for the exit so that a host which removes the sheet on it
- * never cuts the exit short. The host's own request starts only then, so a
- * step-up below `md` reaches its host the slide's length after the confirm.
- */
-const EXIT_FALLBACK_MS = 300;
-/** How far past the exit's own length the fallback waits, so the exit's end comes first. */
-const EXIT_MARGIN_MS = 100;
-/**
- * The longest exit the fallback waits out: the longest settle a drag's spring
- * can run (`settleCurve`, `@shared/ui/lib/spring`). A stylesheet that gives the
- * panel a longer run cannot hold the outcome back past it, so a token is never
- * handed over long after the person confirmed.
- */
-const EXIT_RUN_CAP_MS = 2000;
-
-/**
- * The exit `panel` runs now it has closed, in ms, as its computed style gives
- * it, at most {@link EXIT_RUN_CAP_MS}; 0 when none.
- */
-function exitRunMs(panel: Element | undefined): number {
-  if (!panel?.isConnected) return 0;
-  const run = getComputedStyle(panel).animationDuration.split(",")[0]!.trim();
-  const n = Number.parseFloat(run);
-  if (!Number.isFinite(n)) return 0;
-  return Math.min(EXIT_RUN_CAP_MS, run.endsWith("ms") ? n : n * 1000);
-}
 
 /**
  * The step-up (sudo) ceremony, as a sheet: it asks for a fresh factor before a
@@ -259,12 +218,6 @@ export interface StepUpDialogProps {
 
 type Mode = "choose" | "passkey" | "email" | "totp";
 
-/** Runs `onGone` when the sheet's content unmounts, its exit over. */
-function OnUnmount(props: { onGone: () => void }): JSX.Element {
-  onCleanup(() => props.onGone());
-  return null;
-}
-
 export function StepUpDialog(props: StepUpDialogProps) {
   // Read before the host's update lands: the host disables its opener in the
   // same update that mounts this sheet, and a disabled control can drop focus
@@ -305,8 +258,11 @@ export function StepUpDialog(props: StepUpDialogProps) {
 
   // The sheet is open until it closes itself, once, with one outcome. The
   // outcome goes to the host when the content unmounts (its exit over),
-  // or after EXIT_FALLBACK_MS if that never comes, and never to a host that
-  // has already removed the sheet.
+  // or after `exitWaitMs` if that never comes, and never to a host that
+  // has already removed the sheet. A host that removes the sheet on its
+  // outcome so never cuts the exit short, and its own request starts only
+  // then: a step-up below `md` reaches its host the slide's length after the
+  // confirm.
   const [open, setOpen] = createSignal(true);
   const closing = () => !open();
   let outcome: (() => void) | undefined;
@@ -373,7 +329,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
     outcome = deliver;
     endEmailWait();
     setOpen(false);
-    fallback = setTimeout(handOver, Math.max(EXIT_FALLBACK_MS, exitRunMs(panel) + EXIT_MARGIN_MS));
+    fallback = setTimeout(handOver, exitWaitMs(panel));
   }
 
   function handOver() {
