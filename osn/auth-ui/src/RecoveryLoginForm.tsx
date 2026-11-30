@@ -138,7 +138,8 @@ interface RecoveryLoginFormBaseProps {
    * again, Leave, or the form unmounting). It is told once per session, not
    * on each renewal. A host that can close the view while a session is held
    * should refuse to (`dismissible={false}`), since a close would lose a
-   * session the person has just proved they own.
+   * session the person has just proved they own. Every way of letting go but
+   * the passkey also ends the session on the server, by its own token.
    */
   onHoldChange?: (hold: RecoveryHold | null) => void;
 }
@@ -312,7 +313,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     disposed = true;
     epoch += 1;
     clearTimeout(expiryTimer);
-    if (held() !== null) props.onHoldChange?.(null);
+    const current = held();
+    if (current !== null) {
+      endOnServer(current.session);
+      props.onHoldChange?.(null);
+    }
     // However the form goes (Cancel, Escape, a press outside, a drag), an
     // emailed link's wait goes with it, so the next sign-in in this tab never
     // shows someone's address and number again. A reload runs no cleanup, so
@@ -368,10 +373,34 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     linkPoll.now();
   });
 
-  /** The screen the session is finished on. Also a state transition, so it bumps. */
+  /**
+   * Ends `session` on the server by its own token (`POST /login/recovery/end`):
+   * its restricted rows go, and the cookie is cleared only while it still names
+   * that session. Never `/logout`, which ends whatever session the browser's one
+   * cookie names — by now perhaps another tab's sign-in (`@osn/client`'s
+   * `endSession` refuses it for the same reason).
+   *
+   * Nothing waits on it, and it never throws into its caller, so Leave still
+   * closes the dialog and an unmount still finishes, whatever the call does. A
+   * call that fails leaves the session to lapse at its fifteen-minute deadline.
+   */
+  function endOnServer(session: Session) {
+    void Promise.resolve()
+      .then(() => props.client.endRecoverySession({ accessToken: session.accessToken }))
+      .catch(() => {});
+  }
+
+  /**
+   * The screen the session is finished on. Also a state transition, so it
+   * bumps. It is reached when the session's deadline passes, and also when
+   * grants kept failing until the token in hand ran out while the row behind
+   * it may still live, so the session is ended on the server too.
+   */
   function expire() {
     epoch += 1;
     clearTimeout(expiryTimer);
+    const current = held();
+    if (current !== null) endOnServer(current.session);
     setHeld(null);
     show("expired");
   }
@@ -445,9 +474,17 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     }
   }
 
-  /** Holds `result`, granted for `grantedFor`, and moves to the enrolment step. */
+  /**
+   * Holds `result`, granted for `grantedFor`, and moves to the enrolment step.
+   * A session that arrives once the form has gone (the person left while the
+   * code was checked) is ended on the server instead: nothing is left to hold
+   * it.
+   */
   function beginRestricted(result: HeldRecovery, grantedFor: string) {
-    if (disposed) return;
+    if (disposed) {
+      endOnServer(result.session);
+      return;
+    }
     epoch += 1;
     setHeld(result);
     setSignInAs(grantedFor);
@@ -552,14 +589,16 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   }
 
   /**
-   * Back to the chooser, ending anything this form holds on this side: a wait,
-   * a held session and the grants that keep it. Focus goes to the factor
-   * `from` left, or to the chooser's action.
+   * Back to the chooser, ending anything this form holds: a wait, a held
+   * session (on the server too) and the grants that keep it. Focus goes to the
+   * factor `from` left, or to the chooser's action.
    */
   function restart(from?: Factor) {
     leaveWait();
     epoch += 1;
     clearTimeout(expiryTimer);
+    const current = held();
+    if (current !== null) endOnServer(current.session);
     setHeld(null);
     setCode("");
     show("choose", from ? () => factorButtons[from] : undefined);
@@ -567,10 +606,8 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
 
   /**
    * "Start again" from the enrolment step, after a passkey that failed: the
-   * held session is let go, as Leave lets it go. Never `/logout`: it ends
-   * whatever session the browser's one cookie names, which by now may be
-   * another tab's sign-in (`@osn/client`'s `endSession` refuses it for the
-   * same reason).
+   * held session is ended by its own token, as Leave ends it
+   * ({@link endOnServer}).
    */
   function startAgain() {
     restart();
@@ -830,15 +867,18 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   };
 
   /**
-   * Leave on the question: the held session is let go, as Start again lets
-   * it go, the grants stop before anything else runs, and the dialog goes.
-   * The question stays on screen as the sheet leaves, so its height does not
-   * jump mid-slide; the dialog's content goes with it.
+   * Leave on the question: the grants stop before anything else runs, the
+   * held session is ended by its own token, as Start again ends it
+   * ({@link endOnServer}), and the dialog goes. The question stays on screen
+   * as the sheet leaves, so its height does not jump mid-slide; the dialog's
+   * content goes with it.
    */
   function leave() {
     if (props.host !== "dialog") return;
     epoch += 1;
     clearTimeout(expiryTimer);
+    const current = held();
+    if (current !== null) endOnServer(current.session);
     setHeld(null);
     setCode("");
     props.onDismiss();

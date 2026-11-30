@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { createRecoveryClient, RecoveryError } from "../src/recovery";
+import { setSessionFetch } from "../src/session-fetch";
 import { authFetchSpy, expectAllThroughAuthFetch } from "./helpers/auth-fetch-spy";
 
 const authFetch = authFetchSpy();
@@ -264,5 +265,33 @@ describe("createRecoveryClient", () => {
 
   describe("totpRecoveryComplete", () => {
     completerCases("/login/recovery/totp/complete", (input) => client.totpRecoveryComplete(input));
+  });
+
+  describe("endRecoverySession", () => {
+    afterEach(() => setSessionFetch(null));
+
+    it("POSTs /login/recovery/end with the token as its bearer, through the session transport", async () => {
+      const sent: { url: string; init: RequestInit }[] = [];
+      setSessionFetch(async (url, init) => {
+        sent.push({ url, init });
+        return new Response(null, { status: 204 });
+      });
+
+      await client.endRecoverySession({ accessToken: "acc_recovery" });
+
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.url).toBe("https://osn.example.com/login/recovery/end");
+      expect(sent[0]!.init.method).toBe("POST");
+      expect(new Headers(sent[0]!.init.headers).get("authorization")).toBe("Bearer acc_recovery");
+      // The server reads the cookie to decide whether to clear it.
+      expect(sent[0]!.init.credentials).toBe("include");
+    });
+
+    it("rejects with RecoveryError when the server refuses", async () => {
+      setSessionFetch(async () => jsonResponse({ error: "rate_limited" }, { status: 429 }));
+      await expect(
+        client.endRecoverySession({ accessToken: "acc_recovery" }),
+      ).rejects.toMatchObject({ name: "RecoveryError", status: 429 });
+    });
   });
 });
