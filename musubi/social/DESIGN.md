@@ -106,7 +106,10 @@ Three hues, each held to its uses:
 - **Red** — `--destructive`. Remove and delete: the `destructive` Button (red
   fill, at rest) and `ghostDanger` (red ink on hover only, with no hover fill — red text never
   sits on `--muted` — for a Remove repeated
-  down a list).
+  down a list). One more `destructive` Button: "Sign out everywhere else" in
+  Settings → Security's confirm sheet, which ends every other device's
+  session at once (the dispatch brief for #2055: "Destructive confirm uses
+  destructive variant"). A single device's Sign out stays `outline`.
 
 Red text also renders as the error line: `@shared/ui`'s `Notice`
 (`tone="danger"`, which paints `--ui-danger` through the contract) in the
@@ -814,7 +817,7 @@ its three motions that are not a colour or opacity change.
   handle under it; then "Add a profile" (`secondary`, `sm`, `max-md:h-10`),
   which opens the same sheet. The profile in use carries the outline tag
   "Active" and no Delete, as the current device's session row carries no
-  Revoke (the owner's D20 A); with no way to tell which profile is in use
+  Sign out (the owner's D20 A); with no way to tell which profile is in use
   (no active profile and no `sub` in the token), no row offers Delete. Every
   other row carries Delete (`ghostDanger`, `sm`, `h-7 max-md:h-10`, named
   "Delete @handle"), held while a profile switch runs, and only on an account
@@ -1173,7 +1176,11 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   rows differ in height, since a row with its app's removal link is taller,
   so the cache keeps each row's kind with the count and each placeholder
   takes its own row's height, in order (`AppRowsLoading`), in the section and
-  in the fallback Settings draws while the section's code loads.
+  in the fallback Settings draws while the section's code loads. The session
+  list keeps its rows' kinds the same way: this device's row ends in its tag,
+  22px below `md` where the others' Sign out is 40px, so its placeholder is
+  the shorter one (`RowPlaceholder`'s `tagged`), and the first when nothing
+  is known, since this device is on every list.
 - **Empty states** = `EmptyNote` (`src/components/EmptyNote.tsx`): the dashed
   `rounded-card` block, 16px at the sides, `size="page"` (`py-16`) for a
   page's whole content, `size="section"` (`py-12`) for one list. Its words sit
@@ -1276,7 +1283,10 @@ apart by its underline or by standing alone at 500.
   sign-up), Discover's empty note "Search for someone" (an `<A>`),
   Connections' empty note "Discover" (an `<A>` to `/discover`), the
   confirm card's "Settings" on `/confirm/:requestId` (an `<A>` to
-  `/settings#security`), the contact address on `/privacy` ("email …") and
+  `/settings#security`), the security-event banner's "your security settings"
+  (`@osn/auth-ui`'s `SecurityEventsBanner`, an `<a>` to `/settings#security`
+  through its `securityHref`, in the same tab), the contact address on
+  `/privacy` ("email …") and
   `/terms`, and sign-up's "Terms
   of Service" and "Privacy Notice" (`@osn/auth-ui`'s `Register`, in the
   create-account dialog and on `/authorize`: two `<a>`s to `/terms` and
@@ -1530,7 +1540,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
 | `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
-| `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading and intro, and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?", whose action is `destructive` (the owner's D16 B); a device signed out there that turns out to be this one (its row was not marked) signs the page out with the account menu's toast. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
+| `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading and intro, and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?" (the owner's D16 B), whose action is `destructive` (§Status colours); a device signed out there that turns out to be this one (its row was not marked) signs the page out with the account menu's toast. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
 | `SecurityEventsBanner` | The account banner stack, above every signed-in page; its footer's link, "your security settings", goes to `/settings#security` in the same tab (`securityHref`) | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
 | `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
 | `SettingsPage`'s guard on `RecoveryCodesView` | `SettingsPage` holds `RecoveryCodesView`'s `UnsavedCodes` and asks through `useBeforeLeave` before a link, a Settings tab, Back or Forward, including while new codes are still on their way | `pages/SettingsPage.tsx` |
