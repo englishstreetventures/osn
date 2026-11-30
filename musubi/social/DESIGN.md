@@ -1062,7 +1062,7 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   shell at any width**.
 
 Every dialog `@osn/auth-ui`'s views open themselves is a sheet below `md`:
-the step-up sheet, "Generate a new set?" and "Create a new profile".
+the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and "Create a new profile".
 
 ## Empty states and failed loads
 
@@ -1472,9 +1472,11 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
 | `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
-| `PasskeysView`, `TotpView`, `RecoveryCodesView` | Settings → Security, in that order, inside Settings' card, so their rows are nested 8px cards; the last under the app's own "Recovery codes" heading, `text-title` at 500 over a `text-body` intro, as the panels' own headings read. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
+| `PasskeysView`, `TotpView`, `RecoveryCodesView` | Settings → Security, in that order, inside Settings' card, so their rows are nested 8px cards; each draws its own heading and intro. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
 | `SecurityEventsBanner` | The account banner stack, above every signed-in page | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
 | `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
+| `SettingsPage`'s guard on `RecoveryCodesView` | `SettingsPage` holds `RecoveryCodesView`'s `UnsavedCodes` and asks through `useBeforeLeave` before a link, a Settings tab, Back or Forward, including while new codes are still on their way | `pages/SettingsPage.tsx` |
+| `RecoveryCodesPrompt` | The shell's recovery-code prompt keeps quiet on every Settings tab | `components/RecoveryCodesPrompt.tsx` |
 | `StepUpDialog` | A sheet over the view that opened it — `PasskeysView`, `TotpView`, `RecoveryCodesView` or `SecurityEventsBanner`, or the data download, the account's deletion and its undo, or an app's request on `/confirm/:requestId` (`components/StepUpSheet.tsx`, through `createStepUp` in `lib/step-up.tsx`, which loads the sheet with the passkey ceremony on the first ask) — when an action needs it: as wide as the screen below `md`, a centred card capped at 384px above, as Musubi's dialogs are by default | — |
 
 **When the session ends.** The runtime ends a session when the issuer refuses
