@@ -1408,8 +1408,8 @@ describe("a long list draws near the screen", () => {
     // measured those households whole before the search.
     window.scrollTo(0, document.documentElement.scrollHeight);
     await whenStill();
-    const half = document.documentElement.scrollHeight / 2;
-    for (let i = 0; i < 200 && scrollY > half; i += 1) {
+    const screens = Math.ceil((scrollY - document.documentElement.scrollHeight / 2) / innerHeight);
+    for (let i = 0; i < screens; i += 1) {
       window.scrollBy(0, -innerHeight);
       await frames(2);
     }
