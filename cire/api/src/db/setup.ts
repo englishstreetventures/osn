@@ -1257,11 +1257,11 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
 
 /**
  * The weddings for the E2E suite's organiser flows, each on Gold but
- * `wed_e2e_enquiries`, on Crimson, and the two upgrade weddings and the two
- * bound weddings, on Ivory, plus three with no seat whose guests open an
- * envelope (`seedE2eEnvelope`). The dev profile, which osn-api's `/dev/login`
- * signs in as, owns every seated one but `wed_e2e_rs_helper`, where it is a
- * helper, and `wed_e2e_leaver`:
+ * `wed_e2e_enquiries`, on Crimson, and the two upgrade weddings, the two
+ * bound weddings and `wed_e2e_seating_locked`, on Ivory, plus three with no
+ * seat whose guests open an envelope (`seedE2eEnvelope`). The dev profile,
+ * which osn-api's `/dev/login` signs in as, owns every seated one but
+ * `wed_e2e_rs_helper`, where it is a helper, and `wed_e2e_leaver`:
  *
  * - `wed_e2e_leaver`: owned by `usr_e2e_leaver` alone, the profile of the
  *   account the account-deletion flow deletes (`DELETION_PERSON` in
@@ -1338,6 +1338,9 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
  *   three years before the suite's clock, one with an event whose date the
  *   guest-data sweep cannot read and one with no events, so the portal warns
  *   of the bound (`seedE2eCreationBound`).
+ * - `wed_e2e_seating_locked`, on Ivory: a reception with two seating plans,
+ *   "Plan 1" in use with Ada Alpha at Table 1, and "Garden" with Ada and Bo
+ *   Alpha at Lawn; for taking every plan back from a wedding below Gold.
  *
  * The envelope weddings have no seat (`seedE2eEnvelope`).
  *
@@ -1939,6 +1942,7 @@ function seedE2eOrganiser(db: TestDb): void {
   }
 
   seedE2eSeating(db, now);
+  seedE2eSeatingLocked(db, now);
   seedE2eSettings(db, now);
   seedE2eFund(db, now);
   seedE2ePayoutAccounts(db, now);
@@ -2594,6 +2598,123 @@ function seedE2eCache(db: TestDb, now: Date): void {
       createdAt: now,
     })
     .run();
+}
+
+/** `wed_e2e_seating_locked`, for {@link seedE2eOrganiser}: a wedding on Ivory
+ *  that kept two seating plans from its time on Gold. */
+function seedE2eSeatingLocked(db: TestDb, now: Date): void {
+  const weddingId = "wed_e2e_seating_locked";
+  const eventId = "evt_e2e_locked_rec";
+  const familyId = "fam_e2e_locked_alpha";
+  db.insert(schema.weddings)
+    .values({
+      id: weddingId,
+      slug: "seating-locked",
+      displayName: "Seating Locked Wedding",
+      tier: "ivory",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  seatDevOwner(db, weddingId, "whost_e2e_locked_owner", now);
+  db.insert(schema.events)
+    .values({
+      id: eventId,
+      weddingId,
+      slug: "reception",
+      name: "Reception",
+      startAt: "2099-06-20T18:00:00+00:00",
+      endAt: "2099-06-20T23:00:00+00:00",
+      timezone: "UTC",
+    })
+    .run();
+  db.insert(schema.families)
+    .values({
+      id: familyId,
+      weddingId,
+      publicId: "TESTLOCK-ALP-0001",
+      familyName: "Alpha",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  const people = [
+    { id: "gst_e2e_locked_ada", first: "Ada" },
+    { id: "gst_e2e_locked_bo", first: "Bo" },
+  ];
+  people.forEach((person, sortOrder) => {
+    db.insert(schema.guests)
+      .values({
+        id: person.id,
+        familyId,
+        firstName: person.first,
+        lastName: "Alpha",
+        sortOrder,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(schema.guestEvents).values({ guestId: person.id, eventId }).run();
+    db.insert(schema.rsvps)
+      .values({
+        id: `rsvp_${person.id}`,
+        guestId: person.id,
+        eventId,
+        status: "attending",
+        createdAt: now,
+      })
+      .run();
+  });
+  const plans = [
+    {
+      id: "spl_e2e_locked_1",
+      name: "Plan 1",
+      selected: true,
+      table: { id: "stb_e2e_locked_1", name: "Table 1", capacity: 4 },
+      seated: ["gst_e2e_locked_ada"],
+    },
+    {
+      id: "spl_e2e_locked_2",
+      name: "Garden",
+      selected: false,
+      table: { id: "stb_e2e_locked_2", name: "Lawn", capacity: 6 },
+      seated: ["gst_e2e_locked_ada", "gst_e2e_locked_bo"],
+    },
+  ];
+  // The plan in use is the newer by a minute, so only the in-use term of the
+  // every-plan file's order prints it first.
+  const later = new Date(now.getTime() + 60_000);
+  for (const plan of plans) {
+    db.insert(schema.seatingPlans)
+      .values({
+        id: plan.id,
+        weddingId,
+        eventId,
+        name: plan.name,
+        selected: plan.selected,
+        createdAt: plan.selected ? later : now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(schema.seatingTables)
+      .values({
+        id: plan.table.id,
+        weddingId,
+        eventId,
+        planId: plan.id,
+        name: plan.table.name,
+        capacity: plan.table.capacity,
+        sortOrder: 0,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    for (const guestId of plan.seated) {
+      db.insert(schema.seatingAssignments)
+        .values({ tableId: plan.table.id, planId: plan.id, eventId, guestId, createdAt: now })
+        .run();
+    }
+  }
 }
 
 /** `wed_e2e_seating`, for {@link seedE2eOrganiser}. Every seating row names

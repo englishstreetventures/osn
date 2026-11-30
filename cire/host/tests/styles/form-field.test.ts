@@ -66,6 +66,7 @@ const FILTER_PARTS = ["components/FilterField.tsx:<Select"];
 /** Each filter: the file it is in and text unique to its own tag. */
 const FILTERS = [
   { file: "components/SeatingView.tsx", marker: "setEventId(" },
+  { file: "components/SeatingView.tsx", marker: "openPlan(" },
   { file: "components/GuestTable.tsx", marker: "handleSearchInput(" },
   { file: "components/RsvpView.tsx", marker: "setQuery(" },
   { file: "components/RsvpView.tsx", marker: 'aria-label="Sort guests"' },

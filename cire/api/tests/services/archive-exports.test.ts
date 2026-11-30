@@ -625,6 +625,8 @@ describe("each archive file prints every column from its own field", () => {
       { id: "r2", guestId: "g_no", eventId: "evt_1", status: "declined", createdAt: at },
       { id: "r3", guestId: "g_maybe", eventId: "evt_1", status: "maybe", createdAt: at },
     ]);
+    // The plan in use is the newer one, so only the in-use term of the
+    // file's order puts it first: a cut at the ceiling drops plans not in use.
     insertAll(db, seatingPlans, [
       {
         id: "spl_a",
@@ -632,7 +634,7 @@ describe("each archive file prints every column from its own field", () => {
         eventId: "evt_1",
         name: "Plan A",
         selected: true,
-        createdAt: at,
+        createdAt: new Date("2026-09-02T00:00:00Z"),
         updatedAt: at,
       },
       {
@@ -641,7 +643,7 @@ describe("each archive file prints every column from its own field", () => {
         eventId: "evt_1",
         name: "Plan B",
         selected: false,
-        createdAt: new Date("2026-09-02T00:00:00Z"),
+        createdAt: at,
         updatedAt: at,
       },
     ]);
