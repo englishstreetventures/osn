@@ -4,8 +4,9 @@
   "tasks": {
     // The `package` project reads only this package's files; the `repo`
     // project (vitest.config.ts) also reads shared/openapi/osn.json, the
-    // spec CI regenerates from osn-api's routes, and the two osn-api files
-    // that print a refused grant, so only it reruns when those change.
+    // spec CI regenerates from osn-api's routes, the two osn-api files that
+    // print a refused grant, and the security-event kinds osn-api declares,
+    // so only it reruns when those change.
     "test": {
       "dependsOn": ["^build", "test:repo"]
     },
@@ -15,7 +16,8 @@
         "!**/*.md",
         "$TURBO_ROOT$/shared/openapi/osn.json",
         "$TURBO_ROOT$/osn/api/src/lib/grant-failure.ts",
-        "$TURBO_ROOT$/osn/api/src/services/auth/errors.ts"
+        "$TURBO_ROOT$/osn/api/src/services/auth/errors.ts",
+        "$TURBO_ROOT$/shared/observability/src/metrics/attrs.ts"
       ]
     }
   }

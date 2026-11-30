@@ -314,54 +314,59 @@ export type RecoveryPasskeyReclaimResult =
  * Out-of-band security event kinds (M-PK1b). Mirrors the `kind` column on
  * the `security_events` table; new entries here MUST be matched by the
  * service layer, otherwise the counter attribute will fall outside the
- * bounded union.
+ * bounded union. `@osn/client` lists the same kinds for the banner's
+ * headlines; its `security-event-kinds-contract` test fails when the two part.
  */
-export type SecurityEventKind =
-  | "recovery_code_generate"
-  | "recovery_code_consume"
+export const SECURITY_EVENT_KIND_VALUES = [
+  "recovery_code_generate",
+  "recovery_code_consume",
   // Emitted when an account crosses the recovery-code failed-attempt
   // lockout threshold (per-account, keyed on the resolved accountId).
-  | "recovery_code_lockout"
+  "recovery_code_lockout",
   // A recovery factor (an emailed link or TOTP) was accepted and a restricted
   // recovery session issued. Written in the same batch as the session wipe, so
   // the banner shows it even when the notice email is never read.
-  | "account_recovered"
+  "account_recovered",
   // Emitted when an account crosses the failed-attempt threshold on email
   // recovery: wrong numbers typed on its recovery links. Keyed on the resolved
   // accountId, like its recovery-code sibling.
-  | "recovery_otp_lockout"
+  "recovery_otp_lockout",
   // The holder of a recovery link said they did not ask for it ("I didn't ask
   // for this"): the request ended, and the owner's other devices show it.
-  | "recovery_link_declined"
+  "recovery_link_declined",
   // Emitted when an account crosses the failed-attempt threshold on step-up
   // links: wrong numbers typed on its step-up links. Keyed on the account.
-  | "step_up_link_lockout"
+  "step_up_link_lockout",
   // The holder of a step-up link said they did not ask for it: someone signed
   // in to the account asked to act, and the owner said no.
-  | "step_up_link_declined"
-  | "passkey_register"
-  | "passkey_delete"
+  "step_up_link_declined",
+  "passkey_register",
+  "passkey_delete",
   // A credential was deleted to pay for one a recovery session enrolled at the
   // passkey ceiling. Distinct from `passkey_delete` because the account holder
   // did not ask for it: the row is the only record that a credential vanished
   // through a path nobody drove.
-  | "passkey_reclaimed"
+  "passkey_reclaimed",
   // A recovery was disowned from the notice email: the credentials it enrolled
   // and every session on the account were revoked.
-  | "recovery_disowned"
-  | "totp_enrolled"
-  | "totp_disabled"
-  | "cross_device_login"
-  | "account_deletion_scheduled"
-  | "account_deletion_cancelled"
-  | "account_deletion_completed"
-  | "app_deletion_scheduled"
-  | "app_deletion_cancelled"
-  | "app_deletion_completed"
+  "recovery_disowned",
+  "totp_enrolled",
+  "totp_disabled",
+  "cross_device_login",
+  "account_deletion_scheduled",
+  "account_deletion_cancelled",
+  "account_deletion_completed",
+  "app_deletion_scheduled",
+  "app_deletion_cancelled",
+  "app_deletion_completed",
   // The account's email address was changed. Written in the same batch as the
   // change and only when that change is on record; the notice goes to the
   // address the change replaced.
-  | "email_changed";
+  "email_changed",
+] as const;
+
+/** One kind of out-of-band security event. */
+export type SecurityEventKind = (typeof SECURITY_EVENT_KIND_VALUES)[number];
 
 /** Apps a user can opt in/out of independently (Phase 1 surfaces). */
 export type AppEnrollmentApp = "pulse" | "zap";

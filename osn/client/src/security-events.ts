@@ -26,12 +26,40 @@ export class SecurityEventsError extends OsnApiError {
   }
 }
 
-/** Keep in sync with SecurityEventKind in @shared/observability/metrics. */
-export type SecurityEventKind =
-  | "recovery_code_generate"
-  | "recovery_code_consume"
-  | "recovery_link_declined"
-  | "step_up_link_declined";
+/**
+ * Every kind of security event osn-api records: the same set as
+ * `SECURITY_EVENT_KIND_VALUES` in `@shared/observability/metrics`, which
+ * `tests/security-event-kinds-contract.test.ts` holds. The list endpoint
+ * types `kind` as a plain string, so a kind osn-api adds later still reaches
+ * the client; the banner gives it a general headline until it is listed here.
+ */
+export const SECURITY_EVENT_KIND_VALUES = [
+  "recovery_code_generate",
+  "recovery_code_consume",
+  "recovery_code_lockout",
+  "account_recovered",
+  "recovery_otp_lockout",
+  "recovery_link_declined",
+  "step_up_link_lockout",
+  "step_up_link_declined",
+  "passkey_register",
+  "passkey_delete",
+  "passkey_reclaimed",
+  "recovery_disowned",
+  "totp_enrolled",
+  "totp_disabled",
+  "cross_device_login",
+  "account_deletion_scheduled",
+  "account_deletion_cancelled",
+  "account_deletion_completed",
+  "app_deletion_scheduled",
+  "app_deletion_cancelled",
+  "app_deletion_completed",
+  "email_changed",
+] as const;
+
+/** One kind of security event (`SECURITY_EVENT_KIND_VALUES`). */
+export type SecurityEventKind = (typeof SECURITY_EVENT_KIND_VALUES)[number];
 
 export interface SecurityEventSummary {
   id: string;

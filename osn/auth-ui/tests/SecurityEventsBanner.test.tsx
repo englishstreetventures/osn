@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import type { SecurityEventsClient, SecurityEventSummary, StepUpClient } from "@osn/client";
+import {
+  SECURITY_EVENT_KIND_VALUES,
+  type SecurityEventsClient,
+  type SecurityEventSummary,
+  type StepUpClient,
+} from "@osn/client";
 import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
@@ -15,9 +20,10 @@ withoutAnimations();
 /**
  * Settings banner for out-of-band security events (M-PK1b). Tests cover:
  *   - empty list renders nothing (banner collapses entirely)
- *   - recovery_code_generate event renders headline + timestamp + UA label
- *   - recovery_code_consume event renders the takeover-specific headline
- *   - unknown kinds fall through to a generic message (forward-compat)
+ *   - every kind the client lists has a headline of its own
+ *   - an event shows its time and device under its headline
+ *   - unknown kinds fall through to a general headline (forward-compat)
+ *   - the host's security settings are linked when it gives them
  *   - "Acknowledge" opens the step-up dialog, NOT the ack endpoint directly
  *   - a successful step-up ceremony calls acknowledgeAll and optimistically removes the events
  *   - a rejected acknowledgeAll shows the map's sentence in the banner, never its text
@@ -62,6 +68,9 @@ function makeStepUpStub(): StepUpStub {
     emailResend: vi.fn(),
   };
 }
+
+/** The headline for a kind the banner does not know. */
+const GENERAL_HEADLINE = "Something changed on your Musubi account";
 
 const asClient = (s: ClientStub): SecurityEventsClient => s as unknown as SecurityEventsClient;
 const asStepUp = (s: StepUpStub): StepUpClient => s as unknown as StepUpClient;
@@ -109,10 +118,15 @@ describe("SecurityEventsBanner", () => {
     expect(container.textContent?.trim()).toBe("");
   });
 
-  // The takeover half of the threat model — gets its own headline so
-  // the user knows the codes were USED, not just regenerated.
-  it("renders the recovery_code_generate headline with UA label", async () => {
-    stub.list.mockResolvedValue({ events: [recoveryGenerateEvent] });
+  // Every kind the server can record has a headline of its own, so the reader
+  // learns what happened, never only that something did.
+  it("gives every kind of event a headline of its own, never the general one", async () => {
+    const events = SECURITY_EVENT_KIND_VALUES.map((kind, i): SecurityEventSummary => ({
+      ...recoveryGenerateEvent,
+      id: `sev_${String(i).padStart(12, "0")}`,
+      kind,
+    }));
+    stub.list.mockResolvedValue({ events });
     render(() => (
       <SecurityEventsBanner
         client={asClient(stub)}
@@ -120,13 +134,18 @@ describe("SecurityEventsBanner", () => {
         productName="Musubi"
       />
     ));
-    await waitFor(() => {
-      expect(screen.getByText(/your Musubi recovery codes were regenerated/i)).toBeTruthy();
-      expect(screen.getByText(/Firefox on macOS/)).toBeTruthy();
-    });
+    await screen.findByRole("button", { name: /Acknowledge/ });
+
+    const headlines = screen.getAllByTestId("security-event-headline").map((h) => h.textContent);
+    expect(headlines).toHaveLength(SECURITY_EVENT_KIND_VALUES.length);
+    expect(new Set(headlines).size).toBe(SECURITY_EVENT_KIND_VALUES.length);
+    for (const headline of headlines) {
+      expect(headline).not.toBe(GENERAL_HEADLINE);
+      expect(headline).toContain("Musubi");
+    }
   });
 
-  it("renders the recovery_code_consume headline", async () => {
+  it("says when and on which device, under the headline", async () => {
     stub.list.mockResolvedValue({ events: [recoveryConsumeEvent] });
     render(() => (
       <SecurityEventsBanner
@@ -137,10 +156,11 @@ describe("SecurityEventsBanner", () => {
     ));
     await waitFor(() => {
       expect(screen.getByText(/a recovery code was used on your Musubi account/i)).toBeTruthy();
+      expect(screen.getByText(/Safari on iOS/)).toBeTruthy();
     });
   });
 
-  it("falls back to a generic headline for unknown kinds (forward-compat)", async () => {
+  it("falls back to a general headline for a kind it does not know (forward-compat)", async () => {
     const futureEvent = {
       ...recoveryGenerateEvent,
       id: "sev_future0000",
@@ -155,8 +175,42 @@ describe("SecurityEventsBanner", () => {
       />
     ));
     await waitFor(() => {
-      expect(screen.getByText(/Security event on your account/i)).toBeTruthy();
+      expect(screen.getByTestId("security-event-headline").textContent).toBe(GENERAL_HEADLINE);
     });
+  });
+
+  // The way to act: the host's security settings, in the same tab.
+  it("links to the host's security settings when it gives one, and to nothing when it does not", async () => {
+    stub.list.mockResolvedValue({ events: [recoveryGenerateEvent] });
+    render(() => (
+      <SecurityEventsBanner
+        client={asClient(stub)}
+        stepUpClient={asStepUp(stepUp)}
+        productName="Musubi"
+        securityHref="/settings#security"
+      />
+    ));
+    const link = await screen.findByRole("link", { name: "your security settings" });
+    expect(link.getAttribute("href")).toBe("/settings#security");
+    expect(link.getAttribute("target")).toBeNull();
+    expect(link.closest("p")?.textContent).toMatch(
+      /^If this wasn't you, sign out the devices you don't know and remove anything you didn't add, in your security settings\.$/,
+    );
+    cleanup();
+
+    stub.list.mockResolvedValue({ events: [recoveryGenerateEvent] });
+    render(() => (
+      <SecurityEventsBanner
+        client={asClient(stub)}
+        stepUpClient={asStepUp(stepUp)}
+        productName="Musubi"
+      />
+    ));
+    await screen.findByRole("button", { name: /Acknowledge/ });
+    expect(screen.queryByRole("link")).toBeNull();
+    expect(
+      screen.getByText(/^If this wasn't you, sign out the devices you don't know/),
+    ).toBeTruthy();
   });
 
   // The sheet says why, in one line under its title.
@@ -212,6 +266,42 @@ describe("SecurityEventsBanner", () => {
     await waitFor(() => {
       expect(screen.queryByText(/recovery codes were regenerated/i)).toBeNull();
     });
+  });
+
+  // osn-api keeps an email change unacknowledged for a while after it, so an
+  // acknowledgement can clear fewer events than the banner shows.
+  it("keeps on show what the acknowledgement left, reading the list again", async () => {
+    const emailChanged: SecurityEventSummary = {
+      ...recoveryGenerateEvent,
+      id: "sev_email00000000",
+      kind: "email_changed",
+    };
+    stub.list
+      .mockResolvedValueOnce({ events: [recoveryGenerateEvent, emailChanged] })
+      .mockResolvedValueOnce({ events: [emailChanged] });
+    stub.acknowledgeAll.mockResolvedValue({ acknowledged: 1 });
+    const counts: number[] = [];
+    render(() => (
+      <SecurityEventsBanner
+        client={asClient(stub)}
+        stepUpClient={asStepUp(stepUp)}
+        productName="Musubi"
+        onVisibleCountChange={(count) => counts.push(count)}
+      />
+    ));
+    fireEvent.click(await screen.findByRole("button", { name: /Acknowledge/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Email me a link/i }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() => expect(stub.list).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByText(/your Musubi recovery codes were regenerated/i)).toBeNull(),
+    );
+    expect(screen.getByText("The email on your Musubi account was changed")).toBeTruthy();
+    // Never reported empty on the way: the email change never left the screen.
+    expect(counts).not.toContain(0);
+    expect(counts.at(-1)).toBe(1);
   });
 
   it("reads a rejected acknowledgeAll as the map's sentence, never its text", async () => {
