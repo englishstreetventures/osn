@@ -21,7 +21,8 @@
  * `expired`.
  */
 
-import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
+import { CIRE_ORGANISER, CLOCK_T0, DB_FILES, ORIGINS } from "../../src/config";
+import { seededPasskey } from "../../src/passkey";
 import {
   addVirtualAuthenticator,
   confirmLinkOnPage,
@@ -33,6 +34,7 @@ import {
   signInToMusubiAsDevWithoutApp,
   test,
   typeNumberOnPage,
+  writeRow,
 } from "../support/fixtures";
 
 /** The dev principal `/dev/login` signs in as (`DEV_PRINCIPAL` in osn/api/src/routes/auth/dev-login.ts). */
@@ -40,6 +42,9 @@ const DEV = {
   accountId: "acc_dev_bootstrap",
   profileId: "usr_dev_bootstrap_owner",
   email: "dev@seed.osn.dev",
+  passkeyUserId: "pku_dev_bootstrap",
+  /** A passkey of the dev account's that this flow writes and its authenticator holds. */
+  passkeyId: "pk_e2e_dev",
 } as const;
 
 const NEW_EMAIL = "dev-moved@e2e.test";
@@ -52,7 +57,7 @@ interface Begun {
 }
 
 test("musubi-step-up-email", async ({ page, browser, flow }) => {
-  await addVirtualAuthenticator(page);
+  const authenticator = await addVirtualAuthenticator(page);
   const token = await signInToMusubiAsDevWithoutApp(flow, page);
 
   /** The signed-in tab's call to osn-api, with Musubi's token and cookie. */
@@ -209,35 +214,24 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   // -------------------------------------------------------------------------
   // Email change, through a link to the new address, authorised by a passkey.
   // -------------------------------------------------------------------------
-  // The account's first passkey needs no step-up; Settings' "Add passkey"
-  // always asks for one, so it is enrolled straight through osn-api here.
-  const enrolled = await flow.step("add the account's first passkey", () =>
-    page.evaluate(
-      async ({ api, bearer, profileId }) => {
-        const headers = { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" };
-        const begin = await fetch(`${api}/passkey/register/begin`, {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: JSON.stringify({ profileId }),
-        });
-        if (!begin.ok) return `begin ${begin.status}`;
-        const created = await navigator.credentials.create({
-          publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(await begin.json()),
-        });
-        if (!(created instanceof PublicKeyCredential)) return "no credential";
-        const complete = await fetch(`${api}/passkey/register/complete`, {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: JSON.stringify({ profileId, attestation: created.toJSON() }),
-        });
-        return `complete ${complete.status}`;
-      },
-      { api: ORIGINS.osnApi, bearer: token, profileId: DEV.profileId },
-    ),
-  );
-  flow.check("the passkey enrols", "complete 200", enrolled);
+  // The dev account's own passkey. `/dev/login` gives the account one that no
+  // authenticator holds, so another, from Settings, would take a step-up and
+  // be stamped by it, which the email change below refuses for 72 hours. The
+  // flow writes one as an enrolment stamps an account's first passkey, from a
+  // key its authenticator holds (`src/passkey.ts`).
+  await flow.step("the browser holds a passkey of the dev account's", async () => {
+    const { credentialId, publicKey } = seededPasskey(DEV.passkeyId);
+    writeRow(
+      DB_FILES.osn,
+      "INSERT INTO passkeys (id, account_id, credential_id, public_key, counter, created_at, provenance_amr) VALUES (?, ?, ?, ?, 0, ?, 'webauthn')",
+      DEV.passkeyId,
+      DEV.accountId,
+      credentialId,
+      publicKey,
+      Math.floor(CLOCK_T0 / 1000),
+    );
+    await authenticator.hold(DEV.passkeyId, DEV.passkeyUserId);
+  });
 
   const change = await flow.step("ask to move to a new address", async () => {
     const response = await call("/account/email/begin", { new_email: NEW_EMAIL });

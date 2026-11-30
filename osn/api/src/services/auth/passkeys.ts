@@ -157,9 +157,12 @@ export function createPasskeysModule(
   const beginPasskeyRegistration = (
     accountId: string,
     /**
-     * Required when the account already has ≥1 passkey. First-
-     * credential enrollment (bootstrap) bypasses the gate — no step-up
-     * ceremony is reachable before the account has any authenticators.
+     * Required unless the caller enrols with no step-up: a restricted session
+     * enrolling the account's first passkey (a sign-up's, or a recovery's), a
+     * restricted recovery session the bypass admits, or an ordinary session
+     * enrolling the first passkey within 72 hours of a recovery (a recovery
+     * code's). An ordinary session on an account with no passkey otherwise
+     * steps up by email or authenticator app, as for any other passkey.
      * Verified below after the existingPasskeys read.
      */
     stepUpToken?: string,
@@ -255,44 +258,46 @@ export function createPasskeysModule(
         );
       }
 
-      // Once the account has any passkey, adding another requires a
-      // fresh step-up token. A stolen access token alone cannot bind a
-      // new authenticator. A restricted recovery session whose recorded factor
-      // the register allow-list admits is the one exception — see
-      // `caller.recoverySessionHash` above.
-      // What the credential this ceremony produces will be stamped with.
+      // Who may enrol without a fresh step-up token, and what the credential
+      // this ceremony produces will be stamped with. A stolen access token
+      // alone must never bind a new authenticator, so everyone else needs one.
       //
-      // A bootstrap enrolment is `webauthn`: it is the account's root of trust,
-      // and there is nothing older for it to be weaker than. Stamping it from
-      // the registration OTP would taint every credential the account ever
-      // derives from it, because provenance is inherited — ordinary rotation
-      // would never become possible.
+      // - Sign-up's bootstrap: a restricted row marked `signup` enrolling an
+      //   account with no passkey. `webauthn`: the account's root of trust,
+      //   with nothing older for it to be weaker than and no recovery behind
+      //   it. Stamping it from the sign-up link would taint every credential
+      //   the account ever derives from it, because provenance is inherited.
+      // - A restricted recovery session: on an account with no passkey, or
+      //   with one when its recorded factor the register allow-list admits
+      //   (`caller.recoverySessionHash` above). `recovery`: no ceremony of the
+      //   account's own stands behind it.
+      // - An ordinary session on an account with no passkey, inside the 72
+      //   hours a recovery stamped on the account: the session a recovery code
+      //   signs in with, which spent the code and is the account's only way to
+      //   a first passkey when it has no mailbox or authenticator app left.
+      //   `recovery`, for the same reason.
       //
-      // A first passkey enrolled after a recovery is no bootstrap: it is
-      // `recovery`, whether a restricted recovery session enrols it (an emailed
-      // link or an authenticator code opened that session) or the ordinary
-      // session a recovery code signs in with does, inside the 72 hours the
-      // recovery stamped on the account. The hold on removing an app's data,
-      // changing the email and removing an older passkey must not start from
-      // it at full strength. Sign-up's bootstrap has no recovery behind it:
-      // its restricted session is the one restricted caller whose first
-      // passkey is `webauthn`, and only when its row says `signup`.
+      // Any other caller steps up, on an account with no passkey as on one
+      // with some, and its credential is stamped by the step-up that let it
+      // in. An ordinary session on an account with no passkey and no recent
+      // recovery was not handed out by sign-up or recovery (an earlier osn-api
+      // wrote it, or a deletion was cancelled), so its first passkey is never
+      // `webauthn` on its own say. A `recovery` stamp keeps the hold on
+      // removing an app's data, changing the email and removing an older
+      // passkey: none of them may start from such a credential at full
+      // strength.
       const recentlyRecovered =
         account.lastRecoveredAt !== null &&
         Date.now() - account.lastRecoveredAt * 1000 < RECOVERY_COOLDOWN_MS;
+      const firstPasskey = existingPasskeys.length === 0;
+      const bypass = caller ? firstPasskey || recoveryEnrolment : firstPasskey && recentlyRecovered;
       let provenanceAmr: PasskeyProvenance =
         (caller && !signUpEnrolment) || recentlyRecovered ? "recovery" : "webauthn";
-      if (existingPasskeys.length > 0) {
-        if (recoveryEnrolment) {
-          // The restricted-recovery-session bypass: no step-up ran at all, so
-          // no ceremony of the account's own stands behind this credential.
-          provenanceAmr = "recovery";
-        } else {
-          if (!stepUpToken) {
-            return yield* Effect.fail(new AuthError({ message: "Step-up required" }));
-          }
-          provenanceAmr = yield* verifyStepUpForPasskeyRegister(accountId, stepUpToken);
+      if (!bypass) {
+        if (!stepUpToken) {
+          return yield* Effect.fail(new AuthError({ message: "Step-up required" }));
         }
+        provenanceAmr = yield* verifyStepUpForPasskeyRegister(accountId, stepUpToken);
       }
 
       // The authenticator keeps this label for the credential's life, so a

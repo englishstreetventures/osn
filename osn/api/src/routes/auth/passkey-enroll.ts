@@ -64,13 +64,12 @@ export function createPasskeyEnrollRoutes(ctx: AuthRouteContext) {
       // -------------------------------------------------------------------------
       // Passkey: begin registration
       //
-      // Authenticated via `Authorization: Bearer <access_token>`. When the
-      // account already has ≥1 passkey, a fresh step-up token
-      // (via `X-Step-Up-Token` header or `step_up_token` body field) is
-      // REQUIRED — a stolen access token alone cannot bind a new
-      // authenticator. First-passkey enrollment (bootstrap) bypasses the
-      // gate because no step-up ceremony is reachable before the account
-      // has any credentials.
+      // Authenticated via `Authorization: Bearer <access_token>`. An
+      // ordinary caller needs a fresh step-up token (via `X-Step-Up-Token`
+      // header or `step_up_token` body field) — a stolen access token alone
+      // cannot bind a new authenticator — except for the account's first
+      // passkey within 72 hours of a recovery (a recovery code's session).
+      // A restricted caller enrols the account's first passkey with none.
       //
       // These two routes also accept a restricted session's token
       // (`aud: "osn-recovery"`), which no other route in this service does:

@@ -8,6 +8,7 @@ import { beforeAll } from "vitest";
 import { createAuthService } from "../../src/services/auth";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer } from "../helpers/db";
+import { registerWithPasskey } from "../helpers/passkey-row";
 
 /**
  * `osn_sid` binds an access token one way to the session it was minted from,
@@ -30,7 +31,7 @@ beforeAll(async () => {
 describe("session binding (osn_sid)", () => {
   it.effect("issueTokens mints a binding that resolves back to that session", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("sid-mint@example.com", "sidmint");
+      const profile = yield* registerWithPasskey(auth, "sid-mint@example.com", "sidmint");
       const t1 = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -61,7 +62,7 @@ describe("session binding (osn_sid)", () => {
 
   it.effect("a binding from another profile of the same account does not resolve", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("sid-profile@example.com", "sidprofile");
+      const profile = yield* registerWithPasskey(auth, "sid-profile@example.com", "sidprofile");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -99,7 +100,7 @@ describe("session binding (osn_sid)", () => {
 
   it.effect("switchProfile re-derives the binding for the target profile", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("sid-switch@example.com", "sidswitch");
+      const profile = yield* registerWithPasskey(auth, "sid-switch@example.com", "sidswitch");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -145,7 +146,7 @@ describe("session binding (osn_sid)", () => {
 
   it.effect("refreshTokens binds the new access token to the rotated-in session", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("sid-rotate@example.com", "sidrotate");
+      const profile = yield* registerWithPasskey(auth, "sid-rotate@example.com", "sidrotate");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -169,8 +170,8 @@ describe("session binding (osn_sid)", () => {
 
   it.effect("a binding never resolves against a different account's sessions", () =>
     Effect.gen(function* () {
-      const alice = yield* auth.registerProfile("sid-alice@example.com", "sidalice");
-      const bob = yield* auth.registerProfile("sid-bob@example.com", "sidbob");
+      const alice = yield* registerWithPasskey(auth, "sid-alice@example.com", "sidalice");
+      const bob = yield* registerWithPasskey(auth, "sid-bob@example.com", "sidbob");
       const tokens = yield* auth.issueTokens(
         alice.id,
         alice.accountId,
@@ -196,7 +197,7 @@ describe("session binding (osn_sid)", () => {
   // stamped the time anew would pass there and fails here.
   it.effect("a rotation keeps the session's authentication time", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("sid-authtime@example.com", "sidauthtime");
+      const profile = yield* registerWithPasskey(auth, "sid-authtime@example.com", "sidauthtime");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -227,7 +228,7 @@ describe("session binding (osn_sid)", () => {
 describe("classifyCallerSession (destructive-path resolution)", () => {
   it.effect("returns `none` when neither a cookie nor a binding is presented", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("cls-none@example.com", "clsnone");
+      const profile = yield* registerWithPasskey(auth, "cls-none@example.com", "clsnone");
       yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -244,7 +245,7 @@ describe("classifyCallerSession (destructive-path resolution)", () => {
 
   it.effect("returns `resolved` when the binding names a live session", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("cls-live@example.com", "clslive");
+      const profile = yield* registerWithPasskey(auth, "cls-live@example.com", "clslive");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -266,7 +267,7 @@ describe("classifyCallerSession (destructive-path resolution)", () => {
 
   it.effect("returns `stale` when a binding is presented but its session is gone", () =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("cls-stale@example.com", "clsstale");
+      const profile = yield* registerWithPasskey(auth, "cls-stale@example.com", "clsstale");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,

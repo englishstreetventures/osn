@@ -8,7 +8,12 @@
 import type { Db } from "@osn/db/service";
 import type { Effect } from "effect";
 
-import { metricSessionStaleRefused, type LiveSessionGateEndpoint } from "../metrics";
+import {
+  metricSessionPasskeylessRefused,
+  metricSessionStaleRefused,
+  type LiveSessionGateEndpoint,
+  type PasskeylessRefusedReader,
+} from "../metrics";
 import type { createAuthService } from "../services/auth";
 import { readSessionCookie, type CookieSessionConfig } from "./cookie-session";
 
@@ -19,6 +24,17 @@ export type SessionStaleBody = { error: "session_stale"; message: string };
 export type LiveSession =
   | { readonly sessionHash: string; readonly familyId: string; readonly refusal: null }
   | { readonly sessionHash: null; readonly familyId: null; readonly refusal: SessionStaleBody };
+
+/**
+ * The gated routes that mint from the caller's session — another access token
+ * (`POST /profiles/switch`), another device's session (a cross-device
+ * approval) — and so also refuse a session whose account holds no passkey and
+ * has no deletion job, as `/token` does (`ordinarySessionAllowed`). The
+ * step-up routes are not among them: a first passkey on such an account is
+ * enrolled behind a step-up.
+ */
+const mintsFromSession = (endpoint: LiveSessionGateEndpoint): PasskeylessRefusedReader | null =>
+  endpoint === "profile_switch" || endpoint === "cross_device_approve" ? endpoint : null;
 
 export function createLiveSessionCheck(deps: {
   readonly auth: Pick<
@@ -46,7 +62,9 @@ export function createLiveSessionCheck(deps: {
    * token lifetime; this is what stops it acting once the session has ended.
    * The session is named by the HttpOnly cookie or the token's `osn_sid`
    * binding, never by request input, and must be unrestricted and unexpired
-   * (`resolveLiveOrdinarySession`). A route that needs the session afterwards
+   * (`resolveLiveOrdinarySession`); for a route that mints from it, its
+   * account must also hold a passkey or a deletion job (`mintsFromSession`).
+   * A route that needs the session afterwards
    * (to bind a token to it, or to spare it from a sweep) uses the hash and
    * family answered here rather than reading the cookie again: the step-up
    * mint routes bind the token they mint to this family. Call it inside the
@@ -72,13 +90,25 @@ export function createLiveSessionCheck(deps: {
     cookieHeader: string | undefined,
   ): Promise<LiveSession> {
     const cookieToken = readSessionCookie(cookieHeader, cookieConfig);
+    const passkeyReader = mintsFromSession(endpoint);
     const live = await run(
-      auth.resolveLiveOrdinarySession(accountId, claims.profileId, {
-        cookieSessionHash: cookieToken ? auth.hashSessionToken(cookieToken) : null,
-        sessionBinding: claims.sessionBinding,
-      }),
+      auth.resolveLiveOrdinarySession(
+        accountId,
+        claims.profileId,
+        {
+          cookieSessionHash: cookieToken ? auth.hashSessionToken(cookieToken) : null,
+          sessionBinding: claims.sessionBinding,
+        },
+        { requirePasskey: passkeyReader !== null },
+      ),
     );
-    if (live !== null) return { ...live, refusal: null };
+    if (live !== null && passkeyReader !== null && live.passkeyless) {
+      metricSessionPasskeylessRefused(passkeyReader);
+      return { sessionHash: null, familyId: null, refusal: staleRefusal() };
+    }
+    if (live !== null) {
+      return { sessionHash: live.sessionHash, familyId: live.familyId, refusal: null };
+    }
     metricSessionStaleRefused(endpoint);
     return { sessionHash: null, familyId: null, refusal: staleRefusal() };
   }

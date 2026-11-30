@@ -8,7 +8,7 @@ related:
   - "[[sessions]]"
   - "[[identity-model]]"
   - "[[email-links]]"
-last-reviewed: 2026-11-25
+last-reviewed: 2026-11-26
 ---
 
 # Account recovery factors — TOTP and email-verified recovery
@@ -261,7 +261,10 @@ account.
 proved by an emailed link, so a literal reading stamps it `otp` — and through inheritance
 that restricts every credential the account ever derives from it. A first passkey
 enrolled within 72 hours of any recovery, by any of the three ways back in, is no
-bootstrap: it is `recovery`.
+bootstrap: it is `recovery`. The ordinary session a recovery code signs in with
+on an account with no passkey enrols that first passkey with no step-up, but
+renews at no `/token` and signs in at no `/authorize`, so it has one access-token
+lifetime to do it ([[sessions#An ordinary session needs a passkey]]).
 
 **"One recovery per 72 hours" excludes the recovery-CODE path.** It stamps the
 window and is never refused by it. A recovery code is a 64-bit secret the user

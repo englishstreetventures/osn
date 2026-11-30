@@ -3,14 +3,13 @@
  * deletes it again for good.
  *
  * `DELETION_PERSON` is seeded: an account with an open Pulse enrolment, a
- * live session this flow's browser holds the cookie of, and cire's
- * `wed_e2e_leaver`, which their profile alone owns. Seeded rather than signed
- * up, so the flow spends none of the run's sign-up and sign-in windows
- * (`tools/e2e/tests/flows.test.ts`); and its browsers reach osn-api from
- * `ACCOUNT_DELETION_ADDRESS` (`callOsnApiFrom`), so its step-ups and profile
- * lists spend their own windows too. It enrols the account's first passkey
- * through osn-api, as Settings would after a sign-up, and every step-up after
- * that is the passkey.
+ * live session this flow's browser holds the cookie of, a passkey its
+ * virtual authenticator holds, and cire's `wed_e2e_leaver`, which their
+ * profile alone owns. Seeded rather than signed up, so the flow spends none
+ * of the run's sign-up and sign-in windows (`tools/e2e/tests/flows.test.ts`);
+ * and its browsers reach osn-api from `ACCOUNT_DELETION_ADDRESS`
+ * (`callOsnApiFrom`), so its step-ups and profile lists spend their own
+ * windows too. Every step-up is the passkey.
  *
  * The flow opens Settings → Account → Delete account, finds cire's wedding
  * among what needs an answer, answers it, types the handle and steps up; the
@@ -114,46 +113,20 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     ]);
   });
 
-  const token = await flow.step("open Musubi signed in", async () => {
+  await flow.step("open Musubi signed in", async () => {
     const granted = page.waitForResponse(
       (r) => r.url() === `${ORIGINS.osnApi}/token` && r.request().method() === "POST",
     );
     await page.goto(`${ORIGINS.musubi}/settings#account`);
-    const body = (await (await granted).json()) as { access_token: string };
+    expect((await granted).ok(), "POST /token").toBe(true);
     await expect(page.getByRole("link", { name: "Delete account…" })).toBeVisible();
-    return body.access_token;
   });
 
-  // The account's first passkey needs no step-up; Settings' "Add a passkey"
-  // always asks for one, so it is enrolled straight through osn-api, as
-  // `musubi-step-up-email` does.
-  const enrolled = await flow.step("add the account's first passkey", () =>
-    page.evaluate(
-      async ({ api, bearer, profileId }) => {
-        const headers = { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" };
-        const begin = await fetch(`${api}/passkey/register/begin`, {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: JSON.stringify({ profileId }),
-        });
-        if (!begin.ok) return `begin ${begin.status}`;
-        const created = await navigator.credentials.create({
-          publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(await begin.json()),
-        });
-        if (!(created instanceof PublicKeyCredential)) return "no credential";
-        const complete = await fetch(`${api}/passkey/register/complete`, {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: JSON.stringify({ profileId, attestation: created.toJSON() }),
-        });
-        return `complete ${complete.status}`;
-      },
-      { api: ORIGINS.osnApi, bearer: token, profileId: P.profileId },
-    ),
+  // The account's passkey is seeded (`seedOsn`), and this browser holds it,
+  // as the person's own device does.
+  await flow.step("the browser holds the account's passkey", () =>
+    authenticator.hold(P.passkeyId, P.passkeyUserId),
   );
-  flow.check("the passkey enrols", "complete 200", enrolled);
   flow.check("the authenticator holds one passkey", 1, (await authenticator.credentials()).length);
 
   // "Send me a link": an email with the download page's address, no data.

@@ -11,6 +11,7 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settle } from "../helpers/background";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { signUpCaller } from "../helpers/passkey-row";
 import { NO_LIVE_SESSION, stepUpThroughService } from "../helpers/step-up-link";
 
 /** Fresh email recorder and merged test layer. */
@@ -405,19 +406,41 @@ describe("listPasskeys public shape", () => {
   );
 });
 
-// Step-up gate on /passkey/register/* when the account already has
-// ≥1 passkey. First-passkey bootstrap is exempt (no ceremony reachable
-// before the account has credentials). Prevents silent passkey enrollment
-// via a stolen access token.
+// Step-up gate on /passkey/register/*. A sign-up's session enrols the
+// account's first passkey with no step-up; an ordinary session steps up for
+// the first as for any other. Prevents silent passkey enrollment via a stolen
+// access token.
 describe("passkey register step-up gate", () => {
-  it.effect("first-passkey enrollment does not require step-up", () =>
+  it.effect("a sign-up's session enrols the first passkey with no step-up", () =>
     Effect.gen(function* () {
       const alice = yield* auth.registerProfile("pk-first@example.com", "pkfirst");
-      // No passkey seeded — bootstrap path.
-      const result = yield* auth.beginPasskeyRegistration(alice.accountId);
+      const result = yield* auth.beginPasskeyRegistration(
+        alice.accountId,
+        undefined,
+        yield* signUpCaller(alice.accountId),
+      );
       expect(result.options.challenge).toBeTruthy();
     }).pipe(Effect.provide(createTestLayer())),
   );
+
+  it.effect("an ordinary caller's first passkey needs a step-up", () => {
+    const cap = makeEmailCapture();
+    return Effect.gen(function* () {
+      const alice = yield* auth.registerProfile("pk-first-ord@example.com", "pkfirstord");
+      const err = yield* Effect.flip(auth.beginPasskeyRegistration(alice.accountId));
+      expect(err._tag).toBe("AuthError");
+      expect((err as { message: string }).message).toMatch(/step.up/i);
+
+      const stepUpToken = yield* stepUpThroughService(
+        auth,
+        alice.accountId,
+        "passkey_register",
+        cap.recorded,
+      );
+      const result = yield* auth.beginPasskeyRegistration(alice.accountId, stepUpToken);
+      expect(result.options.challenge).toBeTruthy();
+    }).pipe(Effect.provide(cap.layer));
+  });
 
   it.effect("adding a second passkey without step-up fails with AuthError", () =>
     Effect.gen(function* () {

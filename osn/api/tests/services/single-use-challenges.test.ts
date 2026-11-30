@@ -19,6 +19,7 @@ import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { signUpCaller } from "../helpers/passkey-row";
 import { completePasskeyStepUp } from "../helpers/step-up-session";
 
 // Both WebAuthn verifiers are stubbed to accept: a unit test cannot produce a
@@ -170,7 +171,11 @@ const fakeAssertion = (credentialId: string) =>
 const accountWithPasskey = (auth: ReturnType<typeof createAuthService>, handle: string) =>
   Effect.gen(function* () {
     const profile = yield* auth.registerProfile(`${handle}@example.com`, handle);
-    yield* auth.beginPasskeyRegistration(profile.accountId);
+    yield* auth.beginPasskeyRegistration(
+      profile.accountId,
+      undefined,
+      yield* signUpCaller(profile.accountId),
+    );
     const { passkeyId } = yield* auth.completePasskeyRegistration(
       profile.accountId,
       fakeAttestation(),
@@ -216,7 +221,11 @@ describe("one WebAuthn challenge, two presentations at once", () => {
     const { auth, together } = harness();
     return Effect.gen(function* () {
       const profile = yield* auth.registerProfile("sucreg@example.com", "sucreg");
-      yield* auth.beginPasskeyRegistration(profile.accountId);
+      yield* auth.beginPasskeyRegistration(
+        profile.accountId,
+        undefined,
+        yield* signUpCaller(profile.accountId),
+      );
       together(2);
       const results = yield* Effect.all(
         [0, 1].map(() =>

@@ -1,0 +1,187 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/tracker-2136",
+    "base_sha": "fe35382148c6f4ce652d072deb72a30762d5de39",
+    "head_sha": "130f867bc68ff2f39b8b4c51f5e281e78a785dad",
+    "generated_at": "2026-11-30T01:46:39.182Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": null,
+    "type": null,
+    "labels": []
+  },
+  "complexity": {
+    "declared": null,
+    "method": "none",
+    "issues": 0
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-11-26T08:02:05.472Z",
+    "last_ts": "2026-11-30T01:46:31.794Z",
+    "span_seconds": 323066,
+    "active_seconds": 4453,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 83.66656539999997,
+    "tokens": {
+      "input": 1140,
+      "output": 407222,
+      "thinking": 196369,
+      "cache_write_5m": 2518309,
+      "cache_write_1h": 0,
+      "cache_read": 157315051
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1140,
+          "output": 407222,
+          "thinking": 196369,
+          "cache_write_5m": 2518309,
+          "cache_write_1h": 0,
+          "cache_read": 157315051
+        },
+        "usd_equivalent": 83.66656539999997,
+        "messages": 552
+      },
+      "<synthetic>": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 3
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1140,
+          "output": 407222,
+          "thinking": 196369,
+          "cache_write_5m": 2518309,
+          "cache_write_1h": 0,
+          "cache_read": 157315051
+        },
+        "usd_equivalent": 83.66656539999997,
+        "messages": 555
+      }
+    },
+    "effort": {
+      "high": 156,
+      "xhigh": 396
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 32,
+      "docs": 9,
+      "config": 0,
+      "source": 14
+    },
+    "loc": {
+      "generated": {
+        "added": 11,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1113,
+        "deleted": 258
+      },
+      "docs": {
+        "added": 88,
+        "deleted": 26
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 406,
+        "deleted": 77
+      }
+    },
+    "packages": [
+      "osn/api",
+      "osn/client",
+      "shared/swift",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 511,
+      "Read": 26,
+      "Skill": 14,
+      "Write": 7,
+      "SubagentHandback": 4,
+      "Agent": 3,
+      "SendMessage": 2,
+      "Edit": 2,
+      "ToolSearch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 2
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "review-security": 1,
+      "review-tests": 1,
+      "review-state": 1,
+      "review-performance": 1,
+      "review-docs": 1,
+      "prep-pr": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 2
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 552,
+      "with_tools": 546,
+      "with_one_tool": 522,
+      "context_median": 225541,
+      "context_p90": 536021
+    }
+  },
+  "review": null
+}

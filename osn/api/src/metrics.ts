@@ -94,6 +94,7 @@ export const OSN_METRICS = {
   changeNoticeEmails: "osn.change_notice.emails",
   authSessionSecurityInvalidation: "osn.auth.session.security_invalidation",
   authSessionStaleRefused: "osn.auth.session.stale_refused",
+  authSessionPasskeylessRefused: "osn.auth.session.passkeyless_refused",
   authCireSessionRevocations: "osn.auth.cire_session.revocations",
   authAppStepUpRequests: "osn.auth.app_step_up.requests",
   authRecoveryLockout: "osn.auth.recovery.lockout",
@@ -710,6 +711,26 @@ const authSessionStaleRefused = createCounter<SessionStaleRefusedAttrs>({
 /** Records one `session_stale` refusal by the live-session gate. */
 export const metricSessionStaleRefused = (endpoint: LiveSessionGateEndpoint): void =>
   authSessionStaleRefused.inc({ endpoint });
+
+/**
+ * Where an ordinary session of an account with no passkey and no deletion job
+ * was refused: `session_cookie` at `verifyRefreshToken` (`POST /token` and the
+ * `/authorize` routes), or the live-session gate of a route that mints from
+ * the caller's session.
+ */
+export type PasskeylessRefusedReader = "session_cookie" | "profile_switch" | "cross_device_approve";
+type PasskeylessRefusedAttrs = { reader: PasskeylessRefusedReader };
+
+const authSessionPasskeylessRefused = createCounter<PasskeylessRefusedAttrs>({
+  name: OSN_METRICS.authSessionPasskeylessRefused,
+  description:
+    "Ordinary sessions refused because their account holds no passkey and has no deletion job",
+  unit: "{refusal}",
+});
+
+/** Records one refusal of an ordinary session on an account with no passkey. */
+export const metricSessionPasskeylessRefused = (reader: PasskeylessRefusedReader): void =>
+  authSessionPasskeylessRefused.inc({ reader });
 
 // ---------------------------------------------------------------------------
 // cire organiser-session revocation (back-channel to cire-api)

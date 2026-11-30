@@ -3,7 +3,13 @@
  * introspection surface (list / revoke-one / revoke-all-other).
  */
 
-import { oauthAuthorizationCodes, rotatedSessions, sessions } from "@osn/db/schema";
+import {
+  deletionJobs,
+  oauthAuthorizationCodes,
+  passkeys,
+  rotatedSessions,
+  sessions,
+} from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { rowsChanged } from "@shared/db-utils";
@@ -112,6 +118,45 @@ export const outsideFamilyOf = (
  */
 export const inLiveFamilyOf = (db: DbService["db"], sessionHash: string) =>
   inArray(sessions.familyId, liveFamilyOf(db, sessionHash));
+
+/**
+ * True when the account `accountId` names may hold an ordinary (unrestricted)
+ * session: it holds a passkey, or it has a deletion job.
+ *
+ * An ordinary session is one that renews at `/token`, signs its holder in to
+ * relying parties at `/authorize`, and mints access tokens and sessions for
+ * other devices. Sign-up and recovery hand an account with no passkey only a
+ * restricted session, which enrols a passkey and does nothing else; every
+ * reader that turns a session into more access tests this too, so a session
+ * an account with no passkey holds by any other road (one an earlier osn-api
+ * wrote, a recovery code's, a kept one after a cancelled deletion) is no
+ * session there. A deletion job keeps its account's sessions: the deletion
+ * window's own audience reaches only the routes that cancel or export, and a
+ * job that predates the restore record took the account's passkeys and left
+ * one session as its only way to cancel.
+ *
+ * `accountId` is a column, to test each row's own account, or a value, which
+ * SQLite reads once for the whole statement. Two index probes:
+ * `passkeys_account_id_idx` and the `deletion_jobs` primary key.
+ */
+export const ordinarySessionAllowed = (
+  db: DbService["db"],
+  accountId: typeof sessions.accountId | string,
+) =>
+  or(
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(passkeys)
+        .where(eq(passkeys.accountId, accountId)),
+    ),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(deletionJobs)
+        .where(eq(deletionJobs.accountId, accountId)),
+    ),
+  )!;
 
 /**
  * True when `sessionHash` was rotated out longer than `ROTATION_GRACE_MS` ago
@@ -453,12 +498,25 @@ export function createSessionsModule() {
    * deletes the row another tab's token is bound to, and the cookie names the
    * row that replaced it. A caller presenting neither holds nothing to check
    * and gets null without a read.
+   *
+   * With `requirePasskey`, the same statement also reads whether the account
+   * may hold an ordinary session at all ({@link ordinarySessionAllowed}), and
+   * a session it finds on an account that may not is answered with
+   * `passkeyless: true`. The routes that mint from the caller's session —
+   * another access token, another device's session — ask for it; the step-up
+   * routes do not, since a first passkey on such an account is enrolled
+   * behind a step-up.
    */
   const resolveLiveOrdinarySession = (
     accountId: string,
     profileId: string,
     caller: { cookieSessionHash: string | null; sessionBinding: string | null },
-  ): Effect.Effect<{ sessionHash: string; familyId: string } | null, DatabaseError, Db> =>
+    options?: { readonly requirePasskey?: boolean },
+  ): Effect.Effect<
+    { sessionHash: string; familyId: string; passkeyless: boolean } | null,
+    DatabaseError,
+    Db
+  > =>
     Effect.gen(function* () {
       const { cookieSessionHash, sessionBinding } = caller;
       if (!cookieSessionHash && !sessionBinding) return null;
@@ -469,7 +527,13 @@ export function createSessionsModule() {
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
-            .select({ id: sessions.id, familyId: sessions.familyId })
+            .select({
+              id: sessions.id,
+              familyId: sessions.familyId,
+              allowed: options?.requirePasskey
+                ? sql<number>`${ordinarySessionAllowed(db, accountId)}`
+                : sql<number>`1`,
+            })
             .from(sessions)
             .where(
               and(
@@ -490,7 +554,9 @@ export function createSessionsModule() {
             ? matchBinding(ids, profileId, sessionBinding)
             : null;
       const row = hash === null ? undefined : rows.find((r) => r.id === hash);
-      return row ? { sessionHash: row.id, familyId: row.familyId } : null;
+      return row
+        ? { sessionHash: row.id, familyId: row.familyId, passkeyless: !Number(row.allowed) }
+        : null;
     }).pipe(Effect.withSpan("auth.session.check_live"));
 
   /**

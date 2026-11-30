@@ -20,7 +20,7 @@
  * it.
  */
 
-import { accounts, organisationMembers, organisations, users } from "@osn/db/schema";
+import { accounts, organisationMembers, organisations, passkeys, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
 import { commitBatch } from "@shared/db-utils";
@@ -54,6 +54,18 @@ export const DEV_PRINCIPAL = {
   displayName: "Dev Bootstrap",
   organisationHandle: "dev_bootstrap_org",
   organisationName: "Dev Bootstrap Org",
+  /**
+   * The principal's passkey, which no authenticator holds: an ordinary
+   * session counts only on an account that holds a passkey
+   * (`ordinarySessionAllowed`), and nobody can enrol one for this account.
+   * The id has the shape of any passkey's. Renaming or removing it takes a
+   * passkey step-up, so a second, real passkey on the account (one enrolled
+   * behind an emailed step-up may act on it only after 72 hours); the next
+   * sign-in writes it again. The public key is not a key, so no assertion
+   * ever verifies against it.
+   */
+  passkeyId: "pk_000000000001",
+  passkeyCredentialId: "ZGV2LWxvZ2luLXByaW5jaXBhbC1uby1hdXRoZW50aWNhdG9y",
 } as const;
 
 export interface DevLoginConfig {
@@ -131,6 +143,33 @@ const provision = Effect.gen(function* () {
   );
 });
 
+/**
+ * Gives the dev principal its passkey when it holds none by that id: one
+ * statement, idempotent. Runs on every sign-in once the account exists (the
+ * row references it), not only when provisioning ran, since a database
+ * provisioned before the principal had a passkey holds the account already.
+ * Only the id's conflict is ignored: another account's row holding the
+ * credential id fails the insert, and the sign-in answers 500.
+ */
+const ensurePasskey = Effect.gen(function* () {
+  const { db } = yield* Db;
+  yield* Effect.tryPromise(() =>
+    db
+      .insert(passkeys)
+      .values({
+        id: DEV_PRINCIPAL.passkeyId,
+        accountId: DEV_PRINCIPAL.accountId,
+        credentialId: DEV_PRINCIPAL.passkeyCredentialId,
+        publicKey: "AAAA",
+        counter: 0,
+        createdAt: new Date(),
+        label: "Dev sign-in (no device)",
+        provenanceAmr: "webauthn",
+      })
+      .onConflictDoNothing({ target: passkeys.id }),
+  );
+});
+
 /** `true` when `target` parses and its origin is on the allowlist. */
 function returnToAllowed(target: string, allowed: readonly string[]): boolean {
   try {
@@ -179,8 +218,9 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
   /**
    * Read first, provision only on a miss, issue the session — all inside one
    * `run()` so a sign-in crosses the Effect boundary once instead of three
-   * times. Returns `null` when the row is still absent after provisioning,
-   * which the caller turns into a 500.
+   * times. Returns `null` when the row is still absent after provisioning, or
+   * the principal's passkey could not be written, which the caller turns into
+   * a 500.
    */
   const signInEffect = (headers: Record<string, string | undefined>, socketIp: string | null) =>
     Effect.gen(function* () {
@@ -209,6 +249,18 @@ export function createDevLoginRoutes(ctx: AuthRouteContext, config: DevLoginConf
         profile = yield* auth.findProfileById(DEV_PRINCIPAL.profileId);
       }
       if (!profile) return null;
+      // A session written without the passkey would be refused at its first
+      // `/token` and `/authorize`, so a failure here is a provisioning failure:
+      // the caller answers 500 `provisioning_failed`, as for a missing row.
+      const keyed = yield* ensurePasskey.pipe(
+        Effect.as(true),
+        Effect.catch((cause) =>
+          Effect.logError("dev-login: the principal's passkey could not be written", {
+            cause,
+          }).pipe(Effect.as(false)),
+        ),
+      );
+      if (!keyed) return null;
 
       // `findProfileById` finds no account whose deletion is pending.
       const session = yield* auth.issueTokens(

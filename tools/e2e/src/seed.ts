@@ -41,6 +41,7 @@ import {
   RECOVERY_PERSON,
   THIRD_PARTY_OIDC,
 } from "./config";
+import { seededPasskey } from "./passkey";
 
 /**
  * cire-api's ARC key for one run: osn-api holds the public half (`seedOsn`),
@@ -131,9 +132,9 @@ function thirdPartyClient() {
  * (cire with its manage-your-data link), one third-party client,
  * `MUSUBI_ORG`'s member profile with the organisation it owns,
  * `RECOVERY_PERSON` with the passkey they have lost, `DELETION_PERSON` with a
- * Pulse enrolment, a live session and an organisation whose heir holds a live
- * session too, and `CIRE_REMOVAL_PERSON` with a live session and a consent to
- * cire.
+ * Pulse enrolment, a live session, a passkey and an organisation whose heir
+ * holds a live session and a passkey too, and `CIRE_REMOVAL_PERSON` with a
+ * live session, a passkey and a consent to cire.
  */
 export function seedOsn(path: string, cireArc?: CireArcKey): void {
   const sqlite = freshDatabase(path);
@@ -364,6 +365,29 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           grantedAt: atSec,
         })
         .run();
+
+      // Each account holding a seeded session holds a passkey: osn-api renews
+      // no ordinary session of an account with none. Its own, stamped as an
+      // account's first passkey is, from a key the flow can hand its
+      // authenticator (`src/passkey.ts`).
+      for (const [accountId, passkeyId] of [
+        [leaver.accountId, leaver.passkeyId],
+        [leaver.heir.accountId, leaver.heir.passkeyId],
+        [remover.accountId, remover.passkeyId],
+      ] as const) {
+        const { credentialId, publicKey } = seededPasskey(passkeyId);
+        db.insert(passkeys)
+          .values({
+            id: passkeyId,
+            accountId,
+            credentialId,
+            publicKey,
+            counter: 0,
+            createdAt: at,
+            provenanceAmr: "webauthn",
+          })
+          .run();
+      }
 
       // Sessions as a sign-in leaves them: the row holds the token's SHA-256,
       // never the token. Each lasts the run (the suite clock starts at

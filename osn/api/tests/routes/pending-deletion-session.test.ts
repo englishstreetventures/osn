@@ -61,6 +61,7 @@ const { makeTestAuthConfig } = await import("../helpers/auth-config");
 const { createTestLayerWithSqlite } = await import("../helpers/db");
 const { recoveredResponse } = await import("../helpers/recovery-link");
 const { createAuthRoutes } = await import("../helpers/routes");
+const { holdInertPasskeyIn, signUpCaller } = await import("../helpers/passkey-row");
 const { mintStepUpToken } = await import("../helpers/step-up-session");
 const {
   beginStepUpThroughRoutes,
@@ -245,9 +246,14 @@ async function pendingDeletionAccount(
   return { profile, live: session.accessToken, pending: refreshed.accessToken, ...refreshed };
 }
 
-/** Enrols one passkey through the service; answers its credential id and user handle. */
+/**
+ * Enrols the account's first passkey through the service, as a sign-up's
+ * session does; answers its credential id and user handle.
+ */
 async function enrolPasskey(h: Harness, accountId: string) {
-  await h.svc(h.auth.beginPasskeyRegistration(accountId));
+  await h.svc(
+    h.auth.beginPasskeyRegistration(accountId, undefined, await h.svc(signUpCaller(accountId))),
+  );
   const { passkeyId } = await h.svc(
     h.auth.completePasskeyRegistration(accountId, fakeAttestation(), null),
   );
@@ -373,6 +379,8 @@ describe("sign-in and refresh of an account whose deletion is pending", () => {
   it("refresh mints a pending-deletion token, and osn-access once the deletion is cancelled", async () => {
     const h = harness();
     const { profile, session } = await liveAccount(h, "pdrefresh");
+    // A passkey, so the session still counts once the job is gone.
+    holdInertPasskeyIn(h.sqlite, profile.accountId);
     tombstone(h, profile.accountId);
 
     const pending = await refresh(h, cookieHeaderFor(session.refreshToken));
@@ -738,6 +746,8 @@ describe("the restore and the repeat deletion a pending-deletion token reaches",
   it("refuses at restore once the account is no longer pending deletion", async () => {
     const h = harness();
     const { profile, pending, cookie } = await pendingDeletionAccount(h, "pdrestorestale");
+    // A passkey, so the session still counts once the job is gone.
+    holdInertPasskeyIn(h.sqlite, profile.accountId);
     untombstone(h, profile.accountId);
     const stepUp = await h.svc(
       mintStepUpToken(h.auth, profile.accountId, "otp", "account_restore"),
@@ -874,11 +884,15 @@ describe("recovery of an account whose deletion is pending", () => {
     );
     expect(refused.status).toBe(401);
 
-    // Control: a live account's own token begins its first enrolment.
+    // Control: a live account's own token begins its first enrolment, behind
+    // the step-up an ordinary session's first passkey takes.
     const live = await liveAccount(h, "pdenrolok");
+    const stepUp = await h.svc(
+      mintStepUpToken(h.auth, live.profile.accountId, "otp", "passkey_register"),
+    );
     const allowed = await h.post(
       "/passkey/register/begin",
-      { profileId: live.profile.id },
+      { profileId: live.profile.id, step_up_token: stepUp },
       bearer(live.session.accessToken),
     );
     expect(allowed.status).toBe(200);

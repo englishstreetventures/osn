@@ -38,6 +38,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 import type { LiveSessionGateEndpoint } from "../../src/metrics";
 import { NO_DELETION_APPS } from "../../src/services/deletion-apps";
 import { settledHandle } from "../helpers/background";
+import { registerWithPasskey } from "../helpers/passkey-row";
 import { confirmLinkThroughRoutes, linkForRequest } from "../helpers/step-up-link";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
@@ -224,8 +225,9 @@ async function answerOf(res: Response): Promise<{ status: number; body: unknown 
   return { status: res.status, body: await res.json() };
 }
 
+/** An account holding a passkey, so its ordinary sessions count everywhere. */
 function registerAccount(h: Harness, email: string, handle: string) {
-  return h.svc(h.auth.registerProfile(email, handle));
+  return h.svc(registerWithPasskey(h.auth, email, handle));
 }
 
 function openSession(h: Harness, profile: Profile) {
@@ -1083,8 +1085,17 @@ describe("a logged-out session's access token, at the routes that enrol or regis
     // live session's, so the live registration verifies against another.
     const h = makeApp();
     const { profile, ended, live } = await endedAndLive(h, "lsg-prb@example.com", "lsgprb");
-    const begin = (token: string) =>
-      post(h, "/passkey/register/begin", { token, body: { profileId: profile.id } });
+    // The account holds a passkey, so each begin carries a step-up of its own.
+    const begin = async (token: string) =>
+      post(h, "/passkey/register/begin", {
+        token,
+        body: {
+          profileId: profile.id,
+          step_up_token: await h.svc(
+            mintStepUpToken(h.auth, profile.accountId, "otp", "passkey_register"),
+          ),
+        },
+      });
 
     const begun = await begin(live.accessToken);
     expect(begun.status).toBe(200);
@@ -1385,9 +1396,14 @@ const GATED: readonly GatedCall[] = [
   },
   {
     endpoint: "passkey_register_begin",
-    prepare: async (_h, profile) => ({
+    prepare: async (h, profile) => ({
       path: "/passkey/register/begin",
-      body: { profileId: profile.id },
+      body: {
+        profileId: profile.id,
+        step_up_token: await h.svc(
+          mintStepUpToken(h.auth, profile.accountId, "otp", "passkey_register"),
+        ),
+      },
       ok: 200,
     }),
   },

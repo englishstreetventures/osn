@@ -21,6 +21,7 @@ import { runRotatedSessionSweep } from "../../../src/services/auth/tokens";
 import { makeTestAuthConfig } from "../../helpers/auth-config";
 import { createCapturingTestLayer, createTestLayerWithSqlite } from "../../helpers/db";
 import { holdQueries } from "../../helpers/held-query";
+import { registerWithPasskey } from "../../helpers/passkey-row";
 
 /**
  * Rotated-session reuse detection on the `rotated_sessions` table: the record
@@ -48,7 +49,7 @@ const REFRESH_TTL_MS = 2_592_000 * 1000;
 /** Registers an account and opens one session on it. */
 const signIn = (email: string, handle: string) =>
   Effect.gen(function* () {
-    const profile = yield* auth.registerProfile(email, handle);
+    const profile = yield* registerWithPasskey(auth, email, handle);
     const tokens = yield* auth.issueTokens(
       profile.id,
       profile.accountId,
@@ -138,7 +139,7 @@ describe("refreshTokens: the profile a grant names", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
       const { refreshToken } = yield* signIn("own-f@example.com", "ownf");
-      const stranger = yield* auth.registerProfile("stranger@example.com", "stranger");
+      const stranger = yield* registerWithPasskey(auth, "stranger@example.com", "stranger");
 
       const error = yield* Effect.flip(auth.refreshTokens(refreshToken, stranger.id));
 
@@ -169,8 +170,8 @@ describe("refreshTokens: the profile a grant names", () => {
   it.effect("refuses a restricted recovery session another account's profile", () => {
     const { layer, sqlite } = createTestLayerWithSqlite();
     return Effect.gen(function* () {
-      const user = yield* auth.registerProfile("foreign-rs@example.com", "foreignrs");
-      const stranger = yield* auth.registerProfile("stranger-rs@example.com", "strangerrs");
+      const user = yield* registerWithPasskey(auth, "foreign-rs@example.com", "foreignrs");
+      const stranger = yield* registerWithPasskey(auth, "stranger-rs@example.com", "strangerrs");
       const restricted = yield* auth.issueRecoverySession(
         user.id,
         user.accountId,
@@ -216,7 +217,7 @@ describe("refreshTokens: the profile a grant names", () => {
     const { layer, captured } = createCapturingTestLayer();
     return Effect.gen(function* () {
       const { refreshToken } = yield* signIn("reads@example.com", "reads");
-      const stranger = yield* auth.registerProfile("reads-other@example.com", "readsother");
+      const stranger = yield* registerWithPasskey(auth, "reads-other@example.com", "readsother");
 
       captured.length = 0;
       yield* Effect.flip(auth.refreshTokens(refreshToken, stranger.id));
@@ -273,7 +274,7 @@ describe("refreshTokens: the profile a grant names", () => {
 
   it.effect("a restricted recovery session ignores the profile it names", () =>
     Effect.gen(function* () {
-      const user = yield* auth.registerProfile("named-rs@example.com", "namedrs");
+      const user = yield* registerWithPasskey(auth, "named-rs@example.com", "namedrs");
       const second = yield* addProfile(user.accountId, "namedrs2");
       const restricted = yield* auth.issueRecoverySession(
         user.id,
@@ -358,7 +359,7 @@ describe("refreshTokens: the rotation record", () => {
       }),
     ]);
     return Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("cleanup-fail@example.com", "cleanupfail");
+      const profile = yield* registerWithPasskey(auth, "cleanup-fail@example.com", "cleanupfail");
       const { refreshToken } = yield* auth.issueRecoverySession(
         profile.id,
         profile.accountId,

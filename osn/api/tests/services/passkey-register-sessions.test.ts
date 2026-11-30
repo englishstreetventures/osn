@@ -6,6 +6,8 @@ import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
+import { signUpCaller } from "../helpers/passkey-row";
+
 // `completePasskeyRegistration` runs a real WebAuthn attestation through
 // `@simplewebauthn/server`, which we cannot produce in a unit test. We stub the
 // verifier so the function reaches the session-invalidation branch this test
@@ -74,7 +76,11 @@ describe("completePasskeyRegistration session invalidation", () => {
         alice.displayName,
       );
 
-      yield* auth.beginPasskeyRegistration(alice.accountId);
+      yield* auth.beginPasskeyRegistration(
+        alice.accountId,
+        undefined,
+        yield* signUpCaller(alice.accountId),
+      );
       yield* auth.completePasskeyRegistration(
         alice.accountId,
         fakeAttestation(),
@@ -117,7 +123,11 @@ describe("completePasskeyRegistration session invalidation", () => {
       });
       const callerHash = caller._tag === "resolved" ? caller.sessionHash : null;
 
-      yield* auth.beginPasskeyRegistration(dave.accountId);
+      yield* auth.beginPasskeyRegistration(
+        dave.accountId,
+        undefined,
+        yield* signUpCaller(dave.accountId),
+      );
       yield* auth.completePasskeyRegistration(dave.accountId, fakeAttestation(), callerHash);
 
       yield* auth.verifyRefreshToken(current.refreshToken);
@@ -144,7 +154,11 @@ describe("completePasskeyRegistration session invalidation", () => {
         bob.displayName,
       );
 
-      yield* auth.beginPasskeyRegistration(bob.accountId);
+      yield* auth.beginPasskeyRegistration(
+        bob.accountId,
+        undefined,
+        yield* signUpCaller(bob.accountId),
+      );
       // No caller session: every session on the account is revoked.
       yield* auth.completePasskeyRegistration(bob.accountId, fakeAttestation(), null);
 
@@ -171,7 +185,11 @@ describe("completePasskeyRegistration session invalidation", () => {
     const layer = Layer.merge(createTestLayer(), email.layer);
     return Effect.gen(function* () {
       const carol = yield* auth.registerProfile("pkreg-notify@example.com", "pkregnotify");
-      yield* auth.beginPasskeyRegistration(carol.accountId);
+      yield* auth.beginPasskeyRegistration(
+        carol.accountId,
+        undefined,
+        yield* signUpCaller(carol.accountId),
+      );
       // The notice is sent in the background; `settle` waits for it.
       yield* settle(auth.completePasskeyRegistration(carol.accountId, fakeAttestation(), null));
 

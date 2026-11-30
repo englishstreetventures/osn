@@ -219,6 +219,8 @@ describe("the osn-recovery audience at the route boundary", () => {
     // token authenticated the call — so this gate is the only thing between a
     // recovery token and a full one.
     const { user, ordinary, restricted } = await tokensFor("ra-switch@example.com", "raswitch");
+    // A passkey, so the ordinary control's session may mint at all.
+    await seedPasskey(user.accountId, "pk_raswitch0001", "ra-switch-credential");
     const body = JSON.stringify({ profile_id: user.id });
 
     const refused = await authApp.handle(
@@ -244,7 +246,9 @@ describe("the osn-recovery audience at the route boundary", () => {
     // The worst of the two. Approval issues a full, unrestricted session for
     // ANOTHER device, so without this gate a restricted session becomes an
     // unrestricted one on hardware of the caller's choosing.
-    const { ordinary, restricted } = await tokensFor("ra-cdl@example.com", "racdl");
+    const { user, ordinary, restricted } = await tokensFor("ra-cdl@example.com", "racdl");
+    // A passkey, so the ordinary control's session may approve at all.
+    await seedPasskey(user.accountId, "pk_racdl0000001", "ra-cdl-credential");
 
     const begun = await authApp.handle(
       new Request("http://localhost/login/cross-device/begin", { method: "POST" }),

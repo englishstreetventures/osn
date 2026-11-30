@@ -745,7 +745,10 @@ The sign-in form at `GET /dev/login` on `osn-api` posts to `/dev/login/form`, wh
 a **real** OSN session for one fixed principal instead, so the OIDC chain, the organiser portal, the vendor portal and
 `@musubi/social` all run untouched — there is no bypass anywhere else in the stack.
 
-The principal is fixed and provisioned on first use (idempotent):
+The principal is fixed and provisioned on first use (idempotent), and holds a
+passkey nobody can use. A real passkey on it takes a step-up mailed to
+`dev@seed.osn.dev`; to sign in with your own passkey, use your own account
+([[#Re-setting the sample wedding's owner]]):
 
 | Field | Value |
 |---|---|
@@ -753,6 +756,7 @@ The principal is fixed and provisioned on first use (idempotent):
 | Account | `acc_dev_bootstrap`, `dev@seed.osn.dev` |
 | Handle | `dev_bootstrap` — in `RESERVED_HANDLES`, so no real registration can take it first |
 | Org | `org_dev_bootstrap`, handle `dev_bootstrap_org`, membership `admin` |
+| Passkey | `pk_000000000001`, which no authenticator holds and whose public key verifies nothing; written on **every** sign-in when missing, since an ordinary session counts only on an account with a passkey ([[sessions#An ordinary session needs a passkey]]) |
 
 Both handles are in `RESERVED_HANDLES`, and organisation creation consults that
 set too — so neither a profile nor an organisation registration can occupy the

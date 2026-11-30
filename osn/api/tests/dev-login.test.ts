@@ -1,4 +1,4 @@
-import { accounts, organisationMembers, organisations, users } from "@osn/db/schema";
+import { accounts, organisationMembers, organisations, passkeys, users } from "@osn/db/schema";
 import { generateArcKeyPair } from "@shared/crypto";
 import { exportJWK } from "jose";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -282,12 +282,69 @@ describe("dev-login", () => {
     // `osn-db-dev` is never reset, so provisioning has to survive being run on
     // every sign-in and every deploy without piling up rows.
     const { app, db } = await build(LOCAL);
-    await app.handle(devLogin(SECRET));
-    await app.handle(devLogin(SECRET));
+    const first = await app.handle(devLogin(SECRET));
+    const second = await app.handle(devLogin(SECRET));
 
+    expect([first.status, second.status]).toEqual([200, 200]);
     expect(await db.select().from(accounts)).toHaveLength(1);
     expect(await db.select().from(users)).toHaveLength(1);
     expect(await db.select().from(organisations)).toHaveLength(1);
+    expect(await db.select({ id: passkeys.id }).from(passkeys)).toEqual([
+      { id: DEV_PRINCIPAL.passkeyId },
+    ]);
+  });
+
+  it("gives a principal provisioned with no passkey one, so its session renews", async () => {
+    // A database provisioned before the principal had a passkey holds the
+    // account already, so provisioning does not run: the sign-in still writes
+    // the passkey, or `/token` refuses the session it mints.
+    const { app, db } = await build(LOCAL);
+    await app.handle(devLogin(SECRET));
+    await db.delete(passkeys);
+
+    const res = await app.handle(devLogin(SECRET));
+    expect(res.status).toBe(200);
+    expect(await db.select({ id: passkeys.id }).from(passkeys)).toEqual([
+      { id: DEV_PRINCIPAL.passkeyId },
+    ]);
+    const cookie = res.headers
+      .getSetCookie()
+      .find((c) => c.startsWith("osn_session="))!
+      .split(";")[0]!;
+    const granted = await app.handle(
+      new Request("http://localhost/token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: ALLOWED_ORIGIN, cookie },
+        body: JSON.stringify({ grant_type: "refresh_token" }),
+      }),
+    );
+    expect(granted.status).toBe(200);
+  });
+
+  it("fails the sign-in when another account holds the principal's credential id", async () => {
+    // A session written without the principal's passkey would be refused at
+    // its first `/token` and `/authorize`; the sign-in says so instead.
+    const { app, db } = await build(LOCAL);
+    const now = new Date();
+    await db.insert(accounts).values({
+      id: "acc_dev_squatter",
+      email: "squatter@example.com",
+      passkeyUserId: "pku_dev_squatter",
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db.insert(passkeys).values({
+      id: "pk_00000000abcd",
+      accountId: "acc_dev_squatter",
+      credentialId: DEV_PRINCIPAL.passkeyCredentialId,
+      publicKey: "AAAA",
+      counter: 0,
+      createdAt: now,
+    });
+
+    const res = await app.handle(devLogin(SECRET));
+    expect(res.status).toBe(500);
+    expect(res.headers.getSetCookie().some((c) => c.startsWith("osn_session="))).toBe(false);
   });
 
   it("provisions the principal again beside another default profile of its account", async () => {

@@ -13,6 +13,7 @@ import { Miniflare } from "miniflare";
 import { createAuthService } from "../../src/services/auth";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
+import { registerWithPasskey } from "../helpers/passkey-row";
 
 /**
  * The cross-device poll on real D1. It turns the reserved row into device B's
@@ -57,7 +58,7 @@ afterAll(async () => {
 async function approved(email: string, handle: string) {
   return run(
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(email, handle);
+      const profile = yield* registerWithPasskey(auth, email, handle);
       const request = yield* auth.beginCrossDeviceLogin({ uaLabel: "Device B" });
       yield* auth.approveCrossDeviceLogin(request.requestId, request.cdlSecret, profile.accountId);
       return { profile, ...request };

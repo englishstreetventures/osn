@@ -35,10 +35,14 @@ it. The one exception is an account whose deletion job predates the restore
 record: that deletion took its passkeys and kept one session as its way to
 cancel ([[identity-model]], `replaced_at`). Accounts made before the sign-up
 session was restricted, and never given a passkey, are outside it. Migration
-`20261126014432_end_passkeyless_sessions` runs once: it deletes the ordinary
-sessions such accounts hold when it runs, and spares restricted sessions and
+`20261126014432_end_passkeyless_sessions` ran once: it deleted the ordinary
+sessions such accounts held when it ran, and spared restricted sessions and
 every session of an account with a deletion job
-([[sessions#A sign-up's session before its first passkey]]).
+([[sessions#A sign-up's session before its first passkey]]). The same rule now
+holds at use: an ordinary session of an account with no passkey and no
+deletion job neither renews at `/token`, nor signs in at `/authorize`, nor mints
+through a profile switch or a cross-device approval
+([[sessions#An ordinary session needs a passkey]]).
 For an account a sign-up makes, the invariant holds from registration to
 deletion:
 
@@ -233,11 +237,23 @@ with a second factor (UV = PIN, biometric, or device unlock).
 ## Step-up gating on register
 
 `/passkey/register/begin` requires a fresh step-up token (`X-Step-Up-Token`
-header or `step_up_token` body field; webauthn, otp or totp AMR) when the
-account already has ≥1 passkey. First-passkey enrolment (bootstrap) bypasses
-the gate because no step-up ceremony is reachable before the account has any
-credentials. This closes the "stolen access token → silent authenticator
-binding" vector that the enrollmentToken deletion otherwise opened.
+header or `step_up_token` body field; webauthn, otp or totp AMR), the
+account's first passkey included, so a stolen access token alone cannot bind
+an authenticator to the account. Three callers enrol with none:
+
+| Caller | When | Stamped |
+|---|---|---|
+| A sign-up's restricted session (`restricted_amr = 'signup'`) | the account's first passkey | `webauthn`, the account's own root credential |
+| A recovery's restricted session | the account's first passkey; past one, when its recorded factor `passkeyRegisterAllowedAmr` admits (below) | `recovery` |
+| An ordinary session | the account's first passkey within 72 hours of a recovery (the session a recovery code signs in with) | `recovery` |
+
+Every other ordinary caller steps up, on an account with no passkey as on one
+with some, and the credential is stamped by that step-up. An ordinary session
+on an account with no passkey and no recent recovery was not handed out by
+sign-up or recovery, so its first passkey is never `webauthn` on its own say
+([[sessions#An ordinary session needs a passkey]]). Tests:
+`osn/api/tests/routes/passkeyless-session.test.ts`,
+`osn/api/tests/services/passkey-management.test.ts`.
 
 An ordinary caller of `/passkey/register/begin` must also hold a live session
 of the account, named by its session cookie or its token's `osn_sid`, or the
@@ -420,6 +436,15 @@ without any ceremony, so a **seeded** account is reachable at all — a seed scr
 enrol a WebAuthn credential, which otherwise leaves every seeded row permanently
 locked out. It is not a general relaxation: one hard-coded profile id, no
 identifier parameter, nothing to enumerate.
+
+The principal holds one passkey that no authenticator holds (`pk_000000000001`,
+a public key that verifies nothing), which every dev sign-in writes if it is
+missing: an ordinary session counts only on an account with a passkey
+([[sessions#An ordinary session needs a passkey]]), and that rule has no
+exception for this account. Renaming or removing it takes a passkey step-up,
+so a second, real passkey on the account, and one enrolled behind an emailed
+step-up may act on it only after 72 hours. The next dev sign-in writes it
+again.
 
 It exists only where both gates pass, and both fail closed: the tier is `local`
 or `dev`, and `DEV_LOGIN_SECRET` is set. Otherwise the routes are never mounted

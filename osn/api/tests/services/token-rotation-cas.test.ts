@@ -31,12 +31,15 @@ import { Effect, Fiber, Layer } from "effect";
 import { beforeAll, vi } from "vitest";
 
 import { ROTATION_RACE_MESSAGE } from "../../src/lib/grant-failure";
+import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as metrics from "../../src/metrics";
+import { cancelErasure, requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import { ROTATION_GRACE_MS } from "../../src/services/auth/constants";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { registerWithPasskey } from "../helpers/passkey-row";
 
 /**
  * Build a `Db` layer whose `db` handle behaves normally EXCEPT that the first
@@ -154,7 +157,7 @@ describe("refresh rotation CAS 0-rows → benign race (family preserved)", () =>
       const { layer, realDb, arm } = makeCasLosingLayer();
 
       return Effect.gen(function* () {
-        const profile = yield* auth.registerProfile("cas@example.com", "casuser");
+        const profile = yield* registerWithPasskey(auth, "cas@example.com", "casuser");
         const tokens = yield* auth.issueTokens(
           profile.id,
           profile.accountId,
@@ -240,7 +243,7 @@ describe("refresh rotation CAS 0-rows → benign race (family preserved)", () =>
     const { layer, realDb } = makeCasLosingLayer(); // note: `arm()` never called
 
     return Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("cas-ok@example.com", "casok");
+      const profile = yield* registerWithPasskey(auth, "cas-ok@example.com", "casok");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -283,7 +286,7 @@ describe("refresh rotation CAS 0-rows → benign race (family preserved)", () =>
     const { layer, realDb } = makeD1ShapedLayer();
 
     return Effect.gen(function* () {
-      const profile = yield* auth.registerProfile("d1-shape@example.com", "d1shape");
+      const profile = yield* registerWithPasskey(auth, "d1-shape@example.com", "d1shape");
       const tokens = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -337,7 +340,7 @@ describe("a rotation and the requests that land between its statements", () => {
 
   const signIn = (auth: ReturnType<typeof createAuthService>, email: string, handle: string) =>
     Effect.gen(function* () {
-      const profile = yield* auth.registerProfile(email, handle);
+      const profile = yield* registerWithPasskey(auth, email, handle);
       const { refreshToken } = yield* auth.issueTokens(
         profile.id,
         profile.accountId,
@@ -390,6 +393,49 @@ describe("a rotation and the requests that land between its statements", () => {
       yield* auth.verifyRefreshToken(standing);
     }).pipe(Effect.provide(h.layer));
   });
+
+  it.live(
+    "a grant that a deletion's cancel overtakes, on an account with no passkey, mints nothing",
+    () => {
+      // The deletion job let the session renew; the cancel that lands between
+      // the grant's read and its swap ends that, so the swap refuses and the
+      // retry is refused at the read.
+      const auth = createAuthService(config);
+      const h = held();
+      return Effect.gen(function* () {
+        const profile = yield* auth.registerProfile("fr-f4@example.com", "frf4");
+        const { refreshToken } = yield* auth.issueTokens(
+          profile.id,
+          profile.accountId,
+          profile.email,
+          profile.handle,
+          profile.displayName,
+        );
+        const hash = auth.hashSessionToken(refreshToken);
+        const family = (yield* Effect.promise(() =>
+          h.db.select({ familyId: sessions.familyId }).from(sessions).where(eq(sessions.id, hash)),
+        ))[0]!.familyId;
+        yield* requestErasure({
+          accountId: profile.accountId,
+          cancel: { sessionId: hash, familyId: family },
+          heldHandleDigest: makeHeldHandleDigest(undefined),
+        });
+
+        const swap = h.hold(/^delete from "sessions"/);
+        const grant = yield* Effect.forkChild(Effect.result(auth.refreshTokens(refreshToken)));
+        yield* Effect.promise(() => swap.reached);
+        expect(yield* cancelErasure(profile.accountId)).toEqual({ cancelled: true });
+        swap.release();
+
+        const outcome = yield* Fiber.join(grant);
+        expect(outcome._tag).toBe("Failure");
+        if (outcome._tag === "Failure") expect(outcome.failure.message).toBe(ROTATION_RACE_MESSAGE);
+        expect(h.familyIds(family)).toEqual([hash]);
+        const retry = yield* Effect.flip(auth.refreshTokens(refreshToken));
+        expect(retry.message).toBe("Invalid or expired session");
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
 
   it.live("a grant that loses its new row to a wipe leaves the old token able to rotate", () => {
     const auth = createAuthService(config);

@@ -60,6 +60,7 @@ const { createAuthService } = await import("../../src/services/auth");
 const { makeTestAuthConfig } = await import("../helpers/auth-config");
 const { createAuthRoutes } = await import("../helpers/routes");
 const { holdQueries } = await import("../helpers/held-query");
+const { registerWithPasskey, signUpCaller } = await import("../helpers/passkey-row");
 const { mintStepUpToken } = await import("../helpers/step-up-session");
 const { cancelErasure, requestErasure } = await import("../../src/services/account-erasure");
 const { makeHeldHandleDigest } = await import("../../src/lib/handle-hold");
@@ -128,9 +129,9 @@ function makeHarness() {
   const grant = (token: string) =>
     request("/token", { grant_type: "refresh_token" }, withCookie(token));
 
-  /** An account with one ordinary session; its refresh token and family. */
+  /** An account holding a passkey, with one ordinary session; its refresh token and family. */
   const signedIn = async (handle: string) => {
-    const profile = await svc(auth.registerProfile(`${handle}@example.com`, handle));
+    const profile = await svc(registerWithPasskey(auth, `${handle}@example.com`, handle));
     const token = await openSession(profile);
     return { profile, token, familyId: familyOf(token) };
   };
@@ -206,10 +207,16 @@ const fakeAssertion = (credentialId: string) => ({
   clientExtensionResults: {},
 });
 
-/** An account with one passkey; its email and credential id. */
+/** An account with one passkey, enrolled as its sign-up does; its email and credential id. */
 async function withPasskey(h: Harness, handle: string) {
   const profile = await h.svc(h.auth.registerProfile(`${handle}@example.com`, handle));
-  await h.svc(h.auth.beginPasskeyRegistration(profile.accountId));
+  await h.svc(
+    h.auth.beginPasskeyRegistration(
+      profile.accountId,
+      undefined,
+      await h.svc(signUpCaller(profile.accountId)),
+    ),
+  );
   await h.svc(h.auth.completePasskeyRegistration(profile.accountId, fakeAttestation(), null));
   const [row] = await h.sqlite
     .query("SELECT credential_id AS credentialId FROM passkeys WHERE account_id = ?")
@@ -296,7 +303,7 @@ const ROUTES: readonly SessionRoute[] = [
     okStatus: 200,
     refusedStatus: 400,
     signIn: async (h, cookie) => {
-      const profile = await h.svc(h.auth.registerProfile("rc-ok@example.com", "rc_ok"));
+      const profile = await h.svc(registerWithPasskey(h.auth, "rc-ok@example.com", "rc_ok"));
       const { recoveryCodes } = await h.svc(
         h.auth.generateRecoveryCodesForAccount(profile.accountId),
       );
@@ -398,7 +405,7 @@ const ROUTES: readonly SessionRoute[] = [
     // Not yet approved: the poll answers `pending` and sets no cookie.
     refusedStatus: 200,
     signIn: async (h, cookie) => {
-      const approver = await h.svc(h.auth.registerProfile("cd-ok@example.com", "cd_ok"));
+      const approver = await h.svc(registerWithPasskey(h.auth, "cd-ok@example.com", "cd_ok"));
       const tokens = await h.svc(
         h.auth.issueTokens(
           approver.id,

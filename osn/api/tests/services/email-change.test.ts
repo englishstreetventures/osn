@@ -12,6 +12,7 @@ import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settle } from "../helpers/background";
 import { createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+import { registerWithPasskey } from "../helpers/passkey-row";
 import {
   confirmedEmailChange,
   NO_LIVE_SESSION,
@@ -101,7 +102,7 @@ const setup = (
 ) =>
   Effect.gen(function* () {
     const auth = createAuthService(baseConfig);
-    const profile = yield* auth.registerProfile(email, handle);
+    const profile = yield* registerWithPasskey(auth, email, handle);
     const stepUpToken = yield* stepUpThroughService(
       auth,
       profile.accountId,
@@ -355,7 +356,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         ...baseConfig,
         emailChangeBeginCap: createInMemoryAccountCap(2, 60_000),
       });
-      const profile = yield* auth.registerProfile("ec-begincap@example.com", "ecbegincap");
+      const profile = yield* registerWithPasskey(auth, "ec-begincap@example.com", "ecbegincap");
       yield* auth.beginEmailChange(profile.accountId, "ec-begincap-1@example.com");
       yield* auth.beginEmailChange(profile.accountId, "ec-begincap-2@example.com");
       const err = yield* Effect.flip(
@@ -439,7 +440,7 @@ describe("beginEmailChange + completeEmailChange", () => {
     const { layer, captured } = makeEmailCapture();
     return Effect.gen(function* () {
       const auth = createAuthService({ ...baseConfig, otpTtl: 1 });
-      const profile = yield* auth.registerProfile("ec-expired@example.com", "ecexpired");
+      const profile = yield* registerWithPasskey(auth, "ec-expired@example.com", "ecexpired");
       const stepUpToken = yield* stepUpThroughService(
         auth,
         profile.accountId,
@@ -557,7 +558,7 @@ describe("beginEmailChange + completeEmailChange", () => {
     const { layer, captured } = makeEmailCapture();
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
-      const profile = yield* auth.registerProfile("ec-cap@example.com", "eccap");
+      const profile = yield* registerWithPasskey(auth, "ec-cap@example.com", "eccap");
 
       const issueStepUp = stepUpThroughService(
         auth,
@@ -608,7 +609,7 @@ describe("beginEmailChange + completeEmailChange", () => {
         captured,
       );
       // Another account already owns this address.
-      yield* auth.registerProfile("ec-capcollision-taken@example.com", "eccapcollisiontaken");
+      yield* registerWithPasskey(auth, "ec-capcollision-taken@example.com", "eccapcollisiontaken");
 
       const nowSec = Math.floor(Date.now() / 1000);
       for (const suffix of ["1", "2"]) {
@@ -654,7 +655,7 @@ describe("the change notice", () => {
       return Effect.gen(function* () {
         // With a pepper configured, so the IP is stored hashed, not dropped.
         const auth = createAuthService({ ...baseConfig, sessionIpPepper: "x".repeat(32) });
-        const profile = yield* auth.registerProfile("ec-ev@example.com", "ecev");
+        const profile = yield* registerWithPasskey(auth, "ec-ev@example.com", "ecev");
         const token = yield* mintStepUpToken(auth, profile.accountId, "otp", "email_change");
         const request = yield* confirmedEmailChange(
           auth,
@@ -763,7 +764,7 @@ describe("the change notice", () => {
     ).pipe(Layer.provide(email.layer));
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
-      const profile = yield* auth.registerProfile("ec-refuse@example.com", "ecrefuse");
+      const profile = yield* registerWithPasskey(auth, "ec-refuse@example.com", "ecrefuse");
       const token = yield* mintStepUpToken(auth, profile.accountId, "otp", "email_change");
       const request = yield* confirmedEmailChange(
         auth,
@@ -895,7 +896,7 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
     const { layer, sqlite, hold, recorded, notices } = makeHeldEmailCapture();
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
-      const profile = yield* auth.registerProfile("ec-edge@example.com", "ecedge");
+      const profile = yield* registerWithPasskey(auth, "ec-edge@example.com", "ecedge");
       seedOneChange(sqlite, profile.accountId);
       const [tokenA, tokenB] = yield* Effect.all(
         [0, 1].map(() => mintStepUpToken(auth, profile.accountId, "otp", "email_change")),
@@ -959,7 +960,7 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
     const { layer, sqlite, hold, recorded, notices } = makeHeldEmailCapture();
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
-      const profile = yield* auth.registerProfile("ec-stale@example.com", "ecstale");
+      const profile = yield* registerWithPasskey(auth, "ec-stale@example.com", "ecstale");
       const [tokenA, tokenB] = yield* Effect.all(
         [0, 1].map(() => mintStepUpToken(auth, profile.accountId, "otp", "email_change")),
       );
@@ -1001,7 +1002,7 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
     const { layer, sqlite, hold, recorded, notices } = makeHeldEmailCapture();
     return Effect.gen(function* () {
       const auth = createAuthService(baseConfig);
-      const profile = yield* auth.registerProfile("ec-later@example.com", "eclater");
+      const profile = yield* registerWithPasskey(auth, "ec-later@example.com", "eclater");
       // Both tokens are the caller's device's, which each change spares: a
       // change sweeps every other session, and a token outlives no sweep of
       // the session that minted it.
@@ -1053,7 +1054,7 @@ describe("the 2-per-7-days cap under concurrent completions", () => {
       const { layer, sqlite, hold, recorded, notices } = makeHeldEmailCapture();
       return Effect.gen(function* () {
         const auth = createAuthService(baseConfig);
-        const profile = yield* auth.registerProfile("ec-weave@example.com", "ecweave");
+        const profile = yield* registerWithPasskey(auth, "ec-weave@example.com", "ecweave");
         seedOneChange(sqlite, profile.accountId);
         const [tokenA, tokenB] = yield* Effect.all(
           [0, 1].map(() => mintStepUpToken(auth, profile.accountId, "otp", "email_change")),

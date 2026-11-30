@@ -7,9 +7,8 @@
  * the keeper's own. The flow writes their cire organiser sessions, so it
  * spends none of the run's sign-in windows, and reaches osn-api from
  * `CIRE_REMOVAL_ADDRESS`, so its grants and step-ups spend their own windows.
- * It enrols the account's first passkey through osn-api, as Settings would;
- * the one step-up is that passkey, in the same page, which holds the virtual
- * authenticator. Removing an app's data takes a passkey, so the sheet offers
+ * The account's passkey is seeded too, and the page's virtual authenticator
+ * holds it; the one step-up is that passkey. Removing an app's data takes a passkey, so the sheet offers
  * no other factor, and the confirm card says where to add one.
  *
  * First, Musubi's account deletion: cire's open action for the wedding the
@@ -106,7 +105,7 @@ const cireSessions = (profileId: string) =>
   )?.n ?? 0;
 
 test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
-  // A passkey enrolment, a download, a step-up and the removal.
+  // A download, a step-up and the removal.
   test.slow();
   await callOsnApiFrom(context, CIRE_REMOVAL_ADDRESS);
   const authenticator = await addVirtualAuthenticator(page);
@@ -137,43 +136,20 @@ test("cire-remove-my-data", async ({ page, context, browser, flow }) => {
     },
   );
 
-  const token = await flow.step("open Musubi signed in", async () => {
+  await flow.step("open Musubi signed in", async () => {
     const granted = page.waitForResponse(
       (r) => r.url() === `${ORIGINS.osnApi}/token` && r.request().method() === "POST",
     );
     await page.goto(`${ORIGINS.musubi}/settings#account`);
-    const body = (await (await granted).json()) as { access_token: string };
+    expect((await granted).ok(), "POST /token").toBe(true);
     await expect(page.getByRole("link", { name: "Delete account…" })).toBeVisible();
-    return body.access_token;
   });
 
-  const enrolled = await flow.step("add the account's first passkey", () =>
-    page.evaluate(
-      async ({ api, bearer, profileId }) => {
-        const headers = { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json" };
-        const begin = await fetch(`${api}/passkey/register/begin`, {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: JSON.stringify({ profileId }),
-        });
-        if (!begin.ok) return `begin ${begin.status}`;
-        const created = await navigator.credentials.create({
-          publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(await begin.json()),
-        });
-        if (!(created instanceof PublicKeyCredential)) return "no credential";
-        const complete = await fetch(`${api}/passkey/register/complete`, {
-          method: "POST",
-          credentials: "include",
-          headers,
-          body: JSON.stringify({ profileId, attestation: created.toJSON() }),
-        });
-        return `complete ${complete.status}`;
-      },
-      { api: ORIGINS.osnApi, bearer: token, profileId: P.profileId },
-    ),
+  // The account's passkey is seeded (`seedOsn`), and this browser holds it,
+  // as the person's own device does.
+  await flow.step("the browser holds the account's passkey", () =>
+    authenticator.hold(P.passkeyId, P.passkeyUserId),
   );
-  flow.check("the passkey enrols", "complete 200", enrolled);
   flow.check("the authenticator holds one passkey", 1, (await authenticator.credentials()).length);
 
   // -------------------------------------------------------------------------

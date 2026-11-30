@@ -160,7 +160,8 @@ export function createCrossDeviceRoutes(ctx: AuthRouteContext) {
             }
             // Before the request is read: an approval mints a full session
             // for another device, which a token whose session has ended must
-            // never do.
+            // never do, nor one whose account holds no passkey and has no
+            // deletion job (the gate checks that for this endpoint).
             const staleErr = await ctx.liveSessionGate(
               "cross_device_approve",
               profile.accountId,
