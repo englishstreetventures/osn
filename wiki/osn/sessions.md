@@ -237,7 +237,7 @@ That `UPDATE` is the one write that turns a restricted session into a full one, 
 
 ### Ending one by its own token
 
-`POST /login/recovery/end` ends a restricted session by the access token the tab holds. `RecoveryLoginForm` sends it, without waiting on the answer, whenever it lets a held session go without a passkey: Leave, "Start again" after a failed enrolment, the timed-out screen, the form unmounting with a session held, and a recovery answer that lands after the form has gone. After a passkey it sends nothing: the session is ordinary by then. `/logout` is never the way out, because it ends whatever session the browser's one cookie names, which by then may be another tab's sign-in.
+`POST /login/recovery/end` ends a restricted session by the access token the tab holds. `RecoveryLoginForm` sends it, without waiting on the answer, whenever it lets a held session go without a passkey: Leave, "Start again" after a failed enrolment, the timed-out screen (shown as soon as renewals give up, while the token in hand still verifies), the form unmounting with a session held, a second factor's session replacing a held one, and a recovery answer that lands after the form has gone. After a passkey it sends nothing: the session is ordinary by then. `/logout` is never the way out, because it ends whatever session the browser's one cookie names, which by then may be another tab's sign-in.
 
 The route ([`routes/auth/recovery.ts`](../../osn/api/src/routes/auth/recovery.ts), over `endRestrictedSession` in [`sessions.ts`](../../osn/api/src/services/auth/sessions.ts)):
 

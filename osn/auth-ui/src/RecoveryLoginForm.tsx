@@ -397,6 +397,8 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
    * it may still live, so the session is ended on the server too.
    */
   function expire() {
+    // Once the form has gone, its cleanup has ended the session already.
+    if (disposed) return;
     epoch += 1;
     clearTimeout(expiryTimer);
     const current = held();
@@ -445,14 +447,16 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
    * about 0.6 s of retries. Ending the session on one cold isolate would cost
    * the user the ten minutes this change exists to give back, so spend what is
    * left of the lead on halving retries first. Each halving consumes real time,
-   * so the floor terminates it.
+   * so the floor terminates it. At the floor the session is finished at once
+   * ({@link expire}), while the token in hand still verifies, so its end on the
+   * server is not sent with a token already past its life.
    */
   function scheduleRetry(session: Session) {
     clearTimeout(expiryTimer);
     if (disposed) return;
     const gap = (session.expiresAt - Date.now()) / 2;
     if (gap < MIN_RETRY_GAP_MS) {
-      armExpiry(session);
+      expire();
       return;
     }
     const mine = epoch;
@@ -486,6 +490,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
       return;
     }
     epoch += 1;
+    // A second factor can land while a session is held (an emailed link's poll
+    // and an authenticator code, both out at once): the one it replaces is
+    // ended, so no session is left that nothing holds.
+    const previous = held();
+    if (previous !== null) endOnServer(previous.session);
     setHeld(result);
     setSignInAs(grantedFor);
     scheduleRefresh(result.session);
