@@ -968,7 +968,7 @@ describe("toneScheme", () => {
   const LIGHT_PRESETS = ["fog", "chapel", "garden"] as const;
 
   test("every preset's surfaces read on the side its ground does, on every tone", () => {
-    expect([...DARK_PRESETS, ...LIGHT_PRESETS].sort()).toEqual([...PALETTE_PRESET_KEYS].sort());
+    expect([...DARK_PRESETS, ...LIGHT_PRESETS].toSorted()).toEqual(PALETTE_PRESET_KEYS.toSorted());
     for (const tone of SECTION_TONES) {
       for (const preset of DARK_PRESETS) expect(toneScheme(null, preset, tone)).toBe("dark");
       for (const preset of LIGHT_PRESETS) expect(toneScheme(null, preset, tone)).toBe("light");
