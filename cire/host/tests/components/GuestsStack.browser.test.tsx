@@ -270,6 +270,19 @@ const tabStops = (scope: Element) =>
   ].filter((el) => el.getClientRects().length > 0);
 
 const rect = (el: Element) => el.getBoundingClientRect();
+
+/** The households drawn, top down. */
+const drawnDown = () => drawn().toSorted((a, b) => rect(a).top - rect(b).top);
+
+/**
+ * Whether each of `rows`, top down, starts where the one before ends, to the
+ * pixel: the households are placed from measured and estimated heights, so a
+ * gap or an overlap between two of them is a sum gone wrong.
+ */
+const edgeToEdge = (rows: readonly Element[]) =>
+  rows.slice(1).every((g, i) => Math.abs(rect(g).top - rect(rows[i]!).bottom) <= 1);
+const edges = (rows: readonly Element[]) =>
+  rows.map((g) => `${numberOf(g)}: ${rect(g).top}–${rect(g).bottom}`).join(", ");
 const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
 
 /** The one of `els` whose top sits at `y`, to the pixel. */
@@ -1112,8 +1125,9 @@ describe("moving within the stack", () => {
  * screen). Each case is one way that goes wrong: too much drawn, a household
  * out of reach, focus or a menu's household dropped as the page moves, Tab
  * stopping at the drawn edge, a row showing another household after a search,
- * rows jumping as the page scrolls up or the panel narrows, a print missing
- * households, and a screen reader left not knowing there is more.
+ * rows parting or overlapping, rows jumping as the page scrolls up or the
+ * panel narrows, a print missing households, and a screen reader left not
+ * knowing there is more.
  */
 describe("a long list draws near the screen", () => {
   const searchbox = () => within(viewBar()).getByRole("searchbox");
@@ -1135,12 +1149,17 @@ describe("a long list draws near the screen", () => {
       // and past each edge of it by no more than the list's four.
       window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
       await whenStill();
-      const mid = drawn().toSorted((a, b) => rect(a).top - rect(b).top);
+      const mid = drawnDown();
       const above = mid.filter((g) => rect(g).bottom <= 0).length;
       const below = mid.filter((g) => rect(g).top >= innerHeight).length;
       expectPass(
         `near ${width}: halfway down, the households drawn cover the window`,
         mid.length > 0 && rect(mid[0]!).top <= 0 && rect(mid.at(-1)!).bottom >= innerHeight,
+      );
+      expectPass(
+        `near ${width}: halfway down, each household starts where the one before ends`,
+        edgeToEdge(mid),
+        edges(mid),
       );
       expectPass(
         `near ${width}: halfway down, at most four households are drawn past each edge`,
@@ -1342,7 +1361,7 @@ describe("a long list draws near the screen", () => {
       expect(drawn().length > 0 && drawn().every((g) => nameOf(g).includes("Okonkwo"))).toBe(true),
     );
     await whenStill();
-    const rows = drawn().toSorted((a, b) => rect(a).top - rect(b).top);
+    const rows = drawnDown();
     expectPass(
       "search rows: every household drawn matches",
       rows.every((g) => nameOf(g).includes("Okonkwo")),
@@ -1350,8 +1369,8 @@ describe("a long list draws near the screen", () => {
     expectPass("search rows: the first drawn is the first match", numberOf(rows[0]!) === 1);
     expectPass(
       "search rows: each household starts where the one before ends",
-      rows.slice(1).every((g, i) => Math.abs(rect(g).top - rect(rows[i]!).bottom) <= 1),
-      rows.map((g) => `${rect(g).top}–${rect(g).bottom}`).join(", "),
+      edgeToEdge(rows),
+      edges(rows),
     );
     expectPass("search rows: a status says how many match", matchStatus() !== undefined);
   });
@@ -1426,7 +1445,7 @@ describe("a long list draws near the screen", () => {
     try {
       window.dispatchEvent(new Event("beforeprint"));
       await frames();
-      const rows = drawn().toSorted((a, b) => rect(a).top - rect(b).top);
+      const rows = drawnDown();
       expectPass("print: every household is drawn", rows.length === 300, `${rows.length}`);
       expectPass(
         "print: no household lies over the one before",
@@ -1545,6 +1564,12 @@ describe("a long list draws near the screen", () => {
         `place ${layout}: household 120 is first under the stack`,
         Math.abs(rect(group!).top - rowLine(group!)) <= 1,
         `${rect(group!).top} vs ${rowLine(group!)}`,
+      );
+      const rows = drawnDown();
+      expectPass(
+        `place ${layout}: each household starts where the one before ends`,
+        edgeToEdge(rows),
+        edges(rows),
       );
     }
   });
