@@ -28,9 +28,7 @@ import { TurnstileWidget } from "../src/TurnstileWidget";
 type RenderOptions = { theme?: string };
 
 function stubTurnstile() {
-  const render = vi.fn(
-    (_el: HTMLElement, _opts: RenderOptions) => `wid-${render.mock.calls.length}`,
-  );
+  const draw = vi.fn((_el: HTMLElement, _opts: RenderOptions) => `wid-${draw.mock.calls.length}`);
   const remove = vi.fn();
   (globalThis as unknown as { turnstile?: unknown }).turnstile = {
     render: draw,
