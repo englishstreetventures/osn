@@ -264,6 +264,37 @@ describe("in the sheet", () => {
     return row;
   }
 
+  it("gives focus back to More when the menu closes, by Escape or by its ×", async () => {
+    await page.viewport(414, 896);
+    mountAt(375);
+    const more = sheetTrigger();
+    await tabTo(more);
+    await userEvent.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Wedding modules" });
+    await userEvent.keyboard("{Escape}");
+    await expect.poll(() => screen.queryByRole("dialog", { name: "Wedding modules" })).toBeNull();
+    await expect.poll(focused).toBe(more);
+
+    await userEvent.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Wedding modules" });
+    await userEvent.click(within(sheet()).getByRole("button", { name: "Close modules" }));
+    await expect.poll(() => screen.queryByRole("dialog", { name: "Wedding modules" })).toBeNull();
+    await expect.poll(focused).toBe(more);
+  });
+
+  it("gives focus to the rail's open module when the shell widens with the menu open", async () => {
+    await page.viewport(1280, 896);
+    const { container } = mountAt(375);
+    await tabTo(sheetTrigger());
+    await userEvent.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Wedding modules" });
+    // The shell grows past the rail breakpoint: the bar, More with it, goes.
+    container.querySelector<HTMLElement>("div.\\@container\\/shell")!.style.width = "1100px";
+    await expect.poll(() => screen.queryByRole("dialog", { name: "Wedding modules" })).toBeNull();
+    const open = document.querySelector<HTMLElement>('[data-rail] [aria-current="page"]')!;
+    await expect.poll(focused).toBe(open);
+  });
+
   it("lets focus into the card past the sheet's focus trap", async () => {
     const row = await openSheetAndCard();
     await expect.poll(focused).toBe(upgradeButton());

@@ -32,7 +32,28 @@ vi.mock("../../src/lib/download", () => ({
 const counts = (body: Partial<{ budgetLines: number; tasks: number; gifts: number }>) => () =>
   new Response(JSON.stringify({ budgetLines: 0, tasks: 0, gifts: 0, ...body }), { status: 200 });
 
+/**
+ * happy-dom defines `ResizeObserver` but runs no layout, so it never calls
+ * back, and the sidebar's probe would never say the bar shows: the phone
+ * menu renders only after it has. This one reports a 1px box once, on
+ * `observe`, which is what a narrow shell's probe reports.
+ */
+class NarrowResizeObserver {
+  constructor(private readonly callback: ResizeObserverCallback) {}
+  observe(target: Element) {
+    queueMicrotask(() =>
+      this.callback(
+        [{ target, contentRect: { width: 1, height: 1 } } as unknown as ResizeObserverEntry],
+        this as unknown as ResizeObserver,
+      ),
+    );
+  }
+  unobserve() {}
+  disconnect() {}
+}
+
 beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", NarrowResizeObserver);
   moduleRows = counts({ budgetLines: 0, tasks: 0 });
   authFetch.mockClear();
   downloadBlob.mockReset();
@@ -266,21 +287,6 @@ describe("ModuleSidebar", () => {
    * in `ModuleSidebar.keyboard.browser.test.tsx`.
    */
   describe("a locked module", () => {
-    /** Kobalte's popper is floating-ui, which observes its reference and
-     *  floating elements. happy-dom ships no `ResizeObserver`, so the card
-     *  would throw on open without one; it runs no layout either, so the stub
-     *  reports nothing and the card's placement is not what these tests
-     *  check. */
-    class NoopResizeObserver {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    }
-
-    beforeEach(() => {
-      vi.stubGlobal("ResizeObserver", NoopResizeObserver);
-    });
-
     afterEach(() => {
       // Restore the clock even for the tests that never faked it: a leaked fake
       // clock hangs the `findByRole`/`waitFor` in the sheet test above.

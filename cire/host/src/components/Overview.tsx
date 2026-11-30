@@ -3,6 +3,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
+import { Stat } from "@shared/ui/ui/stat";
 import {
   createEffect,
   createMemo,
@@ -551,7 +552,7 @@ export default function Overview(props: {
         when={date()}
         fallback={
           <>
-            <p class="font-display text-text text-ui-xl leading-ui-tight font-light">No date yet</p>
+            <p class="font-body text-text text-ui-xl leading-ui-tight font-light">No date yet</p>
             <CardCtaButton onClick={() => props.onNavigate("settings", "wedding")}>
               Set your wedding date
             </CardCtaButton>
@@ -563,7 +564,7 @@ export default function Overview(props: {
             <Show
               when={daysLeft() !== null}
               fallback={
-                <p class="font-display text-text text-ui-xl leading-ui-tight font-light">
+                <p class="font-body text-text text-ui-xl leading-ui-tight font-light">
                   {formatWeddingDate(iso())}
                 </p>
               }
@@ -575,7 +576,7 @@ export default function Overview(props: {
                 // numeral above them.
                 if (days === 0 || days === 1) {
                   return (
-                    <p class="font-display text-gold-ink text-ui-2xl leading-ui-none font-light">
+                    <p class="font-body text-gold-ink text-ui-2xl leading-ui-none font-light">
                       {days === 0 ? "Today!" : "Tomorrow!"}
                     </p>
                   );
@@ -583,14 +584,7 @@ export default function Overview(props: {
                 const abs = Math.abs(days);
                 const unit = abs === 1 ? "day" : "days";
                 return (
-                  <p class="flex flex-col gap-1">
-                    <span class="font-body text-gold-ink text-ui-2xl leading-ui-none font-light tabular-nums">
-                      {abs}
-                    </span>
-                    <span class="font-body text-text text-ui-base">
-                      {days > 0 ? `${unit} to go` : `${unit} ago`}
-                    </span>
-                  </p>
+                  <Stat size="lg" value={abs} label={days > 0 ? `${unit} to go` : `${unit} ago`} />
                 );
               })()}
             </Show>
@@ -618,14 +612,11 @@ export default function Overview(props: {
           const r = summary()!.rsvps!;
           return (
             <>
-              <div class="flex items-baseline gap-3">
-                <span class="font-body text-gold-ink text-ui-2xl leading-ui-none font-light tabular-nums">
-                  {r.attending}
-                </span>
-                <span class="font-body text-text text-ui-base">
-                  attending across {r.eventCount} {r.eventCount === 1 ? "event" : "events"}
-                </span>
-              </div>
+              <Stat
+                size="lg"
+                value={r.attending}
+                label={`attending across ${r.eventCount} ${r.eventCount === 1 ? "event" : "events"}`}
+              />
               <Meter value={r.responded} max={r.invited} label="RSVP responses" />
               {/* Figure over word, so four of them fit one row of a phone's
                   band at two columns and a wide band's at four. */}
