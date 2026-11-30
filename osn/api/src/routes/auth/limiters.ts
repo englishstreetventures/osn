@@ -82,6 +82,11 @@ export type AuthRateLimiters = Readonly<{
    * the endpoint being floodable.
    */
   recoveryDisown: RateLimiterBackend;
+  /**
+   * Ends a restricted session by its own access token (bearer-keyed, no mail,
+   * no code check). A tab sends it once as it leaves recovery.
+   */
+  recoveryEnd: RateLimiterBackend;
   /** Step-up passkey begin (authenticated, issues a challenge). */
   stepUpPasskeyBegin: RateLimiterBackend;
   /** Step-up passkey complete (authenticated, consumes assertion). */
@@ -253,6 +258,9 @@ export const AUTH_RATE_LIMITS = {
   // A person clicks the link in the email once, maybe twice. Anything past
   // that is a script guessing 256 bits, which this will not be what stops.
   recoveryDisown: { ns: "recovery_disown", maxRequests: 10, windowMs: MINUTE_MS },
+  // A tab leaving recovery sends one; Leave, Start again and a closed dialog
+  // each end at most one session.
+  recoveryEnd: { ns: "recovery_end", maxRequests: 10, windowMs: MINUTE_MS },
   // Step-up ceremonies: treat like login completers. A misbehaving browser
   // that keeps retrying a bad OTP shouldn't be able to burn through codes
   // faster than a human.

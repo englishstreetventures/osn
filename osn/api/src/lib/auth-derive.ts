@@ -31,8 +31,9 @@ export async function resolveAccessTokenPrincipal(
  * (`aud: "osn-recovery"`). Returns null for an ordinary access token, so this
  * never widens a caller that meant to accept only `osn-access`.
  *
- * One caller: `resolvePasskeyEnrollPrincipal`. Passkey enrolment is the only
- * thing a restricted session may reach.
+ * Two callers: `resolvePasskeyEnrollPrincipal`, since passkey enrolment is the
+ * only thing a restricted session may do, and `POST /login/recovery/end`,
+ * which ends that same session and nothing else.
  */
 export async function resolveRecoveryTokenPrincipal(
   auth: AuthService,

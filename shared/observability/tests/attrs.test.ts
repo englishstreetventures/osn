@@ -86,6 +86,8 @@ describe("AuthRateLimitedEndpoint", () => {
       recovery_email_resend: true,
       recovery_totp_complete: true,
       recovery_disown: true,
+      // Ends a restricted session by its own access token; ends nothing else.
+      recovery_end: true,
       step_up_passkey_begin: true,
       step_up_passkey_complete: true,
       // Step-up and email change by emailed link. The link only verifies the

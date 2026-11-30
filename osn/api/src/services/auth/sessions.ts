@@ -9,6 +9,7 @@ import {
   passkeys,
   rotatedSessions,
   sessions,
+  users,
 } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { timingSafeEqualString } from "@shared/crypto/timing-safe";
@@ -22,6 +23,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lt,
   lte,
@@ -37,6 +39,7 @@ import { canBatch } from "../../lib/batch";
 import {
   metricSessionFamilyRevoked,
   metricSessionReuseDetected,
+  metricRecoverySessionEnd,
   metricSessionSecurityInvalidation,
   withSessionOp,
 } from "../../metrics";
@@ -176,6 +179,14 @@ const rotatedOutPastGrace = (db: DbService["db"], sessionHash: string, nowMs: nu
         ),
       ),
   );
+
+/**
+ * The most rotation records {@link createSessionsModule}'s `endRestrictedSession`
+ * reads, newest first. A restricted session lives fifteen minutes and its tab
+ * renews it about every four and a half, so its own token's record is among the
+ * newest few.
+ */
+const END_RECORD_CANDIDATES = 100;
 
 /**
  * Finds the session id whose per-profile binding equals `sessionBinding`.
@@ -560,6 +571,120 @@ export function createSessionsModule() {
     }).pipe(Effect.withSpan("auth.session.check_live"));
 
   /**
+   * Ends a restricted session — a recovery's, or a sign-up's before its first
+   * passkey — named by its own access token: the profile it was minted for and
+   * its `osn_sid` binding. `POST /login/recovery/end` is the one caller, once
+   * it has verified the token on the recovery audience.
+   *
+   * The binding is matched, in constant time, over the restricted sessions of
+   * the profile's account and the live rotation records of their families, so
+   * a token a renewal has rotated past still names its device (a hash may end
+   * its family, live or rotated out; see {@link familyOf}). The account is read
+   * from the profile inside the statement, so an account whose deletion is
+   * pending is reached as any other. Every restricted session of the matched
+   * family is deleted, and only those: a family a passkey has lifted, before
+   * the reads or between them and the delete, holds no restricted session and
+   * loses nothing. The family's rotation records stay, as a revoke by handle
+   * leaves them.
+   *
+   * `endedCookieSession` says whether the session cookie's family was the one
+   * ended: the family of the session `cookieSessionHash` names, live or
+   * rotated out, read with the candidates (in the same batch on D1). The route
+   * clears the cookie only then, so a cookie of another family — another tab's
+   * sign-in, another account's — is never cleared.
+   *
+   * Bounded: at most `MAX_SESSIONS_PER_ACCOUNT` sessions and
+   * `END_RECORD_CANDIDATES` rotation records are read, so a token rotated past
+   * more often than that ends nothing. Only the cookie's holder can rotate it.
+   */
+  const endRestrictedSession = (
+    profileId: string,
+    sessionBinding: string,
+    cookieSessionHash: string | null,
+  ): Effect.Effect<{ ended: boolean; endedCookieSession: boolean }, DatabaseError, Db> =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      const nowMs = Date.now();
+      const account = db
+        .select({ accountId: users.accountId })
+        .from(users)
+        .where(eq(users.id, profileId));
+      const restrictedRows = db
+        .select({ hash: sessions.id, accountId: sessions.accountId, familyId: sessions.familyId })
+        .from(sessions)
+        .where(and(inArray(sessions.accountId, account), isNotNull(sessions.restrictedUntil)))
+        .orderBy(desc(sessions.lastUsedAt))
+        .limit(MAX_SESSIONS_PER_ACCOUNT);
+      const records = db
+        .select({
+          hash: rotatedSessions.tokenHash,
+          accountId: rotatedSessions.accountId,
+          familyId: rotatedSessions.familyId,
+        })
+        .from(rotatedSessions)
+        .where(
+          and(
+            inArray(rotatedSessions.accountId, account),
+            inArray(
+              rotatedSessions.familyId,
+              db
+                .select({ familyId: sessions.familyId })
+                .from(sessions)
+                .where(
+                  and(inArray(sessions.accountId, account), isNotNull(sessions.restrictedUntil)),
+                ),
+            ),
+            gt(rotatedSessions.expiresAt, nowMs),
+          ),
+        )
+        .orderBy(desc(rotatedSessions.rotatedAt))
+        .limit(END_RECORD_CANDIDATES);
+      const { candidates, cookieFamily } = yield* Effect.tryPromise({
+        try: async () => {
+          if (cookieSessionHash === null) {
+            const [rows, recs] = canBatch(db)
+              ? await db.batch([restrictedRows, records])
+              : ([await restrictedRows, await records] as const);
+            return { candidates: [...rows, ...recs], cookieFamily: undefined };
+          }
+          const cookieRead = familyOf(db, cookieSessionHash, nowMs).limit(1);
+          const [rows, recs, cookieRows] = canBatch(db)
+            ? await db.batch([restrictedRows, records, cookieRead])
+            : ([await restrictedRows, await records, await cookieRead] as const);
+          return { candidates: [...rows, ...recs], cookieFamily: cookieRows[0]?.familyId };
+        },
+        catch: (cause) => new DatabaseError({ cause }),
+      });
+      const hash = matchBinding(
+        candidates.map((c) => c.hash),
+        profileId,
+        sessionBinding,
+      );
+      const match = hash === null ? undefined : candidates.find((c) => c.hash === hash);
+      if (!match) {
+        metricRecoverySessionEnd("none");
+        return { ended: false, endedCookieSession: false };
+      }
+      const removed = yield* Effect.tryPromise({
+        try: () =>
+          db
+            .delete(sessions)
+            .where(
+              and(
+                eq(sessions.accountId, match.accountId),
+                eq(sessions.familyId, match.familyId),
+                isNotNull(sessions.restrictedUntil),
+              ),
+            )
+            .returning({ id: sessions.id }),
+        catch: (cause) => new DatabaseError({ cause }),
+      });
+      const ended = removed.length > 0;
+      metricRecoverySessionEnd(ended ? "ended" : "none");
+      return { ended, endedCookieSession: ended && cookieFamily === match.familyId };
+    }).pipe(withSessionOp("end_recovery"));
+
+  /**
    * Invalidates all sessions for an account EXCEPT the device of the one
    * identified by `keepSessionHash` (its family; see {@link outsideFamilyOf}).
    * Used after a passkey is registered or deleted: the caller's device stays,
@@ -769,6 +894,7 @@ export function createSessionsModule() {
     resolveSessionByBinding,
     classifyCallerSession,
     resolveLiveOrdinarySession,
+    endRestrictedSession,
     invalidateOtherAccountSessions,
     listAccountSessions,
     revokeAccountSession,
