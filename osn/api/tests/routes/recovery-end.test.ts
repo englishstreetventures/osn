@@ -444,11 +444,41 @@ describe("POST /login/recovery/end", () => {
     expect(logged).not.toContain("no such table");
   });
 
-  it("refuses an eleventh call a minute from one address", async () => {
+  it("refuses an eleventh unverified call a minute from one address", async () => {
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) {
       // oxlint-disable-next-line no-await-in-loop -- a window counts hits in order
       statuses.push((await h.end(bearer("not-a-jwt"))).status);
+    }
+    expect(statuses.slice(0, 10).every((s) => s === 204)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it("ends a verified token's session though strangers at its address spent the address's budget", async () => {
+    const user = await h.account("end13@example.com", "endthirteen");
+    const restricted = await h.recoverySession(user);
+    for (let i = 0; i < 10; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- a window counts hits in order
+      await h.end(bearer("not-a-jwt"));
+    }
+    expect((await h.end(bearer("not-a-jwt"))).status).toBe(429);
+
+    const res = await h.end({
+      ...bearer(restricted.accessToken),
+      cookie: cookieFor(restricted.refreshToken),
+    });
+
+    expect(res.status).toBe(204);
+    expect(await h.rowsOf(user.accountId)).toEqual([]);
+  });
+
+  it("refuses an eleventh call a minute with one verified token", async () => {
+    const user = await h.account("end14@example.com", "endfourteen");
+    const restricted = await h.recoverySession(user);
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- a window counts hits in order
+      statuses.push((await h.end(bearer(restricted.accessToken))).status);
     }
     expect(statuses.slice(0, 10).every((s) => s === 204)).toBe(true);
     expect(statuses[10]).toBe(429);

@@ -182,9 +182,9 @@ const rotatedOutPastGrace = (db: DbService["db"], sessionHash: string, nowMs: nu
 
 /**
  * The most rotation records {@link createSessionsModule}'s `endRestrictedSession`
- * reads, newest first. A restricted session lives fifteen minutes and its tab
- * renews it about every four and a half, so its own token's record is among the
- * newest few.
+ * reads, newest first, across every restricted family of the account. A
+ * restricted session lives fifteen minutes and its tab renews it about every
+ * four and a half, so its own token's record is among the newest few.
  */
 const END_RECORD_CANDIDATES = 100;
 
@@ -593,9 +593,10 @@ export function createSessionsModule() {
    * clears the cookie only then, so a cookie of another family — another tab's
    * sign-in, another account's — is never cleared.
    *
-   * Bounded: at most `MAX_SESSIONS_PER_ACCOUNT` sessions and
-   * `END_RECORD_CANDIDATES` rotation records are read, so a token rotated past
-   * more often than that ends nothing. Only the cookie's holder can rotate it.
+   * Bounded: at most `MAX_SESSIONS_PER_ACCOUNT` sessions and the newest
+   * `END_RECORD_CANDIDATES` rotation records of all the account's restricted
+   * families are read, so a token that many renewals old ends nothing. Only
+   * holders of the account's restricted sessions can renew that often.
    */
   const endRestrictedSession = (
     profileId: string,

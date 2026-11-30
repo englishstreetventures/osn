@@ -241,9 +241,9 @@ That `UPDATE` is the one write that turns a restricted session into a full one, 
 
 The route ([`routes/auth/recovery.ts`](../../osn/api/src/routes/auth/recovery.ts), over `endRestrictedSession` in [`sessions.ts`](../../osn/api/src/services/auth/sessions.ts)):
 
-1. Counts the call against its own per-IP limiter, `recovery_end`, 10 a minute; past it, 429.
-2. Verifies the bearer on the recovery audience only. No token, an ordinary or pending-deletion one, a bad or expired one, or one with no `osn_sid` reads nothing.
-3. Reads, in one batch on D1: the restricted sessions of the account that owns the token's profile (one whose deletion is pending included), the newest 100 live rotation records of their families, and the family of the session the cookie names, live or rotated out.
+1. Verifies the bearer on the recovery audience only, a signature check with no database read. No token, an ordinary or pending-deletion one, a bad or expired one, or one with no `osn_sid` reads nothing further.
+2. Counts the call against its own limiter, `recovery_end`, 10 a minute, keyed on the verified token's `osn_sid`, so strangers sharing the caller's address cannot spend its budget; a call whose token does not verify counts against its address. Past it, 429.
+3. Reads, in one batch on D1: the restricted sessions of the account that owns the token's profile (one whose deletion is pending included), the newest 100 live rotation records across their families, and the family of the session the cookie names, live or rotated out.
 4. Matches the token's `osn_sid` over those sessions and records, in constant time. A token a renewal has rotated past still names its device, so a renewal in flight when the person leaves does not save the session.
 5. Deletes the restricted sessions of the matched family, and only those: the delete itself keeps `restricted_until IS NOT NULL`, so a passkey that lifts the family between the reads and the delete costs it nothing.
 6. Clears the session cookie and its marker only when the delete removed a session and the cookie's family is the one ended. A cookie of another family, another tab's sign-in or another account's, stays.
@@ -252,7 +252,7 @@ The route ([`routes/auth/recovery.ts`](../../osn/api/src/routes/auth/recovery.ts
 What it leaves:
 
 - **The family's rotation records.** A later replay of an older cookie of the family counts `reuse_detected` with nothing left to revoke, as after a revoke by handle ([[#Reuse detection across isolates]]).
-- **A token rotated past more than 100 times** names nothing, so the call ends nothing. Only the cookie's holder can rotate it that often.
+- **A token more than 100 renewals old**, counting every restricted family of the account, names nothing, so the call ends nothing. Only holders of the account's restricted sessions can renew that often.
 - **A newer cookie the clear lands after.** The clear decides on the cookie the request carried. A sign-in elsewhere whose answer lands before this one's loses its cookie, and that page signs in again; `/logout` and `DELETE /sessions/:id` share the same order.
 The route ends a sign-up's restricted session too when that session's own token asks; `Register` does not send the call.
 

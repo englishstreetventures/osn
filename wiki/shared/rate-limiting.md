@@ -123,7 +123,7 @@ Send `maxRequests + 1` requests and assert the last returns 429.
 
 ## Current Limits
 
-Every auth budget is set in `AUTH_RATE_LIMITS` (`osn/api/src/routes/auth/limiters.ts`), per IP; this is a summary of it.
+Every auth budget is set in `AUTH_RATE_LIMITS` (`osn/api/src/routes/auth/limiters.ts`), per IP; this is a summary of it. One limiter takes another key for some calls: recovery end counts a call whose access token verifies against that token's session binding, so strangers sharing an address cannot spend it, and every other call against the address ([[sessions#Ending one by its own token]]).
 
 | Budget | Auth limiters | Rationale |
 |---|---|---|

@@ -19,6 +19,7 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
     rl,
     replaceSession,
     cookieConfig,
+    rateLimitKey,
   } = ctx;
 
   return (
@@ -501,29 +502,37 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
       // ordinary one, one whose session is gone, and a database failure. A
       // caller learns nothing from the answer; the outcome counter is where
       // the difference lives.
+      //
+      // The token is verified before the limiter (a signature check, no
+      // database read), so a verified token counts against a budget keyed on
+      // its own session binding, and strangers sharing the caller's address
+      // cannot spend it. Every other call counts against the address.
       // -------------------------------------------------------------------------
       .post(
         "/login/recovery/end",
         async ({ set, headers, server, request }) => {
-          const rlErr = await rateLimit(
-            headers,
-            socketIpOf({ server, request }),
-            "recovery_end",
-            rl.recoveryEnd,
-          );
+          const claims = await resolveRecoveryTokenPrincipal(auth, headers.authorization);
+          const binding = claims?.sessionBinding ?? null;
+          const rlErr = binding
+            ? await rateLimitKey("recovery_end", rl.recoveryEnd, `sid:${binding}`)
+            : await rateLimit(
+                headers,
+                socketIpOf({ server, request }),
+                "recovery_end",
+                rl.recoveryEnd,
+              );
           if (rlErr) {
             set.status = 429;
             return rlErr;
           }
           set.status = 204;
-          const claims = await resolveRecoveryTokenPrincipal(auth, headers.authorization);
-          if (!claims?.sessionBinding) return;
+          if (!claims || !binding) return;
           const cookieToken = readSessionCookie(headers.cookie, cookieConfig);
           try {
             const { endedCookieSession } = await run(
               auth.endRestrictedSession(
                 claims.profileId,
-                claims.sessionBinding,
+                binding,
                 cookieToken ? auth.hashSessionToken(cookieToken) : null,
               ),
             );

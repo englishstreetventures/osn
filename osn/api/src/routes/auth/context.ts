@@ -192,6 +192,31 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
   }
 
   /**
+   * The same gate keyed on a value the route has already verified rather than
+   * on the client's address, for a route whose callers share an address with
+   * strangers (a library or an office) and must not lose their budget to them.
+   * Fail-closed as {@link rateLimit} is. `key` must come from a signed token,
+   * never from the request as sent.
+   */
+  async function rateLimitKey(
+    endpoint: AuthRateLimitedEndpoint,
+    limiter: RateLimiterBackend,
+    key: string,
+  ): Promise<{ error: string } | null> {
+    let allowed: boolean;
+    try {
+      allowed = await limiter.check(key);
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) {
+      metricAuthRateLimited(endpoint);
+      return { error: "rate_limited" };
+    }
+    return null;
+  }
+
+  /**
    * Turnstile bot-protection gate (KEY-OPTIONAL, fail-closed). Returns `null`
    * to proceed, or an error sentinel the caller turns into a 400.
    *
@@ -328,6 +353,7 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
     sessionMetaFrom,
     rl,
     rateLimit,
+    rateLimitKey,
     turnstileGate,
     liveSession,
     liveSessionGate,
