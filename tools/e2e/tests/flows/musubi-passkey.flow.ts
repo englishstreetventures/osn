@@ -1322,7 +1322,11 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   flow.check("Cancel keeps the page where the codes are", "/settings#security", where());
   await flow.step("new recovery codes: saved", async () => {
-    await page.getByRole("checkbox", { name: "I've saved these codes somewhere safe." }).check();
+    // The drawn box covers the input, which is visually hidden: the label takes the press.
+    await page.getByText("I've saved these codes somewhere safe.").click();
+    await expect(
+      page.getByRole("checkbox", { name: "I've saved these codes somewhere safe." }),
+    ).toBeChecked();
     await page.getByRole("button", { name: "Done" }).click();
     await expect(code).toHaveCount(0);
     await expect(page.getByText(/^10 of 10 codes unused/)).toBeVisible();
