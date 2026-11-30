@@ -505,11 +505,11 @@ branch's total plus the usual 11700 B.
 | Build | Measured | Threshold |
 |---|---:|---:|
 | `main` | **445079 B**, 100 files | 441831 B, passed by 3248 B |
-| with the list drawn near the screen | **458306 B**, 100 files (+13227) | **470006 B** (+11700) |
+| with the list drawn near the screen | **458433 B**, 100 files (+13354) | **470133 B** (+11700) |
 
-*Measured 2026-12-01 — `bun run --cwd cire/host build`, which ends with
-`../../scripts/guard-bundle-size.sh .`, on `fix/cire-guests-speed` before its
-first commit; the `main` figure is the same command in a worktree of
+*Measured 2026-12-01 — `rm -rf cire/host/dist && bun run --cwd cire/host build`,
+which ends with `../../scripts/guard-bundle-size.sh .`, on `fix/cire-guests-speed`
+at `33b41a807`; the `main` figure is the same command in a worktree of
 `d35acec0b`, the branch's base, on the same machine. Both builds fetched their
 fonts (`check-astro-fonts` passed).*
 
