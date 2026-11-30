@@ -420,8 +420,9 @@ HOLLOW["households, phone"] = {
   ...HOLLOW.households!,
   width: 390,
   barCount: false,
-  // No head strip on a phone.
-  grounds: ["div:has(> [role=group])", "[data-household-bar]", "[role=group]"],
+  // No head strip on a phone. The list's frame is the same box loaded or
+  // drawn hollow, though the loaded households sit in a box of their own.
+  grounds: ["[data-household-list]", "[data-household-bar]", "[role=group]"],
 };
 HOLLOW["rsvp list, phone"] = {
   ...HOLLOW["rsvp table"]!,

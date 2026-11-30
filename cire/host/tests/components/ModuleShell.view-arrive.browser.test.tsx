@@ -210,7 +210,11 @@ function shown(el: Element): number {
   return product;
 }
 
-/** Wait until a Guests tab has drawn its list. */
+/**
+ * Wait until a Guests tab has drawn its list. The household list draws only
+ * the households near the screen, so it is in once a few are drawn, the read
+ * is no longer busy, and the page is as long as all 300.
+ */
 async function loaded(sub: "list" | "rsvps" | "edit") {
   const selector =
     sub === "list"
@@ -218,9 +222,13 @@ async function loaded(sub: "list" | "rsvps" | "edit") {
       : sub === "edit"
         ? "[data-card-head]"
         : 'tbody > tr, ul[aria-label^="Replies"] > li';
-  await vi.waitFor(() => expect(document.querySelectorAll(selector).length).toBeGreaterThan(20), {
-    timeout: 10_000,
-  });
+  const drawn = () =>
+    sub === "list"
+      ? document.querySelectorAll(selector).length > 2 &&
+        document.querySelector("[aria-busy=true]") === null &&
+        document.documentElement.scrollHeight > 10 * innerHeight
+      : document.querySelectorAll(selector).length > 20;
+  await vi.waitFor(() => expect(drawn()).toBe(true), { timeout: 10_000 });
   await document.fonts.ready;
   await frames();
 }

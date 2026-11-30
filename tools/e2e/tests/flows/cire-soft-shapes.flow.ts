@@ -29,7 +29,10 @@
  * corner, half its height, so its ends are round; a form field — the guest
  * editor's — is 34px with the same corner, short of a pill, and a boxed button
  * beside one, Delete household and Add guest, is 34px too (`Button`'s `form`).
- * The bar's action, Add household, is the filters' 28px (`Button`'s `sm`). The guest site is not a portal: its
+ * The bar's action, Add household, is the filters' 28px (`Button`'s `sm`). In
+ * the guest editor the flow also chooses Spreadsheet import and then Web editor
+ * at each width, and reads that the view bar's mode switch does not move, the
+ * bar keeps its height, and Add household sits left of the bar's divider. The guest site is not a portal: its
  * fields are the ink fill at the touch size, whose heights the forms checks
  * read; here only their 14px corner is.
  *
@@ -215,6 +218,69 @@ async function atEachWidth(page: Page, measure: (width: number) => Promise<void>
     await page.emulateMedia({ colorScheme: "light" });
     await measure(size.width);
   }
+}
+
+/** Where `target` sits in the window, in px. */
+function boxOf(
+  target: Locator,
+): Promise<{ left: number; right: number; width: number; height: number }> {
+  return target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, width: r.width, height: r.height };
+  });
+}
+
+/**
+ * The Edit view bar holds still as the host changes mode: Add household sits
+ * left of the divider, so leaving the editor for the spreadsheet import takes
+ * it away without sliding the mode switch, and coming back puts it back
+ * without moving the switch either. The bar keeps its height in both modes.
+ * Read at each width; the editor must be open with no unsaved change.
+ */
+async function editBarHoldsStill(flow: Flow, page: Page, addHousehold: Locator): Promise<void> {
+  const bar = page.locator("[data-view-bar]");
+  const divider = bar.locator("[data-bar-divider]");
+  const modes = page.getByRole("radiogroup", { name: "How do you want to edit?" });
+  const where = (b: { left: number; width: number }) => `${b.left},${b.width}`;
+  await atEachWidth(page, async (width) => {
+    await expect(addHousehold).toBeVisible();
+    const editor = await boxOf(modes);
+    const editorBar = await boxOf(bar);
+    const add = await boxOf(addHousehold);
+    flow.check(
+      `edit bar at ${width}: Add household sits left of the divider`,
+      true,
+      add.right <= (await boxOf(divider)).left,
+    );
+    await flow.step(`edit bar at ${width}: choose Spreadsheet import`, async () => {
+      await modes.getByRole("radio", { name: "Spreadsheet import" }).click();
+      await expect(addHousehold).toBeHidden();
+    });
+    flow.check(
+      `edit bar at ${width}: the mode switch stays put in import`,
+      where(editor),
+      where(await boxOf(modes)),
+    );
+    flow.check(
+      `edit bar at ${width}: the bar keeps its height in import`,
+      editorBar.height,
+      (await boxOf(bar)).height,
+    );
+    await flow.step(`edit bar at ${width}: choose Web editor`, async () => {
+      await modes.getByRole("radio", { name: "Web editor" }).click();
+      await expect(addHousehold).toBeVisible();
+    });
+    flow.check(
+      `edit bar at ${width}: the mode switch stays put back in the editor`,
+      where(editor),
+      where(await boxOf(modes)),
+    );
+    flow.check(
+      `edit bar at ${width}: Add household is back left of the divider`,
+      true,
+      (await boxOf(addHousehold)).right <= (await boxOf(divider)).left,
+    );
+  });
 }
 
 /**
@@ -411,6 +477,7 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   await flow.step("shoot the guest editor", () =>
     shootAll(page, "host-guest-editor", hostTheme(page)),
   );
+  await editBarHoldsStill(flow, page, addHousehold);
 
   const rsvpSearch = page.getByRole("searchbox", { name: /^Search .+ guests$/ });
   await flow.step("open the RSVP table", async () => {

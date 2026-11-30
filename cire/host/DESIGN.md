@@ -2461,8 +2461,10 @@ owner's download in the first row; the slim search, the reply filter and the
 reply key in the second; on a phone the search, the sort select, the key and
 the download in the second and the reply filter in a third.
 Households: the count and the search in the first row, and on a phone the
-search alone. Edit: a divider, the mode switch and Add household, icons alone
-below 36rem. "Showing n of m" and the tallies stay in the panel, under the bar.
+search alone. Edit: Add household, a divider and the mode switch, icons alone
+below 36rem. Add household comes first in the document as on screen, so Tab
+meets it where the eye does; choosing Spreadsheet import takes it away, and the
+right-aligned switch stays where it was rather than sliding over by its width. "Showing n of m" and the tallies stay in the panel, under the bar.
 Measured with the third phone row, the phone RSVP stack is 185px of its 200.
 
 **One variant, chosen by the panel.** A view names the narrowest panel its wide
@@ -2538,6 +2540,36 @@ sideways at any width — the guest editor, which grows a column per event —
 with `pin` on `Th` and `Td` (`top`, `top-start`, `start`) where its box also
 scrolls down. Pin a column only where the box can scroll sideways: each pinned
 cell costs every scrolled frame.
+
+### Long lists draw near the screen
+
+A list that can run to hundreds of rows — the households — draws only the rows
+near the screen: a box as tall as the whole list, with those rows drawn at their
+places in it, and the rest drawn as the page reaches them (`lib/window-list.ts`,
+on `@tanstack/solid-virtual`). The page still scrolls the window, the scrollbar
+is the whole list's, and each row's own sticky bar still holds under the stuck
+stack while its row is on screen. What it keeps:
+
+- **No row jumps.** The row across the foot of the stuck stack is where the
+  reader is, and stays put as rows above it are drawn and measured, as the
+  page scrolls up, and as the panel crosses its narrow line.
+- **Focus is never dropped.** The row holding focus stays drawn wherever the
+  page goes, with one row either side, so Tab and Shift+Tab always have a next
+  row to go to and a dialog gives focus back to a control still in the page. A
+  row whose menu or dialog is open stays drawn too.
+- **The order is the list's.** Rows sit in the document in list order, placed
+  with `top`, never a transform: Tab follows the screen, and a row is never a
+  stacking context for the bar that sticks inside it.
+- **Print draws every row**, in the page's flow.
+- **A screen reader is told there is more.** A line before the list, read in
+  place and not announced as the page scrolls, names the rows drawn and the
+  total: "Showing households 1–12 of 300; scroll or Tab for more". A search
+  says how many match, once.
+
+The cost, the owner's choice on englishstreetventures/osn#2602 ("Virtualise the
+lists"): the browser's find in page no longer finds a row that is not drawn. The
+list's own search does. Today only the households are drawn this way; the guest
+editor's cards are next (englishstreetventures/osn#2602).
 
 ### A column head that sorts
 

@@ -55,6 +55,7 @@ import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
+import { revealWhere } from "../test-support/reveal";
 
 const DIR = "__screenshots__/GuestsLook.browser.test.tsx";
 const SIZES = [
@@ -102,9 +103,17 @@ async function open(sub: string, width: number, height: number, theme: string) {
       : sub === "edit"
         ? "[data-card-head]"
         : 'tbody > tr, ul[aria-label^="Replies"] > li';
+  // The household list draws only the households near the screen: it is in
+  // once a few are drawn and the page is as long as all 300.
+  const drawn = () =>
+    sub === "list"
+      ? document.querySelectorAll(marker).length > 2 &&
+        document.querySelector("[aria-busy=true]") === null &&
+        document.documentElement.scrollHeight > 10 * innerHeight
+      : document.querySelectorAll(marker).length >= 20;
   await vi.waitFor(
     () => {
-      if (document.querySelectorAll(marker).length < 20) throw new Error("not drawn");
+      if (!drawn()) throw new Error("not drawn");
     },
     { timeout: 10_000 },
   );
@@ -208,12 +217,13 @@ describe.runIf(import.meta.env.VITE_GUESTS_LOOK === "1")("the Guests views, draw
 
       it(`household crop at ${width}, ${theme}`, async () => {
         await open("list", width, height, theme);
-        const groups = [...document.querySelectorAll<HTMLElement>("[role=group][aria-labelledby]")];
-        const long =
-          groups.find(
-            (g) =>
-              g.textContent?.includes("Wolfeschlegel") && g.textContent.includes("Plus-one of"),
-          ) ?? groups.find((g) => g.textContent?.includes("Wolfeschlegel"))!;
+        // The list draws only the households near the screen: scroll to one.
+        const long = await revealWhere(
+          (g) =>
+            g.textContent?.includes("Wolfeschlegel") === true &&
+            g.textContent.includes("Plus-one of"),
+          "[role=group][aria-labelledby]",
+        );
         await bringUnderStack(long);
         const r = long.getBoundingClientRect();
         await shot(`crop-longname-households-${width}-${theme}`, {
