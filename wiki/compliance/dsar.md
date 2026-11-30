@@ -94,12 +94,12 @@ Auth: bearer access token + step-up token. Rate-limit: 1 export per 24 h per acc
 
 ### Art. 16 — Rectification
 
-Two fields are user-editable in `@musubi/social`, both in Settings → Security:
+Two fields are user-editable in `@musubi/social`, both on the Security tab of Settings:
 
-- **The account's email.** "Change email" mails a link to the new address; once its reader picks the number the tab shows, the person confirms it's them with a passkey or a link to the current address (`email_change` step-up, [[step-up]]), and the account moves. The change revokes every other session, mails the old address, and is recorded in `email_changes` (two changes in 7 days at most; [[email-links#Email change]]). Settings → Account says where to change it.
+- **The account's email.** "Change email" mails a link to the new address; once its reader picks the number the tab shows, the person confirms it's them with a passkey or a link to the current address (`email_change` step-up, [[step-up]]), and the account moves. The change revokes every other session, mails the old address, and is recorded in `email_changes` (two changes in 7 days at most; [[email-links#Email change]]). Settings' Account tab says where to change it.
 - **A passkey's name**, whose default the server sets at enrolment from fixed words (the authenticator's kind, the enrolling browser's coarse User-Agent label, or "Passkey", numbered on a clash).
 
-A profile's handle and display name are user-supplied, set when the profile is made, and neither Musubi nor osn-api offers an edit of them (`osn/api/src/routes/profile.ts` creates and deletes profiles only). Until englishstreetventures/osn#2624 brings an edit of the display name, a person corrects either by adding a profile with the right handle and name and deleting the old one, in Settings → Profile; that starts the profile over. A request by email to correct one is answered with that path, within the deadlines above. Handles are not changed, by design. No route sets a profile's avatar, so there is no avatar to correct.
+A profile's handle and display name are user-supplied, set when the profile is made, and neither Musubi nor osn-api offers an edit of them (`osn/api/src/routes/profile.ts` creates and deletes profiles only). Until englishstreetventures/osn#2624 brings an edit of the display name, a person corrects either by adding a profile with the right handle and name and deleting the old one, on Settings' Profile tab; that starts the profile over. A request by email to correct one is answered with that path, within the deadlines above. Handles are not changed, by design. No route sets a profile's avatar, so there is no avatar to correct.
 
 `security_events` metadata and `sessions.ua_label` are observed facts, not user-supplied data; the rectification right over them is narrower under GDPR Recital 65 ("inaccuracy" must be the data itself). Document the refusal under "Refusals" if challenged.
 

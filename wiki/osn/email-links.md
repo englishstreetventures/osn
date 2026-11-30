@@ -494,7 +494,7 @@ before it mails, reads, replaces or spends anything
   per-address counter as sign-up's links (`registration_link_lockout`, three in
   24 hours), so a mailbox that turns down links stops getting them. Resends:
   3 a day per mailbox (`linkResendCap`, counted apart from step-up's).
-- **The UI** is `ChangeEmailForm`, last on Musubi's Settings → Security: the
+- **The UI** is `ChangeEmailForm`, last on the Security tab of Musubi's Settings: the
   new address, `CheckEmailView` with "Start again", then `StepUpDialog` for
   `email_change`. A failed complete goes back to the wait, whose poll says
   whether the request can be completed again (step up again, in a new sheet
