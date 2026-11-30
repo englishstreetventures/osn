@@ -1,14 +1,16 @@
 import { AuthHeader } from "@osn/auth-ui/AuthHeader";
 import { HANDLE_HINT } from "@osn/auth-ui/handle-copy";
+import { writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { hasPendingSignUp } from "@osn/auth-ui/pending-sign-up";
 import type { AuthorizeContext, PublicProfile } from "@osn/client";
 import { AuthorizeError, describeAuthError } from "@osn/client";
-import { Button } from "@shared/ui/ui/button";
+import { clsx } from "@shared/ui/lib/utils";
+import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Chip } from "@shared/ui/ui/chip";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
-import { useSearchParams } from "@solidjs/router";
+import { A, useSearchParams } from "@solidjs/router";
 import {
   createMemo,
   createResource,
@@ -29,6 +31,7 @@ import { ProfileChoice, ProfileIdentity, ProfileRow } from "../components/Profil
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { PRODUCT_NAME } from "../lib/auth";
 import { authorizeClient } from "../lib/authorize";
+import { usePageTitle } from "../lib/page-title";
 import { safeAvatarUrl } from "../lib/utils";
 
 /**
@@ -42,9 +45,9 @@ import { safeAvatarUrl } from "../lib/utils";
  * Rules this page must not break (see [[authorize-ui]]):
  *   - never render an OAuth parameter out of its own URL;
  *   - `redirectTo` is opaque — assign it verbatim, never parse or rewrite it;
- *   - a denial is a decision — Cancel posts `approved: false` rather than
- *     abandoning the request for the rest of its 10-minute life, and the
- *     deletion screen's Back to <app>, which has no profile to post, declines;
+ *   - a denial is a decision — every Cancel, and the deletion screen's Back
+ *     to <app>, declines through `/authorize/decline` rather than abandoning
+ *     the request for the rest of its 10-minute life;
  *   - nothing from the context is persisted locally.
  */
 
@@ -136,6 +139,49 @@ const SCREEN_ANNOUNCEMENT = {
 } satisfies Record<Screen, string | null>;
 
 /**
+ * Each screen's name in the browser tab, the history entry and a bookmark,
+ * then " · Musubi" (`usePageTitle`). None names the app: those are the app's
+ * own words, and the screen's `h1` already carries them. The sign-in screen
+ * names the half of its panel on screen (`SIGN_UP_TITLE`).
+ */
+const SCREEN_TITLE = {
+  loading: "Checking this request",
+  signedOut: "Sign in",
+  account: "Choose an account",
+  picker: "Choose a profile",
+  consent: "Review access",
+  deletion: "Your account is set to be deleted",
+  redirecting: "Taking you back",
+  dead: "Request ended",
+  error: "Could not load this request",
+} satisfies Record<Screen, string>;
+
+/** The sign-in screen's title while its panel shows sign-up. */
+const SIGN_UP_TITLE = "Create your account";
+
+/**
+ * The one sentence for a request that has been used or has expired, or that
+ * this browser never held: the server answers all three alike, on purpose.
+ * Every ending that comes from such a request leads with it.
+ */
+const USED_OR_EXPIRED = "This request has already been used or has expired.";
+
+/**
+ * How the page ended: its heading, and what to say before "Go back to <app>
+ * and start again.", if anything.
+ */
+type Ending = { heading: string; lead?: string };
+
+const ENDINGS = {
+  invalidLink: { heading: "This sign-in link is not valid." },
+  invalidClient: { heading: "This app is no longer able to sign you in." },
+  tooManySignIns: {
+    heading: "This app keeps asking for a newer sign-in than we can provide.",
+  },
+  stillPending: { heading: "Your account is back, but this sign-in can't carry on." },
+} satisfies Record<string, Ending>;
+
+/**
  * What the screen's one notice slot says: guidance in the secondary ink
  * (`info`), or a failure in the danger ink.
  */
@@ -180,11 +226,14 @@ export function AuthorizePage() {
 
   const [chosenId, setChosenId] = createSignal<string | null>(null);
   const [pickerOpen, setPickerOpen] = createSignal(false);
-  const [submitting, setSubmitting] = createSignal(false);
+  // The call a screen's button has out: Allow's decision, or Cancel's decline.
+  // That button is busy; every other action on the screen is disabled.
+  const [deciding, setDeciding] = createSignal<"allow" | "cancel" | null>(null);
+  const submitting = () => deciding() !== null;
   const [redirecting, setRedirecting] = createSignal(false);
-  // Set when the decision came back `login_required` / `unauthorized`: the
-  // parked request is still alive, so we re-authenticate and post the SAME
-  // request id again rather than restarting the flow.
+  // Set when Allow came back `login_required` / `unauthorized`: the parked
+  // request is still alive, so we re-authenticate and post the SAME request id
+  // again rather than restarting the flow.
   const [reauth, setReauth] = createSignal(false);
   // How many times the decision has bounced back `login_required` after a fresh
   // sign-in. A relying party with a tiny `max_age` can make every replay fail
@@ -213,12 +262,18 @@ export function AuthorizePage() {
   // "Use another account" was pressed: the sign-in panel shows over a live
   // session, with a way back to the account screen.
   const [switching, setSwitching] = createSignal(false);
-  const [pending, setPending] = createSignal<boolean | null>(null);
+  // An Allow held through a fresh sign-in, to be replayed once it lands. A
+  // refusal is never held: Cancel declines, which asks for no session.
+  const [approvalHeld, setApprovalHeld] = createSignal(false);
+  // What the sign-in panel reports: the half on screen (null while its code
+  // loads or once it is gone), and whether it holds a recovery session.
+  const [panelShown, setPanelShown] = createSignal<"register" | "signIn" | null>(null);
+  const [holdingRecovery, setHoldingRecovery] = createSignal(false);
   // The account was kept on the deletion screen here: if the request has
   // expired by the time the page reads it again, the ending says the account
   // is back all the same.
   const [keptHere, setKeptHere] = createSignal(false);
-  const [fatal, setFatal] = createSignal<string | null>(null);
+  const [fatal, setFatal] = createSignal<Ending | null>(null);
   const [notice, setNotice] = createSignal<PageNotice | null>(null);
   // The picker's choice before Continue fixes it. Arrow keys move a radio as
   // they choose it, so the picker must not leave on a change.
@@ -259,16 +314,24 @@ export function AuthorizePage() {
    */
   const clientName = createMemo<string | null>((last) => ctx()?.client.name ?? last, null);
 
-  const deadMessage = createMemo(() => {
+  /**
+   * A request that is used, expired or another browser's. After a keep on
+   * the deletion screen the ending says the account is back all the same.
+   */
+  const usedOrExpired = (): Ending =>
+    keptHere()
+      ? { heading: USED_OR_EXPIRED, lead: "Your account is back." }
+      : { heading: USED_OR_EXPIRED };
+
+  /** The ending a terminal refusal of this request brings. */
+  const endingFor = (err: AuthorizeError): Ending =>
+    err.code === "invalid_client" ? ENDINGS.invalidClient : usedOrExpired();
+
+  const ending = createMemo((): Ending | null => {
     if (fatal()) return fatal();
-    if (requestId() === null) return "This sign-in link is not valid.";
+    if (requestId() === null) return ENDINGS.invalidLink;
     const err = context.error;
-    if (err instanceof AuthorizeError && err.terminal) {
-      if (err.code === "invalid_client") return "This app is no longer able to sign you in.";
-      return keptHere()
-        ? "Your account is back, but this sign-in has expired."
-        : "This sign-in request has expired.";
-    }
+    if (err instanceof AuthorizeError && err.terminal) return endingFor(err);
     return null;
   });
 
@@ -288,7 +351,7 @@ export function AuthorizePage() {
   // whole page hangs off — computed once per change, not once per branch.
   const screen = createMemo((): Screen => {
     if (redirecting()) return "redirecting";
-    if (deadMessage()) return "dead";
+    if (ending()) return "dead";
     if (loadError()) return "error";
     if (context.loading || !ctx()) return "loading";
     const fresh = reason() === "login" || reason() === "create";
@@ -304,6 +367,13 @@ export function AuthorizePage() {
     if (showPicker()) return "picker";
     return "consent";
   });
+
+  // The sign-in screen's half: the panel's own report once it is in, else
+  // the half it will open on.
+  const shownHalf = () => panelShown() ?? panelMode();
+  usePageTitle(() =>
+    screen() === "signedOut" && shownHalf() === "register" ? SIGN_UP_TITLE : SCREEN_TITLE[screen()],
+  );
 
   // Set by the error card's Try again. A failed load keeps `context.error`
   // until the next try settles, so the card stays up through a retry. Its
@@ -328,39 +398,36 @@ export function AuthorizePage() {
   /** A retryable failure — the request survives, the page does not restart. */
   function softFail(message: string) {
     setNotice({ tone: "danger", text: message });
-    setSubmitting(false);
+    setDeciding(null);
   }
 
-  async function decide(approved: boolean) {
+  /** Allow: the profile on screen, posted as the decision. */
+  async function allow() {
     const id = requestId();
     const profileId = selectedId();
     if (!id || !profileId || submitting()) return;
-    setSubmitting(true);
+    setDeciding("allow");
     setNotice(null);
     try {
       const { redirectTo } = await authorizeClient.submitDecision({
         requestId: id,
         profileId,
-        approved,
+        approved: true,
       });
       setRedirecting(true);
       navigateTo(redirectTo);
     } catch (err) {
       if (err instanceof AuthorizeError) {
         if (err.terminal) {
-          setFatal(
-            err.code === "invalid_client"
-              ? "This app is no longer able to sign you in."
-              : "This sign-in request has expired.",
-          );
-          setSubmitting(false);
+          setFatal(endingFor(err));
+          setDeciding(null);
           return;
         }
         if (err.code === "access_denied") {
           // The account's deletion is pending (asked for since this screen
           // loaded): the request is still alive, and reading it again shows
           // the deletion screen.
-          setSubmitting(false);
+          setDeciding(null);
           void refetch();
           return;
         }
@@ -368,21 +435,57 @@ export function AuthorizePage() {
           // A fresh sign-in already didn't satisfy the freshness demand this
           // many times — stop looping and end the flow.
           if (reauthCount() >= MAX_REAUTH_ATTEMPTS) {
-            setFatal(
-              "This app keeps asking for a newer sign-in than we can provide. Go back to the app and try again.",
-            );
-            setSubmitting(false);
+            setFatal(ENDINGS.tooManySignIns);
+            setDeciding(null);
             return;
           }
           setReauthCount((n) => n + 1);
           // Hold the answer; replay it once the fresh session exists.
-          setPending(approved);
+          setApprovalHeld(true);
           setReauth(true);
-          setSubmitting(false);
+          setDeciding(null);
           setNotice({ tone: "info", text: "Please sign in again to continue." });
           return;
         }
       }
+      softFail(describeAuthError(err));
+    }
+  }
+
+  /**
+   * Back to the app with a refusal: `/authorize/decline`, which needs the
+   * request's binding cookie and nothing else, so no screen asks for a
+   * session, or a fresher one, just to say no. A request already gone ends
+   * the flow here; any other failure is thrown to the caller, which says so
+   * where it was pressed. Leaving ends a recovery link's wait this tab holds,
+   * as the recovery view's own Back does, so the next sign-in here does not
+   * open on it.
+   */
+  async function decline(): Promise<void> {
+    const id = requestId();
+    if (!id) return;
+    try {
+      const { redirectTo } = await authorizeClient.decline(id);
+      writeStoredWait(null);
+      setRedirecting(true);
+      navigateTo(redirectTo);
+    } catch (err) {
+      if (err instanceof AuthorizeError && err.terminal) {
+        setFatal(endingFor(err));
+        return;
+      }
+      throw err;
+    }
+  }
+
+  /** Cancel, on every screen that decides: busy while the decline is out. */
+  async function cancel() {
+    if (submitting()) return;
+    setDeciding("cancel");
+    setNotice(null);
+    try {
+      await decline();
+    } catch (err) {
       softFail(describeAuthError(err));
     }
   }
@@ -401,13 +504,13 @@ export function AuthorizePage() {
     setSignedInHere(true);
     setNotice(null);
     const before = new Set(profiles().map((p) => p.id));
-    const answer = pending();
-    setPending(null);
+    const held = approvalHeld();
+    setApprovalHeld(false);
     await refetch();
     if (!sameProfileSet(before, profiles())) {
       setChosenId(null);
       setPickerChoice(null);
-      if (answer !== null) {
+      if (held) {
         setNotice({
           tone: "info",
           text: "You signed in as a different account — check this before continuing.",
@@ -415,28 +518,7 @@ export function AuthorizePage() {
       }
       return;
     }
-    if (answer !== null) await decide(answer);
-  }
-
-  /**
-   * Back to the app from the deletion screen: a refusal with no profile,
-   * which sends the app what a Cancel sends. A request already gone ends the
-   * flow here; any other failure goes back to the screen, which says so.
-   */
-  async function backToApp() {
-    const id = requestId();
-    if (!id) return;
-    try {
-      const { redirectTo } = await authorizeClient.decline(id);
-      setRedirecting(true);
-      navigateTo(redirectTo);
-    } catch (err) {
-      if (err instanceof AuthorizeError && err.terminal) {
-        setFatal("This sign-in request has expired.");
-        return;
-      }
-      throw err;
-    }
+    if (held) await allow();
   }
 
   /**
@@ -457,7 +539,7 @@ export function AuthorizePage() {
     // pending; this page reads the account itself. Should the two still
     // disagree, it stops here rather than hand back and forth without end.
     if (ctx()?.pendingDeletion) {
-      setFatal("Your account is back, but this sign-in can't carry on.");
+      setFatal(ENDINGS.stillPending);
     }
   }
 
@@ -523,21 +605,39 @@ export function AuthorizePage() {
         </Match>
 
         <Match when={screen() === "dead"}>
-          <Card padding="lg" class="flex flex-col gap-2">
-            <h1 class="text-foreground text-title font-medium">{deadMessage()}</h1>
-            <p class="text-muted-foreground text-body">
-              <Show when={clientName()} fallback="Go back to the app you came from and try again.">
-                {(name) => (
-                  <>
-                    Go back to{" "}
-                    <span class="wrap-anywhere" translate="no">
-                      {name()}
-                    </span>{" "}
-                    and start again.
-                  </>
-                )}
-              </Show>
-            </p>
+          {/* The load-error card's shape: the ending and what to do, then
+              one way on, to Musubi itself. No retry: the request cannot be
+              revived, and the app it came from is not ours to link. */}
+          <Card padding="lg" class="flex flex-col gap-6">
+            <div class="flex flex-col gap-2">
+              <h1 class="text-foreground text-title font-medium">{ending()?.heading}</h1>
+              <p class="text-muted-foreground text-body">
+                <Show when={ending()?.lead}>{(lead) => <>{lead()} </>}</Show>
+                <Show
+                  when={clientName()}
+                  fallback="Go back to the app you came from and start again."
+                >
+                  {(name) => (
+                    <>
+                      Go back to{" "}
+                      <span class="wrap-anywhere" translate="no">
+                        {name()}
+                      </span>{" "}
+                      and start again.
+                    </>
+                  )}
+                </Show>
+              </p>
+            </div>
+            <A
+              href="/"
+              class={clsx(
+                buttonVariants({ variant: "secondary", size: "lg" }),
+                "w-full max-md:h-11",
+              )}
+            >
+              Go to {PRODUCT_NAME}
+            </A>
           </Card>
         </Match>
 
@@ -567,7 +667,9 @@ export function AuthorizePage() {
               holds the slot. */}
           <div class="mt-6 flex flex-col gap-4">
             <NoticeSlot notice={notice() ?? (switching() ? ANOTHER_ACCOUNT : null)} />
-            <div>
+            {/* Out of reach while Cancel's decline is out, so nothing in the
+                panel starts while the page leaves. */}
+            <div inert={deciding() === "cancel" || undefined}>
               <Suspense fallback={<SignInLoading mode={panelMode()} />}>
                 {/* `reason` is advisory — it only picks which half of the panel
                     leads. The server re-derives every requirement at decision
@@ -581,11 +683,36 @@ export function AuthorizePage() {
                     someone who has just made one, which reads as the flow having thrown
                     the new account away. Once a ceremony has happened on this
                     page, the way forward is signing in. */}
-                <AuthorizeSignIn initialMode={panelMode()} onSuccess={() => void afterSignIn()} />
+                <AuthorizeSignIn
+                  initialMode={panelMode()}
+                  onSuccess={() => void afterSignIn()}
+                  onModeChange={setPanelShown}
+                  onHoldChange={setHoldingRecovery}
+                />
               </Suspense>
             </div>
           </div>
-          <Show when={switching()}>
+          <Show
+            when={switching()}
+            fallback={
+              // The way back to the app, as Cancel is on every screen that
+              // decides. Only on sign-in's half: sign-up's own "Sign in
+              // instead" leads here, and sign-up keeps its way out disabled
+              // while it sends or waits, which this button could not follow.
+              // Never while a recovery session is held, which leaving loses.
+              <Show when={shownHalf() === "signIn" && !holdingRecovery()}>
+                <Button
+                  variant="secondary"
+                  size="lg"
+                  class="mt-6 w-full max-md:h-11"
+                  busy={deciding() === "cancel"}
+                  onClick={() => void cancel()}
+                >
+                  {deciding() === "cancel" ? "Cancelling…" : "Cancel"}
+                </Button>
+              </Show>
+            }
+          >
             {/* A sign-in can set the new session cookie before it reports
                 success, so the account screen re-reads who is signed in
                 rather than trusting what it showed before. */}
@@ -611,7 +738,7 @@ export function AuthorizePage() {
           <ClientCard context={ctx()} />
           <div class="mt-6">
             <DeletionScreen
-              app={{ name: clientName() ?? "the app", back: backToApp }}
+              app={{ name: clientName() ?? "the app", back: decline }}
               onKept={() => void afterKeep()}
               onSignedOut={afterDeletionSignOut}
             />
@@ -656,7 +783,7 @@ export function AuthorizePage() {
             <Button
               size="lg"
               class="w-full max-md:h-11"
-              disabled={!selected()}
+              disabled={submitting() || !selected()}
               onClick={confirmAccount}
             >
               Continue
@@ -674,15 +801,7 @@ export function AuthorizePage() {
               Use another account
             </Button>
             {/* A denial is a decision, here as on every other screen. */}
-            <Button
-              variant="secondary"
-              size="lg"
-              class="w-full max-md:h-11"
-              disabled={submitting()}
-              onClick={() => void decide(false)}
-            >
-              Cancel
-            </Button>
+            <CancelButton deciding={deciding()} onClick={() => void cancel()} />
           </Actions>
         </Match>
 
@@ -710,8 +829,7 @@ export function AuthorizePage() {
             </p>
           </Show>
           {/* A decline path from the picker too: without it, refusing means
-              abandoning the tab, which leaves the request alive for its TTL.
-              Deny grants nothing, so the profile it posts is harmless. */}
+              abandoning the tab, which leaves the request alive for its TTL. */}
           <Actions notice={notice()}>
             <Button
               size="lg"
@@ -721,15 +839,7 @@ export function AuthorizePage() {
             >
               Continue
             </Button>
-            <Button
-              variant="secondary"
-              size="lg"
-              class="w-full max-md:h-11"
-              disabled={submitting()}
-              onClick={() => void decide(false)}
-            >
-              Cancel
-            </Button>
+            <CancelButton deciding={deciding()} onClick={() => void cancel()} />
           </Actions>
         </Match>
 
@@ -774,30 +884,66 @@ export function AuthorizePage() {
           </Show>
 
           <Actions notice={notice()}>
+            {/* Busy for its own wait; the other reason, a profile off
+                screen, applies only while idle (DESIGN.md §Busy buttons). */}
             <Button
               size="lg"
               class="w-full max-md:h-11"
-              disabled={submitting() || !selected()}
-              onClick={() => void decide(true)}
+              busy={deciding() === "allow"}
+              disabled={deciding() === "cancel" || (deciding() === null && !selected())}
+              onClick={() => void allow()}
             >
-              Allow
+              {deciding() === "allow" ? "Allowing…" : "Allow"}
             </Button>
-            <Button
-              variant="secondary"
-              size="lg"
-              class="w-full max-md:h-11"
-              disabled={submitting()}
-              onClick={() => void decide(false)}
-            >
-              Cancel
-            </Button>
+            <CancelButton deciding={deciding()} onClick={() => void cancel()} />
           </Actions>
           <p class="text-muted-foreground text-meta mt-3 text-center">
             You can undo this later in your {PRODUCT_NAME} settings.
           </p>
         </Match>
       </Switch>
+      {/* The legal pages, under every screen. Each opens in a tab of its own,
+          as sign-up's links do, so the request on this one keeps its place;
+          `noreferrer` keeps this address, request id and all, off the
+          request for the page. */}
+      <footer class="mt-10 flex justify-center">
+        <a
+          href="/terms"
+          target="_blank"
+          rel="noopener noreferrer"
+          class={clsx(buttonVariants({ variant: "link", size: "sm" }), "max-md:h-10")}
+        >
+          Terms
+        </a>
+        <a
+          href="/privacy"
+          target="_blank"
+          rel="noopener noreferrer"
+          class={clsx(buttonVariants({ variant: "link", size: "sm" }), "max-md:h-10")}
+        >
+          Privacy
+        </a>
+      </footer>
     </main>
+  );
+}
+
+/**
+ * A screen's Cancel: back to the app with a refusal, busy with "Cancelling…"
+ * while the decline is out, and disabled while Allow's decision is.
+ */
+function CancelButton(props: { deciding: "allow" | "cancel" | null; onClick: () => void }) {
+  return (
+    <Button
+      variant="secondary"
+      size="lg"
+      class="w-full max-md:h-11"
+      busy={props.deciding === "cancel"}
+      disabled={props.deciding === "allow"}
+      onClick={() => props.onClick()}
+    >
+      {props.deciding === "cancel" ? "Cancelling…" : "Cancel"}
+    </Button>
   );
 }
 

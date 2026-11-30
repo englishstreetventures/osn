@@ -510,12 +510,12 @@ describe("the deletion screen on /authorize", () => {
           );
         await openScreen(viewport);
         screen.getByRole("button", { name: "Keep my account" }).click();
-        await screen.findByText("Your account is back, but this sign-in has expired.");
+        await screen.findByText("This request has already been used or has expired.");
         expect(
           screen.getByText(
             (_: string, element: Element | null) =>
               element?.tagName === "P" &&
-              element.textContent === "Go back to Cire and start again.",
+              element.textContent === "Your account is back. Go back to Cire and start again.",
           ),
         ).toBeTruthy();
         await shot("kept-expired", viewport, theme);

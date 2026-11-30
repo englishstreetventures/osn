@@ -2,7 +2,7 @@ import { Register } from "@osn/auth-ui/Register";
 import { SignIn } from "@osn/auth-ui/SignIn";
 import { AuthProvider } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import { createSignal, Show } from "solid-js";
+import { createComputed, createSignal, onCleanup, Show } from "solid-js";
 
 import { osnAuth, PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { loginClient, recoveryClient, registrationClient } from "../lib/authClients";
@@ -31,9 +31,23 @@ export function AuthorizeSignIn(props: {
   onSuccess: () => void;
   /** `"register"` when the app sent `prompt=create`. */
   initialMode?: "signIn" | "register";
+  /**
+   * The half on screen: on mount, on every swap, and `null` once the panel
+   * is gone. Reported as it changes, before the page draws again, so the
+   * page's title and its Cancel never lag the panel.
+   */
+  onModeChange?: (mode: "signIn" | "register" | null) => void;
+  /** Whether sign-in holds a recovery session, which leaving would lose. */
+  onHoldChange?: (held: boolean) => void;
 }) {
   const [mode, setMode] = createSignal<"signIn" | "register">(props.initialMode ?? "signIn");
   const [holdingRecovery, setHoldingRecovery] = createSignal(false);
+  createComputed(() => props.onModeChange?.(mode()));
+  createComputed(() => props.onHoldChange?.(holdingRecovery()));
+  onCleanup(() => {
+    props.onModeChange?.(null);
+    props.onHoldChange?.(false);
+  });
 
   return (
     <AuthProvider auth={osnAuth}>

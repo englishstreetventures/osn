@@ -10,10 +10,10 @@ import "../../src/App.css";
 /**
  * `/authorize` as one layout, screen by screen, in a real browser: each
  * screen that decides draws its one notice slot directly above its actions,
- * holds one Cancel (none on the sign-in screen until its Decline, #2048), and
+ * holds one Cancel (on the way to another account, Back in its place), and
  * leads with the app's name as an `h1` larger than every other heading (the
  * owner's D2). Each screen's notice is raised the way the page raises it: a
- * decision that fails, drawn in the danger ink, or one that asks for a fresh
+ * decision or a Cancel that fails, drawn in the danger ink, or one that asks for a fresh
  * sign-in, drawn in the info tone's secondary ink; on the way to another
  * account the slot carries the guidance, in the info tone. Then the spacing
  * DESIGN.md §Layout and §Choices fix, read off the rendered page at 390 and
@@ -26,13 +26,14 @@ const api = vi.hoisted(() => ({
   submitDecision: (() => Promise.resolve({ redirectTo: "" })) as (body: unknown) => Promise<{
     redirectTo: string;
   }>,
+  decline: (() => new Promise(() => {})) as (id: string) => Promise<{ redirectTo: string }>,
 }));
 
 vi.mock("../../src/lib/authorize", () => ({
   authorizeClient: {
     getContext: () => Promise.resolve(api.context),
     submitDecision: (body: unknown) => api.submitDecision(body),
-    decline: () => new Promise(() => {}),
+    decline: (id: string) => api.decline(id),
   },
 }));
 vi.mock("../../src/lib/auth", () => ({
@@ -114,7 +115,7 @@ function renderAt(search: string) {
   ));
 }
 
-/** A decision that fails without ending the request: the copy map's sentence. */
+/** A decision or a decline that fails without ending the request: the copy map's sentence. */
 const failing = () => Promise.reject(new AuthorizeError("rate_limited", 429, "Too many attempts."));
 
 async function settled() {
@@ -172,7 +173,7 @@ const SCREENS: Screen[] = [
     search: "&reason=select_account",
     context: { profiles: [ada, work], linkedProfileId: "usr_ada" },
     raise: async () => {
-      api.submitDecision = failing;
+      api.decline = failing;
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     },
     ready: () => screen.getByRole("heading", { name: "Signed in as" }),
@@ -186,7 +187,7 @@ const SCREENS: Screen[] = [
     search: "",
     context: { profiles: [ada, work] },
     raise: async () => {
-      api.submitDecision = failing;
+      api.decline = failing;
       await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
     },
     ready: () => screen.getByRole("heading", { name: "Choose a profile" }),
@@ -221,7 +222,7 @@ const SCREENS: Screen[] = [
       await userEvent.click(await screen.findByRole("button", { name: "Allow" }));
     },
     ready: () => screen.getByRole("heading", { name: "Sign in to Musubi" }),
-    cancels: 0,
+    cancels: 1,
     tone: "info",
     after: (next) => next.querySelector("h2")?.textContent,
     expectedAfter: "Sign in to Musubi",
@@ -246,6 +247,7 @@ const SCREENS: Screen[] = [
 beforeEach(async () => {
   await page.viewport(DESKTOP.width, DESKTOP.height);
   document.documentElement.classList.remove("dark");
+  api.decline = () => new Promise(() => {});
 });
 
 afterEach(() => {
@@ -339,6 +341,7 @@ describe.each(SPACED)("/authorize's $name screen, measured", (where) => {
     await page.viewport(viewport.width, viewport.height);
     api.context = context(where.context);
     api.submitDecision = failing;
+    api.decline = failing;
     renderAt(where.search);
     await screen.findByRole("button", { name: "Cancel" });
     await settled();

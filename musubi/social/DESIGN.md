@@ -674,7 +674,12 @@ its three motions that are not a colour or opacity change.
 ## Layout
 
 - Desktop shell (`md+`) = fixed **240px left rail** (`Sidebar.tsx`) +
-  scrollable content.
+  scrollable content. The rail ends with the account (its trigger, or Create
+  account and Sign in), and under it, 8px down and centred, "Terms" and
+  "Privacy", two links standing alone (§Links) to the legal pages, signed in
+  or out. They sit in a `div`, not a `nav`: the rail's one `nav` is the app's
+  own pages. The phone shell carries no legal links yet; a phone reaches both
+  from sign-up's agreement line.
 - **The shell holds still.** Each shell is a lazy chunk, so on a cold load the
   page can paint before its shell arrives. Until it does, `Layout` draws the
   shell's frame in its place: the rail's 240px `aside` with its hairline and
@@ -706,11 +711,18 @@ its three motions that are not a colour or opacity change.
 - **Page title** = the page's `h1` text, then " · Musubi" ("Discover ·
   Musubi"), set by `usePageTitle` (`src/lib/page-title.ts`); "Musubi" alone
   while the head is unknown. An organisation's page names the organisation
-  once it loads and "Organisations" until then, as its `h1` does. The bare
-  routes, `/authorize` and `/verify/:requestId`, keep the plain "Musubi" from
-  `index.html`.
+  once it loads and "Organisations" until then, as its `h1` does.
+  `/verify/:requestId` keeps the plain "Musubi" from `index.html`.
+  `/authorize`, whose `h1` is an app's own words on most screens, names each
+  screen instead ("Choose a profile · Musubi"; the list is under
+  `/authorize`'s screens, below).
 - Bare routes (`/authorize`, `/verify/:requestId`) = no shell; one centred
   column, `max-w-md px-6 py-10`, centred vertically in the viewport.
+  `/authorize` ends its column with a foot, 40px under the screen and centred
+  with it: "Terms" and "Privacy", links standing alone (§Links), `max-md:h-10`,
+  each opening a tab of its own (`rel="noopener noreferrer"`) so the request
+  keeps its place. Short names, so on the sign-up half they stay apart from
+  the agreement line's "Terms of Service" and "Privacy Notice".
   `/verify/:requestId` sets the product name above its card, `gap-6` apart.
 - **`/authorize`'s screens are one layout.** Every screen that decides —
   sign-in, account, picker, consent — leads with the app's client card (its
@@ -728,8 +740,15 @@ its three motions that are not a colour or opacity change.
   column as wide as the page's, 24px under what they act on and 8px apart,
   each `size="lg"` with `max-md:h-11`: the screen's one next step first
   (Continue, Allow), then any other way on ("Use another account",
-  `secondary`), and Cancel last, `secondary`, one per screen. The sign-in
-  screen has no Cancel until it gains a Decline (#2048). The account screen
+  `secondary`), and Cancel last, `secondary`, one per screen. Every Cancel
+  declines the request (`POST /authorize/decline`), which asks for no session,
+  so no screen asks for a sign-in only to say no. On the sign-in screen Cancel
+  sits 24px under the panel, on its sign-in half only: on the sign-up half,
+  `@osn/auth-ui`'s "Sign in instead" is the way back to it, and sign-up keeps
+  that way out disabled while it sends or waits, which a page button could not
+  follow. It is hidden while a recovery session is held, which leaving would
+  lose, and on the way to another account, whose way out is Back. While its
+  decline is out the panel is `inert`. The account screen
   and the picker choose a profile with `ProfileChoice` (§Choices), and leave
   only on Continue: an arrow key moves a radio as it chooses it. The picker
   starts on the profile already in force (the one chosen before Change, or
@@ -739,6 +758,15 @@ its three motions that are not a colour or opacity change.
   is not a choice. On consent, the chosen profile's row carries Change
   (`secondary`, `sm`, `max-md:h-10`) when there are several, and Allow is
   offered only while that row is on screen.
+  Each screen names its tab ("<title> · Musubi"): "Checking this request",
+  "Could not load this request", "Sign in" (or "Create your account" while
+  the panel shows sign-up), "Choose an account", "Choose a profile", "Review
+  access", "Your account is set to be deleted", "Taking you back", "Request
+  ended". No title names the app: the app chose those words, and the `h1`
+  carries them. The E2E flows `musubi-authorize`, `musubi-passkey` and
+  `musubi-account-deletion` read each screen's title they reach, and every
+  screen they reach is shot at 320, 768 and 1440px in both schemes
+  (`screenshots/musubi-surfaces/authorize-*`).
   `tests/pages/AuthorizeScreens.browser.test.tsx` holds each screen's slot,
   its one Cancel and its `h1` at 390 and 1440px in both schemes, and, read
   off the rendered page at both widths, the slot's 16px, the actions' 24px
@@ -1177,6 +1205,15 @@ the step-up sheet, "Generate a new set?" and "Create a new profile".
   `size="lg"` with `max-md:h-11`. On `/verify/:requestId`, Try again is busy
   ("Checking…") while the read runs, the card stays up, and the page's live
   region says the try and, when it fails again, the line.
+- **`/authorize`'s ended card** takes the same shape for a request that
+  cannot go on: its `h1` says which ending, then, 8px down, "Go back to
+  <app> and start again." in the secondary ink (the app you came from, when
+  none was ever named), then 24px to "Go to Musubi", an `<A href="/">` in
+  `secondary` at `size="lg"`, full width with `max-md:h-11` (§Links). No
+  retry: nothing revives the request. A request used, expired or another
+  browser's has one heading wherever the page meets it, "This request has
+  already been used or has expired." (`USED_OR_EXPIRED`), and after a keep
+  on the deletion screen its line opens "Your account is back.".
 - **The deletion flow** asks each app what the account holds there. While it
   does, step 2 draws the loaded list's shape: a card-cornered block for
   "Delete everything" at its height (104.5px from `md`, 124px below it, a
@@ -1248,7 +1285,10 @@ apart by its underline or by standing alone at 500.
   footer, 40px tall below `md`, since a dialog's action is its footer's. Uses:
   `@osn/auth-ui`'s "Lost your passkey?", under the field in the sign-in
   dialog and under Continue on `/authorize`; its recovery steps' "Back";
-  the step-up sheet's "Use another method".
+  the step-up sheet's "Use another method"; and "Terms" and "Privacy" side
+  by side, centred, at the foot of the rail (router `<A>`s, same tab) and of
+  every `/authorize` screen (`<a>`s with `max-md:h-10`, each in a tab of its
+  own), §Layout.
 - **A way to an app's own screen** is an `<a>` wearing
   `buttonVariants({ variant: "secondary", size: "sm" })` with `max-md:h-10`,
   at the start of its card (`self-start`), so its fill, not its words, meets
@@ -1273,7 +1313,9 @@ apart by its underline or by standing alone at 500.
 - **A way back, or to a flow, in a button's look** is an `<A>` wearing that
   button's `buttonVariants`, since it goes to another address: Settings →
   Account's "Delete account…" (`ghostDanger`, `sm`, as the organisation
-  page's Delete is) and the deletion flow's first Cancel (`secondary`, `sm`).
+  page's Delete is), the deletion flow's first Cancel (`secondary`, `sm`), and
+  `/authorize`'s ended card's "Go to Musubi" (`secondary`, `lg`, full width,
+  `max-md:h-11`, §Empty states and failed loads).
 - **The action that ends an error line is neither.** It keeps the line's ink
   and is underlined at rest: `@osn/auth-ui`'s `InlineAction`
   (`@osn/auth-ui/InlineAction`), which draws "Try again" in `ShellNotices`,
@@ -1311,9 +1353,11 @@ orb (§The orb).
   "Checking…", while the recovery-code count is not yet known, stays
   `disabled`. Pressed while a count already shown is read again, Generate is
   busy with the same words: that wait it started.
-- **As it stands.** `/authorize`'s Allow and Cancel are still `disabled` for
-  their wait, with no working label, until its consent screens are finished
-  (#2048).
+- **As it stands.** `/authorize`'s sign-in Cancel cannot see the panel's
+  own waits: `@osn/auth-ui`'s `SignIn` reports no busy state, so while its
+  Continue or a recovery send is out, Cancel stays live, and pressed then it
+  leaves as closing the tab would. Its own decline it does follow: the panel
+  is `inert` while it runs.
 
 Uses in the app: the create-organisation dialog's Create ("Creating…"), the
 edit dialog's Save ("Saving…"), Discover's Connect ("Sending…"), Connected
@@ -1321,7 +1365,8 @@ apps' Revoke ("Revoking…"), `/search`'s Connect ("Sending…") and Accept
 ("Accepting…"), Connections' Accept ("Accepting…"), Decline ("Declining…"),
 Remove ("Removing…"), Cancel ("Cancelling…") and Unblock ("Unblocking…"), a
 roster's Remove ("Removing…"), Try again on a bare route's failed card
-("Checking…"), Settings → Security's Remove, Save, "Add an
+("Checking…"), `/authorize`'s Allow ("Allowing…") and every Cancel there
+("Cancelling…"), Settings → Security's Remove, Save, "Add an
 authenticator app" and Generate while the read they act on is out
 ("Checking…"), Download my data ("Downloading…"), Send me a link
 ("Sending…"), Delete my account ("Deleting…"), an app's request's "Confirm
@@ -1467,7 +1512,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | View | Where | Host file |
 | --- | --- | --- |
 | `SignIn`, `Register` | The sign-in and create-account dialogs: a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
-| `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". While a recovery session is held, "Create one" and the title row's Cancel are hidden, since leaving the view would lose it. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
+| `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". The page's own Cancel, which declines, sits 24px under the panel on `SignIn`'s half. While a recovery session is held, "Create one", the title row's Cancel and the page's Cancel are hidden, since leaving the view would lose it. `AuthorizeSignIn` reports the half on screen and the hold to the page. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
 | `CheckEmailView` | Inside `Register` once its link is sent, and inside `RecoveryLoginForm` once a recovery link is | — |
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
@@ -1476,6 +1521,20 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `SecurityEventsBanner` | The account banner stack, above every signed-in page | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
 | `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
 | `StepUpDialog` | A sheet over the view that opened it — `PasskeysView`, `TotpView`, `RecoveryCodesView` or `SecurityEventsBanner`, or the data download, the account's deletion and its undo, or an app's request on `/confirm/:requestId` (`components/StepUpSheet.tsx`, through `createStepUp` in `lib/step-up.tsx`, which loads the sheet with the passkey ceremony on the first ask) — when an action needs it: as wide as the screen below `md`, a centred card capped at 384px above, as Musubi's dialogs are by default | — |
+
+**osn-api's own page for `/authorize`.** A request osn-api cannot park
+(an unknown client or redirect URI, a rate limit) never reaches Musubi:
+osn-api renders a page on its own origin (`renderAuthorizeErrorPage`,
+`osn/api/src/routes/auth/oidc.ts`). It is drawn as `/authorize`'s ended card,
+in inline CSS, since it cannot load this app's stylesheet: `--background`,
+`--foreground`, `--card`, `--muted-foreground` and `--border` copied from
+`App.css`'s `:root` and `.dark`, the SF Pro stack at 13/18 and -0.15px, the
+`h1` at 14/20 and 500, a 16px-cornered card padded 24px on the hairline, in a
+`28rem` column padded 40px and 24px. Dark unless the system asks for light,
+as `index.html` resolves no preference; a theme chosen here cannot reach that
+origin. Its words name the trouble and never print the error code. A change
+to these colours fails the E2E flow `musubi-authorize`, which compares the
+page's values with `App.css` and what it paints with them.
 
 **When the session ends.** The runtime ends a session when the issuer refuses
 to renew it, and when another tab signs out or signs in to another account.
