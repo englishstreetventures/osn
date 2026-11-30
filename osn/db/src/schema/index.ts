@@ -121,9 +121,12 @@ export const passkeys = sqliteTable(
     transports: text("transports"), // JSON of AuthenticatorTransport[]
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
     /**
-     * User-editable friendly name for this passkey. Defaulted at enrolment
-     * from the `aaguid` lookup ("iCloud Keychain", "Windows Hello", …) and
-     * editable from Settings → Passkeys. Optional: older rows can be null.
+     * User-editable friendly name for this passkey, editable from Settings →
+     * Passkeys. Set at enrolment to a default from fixed words: the kind of
+     * an authenticator off the device ("Security key", "Phone or tablet"),
+     * else the enrolling browser and system ("Safari on iOS"), numbered when
+     * the account already holds that name ("… #2"); `defaultPasskeyLabel` in
+     * `@osn/api`. Null on rows written before the default existed.
      */
     label: text("label"),
     /**
@@ -135,7 +138,8 @@ export const passkeys = sqliteTable(
     /**
      * Authenticator-model UUID from WebAuthn attestation. Not a secret; the
      * FIDO MDS publishes the full list. We keep it so a future migration can
-     * backfill `label` from the MDS name map without re-prompting the user.
+     * name the rows whose `label` is still null from the MDS name map without
+     * re-prompting the user.
      */
     aaguid: text("aaguid"),
     /** WebAuthn `backupEligible` bit — does this authenticator support sync? */

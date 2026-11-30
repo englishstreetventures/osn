@@ -74,6 +74,16 @@ deletion:
   is the emailed recovery link.
   Tests: `osn/api/tests/routes/sign-up-session.test.ts`, and the `/authorize`
   cases in `osn/api/tests/routes/oidc.test.ts`.
+- **Default names.** Every enrolment, sign-up's first passkey and a
+  recovery's included, completes through `completePasskeyRegistration`, which
+  writes the passkey's `label` from fixed words: "Security key" or "Phone or
+  tablet" for an authenticator off the device (`authenticatorAttachment:
+  "cross-platform"`, by its transports), else the coarse User-Agent label of
+  the enrolling request ("Safari on iOS"), else "Passkey", numbered when the
+  account already holds the name ("Chrome on Windows #2")
+  (`osn/api/src/services/auth/passkey-label.ts`). No caller text reaches it.
+  Rows from before it keep a null `label` and their `aaguid`.
+  Tests: `osn/api/tests/routes/passkey-default-name.test.ts`.
 - **Deletion.** `deletePasskey` refuses unconditionally if the delete would
   drop the account below 1 passkey (`osn/api/src/services/auth/passkey-management.ts`). Recovery
   codes are NOT a substitute credential — they are the "my device is gone"
@@ -113,8 +123,10 @@ UI surface (`@osn/auth-ui`):
   first-credential enrolment succeeds.
 - `<PasskeysView>` (`@osn/auth-ui/PasskeysView`) — Settings → Security
   surface. Lists the account's credentials; supports rename (step-up
-  gated), remove (last-passkey guarded; the step-up sheet asks first,
-  titled "Remove {name}?"), and **Add a passkey** (step-up
+  gated), remove (last-passkey guarded: the server refuses it, and the last
+  passkey's Remove is disabled, described by "You can't remove your last
+  passkey." under the list; otherwise the step-up sheet asks first, titled
+  "Remove {name}?"), and **Add a passkey** (step-up
   gated via the same `/passkey/register/*` endpoints the registration
   flow uses). `@musubi/social` mounts it behind a lazy-loaded
   `SecuritySection` so `@simplewebauthn/browser` only ships when the tab

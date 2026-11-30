@@ -41,6 +41,7 @@ import type { AuthContext } from "./context";
 import { AuthError, type CoordinationError, DatabaseError } from "./errors";
 import { genId, MAX_IDENTIFIER_LENGTH, normaliseIdentifier, now, probeAccountId } from "./helpers";
 import { recordAssertion } from "./passkey-counter";
+import { defaultPasskeyLabel } from "./passkey-label";
 import type { ProfilesModule } from "./profiles";
 import type { SecurityEventsModule } from "./security-events";
 import type { SessionsModule } from "./sessions";
@@ -458,6 +459,7 @@ export function createPasskeysModule(
               id: passkeys.id,
               createdAt: passkeys.createdAt,
               provenanceAmr: passkeys.provenanceAmr,
+              label: passkeys.label,
             })
             .from(passkeys)
             .where(eq(passkeys.accountId, accountId)),
@@ -555,6 +557,21 @@ export function createPasskeysModule(
       // and it fires only when there IS a surplus — so the account lands on the
       // ceiling at worst, and the "≥1 passkey" invariant holds by construction
       // rather than by check.
+      // The default name, kept apart from every passkey the account keeps:
+      // one reclaimed in this batch frees its name.
+      const label = defaultPasskeyLabel(
+        {
+          attachment: attestation.authenticatorAttachment,
+          transports: info.credential.transports,
+          uaLabel: eventMeta?.uaLabel,
+        },
+        new Set(
+          passkeyCount
+            .filter((pk) => !reclaimIds.includes(pk.id))
+            .flatMap((pk) => (pk.label === null ? [] : [pk.label])),
+        ),
+      );
+
       const reclaimStatements: BatchItem<"sqlite">[] =
         reclaimIds.length > 0
           ? [
@@ -592,7 +609,7 @@ export function createPasskeysModule(
                 ? JSON.stringify(info.credential.transports)
                 : null,
               createdAt: ts,
-              label: null,
+              label,
               // An entry parked before this column existed carries no
               // provenance. Stamp the most restrictive value rather than
               // failing a ceremony the user is halfway through: a credential
