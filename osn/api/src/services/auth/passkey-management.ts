@@ -21,6 +21,7 @@ import { genId, PasskeyLabelSchema } from "./helpers";
 import type { SecurityEventsModule } from "./security-events";
 import type { SessionsModule } from "./sessions";
 import type { PasskeySummary, SessionMeta } from "./types";
+import { storedTransports } from "./webauthn-options";
 
 export function createPasskeyManagementModule(
   ctx: AuthContext,
@@ -73,7 +74,7 @@ export function createPasskeyManagementModule(
           id: row.id,
           label: row.label,
           aaguid: row.aaguid,
-          transports: row.transports ? (JSON.parse(row.transports) as string[]) : null,
+          transports: storedTransports(row.transports) ?? null,
           backupEligible: row.backupEligible,
           backupState: row.backupState,
           createdAt: Math.floor(row.createdAt.getTime() / 1000),

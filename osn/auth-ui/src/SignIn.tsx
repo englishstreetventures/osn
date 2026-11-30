@@ -67,6 +67,8 @@ interface SignInBaseProps {
    * gate on the explicit begin call. Omitted/blank ⇒ no widget, no gate.
    */
   turnstileSiteKey?: string;
+  /** Colour scheme of the Turnstile challenge: the host's theme, else the device's (`"auto"`). */
+  turnstileTheme?: "light" | "dark" | "auto";
   /** Product name shown in this dialog's copy — e.g. "Musubi". */
   productName: string;
   /**
@@ -437,6 +439,7 @@ export function SignIn(props: SignInProps) {
             {/* Turnstile challenge — renders only when a sitekey is provided. */}
             <TurnstileWidget
               siteKey={props.turnstileSiteKey}
+              theme={props.turnstileTheme}
               onToken={setTurnstileToken}
               onReady={(c) => (resetTurnstile = c.reset)}
               alternative="Signing in with a recovery code doesn't need this challenge: choose “Lost your passkey?”."
@@ -481,6 +484,7 @@ export function SignIn(props: SignInProps) {
           registrationClient={props.registrationClient}
           runPasskeyRegistration={props.runPasskeyRegistration}
           turnstileSiteKey={props.turnstileSiteKey}
+          turnstileTheme={props.turnstileTheme}
           productName={props.productName}
           onSuccess={() => {
             // The recovery form calls this once its session is published.

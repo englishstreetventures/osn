@@ -205,8 +205,9 @@ export const REDACT_KEYS: ReadonlySet<string> = new Set(
     "attestation",
     // User-chosen free-text nickname for a passkey
     // (osn/db/src/schema/index.ts → passkeys.label; PATCH /passkeys/:id body).
-    // Labels default to "iCloud Keychain"-style model names but are editable;
-    // an operator-readable log of "Mom's old iPad" is a privacy regression.
+    // Labels default to the enrolling device's kind or browser ("Safari on
+    // iOS") but are editable; an operator-readable log of "Mom's old iPad" is
+    // a privacy regression.
     "passkeyLabel",
     "passkey_label",
 

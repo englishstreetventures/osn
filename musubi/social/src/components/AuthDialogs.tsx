@@ -8,6 +8,7 @@ import { createEffect, createSignal, onMount } from "solid-js";
 
 import { PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { registrationClient, loginClient, recoveryClient } from "../lib/authClients";
+import { resolvedTheme } from "../lib/theme";
 import { runPasskeyRegistrationDeferred } from "../lib/webauthn-registration-deferred";
 import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
 
@@ -105,6 +106,7 @@ export function AuthDialogs(props: {
             host="dialog"
             client={registrationClient}
             turnstileSiteKey={TURNSTILE_SITEKEY}
+            turnstileTheme={resolvedTheme()}
             productName={PRODUCT_NAME}
             legal={{ termsHref: "/terms", privacyHref: "/privacy" }}
             onCancel={() => props.onShowRegisterChange(false)}
@@ -133,6 +135,7 @@ export function AuthDialogs(props: {
             registrationClient={registrationClient}
             runPasskeyRegistration={runPasskeyRegistrationDeferred}
             turnstileSiteKey={TURNSTILE_SITEKEY}
+            turnstileTheme={resolvedTheme()}
             productName={PRODUCT_NAME}
             onCancel={() => props.onShowSignInChange(false)}
             onSuccess={() => props.onShowSignInChange(false)}

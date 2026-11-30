@@ -6,6 +6,7 @@ import { createComputed, createSignal, onCleanup, Show } from "solid-js";
 
 import { osnAuth, PRODUCT_NAME, TURNSTILE_SITEKEY } from "../lib/auth";
 import { loginClient, recoveryClient, registrationClient } from "../lib/authClients";
+import { resolvedTheme } from "../lib/theme";
 import { runPasskeyRegistrationDeferred } from "../lib/webauthn-registration-deferred";
 
 /**
@@ -62,6 +63,7 @@ export function AuthorizeSignIn(props: {
               client={loginClient}
               recoveryClient={recoveryClient}
               turnstileSiteKey={TURNSTILE_SITEKEY}
+              turnstileTheme={resolvedTheme()}
               productName={PRODUCT_NAME}
               onSuccess={() => props.onSuccess()}
               onHoldChange={(hold) => setHoldingRecovery(hold !== null)}
@@ -91,6 +93,7 @@ export function AuthorizeSignIn(props: {
           host="page"
           client={registrationClient}
           turnstileSiteKey={TURNSTILE_SITEKEY}
+          turnstileTheme={resolvedTheme()}
           productName={PRODUCT_NAME}
           legal={{ termsHref: "/terms", privacyHref: "/privacy" }}
           cancelLabel="Sign in instead"

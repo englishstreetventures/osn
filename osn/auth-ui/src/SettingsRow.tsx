@@ -13,10 +13,15 @@ import { type JSX, Show } from "solid-js";
 export function SettingsRow(props: {
   /** The name, in the row's name type. May hold a note such as "(synced)". */
   name: JSX.Element;
-  /** True while the name is being changed: `editor` takes its place and the actions go. */
+  /** True while the name is being changed: `editor` takes its place, `editorActions` the actions'. */
   editing?: boolean;
-  /** What replaces the name while `editing` (a rename field and its buttons). */
+  /** What replaces the name while `editing` (a rename field and its error line). */
   editor?: JSX.Element;
+  /**
+   * What replaces the actions while `editing` (Save and Cancel), drawn where
+   * they sit: at the row's end from `md`, under the words below it.
+   */
+  editorActions?: JSX.Element;
   /** The two meta lines: when it was added, then when it was last used. */
   meta: readonly [string, string];
   /**
@@ -47,9 +52,11 @@ export function SettingsRow(props: {
         <span class="text-ui-xs text-ui-ink-secondary">{props.meta[0]}</span>
         <span class="text-ui-xs text-ui-ink-secondary">{props.meta[1]}</span>
       </div>
-      <Show when={!props.editing}>
-        <div class="flex shrink-0 gap-2 max-md:self-start">{props.actions}</div>
-      </Show>
+      <div class="flex shrink-0 gap-2 max-md:self-start">
+        <Show when={props.editing} fallback={props.actions}>
+          {props.editorActions}
+        </Show>
+      </div>
     </Card>
   );
 }

@@ -31,11 +31,14 @@ const OSES: Array<[RegExp, string]> = [
   [/Linux|X11/i, "Linux"],
 ];
 
+/** The label for a User-Agent that names no browser and no system it knows. */
+export const UNKNOWN_DEVICE = "Unknown device";
+
 export function deriveUaLabel(userAgent: string | undefined | null): string | null {
   if (!userAgent) return null;
   const browser = BROWSERS.find(([re]) => re.test(userAgent))?.[1];
   const os = OSES.find(([re]) => re.test(userAgent))?.[1];
-  if (!browser && !os) return "Unknown device";
+  if (!browser && !os) return UNKNOWN_DEVICE;
   if (browser && os) return `${browser} on ${os}`;
-  return browser ?? os ?? "Unknown device";
+  return browser ?? os ?? UNKNOWN_DEVICE;
 }

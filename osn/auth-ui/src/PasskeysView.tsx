@@ -6,11 +6,13 @@ import {
   type StepUpToken,
   type TotpClient,
 } from "@osn/client";
+import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 
+import { dayDate, daysAgo } from "./dates";
 import { fieldError, plainError, type FieldError } from "./error-lines";
 import { LoadFailed } from "./LoadFailed";
 import { describePasskeyError } from "./passkey-errors";
@@ -40,6 +42,13 @@ import { StepUpDialog, type RunPasskeyCeremony, type RunPasskeyRegistration } fr
  * - The list may be one the host remembered, being read again behind it
  *   (`read`). Remove and Save are busy from the press until that read lands,
  *   then act only on a passkey still in it, under its name as it now reads.
+ * - The last passkey cannot be removed (the server refuses it): its Remove is
+ *   disabled and described by the line under the list that says so. A Remove
+ *   pressed while the list is read again that finds its passkey the only one
+ *   left opens nothing and puts focus on that line.
+ * - Add, rename and remove each end in a success toast, unless the host's
+ *   `profileId` changed while the request was out (an account switched
+ *   meanwhile), when the screen it would land on is another account's.
  */
 
 export interface PasskeysViewProps {
@@ -48,7 +57,8 @@ export interface PasskeysViewProps {
   /**
    * Profile ID used for passkey enrolment. Required to surface the "Add a
    * passkey" button; without it, enrolment stays hidden and only the
-   * list / rename / remove surface renders.
+   * list / rename / remove surface renders. A write that answers after it
+   * changed raises no toast and moves no focus.
    */
   profileId?: string;
   /**
@@ -80,9 +90,9 @@ export interface PasskeysViewProps {
   read?: SettingsRead<PasskeySummary[]>;
 }
 
-function formatTs(ts: number | null): string {
-  if (ts === null) return "never";
-  return new Date(ts * 1000).toLocaleString();
+/** A row's "last used" line: how many days ago, never a time. */
+function lastUsedLine(ts: number | null): string {
+  return ts === null ? "Never used" : `Last used ${daysAgo(ts)}`;
 }
 
 /** The step-up sheet's title: a removal names it; the rest take the sheet's own. */
@@ -115,11 +125,33 @@ type PendingAction =
   | { kind: "delete"; id: string; name: string }
   | { kind: "add" };
 
+/** The line a failed write leaves: under the rename field, or under the heading. */
+function failureLine(action: PendingAction, e: unknown): FieldError & { rename: boolean } {
+  if (action.kind === "rename") return { ...fieldError(describeAuthError(e), e), rename: true };
+  if (action.kind === "delete") return { ...plainError(describeAuthError(e)), rename: false };
+  // Adding runs the browser's ceremony between two server calls.
+  return { ...plainError(describePasskeyError(e, "registration")), rename: false };
+}
+
 /** The line when a pressed action's passkey is gone by the time the list is read again. */
 const GONE = "That passkey is no longer on your account.";
 
+/** The line under the list that the last passkey's Remove is described by. */
+const LAST_PASSKEY = "You can't remove your last passkey.";
+
 export function PasskeysView(props: PasskeysViewProps) {
   const [heading, setHeading] = createSignal<HTMLHeadingElement>();
+  const [rule, setRule] = createSignal<HTMLParagraphElement>();
+  const ruleId = createUniqueId();
+  // Each row's Rename, by passkey id, for focus once its rename closes; an
+  // entry goes with its row.
+  const renameButtons = new Map<string, HTMLButtonElement>();
+  // A write that answers after the view has gone (the host took it away, as
+  // Musubi's Settings does when the session ends) says nothing.
+  let mounted = true;
+  onCleanup(() => {
+    mounted = false;
+  });
   const passkeys = props.read ?? ownRead(async () => (await props.client.list()).passkeys);
   /**
    * The list once a read has landed, kept on screen while it is read again,
@@ -129,6 +161,17 @@ export function PasskeysView(props: PasskeysViewProps) {
   const list = passkeys.value;
   const ids = createMemo(() => list()?.map((row) => row.id) ?? []);
   const rowById = (id: string) => list()?.find((row) => row.id === id);
+  /** The list shows one passkey: the server would refuse its removal. */
+  const lastOne = () => list()?.length === 1;
+  /**
+   * The rule about the last passkey stands under the list while it loads and
+   * once it lands, so nothing below moves when one passkey arrives; it goes
+   * for an account known to have none, and under a failed load.
+   */
+  const ruleShown = () =>
+    passkeys.failure() === null &&
+    list()?.length !== 0 &&
+    !(list() === undefined && passkeys.rows?.() === 0);
   // A refused rename sits under the rename field, tied to it; any other
   // failure sits under the heading.
   const [error, setError] = createSignal<(FieldError & { rename: boolean }) | null>(null);
@@ -143,15 +186,31 @@ export function PasskeysView(props: PasskeysViewProps) {
   const [draftLabel, setDraftLabel] = createSignal("");
   const [pending, setPending] = createSignal<PendingAction | null>(null);
 
-  function startEdit(p: PasskeySummary) {
+  // The field starts with the name the row shows, an unnamed passkey's
+  // included, selected so typing replaces it.
+  function startEdit(p: PasskeySummary, field: () => HTMLInputElement | undefined) {
     setError(null);
+    setDraftLabel(friendlyLabel(p));
     setEditingId(p.id);
-    setDraftLabel(p.label ?? "");
+    field()?.focus();
+    field()?.select();
   }
 
   function cancelEdit() {
     setEditingId(null);
     setDraftLabel("");
+  }
+
+  /** Closes the rename field, focus back on the row's Rename. */
+  function closeEdit(id: string) {
+    cancelEdit();
+    focusRename(id);
+  }
+
+  /** Focus on a row's Rename, once it is drawn and enabled again. */
+  function focusRename(id: string) {
+    const rename = renameButtons.get(id);
+    if (rename?.isConnected) rename.focus();
   }
 
   // While a step-up ceremony is in flight, freeze every destructive
@@ -171,7 +230,7 @@ export function PasskeysView(props: PasskeysViewProps) {
   async function onFreshRow(
     action: string,
     p: PasskeySummary,
-    act: (fresh: PasskeySummary) => void,
+    act: (fresh: PasskeySummary, rows: PasskeySummary[]) => void,
   ) {
     if (locked()) return;
     setError(null);
@@ -183,8 +242,8 @@ export function PasskeysView(props: PasskeysViewProps) {
       setChecking(null);
     }
     const fresh = rows?.find((row) => row.id === p.id);
-    if (fresh) {
-      act(fresh);
+    if (fresh && rows) {
+      act(fresh, rows);
       return;
     }
     // The pressed button went with the row, or with a read that failed: keep
@@ -195,8 +254,14 @@ export function PasskeysView(props: PasskeysViewProps) {
   }
 
   function requestRename(p: PasskeySummary) {
+    if (locked()) return;
     const label = draftLabel().trim();
     if (label.length === 0) return;
+    // Nothing to save: no step-up for it.
+    if (label === friendlyLabel(rowById(p.id) ?? p)) {
+      closeEdit(p.id);
+      return;
+    }
     void onFreshRow(`save:${p.id}`, p, (fresh) => {
       // Only the rename still open: Cancel and the field are held while it waits.
       if (editingId() !== fresh.id) return;
@@ -205,9 +270,15 @@ export function PasskeysView(props: PasskeysViewProps) {
   }
 
   function requestDelete(p: PasskeySummary) {
-    void onFreshRow(`remove:${p.id}`, p, (fresh) =>
-      setPending({ kind: "delete", id: fresh.id, name: friendlyLabel(fresh) }),
-    );
+    void onFreshRow(`remove:${p.id}`, p, (fresh, rows) => {
+      // Read again, it is the only one left: its Remove is now disabled, and
+      // the line it is described by says why.
+      if (rows.length <= 1) {
+        rule()?.focus();
+        return;
+      }
+      setPending({ kind: "delete", id: fresh.id, name: friendlyLabel(fresh) });
+    });
   }
 
   function requestAdd() {
@@ -222,6 +293,13 @@ export function PasskeysView(props: PasskeysViewProps) {
     if (!action) return;
     setBusy(true);
     setError(null);
+    // A toast, a focus move or an error line for this write belongs on this
+    // profile's screen, while the view is on it.
+    const profileAtStart = props.profileId;
+    const sameProfile = () => mounted && props.profileId === profileAtStart;
+    // Where focus goes once the write is over and the buttons are enabled
+    // again: a disabled button takes no focus.
+    let focusAfter: (() => void) | undefined;
     // Told how the write ended, once it settles; set just before the request
     // that may change the list.
     let finish: ((end: WriteEnd<PasskeySummary[]>) => void) | undefined;
@@ -239,6 +317,10 @@ export function PasskeysView(props: PasskeysViewProps) {
             rows.map((row) => (row.id === action.id ? { ...row, label: action.label } : row)),
         });
         cancelEdit();
+        if (sameProfile()) {
+          focusAfter = () => focusRename(action.id);
+          toast.success("Passkey renamed");
+        }
       } else if (action.kind === "delete") {
         finish = passkeys.write();
         await props.client.delete({
@@ -246,6 +328,11 @@ export function PasskeysView(props: PasskeysViewProps) {
           stepUpToken: token.token,
         });
         finish({ outcome: (rows) => rows.filter((row) => row.id !== action.id) });
+        // Its row and Remove are gone: focus to the panel, never the page.
+        if (sameProfile()) {
+          focusAfter = () => heading()?.focus();
+          toast.success("Passkey removed");
+        }
       } else {
         // kind === "add" — guarded by requestAdd(). The step-up and the
         // browser's ceremony change no row; the last call does.
@@ -263,23 +350,19 @@ export function PasskeysView(props: PasskeysViewProps) {
         });
         // The new row's fields are the server's.
         finish("unknown");
+        if (sameProfile()) toast.success("Passkey added");
       }
     } catch (e) {
       // An add that ended before its last call (the browser's ceremony
       // cancelled, the begin refused) wrote nothing; its step-up still moved
       // a factor's "Last used".
       (finish ?? passkeys.write())(finish ? writeEnd(e) : "unchanged");
-      if (action.kind === "rename") {
-        setError({ ...fieldError(describeAuthError(e), e), rename: true });
-      } else if (action.kind === "delete") {
-        setError({ ...plainError(describeAuthError(e)), rename: false });
-      } else {
-        // Adding runs the browser's ceremony between two server calls.
-        setError({ ...plainError(describePasskeyError(e, "registration")), rename: false });
-      }
+      // Nothing to say on another account's screen, or on none.
+      if (sameProfile()) setError(failureLine(action, e));
     } finally {
       setBusy(false);
       setPending(null);
+      focusAfter?.();
     }
   }
 
@@ -331,41 +414,80 @@ export function PasskeysView(props: PasskeysViewProps) {
             />
           )}
         </Show>
-        <Show when={list() !== undefined}>
+        <Show when={list()?.length === 0}>
+          {/* An account with no passkey: the header's "Add a passkey" is the
+              way to add one. */}
+          <Notice tone="warn" size="sm">
+            You don&apos;t have any passkeys yet.
+          </Notice>
+        </Show>
+        <Show when={(list()?.length ?? 0) > 0}>
           <ul class="flex flex-col gap-2">
             {/* By id, so a row read again keeps its element, and with it the
                 focus of an action pressed while the read was out. */}
             <For each={ids()}>
-              {(id) => (
-                <Show when={rowById(id)}>
-                  {(p) => (
-                    <li>
-                      <SettingsRow
-                        name={
-                          <>
-                            {friendlyLabel(p())}
-                            <Show when={p().backupEligible}>
-                              <span class="text-ui-ink-secondary text-ui-xs ml-2 font-normal">
-                                (synced)
-                              </span>
-                            </Show>
-                          </>
-                        }
-                        editing={editingId() === p().id}
-                        editor={
-                          <>
-                            <div class="flex items-center gap-2">
+              {(id) => {
+                let field: HTMLInputElement | undefined;
+                onCleanup(() => renameButtons.delete(id));
+                return (
+                  <Show when={rowById(id)}>
+                    {(p) => (
+                      <li>
+                        <SettingsRow
+                          name={
+                            <>
+                              {friendlyLabel(p())}
+                              <Show when={p().backupEligible}>
+                                <span class="text-ui-ink-secondary text-ui-xs ml-2 font-normal">
+                                  (synced)
+                                </span>
+                              </Show>
+                            </>
+                          }
+                          editing={editingId() === p().id}
+                          editor={
+                            <>
+                              {/* The field is as wide as the words' column; Save
+                                  and Cancel take the actions' place. */}
                               <Input
+                                ref={field}
                                 size="sm"
                                 autocomplete="off"
                                 value={draftLabel()}
                                 maxLength={64}
                                 readOnly={checking() !== null}
                                 onInput={(e) => setDraftLabel(e.currentTarget.value)}
+                                // Enter saves and Escape cancels, as Save and
+                                // Cancel do, and neither while Save waits on
+                                // the list's read; an Enter that ends a
+                                // composition only commits its characters.
+                                onKeyDown={(e) => {
+                                  if (e.isComposing) return;
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    requestRename(p());
+                                  } else if (e.key === "Escape") {
+                                    if (busy() || checking() !== null) return;
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    closeEdit(p().id);
+                                  }
+                                }}
                                 aria-label="Passkey name"
                                 aria-describedby={renameError() ? errorId : undefined}
                                 aria-invalid={renameError()?.invalid || undefined}
                               />
+                              <Show when={renameError()}>
+                                {(line) => (
+                                  <Notice tone="danger" size="inline" alert id={errorId}>
+                                    {line().text}
+                                  </Notice>
+                                )}
+                              </Show>
+                            </>
+                          }
+                          editorActions={
+                            <>
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -383,61 +505,71 @@ export function PasskeysView(props: PasskeysViewProps) {
                                 variant="ghost"
                                 size="sm"
                                 class="shrink-0 max-md:h-10"
-                                onClick={cancelEdit}
+                                onClick={() => closeEdit(p().id)}
                                 disabled={busy() || checking() !== null}
                               >
                                 Cancel
                               </Button>
-                            </div>
-                            <Show when={renameError()}>
-                              {(line) => (
-                                <Notice tone="danger" size="inline" alert id={errorId}>
-                                  {line().text}
-                                </Notice>
-                              )}
-                            </Show>
-                          </>
-                        }
-                        meta={[
-                          `Added ${formatTs(Math.floor(p().createdAt))}`,
-                          `Last used ${formatTs(p().lastUsedAt)}`,
-                        ]}
-                        actions={
-                          // Each action names its passkey, so two rows' buttons
-                          // never share a name.
-                          <>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="max-md:h-10"
-                              onClick={() => startEdit(p())}
-                              disabled={locked()}
-                              aria-label={`Rename ${friendlyLabel(p())}`}
-                            >
-                              Rename
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              class="max-md:h-10"
-                              onClick={() => requestDelete(p())}
-                              busy={checking() === `remove:${p().id}`}
-                              disabled={checking() !== `remove:${p().id}` && locked()}
-                              aria-label={`${checking() === `remove:${p().id}` ? "Checking" : "Remove"} ${friendlyLabel(p())}`}
-                            >
-                              {checking() === `remove:${p().id}` ? "Checking…" : "Remove"}
-                            </Button>
-                          </>
-                        }
-                      />
-                    </li>
-                  )}
-                </Show>
-              )}
+                            </>
+                          }
+                          meta={[
+                            `Added ${dayDate(Math.floor(p().createdAt))}`,
+                            lastUsedLine(p().lastUsedAt),
+                          ]}
+                          actions={
+                            // Each action names its passkey, so two rows' buttons
+                            // never share a name.
+                            <>
+                              <Button
+                                ref={(el: HTMLButtonElement) => renameButtons.set(id, el)}
+                                variant="outline"
+                                size="sm"
+                                class="max-md:h-10"
+                                onClick={() => startEdit(p(), () => field)}
+                                disabled={locked()}
+                                aria-label={`Rename ${friendlyLabel(p())}`}
+                              >
+                                Rename
+                              </Button>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                class="max-md:h-10"
+                                onClick={() => requestDelete(p())}
+                                busy={checking() === `remove:${p().id}`}
+                                disabled={
+                                  checking() !== `remove:${p().id}` && (locked() || lastOne())
+                                }
+                                aria-describedby={lastOne() ? ruleId : undefined}
+                                aria-label={`${checking() === `remove:${p().id}` ? "Checking" : "Remove"} ${friendlyLabel(p())}`}
+                              >
+                                {checking() === `remove:${p().id}` ? "Checking…" : "Remove"}
+                              </Button>
+                            </>
+                          }
+                        />
+                      </li>
+                    )}
+                  </Show>
+                );
+              }}
             </For>
           </ul>
         </Show>
       </div>
+      <Show when={ruleShown()}>
+        {/* Outside the list's busy place, so the placeholder's height is the
+            row's alone; focus lands here (no mark) when a pressed Remove finds
+            its passkey the last. */}
+        <p
+          ref={setRule}
+          id={ruleId}
+          tabindex="-1"
+          class="text-ui-xs text-ui-ink-secondary focus:outline-none"
+        >
+          {LAST_PASSKEY}
+        </p>
+      </Show>
       <details class="text-ui-sm leading-ui-snug text-ui-ink-secondary mt-2">
         {/* Drawn here, so it takes Button's ring (DESIGN.md §9). 40px tall
             below `md`, the touch floor, with the words in its middle. */}

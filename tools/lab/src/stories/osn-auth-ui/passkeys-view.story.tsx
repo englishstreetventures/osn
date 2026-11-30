@@ -69,11 +69,39 @@ export const List: Story = {
         <>
           A named passkey and an unnamed synced one ("Synced passkey (synced)"). Each row's Rename
           and Remove are named for screen readers by the passkey: <Mono>Remove Work laptop</Mono>.
-          Press Remove to see the step-up sheet ask first.
+          Press Remove to see the step-up sheet ask first. Press Rename: the field opens focused on
+          the name, selected; Enter saves, Escape cancels.
         </>
       }
     >
       {panel(() => Promise.resolve({ passkeys: rows }))}
+    </Gallery>
+  ),
+};
+
+export const OnePasskey: Story = {
+  render: () => (
+    <Gallery
+      title="osn/auth-ui PasskeysView — the last passkey"
+      intro={
+        <>
+          One passkey: its Remove is disabled and described by the line under the list,{" "}
+          <Mono>You can&apos;t remove your last passkey.</Mono> Rename still works.
+        </>
+      }
+    >
+      {panel(() => Promise.resolve({ passkeys: [rows[0]!] }))}
+    </Gallery>
+  ),
+};
+
+export const Empty: Story = {
+  render: () => (
+    <Gallery
+      title="osn/auth-ui PasskeysView — no passkeys"
+      intro="An account with none: a warning in the list's place, and the header's Add a passkey as the way to add one. No line about the last passkey."
+    >
+      {panel(() => Promise.resolve({ passkeys: [] }))}
     </Gallery>
   ),
 };

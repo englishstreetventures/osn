@@ -1,5 +1,28 @@
 # @tools/lab
 
+## 0.3.102
+
+### Patch Changes
+
+- 6854ddf: Passkeys in Settings: the last passkey's Remove is disabled and described by "You can't remove your last passkey." under the list; Rename opens a field focused on the name, selected, where Enter saves and Escape cancels; adding, renaming and removing a passkey each end in a success toast; dates show the day, and "Last used" is relative ("3 days ago", "Never used"); an account with none says so. A new passkey's default name comes from the device that added it ("Safari on iOS", "Security key", "Phone or tablet"), numbered when the account already holds it ("Chrome on Windows #2"). A passkey's transports are stored and read back only as a list of strings.
+- Updated dependencies [6854ddf]
+  - @osn/auth-ui@7.3.0
+
+## 0.3.101
+
+### Patch Changes
+
+- Updated dependencies [549793f]
+  - @osn/auth-ui@7.2.0
+
+## 0.3.100
+
+### Patch Changes
+
+- 2d39e84: Recovery codes in Musubi's Settings ask before they are lost. While new codes are on their way or on screen and not ticked as saved, a link, a Settings tab, Back and Forward each ask "Leave without saving your codes?" first, in a sheet that says the old codes have already stopped working; Cancel, Escape and a press outside keep the codes and the address, and Leave goes on once the sheet has slid away. A move made while Generate's request is out waits for the codes, then asks. `RecoveryCodesView` takes `onUnsavedChange`, handing its host the question (`UnsavedCodes.askToLeave`, exported), which Musubi's `SettingsPage` asks from the router's `useBeforeLeave`; the view guards a reload or a closed tab itself, listening for `beforeunload` only while codes are unsaved, and listens for neither `hashchange` nor `popstate`. Codes sit one to a line, in one column below `md` and two from it, and are not offered for translation. Copy says "Copied" in a live region on a line held under it, so nothing moves, and a refused clipboard write says so in a line of its own that goes with the codes. A warning shows when three or fewer codes are left, and again when none are. The view draws its own "Recovery codes" heading and one intro, so Musubi draws neither; Generate and Done sit at their own width, Generate filled only when the count says the account has no codes and `secondary` otherwise; focus goes to the heading as new codes draw and after Done; "Generate a new set?" says the step-up confirms it's you, not your passkey, and reads its line on Cancel. Musubi's recovery-code prompt keeps quiet on every Settings tab and goes for the page once a set is saved there. The lab adds the running-low and used-up stories.
+- Updated dependencies [2d39e84]
+  - @osn/auth-ui@7.1.0
+
 ## 0.3.99
 
 ### Patch Changes

@@ -45,6 +45,21 @@ export const creationOptions = ({
 }: PublicKeyCredentialCreationOptionsJSON): CreationOptions =>
   excludeCredentials ? { ...rest, excludeCredentials: toDescriptors(excludeCredentials) } : rest;
 
-/** The transports a passkey row stored at registration, as the library takes them. */
-export const storedTransports = (json: string | null): string[] | undefined =>
-  json ? (JSON.parse(json) as string[]) : undefined;
+/**
+ * The transports a passkey row stored at registration, as the library takes
+ * them: the strings of a stored list, and nothing for any other shape (text
+ * that is not JSON, a string, an object), so one row can never break the
+ * options a ceremony is answered with.
+ */
+export const storedTransports = (json: string | null): string[] | undefined => {
+  if (!json) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  return Array.isArray(parsed)
+    ? parsed.filter((t): t is string => typeof t === "string")
+    : undefined;
+};

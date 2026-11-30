@@ -41,6 +41,7 @@ import type { AuthContext } from "./context";
 import { AuthError, type CoordinationError, DatabaseError } from "./errors";
 import { genId, MAX_IDENTIFIER_LENGTH, normaliseIdentifier, now, probeAccountId } from "./helpers";
 import { recordAssertion } from "./passkey-counter";
+import { defaultPasskeyLabel } from "./passkey-label";
 import type { ProfilesModule } from "./profiles";
 import type { SecurityEventsModule } from "./security-events";
 import type { SessionsModule } from "./sessions";
@@ -458,6 +459,7 @@ export function createPasskeysModule(
               id: passkeys.id,
               createdAt: passkeys.createdAt,
               provenanceAmr: passkeys.provenanceAmr,
+              label: passkeys.label,
             })
             .from(passkeys)
             .where(eq(passkeys.accountId, accountId)),
@@ -555,6 +557,30 @@ export function createPasskeysModule(
       // and it fires only when there IS a surplus — so the account lands on the
       // ceiling at worst, and the "≥1 passkey" invariant holds by construction
       // rather than by check.
+      // The default name, kept apart from every passkey the account keeps:
+      // one reclaimed in this batch frees its name.
+      // The route takes the attestation as any JSON and the library passes
+      // these two fields through unchecked: a shape other than a string and
+      // a list of strings names nothing and stores nothing, so the User-Agent
+      // names the passkey and no later ceremony reads a broken row.
+      const reportedAttachment: unknown = attestation.authenticatorAttachment;
+      const reportedTransports: unknown = info.credential.transports;
+      const transports = Array.isArray(reportedTransports)
+        ? reportedTransports.filter((t): t is string => typeof t === "string")
+        : null;
+      const label = defaultPasskeyLabel(
+        {
+          attachment: typeof reportedAttachment === "string" ? reportedAttachment : null,
+          transports,
+          uaLabel: eventMeta?.uaLabel,
+        },
+        new Set(
+          passkeyCount
+            .filter((pk) => !reclaimIds.includes(pk.id))
+            .flatMap((pk) => (pk.label === null ? [] : [pk.label])),
+        ),
+      );
+
       const reclaimStatements: BatchItem<"sqlite">[] =
         reclaimIds.length > 0
           ? [
@@ -588,11 +614,9 @@ export function createPasskeysModule(
               credentialId: info.credential.id,
               publicKey: Buffer.from(info.credential.publicKey).toString("base64"),
               counter: info.credential.counter,
-              transports: info.credential.transports
-                ? JSON.stringify(info.credential.transports)
-                : null,
+              transports: transports && transports.length > 0 ? JSON.stringify(transports) : null,
               createdAt: ts,
-              label: null,
+              label,
               // An entry parked before this column existed carries no
               // provenance. Stamp the most restrictive value rather than
               // failing a ceremony the user is halfway through: a credential

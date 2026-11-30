@@ -1,0 +1,182 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/cire-invite-turnstile-theme",
+    "base_sha": "6854ddf62717b0beaf5c23dec434ad23ff65ac62",
+    "head_sha": "bf9b584908132fc74cacc19ef114f59e8452e7ab",
+    "generated_at": "2026-11-30T09:53:58.808Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2604,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:3"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-11-30T09:25:23.697Z",
+    "last_ts": "2026-11-30T09:53:53.151Z",
+    "span_seconds": 1709,
+    "active_seconds": 1709,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 21.090930600000014,
+    "tokens": {
+      "input": 407,
+      "output": 116175,
+      "thinking": 23900,
+      "cache_write_5m": 163261,
+      "cache_write_1h": 195408,
+      "cache_read": 40965584
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 407,
+          "output": 116175,
+          "thinking": 23900,
+          "cache_write_5m": 163261,
+          "cache_write_1h": 195408,
+          "cache_read": 40965584
+        },
+        "usd_equivalent": 21.090930600000014,
+        "messages": 209
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 295,
+          "output": 80371,
+          "thinking": 12805,
+          "cache_write_5m": 0,
+          "cache_write_1h": 195408,
+          "cache_read": 35201777
+        },
+        "usd_equivalent": 17.252574800000012,
+        "messages": 156
+      },
+      "subagent": {
+        "tokens": {
+          "input": 112,
+          "output": 35804,
+          "thinking": 11095,
+          "cache_write_5m": 163261,
+          "cache_write_1h": 0,
+          "cache_read": 5763807
+        },
+        "usd_equivalent": 3.8383558,
+        "messages": 53
+      }
+    },
+    "effort": {
+      "medium": 156,
+      "high": 53
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 5,
+      "docs": 3,
+      "config": 0,
+      "source": 6
+    },
+    "loc": {
+      "generated": {
+        "added": 6,
+        "deleted": 0
+      },
+      "test": {
+        "added": 414,
+        "deleted": 0
+      },
+      "docs": {
+        "added": 18,
+        "deleted": 4
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 142,
+        "deleted": 15
+      }
+    },
+    "packages": [
+      "cire/invites",
+      "cire/theme"
+    ],
+    "touches_migration": false,
+    "commits": 6
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 678692,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 182,
+      "Edit": 68,
+      "Read": 20,
+      "Write": 15,
+      "Skill": 9,
+      "TaskStop": 5,
+      "EnterWorktree": 1,
+      "ToolSearch": 1,
+      "Agent": 1,
+      "ReadNotifications": 1,
+      "SubagentHandback": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 12,
+      "max_edits_one_file": 13
+    },
+    "skills": {
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-security": 1,
+      "review-design": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "reviewer": 1
+    },
+    "requests": {
+      "main": 156,
+      "subagent": 53,
+      "with_tools": 208,
+      "with_one_tool": 152,
+      "context_median": 192078,
+      "context_p90": 305662
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 3,
+    "located": 2,
+    "acted_on": 1,
+    "paired": 2,
+    "acted_on_paired": 1,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

@@ -1,5 +1,19 @@
 # @osn/osn
 
+## 3.57.0
+
+### Minor Changes
+
+- 6854ddf: Passkeys in Settings: the last passkey's Remove is disabled and described by "You can't remove your last passkey." under the list; Rename opens a field focused on the name, selected, where Enter saves and Escape cancels; adding, renaming and removing a passkey each end in a success toast; dates show the day, and "Last used" is relative ("3 days ago", "Never used"); an account with none says so. A new passkey's default name comes from the device that added it ("Safari on iOS", "Security key", "Phone or tablet"), numbered when the account already holds it ("Chrome on Windows #2"). A passkey's transports are stored and read back only as a list of strings.
+
+### Patch Changes
+
+- Updated dependencies [6854ddf]
+  - @osn/db@0.31.3
+  - @shared/observability@0.27.1
+  - @shared/crypto@0.17.6
+  - @shared/email@0.24.2
+
 ## 3.56.1
 
 ### Patch Changes

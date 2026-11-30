@@ -13,7 +13,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 # Cire invite design selector
 
@@ -85,6 +85,13 @@ measure, and the greeting's gold: the metal `text-gold` only where the heading
 is large text (`band`, 2rem × 0.85 = 27.2px at the smallest heading scale),
 `text-gold-ink` elsewhere. Headings follow the organiser's heading typography
 in every layout.
+
+The code form's Turnstile challenge ([[turnstile]]) takes the welcome surface's
+scheme, never the device's. Each pack hands the panel
+`sectionScheme(theme, "welcome")`: the welcome tone's derived surface (`ground`,
+`card` or `raised`) is dark below half lightness in OKLCH, the same split the
+hero scrim makes (`toneScheme` in `@cire/theme`). It reads the tone's surface,
+not the page ground, since a card can sit on the other side of that line.
 
 Before a claim the panel shows the code entry. After it, the greeting (see
 [Returning households](#returning-households)), the RSVP-by line, and the

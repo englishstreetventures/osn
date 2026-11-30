@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-11-30
 ---
 
 # DSAR Runbook
@@ -94,7 +94,7 @@ Auth: bearer access token + step-up token. Rate-limit: 1 export per 24 h per acc
 
 ### Art. 16 — Rectification
 
-Most fields are user-editable in `@musubi/social` (handle change, displayName, avatar, email change). For non-editable fields (security_events metadata, sessions ua_label) — these are observed facts, not user-supplied data; rectification right is narrower under GDPR Recital 65 ("inaccuracy" must be the data itself). Document the refusal under "Refusals" if challenged.
+Most fields are user-editable in `@musubi/social` (handle change, displayName, avatar, email change, a passkey's name — whose default the server sets at enrolment from fixed words (the authenticator's kind, the enrolling browser's coarse User-Agent label, or "Passkey", numbered on a clash), and the person renames in Musubi's Security settings). For non-editable fields (security_events metadata, sessions ua_label) — these are observed facts, not user-supplied data; rectification right is narrower under GDPR Recital 65 ("inaccuracy" must be the data itself). Document the refusal under "Refusals" if challenged.
 
 ### Art. 17 — Right of erasure
 

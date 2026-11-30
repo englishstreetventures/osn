@@ -1,5 +1,12 @@
 # @shared/realtime
 
+## 0.2.32
+
+### Patch Changes
+
+- Updated dependencies [6854ddf]
+  - @shared/observability@0.27.1
+
 ## 0.2.31
 
 ### Patch Changes

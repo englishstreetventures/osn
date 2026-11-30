@@ -1,3 +1,4 @@
+import type { ColorScheme } from "@cire/theme";
 import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import Reveal from "@cire/ui/reveal";
@@ -200,6 +201,12 @@ interface LoginSectionProps {
    * layout decides which element paints it: the whole band, or only the card.
    */
   themeVars?: Record<string, string>;
+  /**
+   * Whether the welcome surface reads light or dark (`sectionScheme(theme,
+   * "welcome")`), for the Turnstile challenge, which Cloudflare draws in a
+   * fixed light or dark theme. Absent ⇒ the challenge follows the device.
+   */
+  turnstileTheme?: ColorScheme;
   /**
    * Organiser override for the post-claim greeting line shown under the family
    * or guest name. Absent/null ⇒ the built-in default greeting.
@@ -558,6 +565,7 @@ export function LoginSection(props: LoginSectionProps) {
           {/* Turnstile challenge — renders only when a sitekey is configured;
               otherwise this is nothing and the form is unchanged. */}
           <TurnstileWidget
+            theme={props.turnstileTheme}
             onToken={claim.setTurnstileToken}
             controls={(handle) => (turnstile = handle)}
             class="flex justify-center"

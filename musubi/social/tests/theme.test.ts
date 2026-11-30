@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
 
-import { resolveTheme, setThemePref } from "../src/lib/theme";
+import { resolvedTheme, resolveTheme, setThemePref } from "../src/lib/theme";
 
 const originalMatchMedia = window.matchMedia;
 
@@ -55,6 +55,21 @@ describe("setThemePref — theme-color meta sync", () => {
       expect(metas.map((m) => m.getAttribute("content"))).toEqual(["#ffffff", "#ffffff"]);
     } finally {
       for (const meta of metas) meta.remove();
+      setThemePref("system");
+    }
+  });
+});
+
+describe("resolvedTheme — the theme the app shows, for hosts of third-party widgets", () => {
+  it("is dark on a chosen dark with a light device, and light on a chosen light with a dark device", () => {
+    try {
+      stubPrefersLight(true);
+      setThemePref("dark");
+      expect(resolvedTheme()).toBe("dark");
+      stubPrefersLight(false);
+      setThemePref("light");
+      expect(resolvedTheme()).toBe("light");
+    } finally {
       setThemePref("system");
     }
   });
