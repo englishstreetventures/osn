@@ -56,7 +56,7 @@ Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 | `SignIn` | `client` (`LoginClient`), `recoveryClient`, `productName`, `host`: `"dialog"` with `onCancel`, or `"page"` with an optional `onCancel` and `cancelLabel`; `registrationClient` and `runPasskeyRegistration` (both, or recovery offers the recovery code only); `turnstileSiteKey`; `onSuccess`; `onCreateAccount` (the host's create-account view; given, the passkey form ends with "No account yet? Create one"); `onHoldChange` (told when the recovery view starts and stops holding a recovery session, §6 Cancel: a dialog host passes `dismissible={hold === null}` and runs `hold.cancel` on Escape and a press outside; a page host takes away its own ways off the view) | `AuthProvider`, `Toaster`; the `Dialog`'s context with `host="dialog"` |
 | `Register` | `client` (`RegistrationClient`), `productName`, `legal` (`termsHref` and `privacyHref`, the host's own terms of service and privacy notice), `onCancel`, `host`: `"dialog"`, or `"page"` with an optional `cancelLabel`; `turnstileSiteKey`; `onSuccess`; `onSignIn` (the host's sign-in; given, the details step ends with "Already have an account? Sign in", and the two signed-out ends' Sign in goes there rather than to `onCancel`) | `AuthProvider` (`adoptSession`, `refreshHeldSession`), `Toaster`; the `Dialog`'s context with `host="dialog"` |
 | `RecoveryLoginForm` | `client` (`RecoveryClient`), `host`: `"dialog"` with `onDismiss` (the dialog's Cancel), or `"page"`; `registrationClient` and `runPasskeyRegistration`; `turnstileSiteKey`, `productName`; `onSuccess`, `onCancel` (back to sign-in; once a passkey is added, called with the identifier the recovery was granted for), `onHoldChange` | `AuthProvider` (`adoptSession`, `refreshHeldSession`) |
-| `PasskeysView` | `client`, `stepUpClient`; `profileId` and `runPasskeyRegistration` (both, or "Add a passkey" is hidden); `runPasskeyCeremony`, `totpClient`, `passkeyOnly`; `read` (a `SettingsRead` of the list, or the view reads `client.list()` itself) | — |
+| `PasskeysView` | `client`, `stepUpClient`; `profileId` and `runPasskeyRegistration` (both, or "Add a passkey" is hidden); `runPasskeyCeremony`, `totpClient`, `passkeyOnly`; `read` (a `SettingsRead` of the list, or the view reads `client.list()` itself) | `Toaster` |
 | `TotpView` | `client` (`TotpClient`), `stepUpClient`; `runPasskeyCeremony`, `passkeyOnly`; `read` (of the status) | `Toaster` |
 | `RecoveryCodesView` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `passkeyOnly`, `onSaved`; `read` (of the count); `onUnsavedChange` (told when new codes are on their way or on screen unsaved, with `UnsavedCodes.askToLeave`, the view's question before leaving them, and `null` once saved, ticked, none came, or gone: a host with a router runs it before any in-app move that would unmount the view, and goes on only on `true`; §6) | — |
 | `SecurityEventsBanner` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `onVisibleCountChange` | — |
@@ -282,9 +282,25 @@ As built:
   flex-1`) and the name breaks inside a word (`wrap-break-word`), so
   `PasskeysView`'s 64-character name, or `SessionsView`'s device line, wraps
   and keeps the actions inside the card at 320px. A row in rename swaps its
-  name for `Input` at `size="sm"` with Save and Cancel. `RecoveryCodesView` is the same `flex-col gap-3` column, and draws its own
-  heading, "Recovery codes", and one intro line, as `PasskeysView` and
-  `TotpView` do, so its host draws neither. Its actions sit at their own
+  name for `Input` at `size="sm"` with Save and Cancel, on one line from
+  `md`; below `md` the field takes the row's width (`max-md:basis-full`) and
+  Save and Cancel wrap under it, 12px down, as a row's actions sit under its
+  words, so a name the length of "Chrome on Windows" shows whole at 320px.
+  Under `PasskeysView`'s list, 12px down as the column's next child, a line
+  in the meta lines' type (`text-ui-xs`, the secondary ink) says "You can't
+  remove your last passkey."; with one passkey its Remove is disabled and
+  described by it (`aria-describedby`). The line stands while the list
+  loads and once it lands, and goes only for an account known to have none
+  and under a failed load, so it sits outside the list's busy place: the
+  placeholder stands for rows alone, and nothing below the list moves when
+  one passkey lands. An account with none shows a `Notice tone="warn"
+  size="sm"`, "You don't have any passkeys yet.", in the list's place, as
+  `RecoveryCodesView` shows "You don't have any recovery codes yet."; the
+  header's "Add a passkey" is its way to add one, the panel's one action, as
+  `TotpView`'s "Add an authenticator app" is when none is set up.
+  `RecoveryCodesView` is the same `flex-col gap-3` column, and draws its own
+  heading, "Recovery codes", and one intro line, as `TotpView` does
+  (`PasskeysView` draws its heading alone), so its host draws neither. Its actions sit at their own
   width at the column's start (`self-start`), never stretched, as every
   action in the Security panels does: Generate, and the new codes' Done.
   Generate is `secondary` once codes exist, at its own width ([the owner's
@@ -657,7 +673,9 @@ Save. When the read has taken away what the press was for, the panel says so
 in its error line ("That passkey is no longer on your account.", "An
 authenticator app is already set up.", "That authenticator app is no longer
 set up.") and its heading takes focus, so focus never falls to `<body>` with
-the button. `PasskeysView` keeps each row's element across a read, by id, so
+the button. A Remove whose read finds its passkey still there and the only
+one opens nothing: its Remove is disabled now, and focus goes to the line
+under the list that says why. `PasskeysView` keeps each row's element across a read, by id, so
 a pressed action keeps focus. `SessionsView` keeps what it showed on a read
 again and disables every row's actions, and the header's, while a list it has
 shown is read again: a session just revoked stays on screen until the read
@@ -665,13 +683,13 @@ lands. `StepUpDialog` reads its `GET /totp/status` by `state`, so opening a
 step-up never swaps its host for the host's fallback.
 
 **`PasskeysView`** — heading "Passkeys" with "Add a passkey". States: loading
-(a row's placeholder for each passkey last landed, one when none is known); failed to load ("Your passkeys didn't load.", §7); the list, each row the passkey's name ("Synced passkey" or
-"Device passkey" when unnamed, "(synced)" when backed up), "Added … · Last
-used …", Rename and Remove, named for a screen reader by the passkey
-("Rename Work laptop", "Remove Work laptop"); a row being renamed (a field,
-Save, Cancel); a removal, which opens the step-up sheet titled "Remove
-{name}?" (§8); a step-up in progress, which disables every row's actions. Under the list, a
+(a row's placeholder for each passkey last landed, one when none is known); failed to load ("Your passkeys didn't load.", §7); none ("You don't have any passkeys yet.", §4); the list, each row the passkey's name (the server names a new passkey, below; "Synced passkey" or
+"Device passkey" for one it named before it did, "(synced)" when backed up), "Added {day}" and "Last used today", "yesterday", "3 days ago", "2 weeks ago", "5 months ago" or "1 year ago", or "Never used" — the day in the reader's locale ("Nov 14, 2023", "14 Nov 2023"), the relative words in English as the line around them is, counted in calendar days, a time ahead of the reader's clock read as today, and never a time of day — Rename and Remove, named for a screen reader by the passkey
+("Rename Work laptop", "Remove Work laptop"); one passkey, whose Remove is disabled and described by "You can't remove your last passkey." (§4); a row being renamed (a field filled with the name the row shows, an unnamed passkey's "Synced passkey" included, Save, Cancel; Enter saves and Escape cancels, neither while Save waits on a read, and an Enter that ends an input method's composition only commits it; a save with the name unchanged closes the field with no step-up); a removal, which opens the step-up sheet titled "Remove
+{name}?" (§8); a step-up in progress, which disables every row's actions. An add, a rename and a removal each end in a success toast (§7). Under the list, the line about the last passkey, then a
 "Signing in somewhere new?" disclosure.
+
+A new passkey's name is the server's until its owner renames it (`defaultPasskeyLabel`, `@osn/api`): the kind of an authenticator off the device ("Security key", or "Phone or tablet" for a phone used over QR), else the browser and system that added it ("Safari on iOS"), else "Passkey", with the account's next free number when it already holds that name ("Chrome on Windows #2"). So two passkeys never share a name the server gave them.
 
 **`TotpView`** — heading "Authenticator app", then "A six-digit code from an
 app on your phone. …". States: loading (a row's placeholder); failed to load ("Your authenticator
@@ -955,8 +973,11 @@ fails soft, showing nothing (§6). `TurnstileWidget` draws the same line
 under its challenge, with its own sentences for the lead (§6).
 
 **Toasts are for success only** ("Signed in", "Welcome, @{handle}",
-"Profile @{handle} created", "Authenticator app added", …). No view raises
-an error toast. A sign-up raises one, the welcome: the passkey step that
+"Profile @{handle} created", "Authenticator app added", "Passkey added",
+"Passkey renamed", "Passkey removed", …). No view raises
+an error toast. `PasskeysView` raises none for a write that answers after
+the host's `profileId` changed (an account switched while it was out): the
+screen it would land on is another account's. A sign-up raises one, the welcome: the passkey step that
 replaces the wait for the emailed link raises none. `CreateProfileForm`'s
 carries the host's `successAction` when it gives one.
 
@@ -1117,9 +1138,22 @@ is the busy passkey button, which keeps focus through the wait. Focus stays insi
 goes back to the control that had it when the sheet mounted, read before the
 host disables that control, if it is still in the page and focus has not
 already moved to something the host put it on (its next step). After a
-removal no view moves focus yet: it goes back to the row's Remove, which goes
-with its row once the list is read again, so focus falls to the page. Where
-it lands instead is the passkeys flow's (#2052). In `RecoveryCodesView` the
+removal in `PasskeysView`, whose row and Remove go at once, focus goes to the
+view's heading ("Passkeys", `tabindex="-1"`, no mark) once the removal lands
+and the buttons are enabled again; after a rename that lands, to the row's
+Rename. Neither moves for a write that answers after the host's `profileId`
+changed. `TotpView`'s removal does not move focus yet: its Remove goes with
+its row, so focus falls to the page.
+
+**`PasskeysView`'s rename.** Rename puts focus in the field it opens, the
+name selected, so typing replaces it. Cancel, Escape and a save with the name
+unchanged close the field and put focus back on the row's Rename. A Remove
+whose read again finds its passkey the last puts focus on the line under the
+list that says why (`tabindex="-1"`, no mark), since its Remove is disabled
+now; a disabled control takes no focus, which is also why the keyboard passes
+the last passkey's Remove by.
+
+In `RecoveryCodesView` the
 new codes replace the panel Generate sat in, so once they draw, focus goes to
 the view's heading ("Recovery codes", `tabindex="-1"`, no mark), and again
 after Done, which goes with the codes: focus never falls to `<body>`.
@@ -1231,7 +1265,11 @@ new view takes its words from here, and a new action adds its row here.
 | Choose a recovery code | "Use a recovery code" | `RecoveryLoginForm`; "Use a recovery code instead" on `SignIn`'s no-WebAuthn view |
 | A limit stated before it is met | "We can send up to {n} links for this request." | `CheckEmailView` with `linkLimit` (recovery); the line once it is met says "We've sent all the links we can for this request." |
 | Send a link to a typed address | "Send verification link" (sign-up), "Send the link" (recovery), "Send a link" (email change) | Three actions with three server limits; the end-to-end suite's rate-limit audits (`tools/e2e/tests/flows.test.ts`) tell them apart by these words |
-| Rename a factor | "Rename", named "Rename {name}" | `PasskeysView` |
+| Rename a factor | "Rename", named "Rename {name}"; its field "Passkey name"; "Passkey renamed" once it lands | `PasskeysView` |
+| Say a passkey went in or out | "Passkey added", "Passkey removed" (toasts) | `PasskeysView` |
+| Say the last passkey stays | "You can't remove your last passkey." | `PasskeysView`, under the list |
+| Say there is none | "You don't have any passkeys yet."; "You don't have any recovery codes yet." | `PasskeysView`, `RecoveryCodesView` |
+| When a passkey was added and used | "Added {day}"; "Last used today", "yesterday", "{n} days ago", "{n} weeks ago", "{n} months ago", "{n} years ago"; "Never used" | `PasskeysView` |
 | Take a factor off | "Remove", named "Remove {name}"; the step-up sheet titled "Remove {name}?" | `PasskeysView`, `TotpView` |
 | End one session | "Sign out", named "Sign out {device}"; all others "Sign out everywhere else" | `SessionsView` |
 | Leave a dialog or view | "Cancel"; on a page, a host's `cancelLabel` where leaving means something else ("Sign in instead"); on a question, "Cancel" answers no | `DialogActions`, every dialog's footer; `AuthHeader` on a page (`cancelLabel` there only) |
@@ -1293,7 +1331,7 @@ As built:
   and on `/authorize`'s column (`OnAuthorize`), `SignIn` also at 320px. The
   Settings panels each have a file, drawn in a stand-in for Settings' card
   (`settings-bench.tsx`, which also holds the shared stubs): `PasskeysView`
-  (two rows, loading, failed, 320px), `TotpView` (none, set up, loading,
+  (two rows, one, none, loading, failed, 320px), `TotpView` (none, set up, loading,
   failed, 320px), `RecoveryCodesView` (codes held, running low, every code
   used, none, checking, status unread, 320px; new codes follow a step-up, so
   Musubi's browser test draws them), `SessionsView` (two rows, loading) and
@@ -1472,7 +1510,8 @@ As built:
   `RecoveryCodesView` and `SessionsView` hold the placeholder in a busy region
   until the first read lands, and `RecoveryCodesView` never shows the old
   set's count after a new set. `PasskeysView` takes a deleted row off at once
-  and holds a Remove pressed while the list is read again; `SessionsView`
+  and holds a Remove pressed while the list is read again, and opens nothing
+  for one whose read leaves its passkey the only one; `SessionsView`
   disables every action while the list is read again after a revoke.
   Musubi's `tests/components/SecurityCache.test.tsx` holds the views through
   its page cache, one case for each way a write could leave a row it may have
@@ -1486,12 +1525,32 @@ As built:
   `PasskeysView.test.tsx` and `TotpView.test.tsx` press Remove: no
   `window.confirm`, the sheet named "Remove {name}?" and described by its
   warning, and Cancel removing nothing; each row's actions named by their
-  item. `RecoveryCodesView.test.tsx` fails a status read under a host's
+  item. `PasskeysView.test.tsx` also holds the last passkey's Remove disabled
+  and described by the line under the list, and every Remove enabled with
+  two; the rename field found by its name, focused, filled with the name shown
+  (an unnamed passkey's too) and selected, Enter opening the step-up, Escape
+  and an unchanged save closing it with focus on Rename, neither key while
+  Save waits, and an Enter that ends a composition saving nothing; the toasts
+  for an add, a rename and a removal, none for a refusal or for a removal that
+  answers after `profileId` changed, and focus on the heading after a
+  removal; each date the day only and each "Last used" in days, weeks or
+  never, a time ahead of the clock as today, no time of day anywhere; and the
+  none state with no line about the last passkey. The names the server gives
+  are `osn/api/tests/routes/passkey-default-name.test.ts`'s.
+  `RecoveryCodesView.test.tsx` fails a status read under a host's
   `Suspense`: the panel's own line with Try again, no fallback, the generate
   button kept, and Try again reading the count. `ProfileOnboarding.test.tsx`
   holds when the card shows, its dismiss and the dismissal it keeps, and that
   "Create profile" calls the host's `onCreate`.
 - **Layout in Musubi's browser tests.**
+  `musubi/social/tests/components/PasskeysPanel.browser.test.tsx` walks the
+  passkey panel's screens in Settings → Security at 320 and 768px, light and
+  dark — two passkeys, the last one, a rename open, a removal's sheet, none,
+  and a rename saved with its toast — and holds the line about the last
+  passkey under the list and outside its busy place, 12px under the one row,
+  the rename field a row wide below `md` with Save 12px under it, Save and
+  Cancel inside the card, and nothing scrolling sideways. Shots in
+  `e2e-artifacts/musubi-passkeys/`.
   `musubi/social/tests/components/SecurityStepUp.browser.test.tsx` opens the
   step-up sheet from "Add a passkey" in Settings → Security: at 390px a bottom
   sheet as wide as the screen with 16px top corners and square bottom ones,
@@ -1664,7 +1723,9 @@ holds, changing only opacity, and it ramps the same way under reduced motion
 #2391). What a skeleton
 stands for, a refused code's line and a step that replaces another arrive at
 once, with no fade (`musubi/social/DESIGN.md` §Motion), and so do a list
-that lands in place of its placeholder, `CheckEmailView`'s junk-mail line,
+that lands in place of its placeholder, `PasskeysView`'s rename field as it
+opens and closes (from a key as from a button), its row that a removal or a
+rename changes, the line about the last passkey and the none notice, `CheckEmailView`'s junk-mail line,
 `TurnstileWidget`'s failed-load line, and `RecoveryCodesView`'s "Copied", its
 warnings and its new codes: feedback lands at once, and "Copied" leaves at once
 two seconds later, on a line held for it, so nothing else moves. Leave on its
