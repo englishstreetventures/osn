@@ -2,12 +2,16 @@ import { DismissButton } from "@osn/auth-ui/DismissButton";
 import { clsx } from "@shared/ui/lib/utils";
 import { buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
-import { A } from "@solidjs/router";
+import { A, useLocation } from "@solidjs/router";
 import { createResource, createSignal, Show } from "solid-js";
 
 import { PRODUCT_NAME } from "../lib/auth";
 import { recoveryClient } from "../lib/authClients";
-import { dismissRecoveryPrompt, isRecoveryPromptDismissed } from "../lib/recovery-codes-prompt";
+import {
+  dismissRecoveryPrompt,
+  isRecoveryPromptDismissed,
+  recoveryCodesSaved,
+} from "../lib/recovery-codes-prompt";
 
 /**
  * Offers recovery-code setup to an account that has never generated a set.
@@ -31,6 +35,12 @@ import { dismissRecoveryPrompt, isRecoveryPromptDismissed } from "../lib/recover
  * already has them is worse than staying quiet, and the offer returns on the
  * next load.
  *
+ * It keeps quiet on Settings, whose Security tab is the place it points to
+ * and whose panel there says the same: on every tab, so a tab switch never
+ * moves the tabs under the finger that pressed one. And once a set is saved
+ * there (Done), for the rest of the page. A set made and left unsaved leaves
+ * it offering setup, which is then the truth: the person holds no code.
+ *
  * App-local rather than shared: the copy names this product and the link names
  * a route only this app has. See `wiki/shared/osn-and-musubi.md`.
  */
@@ -50,10 +60,19 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
     () => recoveryClient.getRecoveryCodesStatus(),
   );
 
+  // Settings, whichever tab the fragment names.
+  const location = useLocation();
+  const onSettings = () => location.pathname === "/settings";
+
   // `dismissed()` is checked here as well as in the resource's source. A Solid
   // resource keeps its last value when its source goes falsy, so a dismissal
   // stops the next fetch but does not retract the answer already in hand.
-  const visible = () => !dismissed() && status.state === "ready" && status()?.generatedAt === null;
+  const visible = () =>
+    !dismissed() &&
+    !onSettings() &&
+    !recoveryCodesSaved(props.profileId) &&
+    status.state === "ready" &&
+    status()?.generatedAt === null;
 
   function dismiss() {
     const id = props.profileId;

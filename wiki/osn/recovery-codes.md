@@ -13,7 +13,7 @@ packages:
   - "@osn/api"
   - "@osn/client"
   - "@osn/auth-ui"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-11-30
 ---
 # Recovery Codes
 
@@ -261,14 +261,16 @@ await client.loginWithRecoveryCode({ identifier, code });  // resolves to { sess
 
 `RecoveryCodesView` (`@osn/auth-ui/RecoveryCodesView`) is the settings surface. It:
 
-- reads `GET /recovery/status` on mount, or through the `read` its host hands it (Musubi's page cache, which draws the last count at once and reads it again behind it), and again as soon as a new set is generated, behind the codes on screen; it says outright when the account has **no** codes — the failure mode this view exists to catch is a user who never made any. A failed read is never a count: it says so in the count's place, with Try again;
+- draws its own heading, "Recovery codes", and one intro line, as the passkey and authenticator panels do;
+- reads `GET /recovery/status` on mount, or through the `read` its host hands it (Musubi's page cache, which draws the last count at once and reads it again behind it), and again as soon as a new set is generated, behind the codes on screen; it says outright when the account has **no** codes — the failure mode this view exists to catch is a user who never made any — and warns, under the count, when three or fewer of a set are left and again when none are. A failed read is never a count: it says so in the count's place, with Try again;
 - runs the step-up ceremony through `StepUpDialog` before generating, with `purpose="recovery_generate"`, and passes the minted token straight to generate;
 - confirms before rotating an existing set (the previous codes die immediately), and treats an **unreadable** count as "might have codes" so a failed status read never skips the warning;
 - holds the generate button until the first status read settles — before that the view cannot tell a first set from a rotation — and **says so while it waits**: `@shared/ui`'s `Skeleton` reserves the status line's height so nothing shifts when the count lands, inside a region marked `aria-busy`, and the button reads "Checking…". The read is plain signals, so it never joins the host's `Suspense` boundary. A new set forgets the old count at once, so the old set's count is never shown again; until the new count lands the line holds the same placeholder. Pressed while a remembered count is read again, Generate is busy ("Checking…") until the read lands, then warns or steps up by what it says. Held-and-silent read as broken on a slow link, which is the opposite of what a panel about account recovery wants to convey;
-- shows the codes once with copy + `.txt` download, and gates the Done button on an explicit "I've saved these" checkbox. The file is named after the product the view is rendered for (`recoveryCodesFileName`: "Musubi" → `musubi-recovery-codes.txt`), so somebody who keeps codes for several services can tell the files apart;
+- shows the codes once, one per line (one column on a phone), with copy + `.txt` download, and gates the Done button on an explicit "I've saved these" checkbox. Copy says "Copied" in a live region on a line held under it, so nothing moves as the word comes and goes, and a refused clipboard write says so in a line of its own. The file is named after the product the view is rendered for (`recoveryCodesFileName`: `musubi-recovery-codes.txt` for "Musubi"), so somebody who keeps codes for several services can tell the files apart;
+- asks before new codes are left unsaved, from the moment Generate's request leaves (the server may replace the set whether or not the page is still there): a reload or a closed tab through `beforeunload`, and any in-app move through its host, which it hands `UnsavedCodes.askToLeave` (`onUnsavedChange`). A move made while the request is out waits for the codes, and asks once they are on screen. The question, "Leave without saving your codes?", is the view's own sheet; Musubi's `SettingsPage` asks it from the router's `useBeforeLeave` for a link, a Settings tab, Back and Forward, and runs the move again only on Leave, once the sheet has slid away. Signing out or the session ending unmounts the view without a move, so nothing asks; the codes stay valid on the server;
 - fails soft on a status read error — the count goes unknown, generation still works.
 
-Props: `client`, `stepUpClient`, `productName` (the name the download is filed under; `@osn/auth-ui` names no product of its own), plus optional `runPasskeyCeremony` (kept caller-side so `@osn/auth-ui` doesn't depend on `@simplewebauthn/browser`), `totpClient`, `passkeyOnly`, `onSaved`, `read` (a `SettingsRead` of the status, [[frontend-patterns#Page data: one cache, keyed by the session]]).
+Props: `client`, `stepUpClient`, `productName` (the name the download is filed under; `@osn/auth-ui` names no product of its own), plus optional `runPasskeyCeremony` (kept caller-side so `@osn/auth-ui` doesn't depend on `@simplewebauthn/browser`), `totpClient`, `passkeyOnly`, `onSaved`, `read` (a `SettingsRead` of the status, [[frontend-patterns#Page data: one cache, keyed by the session]]), `onUnsavedChange`. The look and every state are in [`osn/auth-ui/DESIGN.md`](../../osn/auth-ui/DESIGN.md) §6.
 
 Mounted in `musubi/social/src/components/SecuritySection.tsx` — Settings → Security, under the passkey list. cire's portal mounts none of the auth-ui views; its `SecurityPanel` links to Musubi instead.
 
@@ -286,7 +288,8 @@ app-shell banner shown when `GET /recovery/status` reports `generatedAt: null`,
 linking to `/settings#security`. It is app-local rather than shared — the copy
 names a product and the link names a route only that app has (see
 [[osn-and-musubi]]) — and it is suppressed while an unacknowledged security
-event is showing. Dismissal is a `localStorage` key per profile id, so a shared
+event is showing, on Settings, whose Security tab it points to, and for the rest of the page
+once a set is saved there. Dismissal is a `localStorage` key per profile id, so a shared
 device never hides it from the next person. Details in
 [[social#Account-health banners]].
 
@@ -326,6 +329,6 @@ Redaction deny-list adds `recoveryCode`, `recovery_code`, `recoveryCodes`, `reco
 
 ## When to regenerate
 
-- After consuming one: the remaining 9 stay valid; no forced regeneration, but the UI should prompt at ≤3 active.
+- After consuming one: the remaining 9 stay valid; no forced regeneration. The settings view warns at ≤3 active, and again at 0.
 - After adding or removing a passkey: no-op (the codes are orthogonal to passkeys).
 - Whenever the user suspects the codes leaked.

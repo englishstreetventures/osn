@@ -58,7 +58,7 @@ Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 | `RecoveryLoginForm` | `client` (`RecoveryClient`), `host`: `"dialog"` with `onDismiss` (the dialog's Cancel), or `"page"`; `registrationClient` and `runPasskeyRegistration`; `turnstileSiteKey`, `productName`; `onSuccess`, `onCancel` (back to sign-in; once a passkey is added, called with the identifier the recovery was granted for), `onHoldChange` | `AuthProvider` (`adoptSession`, `refreshHeldSession`) |
 | `PasskeysView` | `client`, `stepUpClient`; `profileId` and `runPasskeyRegistration` (both, or "Add a passkey" is hidden); `runPasskeyCeremony`, `totpClient`, `passkeyOnly`; `read` (a `SettingsRead` of the list, or the view reads `client.list()` itself) | — |
 | `TotpView` | `client` (`TotpClient`), `stepUpClient`; `runPasskeyCeremony`, `passkeyOnly`; `read` (of the status) | `Toaster` |
-| `RecoveryCodesView` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `passkeyOnly`, `onSaved`; `read` (of the count) | — |
+| `RecoveryCodesView` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `passkeyOnly`, `onSaved`; `read` (of the count); `onUnsavedChange` (told when new codes are on their way or on screen unsaved, with `UnsavedCodes.askToLeave`, the view's question before leaving them, and `null` once saved, ticked, none came, or gone: a host with a router runs it before any in-app move that would unmount the view, and goes on only on `true`; §6) | — |
 | `SecurityEventsBanner` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `onVisibleCountChange` | — |
 | `SessionsView` | `client` | — |
 | `ChangeEmailForm` | `accountClient`, `stepUpClient`; `runPasskeyCeremony`, `onChanged` | — |
@@ -108,7 +108,8 @@ an arbitrary value, or a checkbox the view draws itself.
 - `ui-warn` — a border and a wash: the `SecurityEventsBanner` box, with the
   ink left alone, since Musubi puts warn ink inside `Notice` only
   (`musubi/social/DESIGN.md` §Status colours); and `Notice tone="warn"`, ink included, for
-  `RecoveryCodesView`'s line when an account has no recovery codes.
+  `RecoveryCodesView`'s line when an account has no recovery codes, and when
+  three or fewer of a set are left.
 - `ui-info` — `Notice tone="info"` for a blocker that stops a flow here: the
   lead of `NoPasskeyHelp`, where the browser cannot use passkeys, in `SignIn`,
   `Register` and `RecoveryLoginForm`'s chooser.
@@ -127,7 +128,7 @@ the title weight 500):
 | Role | Classes | Where |
 | --- | --- | --- |
 | Title of a sign-in or create-account view | `AuthHeader`: `DialogTitle` in a dialog, an `h2` in its classes on a page | `SignIn`, `Register` |
-| Heading of a panel | `text-ui-ink text-ui-md font-ui-title`, `DialogTitle`'s and `CardTitle`'s look | `PasskeysView`, `TotpView`, `SessionsView`, `ChangeEmailForm` |
+| Heading of a panel | `text-ui-ink text-ui-md font-ui-title`, `DialogTitle`'s and `CardTitle`'s look | `PasskeysView`, `TotpView`, `SessionsView`, `RecoveryCodesView`, `ChangeEmailForm` |
 | Heading of a step inside a view | `text-ui-ink text-ui-base font-medium` (with `focus:outline-none` where focus is put on it, §9) | `RecoveryLoginForm`'s `enrol`, `enrolled` and `expired` steps and its question before leaving a held session; `Register`'s ran-out and added ends; `TotpView`'s "Scan this with your authenticator app"; `CheckEmailView`, `ConfirmLinkPage` |
 | Body copy | `text-ui-sm leading-ui-snug text-ui-ink-secondary` | the views' own paragraphs and lines, `Register`'s agreement line and its two ends' lines among them, and `SwitchLine`'s sentence; a done line ("Your email is now …") in `text-ui-ink` |
 | Meta lines (dates, "(synced)") | `text-ui-xs text-ui-ink-secondary` | the list rows, the banner |
@@ -281,9 +282,26 @@ As built:
   flex-1`) and the name breaks inside a word (`wrap-break-word`), so
   `PasskeysView`'s 64-character name, or `SessionsView`'s device line, wraps
   and keeps the actions inside the card at 320px. A row in rename swaps its
-  name for `Input` at `size="sm"` with Save and Cancel. `RecoveryCodesView` draws no heading; its host gives it
-  one. Its new codes sit in a well, `Card variant="muted" radius="md"
-  padding="sm"`, two columns of `font-ui-mono`; the "I've saved these
+  name for `Input` at `size="sm"` with Save and Cancel. `RecoveryCodesView` is the same `flex-col gap-3` column, and draws its own
+  heading, "Recovery codes", and one intro line, as `PasskeysView` and
+  `TotpView` do, so its host draws neither. Its actions sit at their own
+  width at the column's start (`self-start`), never stretched, as every
+  action in the Security panels does: Generate, and the new codes' Done.
+  Generate is `secondary` once codes exist, at its own width ([the owner's
+  call D23](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893),
+  2026-11-06). From the view's own rule that an unknown count may hide a set
+  (`mayHaveCodes`, as before it warns), it is `secondary` too while the count
+  is unread or not yet in, and `default` only when the count says the
+  account has no codes, the one state where generating is what the panel
+  asks for. Its new codes sit in a well, `Card variant="muted" radius="md"
+  padding="sm"`, of `font-ui-mono`: one column below `md` and two from it,
+  each code on one line (`whitespace-nowrap`), the list `translate="no"`. A
+  code is 19 characters, about 148px at Musubi's 13px, which two columns at
+  390px cannot hold. Under the well, Copy and "Download .txt" (`outline`)
+  sit in a wrapping row, and under the row the copy's live region holds a
+  line of its own (`min-h-lh`), empty until "Copied" arrives in the
+  secondary ink at the body size, so nothing under it moves as the word
+  comes and goes; the "I've saved these
   codes" `Checkbox` is the drawn 16px box at `size="sm"`, a 44px target
   below `md` (`touch`) on `@shared/ui`'s one rule for choice controls. `TotpView`'s enrolment step is a
   `rounded-ui-md` box with the hairline edge and 16px inside at `md` and up,
@@ -387,11 +405,13 @@ As built:
   account") passes the new `title` to the header it has, and a step inside a
   view mounts no second one.
 - **A dialog a view opens itself** — `RecoveryCodesView`'s "Generate a new
-  set?" — uses `@shared/ui`'s `DialogContent` with `presentation="sheet"`,
-  capped at 384px from `md` (`md:max-w-sm`) as the step-up sheet is: a
-  bottom sheet below `md`, a centred card from it. It has an `AuthHeader`,
-  its title centred, then a dialog `ViewStep`: the body and a footer with
-  Cancel first, then the commit ("Generate new set").
+  set?" and "Leave without saving your codes?" — uses `@shared/ui`'s
+  `DialogContent` with `presentation="sheet"`, capped at 384px from `md`
+  (`md:max-w-sm`) as the step-up sheet is: a bottom sheet below `md`, a
+  centred card from it. It has an `AuthHeader`, its title centred, then a
+  dialog `ViewStep`: the body and a footer with Cancel first, then the commit
+  ("Generate new set", "Leave"). Cancel is described by the body's line
+  (`cancelDescribedBy`), since the sheet opens on it.
 - **`CreateProfileForm`** is drawn in its host's sheet, never in one of this
   package's: Musubi's "Create a new profile" (`CreateProfileSheet`), which
   the account menu, Settings' profiles and `ProfileOnboarding`'s card all
@@ -431,7 +451,7 @@ besides the default:
 | `DialogActions` (`src/DialogActions.tsx`, exported for the host's own dialogs) | Button, Dialog (`DialogFooter`) | `secondary` (a dialog's Cancel, as every dialog's dismiss button) |
 | `PasskeysView` | Button, Card, Input, Notice, Skeleton | `outline`, `ghost` |
 | `TotpView` | Button, Card, Field, Input, Notice, OtpInput, QrCode, Skeleton | `outline`, `ghost` |
-| `RecoveryCodesView` | Button, Card, Checkbox, Dialog, Notice, Skeleton; `AuthHeader`, `ViewStep` | `outline`, `secondary` |
+| `RecoveryCodesView` | Button, Card, Checkbox, Dialog (two sheets), Notice, Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed` | `outline` (Copy, "Download .txt"), `secondary` (Generate once a set may exist; a dialog's Cancel) |
 | `SessionsView` | Button, Card, Notice, Skeleton | `outline` |
 | `SecurityEventsBanner` | Button, Notice | `outline` |
 | `ChangeEmailForm` | Button, Field, Input, Notice; `CheckEmailView` for the new address's link, `StepUpDialog` | — |
@@ -540,7 +560,7 @@ step gives way to the question "Leave without a passkey?", with the line
 Cancel, "Leave". Cancel there goes back to the enrolment step; "Leave" lets
 the session go, stops its renewals and calls `onDismiss`, the question still
 on screen as the sheet leaves, so its height does not jump mid-slide. "Start
-again" after a failed enrolment lets it go the same way. Neither posts
+again" after a failed enrolment lets it go the same way. Each, like the timed-out step and the form unmounting, also ends the session on the server by its own token (`POST /login/recovery/end`, `RecoveryClient.endRecoverySession`), never by the cookie; a call that fails leaves it to lapse at its deadline. Neither posts
 `/logout`, which ends whatever session the browser's one cookie names, by then
 possibly another tab's sign-in (`@osn/client`'s `endSession` refuses it for
 the same reason).
@@ -662,20 +682,54 @@ which opens the step-up sheet titled "Remove {name}?" (§8); setting up ("Scan t
 "Or enter this setup key by hand", "Name this device (optional)", "Code from
 the app", Confirm ("Checking…"), Cancel); a step-up in progress.
 
-**`RecoveryCodesView`** — the intro "Recovery codes let you sign in if you
-lose every device with your passkey. …". States: first load (a line's
-placeholder, and the button reads "Checking…"); status unread (`LoadFailed`:
-"Your recovery codes didn't load.", the map's sentence where it adds one,
-and Try again; generating still works, and asks first, since an unread
-count may hide codes); no codes (a warn `Notice`, "You don't have any
-recovery codes yet. …"); codes held ("{active} of {total} codes unused · created
-{date}"); the button "Generate recovery codes" or "Generate new codes"
-("Generating…"); new codes on screen ("Save these codes somewhere safe. You
-will not see them again.", the codes, Copy, "Download .txt", "I've saved
-these codes somewhere safe.", Done); the confirm dialog before a new set
-replaces the old ("Generate a new set?", Cancel, "Generate new set"); a
-step-up in progress. Its buttons — Generate, Copy, "Download .txt", Done — are
-40px tall below `md` (`max-md:h-10`).
+**`RecoveryCodesView`** — heading "Recovery codes", then the intro "A
+recovery code gets you back in without your passkey, your email or another
+device. Each code works once, and a new set replaces the old one." States:
+first load (a line's placeholder, and the button reads "Checking…"); status
+unread (`LoadFailed`: "Your recovery codes didn't load.", the map's sentence
+where it adds one, and Try again; generating still works, and asks first,
+since an unread count may hide codes); no codes (a warn `Notice`, "You don't
+have any recovery codes yet."); codes held ("{active} of {total} codes unused
+· created {date}"); running low, one to three left (the count, then a warn
+`Notice`, "You're running low on recovery codes. Generate a new set before
+they run out."); every code used, none of a set left (the count, then "You've
+used every recovery code. Generate a new set to keep this way back in."); the
+button "Generate recovery codes" or "Generate new codes" ("Generating…"); new
+codes on screen ("Save these codes somewhere safe. You will not see them
+again.", the codes, Copy, "Download .txt", "I've saved these codes somewhere
+safe.", Done); copied ("Copied" in the live region under the copy row for two
+seconds, `COPIED_MS`, then gone; Copy stays enabled, and a second press says
+it again); copy refused (the line below, §7, and no "Copied"); the confirm
+dialog before a new set replaces the old ("Generate a new set?", Cancel,
+"Generate new set"); the question before leaving new codes unsaved ("Leave
+without saving your codes?", "You won't see these codes again, and any codes
+you had before have stopped working. To have codes you can use, you'd need to
+generate a new set.", Cancel, "Leave"); a step-up in progress. Its buttons —
+Generate, Copy, "Download .txt", Done — are 40px tall below `md`
+(`max-md:h-10`). The threshold, three, is `LOW_CODES`.
+
+**Leaving new codes unsaved.** New codes on screen are the only copy anywhere,
+and the set they replaced is already revoked. Unsaved means on screen with
+"I've saved these" unticked, or on their way: from the moment Generate's
+request leaves, since the server may mint the set and revoke the old one
+whether or not the page is still there to show it. The view guards a
+reload or a closed tab itself (`beforeunload`, the browser's own prompt,
+listened for only while codes are unsaved, so the page stays fit for the
+back/forward cache the rest of the time). Every in-app move is the host's,
+since only the host has the router: the view reports `UnsavedCodes` through
+`onUnsavedChange`, on a change only (never as it mounts), and `null` as it
+goes only when its own report stands. `askToLeave()` with the codes on their
+way waits for them, and resolves `true` without asking if none come; then it
+opens the question, and resolves `true` on Leave once the sheet has left
+(§12) and `false` on Cancel, Escape, a press outside or a drag down. Asked
+again while it waits, while the question is open or while the sheet leaves,
+it resolves `false` at once, so the host refuses the second move rather than
+running two; the view going while it asks answers `false`. Musubi's
+`SettingsPage` runs it from the router's `useBeforeLeave` for a link, a
+Settings tab, Back and Forward, and on `true` runs the move again
+(`musubi/social/src/pages/SettingsPage.tsx`). Signing out,
+or the session ending, unmounts the view with no move, so nothing asks; the
+codes stay valid on the server.
 
 **`SecurityEventsBanner`** — renders nothing until there is an unacknowledged
 event, and nothing if the list cannot be read. With events: one headline per
@@ -798,8 +852,11 @@ verification challenge below.", "Please enter a valid email address",
 "{productName} is for users 13 and older", `Register`'s "That date is in the
 future. Enter your date of birth.", "Check the year. That date is more than
 120 years ago." and "Use 30 characters or fewer.", "Enter the 6-digit code." in
-`StepUpDialog`, and "A passkey can't be used here." when `StepUpDialog` has no
-ceremony runner — which offers no retry, since none can work.
+`StepUpDialog`, "A passkey can't be used here." when `StepUpDialog` has no
+ceremony runner — which offers no retry, since none can work — and
+`RecoveryCodesView`'s "Couldn't copy the codes. Copy them by hand or download
+the .txt." when the browser refuses the clipboard write or has no clipboard,
+never the browser's own words.
 
 **The line.** Each error is a `@shared/ui` `Notice`, `tone="danger"`,
 `size="inline"`, `alert`, so it is announced the moment it appears. Each
@@ -837,8 +894,10 @@ typed.
   handle; and every row of code boxes (below).
 - **Above the action it follows** when no field owns it: `Register`'s send and
   enrolment, `RecoveryLoginForm`'s recovery-code, send and enrolment steps,
-  `RecoveryCodesView`'s generate, `CreateProfileForm`'s submit, and the
-  factor buttons in `StepUpDialog`.
+  `RecoveryCodesView`'s generate and, under the codes, its copy (a line of
+  its own, cleared by each Copy, by Done and by a new set, so it never shows
+  above Generate), `CreateProfileForm`'s submit, and the factor buttons in
+  `StepUpDialog`.
 - **Under the heading** in `PasskeysView` (add, remove) and `TotpView` (start,
   remove), and in `SessionsView`; above the `SecurityEventsBanner` box, on
   the page's ground. Never on the warn wash: danger ink there measures 4.16:1
@@ -1059,9 +1118,11 @@ goes back to the control that had it when the sheet mounted, read before the
 host disables that control, if it is still in the page and focus has not
 already moved to something the host put it on (its next step). After a
 removal no view moves focus yet: it goes back to the row's Remove, which goes
-with its row once the list is read again, so focus falls to the page; and
-`RecoveryCodesView`'s "Generate new set" goes with its closing dialog. Where
-it lands instead is the passkeys flow's (#2052).
+with its row once the list is read again, so focus falls to the page. Where
+it lands instead is the passkeys flow's (#2052). In `RecoveryCodesView` the
+new codes replace the panel Generate sat in, so once they draw, focus goes to
+the view's heading ("Recovery codes", `tabindex="-1"`, no mark), and again
+after Done, which goes with the codes: focus never falls to `<body>`.
 
 **A view change.** Each change of view in `SignIn`, and of step in
 `RecoveryLoginForm`, puts focus in the new one, so it never stays on a button
@@ -1108,8 +1169,11 @@ is its first field (`Register`'s "i" beside Email). Where focus goes as that
 dialog opens is the host's: Musubi puts it on the dialog itself, so no
 phone's keyboard rises over the sheet and no "i" takes first focus, and Tab
 reaches the first field (`musubi/social/DESIGN.md` §Focus). "Create a new
-profile" opens on its Handle field; "Generate a new set?" on its Cancel, the
-first control in its footer.
+profile" opens on its Handle field; "Generate a new set?" and "Leave without
+saving your codes?" on their Cancel, the first control in the footer, which
+reads the sheet's line as its description. As the leave question closes,
+focus goes back to what had it: the link or tab pressed, or the page if that
+move went.
 
 `CheckEmailView` draws no control by hand. Its heading takes focus from code
 when the view appears, and when a send ends with Resend holding focus and the
@@ -1177,6 +1241,8 @@ new view takes its words from here, and a new action adds its row here.
 | Go across to the other view | "No account yet? Create one"; "Already have an account? Sign in" | `SignIn`'s passkey form, `Register`'s details step (`SwitchLine`); "Sign in" alone as the action of `Register`'s ran-out end |
 | Sign in with the passkey just added | "Sign in with your new passkey", under "Passkey added" and "You're not signed in yet. Sign in with your new passkey to finish." | `RecoveryLoginForm`'s `enrolled` step, `Register`'s added end. `Register`'s ran-out end says "Sign in": no passkey was added there, and the sign-in leads to "Lost your passkey?" |
 | Leave a held recovery session | "Leave", answering "Leave without a passkey?" | `RecoveryLoginForm` |
+| Leave new recovery codes unsaved | "Leave", answering "Leave without saving your codes?" | `RecoveryCodesView` |
+| Copy recovery codes | "Copy", answered under its row by "Copied" | `RecoveryCodesView` |
 | Wait out a rate limit | "Try again in {n}s", the button's own label while it waits | `Register`'s Send |
 
 A row's action names its item for a screen reader (`aria-label`), so two rows
@@ -1228,8 +1294,9 @@ As built:
   Settings panels each have a file, drawn in a stand-in for Settings' card
   (`settings-bench.tsx`, which also holds the shared stubs): `PasskeysView`
   (two rows, loading, failed, 320px), `TotpView` (none, set up, loading,
-  failed, 320px), `RecoveryCodesView` (codes held, none, checking, status
-  unread, 320px), `SessionsView` (two rows, loading) and
+  failed, 320px), `RecoveryCodesView` (codes held, running low, every code
+  used, none, checking, status unread, 320px; new codes follow a step-up, so
+  Musubi's browser test draws them), `SessionsView` (two rows, loading) and
   `SecurityEventsBanner` (one event, 320px). And for `TurnstileWidget`,
   `osn/auth-ui/TurnstileWidget` in `turnstile-widget.story.tsx`: a failed
   load with Try again, with and without a host's `alternative`, against a
@@ -1337,7 +1404,7 @@ As built:
   Cancel asking, and Cancel and the host's handler going back from the
   question; nothing asked or left while the passkey call runs; Leave leaving
   the dialog with the question still on screen and no `/logout` sent, on
-  Leave or on Start again; a grant landing after Leave holding nothing; a
+  Leave or on Start again; the session ended by its own token on Leave (even when that call fails), on the timed-out step, and for a grant landing after unmount; a grant landing after Leave holding nothing; a
   timeout under the question showing the timed-out step with focus on it; a
   late authenticator refusal drawing nothing once an emailed link's poll has
   moved the form on; and the identifier handed to sign-in being the one
@@ -1500,7 +1567,7 @@ As built:
   the chooser's action and, after Back, the factor left; with a session held,
   Cancel, Escape and a press on the scrim each asking, Escape on the question
   going back, focus moving outside asking nothing, and Leave closing the
-  dialog with no `/logout` sent; "Passkey added" and sign-in opening with
+  dialog with no `/logout` sent and the session ended once by its own token, the renewed one after a renewal; Start again after a failed passkey and the dialog closing under a held session ending it the same way; nothing ended after a passkey is added or on Back from a view holding none; "Passkey added" and sign-in opening with
   "@ada" filled in and Continue focused; with a stand-in challenge, focus
   held on it while Continue waits on its token and handed to Continue as it
   arrives, left where the person moved it, kept in an empty field, moved to
@@ -1515,6 +1582,38 @@ As built:
   `e2e-artifacts/musubi-signin/`. Verified against the bug: every case fails
   on the code before #2050. The chooser's footer, Cancel then "Email me a
   link", is `AuthDialogs.browser.test.tsx`'s.
+  `musubi/social/tests/pages/SettingsPage.recovery-codes.browser.test.tsx`
+  walks Settings → Security's recovery codes with the real `SettingsPage`,
+  `SecuritySection` and `RecoveryCodesView`, the shell's prompt and an in-app
+  link in the root layout, under `MemoryRouter`: new codes left unsaved are
+  asked about before a link, a Settings tab, and a move the router is asked
+  for while the question is open, which is refused; a link pressed while
+  Generate's request is out waits for the codes and asks; Cancel and Escape
+  keep them on screen and the address where it was, Leave goes to the first
+  move only, once the sheet's exit has run, the question opens on Cancel,
+  which reads its line, and the session ending under it leaves nothing;
+  nothing asks once ticked or Done, and unticked it asks again; focus on the
+  heading as the codes draw and after Done; Done narrower than its column;
+  at 320, 390 and 768px each code one line box, inside the list, touching no
+  other, one column below `md` and two from it; Copy's region in the page
+  and empty before the press, "Copied" in it after and "Copied" with a
+  no-break space on a second press, the checkbox under it unmoved at 320px,
+  and a refused write's line with no "Copied", gone after Done; the
+  running-low and used-up notices at 3, 1 and 0 left, none at 4, and the
+  no-codes notice for no set; Generate painted as a `default` Button probe
+  for no set and `secondary` for a set held, every code used and a count
+  unread, and narrower than its column; the prompt quiet on every Settings
+  tab, the tabs unmoved by a switch, standing after a set left unsaved and
+  gone after one saved; and a cold load reading nothing before the session,
+  then holding the count's place, busy, with its placeholder while the read
+  is out. Shots at 320 and 768px, light and dark, in
+  `e2e-artifacts/musubi-recovery-codes/`. Back and Forward are the browser
+  router's; `musubi-passkey` presses Back, Cancels, presses it again and
+  Leaves, then Forward, on the real app. `RecoveryCodesView.test.tsx` holds
+  "Copied" for `COPIED_MS` and no longer, a write that lands after its codes
+  went saying nothing, a browser with no clipboard API getting the refused
+  line, the rotation sheet's line read on Cancel, and Leave answering once
+  the sheet has gone, or after the fallback where its exit never ends.
 
 ## 12. Motion
 
@@ -1533,7 +1632,7 @@ held (not while disabled or busy, nor a link inside a sentence); a busy
 button's `Orb`; `Skeleton`, the loading
 placeholder in `PasskeysView`, `TotpView`, `SessionsView` and
 `RecoveryCodesView`, which pulses in opacity; the open and close of `Dialog`,
-in `RecoveryCodesView` and `StepUpDialog`, both sheets; the open and close of a
+in `RecoveryCodesView` (two) and `StepUpDialog`, all sheets; the open and close of a
 popover, `Register`'s `InfoPopover` beside the email field; the fade
 under a dialog's header as its body scrolls (below); and the drag that
 closes a sheet. Below `md` the
@@ -1565,8 +1664,14 @@ holds, changing only opacity, and it ramps the same way under reduced motion
 #2391). What a skeleton
 stands for, a refused code's line and a step that replaces another arrive at
 once, with no fade (`musubi/social/DESIGN.md` §Motion), and so do a list
-that lands in place of its placeholder, `CheckEmailView`'s junk-mail line and
-`TurnstileWidget`'s failed-load line. Beyond the shared sheet's slide and drag, a view
+that lands in place of its placeholder, `CheckEmailView`'s junk-mail line,
+`TurnstileWidget`'s failed-load line, and `RecoveryCodesView`'s "Copied", its
+warnings and its new codes: feedback lands at once, and "Copied" leaves at once
+two seconds later, on a line held for it, so nothing else moves. Leave on its
+question hands the answer over once the sheet's exit has ended, as the step-up
+does (`src/sheet-exit.ts`, internal): the sheet slides down, as every sheet does as it
+closes (`musubi/social/DESIGN.md` §Motion), and only then does the move it
+lets run take the page away. Beyond the shared sheet's slide and drag, a view
 never moves a panel, a field or an error across the screen, and never loads an
 animation library. A motion a view needs that the host does not have goes into
 the host's `DESIGN.md` first.

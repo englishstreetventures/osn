@@ -8,7 +8,7 @@ export { DismissButton } from "./DismissButton";
 export { PasskeysView } from "./PasskeysView";
 export { describePasskeyError, type PasskeyCeremony } from "./passkey-errors";
 export { ProfileOnboarding } from "./ProfileOnboarding";
-export { RecoveryCodesView } from "./RecoveryCodesView";
+export { RecoveryCodesView, type UnsavedCodes } from "./RecoveryCodesView";
 export { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";
 export { Register } from "./Register";
 export { SecurityEventsBanner } from "./SecurityEventsBanner";

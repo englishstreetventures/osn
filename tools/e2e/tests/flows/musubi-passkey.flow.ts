@@ -1275,6 +1275,50 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check("no Security GET refused", 0, sum(securityGets(" 401")) - refusedGetsBefore);
   flow.check("the grant answered before any GET left", "grant", seen[0] ?? "");
 
+  // New recovery codes are the only copy, so the browser's Back asks before it
+  // leaves them unsaved. Only the real router runs a leave guard for Back and
+  // Forward: `RecoveryCodesView` hands Settings its question, Cancel undoes the
+  // move, and Leave runs it again once the sheet has gone. The account has no
+  // codes yet, so Generate goes straight to the step-up. Back from the tab
+  // returns to Profile, the entry the Settings link pushed before the tab
+  // replaced it.
+  const code = page.getByRole("listitem").filter({ hasText: /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/ });
+  const where = () => {
+    const url = new URL(page.url());
+    return `${url.pathname}${url.hash}`;
+  };
+  const leaveQuestion = page.getByRole("dialog", { name: "Leave without saving your codes?" });
+  await flow.step("new recovery codes: Back asks before leaving them unsaved", async () => {
+    await page.getByRole("button", { name: "Generate recovery codes" }).click();
+    await page
+      .getByRole("dialog", { name: "Confirm it's you" })
+      .getByRole("button", { name: "Use passkey" })
+      .click();
+    await expect(code).toHaveCount(10);
+    await page.goBack();
+    await expect(leaveQuestion).toBeVisible();
+    await leaveQuestion.getByRole("button", { name: "Cancel" }).click();
+    await expect(leaveQuestion).toBeHidden();
+    await expect(code).toHaveCount(10);
+  });
+  flow.check("Cancel keeps the page where the codes are", "/settings#security", where());
+  await flow.step("new recovery codes: Leave runs the Back", async () => {
+    await page.goBack();
+    await expect(leaveQuestion).toBeVisible();
+    await leaveQuestion.getByRole("button", { name: "Leave" }).click();
+    await expect(leaveQuestion).toBeHidden();
+    await expect(page.getByRole("heading", { name: "Recovery codes" })).toBeHidden();
+    await expect(code).toHaveCount(0);
+  });
+  flow.check("Leave runs the Back", "/settings#profile", where());
+  await flow.step("new recovery codes: Forward returns, asking nothing", async () => {
+    await page.goForward();
+    await expect(page.getByText(/^10 of 10 codes unused/)).toBeVisible();
+    await expect(leaveQuestion).toBeHidden();
+    await expect(code).toHaveCount(0);
+  });
+  flow.check("Forward returns to Security", "/settings#security", where());
+
   await flow.step("list the connected apps", async () => {
     await settingsTab("Connected apps").click();
     await expect(

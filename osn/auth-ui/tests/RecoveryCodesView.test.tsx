@@ -5,10 +5,14 @@ import { render, cleanup, screen, fireEvent, waitFor, within } from "@solidjs/te
 import { Suspense } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
-import { RecoveryCodesView, recoveryCodesFileName } from "../src/RecoveryCodesView";
+import {
+  RecoveryCodesView,
+  recoveryCodesFileName,
+  type UnsavedCodes,
+} from "../src/RecoveryCodesView";
 import { dialogDescription } from "./helpers/dialog";
 import { WAIT, alertsText, apiError } from "./helpers/errors";
-import { withoutAnimations } from "./helpers/motion";
+import { exitThatNeverEnds, withoutAnimations } from "./helpers/motion";
 
 // The step-up sheet closes at once, as under reduced motion, and hands its
 // outcome over then (`helpers/motion.ts`).
@@ -22,9 +26,14 @@ withoutAnimations();
  *  - Done button is gated on the "I've saved" checkbox
  *  - generate failures surface an inline error without rendering any codes
  *  - a failed status read never blocks generation, but still warns before it
+ *  - "Copied" leaves after two seconds, a second press says it again, and a
+ *    browser with no clipboard API gets the refused line
+ *  - Leave hands its answer over once the sheet has gone, or after the
+ *    fallback where its exit never ends
  *
- * happy-dom ships no `window.confirm`, so every test stubs it. The default
- * answer is "yes" — tests that care about the prompt override it.
+ * The question before leaving unsaved codes, the copy row and the layout are
+ * walked in a real browser, in Musubi:
+ * `musubi/social/tests/pages/SettingsPage.recovery-codes.browser.test.tsx`.
  */
 
 interface ClientStub {
@@ -108,6 +117,16 @@ function renderView(extra: Record<string, unknown> = {}) {
   ));
 }
 
+/** Sets `navigator.clipboard` for one test; returns the restore. */
+function stubClipboard(clipboard: { writeText: (text: string) => Promise<void> } | undefined) {
+  const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
+  return () => {
+    if (own) Object.defineProperty(navigator, "clipboard", own);
+    else delete (navigator as { clipboard?: unknown }).clipboard;
+  };
+}
+
 /** Picks the step-up sheet's passkey factor once the sheet is up. */
 async function usePasskey() {
   fireEvent.click(await screen.findByRole("button", { name: "Use passkey" }));
@@ -130,7 +149,6 @@ describe("RecoveryCodesView", () => {
   beforeEach(() => {
     stub = makeClientStub();
     stepUp = makeStepUpStub();
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   });
 
   afterEach(() => {
@@ -207,6 +225,10 @@ describe("RecoveryCodesView", () => {
     expect([...cancel.parentElement!.querySelectorAll("button")].map((b) => b.textContent)).toEqual(
       ["Cancel", "Generate new set"],
     );
+    // Opened on Cancel, which reads what Generate costs.
+    const line = document.getElementById(cancel.getAttribute("aria-describedby") ?? "");
+    expect(line?.textContent).toContain("stop working immediately");
+    expect(line?.textContent).toContain("confirm it's you");
   });
 
   // The sheet says why, in one line under its title.
@@ -315,6 +337,114 @@ describe("RecoveryCodesView", () => {
       expect(screen.queryByText(sampleCodes[0]!)).toBeNull();
     });
     expect(onSaved).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Copied for two seconds, and again, as a new message, on a second press", async () => {
+    stub.generateRecoveryCodes.mockResolvedValue({ codes: sampleCodes });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const restore = stubClipboard({ writeText });
+    try {
+      renderView();
+      await clickGenerate();
+      await usePasskey();
+      await waitFor(() => screen.getByText(sampleCodes[0]!));
+      const region = screen.getByRole("status");
+
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(region.textContent).toBe("Copied");
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(region.textContent).toBe("Copied\u00a0");
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(region.textContent).toBe("Copied\u00a0");
+      await vi.advanceTimersByTimeAsync(1);
+      expect(region.textContent).toBe("");
+      expect(writeText).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+      restore();
+    }
+  });
+
+  it("says a copy failed where the browser has no clipboard API", async () => {
+    stub.generateRecoveryCodes.mockResolvedValue({ codes: sampleCodes });
+    const restore = stubClipboard(undefined);
+    try {
+      renderView();
+      await clickGenerate();
+      await usePasskey();
+      await waitFor(() => screen.getByText(sampleCodes[0]!));
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain("Couldn't copy the codes.");
+      expect(screen.getByRole("status").textContent).toBe("");
+    } finally {
+      restore();
+    }
+  });
+
+  it("says nothing for a copy that lands after its codes have gone", async () => {
+    // Each answer a new set, as the server's are.
+    stub.generateRecoveryCodes.mockImplementation(async () => ({ codes: [...sampleCodes] }));
+    let land!: () => void;
+    const restore = stubClipboard({
+      writeText: () => new Promise<void>((resolve) => (land = resolve)),
+    });
+    try {
+      renderView();
+      await clickGenerate();
+      await usePasskey();
+      await waitFor(() => screen.getByText(sampleCodes[0]!));
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: /^Done$/ }));
+      // A new set on screen before the old set's write lands.
+      await clickGenerate();
+      await usePasskey();
+      await waitFor(() => screen.getByText(sampleCodes[0]!));
+      land();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(screen.getByRole("status").textContent).toBe("");
+    } finally {
+      restore();
+    }
+  });
+
+  it("answers Leave once the sheet has gone, and after the fallback where its exit never ends", async () => {
+    stub.generateRecoveryCodes.mockResolvedValue({ codes: sampleCodes });
+    let unsaved: UnsavedCodes | null = null;
+    renderView({ onUnsavedChange: (u: UnsavedCodes | null) => (unsaved = u) });
+    await clickGenerate();
+    await usePasskey();
+    await waitFor(() => screen.getByText(sampleCodes[0]!));
+    expect(unsaved).not.toBeNull();
+
+    // Exit at once: the answer follows the sheet's unmount.
+    const first = unsaved!.askToLeave();
+    fireEvent.click(await screen.findByRole("button", { name: "Leave" }));
+    await expect(first).resolves.toBe(true);
+
+    // A hidden tab runs no exit: the fallback answers.
+    const stop = exitThatNeverEnds();
+    try {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      let answered: boolean | undefined;
+      void unsaved!.askToLeave().then((leave) => (answered = leave));
+      await vi.advanceTimersByTimeAsync(0);
+      fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+      // Asked again while the sheet leaves: refused.
+      await expect(unsaved!.askToLeave()).resolves.toBe(false);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(answered).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(answered).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      stop();
+    }
   });
 
   it("reads a refused generate as the map's sentence above the button, and renders no codes", async () => {
@@ -448,7 +578,6 @@ describe("RecoveryCodesView — under a host's Suspense", () => {
   beforeEach(() => {
     stub = makeClientStub();
     stepUp = makeStepUpStub();
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
   });
 
   afterEach(() => {
