@@ -26,6 +26,18 @@ vi.mock("../../../src/components/EventSheet", () => ({
   },
 }));
 
+// The claim form's Turnstile challenge, stubbed to record the theme the page
+// hands it. Off, as with no sitekey, so the submit gate is unchanged.
+const turnstileTheme: { value: string | undefined } = { value: undefined };
+
+vi.mock("../../../src/components/TurnstileWidget", () => ({
+  turnstileEnabled: () => false,
+  TurnstileWidget: (props: { theme?: string }) => {
+    turnstileTheme.value = props.theme;
+    return null;
+  },
+}));
+
 // Stub the PulseAccountLink island to a marker so InvitePage's tests assert
 // only the mount wiring (post-claim, non-preview, linking offered) — the
 // component's own behaviour is covered in PulseAccountLink.test.tsx.
@@ -406,6 +418,33 @@ describe("InvitePage", () => {
     expect(document.documentElement.style.getPropertyValue("--color-gold")).toBe(
       derivePalette({ gilt: "#7a9e7e", card: "oklch(30% 0.02 150)" })["--color-gold"],
     );
+  });
+
+  it("draws the claim form's challenge in the welcome section's scheme", () => {
+    const blank = { headingFont: null, bodyFont: null };
+    // The built-in scheme is dark.
+    render(() => <InvitePage apiUrl="https://api.test" />);
+    expect(turnstileTheme.value).toBe("dark");
+    cleanup();
+    // A cream invite.
+    render(() => (
+      <InvitePage apiUrl="https://api.test" theme={{ ...blank, palettePreset: "chapel" }} />
+    ));
+    expect(turnstileTheme.value).toBe("light");
+    cleanup();
+    // A cream invite whose welcome section sits on a dark card.
+    render(() => (
+      <InvitePage
+        apiUrl="https://api.test"
+        theme={{
+          ...blank,
+          palettePreset: "chapel",
+          palette: { card: "oklch(25% 0.03 85)" },
+          tones: { welcome: "card" },
+        }}
+      />
+    ));
+    expect(turnstileTheme.value).toBe("dark");
   });
 
   it("ignores a malicious welcome colour from the browser-side retry (never reaches the code-entry DOM)", async () => {

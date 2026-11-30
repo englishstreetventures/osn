@@ -1,11 +1,12 @@
 import {
+  type ColorScheme,
   DERIVED_TOKENS,
   derivePalette,
   fontStack,
-  isPalettePresetKey,
   type PaletteSeeds,
   type SectionTone,
   sectionToneVars,
+  toneScheme,
   TYPOGRAPHY_VAR_KEYS,
   typographyVars,
 } from "@cire/theme";
@@ -78,12 +79,11 @@ function safeSeeds(theme: InviteTheme | null | undefined): Partial<PaletteSeeds>
 export function paletteRootVars(theme: InviteTheme | null | undefined): Record<string, string> {
   // The preset is part of what renders, not just a UI memento: an organiser who
   // picks a scheme and changes nothing saves the KEY with five null seeds, and
-  // each null falls back to THAT preset's colour for the role. Drop it if it
-  // isn't a known key, so a stale value degrades to the built-in scheme.
-  const preset = theme?.palettePreset;
+  // each null falls back to THAT preset's colour for the role. `derivePalette`
+  // reads an unknown key as the built-in scheme, so a stale value degrades.
   const vars: Record<string, string> = derivePalette(
     safeSeeds(theme),
-    typeof preset === "string" && isPalettePresetKey(preset) ? preset : null,
+    theme?.palettePreset ?? null,
   );
 
   // Fonts resolve through the same closed allow-list; an unknown/absent key
@@ -132,6 +132,24 @@ export function sectionVars(
 ): Record<string, string> {
   const tone = theme?.tones?.[section] ?? null;
   return sectionToneVars(tone as SectionTone | null);
+}
+
+/**
+ * Whether a section sits on a light or a dark surface, from the same validated
+ * seeds and preset `paletteRootVars` paints, so the answer always matches the
+ * colour on screen. For content a third party draws in a fixed light or dark
+ * theme (the claim form's Turnstile challenge). Never throws: a missing or
+ * garbage tone is the ground.
+ */
+export function sectionScheme(
+  theme: InviteTheme | null | undefined,
+  section: ThemeSection,
+): ColorScheme {
+  return toneScheme(
+    safeSeeds(theme),
+    theme?.palettePreset ?? null,
+    theme?.tones?.[section] ?? null,
+  );
 }
 
 /**

@@ -1,5 +1,5 @@
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
 
 /**
  * Cloudflare Turnstile widget — KEY-OPTIONAL Solid island for the guest site.
@@ -100,7 +100,12 @@ interface TurnstileWidgetProps {
    * / errors so the parent can re-disable submit. No-op when Turnstile is off.
    */
   onToken: (token: string | null) => void;
-  /** Widget theme. Defaults to "auto". */
+  /**
+   * The challenge's colour scheme. `"auto"` (the default) follows the device;
+   * the claim form passes the invite's own scheme so the challenge matches the
+   * surface it sits on. A change while the challenge is unsolved draws it
+   * again; a solved one keeps its token and theme.
+   */
   theme?: "light" | "dark" | "auto";
   /** Optional extra classes on the wrapper. */
   class?: string;
@@ -131,8 +136,10 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   const labelId = createUniqueId();
   let container: HTMLDivElement | undefined;
   let widgetId: string | undefined;
+  // True from a token's arrival to its expiry, a reset or the next draw.
+  let solved = false;
 
-  onMount(async () => {
+  async function draw() {
     if (!siteKey || !container) return;
     try {
       await loadTurnstileScript();
@@ -147,12 +154,20 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
         action: "turnstile-spin-v1",
         theme: props.theme ?? "auto",
         callback: (token) => {
+          solved = true;
           setFailed(false);
           props.onToken(token);
         },
-        "expired-callback": () => props.onToken(null),
-        "timeout-callback": () => props.onToken(null),
+        "expired-callback": () => {
+          solved = false;
+          props.onToken(null);
+        },
+        "timeout-callback": () => {
+          solved = false;
+          props.onToken(null);
+        },
         "error-callback": () => {
+          solved = false;
           setFailed(true);
           props.onToken(null);
         },
@@ -164,6 +179,7 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
         reset: () => {
           const api = getTurnstile();
           if (!api || !widgetId) return;
+          solved = false;
           try {
             api.reset(widgetId);
           } catch {
@@ -182,9 +198,9 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
       setFailed(true);
       props.onToken(null);
     }
-  });
+  }
 
-  onCleanup(() => {
+  function removeWidget() {
     const ts = getTurnstile();
     if (ts && widgetId) {
       try {
@@ -193,12 +209,41 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
         // Widget already torn down — ignore.
       }
     }
-  });
+    widgetId = undefined;
+  }
+
+  onMount(draw);
+
+  // Turnstile fixes the theme at render time and has no call to change it, so
+  // a new theme means drawing the challenge again. A challenge the guest has
+  // passed stays as it is: a theme change never throws away a solved check.
+  // Before the first draw lands there is nothing to replace; that draw reads
+  // the current theme itself.
+  createEffect(
+    on(
+      () => props.theme,
+      () => {
+        if (widgetId === undefined || solved) return;
+        // Focus inside the frame would fall to the page when it goes.
+        // A widget id exists only once a draw has rendered into the container.
+        if (container!.contains(document.activeElement)) container!.focus();
+        setFailed(false);
+        props.onToken(null);
+        removeWidget();
+        void draw();
+      },
+    ),
+  );
+
+  onCleanup(removeWidget);
 
   return (
     <Show when={siteKey}>
       <div class={props.class}>
-        <div ref={container} aria-labelledby={labelId} />
+        {/* Holds focus while a theme change replaces the frame: `tabindex="-1"`
+            takes it from code, never from Tab, and it draws no mark, since it
+            is where focus is put, not a control. */}
+        <div ref={container} aria-labelledby={labelId} tabindex="-1" class="focus:outline-none" />
         <span id={labelId} class="sr-only">
           Human verification challenge
         </span>

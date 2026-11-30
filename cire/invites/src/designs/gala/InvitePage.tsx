@@ -29,6 +29,7 @@ import {
   applyPaletteToRoot,
   filterThemeVars,
   type InviteTheme,
+  sectionScheme,
   sectionVars,
 } from "../../components/invite-theme";
 import { InviteClosing } from "../../components/InviteClosing";
@@ -214,6 +215,9 @@ export default function InvitePage(props: InvitePageProps) {
   // stable object identity.
   const detailsVars = createMemo(() => sectionVars(liveInvite().theme, "details"));
   const welcomeVars = createMemo(() => sectionVars(liveInvite().theme, "welcome"));
+  // Light or dark, for the claim form's Turnstile challenge, which takes only
+  // a fixed theme: the welcome surface's, never the device's.
+  const welcomeScheme = createMemo(() => sectionScheme(liveInvite().theme, "welcome"));
 
   // Repaint the root palette when the theme changes. Harmless duplicate of
   // InviteHeader's effect on a full invite page (both islands see the same
@@ -350,6 +354,7 @@ export default function InvitePage(props: InvitePageProps) {
         onClaimed={handleClaimed}
         welcomeRef={(el) => (welcomeRef = el)}
         themeVars={welcomeVars()}
+        turnstileTheme={welcomeScheme()}
         welcomeMessage={liveInvite().welcomeMessage}
         rsvpDeadlineState={rsvpState()}
         onSignOut={handleSignOut}

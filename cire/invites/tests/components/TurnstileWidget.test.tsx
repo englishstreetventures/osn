@@ -1,4 +1,5 @@
 import { render, cleanup } from "@solidjs/testing-library";
+import { createSignal } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import {
@@ -64,5 +65,192 @@ describe("TurnstileWidget render", () => {
     } finally {
       delete (globalThis as { turnstile?: unknown }).turnstile;
     }
+  });
+});
+
+describe("TurnstileWidget theme", () => {
+  type Opts = {
+    theme?: string;
+    callback?: (token: string) => void;
+    "expired-callback"?: () => void;
+    "timeout-callback"?: () => void;
+    "error-callback"?: () => void;
+  };
+
+  /**
+   * A stand-in `window.turnstile` that records each draw and removal. Each draw
+   * puts a focusable frame stand-in in the container, and removal takes it out,
+   * as Cloudflare's iframe comes and goes.
+   */
+  function fakeTurnstile() {
+    const draws: Opts[] = [];
+    const frames = new Map<string, HTMLElement>();
+    const api = {
+      render: vi.fn((el: HTMLElement, opts: Opts) => {
+        draws.push(opts);
+        const id = `w${draws.length}`;
+        const frame = document.createElement("button");
+        el.appendChild(frame);
+        frames.set(id, frame);
+        return id;
+      }),
+      remove: vi.fn((id: string) => frames.get(id)?.remove()),
+      reset: vi.fn(),
+    };
+    (globalThis as { turnstile?: unknown }).turnstile = api;
+    return { api, draws, last: () => draws[draws.length - 1]! };
+  }
+
+  afterEach(() => {
+    delete (globalThis as { turnstile?: unknown }).turnstile;
+  });
+
+  async function settle() {
+    await Promise.resolve();
+    await Promise.resolve();
+  }
+
+  it("draws in the theme it is given, and follows the device without one", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { draws } = fakeTurnstile();
+    render(() => <TurnstileWidget onToken={() => {}} theme="dark" />);
+    render(() => <TurnstileWidget onToken={() => {}} />);
+    await settle();
+    expect(draws.map((d) => d.theme)).toEqual(["dark", "auto"]);
+  });
+
+  it("draws an unsolved challenge again when the theme changes", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { api, draws } = fakeTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+    const onToken = vi.fn();
+    render(() => <TurnstileWidget onToken={onToken} theme={theme()} />);
+    await settle();
+    expect(draws.map((d) => d.theme)).toEqual(["dark"]);
+
+    setTheme("light");
+    await settle();
+    expect(api.remove).toHaveBeenCalledWith("w1");
+    expect(draws.map((d) => d.theme)).toEqual(["dark", "light"]);
+    expect(onToken).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps a solved challenge and its token when the theme changes", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { api, draws, last } = fakeTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+    const onToken = vi.fn();
+    render(() => <TurnstileWidget onToken={onToken} theme={theme()} />);
+    await settle();
+    last().callback?.("tok");
+
+    setTheme("light");
+    await settle();
+    expect(api.remove).not.toHaveBeenCalled();
+    expect(draws).toHaveLength(1);
+    expect(onToken).toHaveBeenLastCalledWith("tok");
+  });
+
+  it.each(["expired-callback", "timeout-callback", "error-callback"] as const)(
+    "drops the token on %s and draws again on the next theme",
+    async (event) => {
+      vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+      const { draws, last } = fakeTurnstile();
+      const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+      const onToken = vi.fn();
+      render(() => <TurnstileWidget onToken={onToken} theme={theme()} />);
+      await settle();
+      last().callback?.("tok");
+      last()[event]?.();
+      expect(onToken).toHaveBeenLastCalledWith(null);
+
+      setTheme("light");
+      await settle();
+      expect(draws.map((d) => d.theme)).toEqual(["dark", "light"]);
+    },
+  );
+
+  it("clears a failed challenge's hint when a new theme draws it again", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { last } = fakeTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+    const { queryByRole } = render(() => <TurnstileWidget onToken={() => {}} theme={theme()} />);
+    await settle();
+    last()["error-callback"]?.();
+    expect(queryByRole("alert")).not.toBeNull();
+
+    setTheme("light");
+    await settle();
+    expect(queryByRole("alert")).toBeNull();
+  });
+
+  it("draws again after the parent resets a solved challenge", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { draws, last } = fakeTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+    let handle: { reset: () => void } | undefined;
+    render(() => (
+      <TurnstileWidget onToken={() => {}} theme={theme()} controls={(h) => (handle = h)} />
+    ));
+    await settle();
+    last().callback?.("tok");
+    handle?.reset();
+
+    setTheme("light");
+    await settle();
+    expect(draws.map((d) => d.theme)).toEqual(["dark", "light"]);
+  });
+
+  it("draws once, in the newest theme, when the theme changes before the first draw lands", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { api, draws } = fakeTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+    render(() => <TurnstileWidget onToken={() => {}} theme={theme()} />);
+    setTheme("light");
+    await settle();
+    expect(draws.map((d) => d.theme)).toEqual(["light"]);
+    expect(api.remove).not.toHaveBeenCalled();
+  });
+
+  it("keeps focus in the challenge's place while a new theme replaces the frame", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { api } = fakeTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+    render(() => <TurnstileWidget onToken={() => {}} theme={theme()} />);
+    await settle();
+    const container = api.render.mock.calls[0]![0];
+    (container.firstElementChild as HTMLElement).focus();
+
+    setTheme("light");
+    await settle();
+    expect(document.activeElement).toBe(container);
+  });
+
+  it("leaves focus alone when it is elsewhere on the page", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    fakeTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
+    const { getByRole } = render(() => (
+      <>
+        <input aria-label="Invitation code" />
+        <TurnstileWidget onToken={() => {}} theme={theme()} />
+      </>
+    ));
+    await settle();
+    const input = getByRole("textbox");
+    input.focus();
+
+    setTheme("light");
+    await settle();
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("removes the challenge when the form goes", async () => {
+    vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
+    const { api } = fakeTurnstile();
+    const { unmount } = render(() => <TurnstileWidget onToken={() => {}} />);
+    await settle();
+    unmount();
+    expect(api.remove).toHaveBeenCalledWith("w1");
   });
 });
