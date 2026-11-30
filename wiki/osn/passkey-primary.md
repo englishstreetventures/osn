@@ -51,7 +51,8 @@ deletion:
   makes the account and returns a **restricted** session
   (`issueSignUpSession`, [[sessions#The restricted recovery session]]): its
   access token carries `aud: "osn-recovery"`, which only the two
-  `/passkey/register/*` routes accept; its cookie is no signed-in session to
+  `/passkey/register/*` routes accept, besides `POST /login/recovery/end`,
+  which ends the session; its cookie is no signed-in session to
   `/authorize`, to `/token` for anything but its own rotation, or to any other
   route; it lives 15 minutes, absolute; and its row records `signup`, which
   takes nobody past the step-up gate and stamps the first passkey `webauthn`,
