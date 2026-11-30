@@ -1617,7 +1617,9 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
 
   // What osn-api answers, in order: the sign-out, then the list read after it.
+  // `bothAnswered` settles once both are filed.
   const sessionAnswers: string[] = [];
+  const bothAnswered = Promise.withResolvers<void>();
   const onSessionAnswer = async (response: Response) => {
     const { pathname } = new URL(response.url());
     const method = response.request().method();
@@ -1627,6 +1629,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       const body = (await response.json()) as { sessions?: unknown[] };
       sessionAnswers.push(`listed ${body.sessions?.length ?? "none"}`);
     }
+    if (sessionAnswers.length === 2) bothAnswered.resolve();
   };
   await flow.step("sessions: Sign out everywhere else, confirmed", async () => {
     await sessionsPanel.getByRole("button", { name: "Sign out everywhere else" }).click();
@@ -1635,7 +1638,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(confirmSheet).toBeHidden();
     await expect(sessionRows).toHaveCount(1);
     await expect(sessionRows.nth(0)).toContainText("This device");
-    await expect.poll(() => sessionAnswers.length).toBe(2);
+    await bothAnswered.promise;
     page.off("response", onSessionAnswer);
   });
   page.off("dialog", onBrowserDialog);
