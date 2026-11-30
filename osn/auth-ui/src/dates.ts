@@ -35,6 +35,8 @@ export function daysAgo(unixSeconds: number, now: Date = new Date()): string {
   );
   if (days < 7) return relativeDays.format(-Math.max(0, days), "day");
   if (days < 30) return relativeCount.format(-Math.floor(days / 7), "week");
-  if (days < 365) return relativeCount.format(-Math.floor(days / 30), "month");
-  return relativeCount.format(-Math.floor(days / 365), "year");
+  // Twelve 30-day months come before 365 days: from there it is a year.
+  const months = Math.floor(days / 30);
+  if (months < 12) return relativeCount.format(-months, "month");
+  return relativeCount.format(-Math.max(1, Math.floor(days / 365)), "year");
 }

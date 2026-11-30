@@ -776,6 +776,39 @@ describe("PasskeysView", () => {
     });
   });
 
+  describe("the line about the last passkey", () => {
+    it("stands while the list loads, so nothing below moves when one passkey lands", async () => {
+      pk.list.mockReturnValue(new Promise(() => {}));
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+      await waitFor(() => expect(pk.list).toHaveBeenCalled());
+      expect(document.querySelector('[aria-busy="true"]')).toBeTruthy();
+      expect(screen.getByText(LAST_PASSKEY)).toBeTruthy();
+    });
+
+    it("is not drawn while a list last known to be empty loads again", () => {
+      const read: SettingsRead<PasskeySummary[]> = {
+        value: () => undefined,
+        state: () => "pending",
+        failure: () => null,
+        settled: () => new Promise(() => {}),
+        retry: () => {},
+        rows: () => 0,
+        write: () => () => {},
+      };
+      render(() => (
+        <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} read={read} />
+      ));
+      expect(screen.queryByText(LAST_PASSKEY)).toBeNull();
+    });
+
+    it("is not drawn under a list that failed to load", async () => {
+      pk.list.mockRejectedValue(apiError("PLANTED-list", 500, "internal_error"));
+      render(() => <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />);
+      await screen.findByText("Your passkeys didn't load.", { exact: false });
+      expect(screen.queryByText(LAST_PASSKEY)).toBeNull();
+    });
+  });
+
   describe("renaming", () => {
     it("opens a named field, focused and filled with the name, its text selected", async () => {
       pk.list.mockResolvedValue({ passkeys: passkeyRows });
@@ -1003,6 +1036,91 @@ describe("PasskeysView", () => {
       await useThePasskeyFactor();
       await waitFor(() => expect(pk.delete).toHaveBeenCalled());
       setProfile("prof_2");
+      answerDelete({ success: true, remaining: 1 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(document.activeElement).not.toBe(screen.getByRole("heading", { name: "Passkeys" }));
+    });
+
+    it("says nothing, and leaves focus, when the profile changed before a rename answered", async () => {
+      const [profile, setProfile] = createSignal("prof_1");
+      let answerRename: (value: unknown) => void = () => {};
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      pk.rename.mockReturnValue(new Promise((resolve) => (answerRename = resolve)));
+      armPasskeyStepUp(su);
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          profileId={profile()}
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Rename Work laptop" }));
+      const field = screen.getByRole("textbox", { name: "Passkey name" });
+      fireEvent.input(field, { target: { value: "Desk laptop" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      await useThePasskeyFactor();
+      await waitFor(() => expect(pk.rename).toHaveBeenCalled());
+      setProfile("prof_2");
+      answerRename({ success: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(toast.success).not.toHaveBeenCalled();
+      // The list is read again behind the write, so the row's name is the
+      // server's: focus is on no row's Rename, whatever it is named.
+      expect(document.activeElement?.getAttribute("aria-label") ?? "").not.toMatch(/^Rename /);
+    });
+
+    it("says nothing when the profile changed before an add answered", async () => {
+      const [profile, setProfile] = createSignal("prof_1");
+      let answerComplete: (value: unknown) => void = () => {};
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      pk.registerBegin.mockResolvedValue({ challenge: "chal" });
+      pk.registerComplete.mockReturnValue(new Promise((resolve) => (answerComplete = resolve)));
+      su.emailBegin.mockResolvedValue(LINK_REQUEST);
+      su.emailStatus.mockResolvedValue({ status: "complete", token: stepUpToken });
+      render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          profileId={profile()}
+          runPasskeyRegistration={vi.fn().mockResolvedValue({ id: "cred_abc" })}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Add a passkey" }));
+      await waitFor(() => screen.getByRole("button", { name: /Email me a link/i }));
+      fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
+      await screen.findByRole("heading", { name: "Check your email" });
+      window.dispatchEvent(new Event("focus"));
+      await waitFor(() => expect(pk.registerComplete).toHaveBeenCalled());
+      setProfile("prof_2");
+      answerComplete({ passkeyId: "pk_ccccccccccccc" });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(toast.success).not.toHaveBeenCalled();
+    });
+
+    // The host takes the view away while the request is out, as Musubi's
+    // Settings does when the session ends: the answer says nothing anywhere.
+    it("says nothing when the view has gone before a removal answered", async () => {
+      let answerDelete: (value: unknown) => void = () => {};
+      pk.list.mockResolvedValue({ passkeys: passkeyRows });
+      pk.delete.mockReturnValue(new Promise((resolve) => (answerDelete = resolve)));
+      armPasskeyStepUp(su);
+      const { unmount } = render(() => (
+        <PasskeysView
+          client={asPasskeys(pk)}
+          stepUpClient={asStepUp(su)}
+          profileId="prof_1"
+          runPasskeyCeremony={runPasskeyCeremony}
+        />
+      ));
+
+      fireEvent.click(await screen.findByRole("button", { name: "Remove Work laptop" }));
+      await useThePasskeyFactor();
+      await waitFor(() => expect(pk.delete).toHaveBeenCalled());
+      unmount();
       answerDelete({ success: true, remaining: 1 });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();

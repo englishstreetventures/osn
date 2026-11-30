@@ -10,7 +10,7 @@ import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 
 import { dayDate, daysAgo } from "./dates";
 import { fieldError, plainError, type FieldError } from "./error-lines";
@@ -125,6 +125,14 @@ type PendingAction =
   | { kind: "delete"; id: string; name: string }
   | { kind: "add" };
 
+/** The line a failed write leaves: under the rename field, or under the heading. */
+function failureLine(action: PendingAction, e: unknown): FieldError & { rename: boolean } {
+  if (action.kind === "rename") return { ...fieldError(describeAuthError(e), e), rename: true };
+  if (action.kind === "delete") return { ...plainError(describeAuthError(e)), rename: false };
+  // Adding runs the browser's ceremony between two server calls.
+  return { ...plainError(describePasskeyError(e, "registration")), rename: false };
+}
+
 /** The line when a pressed action's passkey is gone by the time the list is read again. */
 const GONE = "That passkey is no longer on your account.";
 
@@ -135,8 +143,15 @@ export function PasskeysView(props: PasskeysViewProps) {
   const [heading, setHeading] = createSignal<HTMLHeadingElement>();
   const [rule, setRule] = createSignal<HTMLParagraphElement>();
   const ruleId = createUniqueId();
-  // Each row's Rename, by passkey id, for focus once its rename closes.
+  // Each row's Rename, by passkey id, for focus once its rename closes; an
+  // entry goes with its row.
   const renameButtons = new Map<string, HTMLButtonElement>();
+  // A write that answers after the view has gone (the host took it away, as
+  // Musubi's Settings does when the session ends) says nothing.
+  let mounted = true;
+  onCleanup(() => {
+    mounted = false;
+  });
   const passkeys = props.read ?? ownRead(async () => (await props.client.list()).passkeys);
   /**
    * The list once a read has landed, kept on screen while it is read again,
@@ -278,9 +293,10 @@ export function PasskeysView(props: PasskeysViewProps) {
     if (!action) return;
     setBusy(true);
     setError(null);
-    // A toast or a focus move for this write belongs on this profile's screen.
+    // A toast, a focus move or an error line for this write belongs on this
+    // profile's screen, while the view is on it.
     const profileAtStart = props.profileId;
-    const sameProfile = () => props.profileId === profileAtStart;
+    const sameProfile = () => mounted && props.profileId === profileAtStart;
     // Where focus goes once the write is over and the buttons are enabled
     // again: a disabled button takes no focus.
     let focusAfter: (() => void) | undefined;
@@ -341,14 +357,8 @@ export function PasskeysView(props: PasskeysViewProps) {
       // cancelled, the begin refused) wrote nothing; its step-up still moved
       // a factor's "Last used".
       (finish ?? passkeys.write())(finish ? writeEnd(e) : "unchanged");
-      if (action.kind === "rename") {
-        setError({ ...fieldError(describeAuthError(e), e), rename: true });
-      } else if (action.kind === "delete") {
-        setError({ ...plainError(describeAuthError(e)), rename: false });
-      } else {
-        // Adding runs the browser's ceremony between two server calls.
-        setError({ ...plainError(describePasskeyError(e, "registration")), rename: false });
-      }
+      // Nothing to say on another account's screen, or on none.
+      if (sameProfile()) setError(failureLine(action, e));
     } finally {
       setBusy(false);
       setPending(null);
@@ -418,6 +428,7 @@ export function PasskeysView(props: PasskeysViewProps) {
             <For each={ids()}>
               {(id) => {
                 let field: HTMLInputElement | undefined;
+                onCleanup(() => renameButtons.delete(id));
                 return (
                   <Show when={rowById(id)}>
                     {(p) => (
@@ -436,62 +447,36 @@ export function PasskeysView(props: PasskeysViewProps) {
                           editing={editingId() === p().id}
                           editor={
                             <>
-                              {/* Below `md` the field takes the row's width and
-                                  Save and Cancel wrap under it, 12px down, as
-                                  a row's actions sit under its words. */}
-                              <div class="flex items-center gap-2 max-md:flex-wrap max-md:gap-y-3">
-                                <Input
-                                  ref={field}
-                                  class="max-md:basis-full"
-                                  size="sm"
-                                  autocomplete="off"
-                                  value={draftLabel()}
-                                  maxLength={64}
-                                  readOnly={checking() !== null}
-                                  onInput={(e) => setDraftLabel(e.currentTarget.value)}
-                                  // Enter saves and Escape cancels, as Save and
-                                  // Cancel do, and neither while Save waits on
-                                  // the list's read; an Enter that ends a
-                                  // composition only commits its characters.
-                                  onKeyDown={(e) => {
-                                    if (e.isComposing) return;
-                                    if (e.key === "Enter") {
-                                      e.preventDefault();
-                                      requestRename(p());
-                                    } else if (e.key === "Escape") {
-                                      if (busy() || checking() !== null) return;
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      closeEdit(p().id);
-                                    }
-                                  }}
-                                  aria-label="Passkey name"
-                                  aria-describedby={renameError() ? errorId : undefined}
-                                  aria-invalid={renameError()?.invalid || undefined}
-                                />
-                                <Button
-                                  variant="outline"
-                                  size="sm"
-                                  class="shrink-0 max-md:h-10"
-                                  onClick={() => requestRename(p())}
-                                  busy={checking() === `save:${p().id}`}
-                                  disabled={
-                                    checking() !== `save:${p().id}` &&
-                                    (locked() || draftLabel().trim().length === 0)
+                              {/* The field is as wide as the words' column; Save
+                                  and Cancel take the actions' place. */}
+                              <Input
+                                ref={field}
+                                size="sm"
+                                autocomplete="off"
+                                value={draftLabel()}
+                                maxLength={64}
+                                readOnly={checking() !== null}
+                                onInput={(e) => setDraftLabel(e.currentTarget.value)}
+                                // Enter saves and Escape cancels, as Save and
+                                // Cancel do, and neither while Save waits on
+                                // the list's read; an Enter that ends a
+                                // composition only commits its characters.
+                                onKeyDown={(e) => {
+                                  if (e.isComposing) return;
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    requestRename(p());
+                                  } else if (e.key === "Escape") {
+                                    if (busy() || checking() !== null) return;
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    closeEdit(p().id);
                                   }
-                                >
-                                  {checking() === `save:${p().id}` ? "Checking…" : "Save"}
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  class="shrink-0 max-md:h-10"
-                                  onClick={() => closeEdit(p().id)}
-                                  disabled={busy() || checking() !== null}
-                                >
-                                  Cancel
-                                </Button>
-                              </div>
+                                }}
+                                aria-label="Passkey name"
+                                aria-describedby={renameError() ? errorId : undefined}
+                                aria-invalid={renameError()?.invalid || undefined}
+                              />
                               <Show when={renameError()}>
                                 {(line) => (
                                   <Notice tone="danger" size="inline" alert id={errorId}>
@@ -499,6 +484,32 @@ export function PasskeysView(props: PasskeysViewProps) {
                                   </Notice>
                                 )}
                               </Show>
+                            </>
+                          }
+                          editorActions={
+                            <>
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                class="shrink-0 max-md:h-10"
+                                onClick={() => requestRename(p())}
+                                busy={checking() === `save:${p().id}`}
+                                disabled={
+                                  checking() !== `save:${p().id}` &&
+                                  (locked() || draftLabel().trim().length === 0)
+                                }
+                              >
+                                {checking() === `save:${p().id}` ? "Checking…" : "Save"}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                class="shrink-0 max-md:h-10"
+                                onClick={() => closeEdit(p().id)}
+                                disabled={busy() || checking() !== null}
+                              >
+                                Cancel
+                              </Button>
                             </>
                           }
                           meta={[
