@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[component-lab]]"
   - "[[cire-seating]]"
-last-reviewed: 2026-11-11
+last-reviewed: 2026-11-30
 ---
 
 # Drag and drop — `@shared/sortable`, and the keyboard path it owns

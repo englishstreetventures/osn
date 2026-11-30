@@ -455,8 +455,9 @@ heights, chosen by what the field does (the owner's choice):
 - **A boxed button in a row with a form field is 34px too** —
   `Button`'s `form` size, with md's type — so the row lines up: Add item, Add
   payment and the budget total's Save and Cancel, Add task, Add table and a
-  table's Save and Cancel, Add vendor, List + invite and its Cancel, Add host,
-  Find pictures, and on a household card Delete household (beside the name,
+  table's Save and Cancel, a seating plan's rename Save and Cancel, Add
+  vendor, List + invite and its Cancel, Add host, Find pictures, and on a
+  household card Delete household (beside the name,
   or under it on a narrow panel) and Add guest at the card's foot. A
   borderless button (`link`, `subtle`, `bare`) draws no box and keeps its
   size; so does a button stacked under the fields rather than beside them.
@@ -465,17 +466,18 @@ heights, chosen by what the field does (the owner's choice):
   so the 14px corner is half its height and rounds its ends: the guest-list
   and RSVP search boxes, the RSVP sort select, the vendor directory's
   Category, Keyword and Location, and the seating chart's Event and Plan
-  selects (which chart, and which of its plans, to show). At rest a filter takes the glass track's look beside it,
-  the hairline on the pill ground, so it is not the heaviest thing in its
-  bar; what says "a field" at 3:1 (WCAG 1.4.11) is its glyph in the secondary
+  selects (which chart, and which of its plans, to show). At rest a filter
+  takes the glass track's look beside it, the hairline on the pill ground, so
+  it is not the heaviest thing in its bar; what says "a field" at 3:1 (WCAG 1.4.11) is its glyph in the secondary
   ink — a 14px magnifier leading a search box (Location's too), a select's own
   chevron at its end. Under the pointer and with focus its edge turns to
   `--border-strong`, on `--dur-fast`, and the focus ring is the field's own
   (the owner's choice). The strips and the reply
   key beside them are 28px too. A bar's action is the same
   height: `Button`'s `sm` is 28px in the portals (`--pill-sm-height`), so
-  Add household, Clear filters, Print and Download seating CSV need no
-  height class, and its `icon` is a 28px circle.
+  Add household, Clear filters, Print, Download seating CSV and the seating
+  plan actions (Use this plan, Duplicate, New plan, Rename, Delete plan) need
+  no height class, and its `icon` is a 28px circle.
 
 Why: a pill reads as a search box. That is right for a filter, which is one,
 and wrong for a field that holds a value, which should look like the form field

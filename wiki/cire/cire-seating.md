@@ -160,11 +160,11 @@ failed smoke check brings back the Worker before it without undoing the
 migration ([[production-deploy#4. Database migrations]]). That Worker names no
 plan. Its tables and seats are adopted by the two adopt triggers, and on an
 event with one plan it reads and writes as it always did. The portal with the
-plan controls reads a chart from
-either Worker (`readChart` in `cire/host/src/lib/seating-api.ts`), and
-whenever a chart names no plan it writes tables, order and seats through the
-event's own addresses, which both serve; against the Worker before the
-migration it shows no plan controls and still seats guests.
+plan controls reads a chart from either Worker (`readChart` in
+`cire/host/src/lib/seating-api.ts`), and whenever a chart names no plan it
+writes tables, order and seats through the event's own addresses, which both
+serve; against the Worker before the migration it shows no plan controls and
+still seats guests.
 `cire/api/tests/db/migration-20261026040620.test.ts` replays that Worker's
 statements on a migrated database.
 
@@ -173,7 +173,9 @@ writes by event alone: its chart and its venue file list every plan's tables, a
 guest seated in two plans is listed twice, an unseat clears the guest's seat in
 every plan, and a move of a guest seated in more than one plan fails on the
 composite key. So before rolling the Worker back past the migration, check
-that no event holds a second plan, and roll forward instead if one does. The owner runs the check; an agent never does ([[agent-tooling#The guard hook]]):
+that no event holds a second plan, and roll forward instead if one does: the
+portal makes second plans, so a rollback past the migration is rare. The owner
+runs the check; an agent never does ([[agent-tooling#The guard hook]]):
 
 ```bash
 cd cire/api
@@ -181,9 +183,8 @@ bunx wrangler d1 execute cire-db --env production --remote --command \
   "SELECT event_id FROM seating_plans GROUP BY event_id HAVING count(*) > 1"
 ```
 
-The portal makes second plans, so once the query returns a row, roll forward
-rather than back. The adopt triggers go, and `plan_id` stops taking NULL, once
-no Worker before the migration can serve (englishstreetventures/osn#1658).
+The adopt triggers go, and `plan_id` stops taking NULL, once no Worker before
+the migration can serve (englishstreetventures/osn#1658).
 
 ### Who a chart holds
 
@@ -250,8 +251,9 @@ read is `Cache-Control: no-store`.
   `…/events/:eventId/tables` makes that plan, "Plan 1", when the event has
   none, in the same batch, whose plan INSERT the partial unique index guards,
   so two first tables at once still make one plan. The event's reorder and
-  seat addresses are the ones the portal before plans calls; an event with no
-  plan seats nobody (a cleared seat is a no-op, a table is not found).
+  seat addresses are the ones the portal before plans calls, and the ones this
+  portal calls for a chart that names no plan; an event with no plan seats
+  nobody (a cleared seat is a no-op, a table is not found).
 
 - **The chart** is one round trip: the event (id and name), its plans (the one
   in use first, then oldest first), the plan's tables, and its guests (name,
@@ -336,8 +338,9 @@ One event at a time, chosen from the wedding's events, and one plan at a time.
 - **Plans.** Under the event picker, a plan picker names every plan, the one
   in use marked "(in use)", and a line says whether the plan on screen is the
   one the venue file prints. An editor can **Duplicate** the plan on screen
-  (the copy takes the plan's name followed by "copy", and opens), add a **New plan** with no
-  tables ("Plan 2", "Plan 3"…), **Rename** the plan on screen, and, for a plan
+  (the copy takes the plan's name followed by "copy", and opens), add a **New
+  plan** with no tables ("Plan 2", "Plan 3"…), **Rename** the plan on screen,
+  and, for a plan
   not in use, **Use this plan** and **Delete plan**, each behind a confirm that
   names the plan that stays. A copy the daily copy ceiling refuses says so,
   and suggests a new plan, which copies nothing. The plan in use opens first
