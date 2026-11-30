@@ -1,5 +1,14 @@
 # @osn/osn
 
+## 3.57.1
+
+### Patch Changes
+
+- Updated dependencies [bb0450c]
+  - @shared/observability@0.28.0
+  - @shared/email@0.24.3
+  - @shared/crypto@0.17.7
+
 ## 3.57.0
 
 ### Minor Changes

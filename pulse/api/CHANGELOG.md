@@ -1,5 +1,14 @@
 # @osn/api
 
+## 0.30.8
+
+### Patch Changes
+
+- Updated dependencies [bb0450c]
+  - @shared/observability@0.28.0
+  - @shared/crypto@0.17.7
+  - @shared/osn-auth-client@0.8.7
+
 ## 0.30.7
 
 ### Patch Changes
