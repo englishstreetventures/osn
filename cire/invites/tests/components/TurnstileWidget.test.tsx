@@ -224,6 +224,11 @@ describe("TurnstileWidget theme", () => {
     setTheme("light");
     await settle();
     expect(document.activeElement).toBe(container);
+    // Where focus lands has a name a screen reader can announce.
+    expect(container.getAttribute("role")).toBe("group");
+    expect(document.getElementById(container.getAttribute("aria-labelledby")!)?.textContent).toBe(
+      "Human verification challenge",
+    );
   });
 
   it("leaves focus alone when it is elsewhere on the page", async () => {

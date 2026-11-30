@@ -240,10 +240,18 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   return (
     <Show when={siteKey}>
       <div class={props.class}>
-        {/* Holds focus while a theme change replaces the frame: `tabindex="-1"`
-            takes it from code, never from Tab, and it draws no mark, since it
-            is where focus is put, not a control. */}
-        <div ref={container} aria-labelledby={labelId} tabindex="-1" class="focus:outline-none" />
+        {/* A group named by the label below, and where focus waits while a
+            theme change replaces the frame: `tabindex="-1"` takes it from
+            code, never from Tab, and it draws no mark, since it is where focus
+            is put, not a control. */}
+        <div
+          ref={container}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: Cloudflare renders its widget into this element, and a fieldset brings its own border, padding and minimum width.
+          role="group"
+          aria-labelledby={labelId}
+          tabindex="-1"
+          class="focus:outline-none"
+        />
         <span id={labelId} class="sr-only">
           Human verification challenge
         </span>
