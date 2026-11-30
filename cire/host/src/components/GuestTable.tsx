@@ -1082,6 +1082,11 @@ export default function GuestTable(props: GuestTableProps) {
    * no longer drawn — the household gone, or a search hiding it.
    */
   const [menuFamilyId, setMenuFamilyId] = createSignal<string | null>(null);
+  // The household whose menu is open, or has closed and not yet given focus
+  // back to its "⋯": the list keeps its row drawn until then, wherever the
+  // page has gone. A click on a button need not focus it (Safari's does
+  // not), so focus alone does not keep the row.
+  const [menuHeld, setMenuHeld] = createSignal<string | null>(null);
   const [menuOpen, setMenuOpen] = createSignal(false);
   const menuFamily = () => {
     const id = menuFamilyId();
@@ -1112,6 +1117,7 @@ export default function GuestTable(props: GuestTableProps) {
       return;
     }
     setMenuFamilyId(family.familyId);
+    setMenuHeld(family.familyId);
     menu.open(focus);
   }
 
@@ -1214,6 +1220,7 @@ export default function GuestTable(props: GuestTableProps) {
           e.preventDefault();
           const id = menuFamilyId();
           if (id !== null) actionsButton(id)?.focus({ preventScroll: true });
+          setMenuHeld(null);
         }}
       >
         <Show when={menuFamily()}>{(family) => menuItems(family())}</Show>
@@ -1555,7 +1562,7 @@ export default function GuestTable(props: GuestTableProps) {
    * DESIGN.md §Long lists draw near the screen): a box as tall as every
    * household, with those near the screen drawn at their places. A
    * household whose menu or dialog is open stays drawn wherever the page
-   * goes. A line for a screen reader says which are drawn and that there
+   * goes, and its menu's until focus is back on its "⋯". A line for a screen reader says which are drawn and that there
    * are more, read in place rather than announced as the page scrolls.
    */
   function WindowedHouseholds(p: { list: () => readonly FamilyGroup[] }) {
@@ -1568,7 +1575,7 @@ export default function GuestTable(props: GuestTableProps) {
       layout: () => (compact() ? "compact" : "wide"),
       guess: (name) => (name === "compact" ? HOUSEHOLD_GUESS.compact : HOUSEHOLD_GUESS.wide),
       pins: () =>
-        [menuOpen() ? keyOfFamily(menuFamilyId()) : undefined, confirmingDialog()?.key].filter(
+        [keyOfFamily(menuHeld()), confirmingDialog()?.key].filter(
           (key): key is string => key !== undefined,
         ),
       stack: HOUSEHOLD_STACK,

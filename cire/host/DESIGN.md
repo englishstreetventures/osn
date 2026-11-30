@@ -2556,7 +2556,9 @@ stack while its row is on screen. What it keeps:
 - **Focus is never dropped.** The row holding focus stays drawn wherever the
   page goes, with one row either side, so Tab and Shift+Tab always have a next
   row to go to and a dialog gives focus back to a control still in the page. A
-  row whose menu or dialog is open stays drawn too.
+  row whose menu or dialog is open stays drawn too, until its menu has given
+  focus back to its "⋯", and a control blurred as the rows around it are
+  reordered gets focus back.
 - **The order is the list's.** Rows sit in the document in list order, placed
   with `top`, never a transform: Tab follows the screen, and a row is never a
   stacking context for the bar that sticks inside it.

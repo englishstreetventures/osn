@@ -46,8 +46,9 @@ import "../../src/styles/global.css";
  *   the end, focus and an open menu's household kept drawn however far the
  *   page moves, Tab and Shift+Tab walking on past the drawn edge, a search
  *   drawing only matches edge to edge, nothing jumping as the page scrolls up
- *   or the panel crosses its narrow line, every household in print, and a
- *   line for a screen reader naming which households are drawn.
+ *   (one window, or three with focus held) or the panel crosses its narrow
+ *   line, every household in print, and a line for a screen reader naming
+ *   which households are drawn.
  *
  * Artifacts: a screenshot per tab, size and theme, scrolled, in `__screenshots__/`
  * beside this file; `cire/host/.vitest/guests-stack/results.json`, one
@@ -1130,6 +1131,22 @@ describe("a long list draws near the screen", () => {
       const groups = drawn();
       const nodes = groups.reduce((n, g) => n + 1 + g.querySelectorAll("*").length, 0);
       virtual[String(width)] = { households: groups.length, nodes };
+      // Halfway down, the households drawn run unbroken across the window,
+      // and past each edge of it by no more than the list's four.
+      window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
+      await whenStill();
+      const mid = drawn().toSorted((a, b) => rect(a).top - rect(b).top);
+      const above = mid.filter((g) => rect(g).bottom <= 0).length;
+      const below = mid.filter((g) => rect(g).top >= innerHeight).length;
+      expectPass(
+        `near ${width}: halfway down, the households drawn cover the window`,
+        mid.length > 0 && rect(mid[0]!).top <= 0 && rect(mid.at(-1)!).bottom >= innerHeight,
+      );
+      expectPass(
+        `near ${width}: halfway down, at most four households are drawn past each edge`,
+        above <= 4 && below <= 4,
+        `${above} above, ${below} below`,
+      );
       expectPass(
         `near ${width}: the page is as long as the whole list`,
         document.documentElement.scrollHeight > 20 * innerHeight,
@@ -1151,6 +1168,10 @@ describe("a long list draws near the screen", () => {
       const last = household(299);
       expectPass(`end ${width}: the last household is drawn`, last !== undefined);
       const bar = last!.querySelector("[data-household-bar]")!;
+      expectPass(
+        `end ${width}: the list's frame closes it, with no rule of its own`,
+        getComputedStyle(last!).borderBottomWidth === "0px",
+      );
       expectPass(
         `end ${width}: its bar is on screen, below the stack`,
         rect(bar).top >= rect(viewBar()).bottom - 1 &&
@@ -1228,7 +1249,9 @@ describe("a long list draws near the screen", () => {
     await loaded("list");
     const group = await bringHousehold(150, 0);
     const trigger = within(group).getByRole("button", { name: /^Actions for / });
-    await userEvent.click(trigger);
+    // A click that leaves focus where it was, as Safari's click on a button
+    // does: the open menu, not focus, keeps its household drawn.
+    trigger.click();
     await vi.waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull());
     const from = scrollY;
     window.scrollBy(0, 4 * innerHeight);
@@ -1237,7 +1260,13 @@ describe("a long list draws near the screen", () => {
     expectPass("menu: its household's ⋯ is still drawn", trigger.isConnected);
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
-    expectPass("menu: closing gives focus back to its ⋯", document.activeElement === trigger);
+    expectPass(
+      "menu: closing gives focus back to its ⋯",
+      document.activeElement === trigger,
+      `${trigger.isConnected ? "drawn" : "gone"}; focus on ${document.activeElement?.tagName} ${
+        document.activeElement?.getAttribute("aria-label") ?? ""
+      }`,
+    );
   });
 
   it("draws only matches after a search, the first match first, edge to edge", async () => {
@@ -1283,6 +1312,16 @@ describe("a long list draws near the screen", () => {
         household(290) !== undefined,
       drawn().map(numberOf).join(", "),
     );
+    // Left the list, it holds nothing drawn when the search is cleared and
+    // it comes back: focus is in the search field, not in it.
+    await userEvent.clear(searchbox());
+    await vi.waitFor(() => expect(household(0)).toBeDefined());
+    await whenStill();
+    expectPass(
+      "focus searched away: back in the list, household 120 is not held drawn",
+      household(120) === undefined,
+      drawn().map(numberOf).join(", "),
+    );
   });
 
   it("draws every household for print, none over another", async () => {
@@ -1314,14 +1353,19 @@ describe("a long list draws near the screen", () => {
    * drawn and measured. Any difference is a jump. Returns how far it had
    * moved on each of 20 frames; none when no household was across the foot.
    */
-  async function scrollUpFromEnd(): Promise<number[]> {
+  async function scrollUpFromEnd(screens = 1): Promise<number[]> {
     window.scrollTo(0, document.documentElement.scrollHeight);
     await whenStill();
     const line = rowLine(drawn()[0]!);
     const group = drawn().find((g) => rect(g).top <= line + 1 && rect(g).bottom > line + 1);
     if (!group) return [];
+    // Past the rows drawn beyond the screen's edge, the household is kept
+    // drawn by holding focus in it, and every household the page scrolls
+    // up to is drawn and measured on screen.
+    if (screens > 1) tabStops(group)[0]!.focus({ preventScroll: true });
+    await frames();
     const top = rect(group).top;
-    window.scrollBy(0, -innerHeight);
+    window.scrollBy(0, -screens * innerHeight);
     const moved: number[] = [];
     for (let i = 0; i < 20; i += 1) {
       await frames(1);
@@ -1329,8 +1373,8 @@ describe("a long list draws near the screen", () => {
     }
     return moved;
   }
-  const steady = (moved: number[]) =>
-    moved.length > 0 && moved.every((m) => Math.abs(m - innerHeight) <= 1);
+  const steady = (moved: number[], screens = 1) =>
+    moved.length > 0 && moved.every((m) => Math.abs(m - screens * innerHeight) <= 1);
 
   it("does not jump as the page scrolls up from the end", async () => {
     await page.viewport(1280, 800);
@@ -1344,12 +1388,35 @@ describe("a long list draws near the screen", () => {
     );
   });
 
+  it("does not jump as the page scrolls up three windows from the end, focus held", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const moved = await scrollUpFromEnd(3);
+    expectPass(
+      "scroll up far: the focused household moved by three windows' height, every frame",
+      steady(moved, 3),
+      moved.join(", "),
+    );
+  });
+
   it("does not jump as the page scrolls up from the end of a first-name search", async () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });
     await loaded("list");
+    // The back half of the list scrolled through first, so the list has
+    // measured those households whole before the search.
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await whenStill();
+    const half = document.documentElement.scrollHeight / 2;
+    for (let i = 0; i < 200 && scrollY > half; i += 1) {
+      window.scrollBy(0, -innerHeight);
+      await frames(2);
+    }
+    window.scrollTo(0, 0);
+    await whenStill();
     // A first name: each household that matches shows only its Adas, so it
-    // is shorter than it was before the search.
+    // is shorter than the list measured it before the search.
     await userEvent.fill(searchbox(), "Ada");
     await vi.waitFor(() => expect(matchStatus()).toBeDefined());
     await whenStill();
@@ -1358,6 +1425,12 @@ describe("a long list draws near the screen", () => {
       "scroll up, searched: the household at the stack's foot moved by the window's height, every frame",
       steady(moved),
       moved.join(", "),
+    );
+    const far = await scrollUpFromEnd(3);
+    expectPass(
+      "scroll up far, searched: the focused household moved by three windows' height, every frame",
+      steady(far, 3),
+      far.join(", "),
     );
   });
 

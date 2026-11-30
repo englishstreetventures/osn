@@ -32,9 +32,9 @@
  * The bar's action, Add household, is the filters' 28px (`Button`'s `sm`). In
  * the guest editor the flow also chooses Spreadsheet import and then Web editor
  * at each width, and reads that the view bar's mode switch does not move, the
- * bar keeps its height, and Add household sits left of the bar's divider. The guest site is not a portal: its
- * fields are the ink fill at the touch size, whose heights the forms checks
- * read; here only their 14px corner is.
+ * bar keeps its height, and Add household sits left of the bar's divider. The
+ * guest site is not a portal: its fields are the ink fill at the touch size,
+ * whose heights the forms checks read; here only their 14px corner is.
  *
  * Before the guest site, a third tab opens the marketing site with no claim and
  * no sign-in. At a phone and a desktop width it reads the hero's two calls to
@@ -241,7 +241,10 @@ async function editBarHoldsStill(flow: Flow, page: Page, addHousehold: Locator):
   const bar = page.locator("[data-view-bar]");
   const divider = bar.locator("[data-bar-divider]");
   const modes = page.getByRole("radiogroup", { name: "How do you want to edit?" });
-  const where = (b: { left: number; width: number }) => `${b.left},${b.width}`;
+  // Booleans, not pixels, go in the record: a rerun on another machine
+  // writes the same file.
+  const still = (a: { left: number; width: number }, b: { left: number; width: number }) =>
+    Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.width - b.width) <= 0.5;
   await atEachWidth(page, async (width) => {
     await expect(addHousehold).toBeVisible();
     const editor = await boxOf(modes);
@@ -258,13 +261,13 @@ async function editBarHoldsStill(flow: Flow, page: Page, addHousehold: Locator):
     });
     flow.check(
       `edit bar at ${width}: the mode switch stays put in import`,
-      where(editor),
-      where(await boxOf(modes)),
+      true,
+      still(editor, await boxOf(modes)),
     );
     flow.check(
       `edit bar at ${width}: the bar keeps its height in import`,
-      editorBar.height,
-      (await boxOf(bar)).height,
+      true,
+      Math.abs(editorBar.height - (await boxOf(bar)).height) <= 0.5,
     );
     await flow.step(`edit bar at ${width}: choose Web editor`, async () => {
       await modes.getByRole("radio", { name: "Web editor" }).click();
@@ -272,8 +275,8 @@ async function editBarHoldsStill(flow: Flow, page: Page, addHousehold: Locator):
     });
     flow.check(
       `edit bar at ${width}: the mode switch stays put back in the editor`,
-      where(editor),
-      where(await boxOf(modes)),
+      true,
+      still(editor, await boxOf(modes)),
     );
     flow.check(
       `edit bar at ${width}: Add household is back left of the divider`,
