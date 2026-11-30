@@ -1181,6 +1181,29 @@ describe("a long list draws near the screen", () => {
       );
     });
 
+    it(`at ${width}: is as long before its households are measured as after`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      // Only the households at the top are measured yet; the rest are laid
+      // out from the estimate the list fitted to those.
+      const estimated = document.documentElement.scrollHeight;
+      // A window at a time to the end, so every household is drawn and
+      // measured.
+      for (let i = 0; i < 400; i += 1) {
+        if (scrollY + innerHeight >= document.documentElement.scrollHeight - 1) break;
+        window.scrollBy(0, innerHeight);
+        await frames(2);
+      }
+      await whenStill();
+      const measured = document.documentElement.scrollHeight;
+      expectPass(
+        `length ${width}: the page is as long, to within 1%, before its households are measured as after`,
+        Math.abs(estimated - measured) <= 0.01 * measured,
+        `${estimated}px estimated, ${measured}px measured`,
+      );
+    });
+
     it(`at ${width}: keeps focus on a switch whose household scrolls away`, async () => {
       await page.viewport(width, height);
       render({ module: "guests", sub: "list" });
@@ -1267,6 +1290,45 @@ describe("a long list draws near the screen", () => {
         document.activeElement?.getAttribute("aria-label") ?? ""
       }`,
     );
+    // Closed, the menu holds nothing drawn. Focus, which holds a household
+    // of its own, moves to household 10, and the page goes where neither 10
+    // nor 150 is near the screen.
+    const ten = await bringHousehold(10, 0);
+    ten.querySelector<HTMLElement>("[role=switch]")!.focus();
+    await frames();
+    await bringHousehold(80, 0);
+    expectPass(
+      "menu: once it has closed, household 150 is not held drawn",
+      household(150) === undefined,
+      drawn().map(numberOf).join(", "),
+    );
+  });
+
+  it("at 390: gives focus back to the ⋯ when Deactivate's dialog closes, wherever the page went", async () => {
+    await page.viewport(390, 844);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const group = await bringHousehold(150, 0);
+    const trigger = within(group).getByRole("button", { name: /^Actions for / });
+    // A click that leaves focus where it was, as Safari's does.
+    trigger.click();
+    const deactivate = await vi.waitFor(() => screen.getByRole("menuitem", { name: "Deactivate" }));
+    await userEvent.click(deactivate);
+    await vi.waitFor(() => expect(document.querySelector("dialog[open]")).not.toBeNull());
+    await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
+    const from = scrollY;
+    window.scrollBy(0, 4 * innerHeight);
+    await whenStill();
+    expectPass("dialog: the page moved", scrollY - from > 3 * innerHeight);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    expectPass(
+      "dialog: closing gives focus back to its household's ⋯",
+      trigger.isConnected && document.activeElement === trigger,
+      `${trigger.isConnected ? "drawn" : "gone"}; focus on ${document.activeElement?.tagName} ${
+        document.activeElement?.getAttribute("aria-label") ?? ""
+      }`,
+    );
   });
 
   it("draws only matches after a search, the first match first, edge to edge", async () => {
@@ -1292,6 +1354,38 @@ describe("a long list draws near the screen", () => {
       rows.map((g) => `${rect(g).top}–${rect(g).bottom}`).join(", "),
     );
     expectPass("search rows: a status says how many match", matchStatus() !== undefined);
+  });
+
+  it("keeps focus in a household a search moves up the list", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    // Okonkwo 145 is the thirteenth Okonkwo: a search for the name keeps it
+    // drawn, held by focus, at index 12 in place of 145. The search lands
+    // with focus in its row (typed, then the row clicked within the wait),
+    // so the row must go on being the same element. A row matched to its
+    // household by the library's index would be lost for the moment the list
+    // is the new one and the library's items still the old, and drawn afresh
+    // without focus.
+    const group = await bringHousehold(145, 0);
+    const target = group.querySelector<HTMLElement>("[role=switch]")!;
+    target.focus();
+    await frames();
+    const box = searchbox() as HTMLInputElement;
+    box.value = "Okonkwo";
+    box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await vi.waitFor(() => expect(matchStatus()?.textContent).toBe("25 households match"));
+    await whenStill();
+    expectPass(
+      "search kept: Okonkwo 145 is drawn by the element it was before",
+      household(145) === group,
+      `${household(145) ? "redrawn" : "not drawn"}`,
+    );
+    expectPass(
+      "search kept: its switch still has focus",
+      target.isConnected && document.activeElement === target,
+      `focus on ${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label") ?? ""}`,
+    );
   });
 
   it("goes on drawing when the household holding focus leaves the list", async () => {

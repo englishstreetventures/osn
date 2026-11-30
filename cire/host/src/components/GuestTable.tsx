@@ -1087,6 +1087,10 @@ export default function GuestTable(props: GuestTableProps) {
   // page has gone. A click on a button need not focus it (Safari's does
   // not), so focus alone does not keep the row.
   const [menuHeld, setMenuHeld] = createSignal<string | null>(null);
+  // Deactivate, chosen in the menu: its dialog opens once the menu has gone
+  // and focus is back on the "⋯". A modal dialog gives focus back, when it
+  // closes, to what had it when it opened, and a menu item would be gone.
+  let confirmAfterMenu: FamilyGroup | null = null;
   const [menuOpen, setMenuOpen] = createSignal(false);
   const menuFamily = () => {
     const id = menuFamilyId();
@@ -1118,6 +1122,7 @@ export default function GuestTable(props: GuestTableProps) {
     }
     setMenuFamilyId(family.familyId);
     setMenuHeld(family.familyId);
+    confirmAfterMenu = null;
     menu.open(focus);
   }
 
@@ -1180,7 +1185,7 @@ export default function GuestTable(props: GuestTableProps) {
             fallback={
               <DropdownMenuItem
                 disabled={togglingId() === family.familyId}
-                onSelect={() => setConfirmingDialog(family)}
+                onSelect={() => (confirmAfterMenu = family)}
               >
                 Deactivate
               </DropdownMenuItem>
@@ -1215,12 +1220,17 @@ export default function GuestTable(props: GuestTableProps) {
         class="min-w-48"
         aria-label={`Actions for ${menuFamily()?.familyName ?? "this household"}`}
         // No trigger of Kobalte's to return to: focus goes back to the "⋯"
-        // that opened the menu, as it would to the trigger.
+        // that opened the menu, as it would to the trigger. Then a Deactivate
+        // chosen in it asks, with the "⋯" as where its dialog gives focus
+        // back; focus there keeps the household drawn until then.
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           const id = menuFamilyId();
           if (id !== null) actionsButton(id)?.focus({ preventScroll: true });
           setMenuHeld(null);
+          const confirm = confirmAfterMenu;
+          confirmAfterMenu = null;
+          if (confirm) setConfirmingDialog(confirm);
         }}
       >
         <Show when={menuFamily()}>{(family) => menuItems(family())}</Show>
@@ -1561,9 +1571,11 @@ export default function GuestTable(props: GuestTableProps) {
    * The loaded households, drawn near the screen (`lib/window-list.ts`,
    * DESIGN.md §Long lists draw near the screen): a box as tall as every
    * household, with those near the screen drawn at their places. A
-   * household whose menu or dialog is open stays drawn wherever the page
-   * goes, and its menu's until focus is back on its "⋯". A line for a screen reader says which are drawn and that there
-   * are more, read in place rather than announced as the page scrolls.
+   * household whose menu is open stays drawn wherever the page goes, until
+   * focus is back on its "⋯"; from there focus holds it, through the
+   * Deactivate dialog the menu can open. A line for a screen reader says
+   * which are drawn and that there are more, read in place rather than
+   * announced as the page scrolls.
    */
   function WindowedHouseholds(p: { list: () => readonly FamilyGroup[] }) {
     const keyOfFamily = (familyId: string | null | undefined) =>
@@ -1574,10 +1586,10 @@ export default function GuestTable(props: GuestTableProps) {
       parts: (family) => visibleMembersOf(family, searchQuery()).length,
       layout: () => (compact() ? "compact" : "wide"),
       guess: (name) => (name === "compact" ? HOUSEHOLD_GUESS.compact : HOUSEHOLD_GUESS.wide),
-      pins: () =>
-        [keyOfFamily(menuHeld()), confirmingDialog()?.key].filter(
-          (key): key is string => key !== undefined,
-        ),
+      pins: () => {
+        const key = keyOfFamily(menuHeld());
+        return key === undefined ? [] : [key];
+      },
       stack: HOUSEHOLD_STACK,
     });
     scrollList = windowed.scrollBy;

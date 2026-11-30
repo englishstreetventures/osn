@@ -2488,8 +2488,10 @@ Narrow, the state is one word, and the
 actions sit behind a "⋯"; Deactivate there opens a confirmation dialog,
 since a menu closes on choosing. One menu serves the list: each "⋯" is a plain
 button that opens it for its own household, on its first item from the
-keyboard, and closing gives focus back to that "⋯". A "⋯" pressed while the
-last menu is still fading waits for it to go.
+keyboard, and closing gives focus back to that "⋯". Deactivate's dialog opens
+once the menu has gone and focus is back on the "⋯", so closing the dialog
+gives focus back to the "⋯" too. A "⋯" pressed while the last menu is still
+fading waits for it to go.
 
 **Edit.** A card's header — the name field, the claim code and Delete household,
 then the column heads — sticks at layer 2 inside its card and lets go at its
@@ -2556,9 +2558,9 @@ stack while its row is on screen. What it keeps:
 - **Focus is never dropped.** The row holding focus stays drawn wherever the
   page goes, with one row either side, so Tab and Shift+Tab always have a next
   row to go to and a dialog gives focus back to a control still in the page. A
-  row whose menu or dialog is open stays drawn too, until its menu has given
-  focus back to its "⋯", and a control blurred as the rows around it are
-  reordered gets focus back.
+  row whose menu is open stays drawn too, until its menu has given focus back
+  to its "⋯", and a control blurred as the rows around it are reordered gets
+  focus back.
 - **The order is the list's.** Rows sit in the document in list order, placed
   with `top`, never a transform: Tab follows the screen, and a row is never a
   stacking context for the bar that sticks inside it.
