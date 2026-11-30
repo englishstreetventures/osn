@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthContext } from "@osn/client/solid";
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   getOrg: vi.fn(),
   listMembers: vi.fn(),
   removeMember: vi.fn(),
+  deleteOrg: vi.fn(),
+  updateOrg: vi.fn(),
 }));
 
 vi.mock("../../src/lib/api", () => ({
@@ -25,6 +27,8 @@ vi.mock("../../src/lib/api", () => ({
     getOrg: mocks.getOrg,
     listMembers: mocks.listMembers,
     removeMember: mocks.removeMember,
+    deleteOrg: mocks.deleteOrg,
+    updateOrg: mocks.updateOrg,
     declineOwnershipStatus: () => Promise.reject(new Error("unused")),
     listMyOrgs: () => Promise.resolve({ organisations: [] }),
   },
@@ -91,6 +95,14 @@ function renderAs(handle: string, accessToken = tokenFor(handle)) {
       </MemoryRouter>
     </AuthContext.Provider>
   ));
+  return history;
+}
+
+/** Presses the row's Remove, then the confirmation sheet's own Remove. */
+async function removeThrough(handle: string, name: string) {
+  fireEvent.click(screen.getByRole("button", { name: `Remove @${handle}` }));
+  const sheet = await screen.findByRole("dialog", { name: `Remove ${name} from Acme?` });
+  fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
 }
 
 /** The roster has landed: every member's handle is on screen. */
@@ -98,6 +110,9 @@ async function rosterShown() {
   await screen.findByRole("heading", { level: 1, name: "Acme" });
   await screen.findByText("@carol");
 }
+
+/** No dialog open, or the one there closing: happy-dom never ends a Kobalte exit. */
+const sheetClosed = () => screen.queryByRole("dialog")?.hasAttribute("data-closed") ?? true;
 
 const removable = () =>
   screen
@@ -107,6 +122,8 @@ const removable = () =>
 beforeEach(() => {
   mocks.listMembers.mockReset().mockResolvedValue(ROSTER);
   mocks.removeMember.mockReset();
+  mocks.deleteOrg.mockReset();
+  mocks.updateOrg.mockReset();
 });
 
 afterEach(() => {
@@ -169,10 +186,78 @@ describe("<OrgDetailPage /> actions by standing", () => {
     mocks.removeMember.mockReturnValue(new Promise(() => {}));
     renderAs("alice");
     await rosterShown();
-    fireEvent.click(screen.getByRole("button", { name: "Remove @bob" }));
+    await removeThrough("bob", "Bob");
     await screen.findByRole("button", { name: "Removing @bob" });
     await waitFor(() => expect(mocks.removeMember).toHaveBeenCalledWith("acme", "bob"));
     const other = screen.getByRole("button", { name: "Remove @carol" });
     expect(other.getAttribute("aria-disabled")).toBeNull();
+  });
+
+  // The page stays mounted when only the handle changes, so a confirmation
+  // left open while Back or a link moves it would act on the next
+  // organisation: it closes instead, and removes nobody.
+  it("closes the removal's confirmation when the page moves to another organisation", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Remove @bob" }));
+    const sheet = await screen.findByRole("dialog", { name: "Remove Bob from Acme?" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    await waitFor(() => expect(sheetClosed()).toBe(true));
+    // A press on the sheet while it leaves does nothing either: no row's
+    // Remove starts its wait.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Remove" }));
+    expect(screen.queryByRole("button", { name: "Removing @bob" })).toBeNull();
+    expect(mocks.removeMember).not.toHaveBeenCalled();
+  });
+
+  // Delete reads the page's handle as it is pressed: a sheet left open while
+  // the page moves would delete the organisation the owner moved to.
+  it("closes Delete's confirmation when the page moves to another organisation", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    await waitFor(() => expect(sheetClosed()).toBe(true));
+    // A press on the sheet while it leaves does nothing either.
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
+    expect(mocks.deleteOrg).not.toHaveBeenCalled();
+  });
+
+  // Edit was filled from one organisation: left open while the page moves,
+  // its Save would write that organisation's name onto the next.
+  it("closes Edit when the page moves to another organisation, and saves nothing", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    const dialog = await screen.findByRole("dialog", { name: "Edit organisation" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    await waitFor(() => expect(sheetClosed()).toBe(true));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
+    expect(mocks.updateOrg).not.toHaveBeenCalled();
+  });
+
+  // A delete already running holds the handle it started with, so its sheet
+  // stays and keeps showing the wait.
+  it("keeps Delete's confirmation while its delete runs and the page moves", async () => {
+    mocks.getOrg.mockResolvedValue({ organisation: ORG, caller: { role: "admin", owner: true } });
+    mocks.deleteOrg.mockReturnValue(new Promise(() => {}));
+    const history = renderAs("alice");
+    await rosterShown();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const sheet = await screen.findByRole("dialog", { name: "Delete this organisation?" });
+    fireEvent.click(within(sheet).getByRole("button", { name: "Delete" }));
+    await within(sheet).findByRole("button", { name: "Deleting…" });
+    history.set({ value: "/organisations/other" });
+    await waitFor(() => expect(mocks.getOrg).toHaveBeenCalledWith("other"));
+    expect(sheet.hasAttribute("data-closed")).toBe(false);
+    expect(within(sheet).getByRole("button", { name: "Deleting…" })).toBeTruthy();
+    expect(mocks.deleteOrg).toHaveBeenCalledWith("acme");
   });
 });

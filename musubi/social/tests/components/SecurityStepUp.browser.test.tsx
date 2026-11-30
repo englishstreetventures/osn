@@ -432,6 +432,7 @@ describe("the step-up's hand-over below md", () => {
         onToken={() => {}}
         onCancel={onCancel}
         purpose="passkey_delete"
+        reason="To rename Work laptop, confirm it's you."
       />
     ));
     const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
@@ -527,6 +528,7 @@ describe("a drag down the step-up sheet at 390px", () => {
         onToken={() => {}}
         onCancel={onCancel}
         purpose="passkey_delete"
+        reason="To rename Work laptop, confirm it's you."
       />
     ));
     const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
@@ -558,6 +560,7 @@ describe("a drag down the step-up sheet at 390px", () => {
           onToken={() => {}}
           onCancel={onCancel}
           purpose="passkey_delete"
+          reason="To rename Work laptop, confirm it's you."
         />
       ));
       const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));

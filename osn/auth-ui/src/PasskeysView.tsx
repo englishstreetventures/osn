@@ -19,7 +19,12 @@ import { describePasskeyError } from "./passkey-errors";
 import { RowPlaceholder } from "./RowPlaceholder";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { SettingsRow } from "./SettingsRow";
-import { StepUpDialog, type RunPasskeyCeremony, type RunPasskeyRegistration } from "./StepUpDialog";
+import {
+  StepUpDialog,
+  type RunPasskeyCeremony,
+  type RunPasskeyRegistration,
+  type StepUpCause,
+} from "./StepUpDialog";
 
 /**
  * Settings-panel surface for listing, renaming, and deleting the caller's
@@ -100,15 +105,20 @@ function stepUpTitle(action: PendingAction): string | undefined {
   return action.kind === "delete" ? `Remove ${action.name}?` : undefined;
 }
 
-/** The one line the step-up sheet shows under its title for `action`. */
-function stepUpLine(action: PendingAction): string {
+/**
+ * The one line the step-up sheet shows under its title for `action`: what a
+ * removal costs, or why the others ask.
+ */
+function stepUpCause(action: PendingAction): StepUpCause {
   switch (action.kind) {
     case "add":
-      return "To add a passkey, confirm it's you.";
+      return { reason: "To add a passkey, confirm it's you." };
     case "rename":
-      return `To rename ${action.name}, confirm it's you.`;
+      return { reason: `To rename ${action.name}, confirm it's you.` };
     case "delete":
-      return "You'll need another credential to sign in. Confirm it's you to remove it.";
+      return {
+        warning: "You'll need another credential to sign in. Confirm it's you to remove it.",
+      };
   }
 }
 
@@ -608,9 +618,7 @@ export function PasskeysView(props: PasskeysViewProps) {
             passkeyOnly={props.passkeyOnly}
             totpClient={props.totpClient}
             title={stepUpTitle(action())}
-            // A removal's line says what it costs; the others say why.
-            warning={action().kind === "delete" ? stepUpLine(action()) : undefined}
-            reason={action().kind === "delete" ? undefined : stepUpLine(action())}
+            {...stepUpCause(action())}
             // Bind the minted token to the exact ceremony. Enrolment mints
             // `passkey_register`; rename and delete share the delete gate and
             // both mint `passkey_delete`. The server rejects a token minted for

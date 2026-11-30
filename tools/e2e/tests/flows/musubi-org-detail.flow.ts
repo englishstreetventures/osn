@@ -1,11 +1,13 @@
 /**
  * Musubi: create an organisation, have a member added, open the organisation's
  * page, rename it, ask the member to connect from Discover and again from
- * `/search`, make the member an admin, remove them as the owner may (Remove
- * held busy while its DELETE is held), open an organisation the owner does not
- * belong to from the search box and find none of its actions offered, delete
- * the first organisation, follow the stale link back to it, and follow a link
- * whose handle the API refuses.
+ * `/search`, make the member an admin, remove them as the owner may (the
+ * confirm sheet first, Cancel removing nobody, then Remove held busy while its
+ * DELETE is held), open an organisation the owner does not belong to from the
+ * search box and find none of its actions offered, delete the first
+ * organisation through its sheet, with no browser dialog asked on the way,
+ * follow the stale link back to it, and follow a link whose handle the API
+ * refuses.
  *
  * The organisation routes address both the organisation and the member by
  * handle and answer flat member rows with no profile id, so this is the flow
@@ -443,6 +445,35 @@ test("musubi-org-detail", async ({ page, flow }) => {
     `${await remove.count()} ${await page.getByRole("button", { name: `Remove @${MUSUBI_ORG.owner.handle}` }).count()}`,
   );
 
+  // Remove asks first, in the app's sheet and never the browser's own dialog,
+  // naming the member and the organisation. It opens on Cancel, the first
+  // control, and Cancel removes nobody and gives focus back to the row's Remove.
+  const browserDialogs: string[] = [];
+  page.on("dialog", (dialog) => {
+    browserDialogs.push(dialog.type());
+    void dialog.dismiss();
+  });
+  const removeSheet = page.getByRole("dialog", {
+    name: `Remove ${member.name} from ${org.renamed}?`,
+    exact: true,
+  });
+  await flow.step("remove the admin: the sheet asks first, and Cancel leaves it", async () => {
+    await remove.click();
+    await expect(removeSheet).toBeVisible();
+    await expect(removeSheet.getByRole("button", { name: "Cancel" })).toBeFocused();
+    const shots = join(SCREENSHOT_DIR, "musubi-org-detail");
+    mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: join(shots, "remove-member-sheet.png") });
+    await removeSheet.getByRole("button", { name: "Cancel" }).click();
+    await expect(removeSheet).toBeHidden();
+    await expect(remove).toBeFocused();
+  });
+  flow.check(
+    "remove: Cancel removed nobody",
+    0,
+    flow.count(`DELETE osn-api /organisations/${org.handle}/members/${member.handle} `),
+  );
+
   // The DELETE is held until the busy button has been read: one press, one
   // request, and the button takes no second press meanwhile.
   const memberUrl = `${ORIGINS.osnApi}/organisations/${org.handle}/members/${member.handle}`;
@@ -450,10 +481,16 @@ test("musubi-org-detail", async ({ page, flow }) => {
   await page.route(memberUrl, removeHeld.handler);
   const removing = page.getByRole("button", { name: `Removing @${member.handle}`, exact: true });
   try {
-    await flow.step("remove the admin: Remove waits on the DELETE", async () => {
-      await remove.click();
-      await expect(removing).toBeVisible();
-    });
+    await flow.step(
+      "remove the admin: the sheet's Remove, then the row waits on the DELETE",
+      async () => {
+        await remove.click();
+        await removeSheet.getByRole("button", { name: "Remove", exact: true }).click();
+        await expect(removing).toBeVisible();
+        // The sheet has gone, so the press below lands on the row's button.
+        await expect(page.getByRole("dialog")).toHaveCount(0);
+      },
+    );
     flow.check(
       "remove busy: unavailable while its request runs",
       "true",
@@ -550,6 +587,11 @@ test("musubi-org-detail", async ({ page, flow }) => {
       "SELECT count(*) AS n FROM organisations WHERE handle = ?",
       org.handle,
     )?.n ?? -1,
+  );
+  flow.check(
+    "remove and delete asked in the app's sheets, no browser dialog",
+    "",
+    browserDialogs.join(", "),
   );
 
   const staleWatch = await watchPlaceholders(page);

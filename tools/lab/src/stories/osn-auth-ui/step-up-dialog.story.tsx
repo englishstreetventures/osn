@@ -1,5 +1,9 @@
 import type { RunPasskeyCeremony } from "@osn/auth-ui";
-import { StepUpDialog, type StepUpDialogProps } from "@osn/auth-ui/StepUpDialog";
+import {
+  StepUpDialog,
+  type StepUpCause,
+  type StepUpDialogOptions,
+} from "@osn/auth-ui/StepUpDialog";
 import {
   OsnApiError,
   type StepUpClient,
@@ -203,7 +207,7 @@ function Drive(props: { steps: readonly Step[] }) {
   );
 }
 
-type SheetProps = Omit<StepUpDialogProps, "onToken" | "onCancel">;
+type SheetProps = Omit<StepUpDialogOptions, "onToken" | "onCancel"> & StepUpCause;
 
 /** `props` as a function builds them afresh for each sheet the story opens. */
 function state(
@@ -238,6 +242,7 @@ export const Factors = state(
     runPasskeyCeremony: passingCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
 );
 
@@ -314,6 +319,7 @@ export const PasskeyWaiting = state(
     runPasskeyCeremony: heldCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Use passkey" }],
 );
@@ -326,6 +332,7 @@ export const PasskeyFailed = state(
     runPasskeyCeremony: refusedCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Use passkey" }],
 );
@@ -333,7 +340,12 @@ export const PasskeyFailed = state(
 export const NoCeremony = state(
   "no passkey here",
   <>A host with no ceremony runner: "A passkey can't be used here.", with no retry.</>,
-  { client: client(), totpClient: authenticator, purpose: "passkey_register" },
+  {
+    client: client(),
+    totpClient: authenticator,
+    purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
+  },
   [{ press: "Use passkey" }],
 );
 
@@ -347,6 +359,7 @@ export const PasskeyOnlyWaiting = state(
     client: client(),
     runPasskeyCeremony: heldCeremony,
     purpose: "recovery_generate",
+    reason: "To generate recovery codes, confirm it's you.",
     passkeyOnly: true,
   },
 );
@@ -358,6 +371,7 @@ export const PasskeyOnlyRetry = state(
     client: client(),
     runPasskeyCeremony: refusedCeremony,
     purpose: "recovery_generate",
+    reason: "To generate recovery codes, confirm it's you.",
     passkeyOnly: true,
   },
 );
@@ -370,6 +384,7 @@ export const PasskeyOnlyWithAuthenticator = state(
     runPasskeyCeremony: refusedCeremony,
     totpClient: authenticator,
     purpose: "recovery_generate",
+    reason: "To generate recovery codes, confirm it's you.",
     passkeyOnly: true,
   },
 );
@@ -381,6 +396,7 @@ export const EmailSending = state(
     client: client({ emailBegin: () => never() }),
     runPasskeyCeremony: heldCeremony,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Email me a link" }],
 );
@@ -394,6 +410,7 @@ export const EmailSendFailed = state(
     }),
     runPasskeyCeremony: heldCeremony,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Email me a link" }],
 );
@@ -409,6 +426,7 @@ export const EmailWaiting = state(
     runPasskeyCeremony: heldCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Email me a link" }],
 );
@@ -423,6 +441,7 @@ export const EmailExpired = state(
     client: client({ emailStatus: () => Promise.resolve({ status: "expired" }) }),
     runPasskeyCeremony: heldCeremony,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Email me a link" }, { focusTab: true }],
 );
@@ -437,6 +456,7 @@ export const EmailResent = state(
     client: expiringClient(),
     runPasskeyCeremony: heldCeremony,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   }),
   [{ press: "Email me a link" }, { focusTab: true }, { press: "Send a new link" }],
 );
@@ -456,6 +476,7 @@ export const EmailResendFailed = state(
     }),
     runPasskeyCeremony: heldCeremony,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   }),
   [{ press: "Email me a link" }, { focusTab: true }, { press: "Send a new link" }],
 );
@@ -471,6 +492,7 @@ export const EmailLimit = state(
     client: client({ emailResend: () => Promise.resolve({ status: "limit" }) }),
     runPasskeyCeremony: heldCeremony,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Email me a link" }],
 );
@@ -486,6 +508,7 @@ export const Code = state(
     runPasskeyCeremony: heldCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Use your authenticator app" }],
 );
@@ -498,6 +521,7 @@ export const CodeChecking = state(
     runPasskeyCeremony: heldCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Use your authenticator app" }, { type: "123456" }, { press: "Confirm" }],
 );
@@ -512,6 +536,7 @@ export const CodeRefused = state(
     runPasskeyCeremony: heldCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Use your authenticator app" }, { type: "123456" }, { press: "Confirm" }],
 );
@@ -526,6 +551,7 @@ export const CodeRateLimited = state(
     runPasskeyCeremony: heldCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Use your authenticator app" }, { type: "123456" }, { press: "Confirm" }],
 );
@@ -543,6 +569,7 @@ export const CodeNoAnswer = state(
     runPasskeyCeremony: heldCeremony,
     totpClient: authenticator,
     purpose: "passkey_register",
+    reason: "To add a passkey, confirm it's you.",
   },
   [{ press: "Use your authenticator app" }, { type: "123456" }, { press: "Confirm" }],
 );
@@ -597,7 +624,7 @@ export const Phone: Story = {
 };
 
 type PlaygroundArgs = {
-  purpose: StepUpPurpose;
+  purpose: (typeof PURPOSES)[number];
   passkeyOnly: boolean;
   authenticator: boolean;
   passkey: "succeeds" | "held" | "refused" | "none";
@@ -624,6 +651,38 @@ const CEREMONIES = {
   refused: refusedCeremony,
   none: undefined,
 } satisfies Record<PlaygroundArgs["passkey"], RunPasskeyCeremony | undefined>;
+
+/**
+ * The line each purpose's caller gives the sheet (`osn/auth-ui/DESIGN.md` §8,
+ * Musubi's step-up requests): a reason, or a removal's warning.
+ */
+const PURPOSE_LINES = {
+  passkey_register: { reason: "To add a passkey, confirm it's you." },
+  passkey_delete: {
+    warning: "You'll need another credential to sign in. Confirm it's you to remove it.",
+  },
+  totp_enroll: { reason: "To add an authenticator app, confirm it's you." },
+  totp_disable: {
+    warning: "You'll lose it as a way back into your account. Confirm it's you to remove it.",
+  },
+  recovery_generate: { reason: "To generate recovery codes, confirm it's you." },
+  security_event_ack: { reason: "To acknowledge these alerts, confirm it's you." },
+  email_change: { reason: "To change your email, confirm it's you." },
+  account_delete: {
+    warning: "Confirm it's you to delete your account. You have 7 days to change your mind.",
+  },
+  cire_app_delete: { reason: "Cire asks Musubi to confirm it's you before it removes your data." },
+} satisfies Record<(typeof PURPOSES)[number], StepUpCause>;
+
+/**
+ * The playground's line: its warning, else its reason. A host always gives
+ * one, so with both fields blank the sheet says what the purpose's caller says.
+ */
+function cause(purpose: (typeof PURPOSES)[number], reason: string, warning: string): StepUpCause {
+  if (warning) return { warning, reason: reason || undefined };
+  if (reason) return { reason };
+  return PURPOSE_LINES[purpose];
+}
 
 export const Playground: Story<PlaygroundArgs> = {
   args: {
@@ -672,8 +731,7 @@ export const Playground: Story<PlaygroundArgs> = {
                 purpose={key.purpose}
                 passkeyOnly={key.passkeyOnly}
                 title={key.title || undefined}
-                reason={key.reason || undefined}
-                warning={key.warning || undefined}
+                {...cause(key.purpose, key.reason, key.warning)}
                 onToken={close}
                 onCancel={close}
               />

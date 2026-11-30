@@ -458,7 +458,8 @@ holds at 3:1. A focus mark appears at once, never animated.
   drawn radio does (§Choices).
 - **Where focus goes when a dialog opens.** To its first control, Kobalte's
   default, which a footer's Cancel never is unless the dialog has nothing
-  before it ("Generate a new set?", the remove-friend dialog): a form dialog
+  before it ("Generate a new set?", the remove-friend dialog, the roster's
+  removal): a form dialog
   opens on its first field. The
   step-up sheet puts it on "Use passkey" itself (`onOpenAutoFocus`), since its
   other factors come first in the page. The sign-in and create-account dialogs open
@@ -847,9 +848,24 @@ its three motions that are not a colour or opacity change.
   on an admin's row too for the owner, never on the reader's own row. A
   reader who is not in it, or whose standing has not landed, is offered
   none. Edit and Delete come with the organisation's own read, so nothing
-  moves when the roster lands. `tests/pages/OrgDetailPage.roles.test.tsx`
-  holds each standing, and `musubi-org-detail` the owner removing an admin
-  and a non-member offered nothing.
+  moves when the roster lands. Remove (`ghostDanger`) asks first in a
+  confirmation sheet, since osn-api asks for no step-up to remove a member
+  (the owner's D16 B): "Remove {name} from {organisation}?", the name the row
+  shows (display name, else @handle) and the organisation's as the press
+  found them, then "They'll no longer be a member or see who belongs to
+  it.", then Cancel and Remove (`destructive`). Its Remove closes the sheet
+  and the row's Remove shows the wait ("Removing…", §Busy buttons), as the
+  remove-friend dialog does. Edit, Delete and Remove each take their
+  organisation as they open, and close when the page moves to another
+  organisation (Back, Forward, a link), so none acts on the next one; a
+  press on a sheet already closing does nothing, and Edit's and Delete's
+  stay while their call runs.
+  `tests/pages/OrgDetailPage.roles.test.tsx` holds each standing and the
+  close on a move, `tests/pages/OrgDetailPage.decline.browser.test.tsx` the
+  sheet at 320px and 768px, and `musubi-org-detail` the owner removing an
+  admin through the sheet (Cancel first, removing nobody), deleting the
+  organisation through its own, with no browser dialog on the way, and a
+  non-member offered nothing.
 - **A flow of several steps is a page, not a dialog**: the account's deletion,
   `/settings/delete-account` (`DeleteAccountPage.tsx`), which Settings →
   Account's "Delete account…" opens. Its steps hold long, wrapping choices
@@ -1057,8 +1073,9 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   p-4`), its actions in `DialogActions`. The footer sits inside the form, so
   Enter in a field submits. A confirmation dialog has the same shape with its
   words in the body: `ConnectionsPage`'s remove dialog, and an organisation's
-  "Delete this organisation?", whose commits are `destructive`. Nothing in the
-  app asks through the browser's `confirm()`.
+  "Delete this organisation?" and its roster's "Remove {name} from
+  {organisation}?", whose commits are `destructive`. Nothing in the app asks
+  through the browser's `confirm()`.
 - **Touch targets** = ≥40px visual / 44px effective on mobile. The mechanism
   is `max-md:` call-site utilities (e.g. `h-7 max-md:h-10` on row actions,
   `max-md:min-h-11` on tabs); rows keep `hover:` classes and add matching
@@ -1553,7 +1570,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
 | `SettingsPage`'s guard on `RecoveryCodesView` | `SettingsPage` holds `RecoveryCodesView`'s `UnsavedCodes` and asks through `useBeforeLeave` before a link, a Settings tab, Back or Forward, including while new codes are still on their way | `pages/SettingsPage.tsx` |
 | `RecoveryCodesPrompt` | The shell's recovery-code prompt keeps quiet on every Settings tab | `components/RecoveryCodesPrompt.tsx` |
-| `StepUpDialog` | A sheet over the view that opened it — `PasskeysView`, `TotpView`, `RecoveryCodesView` or `SecurityEventsBanner`, or the data download, the account's deletion and its undo, or an app's request on `/confirm/:requestId` (`components/StepUpSheet.tsx`, through `createStepUp` in `lib/step-up.tsx`, which loads the sheet with the passkey ceremony on the first ask) — when an action needs it: as wide as the screen below `md`, a centred card capped at 384px above, as Musubi's dialogs are by default | — |
+| `StepUpDialog` | A sheet over the view that opened it — `PasskeysView`, `TotpView`, `RecoveryCodesView` or `SecurityEventsBanner`, or the data download, the account's deletion and its undo, or an app's request on `/confirm/:requestId` (`components/StepUpSheet.tsx`, through `createStepUp` in `lib/step-up.tsx`, which loads the sheet with the passkey ceremony on the first ask) — when an action needs it: as wide as the screen below `md`, a centred card capped at 384px above, as Musubi's dialogs are by default. Each caller gives the line under its title (`osn/auth-ui/DESIGN.md` §8): "To download your data, confirm it's you.", "To keep your account, confirm it's you.", the deletion's warning, the app's reason; `StepUpRequest` requires it. `tests/components/StepUpCallers.browser.test.tsx` and the deletion window's, deletion's and app request's browser tests walk each caller's sheet at 320px and 768px | — |
 
 **osn-api's own page for `/authorize`.** A request osn-api cannot park
 (an unknown client or redirect URI, a rate limit) never reaches Musubi:

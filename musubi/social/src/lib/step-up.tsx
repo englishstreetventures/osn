@@ -1,20 +1,23 @@
+import type { StepUpCause } from "@osn/auth-ui/StepUpDialog";
 import type { StepUpPurpose } from "@osn/client";
 import { createSignal, lazy, onCleanup, Show, Suspense, type JSX } from "solid-js";
 
 const StepUpSheet = lazy(() => import("../components/StepUpSheet"));
 
-/** What the sheet says, and the ceremony its token is for. */
-export interface StepUpRequest {
+/**
+ * What the sheet says, and the ceremony its token is for. The line under the
+ * title is required: a `reason` (why it asks) or, for a destructive action, a
+ * `warning` (what it costs).
+ */
+export type StepUpRequest = {
   purpose: StepUpPurpose;
   /** The sheet's title; "Confirm it's you" when absent. */
   title?: string;
-  /** The line under the title: why it asks. */
-  reason?: string;
-  /** The line under the title for a destructive action: what it costs. */
-  warning?: string;
-}
+} & StepUpCause;
 
-interface Pending extends StepUpRequest {
+/** An open ask: what the sheet says, kept apart from the wait it ends. */
+interface Pending {
+  request: StepUpRequest;
   resolve: (token: string | null) => void;
 }
 
@@ -50,26 +53,24 @@ export function createStepUp(): StepUp {
         resolve(null);
         return;
       }
-      setPending({ ...request, resolve });
+      // A copy, so a caller that changes its object later changes nothing here.
+      setPending({ request: { ...request }, resolve });
     });
 
-  const settle = (request: Pending, token: string | null) => {
-    if (pending() !== request) return;
+  const settle = (open: Pending, token: string | null) => {
+    if (pending() !== open) return;
     setPending(null);
-    request.resolve(token);
+    open.resolve(token);
   };
 
   const Sheet = () => (
     <Show when={pending()} keyed>
-      {(request) => (
+      {(open) => (
         <Suspense>
           <StepUpSheet
-            purpose={request.purpose}
-            title={request.title}
-            reason={request.reason}
-            warning={request.warning}
-            onToken={(token) => settle(request, token.token)}
-            onCancel={() => settle(request, null)}
+            {...open.request}
+            onToken={(token) => settle(open, token.token)}
+            onCancel={() => settle(open, null)}
           />
         </Suspense>
       )}

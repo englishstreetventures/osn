@@ -42,6 +42,9 @@ import "../../src/App.css";
 const mocks = vi.hoisted(() => ({
   preview: vi.fn<() => Promise<AccountDeletionPreview>>(),
   deleteAccount: vi.fn(),
+  // The real step-up sheet for the walk's case; a stand-in that hands over a
+  // token at once for the rest.
+  realSheet: false,
 }));
 
 vi.mock("@osn/client/solid", async () => {
@@ -88,8 +91,9 @@ vi.mock("../../src/lib/authClients", () => ({
   recoveryClient: {},
   registrationClient: {},
   passkeysClient: {},
-  stepUpClient: {},
-  totpClient: {},
+  // The sheet's passkey waits; no authenticator on the account.
+  stepUpClient: { passkeyBegin: () => new Promise(() => {}) },
+  totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   accountClient: {
     getAccountDeletionPreview: mocks.preview,
     deleteAccount: mocks.deleteAccount,
@@ -97,17 +101,23 @@ vi.mock("../../src/lib/authClients", () => ({
     sendDataLink: () => new Promise(() => {}),
   },
 }));
-vi.mock("../../src/components/StepUpSheet", () => ({
-  default: (props: { onToken: (token: { token: string }) => void }) => {
-    queueMicrotask(() => props.onToken({ token: "tok" }));
-    return null;
-  },
-}));
+vi.mock("../../src/components/StepUpSheet", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/components/StepUpSheet")>();
+  return {
+    default: (props: StepUpSheetProps) => {
+      if (mocks.realSheet) return actual.default(props);
+      queueMicrotask(() => props.onToken({ token: "tok", expiresIn: 300 }));
+      return null;
+    },
+  };
+});
 
 import { Layout } from "../../src/App";
+import type { StepUpSheetProps } from "../../src/components/StepUpSheet";
 import { DeleteAccountPage } from "../../src/pages/DeleteAccountPage";
 import { dotOffset, picture } from "../test-support/painted";
 import { railChunks, topBarChunks } from "../test-support/shell-chunks";
+import { expectCallerSheet, watchBrowserDialogs } from "../test-support/step-up-walk";
 
 const SHOTS = "__screenshots__/DeleteAccountPage.browser.test.tsx";
 
@@ -364,6 +374,7 @@ async function shot(name: string, viewport: Viewport, theme: "light" | "dark") {
 }
 
 beforeEach(() => {
+  mocks.realSheet = false;
   mocks.preview
     .mockReset()
     .mockResolvedValue({ open_actions: [ORG, WEDDING, EVENT], could_not_check: [] });
@@ -570,5 +581,33 @@ describe("the deletion flow, in the shell", () => {
         await shot("2-could-not-check", viewport, theme);
       }, 30_000);
     }
+  }
+});
+
+describe("Delete my account's step-up sheet", () => {
+  for (const viewport of [
+    { width: 320, height: 720 },
+    { width: 768, height: 1024 },
+  ]) {
+    it(`says what deleting costs, inside the sheet, at ${viewport.width}px`, async () => {
+      mocks.realSheet = true;
+      mocks.preview.mockResolvedValueOnce({ open_actions: [EVENT], could_not_check: [] });
+      await open(viewport);
+      await toAnswers();
+      await toConfirm();
+      fireEvent.input(screen.getByLabelText("Your handle"), { target: { value: "alice" } });
+      const dialogs = watchBrowserDialogs();
+      fireEvent.click(button("Delete my account"));
+      const sheet = await waitFor(() =>
+        screen.getByRole("dialog", { name: "Delete your account?" }),
+      );
+      await expectCallerSheet(
+        sheet,
+        "Confirm it's you to delete your account. You have 7 days to change your mind.",
+        "delete-account",
+        dialogs,
+      );
+      expect(mocks.deleteAccount).not.toHaveBeenCalled();
+    });
   }
 });

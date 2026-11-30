@@ -134,7 +134,8 @@ const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a
  * removes it on `onToken` or `onCancel`. It is `@shared/ui`'s `Dialog` with
  * `presentation="sheet"`, a bottom sheet below `md` and a centred card above.
  *
- * Under its title, one line says why: the host's `warning` or `reason`.
+ * Under its title, one line says why: the host's `warning` or `reason`, one
+ * of which every host gives (`StepUpCause`).
  * The actions sit in its footer, Cancel first, then the step's one primary:
  * "Use passkey" on the factor list, Confirm on the code step, nothing on the
  * emailed link's wait. The other factors stay above the footer.
@@ -145,7 +146,7 @@ const RESEND_FAILED_LINE = "We couldn't send a new link just now. Try again in a
  * another. The claim secret and the number live in memory only, and go when
  * the person goes back or closes the sheet.
  */
-export interface StepUpDialogProps {
+export interface StepUpDialogOptions {
   client: StepUpClient;
   /**
    * Receives the step-up token, once, after the sheet has closed. The host
@@ -194,20 +195,6 @@ export interface StepUpDialogProps {
    */
   title?: string;
   /**
-   * Why the sheet is asking, as the whole sentence the sheet shows under its
-   * title: "To generate recovery codes, confirm it's you." It is the sheet's
-   * description, printed as given. Ignored when `warning` is given, which is
-   * then the one line.
-   */
-  reason?: string;
-  /**
-   * What a destructive action costs, as the one line under the title ("You'll
-   * need another credential to sign in. Confirm it's you to remove it."). The
-   * sheet's description: a screen reader hears it as the sheet opens. There is
-   * no red button: the factor the person picks commits the action.
-   */
-  warning?: string;
-  /**
    * Ceremony the minted token is for. Endpoints that name a purpose reject
    * tokens minted for a different one, so a token this sheet produces for
    * one action can't be replayed at another. The emailed link is fixed to one
@@ -215,6 +202,37 @@ export interface StepUpDialogProps {
    */
   purpose?: StepUpPurpose;
 }
+
+/**
+ * Why the sheet asks, which every host says: a `reason`, or before a
+ * destructive action a `warning`. The type refuses a host that gives neither;
+ * each host passes a whole sentence, never an empty string, which would leave
+ * the sheet with its title alone.
+ */
+export type StepUpCause =
+  | {
+      /**
+       * Why the sheet is asking, as the whole sentence the sheet shows under
+       * its title: "To generate recovery codes, confirm it's you." It is the
+       * sheet's description, printed as given. Not shown when a `warning` is
+       * given, which is then the one line.
+       */
+      reason: string;
+      warning?: string;
+    }
+  | {
+      reason?: string;
+      /**
+       * What a destructive action costs, as the one line under the title
+       * ("You'll need another credential to sign in. Confirm it's you to
+       * remove it."). The sheet's description: a screen reader hears it as
+       * the sheet opens. There is no red button: the factor the person picks
+       * commits the action.
+       */
+      warning: string;
+    };
+
+export type StepUpDialogProps = StepUpDialogOptions & StepUpCause;
 
 type Mode = "choose" | "passkey" | "email" | "totp";
 
@@ -588,7 +606,7 @@ export function StepUpDialog(props: StepUpDialogProps) {
   );
 
   /** The one line under the title: the warning when there is one, else the reason. */
-  const line = () => props.warning ?? props.reason;
+  const line = () => props.warning || props.reason;
 
   /**
    * The step's one action, the footer's: "Use passkey" on the factor list
