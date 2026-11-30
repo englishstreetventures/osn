@@ -14,14 +14,16 @@ import { createMemo, For, type JSX, Show } from "solid-js";
 
 import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
 import { switching, switchToProfile } from "../lib/profile-switch";
+import { signOut } from "../lib/sign-out";
 import { getTokenClaims } from "../lib/utils";
 import { ProfileAvatar } from "./Avatars";
 
 /**
  * The signed-in account menu, shared by the desktop rail and the mobile top
  * bar: who is signed in, the account's profiles to switch between, a row to
- * add one, and Log out. The caller supplies the trigger's content and styling; the menu itself
- * is identical in both shells.
+ * add one, and Sign out, which says how it went in one toast (`lib/sign-out.ts`).
+ * The caller supplies the trigger's content and styling; the menu itself is
+ * identical in both shells.
  *
  * The profiles are the switcher: one `menuitemradio` row each, the active one
  * checked, and choosing another switches to it and closes the menu. The rows
@@ -122,7 +124,7 @@ export function AccountMenu(props: {
           Add a profile
         </DropdownMenuItem>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => logout()}>Log out</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void signOut(logout)}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

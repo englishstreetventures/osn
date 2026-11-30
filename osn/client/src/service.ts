@@ -263,7 +263,15 @@ export interface OsnAuthService {
    */
   readonly refreshHeldSession: () => Effect.Effect<HeldSession, TokenRefreshError>;
 
-  readonly logout: () => Effect.Effect<void, StorageError>;
+  /**
+   * Ends the session: asks osn-api to end it and clear its cookie
+   * (`POST /logout`), then forgets it here whatever the answer. Succeeds with
+   * `true` once osn-api answered 2xx, which clears both cookies, and `false`
+   * when it could not be reached or failed: then the cookie and the
+   * session-marker cookie may both still stand, and a reload can sign this
+   * browser back in.
+   */
+  readonly logout: () => Effect.Effect<boolean, StorageError>;
 
   /**
    * Persists a Session that was obtained out-of-band (e.g. the ordinary
@@ -1235,8 +1243,11 @@ export function createOsnAuthLive(
 
       const logout = () =>
         Effect.gen(function* () {
-          // Server-side session destruction + cookie clearing
-          yield* Effect.tryPromise({
+          // Server-side session destruction + cookie clearing: osn-api answers
+          // 200 and clears both cookies whether or not the session existed.
+          // Whether it did is reported, never thrown: the page forgets the
+          // session either way.
+          const cleared = yield* Effect.tryPromise({
             try: () =>
               sessionFetch(`${config.issuerUrl}/logout`, {
                 method: "POST",
@@ -1245,12 +1256,16 @@ export function createOsnAuthLive(
                 body: "{}",
               }),
             catch: () => new StorageError({ cause: "Logout request failed" }),
-          }).pipe(Effect.catch(() => Effect.void));
+          }).pipe(
+            Effect.map((res) => res.ok),
+            Effect.catch(() => Effect.succeed(false)),
+          );
           // After `/logout`, not before: a request that left while it was out
           // was made for the session it ended.
           supersede();
           cache = null;
           yield* storage.remove(ACCOUNT_SESSION_KEY);
+          return cleared;
         });
 
       const setSession = (session: Session) =>
