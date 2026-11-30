@@ -297,16 +297,19 @@ read is `Cache-Control: no-store`.
   `createOrganiserExportRoutes`: every guest seated in each event's plan in
   use, by event, table, household and guest order, columns `Event, Table,
   Capacity, Guest, Household, RSVP`. No other plan, and no dietary column. With
-  `?plans=all` it is every plan instead, each event's plan in use first and
-  then every other plan, with `Plan` and `In use` columns after `Event`, saved
-  as `cire-seating-plans-<slug>.csv`: the file the locked card offers, so a
-  wedding below Gold takes back every plan. Either is capped at 4,000 rows
-  (`MAX_SEATING_EXPORT_ROWS`), read as one past the ceiling and logged when
-  cut; five plans of 1,000 guests pass it at one event, and the order means a
-  cut drops plans not in use first. `GET …/module-rows` counts `seats` in every
-  plan, as the locked card's file prints them, and the card says when that
-  count passes the ceiling ("The file holds the first 4,000, each event's plan
-  in use first.").
+  `?plans=all` it is every plan instead (`allPlansCsv`, the same file as the
+  whole-wedding archive's `seating-plans.csv`): a row for each seat and one for
+  each table nobody sits at, every event's plan in use first and then every
+  other plan, with `Plan` and `In Use` columns after `Event`, saved as
+  `cire-seating-plans-<slug>.csv`. It is the file the locked card offers, so a
+  wedding below Gold takes back every plan and its layout. Either is capped at
+  4,000 rows (`MAX_SEATING_EXPORT_ROWS`), read as one past the ceiling and
+  logged when cut; five plans of 1,000 guests pass it at one event, and the
+  order means a cut drops plans not in use first. `GET …/module-rows` answers
+  `seats` as the every-plan file's rows (`allPlansRowCount`, which the
+  archive's manifest counts too), so the card's count, its offer and its note
+  when the count passes the ceiling ("The file holds the first 4,000, each
+  event's plan in use first.") all match the file.
 
 ### What other writers do to seats
 
