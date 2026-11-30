@@ -3,9 +3,9 @@
   "pr": {
     "number": 2438,
     "branch": "chore/landmines-test-rules",
-    "base_sha": "488f8c714ce100c9251915ca2116e6c0c43e0cf2",
-    "head_sha": "ce6c6f9276a4005c2ac95ce98ef5ddd3c61010e1",
-    "generated_at": "2026-11-30T03:12:24.160Z",
+    "base_sha": "3b0d4fc55dab47d5f646f727a4755eca764bc5e5",
+    "head_sha": "23148fdc8565328d11b4e831195d9c50df250c61",
+    "generated_at": "2026-11-30T10:53:23.294Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -114,15 +114,15 @@
         "deleted": 52
       },
       "test": {
-        "added": 635,
-        "deleted": 38
+        "added": 657,
+        "deleted": 56
       },
       "docs": {
-        "added": 72,
-        "deleted": 10
+        "added": 71,
+        "deleted": 9
       },
       "config": {
-        "added": 399,
+        "added": 407,
         "deleted": 13
       },
       "source": {
@@ -140,7 +140,7 @@
       "tools/e2e"
     ],
     "touches_migration": false,
-    "commits": 11
+    "commits": 13
   },
   "interaction": {
     "user_turns": 7,
