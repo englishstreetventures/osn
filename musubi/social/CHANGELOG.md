@@ -1,5 +1,13 @@
 # @osn/social
 
+## 0.31.2
+
+### Patch Changes
+
+- 9ea027f: The design documents of `@osn/auth-ui` and Musubi now state the Turnstile theme, the sessions sheet and tag, the security banner's headlines and link, and `NoticeAction`.
+- Updated dependencies [9ea027f]
+  - @osn/auth-ui@7.5.1
+
 ## 0.31.1
 
 ### Patch Changes
