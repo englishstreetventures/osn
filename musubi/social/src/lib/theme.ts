@@ -36,6 +36,7 @@ export function resolveTheme(pref: ThemePref): ResolvedTheme {
 }
 
 function apply(theme: ResolvedTheme): void {
+  setResolvedTheme(theme);
   const root = document.documentElement;
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
@@ -49,8 +50,9 @@ function apply(theme: ResolvedTheme): void {
 }
 
 const [themePref, setThemePrefSignal] = createSignal<ThemePref>(readPref());
+const [resolvedTheme, setResolvedTheme] = createSignal<ResolvedTheme>(resolveTheme(themePref()));
 
-export { themePref };
+export { themePref, resolvedTheme };
 
 /** Change the user's preference, persist it, and apply immediately. */
 export function setThemePref(pref: ThemePref): void {

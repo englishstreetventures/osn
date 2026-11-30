@@ -176,6 +176,8 @@ interface RegisterBaseProps {
    * widget, no gate (key-optional — matches osn-api skipping siteverify).
    */
   turnstileSiteKey?: string;
+  /** Colour scheme of the Turnstile challenge: the host's theme, else the device's (`"auto"`). */
+  turnstileTheme?: "light" | "dark" | "auto";
   /** Product name shown in this dialog's copy — e.g. "Musubi". */
   productName: string;
   /**
@@ -1216,6 +1218,7 @@ export function Register(props: RegisterProps) {
               {/* Turnstile challenge — renders only when a sitekey is provided. */}
               <TurnstileWidget
                 siteKey={props.turnstileSiteKey}
+                theme={props.turnstileTheme}
                 onToken={setTurnstileToken}
                 onReady={(c) => (resetTurnstile = c.reset)}
               />

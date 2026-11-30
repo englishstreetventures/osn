@@ -27,9 +27,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 const SITEKEY = "0x4AAAAAAAtestsitekey";
 const PRODUCT_NAME = "Musubi";
+// Light is the one theme Musubi shows only when asked, so a call site that
+// forgets the prop, or reads the device, cannot pass by luck.
+const THEME = "light";
 
 interface Captured {
   turnstileSiteKey?: string;
+  turnstileTheme?: string;
   productName: string;
 }
 
@@ -49,9 +53,10 @@ vi.hoisted(() => {
 // Stand-ins for the real ceremonies: they only record the props they were
 // handed, so no WebAuthn feature-detection or Turnstile script load is involved.
 vi.mock("@osn/auth-ui/SignIn", () => ({
-  SignIn: (props: { turnstileSiteKey?: string; productName: string }) => {
+  SignIn: (props: { turnstileSiteKey?: string; turnstileTheme?: string; productName: string }) => {
     captured.signIn.push({
       turnstileSiteKey: props.turnstileSiteKey,
+      turnstileTheme: props.turnstileTheme,
       productName: props.productName,
     });
     return <div data-testid="signin" />;
@@ -63,9 +68,14 @@ vi.mock("@osn/auth-ui/pending-sign-up", () => ({
   forgetEnrolling: () => {},
 }));
 vi.mock("@osn/auth-ui/Register", () => ({
-  Register: (props: { turnstileSiteKey?: string; productName: string }) => {
+  Register: (props: {
+    turnstileSiteKey?: string;
+    turnstileTheme?: string;
+    productName: string;
+  }) => {
     captured.register.push({
       turnstileSiteKey: props.turnstileSiteKey,
+      turnstileTheme: props.turnstileTheme,
       productName: props.productName,
     });
     return <div data-testid="register" />;
@@ -91,6 +101,7 @@ vi.mock("../../src/lib/authClients", () => ({
 import { AuthorizeSignIn } from "../../src/components/AuthorizeSignIn";
 import { ShellDialogsProvider, useShellDialogs } from "../../src/components/ShellDialogs";
 import { Sidebar } from "../../src/components/Sidebar";
+import { setThemePref } from "../../src/lib/theme";
 
 /** A signed-out AuthContext — the state in which the auth dialogs render. */
 function signedOutAuth() {
@@ -136,6 +147,7 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
+  setThemePref(THEME);
   captured.signIn.length = 0;
   captured.register.length = 0;
 });
@@ -170,7 +182,9 @@ describe("TURNSTILE_SITEKEY", () => {
 describe("Turnstile sitekey and product name reach every ceremony call site", () => {
   it("passes both to <SignIn /> on the consent screen (default, sign-in mode)", () => {
     render(() => <AuthorizeSignIn onSuccess={() => {}} />);
-    expect(captured.signIn).toEqual([{ turnstileSiteKey: SITEKEY, productName: PRODUCT_NAME }]);
+    expect(captured.signIn).toEqual([
+      { turnstileSiteKey: SITEKEY, turnstileTheme: THEME, productName: PRODUCT_NAME },
+    ]);
     expect(captured.register).toEqual([]);
   });
 
@@ -178,7 +192,9 @@ describe("Turnstile sitekey and product name reach every ceremony call site", ()
   // this is the one test that checks the sitekey and product name reach it.
   it("passes both to <Register /> on the consent screen (register mode)", () => {
     render(() => <AuthorizeSignIn initialMode="register" onSuccess={() => {}} />);
-    expect(captured.register).toEqual([{ turnstileSiteKey: SITEKEY, productName: PRODUCT_NAME }]);
+    expect(captured.register).toEqual([
+      { turnstileSiteKey: SITEKEY, turnstileTheme: THEME, productName: PRODUCT_NAME },
+    ]);
     expect(captured.signIn).toEqual([]);
   });
 
