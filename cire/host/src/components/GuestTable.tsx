@@ -224,24 +224,12 @@ const isOpened = (family: FamilyGroup) => family.firstOpenedAt !== null;
 const SEARCH_DEBOUNCE_MS = 200;
 
 /** True when `family` itself (name or code) matches the query — as opposed to
- *  one of its members. Shared by the roster-level filter and each row's own
- *  member-visibility check so the two agree on what counts as a household
- *  match. */
+ *  one of its members. */
 function householdMatches(family: FamilyGroup, tokens: string[], lowerQuery: string): boolean {
   return (
     tokensPrefixName(family.familyName, tokens) ||
     family.publicId.toLowerCase().includes(lowerQuery)
   );
-}
-
-/** Which of a household's members a search shows: all of them when the
- *  household itself matches (or there is no search), else those whose name
- *  does. The row draws these, and the list sizes the row by how many. */
-function visibleMembersOf(family: FamilyGroup, query: string): FamilyMember[] {
-  if (!query) return family.members;
-  const tokens = tokeniseQuery(query);
-  if (householdMatches(family, tokens, query.toLowerCase())) return family.members;
-  return family.members.filter((m) => tokensPrefixName(`${m.firstName} ${m.lastName}`, tokens));
 }
 
 interface GuestTableProps {
@@ -476,22 +464,45 @@ export default function GuestTable(props: GuestTableProps) {
     searchDebounceTimer = setTimeout(() => setSearch(value), SEARCH_DEBOUNCE_MS);
   }
 
+  /**
+   * What the search leaves: each household it finds, by key, with the members
+   * it shows — all of them when the household itself matches, else those
+   * whose names do. The query is tokenised once and each household matched
+   * once per settled search; the list, the size it draws each household at
+   * and each household's own rows all read this. `null` with no search, when
+   * every household shows every member.
+   */
+  const searchShown = createMemo((): ReadonlyMap<string, FamilyMember[]> | null => {
+    const query = searchQuery();
+    if (!query) return null;
+    const tokens = tokeniseQuery(query);
+    const lowerQuery = query.toLowerCase();
+    const shown = new Map<string, FamilyMember[]>();
+    for (const family of families) {
+      if (householdMatches(family, tokens, lowerQuery)) {
+        shown.set(family.key, family.members);
+        continue;
+      }
+      const members = family.members.filter((m) =>
+        tokensPrefixName(`${m.firstName} ${m.lastName}`, tokens),
+      );
+      if (members.length > 0) shown.set(family.key, members);
+    }
+    return shown;
+  });
+
+  /** The members `family`'s rows draw: every one, unless a search shows fewer. */
+  const membersShown = (family: FamilyGroup) => searchShown()?.get(family.key) ?? family.members;
+
   // Membership only — which households have a match. Returns the ORIGINAL
   // `family` references from `families` unchanged (never a copy), so a
   // household whose visibility doesn't change between two searches keeps its
   // identity and `<For>` reuses its row instead of tearing it down and
   // remounting it. Which of a matched household's members are actually shown
-  // is a separate, per-row computation below (`visibleMembers`).
+  // is each row's own read of `searchShown` (`visibleMembers`).
   const visibleFamilies = createMemo(() => {
-    const query = searchQuery();
-    if (!query) return families;
-    const tokens = tokeniseQuery(query);
-    const lowerQuery = query.toLowerCase();
-    return families.filter(
-      (family) =>
-        householdMatches(family, tokens, lowerQuery) ||
-        family.members.some((m) => tokensPrefixName(`${m.firstName} ${m.lastName}`, tokens)),
-    );
+    const shown = searchShown();
+    return shown === null ? families : families.filter((family) => shown.has(family.key));
   });
 
   const isShared = (family: FamilyGroup) =>
@@ -1591,7 +1602,7 @@ export default function GuestTable(props: GuestTableProps) {
     const windowed = createWindowList<FamilyGroup>({
       items: p.list,
       key: (family) => family.key,
-      parts: (family) => visibleMembersOf(family, searchQuery()).length,
+      parts: (family) => membersShown(family).length,
       layout: () => (compact() ? "compact" : "wide"),
       guess: (name) => (name === "compact" ? HOUSEHOLD_GUESS.compact : HOUSEHOLD_GUESS.wide),
       pins: () => {
@@ -1656,7 +1667,7 @@ export default function GuestTable(props: GuestTableProps) {
     // that leaves this household's own visibility unchanged (see
     // `visibleFamilies` above) still updates its member rows
     // without the outer `<For>` remounting the whole household.
-    const visibleMembers = createMemo(() => visibleMembersOf(family, searchQuery()));
+    const visibleMembers = createMemo(() => membersShown(family));
     // Counted over every member, whatever the search shows.
     const permission = createMemo(() => householdPermission(family.members));
     const householdScope: PlusOneScope = {
