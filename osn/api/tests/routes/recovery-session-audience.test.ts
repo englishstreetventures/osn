@@ -3,8 +3,10 @@
  *
  * The service-level tests prove `verifyAccessToken` rejects the audience. These
  * prove the rejection actually reaches the wire at every route that could turn a
- * restricted session into something more, and that the two routes which DO
- * accept it accept it for the right reason.
+ * restricted session into something more, and that the two enrolment routes
+ * which DO accept it accept it for the right reason. The third reader,
+ * `POST /login/recovery/end`, only ends the token's own session; its pins are
+ * in `recovery-end.test.ts`.
  *
  * Every test carries an ordinary-access-token control, because a 401 is also
  * what a broken harness returns.

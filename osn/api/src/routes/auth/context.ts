@@ -192,6 +192,31 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
   }
 
   /**
+   * The same gate keyed on a value the route has already verified rather than
+   * on the client's address, for a route whose callers share an address with
+   * strangers (a library or an office) and must not lose their budget to them.
+   * Fail-closed as {@link rateLimit} is. `key` must come from a signed token,
+   * never from the request as sent.
+   */
+  async function rateLimitKey(
+    endpoint: AuthRateLimitedEndpoint,
+    limiter: RateLimiterBackend,
+    key: string,
+  ): Promise<{ error: string } | null> {
+    let allowed: boolean;
+    try {
+      allowed = await limiter.check(key);
+    } catch {
+      allowed = false;
+    }
+    if (!allowed) {
+      metricAuthRateLimited(endpoint);
+      return { error: "rate_limited" };
+    }
+    return null;
+  }
+
+  /**
    * Turnstile bot-protection gate (KEY-OPTIONAL, fail-closed). Returns `null`
    * to proceed, or an error sentinel the caller turns into a 400.
    *
@@ -278,9 +303,10 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
         restricted: boolean;
       };
   /**
-   * These two routes are the ONLY place the `osn-recovery` audience is accepted
-   * anywhere in this service. A restricted session carries it: a recovery's,
-   * or a sign-up's before the new account's first passkey.
+   * These two routes are the only place the `osn-recovery` audience grants
+   * anything in this service; `POST /login/recovery/end` also reads it, to end
+   * the token's own restricted session. A restricted session carries it: a
+   * recovery's, or a sign-up's before the new account's first passkey.
    *
    * The ordinary audience is tried first, and the order is load-bearing: an
    * everyday enrolment must never come back marked `restricted`, or it would
@@ -327,6 +353,7 @@ export function createAuthRouteContext(deps: AuthRouteDeps) {
     sessionMetaFrom,
     rl,
     rateLimit,
+    rateLimitKey,
     turnstileGate,
     liveSession,
     liveSessionGate,

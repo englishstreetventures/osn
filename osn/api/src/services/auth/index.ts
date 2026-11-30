@@ -130,6 +130,8 @@ export function createAuthService(config: AuthConfig) {
     resolveSessionByBinding: sessions.resolveSessionByBinding,
     classifyCallerSession: sessions.classifyCallerSession,
     resolveLiveOrdinarySession: sessions.resolveLiveOrdinarySession,
+    // `POST /login/recovery/end`: a restricted session ended by its own token.
+    endRestrictedSession: sessions.endRestrictedSession,
     invalidateOtherAccountSessions: sessions.invalidateOtherAccountSessions,
     generateRecoveryCodesForAccount: recovery.generateRecoveryCodesForAccount,
     consumeRecoveryCode: recovery.consumeRecoveryCode,

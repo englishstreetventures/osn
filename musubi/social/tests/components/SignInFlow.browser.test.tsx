@@ -20,6 +20,9 @@ import "../../src/App.css";
  * - with a recovery session held, Cancel, Escape and a press outside ask
  *   before leaving it, focus moving outside asks nothing, and Leave closes
  *   the dialog without ending the cookie's session;
+ * - Leave, Start again and the dialog closing under a held session each end
+ *   that session by its own token, the renewed one after a renewal; nothing
+ *   ends one after a passkey is added or on Back from a view holding none;
  * - once a passkey is added the screen says "Passkey added", and sign-in opens
  *   with the identifier filled in;
  * - the recovery chooser's action is "Email me a link", and the recovery-code
@@ -37,6 +40,7 @@ const hoisted = vi.hoisted(() => ({
     emailRecoveryStatus: vi.fn(),
     emailRecoveryResend: vi.fn(),
     totpRecoveryComplete: vi.fn(),
+    endRecoverySession: vi.fn(),
   },
   registration: {
     passkeyRegisterBegin: vi.fn(),
@@ -207,6 +211,7 @@ beforeEach(() => {
   hoisted.registration.passkeyRegisterComplete.mockResolvedValue({ passkeyId: "pk_1" });
   hoisted.startRegistration.mockResolvedValue({ id: "cred" });
   hoisted.recovery.emailRecoveryStatus.mockResolvedValue({ status: "pending", pairingCode: "47" });
+  hoisted.recovery.endRecoverySession.mockResolvedValue(undefined);
 });
 
 afterEach(async () => {
@@ -331,6 +336,8 @@ describe("focus at each view change", () => {
     await userEvent.click(button(dialog, "Back to sign in"));
     const back = await sheet(SIGN_IN);
     expect(document.activeElement).toBe(field(back, "Email or @handle"));
+    // No view on the way held a session, so none was ended.
+    expect(hoisted.recovery.endRecoverySession).not.toHaveBeenCalled();
   });
 });
 
@@ -370,8 +377,19 @@ describe("the emailed link's wait", () => {
 
 describe("a held recovery session", () => {
   it("asks before Cancel, Escape or a press outside leaves it, and Leave ends it", async () => {
+    // A session 31 s from its end is renewed a second in, so Leave holds the
+    // renewed token.
+    refreshHeldSession.mockResolvedValueOnce({
+      held: true,
+      session: {
+        accessToken: "acc_renewed",
+        idToken: null,
+        expiresAt: Date.now() + 600_000,
+        scopes: [],
+      },
+    });
     const { setOpen } = mount();
-    const dialog = await reachEnrolment();
+    const dialog = await reachEnrolment("@ada", 31_000);
     const enrolHeading = () =>
       within(dialog).getByRole("heading", { name: "Add a passkey to get back in" });
     expect(document.activeElement).toBe(enrolHeading());
@@ -409,12 +427,19 @@ describe("a held recovery session", () => {
     within(dialog).getByRole("heading", { name: "Leave without a passkey?" });
     expect(screen.getByRole("dialog", { name: RECOVER })).toBe(dialog);
     expect(logout).not.toHaveBeenCalled();
+    // Asking ends nothing.
+    expect(hoisted.recovery.endRecoverySession).not.toHaveBeenCalled();
+    await waitFor(() => expect(refreshHeldSession).toHaveBeenCalledOnce(), { timeout: 3_000 });
 
     await userEvent.click(button(dialog, "Leave"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     // Never `/logout`: it ends whatever session the browser's cookie names,
-    // which may be another tab's sign-in by now.
+    // which may be another tab's sign-in by now. The session is ended by its
+    // own token instead, once.
     expect(logout).not.toHaveBeenCalled();
+    expect(hoisted.recovery.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
+      accessToken: "acc_renewed",
+    });
 
     setOpen(true);
     const reopened = await sheet(SIGN_IN);
@@ -437,6 +462,43 @@ describe("a held recovery session", () => {
     // The owner's "Continue when filled": nothing is left to type, so no
     // keyboard rises.
     expect(document.activeElement).toBe(button(signIn, "Continue"));
+    // The passkey lifted the session; nothing is ended.
+    expect(hoisted.recovery.endRecoverySession).not.toHaveBeenCalled();
+  });
+
+  it("ends the session by its token on Start again after a passkey that failed", async () => {
+    hoisted.startRegistration.mockRejectedValue(
+      Object.assign(new Error("PLANTED"), { name: "NotAllowedError" }),
+    );
+    mount();
+    const dialog = await reachEnrolment();
+    await userEvent.click(button(dialog, "Add a passkey"));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Start again" }));
+
+    await within(dialog).findByRole("button", { name: "Email me a link" });
+    await waitFor(() =>
+      expect(hoisted.recovery.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
+        accessToken: "acc_recovery",
+      }),
+    );
+    expect(logout).not.toHaveBeenCalled();
+  });
+
+  it("ends the session by its token when the dialog closes under it", async () => {
+    const { setOpen } = mount();
+    await reachEnrolment();
+
+    // The host closes the dialog (a session arriving from another tab does
+    // the same), and the form goes with it.
+    setOpen(false);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await waitFor(() =>
+      expect(hoisted.recovery.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
+        accessToken: "acc_recovery",
+      }),
+    );
+    expect(logout).not.toHaveBeenCalled();
   });
 });
 

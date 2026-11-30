@@ -1,6 +1,7 @@
 import { Elysia, t } from "elysia";
 
-import { resolveAccessTokenPrincipal } from "../../lib/auth-derive";
+import { resolveAccessTokenPrincipal, resolveRecoveryTokenPrincipal } from "../../lib/auth-derive";
+import { buildClearSessionCookies, readSessionCookie } from "../../lib/cookie-session";
 import { EMAIL_LINK_SECRET_PATTERN, emailLinkIdPattern } from "../../services/auth/email-link";
 import type { AuthRouteContext } from "./context";
 import { toTokenResponseCookieOnly } from "./context";
@@ -17,6 +18,8 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
     sessionMetaFrom,
     rl,
     replaceSession,
+    cookieConfig,
+    rateLimitKey,
   } = ctx;
 
   return (
@@ -482,6 +485,73 @@ export function createRecoveryRoutes(ctx: AuthRouteContext) {
             500: errorResponse,
           },
           detail: { operationId: "completeTotpRecovery" },
+        },
+      )
+      // -------------------------------------------------------------------------
+      // POST /login/recovery/end — a restricted session ended by its own access
+      // token, for the tab that holds it and is leaving recovery without a
+      // passkey (Leave, Start again, the timed-out screen, or the form going).
+      //
+      // Keyed by the bearer, never by the cookie: the browser's one cookie may
+      // by now name another tab's sign-in, which `/logout` would end. Only a
+      // token on the recovery audience is read; it ends the restricted
+      // sessions of the family its `osn_sid` names, and the cookie is cleared
+      // only when it names that family.
+      //
+      // Answers 204 on every branch: no token, a bad or expired one, an
+      // ordinary one, one whose session is gone, and a database failure. A
+      // caller learns nothing from the answer; the outcome counter is where
+      // the difference lives.
+      //
+      // The token is verified before the limiter (a signature check, no
+      // database read), so a verified token counts against a budget keyed on
+      // its own session binding, and strangers sharing the caller's address
+      // cannot spend it. Every other call counts against the address.
+      // -------------------------------------------------------------------------
+      .post(
+        "/login/recovery/end",
+        async ({ set, headers, server, request }) => {
+          const claims = await resolveRecoveryTokenPrincipal(auth, headers.authorization);
+          const binding = claims?.sessionBinding ?? null;
+          const rlErr = binding
+            ? await rateLimitKey("recovery_end", rl.recoveryEnd, `sid:${binding}`)
+            : await rateLimit(
+                headers,
+                socketIpOf({ server, request }),
+                "recovery_end",
+                rl.recoveryEnd,
+              );
+          if (rlErr) {
+            set.status = 429;
+            return rlErr;
+          }
+          set.status = 204;
+          if (!claims || !binding) return;
+          const cookieToken = readSessionCookie(headers.cookie, cookieConfig);
+          try {
+            const { endedCookieSession } = await run(
+              auth.endRestrictedSession(
+                claims.profileId,
+                binding,
+                cookieToken ? auth.hashSessionToken(cookieToken) : null,
+              ),
+            );
+            if (endedCookieSession) {
+              set.headers["set-cookie"] = buildClearSessionCookies(cookieConfig);
+            }
+          } catch {
+            // Logged and counted by the service (`withSessionOp`), with no
+            // cause: a database error's text carries the session hashes.
+          }
+          return;
+        },
+        {
+          response: {
+            204: t.Void(),
+            429: errorResponse,
+          },
+          // The bearer is a restricted recovery session's access token.
+          detail: { operationId: "endRecoverySession", security: [{ bearerAuth: [] }] },
         },
       )
       // -------------------------------------------------------------------------

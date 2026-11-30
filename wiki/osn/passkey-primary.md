@@ -51,7 +51,8 @@ deletion:
   makes the account and returns a **restricted** session
   (`issueSignUpSession`, [[sessions#The restricted recovery session]]): its
   access token carries `aud: "osn-recovery"`, which only the two
-  `/passkey/register/*` routes accept; its cookie is no signed-in session to
+  `/passkey/register/*` routes accept, besides `POST /login/recovery/end`,
+  which ends the session; its cookie is no signed-in session to
   `/authorize`, to `/token` for anything but its own rotation, or to any other
   route; it lives 15 minutes, absolute; and its row records `signup`, which
   takes nobody past the step-up gate and stamps the first passkey `webauthn`,
@@ -390,10 +391,12 @@ paths behave differently in four ways, each forced by the restriction:
 - **Leaving asks first.** While one is held, Cancel asks "Leave without a
   passkey?", and a dialog host refuses Escape, a press outside and a drag,
   running the same Cancel on the first two (`onHoldChange`,
-  [osn/auth-ui/DESIGN.md](../../osn/auth-ui/DESIGN.md) §6). Leave, and "Start
-  again" after a failed enrolment, let the session go and stop its renewals;
-  neither posts `/logout`, which ends whatever session the browser's one
-  cookie names — by then possibly another tab's sign-in. A reload never
+  [osn/auth-ui/DESIGN.md](../../osn/auth-ui/DESIGN.md) §6). Leave, "Start
+  again" after a failed enrolment, the timed-out screen and the form unmounting
+  stop its renewals and end it on the server by its own token
+  (`POST /login/recovery/end`, [[sessions#Ending one by its own token]]); none
+  posts `/logout`, which ends whatever session the browser's one cookie names —
+  by then possibly another tab's sign-in. A reload never
   publishes a restricted session: the client's bootstrap drops a restricted
   token ([`osn/client/src/service.ts`](../../osn/client/src/service.ts),
   `loadSession`).

@@ -57,6 +57,7 @@ interface ClientStub {
   emailRecoveryStatus: ReturnType<typeof vi.fn>;
   emailRecoveryResend: ReturnType<typeof vi.fn>;
   totpRecoveryComplete: ReturnType<typeof vi.fn>;
+  endRecoverySession: ReturnType<typeof vi.fn>;
 }
 
 interface RegistrationStub {
@@ -72,6 +73,7 @@ function makeClientStub(): ClientStub {
     emailRecoveryStatus: vi.fn(),
     emailRecoveryResend: vi.fn(),
     totpRecoveryComplete: vi.fn(),
+    endRecoverySession: vi.fn().mockResolvedValue(undefined),
   };
 }
 
@@ -845,13 +847,24 @@ describe("RecoveryLoginForm — keeping the restricted session alive", () => {
     expect(screen.getByRole("button", { name: /Add a passkey/i })).toBeTruthy();
   });
 
-  it("shows the timed-out screen once the grant is refused for good", async () => {
+  it("shows the timed-out screen once the grant is refused for good, and ends the session it drops", async () => {
+    // Refused grants reach this screen when the token runs out, while the row
+    // behind it may still have ten minutes: the session is ended by its token.
     hoisted.refreshHeldSession.mockRejectedValue(new Error("invalid_grant"));
     await reachEnrolmentHolding(sessionExpiringIn(TTL_MS));
 
-    await vi.advanceTimersByTimeAsync(TTL_MS + 60_000);
+    // The halving retries give up a few seconds before the token's end, and
+    // the session is ended then, while its token still verifies.
+    await vi.advanceTimersByTimeAsync(TTL_MS - 1_000);
     expect(screen.getByText(/timed out/i)).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Add a passkey/i })).toBeNull();
+    expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({ accessToken: ACCESS_TOKEN });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    // Its Start again holds nothing more to end.
+    fireEvent.click(screen.getByRole("button", { name: /Start again/i }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stub.endRecoverySession).toHaveBeenCalledOnce();
   });
 
   it("refreshes before completing a ceremony that outlived its token", async () => {
@@ -999,10 +1012,13 @@ describe("RecoveryLoginForm — keeping the restricted session alive", () => {
     await vi.waitFor(() => expect(stub.totpRecoveryComplete).toHaveBeenCalled());
 
     cleanup();
-    answer.settle({ session: sessionExpiringIn(TTL_MS), profile: sampleProfile });
+    answer.settle({ session: sessionExpiringIn(TTL_MS, "acc_late"), profile: sampleProfile });
     await vi.advanceTimersByTimeAsync(TTL_MS * 3);
 
     expect(hoisted.refreshHeldSession).not.toHaveBeenCalled();
+    // Its cookie is in the browser all the same, so the session is ended by
+    // its token rather than left for fifteen minutes.
+    expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({ accessToken: "acc_late" });
   });
 
   it("abandons a grant that resolves after unmount mid-ceremony", async () => {
@@ -1030,6 +1046,8 @@ describe("RecoveryLoginForm — keeping the restricted session alive", () => {
     // a ceremony, and nothing re-requests a grant.
     expect(registration.passkeyRegisterBegin).not.toHaveBeenCalled();
     expect(hoisted.refreshHeldSession).toHaveBeenCalledTimes(1);
+    // The unmount ended the session; the grant's late refusal ends nothing more.
+    expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({ accessToken: ACCESS_TOKEN });
   });
 });
 
@@ -1392,11 +1410,18 @@ describe("RecoveryLoginForm — a held session", () => {
   });
 
   it("leaves the dialog on Leave with the question still showing, and ends no session by the cookie", async () => {
+    // The end by token fails; Leave goes all the same.
+    stub.endRecoverySession.mockRejectedValue(new Error("offline"));
     const { onDismiss } = mountHolding();
     await reachEnrolment();
     fireEvent.click(cancel());
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(onDismiss).toHaveBeenCalledOnce();
+    await vi.waitFor(() =>
+      expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
+        accessToken: ACCESS_TOKEN,
+      }),
+    );
     // The sheet leaves showing what Leave was pressed on: no taller step
     // swapped in mid-slide.
     expect(screen.getByRole("heading", { name: "Leave without a passkey?" })).toBeTruthy();
@@ -1459,6 +1484,49 @@ describe("RecoveryLoginForm — a held session", () => {
     refuse(apiError("PLANTED-late", 400));
     await pause(50);
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a passkey" })).toBeTruthy();
+    sessionStorage.clear();
+  });
+
+  it("ends the held session when a second factor's session replaces it", async () => {
+    const poll = deferred<unknown>();
+    stub.emailRecoveryBegin.mockResolvedValue({
+      requestId: "recovery_0123456789ab",
+      claimSecret: "c".repeat(64),
+      pairingCode: "42",
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    stub.emailRecoveryStatus.mockReturnValue(poll.promise);
+    const code = deferred<unknown>();
+    stub.totpRecoveryComplete.mockReturnValue(code.promise);
+    sessionStorage.clear();
+    mountHolding({ host: "page" });
+    fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
+    fill(/Email address on the account/i, "alice@example.com");
+    fireEvent.click(screen.getByRole("button", { name: /Send the link/i }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    await vi.waitFor(() => expect(stub.emailRecoveryStatus).toHaveBeenCalled(), {
+      timeout: 4_000,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^Back$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+    fill(/Email or @handle/i, "alice");
+    typeCode("654321");
+    fireEvent.click(screen.getByRole("button", { name: /Continue/i }));
+    poll.settle({ status: "complete", session: sessionExpiringIn(TTL_MS), profile: sampleProfile });
+    await screen.findByRole("heading", { name: "Add a passkey to get back in" });
+    expect(stub.endRecoverySession).not.toHaveBeenCalled();
+
+    code.settle({
+      session: { ...sessionExpiringIn(TTL_MS), accessToken: "acc_second" },
+      profile: sampleProfile,
+    });
+    await vi.waitFor(() =>
+      expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
+        accessToken: ACCESS_TOKEN,
+      }),
+    );
     expect(screen.getByRole("button", { name: "Add a passkey" })).toBeTruthy();
     sessionStorage.clear();
   });

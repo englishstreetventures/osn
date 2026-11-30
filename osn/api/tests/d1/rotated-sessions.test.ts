@@ -11,6 +11,7 @@ import { createSchemaSql } from "@osn/db/testing";
 import { createD1Db } from "@shared/db-utils";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
+import { decodeJwt } from "jose";
 import { Miniflare } from "miniflare";
 
 import { handler } from "../../src/index";
@@ -403,6 +404,48 @@ describe("the caller's device on D1", () => {
     expect(outcome._tag).toBe("Failure");
     expect(infos).toEqual(["Session token reuse detected — no session of the family was left"]);
     expect(await recordsOf(profile.accountId)).toEqual([]);
+  });
+});
+
+describe("a restricted session ended by its own token on D1", () => {
+  /** A recovery session on D1, and the `osn_sid` its access token carries. */
+  async function recover(email: string, handle: string) {
+    const { profile } = await signIn(email, handle);
+    const restricted = await run(
+      auth.issueRecoverySession(
+        profile.id,
+        profile.accountId,
+        profile.email,
+        profile.handle,
+        profile.displayName,
+        "otp",
+      ),
+    );
+    const binding = decodeJwt(restricted.accessToken)["osn_sid"] as string;
+    return { profile, restricted, binding };
+  }
+
+  it("a token a renewal rotated past ends its family and names the renewed cookie's", async () => {
+    const { profile, restricted, binding } = await recover("d1-end@example.com", "d1end");
+    const renewed = await run(auth.refreshTokens(restricted.refreshToken));
+
+    const result = await run(
+      auth.endRestrictedSession(profile.id, binding, hashSessionToken(renewed.refreshToken)),
+    );
+
+    expect(result).toEqual({ ended: true, endedCookieSession: true });
+    // The ordinary session `signIn` opened stays.
+    expect((await sessionsOf(profile.accountId)).map((s) => s.restrictedUntil)).toEqual([null]);
+  });
+
+  it("another family's cookie is not reported as ended", async () => {
+    const { profile, binding } = await recover("d1-end2@example.com", "d1endtwo");
+    const [ordinary] = await sessionsOf(profile.accountId);
+
+    const result = await run(auth.endRestrictedSession(profile.id, binding, ordinary!.id));
+
+    expect(result).toEqual({ ended: true, endedCookieSession: false });
+    expect((await sessionsOf(profile.accountId)).map((s) => s.id)).toEqual([ordinary!.id]);
   });
 });
 

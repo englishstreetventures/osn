@@ -51,6 +51,7 @@ import type {
   RecoveryCooldownOutcome,
   RecoveryDisownResult,
   RecoveryPasskeyReclaimResult,
+  RecoverySessionEndResult,
   RegisterStep,
   Result,
   SecurityEventKind,
@@ -102,6 +103,7 @@ export const OSN_METRICS = {
   authRecoveryEmailBegin: "osn.auth.recovery.email_begin",
   authRecoveryCooldown: "osn.auth.recovery.cooldown",
   authRecoveryDisown: "osn.auth.recovery.disown",
+  authRecoverySessionEnd: "osn.auth.recovery.session_end",
   authRecoveryPasskeyReclaim: "osn.auth.recovery.passkey_reclaim",
   authRecoveryCodesGenerated: "osn.auth.recovery.codes_generated",
   authRecoveryCodeConsumed: "osn.auth.recovery.code_consumed",
@@ -959,6 +961,20 @@ const authRecoveryDisown = createCounter<{ result: RecoveryDisownResult }>({
 
 export const metricRecoveryDisown = (result: RecoveryDisownResult): void =>
   authRecoveryDisown.inc({ result });
+
+/**
+ * Outcome of `POST /login/recovery/end`. Every call answers 204, so this is
+ * the one signal that separates a restricted session ended by its own token
+ * from a call that found nothing to end.
+ */
+const authRecoverySessionEnd = createCounter<{ result: RecoverySessionEndResult }>({
+  name: OSN_METRICS.authRecoverySessionEnd,
+  description: "Restricted sessions ended by their own access token, by outcome (all answer 204)",
+  unit: "{call}",
+});
+
+export const metricRecoverySessionEnd = (result: RecoverySessionEndResult): void =>
+  authRecoverySessionEnd.inc({ result });
 
 /**
  * How a restricted recovery session's enrolment fared against the passkey

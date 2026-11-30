@@ -145,6 +145,12 @@ const SITES: Site[] = [
   site("recovery.totpRecoveryComplete", RecoveryError, () =>
     recovery.totpRecoveryComplete({ identifier: "alice", code: "123456" }),
   ),
+  site(
+    "recovery.endRecoverySession",
+    RecoveryError,
+    () => recovery.endRecoverySession({ accessToken: "tok" }),
+    false,
+  ),
   site("recovery.disown", RecoveryError, () => recovery.disown({ token: "tok" }), false),
   site("events.list", SecurityEventsError, () => events.list()),
   site("events.acknowledge", SecurityEventsError, () =>
@@ -420,6 +426,7 @@ const SENDS_WITHOUT_AUTH_FETCH = new Set([
   "recovery.emailRecoveryBegin",
   "recovery.emailRecoveryResend",
   "recovery.totpRecoveryComplete",
+  "recovery.endRecoverySession",
   "recovery.disown",
 ]);
 /**

@@ -1305,10 +1305,11 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
   /**
    * Verifies a restricted recovery session's access token.
    *
-   * `resolvePasskeyEnrollPrincipal` is the only caller, and it tries
-   * {@link verifyAccessToken} first — so an ordinary token never reaches here,
-   * and a route that adopts this by mistake gets a token that can do exactly
-   * one thing rather than one that can do everything.
+   * `resolveRecoveryTokenPrincipal` is the only caller. Its two routes are
+   * passkey enrolment, which tries {@link verifyAccessToken} first, and
+   * `POST /login/recovery/end`, which ends the token's own restricted session
+   * and nothing else. A route that adopts this by mistake gets a token that
+   * can do exactly one thing rather than one that can do everything.
    */
   const verifyRecoveryAccessToken = (token: string) =>
     verifyTokenWithAudience(token, RECOVERY_TOKEN_AUDIENCE);

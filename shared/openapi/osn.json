@@ -7305,6 +7305,42 @@
         }
       }
     },
+    "/login/recovery/end": {
+      "post": {
+        "operationId": "endRecoverySession",
+        "responses": {
+          "204": {
+            "description": "Response for status 204"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Response for status 429"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ]
+      }
+    },
     "/login/recovery/totp/complete": {
       "post": {
         "operationId": "completeTotpRecovery",

@@ -20,7 +20,7 @@ related:
   - "[[auth-failure]]"
   - "[[account-deletion]]"
 dev-host: https://id.musubi.localhost
-last-reviewed: 2026-11-18
+last-reviewed: 2026-11-30
 ---
 
 # OSN Core
@@ -67,6 +67,7 @@ Passkey-only primary login. The OTP and magic-link primary surfaces are gone; OT
 | `POST /login/recovery/complete` | Recovery-code login |
 | `POST /login/recovery/email/begin`, `…/:requestId/{status,resend}` | Email recovery: mails a link; the tab that began polls, and gets a restricted session (passkey enrolment only) once the link is confirmed — see [[account-recovery-factors]] |
 | `POST /login/recovery/totp/complete` | Authenticator recovery: a restricted session |
+| `POST /login/recovery/end` | Ends a restricted session by its own access token, as the tab leaves recovery without a passkey; never the session the cookie names unless it is that one ([[sessions#Ending one by its own token]]) |
 | `POST /token` | Refresh-grant rotation (refresh token read **only** from HttpOnly cookie); an optional `profile_id` names the profile to mint for ([[identity-model#Session load on mount — durable refresh across reloads]]) |
 | `POST /logout` | Server-side session destruction |
 | `POST /step-up/{passkey,otp}/{begin,complete}` | Mint a single-use sudo token |

@@ -38,6 +38,7 @@ import {
   DELETION_PERSON,
   MUSUBI_ORG,
   PULSE_OIDC,
+  RECOVERY_LEAVE_PERSON,
   RECOVERY_PERSON,
   THIRD_PARTY_OIDC,
 } from "./config";
@@ -131,7 +132,8 @@ function thirdPartyClient() {
  * osn-api: the schema, Pulse and cire registered as first-party OIDC clients
  * (cire with its manage-your-data link), one third-party client,
  * `MUSUBI_ORG`'s member profile with the organisation it owns,
- * `RECOVERY_PERSON` with the passkey they have lost, `DELETION_PERSON` with a
+ * `RECOVERY_PERSON` and `RECOVERY_LEAVE_PERSON` each with the passkey they
+ * have lost, `DELETION_PERSON` with a
  * Pulse enrolment, a live session, a passkey and an organisation whose heir
  * holds a live session and a passkey too, and `CIRE_REMOVAL_PERSON` with a
  * live session, a passkey and a consent to cire.
@@ -194,39 +196,40 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         })
         .run();
 
-      const recover = RECOVERY_PERSON;
-      db.insert(accounts)
-        .values({
-          id: recover.accountId,
-          email: recover.email,
-          passkeyUserId: recover.passkeyUserId,
-          createdAt: at,
-          updatedAt: at,
-        })
-        .run();
-      db.insert(users)
-        .values({
-          id: recover.profileId,
-          accountId: recover.accountId,
-          handle: recover.handle,
-          displayName: recover.name,
-          isDefault: true,
-          createdAt: at,
-          updatedAt: at,
-        })
-        .run();
-      // Inert: no authenticator in the run holds its private key.
-      db.insert(passkeys)
-        .values({
-          id: recover.lostPasskey.id,
-          accountId: recover.accountId,
-          credentialId: recover.lostPasskey.credentialId,
-          publicKey: "AAAA",
-          counter: 0,
-          createdAt: at,
-          provenanceAmr: "webauthn",
-        })
-        .run();
+      for (const recover of [RECOVERY_PERSON, RECOVERY_LEAVE_PERSON]) {
+        db.insert(accounts)
+          .values({
+            id: recover.accountId,
+            email: recover.email,
+            passkeyUserId: recover.passkeyUserId,
+            createdAt: at,
+            updatedAt: at,
+          })
+          .run();
+        db.insert(users)
+          .values({
+            id: recover.profileId,
+            accountId: recover.accountId,
+            handle: recover.handle,
+            displayName: recover.name,
+            isDefault: true,
+            createdAt: at,
+            updatedAt: at,
+          })
+          .run();
+        // Inert: no authenticator in the run holds its private key.
+        db.insert(passkeys)
+          .values({
+            id: recover.lostPasskey.id,
+            accountId: recover.accountId,
+            credentialId: recover.lostPasskey.credentialId,
+            publicKey: "AAAA",
+            counter: 0,
+            createdAt: at,
+            provenanceAmr: "webauthn",
+          })
+          .run();
+      }
       if (cireArc) {
         db.insert(serviceAccounts)
           .values({

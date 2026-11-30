@@ -23,6 +23,7 @@ function client(status: () => Promise<Status>): RecoveryClient {
     emailRecoveryStatus: () => never(),
     emailRecoveryResend: () => never(),
     totpRecoveryComplete: () => never(),
+    endRecoverySession: () => never(),
     disown: () => never(),
   };
 }

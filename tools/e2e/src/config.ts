@@ -761,6 +761,23 @@ export const RECOVERY_PERSON = {
 } as const;
 
 /**
+ * The account `musubi-recovery-leave` gets a recovery session for and then
+ * leaves without a passkey. Seeded as `RECOVERY_PERSON` is, with a lost
+ * passkey of its own, and kept apart from it: osn-api counts recovery links
+ * per account and client address, so each recovery flow spends its own.
+ */
+export const RECOVERY_LEAVE_PERSON = {
+  accountId: "acc_e2e_recleave",
+  profileId: "usr_e2e_recleave",
+  email: "recover-leave@e2e.test",
+  passkeyUserId: "pku_e2e_recleave",
+  handle: "e2e_recleave",
+  name: "Recover Leave E2E",
+  // base64url of "e2e lost laptop credential".
+  lostPasskey: { id: "pk_e2e_lost_laptop", credentialId: "ZTJlIGxvc3QgbGFwdG9wIGNyZWRlbnRpYWw" },
+} as const;
+
+/**
  * The host `cire-remove-my-data` removes from cire while keeping the Musubi
  * account, and the other person whose weddings must come through untouched.
  * Rows `seedOsn` writes: each account and profile, and the remover's live

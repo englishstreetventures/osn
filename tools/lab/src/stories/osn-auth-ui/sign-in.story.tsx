@@ -49,6 +49,7 @@ const recoveryClient: RecoveryClient = {
   emailRecoveryStatus: () => never(),
   emailRecoveryResend: () => never(),
   totpRecoveryComplete: () => never(),
+  endRecoverySession: () => never(),
   disown: () => never(),
 };
 

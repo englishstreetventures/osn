@@ -209,8 +209,11 @@ export type StepUpVerifyResult =
   // device signed out, or was revoked or swept, before the token was spent.
   | "session_ended";
 
-/** Session-management actions initiated by the caller. */
-export type SessionAction = "list" | "revoke" | "revoke_all";
+/**
+ * Session-management actions initiated by the caller. `end_recovery` is a
+ * restricted session ended by its own access token (`POST /login/recovery/end`).
+ */
+export type SessionAction = "list" | "revoke" | "revoke_all" | "end_recovery";
 
 /** Email-change ceremony steps, for funnel counters. */
 export type EmailChangeStep = "begin" | "resend" | "complete";
@@ -271,6 +274,14 @@ export type RecoveryDisownResult =
   // The ONLY outcome that answers 5xx: the caller is told the lever did not
   // fire, because they are the one who can pull it again.
   | "revoke_failed";
+
+/**
+ * Outcome of `POST /login/recovery/end`. Every call answers 204, so this is
+ * what tells an end from a call that found nothing to end: a token whose
+ * session is already gone, lifted by a passkey, or named by no restricted
+ * session of its account.
+ */
+export type RecoverySessionEndResult = "ended" | "none";
 
 /** Recovery code consume outcomes. */
 export type RecoveryCodeConsumeResult = "success" | "invalid" | "used";
@@ -492,6 +503,7 @@ export type AuthRateLimitedEndpoint =
   | "recovery_email_resend"
   | "recovery_totp_complete"
   | "recovery_disown"
+  | "recovery_end"
   | "step_up_passkey_begin"
   | "step_up_passkey_complete"
   | "step_up_email_begin"

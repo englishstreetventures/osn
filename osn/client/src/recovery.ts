@@ -23,6 +23,8 @@ import { parseTokenResponse, type Session } from "./tokens";
  *     establish a RESTRICTED session that can only enrol a passkey and expires
  *     in 15 minutes; a UI must send the user straight into passkey enrolment.
  *     See `wiki/osn/account-recovery-factors.md` and `wiki/osn/email-links.md`.
+ *  5. `endRecoverySession({ accessToken })` — ends such a restricted session
+ *     by its own access token, for a UI leaving recovery without a passkey.
  *
  * Kept in its own module so UI surfaces (settings panel, sign-in recovery
  * modal) can import the exact shape they need without pulling in the full
@@ -151,6 +153,19 @@ export interface RecoveryClient {
    * mailbox. `identifier` may be a handle or an email address.
    */
   totpRecoveryComplete(input: { identifier: string; code: string }): Promise<RecoveryLoginResult>;
+  /**
+   * End a restricted recovery session by its own access token, as the UI
+   * holding it leaves recovery without a passkey. The server deletes that
+   * session's restricted rows and clears the session cookie only when the
+   * cookie names that session, so a cookie another tab's sign-in has set since
+   * is left alone; `/logout`, which ends whatever the cookie names, is never
+   * the way to do this.
+   *
+   * Resolves on every outcome the server describes: it answers 204 whether or
+   * not the token named a session it could end. Only a refusal it owes a reason
+   * for — a rate limit — or no answer at all rejects.
+   */
+  endRecoverySession(input: { accessToken: string }): Promise<void>;
   /**
    * Undo a recovery from the "this wasn't me" token in the notice email.
    *
@@ -339,6 +354,22 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
     return { session: parseTokenResponse(json.session), profile: json.profile };
   };
 
+  const endRecoverySession = async (input: { accessToken: string }) => {
+    // `sessionFetch` + `credentials: "include"`: the server reads the session
+    // cookie to decide whether to clear it, and clears it in the answer.
+    const res = await reach(
+      RecoveryError,
+      `${base}/login/recovery/end`,
+      {
+        method: "POST",
+        headers: { Authorization: `Bearer ${input.accessToken}` },
+        credentials: "include",
+      },
+      sessionFetch,
+    );
+    if (!res.ok) throw responseError(RecoveryError, res, await safeJson(res));
+  };
+
   const disown = async (input: { token: string }) => {
     // No `credentials: "include"`: this route sets no cookie and reads none.
     // Every session on the account is about to be revoked anyway.
@@ -358,6 +389,7 @@ export function createRecoveryClient(config: RecoveryClientConfig): RecoveryClie
     emailRecoveryStatus,
     emailRecoveryResend,
     totpRecoveryComplete,
+    endRecoverySession,
     disown,
   };
 }

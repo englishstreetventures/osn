@@ -173,11 +173,14 @@ describe("flow sources", () => {
 
   // osn-api sends one account at most three recovery links a day from one
   // client address, first links and Resends together (`recoveryLinkAddressCap`,
-  // osn/api/src/routes/auth/limiters.ts), and takes five recovery begins an
-  // hour per address (`recoveryEmailBegin`). The whole run asks from one
-  // address, so a fourth link is held back without an error: the begin still
-  // answers 202 and the flow waits for mail that never comes. A flow asks for
-  // a recovery link with "Send the link" and resends with "Resend link";
+  // keyed on the account and the address, osn/api/src/routes/auth/limiters.ts),
+  // and takes five recovery begins an hour per address (`recoveryEmailBegin`).
+  // The whole run asks from one address, so a fourth link to one account is
+  // held back without an error: the begin still answers 202 and the flow waits
+  // for mail that never comes. So each recovery flow recovers an account of its
+  // own (`const person = <NAME>;`, no two flows the same), spends at most three
+  // links on it, and the flows together begin at most five. A flow asks for a
+  // recovery link with "Send the link" and resends with "Resend link";
   // `musubi-recovery` presses the first through its `askForLink` helper, so
   // there each call of the helper is the press that counts. A recovery flow is
   // one that presses "Send the link", the recovery begin's own words: the
@@ -188,21 +191,21 @@ describe("flow sources", () => {
       .map((file) => readFileSync(join(import.meta.dirname, "flows", file), "utf8"))
       .filter((source) => source.includes('name: "Send the link"'));
     const count = (source: string, pattern: RegExp) => source.match(pattern)?.length ?? 0;
-    const begins = recovery.reduce(
-      (sum, source) =>
-        sum +
-        count(source, /name: "Send the link" \}\)\.click\(/g) *
-          (source.includes("askForLink(") ? 0 : 1) +
-        count(source, /askForLink\("/g),
-      0,
-    );
-    const resends = recovery.reduce(
-      (sum, source) => sum + count(source, /name: "Resend link" \}\)\.click\(/g),
-      0,
-    );
+    const beginsIn = (source: string) =>
+      count(source, /name: "Send the link" \}\)\.click\(/g) *
+        (source.includes("askForLink(") ? 0 : 1) +
+      count(source, /askForLink\("/g);
+    const resendsIn = (source: string) => count(source, /name: "Resend link" \}\)\.click\(/g);
+    const people = recovery.map((source) => /const person = ([A-Z_]+);/.exec(source)?.[1]);
+
     expect(recovery.length).toBeGreaterThan(0);
-    expect(begins).toBeGreaterThan(0);
-    expect(begins + resends).toBeLessThanOrEqual(3);
+    expect(people.every((name) => name !== undefined)).toBe(true);
+    expect(new Set(people).size).toBe(people.length);
+    for (const source of recovery) {
+      expect(beginsIn(source)).toBeGreaterThan(0);
+      expect(beginsIn(source) + resendsIn(source)).toBeLessThanOrEqual(3);
+    }
+    expect(recovery.reduce((sum, source) => sum + beginsIn(source), 0)).toBeLessThanOrEqual(5);
   });
 
   // osn-api takes five step-up email begins a minute per client address
