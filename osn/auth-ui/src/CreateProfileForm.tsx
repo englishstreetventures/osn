@@ -1,6 +1,6 @@
 import { describeAuthError } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
-import { toast } from "@shared/toast";
+import { toast, type ToastOptions } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
@@ -24,6 +24,12 @@ export interface CreateProfileFormProps {
    */
   checkHandle?: (handle: string, signal?: AbortSignal) => Promise<{ available: boolean }>;
   onSuccess?: (profile: { id: string; handle: string }) => void;
+  /**
+   * The success toast's one action, built from the profile just made: the
+   * host's way to act on it, such as switching to it. Without it the toast
+   * says the profile was made and offers nothing.
+   */
+  successAction?: (profile: { id: string; handle: string }) => ToastOptions["action"];
   onCancel?: () => void;
   /**
    * Called with `true` when the create request starts and `false` once it
@@ -101,7 +107,10 @@ export function CreateProfileForm(props: CreateProfileFormProps) {
     setError(null);
     try {
       const profile = await createProfile(handle(), displayName().trim() || undefined);
-      toast.success(`Profile @${profile.handle} created`);
+      const action = props.successAction?.(profile);
+      const message = `Profile @${profile.handle} created`;
+      if (action) toast.success(message, { action });
+      else toast.success(message);
       props.onSuccess?.(profile);
     } catch (err) {
       setError(fieldError(describeAuthError(err, "details"), err));

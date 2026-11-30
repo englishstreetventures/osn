@@ -78,6 +78,22 @@ describe("ProfileOnboarding", () => {
     expect(screen.queryByText("Add another profile")).toBeNull();
   });
 
+  it("draws its dismiss as an icon, never a font glyph", () => {
+    render(() => <ProfileOnboarding dismissible />);
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    expect(dismiss.querySelector("svg")).not.toBeNull();
+    expect(dismiss.textContent?.trim()).toBe("");
+  });
+
+  it("hands Create profile to the host's sheet when the host gives `onCreate`", async () => {
+    const onCreate = vi.fn();
+    render(() => <ProfileOnboarding onCreate={onCreate} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create profile" }));
+    expect(onCreate).toHaveBeenCalledTimes(1);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("clicking 'Create profile' opens the create dialog", async () => {
     render(() => <ProfileOnboarding />);
     fireEvent.click(screen.getByText("Create profile"));

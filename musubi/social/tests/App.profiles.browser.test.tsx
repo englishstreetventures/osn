@@ -43,6 +43,7 @@ const tokenFor = (claims: Record<string, string>) => `e30.${btoa(JSON.stringify(
 // What the stand-in provider was asked, and the switches to its state.
 const control = vi.hoisted(() => ({
   created: [] as [string, string | undefined][],
+  switched: [] as string[],
   deleted: [] as string[],
   refetches: 0,
   /** When set, `deleteProfile` rejects with it. */
@@ -91,6 +92,7 @@ vi.mock("@osn/client/solid", async () => {
       adoptSession: () => Promise.resolve(),
       switchProfile: (id: string) =>
         new Promise((resolve) => {
+          control.switched.push(id);
           control.heldSwitch = () => {
             setActive(id);
             resolve({ session: {}, profile: profiles().find((p) => p.id === id) });
@@ -217,6 +219,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   control.created.length = 0;
+  control.switched.length = 0;
   control.deleted.length = 0;
   control.refetches = 0;
   control.deleteFails = null;
@@ -296,6 +299,31 @@ describe("the account menu's Add a profile", () => {
       expect.stringContaining("@alice_work"),
       expect.stringContaining("@alice_side"),
     ]);
+  }, 30_000);
+
+  it("says the profile was made, with an action that switches to it", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await noDialog();
+    const toastShown = await waitFor(() =>
+      [...document.querySelectorAll<HTMLElement>("[data-toast-id]")].find((t) =>
+        t.textContent?.includes("Profile @alice_side created"),
+      )!,
+    );
+    expect(control.switched).toEqual([]);
+    await userEvent.click(
+      within(toastShown).getByRole("button", { name: "Switch to @alice_side" }),
+    );
+    expect(control.switched).toEqual(["usr_alice_side"]);
+    control.heldSwitch!();
+    await waitFor(() => expect(switching()).toBe(false));
   }, 30_000);
 
   it("closes a sheet left open when the session ends, so the next sign-in does not reopen it", async () => {
@@ -420,6 +448,17 @@ describe("Settings' profiles", () => {
     expect((del as HTMLButtonElement).disabled).toBe(true);
     control.heldSwitch!();
     await waitFor(() => expect(switching()).toBe(false));
+  }, 30_000);
+
+  it("opens the same sheet from the add-a-profile card, for an account of one profile", async () => {
+    signIn([ALICE]);
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    await profilesSection();
+    await userEvent.click(screen.getByRole("button", { name: "Create profile" }));
+    await openedSheet();
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
   }, 30_000);
 
   it("opens the create sheet from Add a profile", async () => {

@@ -16,7 +16,7 @@ import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SectionTabs } from "../components/SectionTabs";
 import { SignedOutNote } from "../components/SignedOutNote";
 import { PRODUCT_NAME } from "../lib/auth";
-import { registrationClient } from "../lib/authClients";
+import { openCreateProfile } from "../lib/create-profile";
 import { usePageTitle } from "../lib/page-title";
 import { getTokenClaims } from "../lib/utils";
 
@@ -95,7 +95,8 @@ export function SettingsPage() {
       >
         {/* Profile onboarding banner */}
         <div class="mb-4">
-          <ProfileOnboarding checkHandle={registrationClient.checkHandle} dismissible />
+          {/* Its Create profile opens the app's one create-profile sheet. */}
+          <ProfileOnboarding dismissible onCreate={() => void openCreateProfile()} />
         </div>
 
         <SectionTabs

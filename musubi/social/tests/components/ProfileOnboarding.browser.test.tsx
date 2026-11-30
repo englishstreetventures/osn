@@ -8,13 +8,14 @@ import { page, userEvent } from "vitest/browser";
 import "../../src/App.css";
 
 /**
- * `@osn/auth-ui`'s "Create a new profile" dialog where musubi opens it: the
- * "Add another profile" card over Settings, for an account with one profile.
- * The dialog is `@shared/ui`'s `DialogContent` with `presentation="sheet"`: a
- * bottom sheet as wide as the screen below `md`, a centred 384px card from
- * it. Its Cancel, `CreateProfileForm`'s, is the dialog's dismiss button, so it
- * is painted `secondary` (`osn/auth-ui/DESIGN.md` §4). Placement and paint
- * take a real browser.
+ * The app's "Create a new profile" sheet where `@osn/auth-ui`'s "Add another
+ * profile" card opens it, over Settings, for an account with one profile: the
+ * card hands its Create profile to the app (`onCreate`), so the menu's row,
+ * Settings' profiles and the card share one sheet. The sheet is
+ * `ResponsiveDialogContent`: a bottom sheet as wide as the screen below `md`,
+ * a centred 384px card from it. Its Cancel, `CreateProfileForm`'s, is the
+ * dialog's dismiss button, so it is painted `secondary`
+ * (`osn/auth-ui/DESIGN.md` §4). Placement and paint take a real browser.
  *
  * Each case writes a shot under the gitignored `e2e-artifacts/musubi-settings/`.
  */
@@ -24,6 +25,8 @@ vi.mock("../../src/lib/authClients", () => ({
   registrationClient: { checkHandle: () => Promise.resolve({ available: true }) },
 }));
 
+import { CreateProfileSheet } from "../../src/components/CreateProfileSheet";
+import { closeCreateProfile } from "../../src/lib/create-profile";
 import { SettingsPage } from "../../src/pages/SettingsPage";
 
 /** Relative to this file: the repository's `e2e-artifacts/`. */
@@ -67,6 +70,8 @@ async function openCreate(width: number, theme: string) {
       <MemoryRouter history={history}>
         <Route path="/settings" component={SettingsPage} />
       </MemoryRouter>
+      {/* The shell draws the sheet (`ShellNotices`); here, beside the page. */}
+      <CreateProfileSheet />
     </AuthContext.Provider>
   ));
   await userEvent.click(
@@ -117,7 +122,14 @@ beforeEach(() => {
   localStorage.removeItem(DISMISSED_KEY);
 });
 
-afterEach(() => {
+/** Until no dialog is left on the page, its closing fade included. */
+const noDialog = () => waitFor(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+
+afterEach(async () => {
+  // The sheet's open flag is the page's, and outlives an unmount: close it,
+  // and let its closing run out, or its scrim outlives the render.
+  closeCreateProfile();
+  await noDialog();
   cleanup();
   document.documentElement.classList.remove("dark");
 });

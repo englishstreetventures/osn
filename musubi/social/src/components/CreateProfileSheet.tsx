@@ -6,12 +6,16 @@ import { createEffect, createSignal } from "solid-js";
 
 import { registrationClient } from "../lib/authClients";
 import { closeCreateProfile, createProfileOpen } from "../lib/create-profile";
+import { switchToProfile } from "../lib/profile-switch";
 import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
 
 /**
  * "Create a new profile": `@osn/auth-ui`'s form in the app's sheet, the shape
  * every dialog has (DESIGN.md §Responsive layout). Opened through
  * `openCreateProfile` and drawn once by `ShellNotices`.
+ *
+ * The form's success toast offers "Switch to @handle", which switches to the
+ * profile just made as the account menu's rows do.
  *
  * Escape, a press outside and a drag down close it, as Cancel does, but never
  * while the create request runs, since Cancel is disabled then too. Success
@@ -24,7 +28,7 @@ import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
  * was open — it goes to the shell's account trigger now on the page.
  */
 export function CreateProfileSheet() {
-  const { session } = useAuth();
+  const { session, switchProfile } = useAuth();
   const [creating, setCreating] = createSignal(false);
   let opener: HTMLElement | null = null;
 
@@ -56,6 +60,10 @@ export function CreateProfileSheet() {
         <CreateProfileForm
           checkHandle={registrationClient.checkHandle}
           onSuccess={closeCreateProfile}
+          successAction={(profile) => ({
+            label: `Switch to @${profile.handle}`,
+            onClick: () => void switchToProfile(switchProfile, profile),
+          })}
           onCancel={closeCreateProfile}
           onBusyChange={setCreating}
         />

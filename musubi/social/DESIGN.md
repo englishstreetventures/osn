@@ -33,32 +33,32 @@ shell on mobile)
 Three greys carry all hierarchy. Values are in `src/App.css` (`:root` for
 light, `.dark` for dark).
 
-| Token | Light | Dark | Role |
-| --- | --- | --- | --- |
-| `--foreground` (`text-foreground`) | `#292929` | `#f2f2f2` | primary text; also `--primary`, the filled-CTA background |
-| `--muted-foreground` (`text-muted-foreground`) | `#5d5d5d` | `#a3a3a3` | secondary text (subtitles, descriptions) |
-| `--subtle` (`text-subtle`) | `#8d8d8d` | `#7a7a7a` | resting icons and ornaments, and an unchosen choice's edge (§Choices); never text a reader needs |
-| `--background` | `#ffffff` | `#1c1c1c` | the page |
-| `--card`, `--popover` | `#ffffff` | `#242424` | cards, dialogs, menus |
-| `--muted` (and `--secondary`, `--accent`) | `#f4f4f4` | `#2b2b2b` | hover and fill surfaces |
-| `--border` | `#ececec` | `#333333` | hairline rule |
-| `--input` | `#e2e2e2` | `#3a3a3a` | control borders |
-| `--ring` | `#5d5d5d` | `#a3a3a3` | focus ring |
+| Token                                          | Light     | Dark      | Role                                                                                             |
+| ---------------------------------------------- | --------- | --------- | ------------------------------------------------------------------------------------------------ |
+| `--foreground` (`text-foreground`)             | `#292929` | `#f2f2f2` | primary text; also `--primary`, the filled-CTA background                                        |
+| `--muted-foreground` (`text-muted-foreground`) | `#5d5d5d` | `#a3a3a3` | secondary text (subtitles, descriptions)                                                         |
+| `--subtle` (`text-subtle`)                     | `#8d8d8d` | `#7a7a7a` | resting icons and ornaments, and an unchosen choice's edge (§Choices); never text a reader needs |
+| `--background`                                 | `#ffffff` | `#1c1c1c` | the page                                                                                         |
+| `--card`, `--popover`                          | `#ffffff` | `#242424` | cards, dialogs, menus                                                                            |
+| `--muted` (and `--secondary`, `--accent`)      | `#f4f4f4` | `#2b2b2b` | hover and fill surfaces                                                                          |
+| `--border`                                     | `#ececec` | `#333333` | hairline rule                                                                                    |
+| `--input`                                      | `#e2e2e2` | `#3a3a3a` | control borders                                                                                  |
+| `--ring`                                       | `#5d5d5d` | `#a3a3a3` | focus ring                                                                                       |
 
 Text a reader needs — a handle, a status, a hint, a "Searching…" line — takes
 `text-muted-foreground`, never `text-subtle`. `--subtle` is for resting icons
 and ornaments, and clears 3:1 (WCAG 1.4.11's floor for an icon) on every
 ground it rests on:
 
-| `--subtle` | on `--background` | on `--card`, `--popover` | on `--muted`, `--secondary`, `--accent` | on `muted/60` over the page |
-| --- | --- | --- | --- | --- |
-| Light `#8d8d8d` | 3.32:1 | 3.32:1 | 3.02:1 | 3.13:1 |
-| Dark `#7a7a7a` | 3.97:1 | 3.62:1 | 3.30:1 | 3.57:1 |
+| `--subtle`      | on `--background` | on `--card`, `--popover` | on `--muted`, `--secondary`, `--accent` | on `muted/60` over the page |
+| --------------- | ----------------- | ------------------------ | --------------------------------------- | --------------------------- |
+| Light `#8d8d8d` | 3.32:1            | 3.32:1                   | 3.02:1                                  | 3.13:1                      |
+| Dark `#7a7a7a`  | 3.97:1            | 3.62:1                   | 3.30:1                                  | 3.57:1                      |
 
-*Measured 2026-11-07 — `contrastRatio` from `@shared/color` over the `App.css`
+_Measured 2026-11-07 — `contrastRatio` from `@shared/color` over the `App.css`
 values; `muted/60` composited first, each sRGB channel `0.6 × muted + 0.4 ×
 --background`. `tests/styles/design-token-contract.test.ts` re-checks 3:1 on
-the five contract grounds in both themes.*
+the five contract grounds in both themes._
 
 `text-subtle` rests in six places: the rail's small-caps "Social" tag, part of
 the wordmark, which WCAG 1.4.3 exempts as a logotype (`RailHead` in
@@ -120,22 +120,22 @@ under 4.5:1 (the table below).
 Success as ink, on each of the contract's five grounds, ink on the warn
 wash, and warn ink on a warn `Notice`'s wash:
 
-| | Light: `--background`, `--card`, `--popover` | Light: `--muted`, `--secondary` | Dark: `--background` | Dark: `--card`, `--popover` | Dark: `--muted`, `--secondary` |
-| --- | --- | --- | --- | --- | --- |
-| Success ink | 6.16:1 | 5.60:1 | 8.95:1 | 8.15:1 | 7.44:1 |
-| Danger ink (`--destructive`) | 4.77:1 | **4.34:1** | 5.90:1 | 5.37:1 | 4.90:1 |
+|                              | Light: `--background`, `--card`, `--popover` | Light: `--muted`, `--secondary` | Dark: `--background` | Dark: `--card`, `--popover` | Dark: `--muted`, `--secondary` |
+| ---------------------------- | -------------------------------------------- | ------------------------------- | -------------------- | --------------------------- | ------------------------------ |
+| Success ink                  | 6.16:1                                       | 5.60:1                          | 8.95:1               | 8.15:1                      | 7.44:1                         |
+| Danger ink (`--destructive`) | 4.77:1                                       | **4.34:1**                      | 5.90:1               | 5.37:1                      | 4.90:1                         |
 
-| On the warn wash (`warn/10` over `--background`) | Light | Dark |
-| --- | --- | --- |
-| `--foreground` | 12.69:1 | 12.50:1 |
-| `--muted-foreground` | 5.75:1 | 5.55:1 |
-| `--destructive` | **4.16:1** | 4.85:1 |
+| On the warn wash (`warn/10` over `--background`) | Light      | Dark    |
+| ------------------------------------------------ | ---------- | ------- |
+| `--foreground`                                   | 12.69:1    | 12.50:1 |
+| `--muted-foreground`                             | 5.75:1     | 5.55:1  |
+| `--destructive`                                  | **4.16:1** | 4.85:1  |
 
-| On a warn `Notice`'s wash (`warn/5` over `--background`) | Light | Dark |
-| --- | --- | --- |
-| Warn ink (`--toast-accent-warn`) | 5.25:1 | 8.20:1 |
+| On a warn `Notice`'s wash (`warn/5` over `--background`) | Light  | Dark   |
+| -------------------------------------------------------- | ------ | ------ |
+| Warn ink (`--toast-accent-warn`)                         | 5.25:1 | 8.20:1 |
 
-*Measured 2026-11-06 (danger 2026-11-09, warn ink on the `Notice`'s wash
+_Measured 2026-11-06 (danger 2026-11-09, warn ink on the `Notice`'s wash
 2026-11-10) — `contrastRatio` from `@shared/color` over the `App.css` values
 above; a wash is composited first, each sRGB channel `0.1 × warn + 0.9 ×
 --background` (`0.05` and `0.95` for the `Notice`'s).
@@ -143,7 +143,7 @@ above; a wash is composited first, each sRGB channel `0.1 × warn + 0.9 ×
 success and warn on all five grounds in both themes, for danger ink on the
 five grounds, expecting it to fall short only on light `--muted` and
 `--secondary`, and for warn ink on the `Notice`'s wash in both themes, with
-the wash's strength read from `notice.tsx`.*
+the wash's strength read from `notice.tsx`._
 
 ### The contrast contract
 
@@ -170,12 +170,12 @@ rest at 3:1 and unwaived (§Choices).
 - **Scale — four sizes only.** Use the semantic utilities, never raw `text-lg`,
   `text-xl`, `text-base`, or arbitrary `text-[Npx]`.
 
-  | Utility | Size / line-height | Role |
-  | --- | --- | --- |
-  | `text-display` | 24 / 30 | page titles (`h1`) in the shell, `/authorize`'s client name (the `h1` on every screen that decides: sign-in, account, picker, consent, and the deletion window), large avatar initials, a number the person carries to another screen (`CheckEmailView`'s, and the numbers `ConfirmLinkPage` offers to pick from, in tabular figures; larger than the heading above them on purpose) |
-  | `text-title`   | 14 / 20 | person & org names, section headers, default Button labels; card and dialog titles at the size and 500, on their own leading (Dialog and card titles, below); the `h1` of a bare route whose page is one card (`/authorize`'s dead end and its load-error card; the emailed-link confirm page) |
-  | `text-body`    | 13 / 18 | nav, tabs, `size="sm"` Button labels, body copy, subtitles |
-  | `text-meta`    | 12 / 16 | handles, timestamps, captions, helper text |
+  | Utility        | Size / line-height | Role                                                                                                                                                                                                                                                                                                                                                                                 |
+  | -------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | `text-display` | 24 / 30            | page titles (`h1`) in the shell, `/authorize`'s client name (the `h1` on every screen that decides: sign-in, account, picker, consent, and the deletion window), large avatar initials, a number the person carries to another screen (`CheckEmailView`'s, and the numbers `ConfirmLinkPage` offers to pick from, in tabular figures; larger than the heading above them on purpose) |
+  | `text-title`   | 14 / 20            | person & org names, section headers, default Button labels; card and dialog titles at the size and 500, on their own leading (Dialog and card titles, below); the `h1` of a bare route whose page is one card (`/authorize`'s dead end and its load-error card; the emailed-link confirm page)                                                                                       |
+  | `text-body`    | 13 / 18            | nav, tabs, `size="sm"` Button labels, body copy, subtitles                                                                                                                                                                                                                                                                                                                           |
+  | `text-meta`    | 12 / 16            | handles, timestamps, captions, helper text                                                                                                                                                                                                                                                                                                                                           |
 
 - **Names and section heads** — a person's or an organisation's name, wherever
   it stands for them in a row or a card, is `text-title` at 500: the
@@ -353,9 +353,10 @@ and the rail's results panel, `SearchResultRows.tsx`), `/authorize`'s
   recovery-codes prompt's dismiss, `RecoveryCodesPrompt.tsx`), an add a 14px
   plus in a 20px box (the account menu's "Add a profile").
   `tests/styles/no-glyph-icons.test.ts` fails on a glyph or a character
-  reference for one anywhere in `src/` outside comments. Two remain outside
-  `src/`: `@osn/auth-ui`'s add-a-profile card draws its dismiss as "✕", and
-  `@shared/toast` marks each tone with a glyph.
+  reference for one anywhere in `src/` outside comments. One remains outside
+  `src/`: `@shared/toast` marks each tone with a glyph, and its own pull
+  request turns them to SVG. `@osn/auth-ui`'s add-a-profile card draws its
+  dismiss as the same 14px cross.
 
 ## Avatars
 
@@ -394,10 +395,10 @@ holds one line inside the circle for "MW", "WW", "山田" and a joined emoji.
 `tools/e2e` reads an organisation's 8px corners on the list, its page and a
 search result, and a person's circle in the roster (`musubi-surfaces.ts`).
 
-*Measured 2026-11-26 — a `Range` over the initials in the account menu's
+_Measured 2026-11-26 — a `Range` over the initials in the account menu's
 20px circle, Chromium (Vitest browser tier, `AccountMenu` at 390px, Musubi's
 `App.css`), with two characters: "MW" one line 22.4px, "WW" 23.6px, "山田"
-two lines of 11.4px, two joined emoji two lines of 14.9px.*
+two lines of 11.4px, two joined emoji two lines of 14.9px._
 
 ## Theme (light / dark)
 
@@ -453,7 +454,11 @@ holds at 3:1. A focus mark appears at once, never animated.
   with focus on the dialog itself (`AuthDialogs`, `onOpenAutoFocus`): their
   first control is a text field, which would raise a phone's keyboard over
   the sheet, or the "i" beside Email. A screen reader hears the dialog's
-  name, and Tab reaches the first field.
+  name, and Tab reaches the first field. A view change inside the sign-in
+  dialog moves focus as `osn/auth-ui/DESIGN.md` §9 says: to the new view's
+  first field, or to Continue when the identifier comes back filled in
+  ([the owner's call](https://github.com/englishstreetventures/osn/issues/2050#issuecomment-7267301999),
+  2026-11-30).
 - **Where focus goes when a dialog closes.** Back to the element that had it
   when the dialog opened, if it is still in the page: `ResponsiveDialogContent`
   does this for every app dialog. No app dialog has a `Dialog.Trigger`, so
@@ -504,14 +509,14 @@ card, so the placeholder is one `Skeleton` standing for a card
 140 spacing steps). The product name above it stays put when the card arrives.
 Meanwhile the page's live region says "Checking this link…".
 
-*Measured 2026-11-14 — the ready card's `getBoundingClientRect().height` in
+_Measured 2026-11-14 — the ready card's `getBoundingClientRect().height` in
 Chromium (Vitest browser tier, `VerifyEmailLinkPage` on `/verify/:requestId`
 with five two-digit numbers, Musubi's `App.css`): 608.5px at 320px wide;
 590.3px at 360, 375, 390, 414 and 430px; 572.1px at 600 and 767px; 560.1px at
 768 and 1280px. At 320×640 the column is taller
 than the screen either way, so the name does not move;
 `tests/pages/VerifyEmailLinkPage.layout.browser.test.tsx` holds it at 320×640,
-390×844 and 1280×800.*
+390×844 and 1280×800._
 
 **Sheets slide; cards and menus fade, with no scale.** Below `md` every
 dialog is a sheet (`ResponsiveDialogContent`, and `@osn/auth-ui`'s three,
@@ -572,7 +577,8 @@ finger on a critically damped spring with a 0.3s response, started at the
 sheet's speed, with no bounce. The spring is the release's alone: Cancel,
 Escape and the scrim keep the 200ms close on `--ui-ease-sheet` above. A sheet
 that cannot close — the step-up, "Create a new profile" and the
-delete-organisation and delete-profile confirmations while their call runs — gives on the band
+delete-organisation and delete-profile confirmations while their call runs,
+and the sign-in sheet while it holds a recovery session — gives on the band
 both ways and comes back; a press on it while it springs back stops it under
 the finger once the finger moves, and a tap goes through. A sheet already on
 its way out is not caught: a close is final once let go, the owner's default
@@ -581,7 +587,10 @@ motion the drag still follows the finger; let go, a close fades where the
 sheet was, and a return fades out where it is, moves to rest unseen and fades
 back in, over `--ui-dur-base` in all, so nothing moves by itself. From `md`
 the card never drags. Cancel, Escape and the scrim stay the ways out that
-need no drag. The owner chose it on #2288 (2026-11-23): "Soft spring,
+need no drag; while the sign-in sheet holds a recovery session, Escape and
+a press on the scrim ask "Leave without a passkey?" first
+(`osn/auth-ui/DESIGN.md` §6), and focus moving outside the sheet asks
+nothing. The owner chose it on #2288 (2026-11-23): "Soft spring,
 300-360ms", "Follows finger, fades on release", "Title row, plus body at its
 top; no grabber", and for the thresholds "Yes, those numbers". The spring has
 no token, since it differs with every release; `@shared/ui` samples it into
@@ -593,7 +602,7 @@ quarter of the sheet's height runs 279ms on a 200px sheet, 302ms on a 300px
 one and 355ms on an 800px one. A return runs on to rest: 30px from rest takes
 250ms.
 
-*Measured 2026-11-23 — `settleCurve(0.25 × height, height, 0, { endWithinPx: 3 }).duration` and `settleCurve(30, 0, 0).duration` from `shared/ui/src/lib/spring.ts`, run with `bun` for heights 200 to 800px.*
+_Measured 2026-11-23 — `settleCurve(0.25 × height, height, 0, { endWithinPx: 3 }).duration` and `settleCurve(30, 0, 0).duration` from `shared/ui/src/lib/spring.ts`, run with `bun` for heights 200 to 800px._
 
 `shared/ui/tests/dialog-drag.browser.test.tsx` holds the drag,
 `tests/components/SecurityStepUp.browser.test.tsx` the step-up refusing it
@@ -752,7 +761,10 @@ its three motions that are not a colour or opacity change.
   a chunk of its own, fetched as the menu opens; a press before it is in
   waits for it, and a load that fails says "Musubi could not finish loading.
   Reload and try again." in a toast and opens nothing. It closes when the
-  session ends. `tests/App.signed-in.browser.test.tsx` holds the rows, their
+  session ends. Settings' profiles and `@osn/auth-ui`'s add-a-profile card
+  (through its `onCreate`) open the same sheet. A profile made there is said
+  in a toast, "Profile @handle created", whose action "Switch to @handle"
+  switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
   `aria-checked`, the hold and its end after a failure;
   `tests/App.profiles.browser.test.tsx` the add row in both shells, the sheet
   and the profile it adds; `tests/App.profile-sheet-load-failure.browser.test.tsx`
@@ -886,10 +898,10 @@ its three motions that are not a colour or opacity change.
   `ResponsiveSkeleton` card stands at the ready card's height: 378px below
   `md`, 280px from it.
 
-  *Measured 2026-11-25 — the ready card's `getBoundingClientRect().height` in
+  _Measured 2026-11-25 — the ready card's `getBoundingClientRect().height` in
   Chromium (Vitest browser tier, the return host `host.cireweddings.com`): 378px
   at 390px, 280px at 1280px. `tests/pages/ConfirmRequestPage.browser.test.tsx`
-  holds the placeholder to 2px of it at both widths.*
+  holds the placeholder to 2px of it at both widths._
 
 ## Responsive layout
 
@@ -1012,15 +1024,13 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   its line and takes no touch height (§Links). `tools/e2e`
   (`musubi-surfaces.ts`, `phoneTargets`) reads every other button and link in
   the shell and each Settings tab at 390px, and `tests/App.profiles.browser.test.tsx`
-  the top bar, the bottom bar and Settings → Profile. Where the app does not
-  follow this yet, all in `@osn/auth-ui`'s views at 390px: the security-events
-  banner's Acknowledge and the add-a-profile card's dismiss and Create profile
-  (32px), the Security tab's "Signing in somewhere new?" disclosure (18px) and
-  Generate recovery codes (36px).
+  the top bar, the bottom bar and Settings → Profile. `@osn/auth-ui`'s
+  controls there take the same heights (`osn/auth-ui/DESIGN.md` §4).
 
-  *Measured 2026-11-26 — `getBoundingClientRect().height` of every visible
+  _Measured 2026-11-26 — `getBoundingClientRect().height` of every visible
   `a[href]`, `button` and `summary` not set inline, Chromium at 390×844
-  (`tools/e2e` `musubi-passkey`, `phoneTargets`).*
+  (`tools/e2e` `musubi-passkey`, `phoneTargets`)._
+
 - **Text fields** take `Input`'s own sizes, with no height class: the rail's
   search is `md`, 36px. One exception: `/search`'s field keeps `h-11`, 44px
   at every width. `Input`'s `touch` size, the only one that tall, steps from
@@ -1175,17 +1185,18 @@ the step-up sheet, "Generate a new set?" and "Create a new profile".
   `tests/components/DeletionWindow.browser.test.tsx` the window's date and
   frame at 320, 390, 768 and 1280px.
 
-  *Measured 2026-11-16 — `getBoundingClientRect()` in Chromium (Vitest browser
+  _Measured 2026-11-16 — `getBoundingClientRect()` in Chromium (Vitest browser
   tier, Musubi's `App.css`): the "Delete everything" card 143.5px at 320px,
   124px at 360–430px, 104.5px at 600px and up. At 320px step 2's placeholder
-  is 19.5px shorter than the card.*
+  is 19.5px shorter than the card._
 
-  *Measured 2026-11-19 — the distinct tops of a `Range`'s line boxes over the
+  _Measured 2026-11-19 — the distinct tops of a `Range`'s line boxes over the
   sentence, logged once from a scratch copy of the "holds its place" case in
   `tests/components/DeletionWindow.browser.test.tsx` (Chromium; the kept test
   checks the height alone, which `min-h-9` holds at one line too): "We delete
   it on or shortly after Wednesday, September 30, 2026." two lines (36px) at
-  320, 390, 768 and 1280px.*
+  320, 390, 768 and 1280px._
+
 - **A page that throws while it renders** shows "This page didn't load." with
   "Try again" in the content column, inside the shell: `PageErrorBoundary`
   wraps each route, so the rail, the tab bar and the account banners stay
@@ -1383,10 +1394,10 @@ control's boundary needs (§The contrast contract). Chosen, they fill with
 ink. A text field keeps `--input`'s lighter edge (§Borders): it has a label
 above it and words inside it, while an unchosen circle has only its edge.
 
-*Measured 2026-11-16 — the circle's and box's painted `border-color`
+_Measured 2026-11-16 — the circle's and box's painted `border-color`
 composited over the card's background on a 1px canvas, `contrastRatio` from
 `@shared/color` (Chromium, `tests/pages/DeleteAccountPage.browser.test.tsx`,
-which holds 3:1 in both themes).*
+which holds 3:1 in both themes)._
 
 The owner's open alternative: map `--ui-hairline-strong` to `--subtle`
 instead, which darkens every `Input`, `Select` and `Textarea` edge in Musubi
@@ -1445,18 +1456,18 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 
 **Where each view mounts:**
 
-| View | Where | Host file |
-| --- | --- | --- |
-| `SignIn`, `Register` | The sign-in and create-account dialogs: a sheet as wide as the screen below `md`, a centred card capped at 384px above | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
-| `SignIn`, `Register` | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". While the panel's code loads, its placeholder takes the same shape (`SignInLoading`) | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx` |
-| `CheckEmailView` | Inside `Register` once its link is sent, and inside `RecoveryLoginForm` once a recovery link is | — |
-| `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
-| `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
-| `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
-| `PasskeysView`, `TotpView`, `RecoveryCodesView` | Settings → Security, in that order, inside Settings' card, so their rows are nested 8px cards; the last under the app's own "Recovery codes" heading, `text-title` at 500 over a `text-body` intro, as the panels' own headings read. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
-| `SecurityEventsBanner` | The account banner stack, above every signed-in page | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
-| `ProfileOnboarding` | Settings, above the tabs, dismissible; its dialog holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
-| `StepUpDialog` | A sheet over the view that opened it — `PasskeysView`, `TotpView`, `RecoveryCodesView` or `SecurityEventsBanner`, or the data download, the account's deletion and its undo, or an app's request on `/confirm/:requestId` (`components/StepUpSheet.tsx`, through `createStepUp` in `lib/step-up.tsx`, which loads the sheet with the passkey ceremony on the first ask) — when an action needs it: as wide as the screen below `md`, a centred card capped at 384px above, as Musubi's dialogs are by default | — |
+| View                                            | Where                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Host file                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `SignIn`, `Register`                            | The sign-in and create-account dialogs: a sheet as wide as the screen below `md`, a centred card capped at 384px above                                                                                                                                                                                                                                                                                                                                                                                        | `components/AuthDialogs.tsx`, mounted once above the shell switch by `ShellDialogs.tsx` |
+| `SignIn`, `Register`                            | `/authorize`, unframed (`host="page"`), 24px under the client card, at the column's width with no side padding, the screen's notice slot above it (§Layout); "No account yet? Create one" sits 24px under `SignIn` and swaps to `Register`, whose Cancel reads "Sign in instead". While a recovery session is held, "Create one" and the title row's Cancel are hidden, since leaving the view would lose it. While the panel's code loads, its placeholder takes the same shape (`SignInLoading`)            | `components/AuthorizeSignIn.tsx`, in `pages/AuthorizePage.tsx`                          |
+| `CheckEmailView`                                | Inside `Register` once its link is sent, and inside `RecoveryLoginForm` once a recovery link is                                                                                                                                                                                                                                                                                                                                                                                                               | —                                                                                       |
+| `ConfirmLinkPage`                               | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow                                                                                                                                                                                                            | `pages/VerifyEmailLinkPage.tsx`                                                         |
+| `RecoveryLoginForm`                             | Inside `SignIn`, from "Lost your passkey?"                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | —                                                                                       |
+| `TurnstileWidget`                               | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set                                                                                                                                                                                                                                                                                                                                                                                                               | —                                                                                       |
+| `PasskeysView`, `TotpView`, `RecoveryCodesView` | Settings → Security, in that order, inside Settings' card, so their rows are nested 8px cards; the last under the app's own "Recovery codes" heading, `text-title` at 500 over a `text-body` intro, as the panels' own headings read. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does                                                                                                                       | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx`                    |
+| `SecurityEventsBanner`                          | The account banner stack, above every signed-in page                                                                                                                                                                                                                                                                                                                                                                                                                                                          | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx`                |
+| `ProfileOnboarding`                             | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm`                                                                                                                                                                                                                                                                                                                                                         | `pages/SettingsPage.tsx`                                                                |
+| `StepUpDialog`                                  | A sheet over the view that opened it — `PasskeysView`, `TotpView`, `RecoveryCodesView` or `SecurityEventsBanner`, or the data download, the account's deletion and its undo, or an app's request on `/confirm/:requestId` (`components/StepUpSheet.tsx`, through `createStepUp` in `lib/step-up.tsx`, which loads the sheet with the passkey ceremony on the first ask) — when an action needs it: as wide as the screen below `md`, a centred card capped at 384px above, as Musubi's dialogs are by default | —                                                                                       |
 
 **When the session ends.** The runtime ends a session when the issuer refuses
 to renew it, and when another tab signs out or signs in to another account.
@@ -1529,15 +1540,15 @@ own vocabulary (`bg-card`, `text-muted-foreground`) stays as written.
   the lab's cire column — draws its own colours.
 - **Type.**
 
-  | Contract step | Musubi value |
-  | --- | --- |
-  | `--ui-text-xs` | `--text-meta`, 12px |
-  | `--ui-text-sm` | `--text-body`, 13px |
-  | `--ui-text-base` | `--text-title`, 14px |
-  | `--ui-text-md` | `--text-title`, 14px |
-  | `--ui-text-lg` | 20px |
-  | `--ui-text-xl` | `--text-display`, 24px |
-  | `--ui-text-2xl` | 32px |
+  | Contract step    | Musubi value           |
+  | ---------------- | ---------------------- |
+  | `--ui-text-xs`   | `--text-meta`, 12px    |
+  | `--ui-text-sm`   | `--text-body`, 13px    |
+  | `--ui-text-base` | `--text-title`, 14px   |
+  | `--ui-text-md`   | `--text-title`, 14px   |
+  | `--ui-text-lg`   | 20px                   |
+  | `--ui-text-xl`   | `--text-display`, 24px |
+  | `--ui-text-2xl`  | 32px                   |
 
 - **Tracking.** `--ui-tracking-tight` and `-normal` are `-0.15px`; `-wide` is
   `0em`, which the rail's small-caps "Social" tag uses.

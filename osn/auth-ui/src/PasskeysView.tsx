@@ -439,8 +439,9 @@ export function PasskeysView(props: PasskeysViewProps) {
         </Show>
       </div>
       <details class="text-ui-sm leading-ui-snug text-ui-ink-secondary mt-2">
-        {/* Drawn here, so it takes Button's ring (DESIGN.md §9). */}
-        <summary class="text-ui-ink rounded-ui-sm focus-visible:ring-ui-focus cursor-pointer font-medium focus-visible:ring-2 focus-visible:outline-hidden">
+        {/* Drawn here, so it takes Button's ring (DESIGN.md §9). 40px tall
+            below `md`, the touch floor, with the words in its middle. */}
+        <summary class="text-ui-ink rounded-ui-sm focus-visible:ring-ui-focus cursor-pointer font-medium focus-visible:ring-2 focus-visible:outline-hidden max-md:py-3">
           Signing in somewhere new?
         </summary>
         <div class="mt-2 flex flex-col gap-2">

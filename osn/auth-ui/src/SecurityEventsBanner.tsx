@@ -172,6 +172,7 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
               <Button
                 variant="outline"
                 size="sm"
+                class="max-md:h-10"
                 onClick={() => setStepUpOpen(true)}
                 disabled={busy()}
               >

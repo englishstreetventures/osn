@@ -1019,23 +1019,6 @@ export async function musubiSurfaces(flow: Flow, page: Page, profileName: string
 }
 
 /**
- * The `@osn/auth-ui` controls the shell and Settings draw short of 40px on a
- * phone, by name and height: the security-events banner's Acknowledge
- * (`SecurityEventsBanner`); the add-a-profile card's dismiss and Create
- * profile (`ProfileOnboarding`), shown while the account has one profile; and
- * on the Security tab the "Signing in somewhere new?" disclosure and Generate
- * recovery codes (`RecoveryCodesView`). Every control Musubi draws itself is
- * 40px tall below `md`; these follow when that package's call sites do.
- */
-const AUTH_UI_SHORT = [
-  "Acknowledge 32",
-  "Create profile 32",
-  "Dismiss 32",
-  "Generate recovery codes 36",
-  "Signing in somewhere new? 18",
-];
-
-/**
  * Every button and link in the shell and each Settings tab at 390px, read
  * where `security` leaves the page: the top bar, the bottom bar, the banners
  * and notices, and the page. A link inside a sentence is left out, as WCAG
@@ -1070,8 +1053,8 @@ async function phoneTargets(flow: Flow, page: Page): Promise<void> {
     for (const entry of found) short.add(entry);
   }
   flow.check(
-    "phone: every button and link in the shell and Settings is 40px tall, but auth-ui's",
-    AUTH_UI_SHORT.join(" | "),
+    "phone: every button and link in the shell and Settings is at least 40px tall",
+    "",
     [...short].toSorted().join(" | "),
   );
 }
