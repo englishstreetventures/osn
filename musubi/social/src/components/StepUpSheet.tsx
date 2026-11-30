@@ -1,17 +1,15 @@
-import { StepUpDialog } from "@osn/auth-ui/StepUpDialog";
+import { StepUpDialog, type StepUpCause } from "@osn/auth-ui/StepUpDialog";
 import type { StepUpPurpose, StepUpToken } from "@osn/client";
 
 import { stepUpClient, totpClient } from "../lib/authClients";
 import { runPasskeyCeremony } from "../lib/webauthn-ceremony";
 
-export interface StepUpSheetProps {
+export type StepUpSheetProps = {
   purpose: StepUpPurpose;
   title?: string;
-  reason?: string;
-  warning?: string;
   onToken: (token: StepUpToken) => void;
   onCancel: () => void;
-}
+} & StepUpCause;
 
 /**
  * `@osn/auth-ui`'s step-up sheet with Musubi's clients and passkey ceremony,
@@ -25,12 +23,7 @@ export default function StepUpSheet(props: StepUpSheetProps) {
       client={stepUpClient}
       totpClient={totpClient}
       runPasskeyCeremony={runPasskeyCeremony}
-      purpose={props.purpose}
-      title={props.title}
-      reason={props.reason}
-      warning={props.warning}
-      onToken={(token) => props.onToken(token)}
-      onCancel={() => props.onCancel()}
+      {...props}
     />
   );
 }

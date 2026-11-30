@@ -1,22 +1,23 @@
+import type { StepUpCause } from "@osn/auth-ui/StepUpDialog";
 import type { StepUpPurpose } from "@osn/client";
 import { createSignal, lazy, onCleanup, Show, Suspense, type JSX } from "solid-js";
 
 const StepUpSheet = lazy(() => import("../components/StepUpSheet"));
 
-/** What the sheet says, and the ceremony its token is for. */
-export interface StepUpRequest {
+/**
+ * What the sheet says, and the ceremony its token is for. The line under the
+ * title is required: a `reason` (why it asks) or, for a destructive action, a
+ * `warning` (what it costs).
+ */
+export type StepUpRequest = {
   purpose: StepUpPurpose;
   /** The sheet's title; "Confirm it's you" when absent. */
   title?: string;
-  /** The line under the title: why it asks. */
-  reason?: string;
-  /** The line under the title for a destructive action: what it costs. */
-  warning?: string;
-}
+} & StepUpCause;
 
-interface Pending extends StepUpRequest {
+type Pending = StepUpRequest & {
   resolve: (token: string | null) => void;
-}
+};
 
 export interface StepUp {
   /**
@@ -64,10 +65,7 @@ export function createStepUp(): StepUp {
       {(request) => (
         <Suspense>
           <StepUpSheet
-            purpose={request.purpose}
-            title={request.title}
-            reason={request.reason}
-            warning={request.warning}
+            {...request}
             onToken={(token) => settle(request, token.token)}
             onCancel={() => settle(request, null)}
           />

@@ -128,6 +128,7 @@ function buttonsIn(title: string) {
 function renderSheet(overrides: Partial<StepUpDialogProps> = {}) {
   return render(() => (
     <StepUpDialog
+      reason="To add a passkey, confirm it's you."
       client={asClient(stub)}
       onToken={() => {}}
       onCancel={() => {}}
@@ -148,6 +149,7 @@ describe("StepUpDialog", () => {
     const onToken = vi.fn();
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         purpose="account_export"
         onToken={onToken}
@@ -177,6 +179,7 @@ describe("StepUpDialog", () => {
     stub.emailBegin.mockReturnValue(new Promise(() => {}));
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         purpose="account_export"
         onToken={() => {}}
@@ -207,6 +210,7 @@ describe("StepUpDialog", () => {
     const onToken = vi.fn();
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         onToken={onToken}
         onCancel={() => {}}
@@ -228,6 +232,7 @@ describe("StepUpDialog", () => {
       stub.totpComplete.mockRejectedValue(error);
       render(() => (
         <StepUpDialog
+          reason="To add a passkey, confirm it's you."
           client={asClient(stub)}
           onToken={() => {}}
           onCancel={() => {}}
@@ -253,6 +258,7 @@ describe("StepUpDialog", () => {
     stub.emailStatus.mockReturnValue(new Promise(() => {}));
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         purpose="account_export"
         onToken={() => {}}
@@ -267,6 +273,7 @@ describe("StepUpDialog", () => {
   it("puts focus in box 1 when the authenticator step opens", async () => {
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         onToken={() => {}}
         onCancel={() => {}}
@@ -287,6 +294,7 @@ describe("StepUpDialog", () => {
       .mockRejectedValue(ceremonyError("NotAllowedError", "PLANTED-stepup"));
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         onToken={() => {}}
         onCancel={() => {}}
@@ -300,7 +308,14 @@ describe("StepUpDialog", () => {
   });
 
   it("with no ceremony runner, says a passkey can't be used here and offers no retry", async () => {
-    render(() => <StepUpDialog client={asClient(stub)} onToken={() => {}} onCancel={() => {}} />);
+    render(() => (
+      <StepUpDialog
+        client={asClient(stub)}
+        reason="To add a passkey, confirm it's you."
+        onToken={() => {}}
+        onCancel={() => {}}
+      />
+    ));
     fireEvent.click(screen.getByRole("button", { name: /Use passkey/ }));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("A passkey can't be used here.");
@@ -309,7 +324,13 @@ describe("StepUpDialog", () => {
 
   it("passkeyOnly with no ceremony runner offers no retry either", async () => {
     render(() => (
-      <StepUpDialog client={asClient(stub)} onToken={() => {}} onCancel={() => {}} passkeyOnly />
+      <StepUpDialog
+        client={asClient(stub)}
+        reason="To add a passkey, confirm it's you."
+        onToken={() => {}}
+        onCancel={() => {}}
+        passkeyOnly
+      />
     ));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("A passkey can't be used here.");
@@ -329,6 +350,7 @@ describe("StepUpDialog", () => {
 
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         onToken={onToken}
         onCancel={() => {}}
@@ -380,6 +402,7 @@ describe("StepUpDialog", () => {
 
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         onToken={() => {}}
         onCancel={() => {}}
@@ -399,6 +422,7 @@ describe("StepUpDialog", () => {
 
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         purpose="account_export"
         onToken={() => {}}
@@ -452,6 +476,7 @@ describe("StepUpDialog — authenticator app factor", () => {
   }) {
     render(() => (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         onToken={overrides.onToken ?? (() => {})}
         onCancel={() => {}}
@@ -486,6 +511,7 @@ describe("StepUpDialog — authenticator app factor", () => {
     render(() => (
       <>
         <StepUpDialog
+          reason="To add a passkey, confirm it's you."
           client={asClient(stub)}
           onToken={() => {}}
           onCancel={() => {}}
@@ -495,6 +521,7 @@ describe("StepUpDialog — authenticator app factor", () => {
           title="Admits"
         />
         <StepUpDialog
+          reason="To add a passkey, confirm it's you."
           client={asClient(stub)}
           onToken={() => {}}
           onCancel={() => {}}
@@ -532,6 +559,7 @@ describe("StepUpDialog — authenticator app factor", () => {
     render(() => (
       <Suspense fallback={<p>HOST FALLBACK</p>}>
         <StepUpDialog
+          reason="To add a passkey, confirm it's you."
           client={asClient(stub)}
           onToken={() => {}}
           onCancel={() => {}}
@@ -627,6 +655,7 @@ describe("StepUpDialog — factors the ceremony would refuse", () => {
   function dialog(purpose: StepUpPurpose, title?: string) {
     return (
       <StepUpDialog
+        reason="To add a passkey, confirm it's you."
         client={asClient(stub)}
         onToken={() => {}}
         onCancel={() => {}}
@@ -758,9 +787,26 @@ describe("StepUpDialog — the sheet", () => {
     expect(sheetText()).not.toMatch(/Re-authenticate|fresh authentication|Choose a method/);
     cleanup();
 
-    renderSheet({ purpose: "account_export" });
-    expect(description()).toBe("");
-    expect(sheetText()).not.toMatch(/Re-authenticate|fresh authentication|Choose a method/);
+    // An empty warning hides nothing: the reason is the line.
+    renderSheet({
+      purpose: "account_export",
+      reason: "To generate recovery codes, confirm it's you.",
+      warning: "",
+    });
+    expect(description()).toBe("To generate recovery codes, confirm it's you.");
+  });
+
+  // Every host says why the sheet asks. The type refuses a sheet with neither
+  // a reason nor a warning; the twin above it, the same but for its reason,
+  // compiles, so the directive answers for the missing cause alone.
+  it("refuses, as it compiles, a host that gives neither a reason nor a warning", () => {
+    const c = asClient(stub);
+    const f = () => {};
+    const reasonOnly = () => <StepUpDialog client={c} onToken={f} onCancel={f} reason="Why." />;
+    const warningOnly = () => <StepUpDialog client={c} onToken={f} onCancel={f} warning="Cost." />;
+    // @ts-expect-error -- a host gives a reason or a warning
+    const neither = () => <StepUpDialog client={c} onToken={f} onCancel={f} />;
+    expect([reasonOnly, warningOnly, neither]).toHaveLength(3);
   });
 
   // "Use passkey" sits after the other factors, so Kobalte's first
@@ -1239,6 +1285,7 @@ describe("StepUpDialog — the sheet", () => {
           </button>
           <Show when={pending()}>
             <StepUpDialog
+              reason="To add a passkey, confirm it's you."
               client={asClient(stub)}
               runPasskeyCeremony={async () => assertion}
               onToken={() => {

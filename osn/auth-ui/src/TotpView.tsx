@@ -415,14 +415,12 @@ export function TotpView(props: TotpViewProps) {
             // authenticator — holding the device is the proof that matters.
             totpClient={action() === "disable" ? props.client : undefined}
             title={action() === "disable" ? `Remove ${appName()}?` : undefined}
-            warning={
-              action() === "disable"
-                ? "You'll lose it as a way back into your account. Confirm it's you to remove it."
-                : undefined
-            }
-            reason={
-              action() === "enroll" ? "To add an authenticator app, confirm it's you." : undefined
-            }
+            {...(action() === "disable"
+              ? {
+                  warning:
+                    "You'll lose it as a way back into your account. Confirm it's you to remove it.",
+                }
+              : { reason: "To add an authenticator app, confirm it's you." })}
             purpose={action() === "enroll" ? "totp_enroll" : "totp_disable"}
           />
         )}
