@@ -106,7 +106,17 @@ function expectKeyGone() {
 /** Every accessible name on the page, as a screen reader would read it. */
 function accessibleNames(): string[] {
   const names: string[] = [];
-  for (const role of ["button", "group", "img", "textbox", "heading", "status", "alert", "code"]) {
+  for (const role of [
+    "button",
+    "group",
+    "figure",
+    "img",
+    "textbox",
+    "heading",
+    "status",
+    "alert",
+    "code",
+  ]) {
     screen.queryAllByRole(role, {
       name: (name) => {
         names.push(name);
@@ -214,11 +224,11 @@ describe("TotpView", () => {
 
     // The base32 key is the QR's text alternative and the only path for
     // anyone who cannot photograph their own screen: in fours, so it is read
-    // and typed a group at a time, inside a group its label names.
+    // and typed a group at a time, inside a figure its caption names.
     const key = await keyShown();
     expect(key.tagName.toLowerCase()).toBe("code");
     expect(key.getAttribute("translate")).toBe("no");
-    expect(screen.getByRole("group", { name: KEY_LABEL }).contains(key)).toBe(true);
+    expect(screen.getByRole("figure", { name: KEY_LABEL }).contains(key)).toBe(true);
 
     const qr = screen.getByRole("img");
     expect(qr.getAttribute("aria-label")).toMatch(/setup key below/i);
@@ -440,7 +450,7 @@ describe("TotpView", () => {
         const copy = screen.getByRole("button", { name: "Copy setup key" });
         // The words seen are the words heard first.
         expect(copy.textContent).toBe("Copy");
-        const region = within(screen.getByRole("group", { name: KEY_LABEL })).getByRole("status");
+        const region = within(screen.getByRole("figure", { name: KEY_LABEL })).getByRole("status");
         expect(region.textContent).toBe("");
 
         fireEvent.click(copy);
@@ -464,8 +474,8 @@ describe("TotpView", () => {
         fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
         const alert = await screen.findByRole("alert");
         expect(alert.textContent).toContain("Couldn't copy the setup key. Copy it by hand.");
-        const group = screen.getByRole("group", { name: KEY_LABEL });
-        expect(within(group).getByRole("status").textContent).toBe("");
+        const figure = screen.getByRole("figure", { name: KEY_LABEL });
+        expect(within(figure).getByRole("status").textContent).toBe("");
       } finally {
         restore();
       }
@@ -500,8 +510,8 @@ describe("TotpView", () => {
         await Promise.resolve();
 
         await openSetup();
-        const group = screen.getByRole("group", { name: KEY_LABEL });
-        expect(within(group).getByRole("status").textContent).toBe("");
+        const figure = screen.getByRole("figure", { name: KEY_LABEL });
+        expect(within(figure).getByRole("status").textContent).toBe("");
         expect(screen.queryByText(/Couldn't copy/)).toBeNull();
       } finally {
         restore();

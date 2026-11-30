@@ -392,12 +392,13 @@ export function TotpView(props: TotpViewProps) {
               label="QR code to set up your authenticator app. If you can't scan it, use the setup key below."
             />
 
-            {/* The key, its Copy and what the copy did, named together by the
-                label: `code` takes no name of its own. */}
-            <div role="group" aria-labelledby={keyLabelId} class="flex flex-col gap-1.5">
-              <span class={labelVariants()} id={keyLabelId}>
+            {/* The key, its Copy and what the copy did: a figure, the code
+                listing it is, named by its caption, since `code` takes no
+                name of its own. */}
+            <figure aria-labelledby={keyLabelId} class="flex flex-col gap-1.5">
+              <figcaption class={labelVariants()} id={keyLabelId}>
                 Or enter this setup key by hand
-              </span>
+              </figcaption>
               {/* Selectable text, not an image: this is the QR's text
                   alternative and the only path for anyone who cannot scan.
                   Two lines on a phone break evenly, four groups each. */}
@@ -436,7 +437,7 @@ export function TotpView(props: TotpViewProps) {
                   {clip.said()}
                 </output>
               </div>
-            </div>
+            </figure>
 
             <Field labelTreatment="plain" label="Name this device (optional)">
               {(field) => (

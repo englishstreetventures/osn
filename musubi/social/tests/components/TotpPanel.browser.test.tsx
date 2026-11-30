@@ -19,7 +19,8 @@ import "../../src/App.css";
  * moves nothing; a copy of a selection inside the key, made and pasted by the
  * browser itself, has no spaces; the row says "Added {day}" and "Last used
  * 3 days ago"; nothing scrolls sideways. Shots in `e2e-artifacts/musubi-totp/`:
- * the panel's own section, or the whole page for the sheet.
+ * the panel's own section, the whole page for the sheet, and the key's figure
+ * alone for the key and the copy's two outcomes.
  *
  * This tier's Chromium refuses `navigator.clipboard.writeText` (no permission
  * is granted), which is the refused copy's shot; the copied one spies the
@@ -297,16 +298,22 @@ const SCREENS = [320, 768].flatMap((width) =>
 );
 
 describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, theme) => {
-  /** The panel's own section, or the whole page for a sheet over it. */
-  const shot = (name: string, whole = false) =>
+  /**
+   * The panel's own section, the whole page for a sheet over it, or the key's
+   * figure (the key, Copy and what the copy did) for the copy's states.
+   */
+  const shot = (name: string, of: "panel" | "page" | "key" = "panel") =>
     page.screenshot({
       path: `${SHOTS}/${name}-${width}-${theme}.png`,
-      ...(whole
+      ...(of === "page"
         ? {}
         : {
-            element: screen
-              .getByRole("heading", { name: "Authenticator app" })
-              .closest("section") as HTMLElement,
+            element:
+              of === "key"
+                ? screen.getByRole("figure", { name: KEY_LABEL })
+                : (screen
+                    .getByRole("heading", { name: "Authenticator app" })
+                    .closest("section") as HTMLElement),
           }),
     });
 
@@ -327,7 +334,7 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     const sheet = await waitFor(() => screen.getByRole("dialog"));
     expect(sheet.textContent).toContain("To add an authenticator app, confirm it's you.");
     await settle();
-    await shot("add-sheet", true);
+    await shot("add-sheet", "page");
   });
 
   it("setting up: the key in fours, each group on one line, inside the column", async () => {
@@ -347,11 +354,12 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     }
     // One line from `md`; two even lines on a phone, four groups each.
     expect([...lines.values()]).toEqual(width < 768 ? [4, 4] : [8]);
-    const group = screen.getByRole("group", { name: KEY_LABEL }).getBoundingClientRect();
-    expect(key.getBoundingClientRect().right).toBeLessThanOrEqual(group.right);
+    const figure = screen.getByRole("figure", { name: KEY_LABEL }).getBoundingClientRect();
+    expect(key.getBoundingClientRect().right).toBeLessThanOrEqual(figure.right);
     expectNoSidewaysScroll();
     await settle();
     await shot("setup");
+    await shot("setup-key", "key");
   });
 
   it("the key copied: Copied beside Copy, and nothing under it moved", async () => {
@@ -364,7 +372,7 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     const below = () => name.getBoundingClientRect().top - copy.getBoundingClientRect().top;
     const before = below();
     await userEvent.click(copy);
-    const region = within(screen.getByRole("group", { name: KEY_LABEL })).getByRole("status");
+    const region = within(screen.getByRole("figure", { name: KEY_LABEL })).getByRole("status");
     await waitFor(() => expect(region.textContent).toBe("Copied"));
     expect(write).toHaveBeenCalledWith(SECRET);
     const button = copy.getBoundingClientRect();
@@ -373,23 +381,23 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     expect(said.top).toBeGreaterThanOrEqual(button.top);
     expect(said.bottom).toBeLessThanOrEqual(button.bottom);
     expect(below()).toBe(before);
-    await shot("copied");
+    await shot("copied", "key");
   });
 
   it("a copy the browser refused: the line above Copy, and no Copied", async () => {
     await security(NONE, width, theme);
     await openSetup();
     await userEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
-    const group = screen.getByRole("group", { name: KEY_LABEL });
-    const line = await waitFor(() => within(group).getByRole("alert"));
+    const figure = screen.getByRole("figure", { name: KEY_LABEL });
+    const line = await waitFor(() => within(figure).getByRole("alert"));
     expect(line.textContent).toContain("Couldn't copy the setup key. Copy it by hand.");
-    expect(within(group).getByRole("status").textContent).toBe("");
+    expect(within(figure).getByRole("status").textContent).toBe("");
     expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(
       screen.getByRole("button", { name: "Copy setup key" }).getBoundingClientRect().top,
     );
     expectNoSidewaysScroll();
     await settle();
-    await shot("copy-refused");
+    await shot("copy-refused", "key");
   });
 
   it("a refused code: the line under the boxes, the key kept", async () => {

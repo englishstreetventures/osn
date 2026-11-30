@@ -1038,11 +1038,11 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   let secret = "";
   await flow.step("add an authenticator app: the setup key", async () => {
-    // The group the label names holds the key, in fours; `totpCode` takes
+    // The figure its caption names holds the key, in fours; `totpCode` takes
     // the spaces out.
     secret =
       (await page
-        .getByRole("group", { name: "Or enter this setup key by hand" })
+        .getByRole("figure", { name: "Or enter this setup key by hand" })
         .locator("code")
         .textContent()) ?? "";
   });

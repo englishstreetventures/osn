@@ -258,8 +258,9 @@ As built:
   `<label for>`. The span carries an id from `createUniqueId()`, and the boxes
   name their group by it (`aria-labelledby`), so box N reads "<label> Digit
   N". `TotpView`'s "Or enter this setup key by
-  hand" is the same span over its key, and names the group that holds the
-  label, the key and its copy row (`role="group"`, `aria-labelledby`): ARIA
+  hand" takes the same classes and 6px gap over its key as the caption
+  (`figcaption`) of a `figure` that holds the key and its copy row, the code
+  listing it is; the caption names the figure (`aria-labelledby`), since ARIA
   lets no name sit on `code` itself.
 
 - **Settings panels** (`PasskeysView`, `TotpView`, `SessionsView`) are a
@@ -1686,7 +1687,7 @@ As built:
   scrolling sideways. This tier's Chromium refuses the clipboard write, which
   is the refused copy's shot; the copied one spies the write. Shots of the
   panel's section (the sheet's of the page) in `e2e-artifacts/musubi-totp/`.
-  `TotpView.test.tsx` holds the key in fours inside the group its label
+  `TotpView.test.tsx` holds the key in fours inside the figure its caption
   names; Copy writing the key without spaces, "Copied" beside it, and no
   accessible name holding the key in any spacing; the refused line with no
   "Copied"; nothing of a copy, landed or refused, before or after Cancel, on
