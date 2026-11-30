@@ -359,7 +359,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.30.3",
+      "version": "0.30.4",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -423,7 +423,7 @@
     },
     "osn/auth-ui": {
       "name": "@osn/auth-ui",
-      "version": "7.3.0",
+      "version": "7.3.1",
       "dependencies": {
         "@osn/client": "workspace:*",
         "@shared/toast": "workspace:*",
@@ -565,7 +565,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.124",
+      "version": "0.24.125",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -919,7 +919,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.3.102",
+      "version": "0.3.103",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
