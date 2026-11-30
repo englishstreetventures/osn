@@ -178,8 +178,8 @@ A phase stopped short â€” a usage limit near, an owner question with no answer â
    ```
 
    Rewrite the file each phase; it states where the work stands now. The last phase's session deletes it once its closing summary is sent.
-3. Start the next session: `bash scripts/next-session.sh /Users/ac/.work/osn.git/main/HANDOFF-<feature>.md`. With Rex it opens a new session in the `main` worktree running `claude`, pointed at the file, and prints its id. Exit 2 means no Rex: it prints a fish command instead, which goes to the owner word for word.
-4. Send the closing summary, naming the new session's id or the command the owner must run, and stop. Start no further work in this session, even when the owner is present: the new session is where they carry on.
+3. Start the next session: `bash scripts/next-session.sh /Users/ac/.work/osn.git/main/HANDOFF-<feature>.md`. The session always starts the next one itself; it never asks the owner first. With Rex the script opens a new session in the `main` worktree running `claude`, pointed at the file, and prints its id. Without Rex it starts a background session there with `claude --bg` and prints `started <id>`; the owner opens it with `claude attach <id>`. Exit 2 means neither could start one: it prints a fish command instead, which goes to the owner word for word.
+4. Send the closing summary, naming the new session's id (and `claude attach <id>` for a background one) or the command the owner must run, and stop. Start no further work in this session, even when the owner is present: the new session is where they carry on.
 
 A ready task list with no phases is not split this way. One `orchestrate` run of independent tasks still keeps Step 0's limit of four stacked pull requests.
 
