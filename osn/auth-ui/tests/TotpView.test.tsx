@@ -542,6 +542,32 @@ describe("TotpView", () => {
       }
     });
 
+    it("speaks only for the latest of two presses whose writes are out", async () => {
+      totp.status.mockResolvedValue(notEnrolled);
+      totp.enrollBegin.mockImplementation(async () => enrolment());
+      const lands: (() => void)[] = [];
+      const restore = stubClipboard({
+        writeText: () => new Promise<void>((resolve) => lands.push(resolve)),
+      });
+      try {
+        mount();
+        await openSetup();
+        const copy = screen.getByRole("button", { name: "Copy setup key" });
+        fireEvent.click(copy);
+        fireEvent.click(copy);
+        const region = screen.getByRole("status");
+        // The first press's write lands after the second press: it says nothing.
+        lands[0]!();
+        await Promise.resolve();
+        await Promise.resolve();
+        expect(region.textContent).toBe("");
+        lands[1]!();
+        await waitFor(() => expect(region.textContent).toBe("Copied"));
+      } finally {
+        restore();
+      }
+    });
+
     it("says a second panel's first Copied as a new message", async () => {
       totp.status.mockResolvedValue(notEnrolled);
       totp.enrollBegin.mockImplementation(async () => enrolment());
@@ -566,6 +592,11 @@ describe("TotpView", () => {
       ["as the panel shows it, in lower case", ` ${GROUPED.toLowerCase()} `],
       ["with hyphens between the groups", (SECRET.match(/.{4}/g) ?? []).join("-")],
       ["among other words", `My key ${SECRET} here`],
+      // A drag from the caption into the key, cut to the field's 64 characters:
+      // 26 of the key's 32 characters.
+      ["cut short after its caption", `${KEY_LABEL} ${GROUPED}`.slice(0, 64)],
+      ["with underscores between the groups", (SECRET.match(/.{4}/g) ?? []).join("_")],
+      ["with zero-width spaces between the groups", (SECRET.match(/.{4}/g) ?? []).join("\u200b")],
     ])("refuses a device name that holds the key %s, under the name field", async (_, typed) => {
       totp.status.mockResolvedValue(notEnrolled);
       totp.enrollBegin.mockImplementation(async () => enrolment());

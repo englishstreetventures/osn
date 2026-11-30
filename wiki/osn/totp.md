@@ -276,8 +276,10 @@ Three properties of that panel are load-bearing rather than cosmetic:
   the clipboard without its spaces, and nothing clears it from there later — the
   page cannot read the clipboard to see whether it still holds the key without a
   permission prompt, and writing over it blind would discard whatever the person
-  copied since. A device label that holds the key is refused before
-  `enrollComplete`, so the key never becomes a label stored and shown in plain text.
+  copied since. A device label holding eight or more of the key's characters in
+  a row, however spaced, cased or cut short, is refused before `enrollComplete`,
+  so a pasted key does not become a label stored and shown in plain text. The
+  refusal is `<TotpView>`'s; the API stores whatever label it is sent.
 - **The base32 key is the QR's text alternative**, which is why it is selectable
   text rather than part of the image. It is drawn in groups of four, a space
   between, so a screen reader pauses between groups and a line breaks only

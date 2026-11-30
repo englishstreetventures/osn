@@ -352,8 +352,10 @@ As built:
   key, at its own width, named "Copy setup key"; "Copied" lands in a live
   region on Copy's own row, 12px after it, in the secondary ink at the body
   size, so the step needs no held line under it and nothing moves as the
-  word comes and goes. A refused copy's line sits between the key and Copy
-  (§7).
+  word comes and goes. A refused copy's line sits between the key and Copy,
+  12px from each, as `RecoveryCodesView`'s does between its well and its
+  buttons (§7). Confirm and Cancel, under the code boxes, are Button's
+  default size, 40px tall below `md` (`max-md:h-10`).
 - **A first load's placeholder** stands for one row whose words take one
   line each (`RowPlaceholder`, internal): 92px from `md` (three 18px lines
   in Musubi) and 144px below it, where the 40px actions sit under the words.
@@ -971,8 +973,9 @@ ceremony runner — which offers no retry, since none can work — and
 the .txt." and `TotpView`'s "Couldn't copy the setup key. Copy it by hand."
 when the browser refuses the clipboard write or has no clipboard, never the
 browser's own words, and `TotpView`'s "That's your setup key. Name the device,
-or leave this blank." for a device name that holds the key, however spaced or
-cased, so the key never becomes a name stored and shown in plain text.
+or leave this blank." for a device name holding eight or more of the key's
+characters in a row, however spaced, separated, cased or cut short, so a
+pasted key does not become a name stored and shown in plain text.
 
 **The line.** Each error is a `@shared/ui` `Notice`, `tone="danger"`,
 `size="inline"`, `alert`, so it is announced the moment it appears. Each
@@ -1680,8 +1683,10 @@ As built:
   up, a status that failed to load — and holds "Add an authenticator app"
   12px under the intro at its own width below `md` (320 and 390px) and in
   the heading's row at the column's end from it; each group of the key on one
-  line, a phone's two lines four groups each; "Copied" on Copy's row with
-  nothing under it moving; a copy of a selection inside the key, made and
+  line, a phone's two lines four groups each, inside the well's padding;
+  Confirm and Cancel 40px tall below `md`; Copy 12px under the key and 40px
+  tall below `md`, "Copied" 12px after it on its row with nothing under it
+  moving, and a refused copy's line 12px from the key and from Copy; a copy of a selection inside the key, made and
   pasted by Chromium itself, with no spaces; the row's "Added {day}" and
   "Last used 3 days ago"; Try again reading the status again; nothing
   scrolling sideways. This tier's Chromium refuses the clipboard write, which

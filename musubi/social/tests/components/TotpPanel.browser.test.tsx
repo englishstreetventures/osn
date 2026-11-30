@@ -373,6 +373,12 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
       const top = Math.round(rects[0]!.top);
       lines.set(top, (lines.get(top) ?? 0) + 1);
     }
+    // Confirm and Cancel are 40px tall below `md`, as every action in the
+    // Security panels.
+    const heights = ["Confirm", "Cancel"].map((name) =>
+      Math.round(screen.getByRole("button", { name }).getBoundingClientRect().height),
+    );
+    expect(heights).toEqual(width < 768 ? [40, 40] : [36, 36]);
     // One line from `md`; two even lines on a phone, four groups each.
     expect([...lines.values()]).toEqual(width < 768 ? [4, 4] : [8]);
     expectNoSidewaysScroll();
@@ -396,7 +402,14 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     expect(write).toHaveBeenCalledWith(SECRET);
     const button = copy.getBoundingClientRect();
     const said = region.getBoundingClientRect();
-    expect(said.left).toBeGreaterThanOrEqual(button.right);
+    const key = screen.getByText(GROUPED).getBoundingClientRect();
+    // Copy 12px under the key, 40px tall below `md`; "Copied" 12px after it,
+    // inside its height.
+    expect({
+      underKey: Math.round(button.top - key.bottom),
+      height: Math.round(button.height),
+      afterCopy: Math.round(said.left - button.right),
+    }).toEqual({ underKey: 12, height: width < 768 ? 40 : 36, afterCopy: 12 });
     expect(said.top).toBeGreaterThanOrEqual(button.top);
     expect(said.bottom).toBeLessThanOrEqual(button.bottom);
     expect(below()).toBe(before);
@@ -414,9 +427,11 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     const line = await waitFor(() => within(figure).getByRole("alert"));
     expect(line.textContent).toContain("Couldn't copy the setup key. Copy it by hand.");
     expect(within(figure).getByRole("status").textContent).toBe("");
-    expect(line.getBoundingClientRect().bottom).toBeLessThanOrEqual(
-      screen.getByRole("button", { name: "Copy setup key" }).getBoundingClientRect().top,
-    );
+    // 12px from the key above it and from Copy below it.
+    const box = line.getBoundingClientRect();
+    const key = screen.getByText(GROUPED).getBoundingClientRect();
+    const copy = screen.getByRole("button", { name: "Copy setup key" }).getBoundingClientRect();
+    expect([Math.round(box.top - key.bottom), Math.round(copy.top - box.bottom)]).toEqual([12, 12]);
     expectNoSidewaysScroll();
     await settle();
     await shot("copy-refused", "key");

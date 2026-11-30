@@ -42,8 +42,10 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  *   without its spaces. Nothing clears it from there later: the page cannot
  *   read the clipboard to see whether it still holds the key without asking
  *   for a permission, and writing over it blind would throw away whatever the
- *   person copied since. A device name that holds the key is refused, so the
- *   key never becomes a label stored and shown in plain text.
+ *   person copied since. A device name holding eight or more of the key's
+ *   characters in a row, however spaced, cased or cut short, is refused
+ *   before it is sent, so a pasted key does not become a label stored and
+ *   shown in plain text.
  * - **The base32 key is the QR's text alternative**, which is why it is
  *   selectable text rather than part of the picture. Somebody using a screen
  *   reader, a desktop authenticator, or a phone that cannot photograph its own
@@ -94,10 +96,26 @@ function groupsOfFour(key: string): string {
   return key.match(/.{1,4}/g)?.join(" ") ?? key;
 }
 
-/** Whether a device name holds the key, however it was spaced or cased. */
+/** How many of the key's characters in a row make a name hold it. */
+const KEY_RUN = 8;
+
+/** Text in the key's alphabet alone: upper case, A to Z and 2 to 7. */
+function inKeyAlphabet(text: string): string {
+  return text.toUpperCase().replace(/[^A-Z2-7]/g, "");
+}
+
+/**
+ * Whether a device name holds `KEY_RUN` or more of the key's characters in a
+ * row, however it was spaced, separated, cased or cut short by the field's
+ * 64 characters.
+ */
 function holdsKey(name: string, key: string): boolean {
-  const squeeze = (text: string) => text.replace(/[\s-]/g, "").toUpperCase();
-  return squeeze(name).includes(squeeze(key));
+  const typed = inKeyAlphabet(name);
+  const whole = inKeyAlphabet(key);
+  for (let at = 0; at + KEY_RUN <= whole.length; at += 1) {
+    if (typed.includes(whole.slice(at, at + KEY_RUN))) return true;
+  }
+  return false;
 }
 
 /**
@@ -107,7 +125,9 @@ function holdsKey(name: string, key: string): boolean {
  */
 function copyKeyWithoutSpaces(event: ClipboardEvent & { currentTarget: HTMLElement }) {
   const selection = document.getSelection();
-  if (!event.clipboardData || !selection || selection.rangeCount === 0) return;
+  // One range with something in it; anything else is the browser's to copy.
+  if (!event.clipboardData || !selection || selection.rangeCount !== 1) return;
+  if (selection.isCollapsed) return;
   if (!event.currentTarget.contains(selection.getRangeAt(0).commonAncestorContainer)) return;
   event.preventDefault();
   event.clipboardData.setData("text/plain", selection.toString().replace(/\s+/g, ""));
@@ -409,9 +429,11 @@ export function TotpView(props: TotpViewProps) {
               >
                 {groupsOfFour(secret().totpSecret)}
               </code>
+              {/* 12px from the key and from Copy, as `RecoveryCodesView`'s
+                  copy line sits between its well and its buttons. */}
               <Show when={clip.failure()}>
                 {(line) => (
-                  <Notice tone="danger" size="inline" alert>
+                  <Notice tone="danger" size="inline" alert class="mt-1.5">
                     {line()}
                   </Notice>
                 )}
@@ -452,6 +474,12 @@ export function TotpView(props: TotpViewProps) {
                     aria-invalid={nameError() || undefined}
                     value={label()}
                     maxLength={64}
+                    // A name, not a credential: no password manager offers to
+                    // fill it, and nothing typed here, a pasted key included,
+                    // goes to a spelling service.
+                    autocomplete="off"
+                    spellcheck={false}
+                    autocorrect="off"
                     placeholder="iPhone"
                     onInput={(e) => {
                       setLabel(e.currentTarget.value);
@@ -488,8 +516,10 @@ export function TotpView(props: TotpViewProps) {
               </Show>
             </div>
 
+            {/* 40px below `md`, as every action in the Security panels. */}
             <div class="flex gap-2">
               <Button
+                class="max-md:h-10"
                 onClick={confirmEnrollment}
                 busy={busy()}
                 disabled={!busy() && code().length !== 6}
@@ -498,6 +528,7 @@ export function TotpView(props: TotpViewProps) {
               </Button>
               <Button
                 variant="ghost"
+                class="max-md:h-10"
                 onClick={() => {
                   clearEnrollment();
                   setError(null);

@@ -7,8 +7,9 @@ const COPIED = "Copied";
 export interface Copy {
   /**
    * Writes `text` to the clipboard. What it says once the write lands counts
-   * only while `stillShown()` holds: a write that lands, or is refused, after
-   * what it copied has gone says nothing.
+   * only while `stillShown()` holds and no later press has been made: a write
+   * that lands, or is refused, after what it copied has gone, or after
+   * another press, says nothing.
    */
   copy(text: string, stillShown: () => boolean): Promise<void>;
   /** The live region's words: "Copied", or nothing. */
@@ -33,6 +34,9 @@ export function createCopy(refused: string): Copy {
   // VoiceOver skips a message the same as the last it read, even with the
   // region emptied between: a no-break space makes each one new.
   let last = "";
+  // Only the latest press speaks: an earlier write landing after it says
+  // nothing, so its timer never cuts the latest "Copied" short.
+  let presses = 0;
 
   function reset() {
     clearTimeout(timer);
@@ -44,15 +48,17 @@ export function createCopy(refused: string): Copy {
 
   async function copy(text: string, stillShown: () => boolean) {
     reset();
+    const press = ++presses;
+    const speaks = () => press === presses && stillShown();
     try {
       // A browser with no clipboard API throws here too, into the same line.
       await navigator.clipboard.writeText(text);
     } catch {
-      if (stillShown()) setFailure(refused);
+      if (speaks()) setFailure(refused);
       return;
     }
-    if (!stillShown()) return;
-    const message = last === COPIED ? `${COPIED} ` : COPIED;
+    if (!speaks()) return;
+    const message = last === COPIED ? `${COPIED}\u00a0` : COPIED;
     last = message;
     setSaid(message);
     timer = setTimeout(() => setSaid(""), COPIED_MS);
