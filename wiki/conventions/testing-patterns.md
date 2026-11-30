@@ -826,14 +826,14 @@ afterEach(async () => {
 ```
 
 `cire/host/tests/components/OrganiserApp.test.tsx` drains its profile-menu
-tests this way, written inline. `@shared/ui`'s browser tier does it for every file, twice
+tests this way, written inline; lint passes it only because the file calls `vi.useFakeTimers()`, which exempts the whole file ([[house-lint-rules#Landmines]]). `@shared/ui`'s browser tier does it for every file, twice
 over, in the setup file its config names
 ([[browser-tests#Putting the page back]]). Prove a fix like this with
 `--sequence.shuffle` under several seeds, not with one green run in file
 order. Without the drain, that
 suite failed in file order and under two of three seeds.
 
-`landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path the overlay's writes take, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess, and waits on a signal instead.
+`landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path the overlay's writes take, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
 
 *Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
 

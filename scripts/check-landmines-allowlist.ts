@@ -16,7 +16,13 @@
  *   - an `allow` count raised, or a key the base's map does not have; a file
  *     git sees as renamed carries its base count to the new key;
  *   - an `overrides[].rules` landmines entry added, changed or dropped;
- *   - an added line in a code file that disables a landmines rule by name.
+ *   - an `extends` list that differs from the base's, since an extended
+ *     file's overrides can switch a rule off where this script cannot see;
+ *   - a comment in a changed code file that disables a landmines rule by
+ *     name and that the base's copy of the file does not have, whether it
+ *     sits on one line or spans several. Comments are read from the files
+ *     themselves, not from a diff, so a `.gitattributes` entry cannot hide
+ *     one.
  *
  * And, whatever the base holds, an `allow` key that matches no tracked file,
  * which would hand its budget to whatever file is later created there. A base
@@ -33,10 +39,14 @@
  * oxlintrc.json it cannot read or parse.
  */
 
+import { existsSync, readFileSync } from "node:fs";
+
 const CONFIG = "oxlintrc.json";
 const PREFIX = "landmines-";
-const DISABLE_COMMENT = /(?:oxlint|eslint)-disable.*landmines-/;
-const CODE_FILES = ["*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"];
+const DISABLE_DIRECTIVE = /(?:oxlint|eslint)-disable/;
+const CODE_FILE = /\.(?:[mc]?ts|tsx|[mc]?js|jsx)$/;
+/** Line comments and block comments, a block read whole across its lines. */
+const COMMENT = /\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
 const RANK = { off: 0, warn: 1, error: 2 } as const;
 
 type Severity = keyof typeof RANK;
@@ -53,6 +63,8 @@ type OverrideEntry = { readonly files: string; readonly key: string; readonly va
 type Landmines = {
   readonly rules: ReadonlyMap<string, Rule>;
   readonly overrides: ReadonlyMap<string, OverrideEntry>;
+  /** The root `extends` list as JSON, `null` when there is none. */
+  readonly extends: string;
 };
 
 function isObject(value: unknown): value is object {
@@ -108,7 +120,7 @@ export function readLandmines(text: string): Landmines {
     }
   }
 
-  return { rules, overrides };
+  return { rules, overrides, extends: jsonAt(config, "extends") };
 }
 
 function compareLandmines(
@@ -118,6 +130,10 @@ function compareLandmines(
 ): readonly Finding[] {
   if (base.rules.size === 0 && base.overrides.size === 0) return [];
   const problems: string[] = [];
+
+  if (head.extends !== base.extends) {
+    problems.push(`extends is ${head.extends} here and ${base.extends} on the base`);
+  }
 
   for (const [key, rule] of base.rules) {
     const now = head.rules.get(key);
@@ -131,9 +147,11 @@ function compareLandmines(
     }
     if (rule.severity === "off") continue;
     for (const [path, count] of now.allow) {
+      // A path git sees as a rename target is held to its source's count,
+      // even when the base also had a key at that path: otherwise a file
+      // moved over a deleted one would take the deleted file's budget.
       const previous = renamed.get(path);
-      const was =
-        rule.allow.get(path) ?? (previous === undefined ? undefined : rule.allow.get(previous));
+      const was = previous === undefined ? rule.allow.get(path) : rule.allow.get(previous);
       if (was === undefined) problems.push(`${key}: ${path} is not on the base's allow map`);
       else if (count > was)
         problems.push(`${key}: ${path} is allowed ${count}, up from ${was} on the base`);
@@ -181,16 +199,24 @@ function findDeadKeys(head: Landmines, tracked: readonly string[]): readonly Fin
   return problems.map((problem) => ({ problem }));
 }
 
-function findDisableComments(diff: string): readonly Finding[] {
-  const problems: string[] = [];
-  let file = "";
-  for (const line of diff.split("\n")) {
-    if (line.startsWith("+++ ")) file = line.slice(line.startsWith("+++ b/") ? 6 : 4);
-    else if (line.startsWith("+") && DISABLE_COMMENT.test(line)) {
-      problems.push(`${file} adds "${line.slice(1).trim()}"`);
-    }
+/** Each comment in `source` that disables a landmines rule, whitespace collapsed. */
+export function landminesDisables(source: string): readonly string[] {
+  return (source.match(COMMENT) ?? [])
+    .filter((comment) => DISABLE_DIRECTIVE.test(comment) && comment.includes(PREFIX))
+    .map((comment) => comment.replace(/\s+/g, " ").trim());
+}
+
+/** The comments `head` has beyond those `base` has, counted as a multiset. */
+export function addedDisables(base: string, head: string): readonly string[] {
+  const left = new Map<string, number>();
+  for (const comment of landminesDisables(base)) left.set(comment, (left.get(comment) ?? 0) + 1);
+  const added: string[] = [];
+  for (const comment of landminesDisables(head)) {
+    const count = left.get(comment) ?? 0;
+    if (count > 0) left.set(comment, count - 1);
+    else added.push(comment);
   }
-  return problems.map((problem) => ({ problem }));
+  return added;
 }
 
 /** `git diff -M --name-status -z`: new path → base path, for every rename. */
@@ -253,21 +279,21 @@ if (import.meta.main) {
   const findings = [...findDeadKeys(head, tracked.stdout.split("\0").filter(Boolean))];
 
   if (base.rules.size > 0 || base.overrides.size > 0) {
-    const renames = git(["diff", "-M", "--name-status", "-z", "--no-ext-diff", baseRef]);
-    const added = git([
-      "diff",
-      "-U0",
-      "--no-color",
-      "--no-ext-diff",
-      "--src-prefix=a/",
-      "--dst-prefix=b/",
-      baseRef,
-      "--",
-      ...CODE_FILES,
-    ]);
-    if (!renames.ok || !added.ok) fail(`git diff against ${baseRef} failed`);
-    findings.push(...compareLandmines(base, head, renamesOf(renames.stdout)));
-    findings.push(...findDisableComments(added.stdout));
+    // `-B` breaks a file rewritten in place, so one moved over a deleted
+    // file shows as the rename it is.
+    const renames = git(["diff", "-B", "-M", "--name-status", "-z", "--no-ext-diff", baseRef]);
+    const changed = git(["diff", "--name-only", "-z", "--no-renames", "--diff-filter=AM", baseRef]);
+    if (!renames.ok || !changed.ok) fail(`git diff against ${baseRef} failed`);
+    const renamed = renamesOf(renames.stdout);
+    findings.push(...compareLandmines(base, head, renamed));
+    for (const file of changed.stdout.split("\0").filter((path) => CODE_FILE.test(path))) {
+      if (!existsSync(file)) continue;
+      const before = git(["show", `${baseRef}:${renamed.get(file) ?? file}`]);
+      const after = readFileSync(file, "utf8");
+      for (const comment of addedDisables(before.ok ? before.stdout : "", after)) {
+        findings.push({ problem: `${file} adds "${comment}"` });
+      }
+    }
   }
 
   if (findings.length > 0) {

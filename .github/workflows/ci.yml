@@ -866,7 +866,38 @@ jobs:
         with:
           fetch-depth: 2
 
-      # No bun needed, so it runs right after checkout. The `lint` job runs
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      # The landmines rules' `allow` maps in oxlintrc.json only fall: this
+      # refuses a raised count, a new key, a rule turned down or off, a
+      # landmines override, an `extends` entry and an added disable comment,
+      # against the base the merge commit was made on (`HEAD^1`). Pull
+      # requests only: a raise shows against any older base, so the queue and
+      # main need no second look. It runs the base's copy of the script once
+      # main has one, as the `changes` job takes its classifier from the base.
+      # It is the first step after checkout, so no script from the pull
+      # request has run in this job yet to write `$GITHUB_ENV` or `$GITHUB_PATH`;
+      # `--config` with an empty file and `--no-env-file` keep the pull
+      # request's own bunfig.toml (a `preload`) and .env files (`GIT_DIR`) from
+      # running code or redirecting git before it starts. The script imports
+      # nothing but Bun, so the copy runs from the temporary directory; git
+      # reads the checkout. It stops slips, not an author set on loosening a
+      # rule: a pull request runs its own copy of this workflow, so one that
+      # edits this step is caught only by review.
+      - name: Check landmines allow counts only fall
+        if: github.event_name == 'pull_request'
+        run: |
+          base="$(git rev-parse HEAD^1)"
+          script=scripts/check-landmines-allowlist.ts
+          if git show "$base:$script" > "$RUNNER_TEMP/check-landmines-allowlist.ts" 2>/dev/null; then
+            script="$RUNNER_TEMP/check-landmines-allowlist.ts"
+          fi
+          : > "$RUNNER_TEMP/empty-bunfig.toml"
+          bun --no-env-file --config="$RUNNER_TEMP/empty-bunfig.toml" run "$script" --base "$base"
+
+      # No bun needed; it runs straight after the landmines guard. The `lint` job runs
       # this same script too, and that copy is the one that matters for
       # ordering (see the comment there). This one stays because `script-tests`
       # is the job that owns everything under scripts/, and a shasum costs
@@ -927,10 +958,6 @@ jobs:
       # then. Throwaway repositories with a bare remote; git only.
       - name: Test the release commit script
         run: bash scripts/tests/release-commit.test.sh
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version-file: .bun-version
 
       # A migration is named by when it was generated, so one generated before
       # another can merge after it: the dev tier then applies it after main's
@@ -1021,29 +1048,6 @@ jobs:
       # general, this step proves it against this repo's own bunfig.toml.
       - name: Check release-age excludes are marked and bounded
         run: bun run check:release-age-excludes
-
-      # The landmines rules' `allow` maps in oxlintrc.json only fall: this
-      # refuses a raised count, a new key, a rule turned down or off, a
-      # landmines override and an added disable comment, against the base the
-      # merge commit was made on (`HEAD^1`). Pull requests only: a raise shows
-      # against any older base, so the queue and main need no second look. It
-      # runs the base's copy of the script once main has one, as the `changes`
-      # job takes its classifier from the base, so a pull request cannot loosen
-      # the guard and a count together. The script imports nothing but Bun, so
-      # the copy runs from the temporary directory; git reads the checkout.
-      # `--config` with an empty file and `--no-env-file` keep the pull
-      # request's own bunfig.toml (a `preload`) and .env files (`GIT_DIR`)
-      # from running code or redirecting git before the guard starts.
-      - name: Check landmines allow counts only fall
-        if: github.event_name == 'pull_request'
-        run: |
-          base="$(git rev-parse HEAD^1)"
-          script=scripts/check-landmines-allowlist.ts
-          if git show "$base:$script" > "$RUNNER_TEMP/check-landmines-allowlist.ts" 2>/dev/null; then
-            script="$RUNNER_TEMP/check-landmines-allowlist.ts"
-          fi
-          : > "$RUNNER_TEMP/empty-bunfig.toml"
-          bun --no-env-file --config="$RUNNER_TEMP/empty-bunfig.toml" run "$script" --base "$base"
 
       # Every playwright, @playwright/test, vitest and @vitest/* specifier is
       # an exact version, and each group agrees on one.

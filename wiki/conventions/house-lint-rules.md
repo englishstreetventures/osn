@@ -121,7 +121,7 @@ A marker with no reason keeps nothing. In a string that ships to the page, such 
 
 | Rule                                  | Level                  | Reports                                                                                                                                                                                                  |
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `landmines-testing/no-fixed-sleep`    | error, with an allow map | An awaited fixed delay in a test or hook body, or in an `act`, `waitFor` or `.then` callback inside one: `new Promise((r) => setTimeout(r, n))`, `setTimeout` from `timers/promises`, `Bun.sleep`, `scheduler.wait` |
+| `landmines-testing/no-fixed-sleep`    | error, with an allow map | An awaited fixed delay in a test or hook body, or in an `act`, `waitFor` or `step` callback or a `.then`, `.catch` or `.finally` callback inside one: `new Promise((r) => setTimeout(r, n))`, `setTimeout` from `timers/promises`, `Bun.sleep`, `scheduler.wait` |
 | `landmines-testing/no-flake-masking`  | error, with an allow map | A raised timeout or a `retry` on a test or suite, in `vi.setConfig`, or as `testTimeout` or `hookTimeout` in a Vitest config                                                                              |
 | `landmines-testing/no-unsignaled-poll` | error, no allow map    | `vi.waitFor` or `expect.poll` over a spy or a request recorder                                                                                                                                            |
 | `landmines-testing/strict-msw`        | error                  | MSW started without `onUnhandledRequest: "error"` (msw 2) or `onUnhandledFrame: "error"` (msw 3)                                                                                                          |
@@ -147,21 +147,22 @@ The rule compares a file with its entry and nothing else:
 | more than its count   | reports every site in the file; fix the new one, never raise the count      |
 | fewer than its count  | reports the entry as stale until it is lowered to match; at none, delete it |
 
-Lower an entry in the pull request that removes the site: lint fails until you do. The stale and over-count messages tell you to edit `.oxlintrc.jsonc`; in this repository that file is `oxlintrc.json`.
+Lower an entry in the pull request that removes the site: lint fails until you do. The stale message tells you to edit `.oxlintrc.jsonc`; in this repository that file is `oxlintrc.json`.
 
 ### The allowlist guard
 
-Since the rule only compares a file with its entry, lint passes a pull request that adds a sleep and raises the count by one. [scripts/check-landmines-allowlist.ts](../../scripts/check-landmines-allowlist.ts) stops that. CI's `Scripts` job runs it on every pull request against `HEAD^1`, the base the merge commit was made on, and runs the base's copy of the script once `main` has one, so a pull request cannot loosen the guard and a count together. For each `landmines-` rule the base sets, it refuses:
+Since the rule only compares a file with its entry, lint passes a pull request that adds a sleep and raises the count by one. [scripts/check-landmines-allowlist.ts](../../scripts/check-landmines-allowlist.ts) stops that. CI's `Scripts` job runs it on every pull request against `HEAD^1`, the base the merge commit was made on, as the job's first step after checkout, so no script from the pull request has run in the job before it. It runs the base's copy of the script once `main` has one, so a pull request that edits the script still meets the base's. It stops slips, not an author set on loosening a rule: a pull request runs its own copy of `ci.yml`, so one that edits the step, or the workflow, is caught only by review. For each `landmines-` rule the base sets, it refuses:
 
 - the rule missing at head, or at a lower severity; renaming the plugin alias renames every key, so the guard refuses that as well;
 - an `allow` count raised, or a key the base's map lacks; a file git sees as renamed keeps its count under the new key;
 - a landmines entry in `overrides[].rules` added, changed or dropped;
-- an added line in a code file that disables a landmines rule by name (`oxlint-disable-next-line landmines-…`); oxlint honours such a comment for these rules as for any other.
+- an `extends` list that differs from the base's, since an extended file's overrides can switch a rule off out of the guard's sight;
+- a comment in a changed code file that disables a landmines rule by name (`oxlint-disable-next-line landmines-…`) and that the base's copy of the file lacks, on one line or across several; oxlint honours such a comment for these rules as for any other. The guard reads the comments from the files, not from a diff, so a `.gitattributes` entry cannot hide one.
 
 On any base it also refuses an `allow` key that matches no tracked file, which would hand its budget to whatever file is created there next. Lowered and removed counts pass. Unlike a [[#Suppressing a house rule|house rule]], a landmines rule has no suppression with a reason: loosening one is the owner's call, made in a pull request that changes the guard. Run it before you push:
 
 ```bash
-bun run scripts/check-landmines-allowlist.ts --base origin/main
+bun run scripts/check-landmines-allowlist.ts --base "$(git merge-base origin/main HEAD)"
 ```
 
-It does not see a new `ignorePatterns` entry, which stops lint reading a file at all; a bare `/* oxlint-disable */` that names no rule, which silences every rule in its file, these included; a change to a rule's other options, such as `no-fixed-sleep`'s `runNow`; or the plugin's `specifier` pointed elsewhere under the same name. `.github/CODEOWNERS` requests the owner's review of every `oxlintrc.json` change, but that request does not block a merge, so review is the only check on those four.
+It does not see a new `ignorePatterns` entry, which stops lint reading a file at all; a bare `/* oxlint-disable */` that names no rule, which silences every rule in its file, these included; a change to a rule's other options, such as `no-fixed-sleep`'s `runNow`; the plugin's `specifier` pointed elsewhere under the same name; or a file under about 400 bytes moved over a deleted allow-listed one, which git reports as an edit rather than a rename, so the moved file takes the deleted one's count. `.github/CODEOWNERS` requests the owner's review of every `oxlintrc.json` change, but that request does not block a merge, so review is the only check on those five.
