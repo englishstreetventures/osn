@@ -232,7 +232,9 @@ describe("SecurityEventsBanner", () => {
   // Clicking "Acknowledge" must NOT hit the ack endpoint with the raw
   // access token — it opens the step-up dialog instead.
   it("'Acknowledge' opens the step-up dialog; ack-all is only called after a token is minted", async () => {
-    stub.list.mockResolvedValue({ events: [recoveryGenerateEvent, recoveryConsumeEvent] });
+    stub.list
+      .mockResolvedValueOnce({ events: [recoveryGenerateEvent, recoveryConsumeEvent] })
+      .mockResolvedValueOnce({ events: [] });
     stub.acknowledgeAll.mockResolvedValue({ acknowledged: 2 });
     render(() => (
       <SecurityEventsBanner
@@ -260,8 +262,8 @@ describe("SecurityEventsBanner", () => {
         stepUpToken: "eyJ.step.up",
       }),
     );
-    // List NOT re-fetched — the banner removed events optimistically.
-    expect(stub.list).toHaveBeenCalledTimes(1);
+    // The list read once more, after the acknowledgement: what it holds stays.
+    await waitFor(() => expect(stub.list).toHaveBeenCalledTimes(2));
     // Banner collapses.
     await waitFor(() => {
       expect(screen.queryByText(/recovery codes were regenerated/i)).toBeNull();
@@ -302,6 +304,74 @@ describe("SecurityEventsBanner", () => {
     // Never reported empty on the way: the email change never left the screen.
     expect(counts).not.toContain(0);
     expect(counts.at(-1)).toBe(1);
+  });
+
+  // The read after an acknowledgement can fail (a 429, no connection). Which
+  // events osn-api still holds is known only from the list, whatever the count
+  // it acknowledged: an event the banner never drew counts too, and an email
+  // change in its hold does not. So what was shown stays, with the reason.
+  it.each([
+    ["fewer than shown", 1],
+    ["as many as shown", 2],
+  ] as const)(
+    "after acknowledging %s, a list that cannot be read again keeps what was shown",
+    async (_, acknowledged) => {
+      stub.list
+        .mockResolvedValueOnce({ events: [recoveryGenerateEvent, recoveryConsumeEvent] })
+        .mockRejectedValueOnce(apiError("PLANTED-list", 503, "temporarily_unavailable"));
+      stub.acknowledgeAll.mockResolvedValue({ acknowledged });
+      const counts: number[] = [];
+      render(() => (
+        <SecurityEventsBanner
+          client={asClient(stub)}
+          stepUpClient={asStepUp(stepUp)}
+          productName="Musubi"
+          onVisibleCountChange={(n) => counts.push(n)}
+        />
+      ));
+      fireEvent.click(await screen.findByRole("button", { name: /Acknowledge/ }));
+      fireEvent.click(await screen.findByRole("button", { name: /Email me a link/i }));
+      await screen.findByRole("heading", { name: "Check your email" });
+      window.dispatchEvent(new Event("focus"));
+
+      await waitFor(() => expect(stub.list).toHaveBeenCalledTimes(2));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toContain(SERVER);
+      expect(alertsText()).not.toContain("PLANTED");
+      expect(screen.queryAllByTestId("security-event-headline")).toHaveLength(2);
+      expect(counts).not.toContain(0);
+    },
+  );
+
+  // osn-api acknowledges every event it holds but an email change in its hold,
+  // including one recorded while the step-up was open, so the count it answers
+  // can match what was shown while the email change stays.
+  it("keeps an email change osn-api kept, though it acknowledged as many as were shown", async () => {
+    const emailChanged: SecurityEventSummary = {
+      ...recoveryGenerateEvent,
+      id: "sev_email00000001",
+      kind: "email_changed",
+    };
+    stub.list
+      .mockResolvedValueOnce({ events: [recoveryGenerateEvent, emailChanged] })
+      .mockResolvedValueOnce({ events: [emailChanged] });
+    stub.acknowledgeAll.mockResolvedValue({ acknowledged: 2 });
+    render(() => (
+      <SecurityEventsBanner
+        client={asClient(stub)}
+        stepUpClient={asStepUp(stepUp)}
+        productName="Musubi"
+      />
+    ));
+    fireEvent.click(await screen.findByRole("button", { name: /Acknowledge/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Email me a link/i }));
+    await screen.findByRole("heading", { name: "Check your email" });
+    window.dispatchEvent(new Event("focus"));
+
+    await waitFor(() =>
+      expect(screen.queryByText(/your Musubi recovery codes were regenerated/i)).toBeNull(),
+    );
+    expect(screen.getByText("The email on your Musubi account was changed")).toBeTruthy();
   });
 
   it("reads a rejected acknowledgeAll as the map's sentence, never its text", async () => {
@@ -403,7 +473,9 @@ describe("SecurityEventsBanner", () => {
 
   it("reports zero again once the events are acknowledged", async () => {
     const counts: number[] = [];
-    stub.list.mockResolvedValue({ events: [recoveryGenerateEvent] });
+    stub.list
+      .mockResolvedValueOnce({ events: [recoveryGenerateEvent] })
+      .mockResolvedValueOnce({ events: [] });
     stub.acknowledgeAll.mockResolvedValue({ acknowledged: 1 });
     render(() => (
       <SecurityEventsBanner

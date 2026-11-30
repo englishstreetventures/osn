@@ -35,9 +35,10 @@ import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
  *   opens `StepUpDialog` (passkey or OTP). On success the step-up token
  *   is posted to `/account/security-events/ack-all`, which clears every
  *   unacked event in one call.
- * - The UI removes rows optimistically from a local signal after
- *   a successful ack. No follow-up GET to the list endpoint — the server
- *   is already consistent and the refetch wasted a rate-limit slot.
+ * - After an acknowledgement the list is read once more, and what it holds
+ *   stays on screen: osn-api keeps an email change unacknowledged for a
+ *   while after it, and acknowledges events the banner never drew. One read
+ *   per acknowledgement, each behind a step-up.
  * - Each kind has a headline of its own (`HEADLINES`), all in the one warning
  *   tone; a kind the client does not list gets a general one, so osn-api can
  *   ship a new kind before the client learns of it.
@@ -136,23 +137,20 @@ function headlineFor(kind: string, productName: string): string {
 }
 
 export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
-  // `events` loads once on mount. An ack-all that clears every event shown
-  // empties the banner without reading the list again, which would spend a
-  // rate-limit slot per click. One that clears fewer (osn-api keeps an email
-  // change on show for a while, whatever is acknowledged) reads it again, so
-  // what it kept stays on screen.
-  const [serverEvents, { refetch }] = createResource(async () => {
+  // `events` loads once on mount, and once more after each acknowledgement:
+  // osn-api acknowledges every event it holds except an email change still in
+  // its hold, which stays on show whatever is acknowledged, and an event the
+  // banner never drew may have been acknowledged with the rest. What the list
+  // says afterwards is what stays on screen.
+  const [serverEvents, { mutate }] = createResource(async () => {
     const res = await props.client.list();
     return res.events;
   });
-  const [localRemovedAll, setLocalRemovedAll] = createSignal(false);
   const visibleEvents = (): readonly SecurityEventSummary[] => {
-    if (localRemovedAll()) return [];
     // `.error` before the value: reading a rejected resource rethrows, and
-    // this component renders inside an application shell. `latest`, so a read
-    // again keeps the events on screen and joins no Suspense boundary.
+    // this component renders inside an application shell.
     if (serverEvents.error) return [];
-    return serverEvents.latest ?? [];
+    return serverEvents() ?? [];
   };
 
   // Reported after the read settles, never during it, so a host stacking its
@@ -171,13 +169,11 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
     setBusy(true);
     setError(null);
     try {
-      const shown = visibleEvents().length;
-      const { acknowledged } = await props.client.acknowledgeAll({
-        stepUpToken: token.token,
-      });
-      if (acknowledged >= shown) setLocalRemovedAll(true);
-      else void refetch();
+      await props.client.acknowledgeAll({ stepUpToken: token.token });
+      mutate((await props.client.list()).events);
     } catch (e) {
+      // Whichever call failed, what was shown stays, with the reason: which
+      // events osn-api still holds is known only from the list.
       setError(describeAuthError(e));
     } finally {
       setBusy(false);
