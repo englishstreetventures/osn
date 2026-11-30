@@ -480,7 +480,6 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
   await flow.step("shoot the guest editor", () =>
     shootAll(page, "host-guest-editor", hostTheme(page)),
   );
-  await editBarHoldsStill(flow, page, addHousehold);
 
   const rsvpSearch = page.getByRole("searchbox", { name: /^Search .+ guests$/ });
   await flow.step("open the RSVP table", async () => {
@@ -502,6 +501,16 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
 
   await hostSurfaces(flow, page);
   await hostForms(flow, page, HOST);
+
+  // After the surfaces checks, which read the import panel as met for the
+  // first time in this context: this step opens it too. They leave the Edit
+  // tab on the import, and the route alone does not change the mode.
+  await flow.step("open the guest editor again", async () => {
+    await page.goto(`${HOST}/guests/edit`);
+    await page.getByRole("radio", { name: "Web editor" }).click({ timeout: 60_000 });
+    await expect(addHousehold).toBeVisible();
+  });
+  await editBarHoldsStill(flow, page, addHousehold);
 
   const design = (name: "Classic" | "Gala") =>
     page
