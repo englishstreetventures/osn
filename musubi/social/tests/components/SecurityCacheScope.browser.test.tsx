@@ -66,6 +66,9 @@ vi.mock("../../src/lib/authClients", () => {
             // One profile's list holds a passkey under another's id, so an
             // outcome written into the wrong list would show.
             ...(profile === "prof_7" ? [passkey("pk_prof_6", "Same id as prof_6's")] : []),
+            // A second passkey, so prof_6's first is not its last and can be
+            // removed.
+            ...(profile === "prof_6" ? [passkey("pk_prof_6b", "Spare of prof_6")] : []),
           ],
         })),
       delete: () =>

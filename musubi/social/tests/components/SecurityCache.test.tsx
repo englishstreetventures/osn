@@ -846,7 +846,7 @@ describe("a step-up with no write after it", () => {
     await screen.findByText(SECRET);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(server.reads.passkeys).toBe(before + 1));
-    await waitFor(() => expect(screen.queryAllByText(/^Last used never$/)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryAllByText(/^Never used$/)).toHaveLength(1));
   });
 });
 
