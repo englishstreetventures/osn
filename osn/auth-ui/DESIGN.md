@@ -1063,7 +1063,12 @@ still takes focus ("Continue when filled", [the owner's call](https://github.com
 Continue waits on the verification challenge's token it is disabled and takes
 no focus, so the challenge, what it waits on, holds focus (`TurnstileWidget`'s
 group, read as "Human verification challenge"), and Continue takes it once the
-token arrives, unless the person has moved focus meanwhile. The emailed link's
+token arrives, unless focus has left the challenge meanwhile (to the field, or
+to the challenge's own Try again, which ends on the challenge as on a first
+view). A token that expires, or one a reset drops, while Continue has focus
+hands focus to the challenge before Continue is disabled, and the next token
+hands it back, so it never falls to the page. The passkey form's token goes
+with the form: back from recovery, the new challenge hands over its own. The emailed link's
 wait leaves it to `CheckEmailView`'s heading. The question before leaving a held session puts
 focus on its Cancel, the safe choice, where the step's Cancel was, as "Generate
 a new set?" opens on Cancel; that Cancel is described by the question and its
@@ -1073,8 +1078,10 @@ step's heading. A dialog's opening is no view change: the host decides where
 focus goes then (Musubi: the dialog itself), and a wait resumed after a
 reload is drawn as the view mounts, with focus left to `CheckEmailView`. Focus
 is moved from handlers and after an `await` only, never from an effect, where
-the step is not drawn yet; the one exception is Continue taking focus from
-the challenge, from an effect on the token, once Continue is drawn enabled.
+the step is not drawn yet; the exceptions are Continue taking focus from the
+challenge, from an effect on the token once Continue is drawn enabled, and the
+challenge taking it from Continue as the token goes, from a computation that
+runs before Continue is redrawn disabled.
 
 `AuthHeader` and `ViewStep` draw no control by hand: Cancel, the actions and
 the links are `@shared/ui` Buttons, with Button's ring. In a dialog the
@@ -1476,8 +1483,11 @@ As built:
   Cancel, Escape and a press on the scrim each asking, Escape on the question
   going back, focus moving outside asking nothing, and Leave closing the
   dialog with no `/logout` sent; "Passkey added" and sign-in opening with
-  "@ada" filled in and Continue focused; the challenge holding focus while
-  Continue waits on its token, then handing it to Continue; the address for an emailed link clearing its
+  "@ada" filled in and Continue focused; with a stand-in challenge, focus
+  held on it while Continue waits on its token and handed to Continue as it
+  arrives, left where the person moved it, kept in an empty field, moved to
+  the challenge as the token expires under Continue and back with the next,
+  and left on the challenge after Try again; the address for an emailed link clearing its
   line as it is typed in; Escape or a press on the scrim during the emailed
   link's wait closing the dialog and leaving no wait in the tab's storage; the recovery code in the code face with
   `autocapitalize="none"` and `spellcheck="false"`; a browser that cannot use

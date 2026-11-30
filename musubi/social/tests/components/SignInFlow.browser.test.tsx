@@ -442,14 +442,25 @@ describe("a held recovery session", () => {
 
 describe("coming back to sign-in with the identifier filled in", () => {
   // The owner's "Continue when filled" (#2050): Continue takes focus, so no
-  // keyboard rises for a field with nothing left to type. Until the
-  // verification challenge hands over a token Continue is disabled and takes
-  // no focus; the challenge, what it waits on, holds focus meanwhile.
-  it("holds focus on the verification challenge until its token lets Continue take it", async () => {
-    let hand: ((token: string) => void) | undefined;
+  // keyboard rises for a field with nothing left to type. Continue is
+  // disabled while the verification challenge holds no token, and a disabled
+  // button takes no focus: the challenge, what it waits on, holds focus
+  // meanwhile and hands it to Continue as a token arrives, unless the person
+  // has moved focus. A stand-in challenge here hands over, expires and fails
+  // when told to, as Cloudflare's does on its own.
+
+  /** The stand-in's latest widget: its callbacks, as the view gave them. */
+  let widget: {
+    callback?: (token: string) => void;
+    "expired-callback"?: () => void;
+    "error-callback"?: () => void;
+  } = {};
+
+  async function mountWithChallenge() {
+    widget = {};
     (window as { turnstile?: unknown }).turnstile = {
-      render: (_el: HTMLElement, opts: { callback?: (token: string) => void }) => {
-        hand = opts.callback;
+      render: (_el: HTMLElement, opts: typeof widget) => {
+        widget = opts;
         return "widget";
       },
       reset: () => {},
@@ -472,23 +483,83 @@ describe("coming back to sign-in with the identifier filled in", () => {
         </Dialog>
       </AuthContext.Provider>
     ));
-    const dialog = await sheet(SIGN_IN);
-    await userEvent.fill(field(dialog, "Email or @handle"), "@ada");
+    return sheet(SIGN_IN);
+  }
+
+  /** Recovery and back, with `typed` in the field (none for an empty one). */
+  async function backFromRecovery(dialog: HTMLElement, typed?: string) {
+    // The first view's widget hands over a token, as it would before the
+    // person goes to recovery.
+    widget.callback?.("tok-first");
+    if (typed) await userEvent.fill(field(dialog, "Email or @handle"), typed);
     await userEvent.click(button(dialog, "Lost your passkey?"));
     const recovering = await sheet(RECOVER);
     await userEvent.click(button(recovering, "Back to sign in"));
     const back = await sheet(SIGN_IN);
+    return {
+      back,
+      proceed: button(back, "Continue") as HTMLButtonElement,
+      challenge: () => within(back).getByRole("group", { name: "Human verification challenge" }),
+    };
+  }
 
-    const proceed = button(back, "Continue") as HTMLButtonElement;
+  it("holds focus on the challenge until its token lets Continue take it", async () => {
+    const { proceed, challenge } = await backFromRecovery(await mountWithChallenge(), "@ada");
+    // The token the first view's challenge gave went with it: the new one has
+    // not handed one over yet.
     expect(proceed.disabled).toBe(true);
-    const challenge = within(back).getByRole("group", { name: "Human verification challenge" });
-    expect(document.activeElement).toBe(challenge);
+    expect(document.activeElement).toBe(challenge());
     // The dialog's focus trap leaves it there.
     await new Promise((r) => setTimeout(r, 100));
-    expect(document.activeElement).toBe(challenge);
+    expect(document.activeElement).toBe(challenge());
 
-    hand?.("tok-1");
+    widget.callback?.("tok-1");
     await waitFor(() => expect(document.activeElement).toBe(proceed));
+  });
+
+  it("leaves focus where the person moved it when the token arrives", async () => {
+    const { back, proceed } = await backFromRecovery(await mountWithChallenge(), "@ada");
+    const identifier = field(back, "Email or @handle");
+    await userEvent.click(identifier);
+    widget.callback?.("tok-1");
+    await waitFor(() => expect(proceed.disabled).toBe(false));
+    expect(document.activeElement).toBe(identifier);
+  });
+
+  it("keeps focus in an empty field, token or not", async () => {
+    const { back, proceed } = await backFromRecovery(await mountWithChallenge());
+    const identifier = field(back, "Email or @handle");
+    expect(document.activeElement).toBe(identifier);
+    widget.callback?.("tok-1");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(proceed.disabled).toBe(true);
+    expect(document.activeElement).toBe(identifier);
+  });
+
+  it("moves focus to the challenge when the token expires under Continue, and back with the next one", async () => {
+    const { proceed, challenge } = await backFromRecovery(await mountWithChallenge(), "@ada");
+    widget.callback?.("tok-1");
+    await waitFor(() => expect(document.activeElement).toBe(proceed));
+
+    widget["expired-callback"]?.();
+    await waitFor(() => expect(proceed.disabled).toBe(true));
+    expect(document.activeElement).toBe(challenge());
+
+    widget.callback?.("tok-2");
+    await waitFor(() => expect(document.activeElement).toBe(proceed));
+  });
+
+  it("leaves focus on the challenge after Try again, as on a first view", async () => {
+    const { back, challenge } = await backFromRecovery(await mountWithChallenge(), "@ada");
+    widget["error-callback"]?.();
+    await within(back).findByRole("alert");
+    // The person goes to Try again, which puts focus back on the challenge.
+    await userEvent.click(within(back).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(document.activeElement).toBe(challenge()));
+
+    widget.callback?.("tok-1");
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.activeElement).toBe(challenge());
   });
 });
 

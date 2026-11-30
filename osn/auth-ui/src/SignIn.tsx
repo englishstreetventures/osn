@@ -6,7 +6,15 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
-import { batch, createEffect, createSignal, createUniqueId, Show, onMount } from "solid-js";
+import {
+  batch,
+  createComputed,
+  createEffect,
+  createSignal,
+  createUniqueId,
+  Show,
+  onMount,
+} from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
@@ -145,6 +153,10 @@ export function SignIn(props: SignInProps) {
     batch(() => {
       setError(null);
       setView(next);
+      // The passkey form's challenge goes with it, and so does its token: one
+      // held across a recovery may have run out, and the form that comes back
+      // draws a new challenge.
+      if (next !== "passkey") setTurnstileToken(null);
     });
     setWaitingOn(null);
     if (next === "passkey" && identifier().trim() && continueButton) {
@@ -152,29 +164,50 @@ export function SignIn(props: SignInProps) {
         continueButton.focus();
         return;
       }
-      // Continue is disabled until the verification challenge hands over a
-      // token, and a disabled button takes no focus. The challenge, what
-      // Continue waits on, holds it meanwhile (`TurnstileWidget`'s group,
-      // `tabindex="-1"`, no mark, read as "Human verification challenge"),
-      // and Continue takes it once it can.
-      const challenge = root?.querySelector<HTMLElement>('[role="group"][tabindex="-1"]');
-      if (challenge) {
-        challenge.focus();
-        setWaitingOn(challenge);
-        return;
-      }
+      if (holdForContinue()) return;
     }
     root?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
   }
 
-  // Continue takes the focus the challenge held for it once it can, unless
-  // the person has moved focus meanwhile.
+  /**
+   * While Continue is disabled waiting on the verification challenge's token
+   * (a disabled button takes no focus), the challenge, what Continue waits
+   * on, holds focus: `TurnstileWidget`'s group, `tabindex="-1"`, no mark,
+   * read as "Human verification challenge". Continue takes it once it can,
+   * unless focus leaves the challenge first. False when there is no
+   * challenge to hold it.
+   */
+  function holdForContinue(): boolean {
+    const challenge = root?.querySelector<HTMLElement>('[role="group"][tabindex="-1"]');
+    if (!challenge) return false;
+    challenge.focus();
+    setWaitingOn(challenge);
+    challenge.addEventListener(
+      "focusout",
+      () => {
+        if (waitingOn() === challenge) setWaitingOn(null);
+      },
+      { once: true },
+    );
+    return true;
+  }
+
+  // Continue takes the focus the challenge held for it once it can.
   createEffect(() => {
     const held = waitingOn();
     if (!held || view() !== "passkey" || busy()) return;
     if (!identifier().trim() || (turnstileOn() && !turnstileToken())) return;
     setWaitingOn(null);
     if (document.activeElement === held) continueButton?.focus();
+  });
+
+  // A token that expires, or one a reset drops, disables Continue: if Continue
+  // has focus then, the challenge takes it before the button is disabled, so
+  // it never falls to the page, and hands it back with the next token. A
+  // computation, so it runs before the button is redrawn.
+  createComputed(() => {
+    if (busy() || !turnstileOn() || turnstileToken()) return;
+    if (continueButton && document.activeElement === continueButton) holdForContinue();
   });
 
   /** The recovery form, with this form's error left behind. */

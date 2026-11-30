@@ -904,6 +904,10 @@ describe("SignIn component", () => {
         ));
       }
 
+      afterEach(() => {
+        delete (globalThis as unknown as { turnstile?: unknown }).turnstile;
+      });
+
       it("puts focus on Continue", () => {
         renderBack();
         fillIdentifier("alice");
@@ -912,8 +916,15 @@ describe("SignIn component", () => {
         expect(document.activeElement).toBe(screen.getByRole("button", { name: "Continue" }));
       });
 
+      // With the challenge on, as Musubi ships, so the identifier check is
+      // what keeps focus off the challenge.
       it("puts focus in the field when it comes back empty", () => {
-        renderBack();
+        (globalThis as unknown as { turnstile?: unknown }).turnstile = {
+          render: vi.fn(() => "widget-1"),
+          reset: vi.fn(),
+          remove: vi.fn(),
+        };
+        renderBack("0x4AAAAAADnA2piUnbgG_kVw");
         fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
         fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
         expect(document.activeElement).toBe(screen.getByLabelText(/Email or @handle/));

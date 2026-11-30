@@ -220,6 +220,14 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
     person.email,
     await page.getByLabel("Email or @handle").inputValue(),
   );
+  // Nothing is left to type, so Continue takes focus once the challenge's
+  // token lets it, and no phone keyboard rises.
+  await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
+  flow.check(
+    "focus is on Continue",
+    "Continue",
+    await page.evaluate(() => document.activeElement?.textContent?.trim() ?? ""),
+  );
 
   await flow.step("sign in with the new passkey", async () => {
     await page.getByRole("button", { name: "Continue" }).click();
