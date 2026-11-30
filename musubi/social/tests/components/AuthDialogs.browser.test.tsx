@@ -193,7 +193,8 @@ describe("the sign-in dialog", () => {
     const renamed = await waitFor(() =>
       screen.getByRole("dialog", { name: "Recover your account" }),
     );
-    expect(footerRow(renamed)).toEqual(["Cancel", "Use a recovery code"]);
+    // The emailed link is the chooser's action (the owner's D22).
+    expect(footerRow(renamed)).toEqual(["Cancel", "Email me a link"]);
     expectLayout(renamed, 320);
     await page.screenshot({ path: `${SHOTS}/recovery-chooser-320-light.png` });
   });

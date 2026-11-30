@@ -198,7 +198,8 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
 
   await flow.step("laptop: add a passkey", async () => {
     await page.getByRole("button", { name: "Add a passkey" }).click();
-    await expect(page.getByRole("heading", { name: "You're back in" })).toBeVisible();
+    // Still signed out: the screen says what happened, not that the person is in.
+    await expect(page.getByRole("heading", { name: "Passkey added" })).toBeVisible();
   });
   const credentials = await authenticator.credentials();
   flow.check("authenticator holds one passkey", 1, credentials.length);
@@ -210,9 +211,17 @@ test("musubi-recovery", async ({ page, context, browser, flow }) => {
     notices.find((m) => m.subject.includes("was recovered"))?.subject ?? "",
   );
 
-  await flow.step("sign in with the new passkey", async () => {
+  await flow.step("sign-in opens on the address recovery used", async () => {
     await page.getByRole("button", { name: "Sign in with your new passkey" }).click();
-    await page.getByLabel("Email or @handle").fill(`@${person.handle}`);
+    await expect(page.getByRole("heading", { name: "Sign in to Musubi" })).toBeVisible();
+  });
+  flow.check(
+    "the sign-in field holds the recovered address",
+    person.email,
+    await page.getByLabel("Email or @handle").inputValue(),
+  );
+
+  await flow.step("sign in with the new passkey", async () => {
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("button", { name: `@${person.handle}` })).toBeVisible();
   });

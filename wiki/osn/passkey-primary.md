@@ -291,10 +291,16 @@ caller is refused at the cap unchanged. See
   Registration on a WebAuthn-incapable device would produce an account with
   no credentials and is never allowed.
 - **SignIn** — shows an informational screen with these escape paths:
-  - Sign in on a WebAuthn-capable device.
-  - Use the password-manager cross-device / QR (CaBLE / hybrid) flow.
-  - Plug in a FIDO2 security key and reload.
+  - Open the page in the device's own browser, when it opened inside another
+    app.
+  - Update the browser and reload.
+  - Try again on another phone or computer.
   - Use a recovery code.
+
+  Neither the cross-device (QR, hybrid) flow nor a plugged-in security key is
+  offered: both run through the same WebAuthn API the browser lacks.
+  `Register` and the recovery chooser say the same in the same words
+  (`NoPasskeyHelp`, [osn/auth-ui/DESIGN.md](../../osn/auth-ui/DESIGN.md) §5).
 
 ## Recovery flow
 

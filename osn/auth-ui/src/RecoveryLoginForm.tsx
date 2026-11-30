@@ -14,16 +14,28 @@ import { labelVariants } from "@shared/ui/ui/label";
 import { Notice } from "@shared/ui/ui/notice";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
-import { createSignal, createUniqueId, onCleanup, onMount, Show, type JSX } from "solid-js";
+import {
+  batch,
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  type JSX,
+} from "solid-js";
 
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
-import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
+import { describedBy, fieldError, plainError, statusOf, type FieldError } from "./error-lines";
+import { LINK_SENDS_PER_REQUEST } from "./link-lockout";
 import { createLinkPoll, type LinkPollStep } from "./link-poll";
 import { describePasskeyError } from "./passkey-errors";
 import { storedWait, writeStoredWait, type Waiting } from "./pending-recovery";
 import type { RunPasskeyRegistration } from "./StepUpDialog";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
-import { StepLink, stepAction, ViewStep } from "./ViewParts";
+import { NoPasskeyHelp, StepLink, stepAction, ViewStep } from "./ViewParts";
 
 /**
  * Every way back into an account that is not a passkey.
@@ -107,9 +119,32 @@ interface RecoveryLoginFormBaseProps {
   onSuccess?: () => void;
   /**
    * Back to sign-in: "Back to sign in" on the chooser, shown only when this
-   * is given, and "Sign in with your new passkey" once a passkey is added.
+   * is given, with no argument; and "Sign in with your new passkey" once a
+   * passkey is added, with the identifier the recovery was granted for (the
+   * address on the emailed link, or the "Email or @handle" typed for the
+   * authenticator), so sign-in can open with it filled in.
    */
-  onCancel?: () => void;
+  onCancel?: (identifier?: string) => void;
+  /**
+   * Told when the form starts holding a restricted recovery session, and with
+   * `null` when it lets go (the passkey added, the session timed out, Start
+   * again, Leave, or the form unmounting). It is told once per session, not
+   * on each renewal. A host that can close the view while a session is held
+   * should refuse to (`dismissible={false}`), since a close would lose a
+   * session the person has just proved they own.
+   */
+  onHoldChange?: (hold: RecoveryHold | null) => void;
+}
+
+/** A held recovery session, as the host is told of it (`onHoldChange`). */
+export interface RecoveryHold {
+  /**
+   * In a dialog, the footer's Cancel: it asks before leaving the session, and
+   * on that question goes back to the passkey step. A host runs it on Escape
+   * and on a press outside, which it refuses meanwhile, so those ask first as
+   * Cancel does. Absent on a page, which draws no Cancel.
+   */
+  readonly cancel?: () => void;
 }
 
 /**
@@ -148,6 +183,9 @@ type View =
   | "enrolled"
   | "expired";
 
+/** The factor buttons on the chooser, so Back can put focus on the one left. */
+type Factor = "email" | "totp" | "code";
+
 /** A restricted session, held rather than published. */
 interface HeldRecovery {
   session: Session;
@@ -174,13 +212,20 @@ const REFRESH_LEAD_MS = 30_000;
 const MIN_RETRY_GAP_MS = 2_000;
 
 export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
-  const { adoptSession, refreshHeldSession } = useAuth();
+  const { adoptSession, refreshHeldSession, logout } = useAuth();
 
-  // Feature-detected on mount, matching `SignIn`, so a test can toggle the
-  // underlying mock between renders.
-  const [webauthnSupported, setWebauthnSupported] = createSignal(false);
+  // Read as the form is built, so the chooser is drawn once, with the right
+  // action, and focus put on it stays; a test still toggles the mock between
+  // renders.
+  const webauthnSupported = browserSupportsWebAuthn();
 
   const [view, setView] = createSignal<View>("choose");
+  // The question asked before a held session is left, drawn in place of the
+  // enrolment step.
+  const [leaving, setLeaving] = createSignal(false);
+  // The identifier the held session was granted for, handed to sign-in once a
+  // passkey is added.
+  const [signInAs, setSignInAs] = createSignal("");
   const [identifier, setIdentifier] = createSignal("");
   const [email, setEmail] = createSignal("");
   const [code, setCode] = createSignal("");
@@ -190,6 +235,12 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   const [error, setError] = createSignal<FieldError | null>(null);
   const errorId = createUniqueId();
   const totpCodeLabelId = createUniqueId();
+  const leaveQuestionId = createUniqueId();
+  const leaveLineId = createUniqueId();
+  let root: HTMLDivElement | undefined;
+  let codeInput: HTMLInputElement | undefined;
+  let totpRow: HTMLDivElement | undefined;
+  const factorButtons: Partial<Record<Factor, HTMLButtonElement>> = {};
   const [held, setHeld] = createSignal<HeldRecovery | null>(null);
   const [turnstileToken, setTurnstileToken] = createSignal<string | null>(null);
   const turnstileOn = () => turnstileEnabled(props.turnstileSiteKey);
@@ -254,7 +305,24 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     disposed = true;
     epoch += 1;
     clearTimeout(expiryTimer);
+    if (held() !== null) props.onHoldChange?.(null);
   });
+
+  /**
+   * Moves to `next`: the line goes, so no step shows another's error, and
+   * focus goes to what `focusOn` names, else to the new step's marked control
+   * (`data-step-focus`): its first field, its action where it has none, or its
+   * heading. Called from handlers and after an `await`, never from an effect,
+   * where the step would not be drawn yet.
+   */
+  function show(next: View, focusOn?: () => HTMLElement | undefined) {
+    batch(() => {
+      setError(null);
+      setLeaving(false);
+      setView(next);
+    });
+    (focusOn?.() ?? root?.querySelector<HTMLElement>("[data-step-focus]"))?.focus();
+  }
 
   /**
    * A restricted session can do exactly one thing, and that one thing is a
@@ -267,12 +335,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
    * A path is offered only when everything it requires is present.
    */
   const restrictedFactorsAvailable = () =>
-    webauthnSupported() &&
+    webauthnSupported &&
     props.registrationClient !== undefined &&
     props.runPasskeyRegistration !== undefined;
 
   onMount(() => {
-    setWebauthnSupported(browserSupportsWebAuthn());
     // A wait this tab began before a reload resumes on the waiting view and
     // polls at once: its number is not kept, and the link may have been
     // confirmed while the tab was gone. Where the session could not be used,
@@ -294,8 +361,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     epoch += 1;
     clearTimeout(expiryTimer);
     setHeld(null);
-    setError(null);
-    setView("expired");
+    show("expired");
   }
 
   /**
@@ -367,14 +433,15 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     }
   }
 
-  function beginRestricted(result: HeldRecovery) {
+  /** Holds `result`, granted for `identifier`, and moves to the enrolment step. */
+  function beginRestricted(result: HeldRecovery, identifier: string) {
     if (disposed) return;
     epoch += 1;
     setHeld(result);
+    setSignInAs(identifier);
     scheduleRefresh(result.session);
     setCode("");
-    setError(null);
-    setView("enrol");
+    show("enrol");
   }
 
   /** Waits on `request`, in this tab and in its storage; its number in memory only. */
@@ -383,7 +450,8 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     setWaiting(request);
     setLinkStatus("waiting");
     setLinkError(undefined);
-    setView("email-verify");
+    // `CheckEmailView` puts focus on its own heading as it appears.
+    show("email-verify");
     writeStoredWait(request);
     linkPoll.start();
   }
@@ -411,7 +479,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     });
     if (answer.status === "complete") {
       leaveWait();
-      beginRestricted({ session: answer.session, profile: answer.profile });
+      beginRestricted({ session: answer.session, profile: answer.profile }, request.email);
       return "stop";
     }
     if (waiting() !== request) return "wait";
@@ -428,8 +496,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   /** Back to the address, kept, where Turnstile can run again before a new request. */
   function backToIdentify() {
     leaveWait();
-    setError(null);
-    setView("email-identify");
+    show("email-identify");
   }
 
   /**
@@ -472,14 +539,34 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     throw new Error("The link expired");
   }
 
-  function restart() {
+  /**
+   * Back to the chooser, ending anything this form holds on this side: a wait,
+   * a held session and the grants that keep it. Focus goes to the factor
+   * `from` left, or to the chooser's action.
+   */
+  function restart(from?: Factor) {
     leaveWait();
     epoch += 1;
     clearTimeout(expiryTimer);
     setHeld(null);
     setCode("");
-    setError(null);
-    setView("choose");
+    show("choose", from ? () => factorButtons[from] : undefined);
+  }
+
+  /**
+   * Ends a held session on the server too, before the form lets it go: the
+   * cookie would otherwise keep it, able to add a passkey, for the rest of its
+   * fifteen minutes. A failure leaves it to run out.
+   */
+  function endHeldOnServer() {
+    if (held() === null) return;
+    void logout().catch(() => {});
+  }
+
+  /** "Start again" from the enrolment step, after a passkey that failed. */
+  function startAgain() {
+    endHeldOnServer();
+    restart();
   }
 
   async function submitRecoveryCode(e: Event) {
@@ -497,7 +584,14 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     } catch (err) {
       // The server answers a wrong identifier and a wrong code alike, so the
       // sentence names both and blames neither; a 429 says to wait.
-      setError(fieldError(describeAuthError(err, "recovery"), err));
+      const line = fieldError(describeAuthError(err, "recovery"), err);
+      setError(line);
+      // A refused code goes, with focus back in its field for the next one;
+      // the identifier stays. A wait or an outage keeps what was typed.
+      if (line.invalid) {
+        setCode("");
+        codeInput?.focus();
+      }
     } finally {
       setBusy(false);
     }
@@ -547,18 +641,29 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     if (busy() || code().length !== 6) return;
     setBusy(true);
     setError(null);
+    // What the session will be for, as sent: the field may change meanwhile.
+    const sentFor = identifier().trim();
+    let emptied = false;
     try {
       beginRestricted(
-        await props.client.totpRecoveryComplete({
-          identifier: identifier().trim(),
-          code: code(),
-        }),
+        await props.client.totpRecoveryComplete({ identifier: sentFor, code: code() }),
+        sentFor,
       );
     } catch (err) {
       // Email or @handle plus a code, refused alike whichever was wrong.
-      setError(fieldError(describeAuthError(err, "recovery"), err));
+      const line = fieldError(describeAuthError(err, "recovery"), err);
+      // A refused code goes, and so does one that got no answer: the server
+      // may have taken it, and refuses it again as a replay.
+      if (line.invalid || statusOf(err) === 0) {
+        setCode("");
+        emptied = true;
+      }
+      setError(line);
     } finally {
       setBusy(false);
+      // Focus back to the first box for the next code, once the boxes are no
+      // longer disabled for the check.
+      if (emptied) totpRow?.querySelector<HTMLInputElement>("input")?.focus();
     }
   }
 
@@ -633,7 +738,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
       epoch += 1;
       clearTimeout(expiryTimer);
       setHeld(null);
-      setView("enrolled");
+      show("enrolled");
     } catch (err) {
       setError(plainError(describePasskeyError(err, "registration")));
     } finally {
@@ -674,17 +779,59 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
         : ("idle" as const),
   });
 
-  // The dialog's way out, first in each step's footer. On the emailed link's
-  // wait it ends the wait on this side first, as Back does, so the request and
-  // its claim secret leave this tab's storage with the dialog.
+  /** Asks before a held session is left: the question takes the step's place. */
+  function askToLeave() {
+    setLeaving(true);
+    // The question's Cancel, where the step's was: the safe choice, which
+    // names the question as its description.
+    root?.querySelector<HTMLElement>(`[aria-describedby~="${leaveQuestionId}"]`)?.focus();
+  }
+
+  /** "Cancel" on the question: back to the enrolment step, its line kept. */
+  function stay() {
+    setLeaving(false);
+    root?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
+  }
+
+  // The dialog's way out, first in each step's footer. With a session held it
+  // asks first, and on that question goes back. On the emailed link's wait it
+  // ends the wait on this side first, as Back does, so the request and its
+  // claim secret leave this tab's storage with the dialog. The host's Escape
+  // and press outside run it too while a session is held (`onHoldChange`),
+  // so they are held with it while a call runs.
   const dismiss = () => {
     if (props.host !== "dialog") return undefined;
     const onDismiss = props.onDismiss;
     return () => {
+      if (busy()) return;
+      if (held() !== null) {
+        if (leaving()) stay();
+        else askToLeave();
+        return;
+      }
       if (view() === "email-verify") leaveWait();
       onDismiss();
     };
   };
+
+  /** Leave on the question: the session ends here and on the server, then the dialog. */
+  function leave() {
+    if (props.host !== "dialog") return;
+    endHeldOnServer();
+    // The chooser goes back behind the closing dialog, so a fast reopen never
+    // shows the old step, and the grants stop before anything else runs.
+    restart();
+    props.onDismiss();
+  }
+
+  // Told once as a session is held and once as it goes; a renewal writes a
+  // new `held` but changes neither.
+  const holding = createMemo(() => held() !== null);
+  createEffect(
+    on(holding, (isHeld) => props.onHoldChange?.(isHeld ? { cancel: dismiss() } : null), {
+      defer: true,
+    }),
+  );
   /** One step: Cancel in a dialog, the step's own action, its ways back. */
   const step = (parts: { action?: JSX.Element; links?: JSX.Element; children: JSX.Element }) => (
     <ViewStep
@@ -707,17 +854,46 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   // Button's own size, 40px tall below `md` in a sheet.
   const factorClass = () => (props.host === "dialog" ? "max-md:h-10" : undefined);
   const line = "text-ui-sm leading-ui-snug text-ui-ink-secondary";
+  // A step's heading where focus is put when it has no field: no mark, never
+  // reached by Tab.
+  const stepHeading = "text-ui-ink text-ui-base font-medium focus:outline-none";
+  /** Typing in a field the line is about clears the line. */
+  const typed = (set: (value: string) => void) => (value: string) => {
+    set(value);
+    setError(null);
+  };
+  /** The chooser's recovery-code button: its action, or a factor above it. */
+  const recoveryCodeButton = (asAction: boolean) => (
+    <Button
+      {...(asAction ? stepAction(props.host) : { variant: "outline" as const })}
+      class={asAction ? stepAction(props.host).class : factorClass()}
+      ref={(el: HTMLButtonElement) => (factorButtons.code = el)}
+      data-step-focus={asAction || undefined}
+      onClick={() => show("code")}
+    >
+      Use a recovery code
+    </Button>
+  );
 
   return (
-    <div class="flex flex-col">
+    <div class="flex flex-col" ref={root}>
       <Show when={view() === "choose"}>
         {step({
-          // A recovery code needs nothing but the code, so it is the step's
-          // one action; the factors that end in a new passkey sit above it.
+          // The emailed link is the step's one action where it can be finished
+          // (the owner's D22): a new account has no recovery codes. The other
+          // two factors sit above it. Where it cannot, the recovery code is
+          // the action, since it needs nothing but the code.
           action: (
-            <Button {...stepAction(props.host)} onClick={() => setView("code")}>
-              Use a recovery code
-            </Button>
+            <Show when={restrictedFactorsAvailable()} fallback={recoveryCodeButton(true)}>
+              <Button
+                {...stepAction(props.host)}
+                ref={(el: HTMLButtonElement) => (factorButtons.email = el)}
+                data-step-focus
+                onClick={() => show("email-identify")}
+              >
+                Email me a link
+              </Button>
+            </Show>
           ),
           links: <Show when={props.onCancel}>{(back) => backLink("Back to sign in", back())}</Show>,
           children: (
@@ -728,37 +904,19 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                   <Button
                     variant="outline"
                     class={factorClass()}
-                    onClick={() => setView("email-identify")}
+                    ref={(el: HTMLButtonElement) => (factorButtons.totp = el)}
+                    onClick={() => show("totp")}
                   >
-                    Email me a link
-                  </Button>
-                  <Button variant="outline" class={factorClass()} onClick={() => setView("totp")}>
                     Use your authenticator app
                   </Button>
+                  {recoveryCodeButton(false)}
                 </div>
               </Show>
-              {/* Where a WebAuthn ceremony cannot run, the two restricted factors
-                  are useless and the honest answer is the list of things that do
-                  work. Same copy as the unsupported-browser screen on sign-in. */}
-              <Show when={!restrictedFactorsAvailable()}>
-                <div class="flex flex-col gap-2">
-                  {/* A blocker that stops these two ways here: an info notice. */}
-                  <Notice tone="info" size="sm">
-                    The other ways back in need a passkey ceremony, which this browser can't run.
-                  </Notice>
-                  <p class={line}>You can:</p>
-                  <ul class={`${line} list-inside list-disc`}>
-                    <li>
-                      Sign in on a device that supports passkeys (iOS 16+, Android 9+, recent
-                      desktop browsers).
-                    </li>
-                    <li>
-                      Use your phone via the QR / Bluetooth cross-device flow your password manager
-                      offers.
-                    </li>
-                    <li>Plug in a FIDO2 security key and reload the page.</li>
-                  </ul>
-                </div>
+              {/* Where the browser cannot add a passkey, the two factors that
+                  end in one are useless, and the honest answer is the list of
+                  things that do work, as on sign-in. */}
+              <Show when={!webauthnSupported}>
+                <NoPasskeyHelp lead="Getting back in by email or authenticator app ends with adding a passkey, and this browser can't add one." />
               </Show>
             </>
           ),
@@ -780,7 +938,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                 {busy() ? "Signing in…" : "Sign in with recovery code"}
               </Button>
             ),
-            links: backLink("Back", restart),
+            links: backLink("Back", () => restart("code")),
             children: (
               <>
                 <p class={line}>
@@ -793,21 +951,27 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       autocomplete="username"
                       autocapitalize="none"
                       spellcheck={false}
+                      data-step-focus
                       value={identifier()}
-                      onInput={(e) => setIdentifier(e.currentTarget.value)}
+                      onInput={(e) => typed(setIdentifier)(e.currentTarget.value)}
                       required
                       {...tie(field)}
                     />
                   )}
                 </Field>
+                {/* A code face, checked character by character, and never
+                    capitalised or spell-checked by a phone. */}
                 <Field labelTreatment="plain" label="Recovery code">
                   {(field) => (
                     <Input
+                      ref={(el: HTMLInputElement) => (codeInput = el)}
+                      face="code"
                       autocomplete="one-time-code"
+                      autocapitalize="none"
                       spellcheck={false}
                       placeholder="xxxx-xxxx-xxxx-xxxx"
                       value={code()}
-                      onInput={(e) => setCode(e.currentTarget.value)}
+                      onInput={(e) => typed(setCode)(e.currentTarget.value)}
                       required
                       {...tie(field)}
                     />
@@ -835,7 +999,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                 {busy() ? "Sending…" : "Send the link"}
               </Button>
             ),
-            links: backLink("Back", restart),
+            links: backLink("Back", () => restart("email")),
             children: (
               <>
                 <p class={line}>
@@ -852,8 +1016,9 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       type="email"
                       autocomplete="email"
                       autocapitalize="none"
+                      data-step-focus
                       value={email()}
-                      onInput={(e) => setEmail(e.currentTarget.value)}
+                      onInput={(e) => typed(setEmail)(e.currentTarget.value)}
                       required
                       {...tie(field)}
                     />
@@ -877,11 +1042,12 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
           step-up sheet's wait: leaving ends the wait on this side. */}
       <Show when={view() === "email-verify"}>
         {step({
-          links: backLink("Back", restart),
+          links: backLink("Back", () => restart("email")),
           children: (
             // The same status and error whether or not the address has an
             // account: a request for one with no account waits and expires
-            // like any other.
+            // like any other. The request's link limit is the same for every
+            // address too.
             <CheckEmailView
               purpose="recovery"
               productName={props.productName}
@@ -890,6 +1056,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
               errorMessage={linkError()}
               pairingCode={pairingCode()}
               resendWaitSeconds={RESEND_WAIT_SECONDS}
+              linkLimit={LINK_SENDS_PER_REQUEST}
               onResend={resendLink}
               onChangeEmail={backToIdentify}
             />
@@ -909,7 +1076,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
               {busy() ? "Checking…" : "Continue"}
             </Button>
           ),
-          links: backLink("Back", restart),
+          links: backLink("Back", () => restart("totp")),
           children: (
             <>
               <p class={line}>
@@ -921,18 +1088,19 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                     autocomplete="username"
                     autocapitalize="none"
                     spellcheck={false}
+                    data-step-focus
                     value={identifier()}
-                    onInput={(e) => setIdentifier(e.currentTarget.value)}
+                    onInput={(e) => typed(setIdentifier)(e.currentTarget.value)}
                     required
                     {...tie(field)}
                   />
                 )}
               </Field>
-              <div class="flex flex-col gap-1.5">
+              <div class="flex flex-col gap-1.5" ref={totpRow}>
                 <span class={labelVariants()} id={totpCodeLabelId}>
                   Code from your authenticator app
                 </span>
-                <OtpInput value={code()} onChange={setCode} {...codeRow(totpCodeLabelId)} />
+                <OtpInput value={code()} onChange={typed(setCode)} {...codeRow(totpCodeLabelId)} />
                 {errorLine()}
               </div>
             </>
@@ -940,17 +1108,19 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
         })}
       </Show>
 
-      <Show when={view() === "enrol"}>
+      <Show when={view() === "enrol" && !leaving()}>
         {step({
           action: (
             <Button {...stepAction(props.host)} onClick={enrolPasskey} busy={busy()}>
               {busy() ? "Waiting for your passkey…" : error() ? "Try again" : "Add a passkey"}
             </Button>
           ),
-          links: <Show when={error()}>{backLink("Start again", restart)}</Show>,
+          links: <Show when={error()}>{backLink("Start again", startAgain)}</Show>,
           children: (
             <>
-              <h3 class="text-ui-ink text-ui-base font-medium">Add a passkey to get back in</h3>
+              <h3 tabindex="-1" data-step-focus class={stepHeading}>
+                Add a passkey to get back in
+              </h3>
               {/* Say plainly what this is. A user who has just proved who they
                   are and is then shown a bare button will not know why they
                   are not simply signed in. */}
@@ -965,19 +1135,46 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
         })}
       </Show>
 
+      {/* Asked before a held session is left, in the step's place: Cancel
+          where the step's was, so a second press stays, and Leave where its
+          action was. */}
+      <Show when={view() === "enrol" && leaving()}>
+        <ViewStep
+          host={props.host}
+          onCancel={dismiss()}
+          cancelDescribedBy={`${leaveQuestionId} ${leaveLineId}`}
+          action={
+            <Button {...stepAction(props.host)} onClick={leave}>
+              Leave
+            </Button>
+          }
+        >
+          <h3 id={leaveQuestionId} class="text-ui-ink text-ui-base font-medium">
+            Leave without a passkey?
+          </h3>
+          <p id={leaveLineId} class={line}>
+            Your recovery session ends here. To get back in, you'll need to prove it's you again.
+          </p>
+        </ViewStep>
+      </Show>
+
       <Show when={view() === "enrolled"}>
         {step({
           action: (
-            <Button {...stepAction(props.host)} onClick={() => props.onCancel?.()}>
+            <Button {...stepAction(props.host)} onClick={() => props.onCancel?.(signInAs())}>
               Sign in with your new passkey
             </Button>
           ),
           children: (
             <>
-              <h3 class="text-ui-ink text-ui-base font-medium">You're back in</h3>
+              {/* Not "back in": the person is still signed out until they sign
+                  in with it. */}
+              <h3 tabindex="-1" data-step-focus class={stepHeading}>
+                Passkey added
+              </h3>
               <p class={line}>
-                This device now has a passkey for your account. Sign in with it to finish — that
-                also proves the new passkey works.
+                You're not signed in yet. Sign in with your new passkey to finish, which also checks
+                that it works.
               </p>
             </>
           ),
@@ -987,7 +1184,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
       <Show when={view() === "expired"}>
         {step({
           action: (
-            <Button {...stepAction(props.host)} onClick={restart}>
+            <Button {...stepAction(props.host)} onClick={() => restart()}>
               Start again
             </Button>
           ),
@@ -996,7 +1193,9 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
               {/* Its own state, not a 401 toast. Somebody who has just proved
                   who they are and then meets a generic error concludes the
                   product is broken, and stops. */}
-              <h3 class="text-ui-ink text-ui-base font-medium">That recovery session timed out</h3>
+              <h3 tabindex="-1" data-step-focus class={stepHeading}>
+                That recovery session timed out
+              </h3>
               <p class={line}>
                 Recovery sessions are deliberately short. Nothing has gone wrong and your account is
                 fine — start again and you'll get a fresh one.

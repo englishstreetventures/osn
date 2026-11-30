@@ -1,21 +1,24 @@
 import { DialogContent } from "@shared/ui/ui/dialog";
 import { splitProps, type ComponentProps, type ParentComponent } from "solid-js";
 
-type ResponsiveDialogContentProps = Omit<ComponentProps<"div">, "class" | "classList" | "style"> & {
-  /** Runs as the dialog opens, before Kobalte moves focus into it. */
-  onOpenAutoFocus?: (event: Event) => void;
-  /**
-   * Runs as the dialog closes, before focus goes back to its opener. Call
-   * `preventDefault()` after focusing an element yourself.
-   */
-  onCloseAutoFocus?: (event: Event) => void;
-  /**
-   * False while the dialog refuses to close, as a busy one does: a drag down
-   * the sheet then gives and goes back, and Escape and a press outside do
-   * nothing. Disable Cancel too.
-   */
-  dismissible?: boolean;
-};
+type ResponsiveDialogContentProps = Omit<ComponentProps<"div">, "class" | "classList" | "style"> &
+  Pick<ComponentProps<typeof DialogContent>, "onEscapeKeyDown" | "onInteractOutside"> & {
+    /** Runs as the dialog opens, before Kobalte moves focus into it. */
+    onOpenAutoFocus?: (event: Event) => void;
+    /**
+     * Runs as the dialog closes, before focus goes back to its opener. Call
+     * `preventDefault()` after focusing an element yourself.
+     */
+    onCloseAutoFocus?: (event: Event) => void;
+    /**
+     * False while the dialog refuses to close, as a busy one does: a drag down
+     * the sheet then gives and goes back, and Escape and a press outside close
+     * nothing. Disable Cancel too, or have it ask first and run the same
+     * handler from `onEscapeKeyDown` and `onInteractOutside`, which run before
+     * the refusal (the sign-in dialog while a recovery session is held).
+     */
+    dismissible?: boolean;
+  };
 
 /**
  * The app's dialog, in its mobile face.

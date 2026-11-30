@@ -45,7 +45,7 @@ import {
   type Waiting,
 } from "./pending-sign-up";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
-import { stepAction, SwitchLine, ViewStep } from "./ViewParts";
+import { NoPasskeyHelp, stepAction, SwitchLine, ViewStep } from "./ViewParts";
 
 type Step = "details" | "verify" | "passkey" | "ran-out" | "added" | "done";
 
@@ -1027,11 +1027,9 @@ export function Register(props: RegisterProps) {
         when={webauthnSupported}
         fallback={
           <ViewStep host={props.host} onCancel={dismiss()}>
-            <Notice tone="info" size="sm">
-              Creating an account on {props.productName} needs a passkey or security key — something
-              this browser doesn&apos;t support. Try a device with WebAuthn (iOS 16+, Android 9+, a
-              recent desktop browser), or plug in a FIDO2 security key.
-            </Notice>
+            <NoPasskeyHelp
+              lead={`You need a passkey to create a ${props.productName} account, and this browser can't use one.`}
+            />
           </ViewStep>
         }
       >

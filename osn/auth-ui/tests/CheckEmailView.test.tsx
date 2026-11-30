@@ -1061,3 +1061,61 @@ describe("CheckEmailView — where a missing email may be", () => {
     expect(junkLine()).toBeNull();
   });
 });
+
+/**
+ * The standing line on how many links one request may send. It states the
+ * rule osn-api keeps for every request, the same whatever the address, so a
+ * person knows before they spend a Resend; it never counts what was sent.
+ */
+describe("CheckEmailView — the link limit", () => {
+  const LIMIT = "We can send up to 3 links for this request.";
+  const limitLine = () => screen.queryByText(/^We can send up to/);
+
+  it("states the limit from the first moment, outside the live region, above the junk-mail line", () => {
+    render(() => (
+      <CheckEmailView
+        email={EMAIL}
+        purpose="recovery"
+        productName="Musubi"
+        status="waiting"
+        linkLimit={3}
+        onResend={() => {}}
+      />
+    ));
+    expect(limitLine()?.textContent).toBe(LIMIT);
+    expect(region().contains(limitLine())).toBe(false);
+    expect(limitLine()?.closest("[role=alert],[aria-live]")).toBeNull();
+
+    vi.advanceTimersByTime(120_000);
+    const junk = screen.getByText(/^Can't find it\?/);
+    expect(
+      limitLine()!.compareDocumentPosition(junk) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      limitLine()!.compareDocumentPosition(resend()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it("draws no line when the host gives no limit", () => {
+    render(() => (
+      <CheckEmailView email={EMAIL} purpose="recovery" status="waiting" onResend={() => {}} />
+    ));
+    expect(limitLine()).toBeNull();
+  });
+
+  it("is not drawn once the link has expired, since a new link starts a new request", () => {
+    const [status, setStatus] = createSignal<CheckEmailStatus>("waiting");
+    render(() => (
+      <CheckEmailView
+        email={EMAIL}
+        purpose="recovery"
+        status={status()}
+        linkLimit={3}
+        onResend={() => {}}
+      />
+    ));
+    expect(limitLine()).not.toBeNull();
+    setStatus("expired");
+    expect(limitLine()).toBeNull();
+  });
+});

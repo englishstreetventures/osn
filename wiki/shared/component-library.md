@@ -2488,6 +2488,15 @@ For a host:
   (`@osn/client`), never the error's own `message` (`osn/auth-ui/DESIGN.md`
   §7). An answer that is not a failure takes the host's own line: `Register`
   says when the request has sent every link it may.
+- Pass `linkLimit`, the links one request may send in all, to state the
+  request's limit from the first moment: "We can send up to 3 links for this
+  request." It is the rule osn-api keeps on every request
+  (`EMAIL_LINK_MAX_SENDS`), the same whatever the address, so it never says
+  whether an account exists. `RecoveryLoginForm` passes
+  `LINK_SENDS_PER_REQUEST` (`osn/auth-ui/src/link-lockout.ts`), which
+  `tests/link-lockout.contract.test.ts` holds to osn-api's value. The line sits
+  above the junk-mail line, outside the live region, and goes once the link
+  expires.
 - Recovery allows three links a day per account from one client address, and
   three Resends a day per account (`osn/api/src/services/auth/constants.ts`),
   so its host passes a longer `resendWaitSeconds` than the default:

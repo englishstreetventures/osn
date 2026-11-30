@@ -5,10 +5,11 @@ import {
   RECOVERY_LOCKOUT_THRESHOLD,
 } from "../../api/src/lib/recovery-lockout-store";
 import {
+  EMAIL_LINK_MAX_SENDS,
   REGISTRATION_LINK_LOCKOUT_MS,
   REGISTRATION_LINK_LOCKOUT_THRESHOLD,
 } from "../../api/src/services/auth/constants";
-import { LINK_LOCKOUT } from "../src/link-lockout";
+import { LINK_LOCKOUT, LINK_SENDS_PER_REQUEST } from "../src/link-lockout";
 
 /**
  * The lockout rule the link page states, against the numbers osn-api enforces.
@@ -38,5 +39,16 @@ describe("the link page's lockout rule matches osn-api's", () => {
       windowMs: RECOVERY_LOCKOUT_MS,
       scope: "account",
     });
+  });
+});
+
+/**
+ * The recovery wait's standing line ("We can send up to 3 links for this
+ * request.") against the cap osn-api keeps on every emailed-link request, its
+ * first link included.
+ */
+describe("the waiting screen's link limit matches osn-api's", () => {
+  it("states the links one request may send", () => {
+    expect(LINK_SENDS_PER_REQUEST).toBe(EMAIL_LINK_MAX_SENDS);
   });
 });

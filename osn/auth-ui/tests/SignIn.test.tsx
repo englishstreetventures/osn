@@ -16,7 +16,11 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@osn/client/solid", () => ({
-  useAuth: () => ({ adoptSession: hoisted.adoptSession }),
+  useAuth: () => ({
+    adoptSession: hoisted.adoptSession,
+    refreshHeldSession: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
+  }),
 }));
 
 vi.mock("@simplewebauthn/browser", () => ({
@@ -637,7 +641,13 @@ describe("SignIn component", () => {
       await waitFor(() => {
         expect(screen.queryByLabelText(/Email or @handle/)).toBeNull();
       });
-      expect(screen.getByText(/needs a passkey or security key/i)).toBeTruthy();
+      // Plain words, with no browser jargon and no way forward (a QR code, a
+      // security key) that needs the passkey support this browser lacks.
+      expect(
+        screen.getByText(/You sign in to Musubi with a passkey, and this browser can't use one/i),
+      ).toBeTruthy();
+      expect(screen.getByText(/open it in your browser instead/i)).toBeTruthy();
+      expect(document.body.textContent).not.toMatch(/WebAuthn|FIDO2|QR|ceremony|cross-device/i);
       fireEvent.click(screen.getByRole("button", { name: /Use a recovery code/i }));
       // The recovery surface opens on a factor chooser. With no WebAuthn it
       // offers only the recovery code, because the other two mint a session
@@ -709,6 +719,42 @@ describe("SignIn component", () => {
       ));
       fireEvent.click(screen.getByRole("button", { name: /^Cancel$/ }));
       expect(onCancel).toHaveBeenCalled();
+    });
+
+    // A page's Cancel would unmount the recovery form and drop a session the
+    // person has just proved they own, so it goes while one is held.
+    it("hides a page's Cancel while a recovery session is held", async () => {
+      const withTotp = {
+        ...recovery,
+        totpRecoveryComplete: vi.fn().mockResolvedValue({
+          session: { ...sampleSession, expiresAt: Date.now() + 300_000 },
+          profile: sampleUser,
+        }),
+      };
+      const onCancel = vi.fn();
+      render(() => (
+        <SignIn
+          host="page"
+          client={asLogin(login)}
+          recoveryClient={asRecovery(withTotp)}
+          registrationClient={{} as unknown as RegistrationClient}
+          runPasskeyRegistration={vi.fn()}
+          onCancel={onCancel}
+          productName="Musubi"
+        />
+      ));
+      fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+      expect(screen.getByRole("button", { name: /^Cancel$/ })).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
+      fillIdentifier("alice");
+      const boxes = screen.getAllByLabelText(/^Digit \d$/);
+      for (const [i, ch] of [..."654321"].entries()) {
+        fireEvent.input(boxes[i]!, { target: { value: ch } });
+      }
+      fireEvent.click(screen.getByRole("button", { name: /^Continue$/ }));
+      await screen.findByRole("heading", { name: "Add a passkey to get back in" });
+      expect(screen.queryByRole("button", { name: /^Cancel$/ })).toBeNull();
+      expect(onCancel).not.toHaveBeenCalled();
     });
 
     it("omits the Cancel button when no onCancel prop is given", () => {

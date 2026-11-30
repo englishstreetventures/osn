@@ -12,6 +12,11 @@ export interface DialogActionsProps {
   /** True while a call the dialog started runs, so nothing leaves it meanwhile. */
   cancelDisabled?: boolean;
   /**
+   * Ids of what Cancel's choice means, for a step that asks a question and
+   * puts focus on Cancel: a screen reader then hears the question with it.
+   */
+  cancelDescribedBy?: string;
+  /**
    * The step's one action, after Cancel: Button at `size="sm"` with
    * `class="max-md:h-10"`, as Cancel is. None where the dialog commits
    * nothing of its own, and Cancel stands alone.
@@ -38,6 +43,7 @@ export function DialogActions(props: DialogActionsProps) {
             size="sm"
             class="max-md:h-10"
             disabled={props.cancelDisabled}
+            aria-describedby={props.cancelDescribedBy}
             onClick={() => onCancel()()}
           >
             Cancel
