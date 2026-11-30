@@ -1,11 +1,11 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "pr": {
     "number": 1772,
     "branch": "feat/cire-seating-plan-controls",
-    "base_sha": "e816a2e83d1556f732d7132e05af34c2f2ce4abd",
-    "head_sha": "68a89184707b9f75b59ba0fa05636f5ec724d900",
-    "generated_at": "2026-10-26T14:39:57.837Z",
+    "base_sha": "3b0d4fc55dab47d5f646f727a4755eca764bc5e5",
+    "head_sha": "d381badc928681b2377931565dbe6aef7f7b8266",
+    "generated_at": "2026-11-30T10:54:36.205Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -23,77 +23,88 @@
     "issues": 1
   },
   "window": {
-    "sessions": 10,
-    "first_ts": "2026-10-26T04:19:59.065Z",
-    "last_ts": "2026-10-26T12:06:05.022Z",
-    "span_seconds": 27966,
-    "active_seconds": 2841,
+    "sessions": 1,
+    "first_ts": "2026-11-30T02:51:38.769Z",
+    "last_ts": "2026-11-30T10:54:32.530Z",
+    "span_seconds": 28974,
+    "active_seconds": 4236,
     "compactions": 0
   },
   "spend": {
-    "usd_equivalent": 13.142685599999998,
+    "usd_equivalent": 64.59745540000003,
     "tokens": {
-      "input": 352,
-      "output": 115570,
-      "thinking": 57245,
-      "cache_write_5m": 923172,
+      "input": 982,
+      "output": 343891,
+      "thinking": 108444,
+      "cache_write_5m": 2294691,
       "cache_write_1h": 0,
-      "cache_read": 15535044
+      "cache_read": 115605631
     },
     "by_model": {
       "claude-opus-5-5": {
         "tokens": {
-          "input": 352,
-          "output": 115570,
-          "thinking": 57245,
-          "cache_write_5m": 923172,
+          "input": 982,
+          "output": 343891,
+          "thinking": 108444,
+          "cache_write_5m": 2294691,
           "cache_write_1h": 0,
-          "cache_read": 15535044
+          "cache_read": 115605631
         },
-        "usd_equivalent": 13.142685599999998,
-        "messages": 175
+        "usd_equivalent": 64.59745540000003,
+        "messages": 470
+      },
+      "<synthetic>": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 3
       }
     },
     "by_actor": {
       "main": {
         "tokens": {
-          "input": 52,
-          "output": 9146,
-          "thinking": 4889,
-          "cache_write_5m": 400611,
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
           "cache_write_1h": 0,
-          "cache_read": 919627
+          "cache_read": 0
         },
-        "usd_equivalent": 2.554033800000001,
-        "messages": 25
+        "usd_equivalent": 0,
+        "messages": 0
       },
       "subagent": {
         "tokens": {
-          "input": 300,
-          "output": 106424,
-          "thinking": 52356,
-          "cache_write_5m": 522561,
+          "input": 982,
+          "output": 343891,
+          "thinking": 108444,
+          "cache_write_5m": 2294691,
           "cache_write_1h": 0,
-          "cache_read": 14615417
+          "cache_read": 115605631
         },
-        "usd_equivalent": 10.588651799999997,
-        "messages": 150
+        "usd_equivalent": 64.59745540000003,
+        "messages": 473
       }
     },
     "effort": {
-      "medium": 25,
-      "high": 110,
-      "xhigh": 40
+      "xhigh": 351,
+      "high": 119
     },
     "unpriced_models": []
   },
   "diff": {
     "files": {
       "generated": 2,
-      "test": 8,
-      "docs": 11,
+      "test": 11,
+      "docs": 12,
       "config": 1,
-      "source": 12
+      "source": 13
     },
     "loc": {
       "generated": {
@@ -101,20 +112,20 @@
         "deleted": 0
       },
       "test": {
-        "added": 1046,
-        "deleted": 57
+        "added": 1232,
+        "deleted": 61
       },
       "docs": {
-        "added": 88,
-        "deleted": 49
+        "added": 117,
+        "deleted": 66
       },
       "config": {
         "added": 163,
         "deleted": 0
       },
       "source": {
-        "added": 816,
-        "deleted": 115
+        "added": 814,
+        "deleted": 117
       }
     },
     "packages": [
@@ -124,7 +135,7 @@
       "tools/e2e"
     ],
     "touches_migration": false,
-    "commits": 3
+    "commits": 16
   },
   "interaction": {
     "user_turns": 0,
@@ -132,32 +143,57 @@
     "tokens_before_first_edit": null,
     "sessions_with_observed_edit": 0,
     "tool_calls": {
-      "Bash": 137,
-      "Read": 18,
-      "Grep": 9,
-      "StructuredOutput": 9,
-      "Skill": 4,
-      "SubagentHandback": 4
+      "Bash": 386,
+      "Edit": 32,
+      "Read": 31,
+      "Write": 25,
+      "Skill": 12,
+      "SubagentHandback": 4,
+      "Agent": 3,
+      "SendMessage": 2,
+      "ToolSearch": 1,
+      "Monitor": 1,
+      "TaskStop": 1
     },
     "edit_churn": {
-      "files_edited_3plus": 0,
-      "max_edits_one_file": 0
+      "files_edited_3plus": 5,
+      "max_edits_one_file": 4
     },
     "skills": {
-      "review-tests": 1,
-      "review-docs": 1,
+      "review-pr": 1,
+      "design-system": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "prep-pr": 1,
       "review-security": 1,
-      "review-performance": 1
+      "write-pr": 1,
+      "review-tests": 1,
+      "review-performance": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "review-docs": 1
     },
-    "subagents": {},
+    "subagents": {
+      "reviewer": 3
+    },
     "requests": {
-      "main": 25,
-      "subagent": 150,
-      "with_tools": 174,
-      "with_one_tool": 167,
-      "context_median": 102524,
-      "context_p90": 135499
+      "main": 0,
+      "subagent": 470,
+      "with_tools": 462,
+      "with_one_tool": 431,
+      "context_median": 206826,
+      "context_p90": 496156
     }
   },
-  "review": null
+  "review": {
+    "reports": 2,
+    "findings": 10,
+    "located": 9,
+    "acted_on": 6,
+    "paired": 9,
+    "acted_on_paired": 6,
+    "control_changed": 0,
+    "acted_on_by_test": 3,
+    "acted_on_paired_by_test": 3
+  }
 }
