@@ -1441,13 +1441,13 @@ describe("RecoveryLoginForm — a held session", () => {
     const { onDismiss } = mountHolding();
     await reachEnrolment();
     fireEvent.click(cancel());
+    const ended = nextCall(stub.endRecoverySession);
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(onDismiss).toHaveBeenCalledOnce();
-    await vi.waitFor(() =>
-      expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
-        accessToken: ACCESS_TOKEN,
-      }),
-    );
+    await ended;
+    expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
+      accessToken: ACCESS_TOKEN,
+    });
     // The sheet leaves showing what Leave was pressed on: no taller step
     // swapped in mid-slide.
     expect(screen.getByRole("heading", { name: "Leave without a passkey?" })).toBeTruthy();
@@ -1482,6 +1482,7 @@ describe("RecoveryLoginForm — a held session", () => {
       expiresAt: Math.floor(Date.now() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(poll.promise);
+    const polled = nextCall(stub.emailRecoveryStatus);
     let refuse!: (reason: unknown) => void;
     stub.totpRecoveryComplete.mockReturnValue(
       new Promise((_, reject) => {
@@ -1495,9 +1496,7 @@ describe("RecoveryLoginForm — a held session", () => {
     fireEvent.click(screen.getByRole("button", { name: /Send the link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
     // The first poll goes out two seconds after the link.
-    await vi.waitFor(() => expect(stub.emailRecoveryStatus).toHaveBeenCalled(), {
-      timeout: 4_000,
-    });
+    await polled;
 
     fireEvent.click(screen.getByRole("button", { name: /^Back$/ }));
     fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
@@ -1523,6 +1522,7 @@ describe("RecoveryLoginForm — a held session", () => {
       expiresAt: Math.floor(Date.now() / 1000) + 600,
     });
     stub.emailRecoveryStatus.mockReturnValue(poll.promise);
+    const polled = nextCall(stub.emailRecoveryStatus);
     const code = deferred<unknown>();
     stub.totpRecoveryComplete.mockReturnValue(code.promise);
     sessionStorage.clear();
@@ -1531,9 +1531,7 @@ describe("RecoveryLoginForm — a held session", () => {
     fill(/Email address on the account/i, "alice@example.com");
     fireEvent.click(screen.getByRole("button", { name: /Send the link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
-    await vi.waitFor(() => expect(stub.emailRecoveryStatus).toHaveBeenCalled(), {
-      timeout: 4_000,
-    });
+    await polled;
 
     fireEvent.click(screen.getByRole("button", { name: /^Back$/ }));
     fireEvent.click(screen.getByRole("button", { name: /Use your authenticator app/i }));
@@ -1544,15 +1542,15 @@ describe("RecoveryLoginForm — a held session", () => {
     await screen.findByRole("heading", { name: "Add a passkey to get back in" });
     expect(stub.endRecoverySession).not.toHaveBeenCalled();
 
+    const ended = nextCall(stub.endRecoverySession);
     code.settle({
       session: { ...sessionExpiringIn(TTL_MS), accessToken: "acc_second" },
       profile: sampleProfile,
     });
-    await vi.waitFor(() =>
-      expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
-        accessToken: ACCESS_TOKEN,
-      }),
-    );
+    await ended;
+    expect(stub.endRecoverySession).toHaveBeenCalledExactlyOnceWith({
+      accessToken: ACCESS_TOKEN,
+    });
     expect(screen.getByRole("button", { name: "Add a passkey" })).toBeTruthy();
     sessionStorage.clear();
   });
@@ -1560,11 +1558,13 @@ describe("RecoveryLoginForm — a held session", () => {
   it("holds nothing after Leave, however late a grant already on its way lands", async () => {
     const grant = deferred<{ held: true; session: ReturnType<typeof sessionExpiringIn> }>();
     hoisted.refreshHeldSession.mockReturnValue(grant.promise);
+    const granting = nextCall(hoisted.refreshHeldSession);
     const { holds } = mountHolding();
     // Just outside the lead, so the grant goes out a moment after the session
     // is held.
     await reachEnrolment(LEAD_MS + 200);
-    await vi.waitFor(() => expect(hoisted.refreshHeldSession).toHaveBeenCalledOnce());
+    await granting;
+    expect(hoisted.refreshHeldSession).toHaveBeenCalledOnce();
 
     fireEvent.click(cancel());
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));

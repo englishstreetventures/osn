@@ -135,9 +135,9 @@ Three rules are off, each with its reason beside it in `oxlintrc.json`. `no-test
 
 ### The allow maps
 
-`no-fixed-sleep` and `no-flake-masking` each carry an `allow` map in `oxlintrc.json`: every file that had sites when the rules were turned on, keyed by repo-relative path, sorted, one line per file, with its exact count. They hold 119 sleeps in 56 files and 281 raised timeouts in 44 files; no file retries.
+`no-fixed-sleep` and `no-flake-masking` each carry an `allow` map in `oxlintrc.json`: every file that had sites when the rules were turned on, keyed by repo-relative path, sorted, one line per file, with its exact count. They hold 128 sleeps in 59 files and 306 raised timeouts in 47 files; no file retries.
 
-*Measured 2026-11-30 on main 92a37169f — `bunx --bun oxlint -c oxlintrc.json --format json .` with both rules at `error`, each file over or under its entry counted from its reports*
+*Measured 2026-11-30 on main 3b0d4fc55 — `bunx --bun oxlint -c oxlintrc.json --format json .` with both rules at `error`, each file over or under its entry counted from its reports*
 
 The rule compares a file with its entry and nothing else:
 

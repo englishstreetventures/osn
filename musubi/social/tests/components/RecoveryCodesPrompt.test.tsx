@@ -128,9 +128,13 @@ describe("<RecoveryCodesPrompt />", () => {
   });
 
   it("keeps quiet on every Settings tab, and only there", async () => {
+    const answer = Promise.withResolvers<{ active: number; total: number; generatedAt: null }>();
+    client.getRecoveryCodesStatus.mockReturnValueOnce(answer.promise);
     client.getRecoveryCodesStatus.mockResolvedValue({ active: 0, total: 0, generatedAt: null });
     renderPrompt(() => "prof_1", "/settings#account");
-    await vi.waitFor(() => expect(client.getRecoveryCodesStatus).toHaveBeenCalled());
+    expect(client.getRecoveryCodesStatus).toHaveBeenCalledTimes(1);
+    answer.resolve({ active: 0, total: 0, generatedAt: null });
+    await answer.promise;
     await Promise.resolve();
     expect(screen.queryByText(HEADING)).toBeNull();
     cleanup();
