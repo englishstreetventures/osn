@@ -1296,6 +1296,38 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   flow.check("no Security GET refused", 0, sum(securityGets(" 401")) - refusedGetsBefore);
   flow.check("the grant answered before any GET left", "grant", seen[0] ?? "");
 
+  // New recovery codes are the only copy, so the browser's Back asks before it
+  // leaves them unsaved. Only the real router runs a leave guard for Back:
+  // `RecoveryCodesView` hands Settings its question, and Cancel undoes the
+  // move. The account has no codes yet, so Generate goes straight to the
+  // step-up.
+  const code = page.getByRole("listitem").filter({ hasText: /^[0-9a-f]{4}(-[0-9a-f]{4}){3}$/ });
+  const where = () => {
+    const url = new URL(page.url());
+    return `${url.pathname}${url.hash}`;
+  };
+  await flow.step("new recovery codes: Back asks before leaving them unsaved", async () => {
+    await page.getByRole("button", { name: "Generate recovery codes" }).click();
+    await page
+      .getByRole("dialog", { name: "Confirm it's you" })
+      .getByRole("button", { name: "Use passkey" })
+      .click();
+    await expect(code).toHaveCount(10);
+    await page.goBack();
+    const leave = page.getByRole("dialog", { name: "Leave without saving your codes?" });
+    await expect(leave).toBeVisible();
+    await leave.getByRole("button", { name: "Cancel" }).click();
+    await expect(leave).toBeHidden();
+    await expect(code).toHaveCount(10);
+  });
+  flow.check("Cancel keeps the page where the codes are", "/settings#security", where());
+  await flow.step("new recovery codes: saved", async () => {
+    await page.getByRole("checkbox", { name: "I've saved these codes somewhere safe." }).check();
+    await page.getByRole("button", { name: "Done" }).click();
+    await expect(code).toHaveCount(0);
+    await expect(page.getByText(/^10 of 10 codes unused/)).toBeVisible();
+  });
+
   await flow.step("list the connected apps", async () => {
     await settingsTab("Connected apps").click();
     await expect(
