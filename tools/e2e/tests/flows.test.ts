@@ -247,10 +247,11 @@ describe("flow sources", () => {
     expect(local).toContain("localClientAddress(");
   });
 
-  // `musubi-account-deletion` reaches osn-api from its own address
-  // (`callOsnApiFrom`), so its sign-ins, step-ups and profile lists leave the
-  // suite's windows to the other Musubi flows, which run inside one minute and
-  // between them come close to `/profiles/list`'s ten. That holds only while
+  // `musubi-account-deletion`, and `musubi-step-up-email` once it loads
+  // Musubi, reach osn-api from addresses of their own (`callOsnApiFrom`), so
+  // their sign-ins, step-ups and profile lists leave the suite's windows to the
+  // other Musubi flows, which run inside one minute and between them come close
+  // to `/profiles/list`'s ten. That holds only while
   // the stack's osn-api keeps the address a request sends; what keeping it
   // does is tested beside the function, in
   // osn/api/tests/lib/local-client-address.test.ts.
