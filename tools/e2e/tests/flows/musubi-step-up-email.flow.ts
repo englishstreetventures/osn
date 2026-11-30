@@ -25,7 +25,7 @@
  * `expired`.
  *
  * The first complete of the change reaches osn-api carrying the export's
- * token, spent and minted for another ceremony, and is refused there before
+ * step-up token, minted for another ceremony, and is refused there before
  * the request is claimed. The form goes back to the wait with the refusal,
  * its poll finds the request still confirmed, and a new sheet's passkey
  * step-up sends a new token, which completes the change. Each screen of the
@@ -67,7 +67,8 @@ const DEV = {
   passkeyId: "pk_e2e_dev",
 } as const;
 
-const NEW_EMAIL = "dev-moved@e2e.test";
+/** Long, with no space in it, so the shots check the form's column holds it. */
+const NEW_EMAIL = "dev-moved-to-a-longer-mailbox-for-the-wrapping-check@e2e.test";
 
 /** What a step-up or email-change begin answers the tab that began. */
 interface Begun {
@@ -325,9 +326,9 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   );
 
   // Each complete the page sends, by the step-up token it carried. The first
-  // goes to osn-api with the export's token in place of its own: spent, and
-  // minted for another ceremony, so osn-api refuses it before it claims the
-  // request, which stays confirmed. `continue` skips the context's route, so
+  // goes to osn-api with the export's token in place of its own, minted for
+  // another ceremony, so osn-api refuses it before it claims the request,
+  // which stays confirmed. `continue` skips the context's route, so
   // it carries the address itself. The second waits for `release`.
   const sentTokens: string[] = [];
   let releaseComplete = () => {};
@@ -417,13 +418,24 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   await changeEmailShots(flow, page, "finishing", finishing, form);
 
   const done = form.getByText(`Your email is now ${NEW_EMAIL}.`);
+  // A change signs every other device out, and the passkey step-up moved its
+  // "Last used": the tab reads both lists again.
+  const read = (path: string) =>
+    page.waitForResponse(
+      (r) => r.url() === `${ORIGINS.osnApi}${path}` && r.request().method() === "GET",
+    );
+  const sessionsBefore = flow.count("GET osn-api /sessions ");
+  const passkeysBefore = flow.count("GET osn-api /passkeys ");
   const moved = await flow.step("the change is made", async () => {
     const answered = page.waitForResponse(
       (r) => r.url() === completeUrl && r.request().method() === "POST",
     );
+    const sessionsRead = read("/sessions");
+    const passkeysRead = read("/passkeys");
     releaseComplete();
     const response = await answered;
     await expect(done).toBeFocused();
+    await Promise.all([sessionsRead, passkeysRead]);
     return {
       status: response.status(),
       email: ((await response.json()) as { email: string }).email,
@@ -443,6 +455,16 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
     sentTokens[0] !== sentTokens[1],
   );
   flow.check("the account holds the new address", NEW_EMAIL, accountEmail());
+  flow.check(
+    "the change reads the sessions again",
+    true,
+    flow.count("GET osn-api /sessions ") > sessionsBefore,
+  );
+  flow.check(
+    "the change reads the passkeys again",
+    true,
+    flow.count("GET osn-api /passkeys ") > passkeysBefore,
+  );
   await changeEmailShots(flow, page, "done", done, form);
 
   await flow.step("Settings → Account shows the new address", async () => {
@@ -454,6 +476,23 @@ test("musubi-step-up-email", async ({ page, browser, flow }) => {
   });
   flow.check(
     "Account's Email reads the new address",
+    NEW_EMAIL,
+    await page.getByRole("textbox", { name: "Email", exact: true }).inputValue(),
+  );
+
+  // A new load takes a new token, which names the new address itself.
+  await flow.step("a new load of Settings → Account shows the new address", async () => {
+    const granted = page.waitForResponse(
+      (r) => r.url() === `${ORIGINS.osnApi}/token` && r.request().method() === "POST",
+    );
+    // The tab already reads `#account`; a `goto` there would only move the
+    // fragment.
+    await page.reload();
+    expect((await granted).ok(), "POST /token").toBe(true);
+    await expect(page.getByText("Change it in Security.")).toBeVisible();
+  });
+  flow.check(
+    "after a new load, Account's Email reads the new address",
     NEW_EMAIL,
     await page.getByRole("textbox", { name: "Email", exact: true }).inputValue(),
   );

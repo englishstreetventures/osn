@@ -368,7 +368,9 @@ const CHANGE_EMAIL_WIDTHS = [
  * Shoots a step of the change of email on Settings → Security as
  * `change-email-<view>`, at 320 and 768px in both schemes, with `ready` on
  * screen and `section` scrolled to the middle, and puts back the viewport and
- * scheme it found. `musubi-step-up-email` calls it at each step.
+ * scheme it found. At each width it checks that nothing runs past the screen
+ * or the section, a long address included. `musubi-step-up-email` calls it
+ * at each step.
  */
 export async function changeEmailShots(
   flow: Flow,
@@ -377,6 +379,7 @@ export async function changeEmailShots(
   ready: Locator,
   section: Locator,
 ): Promise<void> {
+  const overflow: string[] = [];
   await restoring(page, () =>
     flow.step(`surfaces: shoot Settings' change of email, ${view}`, () =>
       shoot(
@@ -387,10 +390,23 @@ export async function changeEmailShots(
           // Centred, so a phone shows the step clear of its bottom bar and
           // a sheet over it shows what it was opened from.
           await section.evaluate((el) => el.scrollIntoView({ block: "center" }));
+          const past = await section.evaluate((el) => ({
+            width: window.innerWidth,
+            page: document.documentElement.scrollWidth - window.innerWidth,
+            section: el.scrollWidth - el.clientWidth,
+          }));
+          if (past.page > 0 || past.section > 0) {
+            overflow.push(`${past.width}px: page +${past.page}, section +${past.section}`);
+          }
         },
         { widths: CHANGE_EMAIL_WIDTHS },
       ),
     ),
+  );
+  flow.check(
+    `change of email, ${view}: nothing runs past the screen or the section at 320 and 768px`,
+    "",
+    overflow.join(" | "),
   );
 }
 
