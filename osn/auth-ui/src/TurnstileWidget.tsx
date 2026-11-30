@@ -260,6 +260,9 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
       () => props.theme,
       () => {
         if (disposed || !container) return;
+        // Focus inside the frame would fall to the page when it goes.
+        if (container.contains(document.activeElement)) container.focus();
+        setFailed(false);
         props.onToken(null);
         removeWidget();
         show();
