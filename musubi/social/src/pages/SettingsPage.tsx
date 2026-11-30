@@ -6,7 +6,7 @@ import { Card } from "@shared/ui/ui/card";
 import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { A, useLocation, useNavigate } from "@solidjs/router";
-import { createMemo, lazy, Show, Suspense } from "solid-js";
+import { createEffect, createMemo, lazy, Show, Suspense } from "solid-js";
 
 import { AccountDataActions } from "../components/AccountDataActions";
 import { AppRowsLoading } from "../components/AppRowsLoading";
@@ -16,7 +16,7 @@ import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SectionTabs } from "../components/SectionTabs";
 import { SignedOutNote } from "../components/SignedOutNote";
 import { PRODUCT_NAME } from "../lib/auth";
-import { openCreateProfile } from "../lib/create-profile";
+import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
 import { usePageTitle } from "../lib/page-title";
 import { getTokenClaims } from "../lib/utils";
 
@@ -79,6 +79,13 @@ export function SettingsPage() {
   const activeProfile = createMemo(
     () => profiles()?.find((p) => p.id === activeProfileId()) ?? null,
   );
+
+  // Signed in, every tab can open the create-profile sheet (the add-a-profile
+  // card shows above them all), so its chunk is fetched with the page and a
+  // press opens it at once. One fetch for the page's life.
+  createEffect(() => {
+    if (session()) preloadCreateProfile();
+  });
 
   return (
     <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">

@@ -4,6 +4,7 @@ export { CheckEmailView, type CheckEmailPurpose, type CheckEmailStatus } from ".
 export { ConfirmLinkPage, type ConfirmLinkPurpose, type ConfirmOutcome } from "./ConfirmLinkPage";
 export { CreateProfileForm } from "./CreateProfileForm";
 export { DialogActions, type DialogActionsProps } from "./DialogActions";
+export { DismissButton } from "./DismissButton";
 export { PasskeysView } from "./PasskeysView";
 export { describePasskeyError, type PasskeyCeremony } from "./passkey-errors";
 export { ProfileOnboarding } from "./ProfileOnboarding";

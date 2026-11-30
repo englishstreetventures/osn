@@ -7,9 +7,10 @@ import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Chip } from "@shared/ui/ui/chip";
 import { Dialog, DialogDescription } from "@shared/ui/ui/dialog";
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { Skeleton } from "@shared/ui/ui/skeleton";
+import { createMemo, createSignal, For, Show } from "solid-js";
 
-import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
+import { openCreateProfile } from "../lib/create-profile";
 import { switching } from "../lib/profile-switch";
 import { getTokenClaims } from "../lib/utils";
 import { ProfileAvatar } from "./Avatars";
@@ -27,9 +28,16 @@ import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
  * the reader's back, so its row never offers it, as the current device's
  * session row offers no Revoke.
  *
+ * While the list has not landed, one row's placeholder stands for the profile
+ * in use, at that row's height, so "Add a profile" does not move when the
+ * rows arrive.
+ *
  * Delete asks first, in the app's sheet; osn-api asks for no step-up to
  * delete a profile. It is held while a profile switch runs, which could be
- * switching to the very profile. Deleting refetches the session, which starts
+ * switching to the very profile, and the sheet's own "Delete profile" asks
+ * the same again as it is pressed, since the profile in use can change while
+ * the sheet is open (a switch in another tab). The sheet keeps the profile it
+ * names while it closes, so its title never empties as it leaves. Deleting refetches the session, which starts
  * a new page-cache scope (`page-cache.ts`): every cached page reads again, so
  * no list keeps a connection to the profile that went. A refusal says why in
  * a toast, the copy map's sentence after the lead; osn-api answers a `400`
@@ -39,6 +47,9 @@ import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
 export function ProfilesSection() {
   const { session, profiles, activeProfileId, deleteProfile, refetchProfiles } = useAuth();
   const all = () => profiles() ?? [];
+  // `undefined` until the first list lands; `null` when it failed, which the
+  // shell's notice says.
+  const loading = () => profiles() === undefined;
   const inUse = createMemo(
     () => activeProfileId() ?? getTokenClaims(session()?.accessToken ?? null).profileId,
   );
@@ -46,14 +57,21 @@ export function ProfilesSection() {
     all().length > 1 && inUse() !== null && profile.id !== inUse();
 
   const [target, setTarget] = createSignal<PublicProfile | null>(null);
+  const [confirming, setConfirming] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
 
-  // "Add a profile" opens at once on a press.
-  onMount(preloadCreateProfile);
+  function askToDelete(profile: PublicProfile) {
+    setTarget(profile);
+    setConfirming(true);
+  }
 
   async function confirmDelete() {
     const profile = target();
     if (!profile || deleting()) return;
+    if (switching() || !mayDelete(profile)) {
+      setConfirming(false);
+      return;
+    }
     setDeleting(true);
     try {
       await deleteProfile(profile.id);
@@ -63,7 +81,7 @@ export function ProfilesSection() {
       if (statusOf(err) === 400) void refetchProfiles();
     } finally {
       setDeleting(false);
-      setTarget(null);
+      setConfirming(false);
     }
   }
 
@@ -76,7 +94,13 @@ export function ProfilesSection() {
         Each profile has its own handle, connections and organisations. Switch between them from the
         account menu.
       </p>
-      <ul class="flex flex-col gap-2">
+      <ul class="flex flex-col gap-2" aria-busy={loading() || undefined}>
+        <Show when={loading()}>
+          {/* The profile in use's row: no Delete, so one height at every width. */}
+          <li>
+            <Skeleton standsFor="row" height={17.5} />
+          </li>
+        </Show>
         <For each={all()}>
           {(profile) => (
             <li>
@@ -102,7 +126,7 @@ export function ProfilesSection() {
                     class="h-7 shrink-0 max-md:h-10"
                     aria-label={`Delete @${profile.handle}`}
                     disabled={switching()}
-                    onClick={() => setTarget(profile)}
+                    onClick={() => askToDelete(profile)}
                   >
                     Delete
                   </Button>
@@ -122,23 +146,20 @@ export function ProfilesSection() {
       </Button>
 
       <Dialog
-        open={target() !== null}
+        open={confirming()}
         onOpenChange={(open) => {
-          if (!open && !deleting()) setTarget(null);
+          if (!open && !deleting()) setConfirming(false);
         }}
       >
         <ResponsiveDialogContent dismissible={!deleting()}>
           <AuthHeader host="dialog" title={`Delete @${target()?.handle ?? ""}?`} />
-          <div class="flex flex-col gap-2 p-4">
+          <div class="p-4">
             <DialogDescription>
-              Its connections, blocks and place in any organisation go with it. This can't be
-              undone.
+              Its connections, blocks and place in any organisation go with it. A profile that owns
+              an organisation can't be deleted. This can't be undone.
             </DialogDescription>
-            <p class="text-muted-foreground text-body">
-              A profile that owns an organisation can't be deleted.
-            </p>
           </div>
-          <DialogActions onCancel={() => setTarget(null)} cancelDisabled={deleting()}>
+          <DialogActions onCancel={() => setConfirming(false)} cancelDisabled={deleting()}>
             <Button
               type="button"
               variant="destructive"

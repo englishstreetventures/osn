@@ -37,8 +37,9 @@ export function MobileNav() {
       class="border-border bg-background pb-safe px-safe fixed inset-x-0 bottom-0 z-40 border-t md:hidden"
     >
       {/* Column count is derived, not hardcoded, but Tailwind only sees static
-          class names — so the map below is the allow-list of supported widths.
-          Adding a sixth NAV_ITEM means adding `grid-cols-6` here. */}
+          class names — so `GRID_COLS` above is the allow-list of supported
+          counts. A sixth NAV_ITEM means adding
+          `6: "grid-cols-[repeat(6,minmax(min-content,1fr))]"` there. */}
       <div class={clsx("grid h-14", gridCols(NAV_ITEMS.length))}>
         <For each={NAV_ITEMS}>
           {(item) => {

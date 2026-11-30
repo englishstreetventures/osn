@@ -1,5 +1,7 @@
+import { DismissButton } from "@osn/auth-ui/DismissButton";
 import { clsx } from "@shared/ui/lib/utils";
-import { Button, buttonVariants } from "@shared/ui/ui/button";
+import { buttonVariants } from "@shared/ui/ui/button";
+import { Card } from "@shared/ui/ui/card";
 import { A } from "@solidjs/router";
 import { createResource, createSignal, Show } from "solid-js";
 
@@ -65,19 +67,12 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
           the only thing that knows whether the status read cleared it to
           render, and a wrapper outside it would leave dead vertical space on
           every route for the accounts that already have codes. */}
-      <div class="border-border bg-muted/40 mt-6 flex flex-col gap-2 rounded-md border p-3 md:mt-8">
+      {/* A card standing alone above the page: the 16px corner, on the sunk
+          fill the tinted box it replaces drew. */}
+      <Card variant="muted" padding="sm" class="mt-6 flex flex-col gap-2 md:mt-8">
         <div class="flex items-start justify-between gap-2">
           <span class="font-medium">Set up recovery codes</span>
-          {/* 28px from `md`, the rail's square; 40px below it, the touch floor. */}
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-7 w-7 shrink-0 max-md:h-10 max-md:w-10"
-            onClick={dismiss}
-            aria-label="Dismiss"
-          >
-            <CloseIcon />
-          </Button>
+          <DismissButton onClick={dismiss} />
         </div>
         <p class="text-muted-foreground text-body">
           If you lose your passkey, a recovery code gets you back into {PRODUCT_NAME} without your
@@ -91,25 +86,7 @@ export function RecoveryCodesPrompt(props: { profileId: string }) {
             Go to Security settings
           </A>
         </div>
-      </div>
+      </Card>
     </Show>
-  );
-}
-
-/** A cross, 14px (DESIGN.md §Icons): an inline SVG, never a font glyph. */
-function CloseIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="2"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      class="h-3.5 w-3.5"
-    >
-      <path d="M18 6 6 18M6 6l12 12" />
-    </svg>
   );
 }

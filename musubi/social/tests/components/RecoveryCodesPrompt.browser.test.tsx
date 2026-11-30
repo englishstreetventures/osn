@@ -9,7 +9,8 @@ import "../../src/App.css";
  * The recovery-codes prompt's two controls on a phone, in a real browser: the
  * dismiss and "Go to Security settings" are 40px tall below `md`, the touch
  * floor (DESIGN.md §Responsive layout), and the dismiss is as wide. Layout
- * takes a browser; `RecoveryCodesPrompt.test.tsx` holds when it shows.
+ * takes a browser; `RecoveryCodesPrompt.test.tsx` holds when it shows. The
+ * prompt is shot in both schemes into `e2e-artifacts/musubi-profiles/`.
  */
 
 vi.mock("../../src/lib/authClients", () => ({
@@ -19,6 +20,9 @@ vi.mock("../../src/lib/authClients", () => ({
 }));
 
 import { RecoveryCodesPrompt } from "../../src/components/RecoveryCodesPrompt";
+
+/** Relative to this file: the repository's `e2e-artifacts/`. */
+const SHOTS = "../../../../e2e-artifacts/musubi-profiles";
 
 afterEach(() => {
   cleanup();
@@ -36,4 +40,9 @@ it("draws its dismiss and its link 40px tall at 390px", async () => {
   expect(dismiss.getBoundingClientRect().height).toBe(40);
   expect(dismiss.getBoundingClientRect().width).toBe(40);
   expect(link.getBoundingClientRect().height).toBe(40);
+  for (const theme of ["light", "dark"] as const) {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    await page.screenshot({ path: `${SHOTS}/recovery-prompt-390-${theme}.png` });
+  }
+  document.documentElement.classList.remove("dark");
 });

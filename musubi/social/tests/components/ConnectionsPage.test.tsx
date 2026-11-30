@@ -4,7 +4,7 @@ import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the graph client before importing the page under test so the
 // page's `graphClient` reference picks up the mocked implementation.
@@ -83,7 +83,19 @@ async function renderConnectionsPage() {
   return result;
 }
 
+// happy-dom reports every element's `animationName` as "", which Kobalte's
+// presence reads as an exit animation still running, so a closed dialog would
+// stay mounted. With every animation `none`, as under reduced motion, a closed
+// dialog unmounts at once, as it does in a browser once its exit has run.
+let noMotion: HTMLStyleElement | undefined;
+beforeEach(() => {
+  noMotion = document.createElement("style");
+  noMotion.textContent = "* { animation-name: none; }";
+  document.head.append(noMotion);
+});
+
 afterEach(() => {
+  noMotion?.remove();
   vi.restoreAllMocks();
   cleanup();
   vi.clearAllMocks();

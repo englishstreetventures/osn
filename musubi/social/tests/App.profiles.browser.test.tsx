@@ -48,6 +48,8 @@ const control = vi.hoisted(() => ({
   refetches: 0,
   /** When set, `deleteProfile` rejects with it. */
   deleteFails: null as unknown,
+  /** When set, `createProfile` rejects with it. */
+  createFails: null as unknown,
   /** When true, `createProfile` and `deleteProfile` wait on `release`. */
   hold: false,
   release: null as null | (() => void),
@@ -103,6 +105,7 @@ vi.mock("@osn/client/solid", async () => {
         }),
       createProfile: (handle: string, displayName?: string) => {
         control.created.push([handle, displayName]);
+        if (control.createFails) return Promise.reject(control.createFails);
         const made: Profile = {
           id: `usr_${handle}`,
           handle,
@@ -188,8 +191,11 @@ function renderApp(path: string) {
 }
 
 /** Signed in as alice, with `list`, the active id known or not. */
-function signIn(list: Profile[], options: { active?: string | null; sub?: boolean } = {}) {
-  control.set!.profiles(list);
+function signIn(
+  list: Profile[] | undefined,
+  options: { active?: string | null; sub?: boolean } = {},
+) {
+  control.set!.profiles(list as Profile[]);
   control.set!.active(options.active === undefined ? ALICE.id : options.active);
   control.set!.token(
     tokenFor(options.sub === false ? { handle: "alice" } : { sub: ALICE.id, handle: "alice" }),
@@ -242,6 +248,7 @@ beforeEach(() => {
   control.deleted.length = 0;
   control.refetches = 0;
   control.deleteFails = null;
+  control.createFails = null;
   control.heldSwitch = null;
   control.hold = false;
   control.release = null;
@@ -392,6 +399,22 @@ describe("the account menu's Add a profile", () => {
     await waitFor(() => expect(document.activeElement).toBe(trigger("header")));
   }, 30_000);
 
+  it("closes on Escape again once a create is refused", async () => {
+    control.createFails = Object.assign(new Error(""), { status: 400, code: "invalid_request" });
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await within(dialog).findByRole("alert");
+    await userEvent.keyboard("{Escape}");
+    await noDialog();
+  }, 30_000);
+
   it("closes a sheet left open when the session ends, so the next sign-in does not reopen it", async () => {
     await page.viewport(1440, 900);
     renderApp("/");
@@ -506,6 +529,65 @@ describe("Settings' profiles", () => {
     await noDialog();
     expect(control.deleted).toEqual(["usr_alice_work"]);
   }, 30_000);
+
+  it("keeps the profile it names in the title while the confirmation closes", async () => {
+    await page.viewport(390, 844);
+    renderApp("/settings");
+    await topBarChunks();
+    const section = await profilesSection();
+    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    await settle();
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    // Mid-exit: the sheet is still on the page, sliding out, and still names the profile.
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Delete @alice_work?");
+    await noDialog();
+  }, 30_000);
+
+  it("deletes nothing when the profile it names became the one in use while it was open", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
+    const confirm = await waitFor(() =>
+      screen.getByRole("dialog", { name: "Delete @alice_work?" }),
+    );
+    // Another tab switched to it.
+    control.set!.active(WORK.id);
+    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
+    await noDialog();
+    expect(control.deleted).toEqual([]);
+  }, 30_000);
+
+  it.each([320, 1440])(
+    "holds the profile in use's place with a placeholder of its height while the list loads (%ipx)",
+    async (width) => {
+      signIn(undefined);
+      await page.viewport(width, 900);
+      renderApp("/settings");
+      await (width < 768 ? topBarChunks() : railChunks());
+      const section = await profilesSection();
+      const list = section.querySelector("ul")!;
+      expect(list.getAttribute("aria-busy")).toBe("true");
+      const placeholder = list.querySelector("li")!.getBoundingClientRect().height;
+      const add = within(section).getByRole("button", { name: "Add a profile" });
+      // From the list's top: the add-a-profile card above the tabs arrives with
+      // a one-profile list too, and moves the whole card.
+      const addTop = add.getBoundingClientRect().top - list.getBoundingClientRect().top;
+
+      control.set!.profiles([ALICE]);
+      await waitFor(() => expect(within(section).getAllByRole("listitem")).toHaveLength(1));
+      await waitFor(() => expect(list.getAttribute("aria-busy")).toBeNull());
+      const row = within(section).getByRole("listitem").getBoundingClientRect().height;
+      expect(Math.abs(row - placeholder)).toBeLessThanOrEqual(0.5);
+      const addTopNow = add.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      expect(Math.abs(addTopNow - addTop)).toBeLessThanOrEqual(0.5);
+    },
+    30_000,
+  );
 
   it("keeps the row and says why when the delete is refused, and lists again after a 400", async () => {
     const failed = vi.spyOn(toast, "error");
