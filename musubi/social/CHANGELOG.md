@@ -1,5 +1,13 @@
 # @osn/social
 
+## 0.30.4
+
+### Patch Changes
+
+- 9103e4a: Tests that polled a spy with `vi.waitFor` now await a promise the mock resolves when it is called, then check the call count once: `RecoveryCodesPrompt` (whose two quiet cases now settle the status answer before checking the prompt is absent), `OnboardingGate` and `RecoveryLoginForm`. No shipped code changes.
+- Updated dependencies [9103e4a]
+  - @osn/auth-ui@7.3.1
+
 ## 0.30.3
 
 ### Patch Changes
