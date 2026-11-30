@@ -1096,6 +1096,19 @@ describe("CheckEmailView — the link limit", () => {
     ).toBeTruthy();
   });
 
+  it("names one link as one", () => {
+    render(() => (
+      <CheckEmailView
+        email={EMAIL}
+        purpose="recovery"
+        status="waiting"
+        linkLimit={1}
+        onResend={() => {}}
+      />
+    ));
+    expect(limitLine()?.textContent).toBe("We can send up to 1 link for this request.");
+  });
+
   it("draws no line when the host gives no limit", () => {
     render(() => (
       <CheckEmailView email={EMAIL} purpose="recovery" status="waiting" onResend={() => {}} />

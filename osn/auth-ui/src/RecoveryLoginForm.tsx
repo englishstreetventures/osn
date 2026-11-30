@@ -35,7 +35,14 @@ import { describePasskeyError } from "./passkey-errors";
 import { storedWait, writeStoredWait, type Waiting } from "./pending-recovery";
 import type { RunPasskeyRegistration } from "./StepUpDialog";
 import { TurnstileWidget, turnstileEnabled } from "./TurnstileWidget";
-import { NoPasskeyHelp, StepLink, stepAction, ViewStep } from "./ViewParts";
+import {
+  NoPasskeyHelp,
+  PASSKEY_ADDED_HEADING,
+  PASSKEY_ADDED_LINE,
+  StepLink,
+  stepAction,
+  ViewStep,
+} from "./ViewParts";
 
 /**
  * Every way back into an account that is not a passkey.
@@ -212,7 +219,7 @@ const REFRESH_LEAD_MS = 30_000;
 const MIN_RETRY_GAP_MS = 2_000;
 
 export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
-  const { adoptSession, refreshHeldSession, logout } = useAuth();
+  const { adoptSession, refreshHeldSession } = useAuth();
 
   // Read as the form is built, so the chooser is drawn once, with the right
   // action, and focus put on it stays; a test still toggles the mock between
@@ -554,18 +561,13 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   }
 
   /**
-   * Ends a held session on the server too, before the form lets it go: the
-   * cookie would otherwise keep it, able to add a passkey, for the rest of its
-   * fifteen minutes. A failure leaves it to run out.
+   * "Start again" from the enrolment step, after a passkey that failed. The
+   * held session is dropped here and runs out on the server: `/logout` would
+   * end whatever session the browser's one cookie names, which by now may be
+   * another tab's sign-in (`@osn/client`'s `endSession` refuses it for the
+   * same reason).
    */
-  function endHeldOnServer() {
-    if (held() === null) return;
-    void logout().catch(() => {});
-  }
-
-  /** "Start again" from the enrolment step, after a passkey that failed. */
   function startAgain() {
-    endHeldOnServer();
     restart();
   }
 
@@ -574,6 +576,9 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     if (busy()) return;
     setBusy(true);
     setError(null);
+    // An emailed link's poll still out from an earlier wait can move the form
+    // to the enrolment step meanwhile; this answer then writes nothing.
+    const mine = epoch;
     try {
       const result = await props.client.loginWithRecoveryCode({
         identifier: identifier().trim(),
@@ -584,6 +589,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     } catch (err) {
       // The server answers a wrong identifier and a wrong code alike, so the
       // sentence names both and blames neither; a 429 says to wait.
+      if (mine !== epoch || view() !== "code") return;
       const line = fieldError(describeAuthError(err, "recovery"), err);
       setError(line);
       // A refused code goes, with focus back in its field for the next one;
@@ -643,6 +649,9 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     setError(null);
     // What the session will be for, as sent: the field may change meanwhile.
     const sentFor = identifier().trim();
+    // An emailed link's poll still out from an earlier wait can hold a session
+    // meanwhile; a refusal then writes nothing on the step it moved to.
+    const mine = epoch;
     let emptied = false;
     try {
       beginRestricted(
@@ -650,6 +659,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
         sentFor,
       );
     } catch (err) {
+      if (mine !== epoch || view() !== "totp") return;
       // Email or @handle plus a code, refused alike whichever was wrong.
       const line = fieldError(describeAuthError(err, "recovery"), err);
       // A refused code goes, and so does one that got no answer: the server
@@ -814,13 +824,18 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     };
   };
 
-  /** Leave on the question: the session ends here and on the server, then the dialog. */
+  /**
+   * Leave on the question: the held session is dropped here, as Start again
+   * drops it, the grants stop before anything else runs, and the dialog goes.
+   * The question stays on screen as the sheet leaves, so its height does not
+   * jump mid-slide; the dialog's content goes with it.
+   */
   function leave() {
     if (props.host !== "dialog") return;
-    endHeldOnServer();
-    // The chooser goes back behind the closing dialog, so a fast reopen never
-    // shows the old step, and the grants stop before anything else runs.
-    restart();
+    epoch += 1;
+    clearTimeout(expiryTimer);
+    setHeld(null);
+    setCode("");
     props.onDismiss();
   }
 
@@ -1016,6 +1031,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       type="email"
                       autocomplete="email"
                       autocapitalize="none"
+                      spellcheck={false}
                       data-step-focus
                       value={email()}
                       onInput={(e) => typed(setEmail)(e.currentTarget.value)}
@@ -1170,12 +1186,9 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
               {/* Not "back in": the person is still signed out until they sign
                   in with it. */}
               <h3 tabindex="-1" data-step-focus class={stepHeading}>
-                Passkey added
+                {PASSKEY_ADDED_HEADING}
               </h3>
-              <p class={line}>
-                You're not signed in yet. Sign in with your new passkey to finish, which also checks
-                that it works.
-              </p>
+              <p class={line}>{PASSKEY_ADDED_LINE}</p>
             </>
           ),
         })}

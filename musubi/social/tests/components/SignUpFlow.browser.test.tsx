@@ -553,8 +553,12 @@ describe("the passkey step", () => {
     refreshHeldSession.mockRejectedValue(Object.assign(new Error("refused"), { refused: true }));
     await userEvent.click(within(dialog).getByRole("button", { name: "Add a passkey" }));
 
-    await within(dialog).findByRole("heading", { name: "Your passkey is added" });
-    expect(within(dialog).getByText("Sign in with it to finish.")).toBeTruthy();
+    await within(dialog).findByRole("heading", { name: "Passkey added" });
+    expect(
+      within(dialog).getByText(
+        "You're not signed in yet. Sign in with your new passkey to finish.",
+      ),
+    ).toBeTruthy();
     expect(hoisted.registration.passkeyRegisterComplete).toHaveBeenCalledTimes(1);
     expect(adoptSession).not.toHaveBeenCalled();
     expect(within(dialog).queryByRole("button", { name: "Try again" })).toBeNull();
@@ -590,8 +594,12 @@ describe("the passkey step", () => {
     const dialog = await sheet(REGISTER);
     await userEvent.click(await within(dialog).findByRole("button", { name: "Add a passkey" }));
 
-    await within(dialog).findByRole("heading", { name: "Your passkey is added" });
-    expect(within(dialog).getByText("Sign in with it to finish.")).toBeTruthy();
+    await within(dialog).findByRole("heading", { name: "Passkey added" });
+    expect(
+      within(dialog).getByText(
+        "You're not signed in yet. Sign in with your new passkey to finish.",
+      ),
+    ).toBeTruthy();
     expect(hoisted.registration.passkeyRegisterBegin).not.toHaveBeenCalled();
     expect(localStorage.getItem("osn.signup.enrolling")).toBeNull();
   });
@@ -602,8 +610,12 @@ describe("the passkey step", () => {
     refreshHeldSession.mockResolvedValue({ held: true, session: sessionWith(RESTRICTED) });
     await userEvent.click(within(dialog).getByRole("button", { name: "Add a passkey" }));
 
-    await within(dialog).findByRole("heading", { name: "Your passkey is added" });
-    expect(within(dialog).getByText("Sign in with it to finish.")).toBeTruthy();
+    await within(dialog).findByRole("heading", { name: "Passkey added" });
+    expect(
+      within(dialog).getByText(
+        "You're not signed in yet. Sign in with your new passkey to finish.",
+      ),
+    ).toBeTruthy();
     expect(hoisted.registration.passkeyRegisterComplete).toHaveBeenCalledTimes(1);
     expect(adoptSession).not.toHaveBeenCalled();
   });

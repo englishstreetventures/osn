@@ -18,7 +18,8 @@ import "../../src/App.css";
  *   where it has none, and never on `<body>`;
  * - a refused code empties the code field;
  * - with a recovery session held, Cancel, Escape and a press outside ask
- *   before leaving it, and Leave ends it;
+ *   before leaving it, focus moving outside asks nothing, and Leave closes
+ *   the dialog without ending the cookie's session;
  * - once a passkey is added the screen says "Passkey added", and sign-in opens
  *   with the identifier filled in;
  * - the recovery chooser's action is "Email me a link", and the recovery-code
@@ -266,6 +267,19 @@ describe("an error line", () => {
     expect(within(dialog).queryByRole("alert")).toBeNull();
   });
 
+  it("goes as the address for an emailed link is typed in", async () => {
+    hoisted.recovery.emailRecoveryBegin.mockRejectedValue(refused());
+    mount();
+    const dialog = await openRecovery();
+    await userEvent.click(button(dialog, "Email me a link"));
+    const address = field(dialog, "Email address on the account");
+    await userEvent.fill(address, "ada@example.com");
+    await userEvent.click(button(dialog, "Send the link"));
+    await within(dialog).findByRole("alert");
+    await userEvent.type(address, "x");
+    expect(within(dialog).queryByRole("alert")).toBeNull();
+  });
+
   it("empties a refused authenticator code, puts focus in its first box, and goes on the next digit", async () => {
     hoisted.recovery.totpRecoveryComplete.mockRejectedValue(refused());
     mount();
@@ -323,6 +337,15 @@ describe("a held recovery session", () => {
       within(dialog).getByRole("heading", { name: "Add a passkey to get back in" });
     expect(document.activeElement).toBe(enrolHeading());
 
+    // Focus moving outside the sheet asks nothing.
+    const outside = document.createElement("button");
+    document.body.append(outside);
+    outside.focus();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(enrolHeading()).toBeTruthy();
+    expect(within(dialog).queryByRole("heading", { name: "Leave without a passkey?" })).toBeNull();
+    outside.remove();
+
     await userEvent.click(button(dialog, "Cancel"));
     const question = within(dialog).getByRole("heading", { name: "Leave without a passkey?" });
     expect(screen.getByRole("dialog", { name: RECOVER })).toBe(dialog);
@@ -350,7 +373,9 @@ describe("a held recovery session", () => {
 
     await userEvent.click(button(dialog, "Leave"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(logout).toHaveBeenCalledOnce();
+    // Never `/logout`: it ends whatever session the browser's cookie names,
+    // which may be another tab's sign-in by now.
+    expect(logout).not.toHaveBeenCalled();
 
     setOpen(true);
     const reopened = await sheet(SIGN_IN);
@@ -375,10 +400,9 @@ describe("a held recovery session", () => {
 });
 
 describe("the recovery chooser", () => {
-  it("makes the emailed link its action, and the recovery code a code field", async () => {
+  it("makes the recovery code a code field", async () => {
     mount();
     const dialog = await openRecovery();
-    expect(footerRow(dialog)).toEqual(["Cancel", "Email me a link"]);
     await userEvent.click(button(dialog, "Use a recovery code"));
     const code = field(dialog, "Recovery code");
     expect(code.getAttribute("autocapitalize")).toBe("none");
@@ -405,6 +429,11 @@ describe("a browser that cannot use passkeys", () => {
     within(recovering).getByText(/this browser can't add one/);
     expect(recovering.textContent).not.toMatch(/WebAuthn|FIDO2|QR|ceremony|cross-device/i);
     expect(footerRow(recovering)).toEqual(["Cancel", "Use a recovery code"]);
+    // Focus at each view change here too: the action, where neither view has a field.
+    expect(document.activeElement).toBe(button(recovering, "Use a recovery code"));
+    await userEvent.click(button(recovering, "Back to sign in"));
+    const back = await sheet(SIGN_IN);
+    expect(document.activeElement).toBe(button(back, "Use a recovery code instead"));
   });
 });
 
@@ -480,15 +509,21 @@ describe("each screen", () => {
       await userEvent.click(button(dialog, "Back"));
       await userEvent.click(button(dialog, "Back to sign in"));
 
-      // A session that ends a moment after it starts, for the timed-out step.
-      dialog = await reachEnrolment("@ada", 4_000);
+      dialog = await reachEnrolment("@ada");
       await shot("enrol", dialog);
       await userEvent.click(button(dialog, "Cancel"));
+      within(dialog).getByRole("heading", { name: "Leave without a passkey?" });
       await shot("leave", dialog);
+      await userEvent.click(button(dialog, "Leave"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      setOpen(true);
+
+      // A session that ends a moment after it starts, for the timed-out step.
+      dialog = await reachEnrolment("@ada", 1_500);
       await within(dialog).findByRole(
         "heading",
         { name: "That recovery session timed out" },
-        { timeout: 6_000 },
+        { timeout: 4_000 },
       );
       await shot("expired", dialog);
       await userEvent.click(button(dialog, "Start again"));

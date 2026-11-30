@@ -8,7 +8,7 @@ export { PasskeysView } from "./PasskeysView";
 export { describePasskeyError, type PasskeyCeremony } from "./passkey-errors";
 export { ProfileOnboarding } from "./ProfileOnboarding";
 export { RecoveryCodesView } from "./RecoveryCodesView";
-export { hasPendingRecovery, RecoveryLoginForm } from "./RecoveryLoginForm";
+export { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";
 export { Register } from "./Register";
 export { SecurityEventsBanner } from "./SecurityEventsBanner";
 export { SessionsView } from "./SessionsView";

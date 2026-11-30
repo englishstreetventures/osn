@@ -382,7 +382,7 @@ export function CheckEmailView(props: CheckEmailViewProps) {
       <Show when={!expired() && props.linkLimit}>
         {(limit) => (
           <p class="text-ui-sm text-ui-ink-secondary leading-ui-snug">
-            We can send up to {limit()} links for this request.
+            We can send up to {limit()} {limit() === 1 ? "link" : "links"} for this request.
           </p>
         )}
       </Show>

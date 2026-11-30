@@ -54,7 +54,7 @@ Musubi's own dialogs take their header and footer from it (`AuthHeader`,
 | --- | --- | --- |
 | `SignIn` | `client` (`LoginClient`), `recoveryClient`, `productName`, `host`: `"dialog"` with `onCancel`, or `"page"` with an optional `onCancel` and `cancelLabel`; `registrationClient` and `runPasskeyRegistration` (both, or recovery offers the recovery code only); `turnstileSiteKey`; `onSuccess`; `onCreateAccount` (the host's create-account view; given, the passkey form ends with "No account yet? Create one"); `onHoldChange` (told when the recovery view starts and stops holding a recovery session, §6 Cancel: a dialog host passes `dismissible={hold === null}` and runs `hold.cancel` on Escape and a press outside; a page host takes away its own ways off the view) | `AuthProvider`, `Toaster`; the `Dialog`'s context with `host="dialog"` |
 | `Register` | `client` (`RegistrationClient`), `productName`, `legal` (`termsHref` and `privacyHref`, the host's own terms of service and privacy notice), `onCancel`, `host`: `"dialog"`, or `"page"` with an optional `cancelLabel`; `turnstileSiteKey`; `onSuccess`; `onSignIn` (the host's sign-in; given, the details step ends with "Already have an account? Sign in", and the two signed-out ends' Sign in goes there rather than to `onCancel`) | `AuthProvider` (`adoptSession`, `refreshHeldSession`), `Toaster`; the `Dialog`'s context with `host="dialog"` |
-| `RecoveryLoginForm` | `client` (`RecoveryClient`), `host`: `"dialog"` with `onDismiss` (the dialog's Cancel), or `"page"`; `registrationClient` and `runPasskeyRegistration`; `turnstileSiteKey`, `productName`; `onSuccess`, `onCancel` (back to sign-in; once a passkey is added, called with the identifier the recovery was granted for), `onHoldChange` | `AuthProvider` (`adoptSession`, `refreshHeldSession`, `logout`) |
+| `RecoveryLoginForm` | `client` (`RecoveryClient`), `host`: `"dialog"` with `onDismiss` (the dialog's Cancel), or `"page"`; `registrationClient` and `runPasskeyRegistration`; `turnstileSiteKey`, `productName`; `onSuccess`, `onCancel` (back to sign-in; once a passkey is added, called with the identifier the recovery was granted for), `onHoldChange` | `AuthProvider` (`adoptSession`, `refreshHeldSession`) |
 | `PasskeysView` | `client`, `stepUpClient`; `profileId` and `runPasskeyRegistration` (both, or "Add a passkey" is hidden); `runPasskeyCeremony`, `totpClient`, `passkeyOnly`; `read` (a `SettingsRead` of the list, or the view reads `client.list()` itself) | — |
 | `TotpView` | `client` (`TotpClient`), `stepUpClient`; `runPasskeyCeremony`, `passkeyOnly`; `read` (of the status) | `Toaster` |
 | `RecoveryCodesView` | `client`, `stepUpClient`, `productName`; `runPasskeyCeremony`, `totpClient`, `passkeyOnly`, `onSaved`; `read` (of the count) | — |
@@ -132,7 +132,7 @@ the title weight 500):
 | "(this device)" | `text-ui-xs text-ui-accent-ink` | `SessionsView` |
 | Field hints | `Field`'s hint, `text-ui-xs` in the secondary ink | the handle in `Register` and `CreateProfileForm` (one `HANDLE_HINT`, `src/handle-copy.ts`), `Register`'s date of birth |
 | Names in a row | `text-ui-ink text-ui-base font-medium`; the banner's headlines `text-ui-sm` | `PasskeysView`, `TotpView`, `SessionsView`, `SecurityEventsBanner` |
-| Codes | `font-ui-mono text-ui-sm` | `RecoveryCodesView`'s list, `TotpView`'s setup key. Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 16 characters in four groups, is an `Input` in a `Field` with `Input`'s `code` face (mono, wide tracking), checked character by character as `ConfirmLinkPage`'s typed number is |
+| Codes | `font-ui-mono text-ui-sm` | `RecoveryCodesView`'s list, `TotpView`'s setup key. Every six-digit code is typed into `OtpInput`'s boxes, at the contract's `text-ui-md`, which Musubi maps to its title step (14px from 768px; its mobile input rule keeps 16px below). `RecoveryLoginForm`'s recovery code, 16 characters in four groups, is an `Input` in a `Field` with `Input`'s `code` face (mono), checked character by character as `ConfirmLinkPage`'s typed number is |
 
 The `@shared/ui` parts inside the views (Button, Field, Input, Label,
 OtpInput, Card and Dialog titles) take the contract steps.
@@ -478,8 +478,9 @@ three places it would meet one: `SignIn`, `Register` and `RecoveryLoginForm`'s
 chooser. The view's own lead sits in an info `Notice` (§2), then "You can:"
 and three ways forward as body copy (§3): "If this page opened inside another
 app, open it in your browser instead.", "Update this browser, then reload this
-page." and "Try again on another phone or computer." Plain words, no API name
-(WALK-signin-19), and nothing that needs the support the browser lacks: a
+page." and "Try again on another phone or computer.", each wrapped line
+hanging under its text (`list-disc pl-5`). Plain words, no API name, and
+nothing that needs the support the browser lacks: a
 phone's QR code and a plugged-in security key both run through the same
 WebAuthn API, so neither is offered.
 
@@ -510,14 +511,18 @@ way out stays open while it runs, since leaving ends the wait on this side.
 **Cancel with a recovery session held.** From the moment `RecoveryLoginForm`
 holds a restricted recovery session (the enrolment step) until it lets go,
 leaving would lose a session the person has just proved they own, and the
-emailed link or authenticator code that got it. So Cancel asks first
-(WALK-signin-9): the step gives way to the question "Leave without a
-passkey?", with the line "Your recovery session ends here. To get back in,
-you'll need to prove it's you again.", and the footer Cancel, "Leave". Cancel
-there goes back to the enrolment step; "Leave" ends the session on the server
-(`useAuth().logout()`, which posts `/logout` with the session's cookie), puts
-the chooser back behind the closing dialog and calls `onDismiss`. "Start
-again" after a failed enrolment ends the session on the server the same way.
+emailed link or authenticator code that got it. So Cancel asks first: the
+step gives way to the question "Leave without a passkey?", with the line
+"Your recovery session ends here. To get back in, you'll need to prove it's
+you again.", and the footer Cancel, "Leave". Cancel there goes back to the
+enrolment step; "Leave" drops the session here, stops its renewals and calls
+`onDismiss`, the question still on screen as the sheet leaves, so its height
+does not jump mid-slide. "Start again" after a failed enrolment drops it the
+same way. Neither ends it on the server: `/logout` ends whatever session the
+browser's one cookie names, which by then may be another tab's sign-in
+(`@osn/client`'s `endSession` refuses it for the same reason), and no route
+ends a session by its own token; the session runs out on the server within
+its fifteen minutes, and a reload never publishes it.
 The view tells its host through `onHoldChange` (§1), once as the session is
 held and once as it goes, never on a renewal: a dialog host refuses Escape, a
 press outside and a drag (`dismissible={false}`) and runs `hold.cancel`, the
@@ -556,7 +561,7 @@ own.
 | Verify | `CheckEmailView` for sign-up: the address, the request's number, the junk-mail line naming `productName` once Resend unlocks, Resend ("Sending…") and "Start again" (back to Details with the fields kept, from the first moment). After the link's reader declines or picks a wrong number the view keeps waiting, as for an address nobody was mailed, and the link's page sends the person back here to "Start again". Its error line is the copy map's sentence for a failed Resend, or "We've sent all the links we can for this sign-up. Use the newest one, or go back and start again." once the request has sent every link it may; once the link expires, "Send a new link" goes back to Details with the fields kept |
 | Passkey | "Add a passkey or security key so you can sign back in as @{handle}. This is required to finish creating your account.", the handle the server made the account under, at the ink's 500 (a poll already out when "Start again" was pressed can still make the account under the first handle, and this is where the person learns which); the enrolment's error line; "Add a passkey" ("Waiting for your passkey…"). Once the passkey is in and signing in failed in a way a retry may mend, the line "Your passkey is added, but we couldn't sign you in. Try again." and the action "Try again" ("Signing in…"), which only signs in. The step comes back after a closed dialog, a reload or a closed tab while the account's 15-minute session lasts (`osn.signup.enrolling`) |
 | Ran out | A step heading, "This sign-up ran out of time" (§3), over the line "Your account is saved, but it has no passkey yet. Sign in, choose “Lost your passkey?”, and confirm your email to add one."; "Sign in", the step's one action. The heading takes focus as the end appears. Shown when the session behind the passkey step has ended, or the browser's cookie answers for another account. Never the details again: their address has an account |
-| Added | A step heading, "Your passkey is added", over the line "Sign in with it to finish."; "Sign in with your new passkey", the action `RecoveryLoginForm`'s `enrolled` step uses for the same meaning. The heading takes focus as the end appears. Shown when the passkey is in and the browser holds no session for the account (it lapsed, or another tab renewed it away) |
+| Added | A step heading, "Passkey added", over the line "You're not signed in yet. Sign in with your new passkey to finish." (`PASSKEY_ADDED_HEADING` and `PASSKEY_ADDED_LINE` in `src/ViewParts.tsx`, `RecoveryLoginForm`'s words for the same moment); "Sign in with your new passkey", the action `RecoveryLoginForm`'s `enrolled` step uses for the same meaning. The heading takes focus as the end appears. Shown when the passkey is in and the browser holds no session for the account (it lapsed, or another tab renewed it away) |
 | Done | "You're all set. Loading {productName}…" |
 
 **`RecoveryLoginForm`**
@@ -570,7 +575,7 @@ own.
 | Authenticator | "Email or @handle", "Code from your authenticator app" and the code boxes; Continue ("Checking…"); Back. A refused code, or one that got no answer, empties the boxes and puts focus in box 1; the identifier stays |
 | Enrol | "Add a passkey to get back in", what a recovery session is; "Add a passkey" ("Waiting for your passkey…", "Try again" after an error), "Start again" after an error; Cancel asks first (above) |
 | Leave? | "Leave without a passkey?", "Your recovery session ends here. To get back in, you'll need to prove it's you again."; Cancel (back to Enrol, its line kept), "Leave" |
-| Enrolled | "Passkey added", "You're not signed in yet. Sign in with your new passkey to finish, which also checks that it works."; "Sign in with your new passkey", which opens sign-in with the identifier the session was granted for filled in (the address on the emailed link, or the "Email or @handle" sent with the authenticator code, as sent) |
+| Enrolled | "Passkey added", "You're not signed in yet. Sign in with your new passkey to finish." (`Register`'s words for the same moment); "Sign in with your new passkey", which opens sign-in with the identifier the session was granted for filled in (the address on the emailed link, or the "Email or @handle" sent with the authenticator code, as sent) |
 | Expired | "That recovery session timed out"; "Start again" |
 
 **`StepUpDialog`** — §8.
@@ -683,7 +688,7 @@ says "If that address has an account, …".
 
 | State | What shows |
 | --- | --- |
-| Waiting | "Check your email"; "We sent a link to {email}." (recovery: "If {email} has an account, a link is on its way."); the flow's line ("Open it on any device to finish signing up.", "… to get back into your account.", "… to confirm it's you.", "… to confirm your new address.") and "This page will update when you do."; the number and "Pick this number on the page the link opens." (recovery and step-up, whose pages ask the person to type it: "Type this number on the page the link opens.") when the host passes one; "We can send up to {linkLimit} links for this request." when the host passes `linkLimit` (recovery), outside the live region, until the link expires; "Resend in {n}s", disabled, with the wait's fill behind the label emptying as the seconds fall (§12), then "Resend link"; "Start again" when the host passes `onChangeEmail`, from the first moment |
+| Waiting | "Check your email"; "We sent a link to {email}." (recovery: "If {email} has an account, a link is on its way."); the flow's line ("Open it on any device to finish signing up.", "… to get back into your account.", "… to confirm it's you.", "… to confirm your new address.") and "This page will update when you do."; the number and "Pick this number on the page the link opens." (recovery and step-up, whose pages ask the person to type it: "Type this number on the page the link opens.") when the host passes one; "We can send up to {linkLimit} links for this request." ("1 link" for one) when the host passes `linkLimit` (recovery), outside the live region, until the link expires; "Resend in {n}s", disabled, with the wait's fill behind the label emptying as the seconds fall (§12), then "Resend link"; "Start again" when the host passes `onChangeEmail`, from the first moment |
 | Resend unlocked (sign-up, recovery) | As Waiting, and above Resend, from the moment the first wait ends and through every Resend after it: "Can't find it? Look in your junk or spam folder for an email about {productName}." ("Can't find it? Look in your junk or spam folder." with no `productName`). The same words whether or not the address has an account. Outside the live region, so it is never read out, and it moves no focus. It names what the email is about, not its sender: production mails from an address with no display name, and every link email's subject carries the product's name |
 | Sending | "Sending a new link…"; Resend busy, reading "Sending…"; "Start again" disabled; no error line |
 | Sent again | "We sent a new link to {email}." (recovery: "If {email} has an account, a new link is on its way."), ending "Check the number again." when a number shows |
@@ -782,7 +787,7 @@ and is announced again. Never inside a `<p>` or a `<label>`: `Notice` is a
 
 **When the line goes.** In `SignIn` and `RecoveryLoginForm`, besides the next
 action: as the person types in a field the line is about, whatever the cause,
-a rate limit included (AUI-M4); and at every change of view or step, so no
+a rate limit included; and at every change of view or step, so no
 step shows another's line. The clearing lives in each field's input handler,
 never in an effect on the value, so the view's own writes to a field (a
 refused code emptied, an identifier filled in) leave the line standing.
@@ -792,7 +797,7 @@ refused (the line marked `invalid`) is emptied, with focus in its field for
 the next one; the authenticator's boxes are emptied for a refusal and for a
 check that got no answer, since the server may have taken the code and
 refuses it again as a replay, as the step-up sheet does (§8), with focus in
-box 1 (WALK-totp-10). The identifier stays, though the server answers a wrong
+box 1. The identifier stays, though the server answers a wrong
 identifier and a wrong code alike. A rate limit or an outage keeps what was
 typed.
 
@@ -1036,7 +1041,7 @@ it lands instead is the passkeys flow's (#2052).
 
 **A view change.** Each change of view in `SignIn`, and of step in
 `RecoveryLoginForm`, puts focus in the new one, so it never stays on a button
-that has gone and falls to `<body>` (WALK-signin-5). It goes to the control
+that has gone and falls to `<body>`. It goes to the control
 the step marks (`data-step-focus`): its first field ("Email or @handle", "Email
 address on the account"); where it has none, its action (the recovery chooser's
 "Email me a link", or "Use a recovery code" where that is the action, as the
@@ -1130,7 +1135,7 @@ new view takes its words from here, and a new action adds its row here.
 | Say no to a link | "I didn't ask for this", answered by "Cancelled" | `ConfirmLinkPage` |
 | Try a failed load again | "Try again", never "Retry" | `LoadFailed` in the settings panels, `TurnstileWidget`; `Register`'s passkey step once the passkey is in |
 | Go across to the other view | "No account yet? Create one"; "Already have an account? Sign in" | `SignIn`'s passkey form, `Register`'s details step (`SwitchLine`); "Sign in" alone as the action of `Register`'s ran-out end |
-| Sign in with the passkey just added | "Sign in with your new passkey" | `RecoveryLoginForm`'s `enrolled` step (headed "Passkey added"), `Register`'s added end (headed "Your passkey is added"). `Register`'s ran-out end says "Sign in": no passkey was added there, and the sign-in leads to "Lost your passkey?" |
+| Sign in with the passkey just added | "Sign in with your new passkey", under "Passkey added" and "You're not signed in yet. Sign in with your new passkey to finish." | `RecoveryLoginForm`'s `enrolled` step, `Register`'s added end. `Register`'s ran-out end says "Sign in": no passkey was added there, and the sign-in leads to "Lost your passkey?" |
 | Leave a held recovery session | "Leave", answering "Leave without a passkey?" | `RecoveryLoginForm` |
 | Wait out a rate limit | "Try again in {n}s", the button's own label while it waits | `Register`'s Send |
 
@@ -1286,13 +1291,15 @@ As built:
   (`RecoveryLoginForm.test.tsx`, one case per way it can fail): the host
   told once as a session is held, with the footer's Cancel, and not again on
   a renewal; told it is gone when the passkey is added, on Leave, on
-  unmount, on "Start again" after a failed passkey (which ends it on the
-  server) and when it times out; Cancel asking, and Cancel and the host's
-  handler going back from the question; Leave ending it on the server and
-  putting the chooser back; a grant landing after Leave holding nothing; a
-  timeout under the question showing the timed-out step with focus on it;
-  and the identifier handed to sign-in being the one sent, not the field's
-  later value. `SignIn.test.tsx` hides a page's Cancel while one is held.
+  unmount, on "Start again" after a failed passkey and when it times out;
+  Cancel asking, and Cancel and the host's handler going back from the
+  question; nothing asked or left while the passkey call runs; Leave leaving
+  the dialog with the question still on screen and no `/logout` sent, on
+  Leave or on Start again; a grant landing after Leave holding nothing; a
+  timeout under the question showing the timed-out step with focus on it; a
+  late authenticator refusal drawing nothing once an emailed link's poll has
+  moved the form on; and the identifier handed to sign-in being the one
+  sent, not the field's later value. `SignIn.test.tsx` hides a page's Cancel while one is held.
   happy-dom drops a click inside Kobalte's dialog once timers are faked, so
   the cases in a dialog run on real time with short sessions.
 - **Error lines in the package tests.** Each view's tests plant text in a
@@ -1438,9 +1445,9 @@ As built:
   sheet; the footer reading Cancel, then Continue or "Send verification
   link", on one row inside the sheet's padding, 40px tall below `md` and 32px
   from it, Cancel painted as a `secondary` Button; "Lost your passkey?"
-  centred under the field; the recovery chooser's footer at 320px; and each
-  dialog opening with focus on itself, Tab then reaching the first field.
-  Shots in `e2e-artifacts/musubi-dialogs/`.
+  centred under the field; the recovery chooser's footer at 320px, Cancel
+  then "Email me a link"; and each dialog opening with focus on itself, Tab
+  then reaching the first field. Shots in `e2e-artifacts/musubi-dialogs/`.
   `musubi/social/tests/components/SignInFlow.browser.test.tsx` walks
   Musubi's sign-in dialog with the real `SignIn` and `RecoveryLoginForm`,
   against clients it answers for: a refused passkey's line going as the
@@ -1450,14 +1457,17 @@ As built:
   emptied with focus in box 1; focus at every view change, on the new field,
   the chooser's action and, after Back, the factor left; with a session held,
   Cancel, Escape and a press on the scrim each asking, Escape on the question
-  going back, and Leave closing the dialog and ending the session; "Passkey
-  added" and sign-in opening with "@ada" filled in and focused; the chooser's
-  footer reading Cancel, "Email me a link", and the recovery code in the code
-  face with `autocapitalize="none"` and `spellcheck="false"`; a browser that
-  cannot use passkeys told so with no jargon on sign-in and the chooser; and
-  each screen at 320 and 768px, light and dark, nothing scrolling sideways
-  and each footer pair one row. Shots in `e2e-artifacts/musubi-signin/`.
-  Verified against the bug: every case fails on the code before #2050.
+  going back, focus moving outside asking nothing, and Leave closing the
+  dialog with no `/logout` sent; "Passkey added" and sign-in opening with
+  "@ada" filled in and focused; the address for an emailed link clearing its
+  line as it is typed in; the recovery code in the code face with
+  `autocapitalize="none"` and `spellcheck="false"`; a browser that cannot use
+  passkeys told so with no jargon on sign-in and the chooser, focus on each
+  view's action; and each screen at 320 and 768px, light and dark, nothing
+  scrolling sideways and each footer pair one row. Shots in
+  `e2e-artifacts/musubi-signin/`. Verified against the bug: every case fails
+  on the code before #2050. The chooser's footer, Cancel then "Email me a
+  link", is `AuthDialogs.browser.test.tsx`'s.
 
 ## 12. Motion
 

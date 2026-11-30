@@ -132,15 +132,17 @@ osn/auth-ui/src/
 │                             (RecoveryLoginForm and TurnstileWidget are barrel-only)
 ├── AuthHeader.tsx          ← Button, DialogHeader, DialogTitle — a sign-in or create-account view's title row,
 │                             and every package dialog's: the title alone, centred
-├── ViewParts.tsx           ← Button, DialogActions — ViewStep, a step's body and its footer in a dialog,
-│                             or its action and links on a page (not exported)
-├── SignIn.tsx              ← AuthHeader, ViewStep, Button, Field, Input, Notice
-├── Register.tsx            ← AuthHeader, ViewStep, Button, Field, InfoPopover, Input, Label, Notice, UsernameInput
+├── ViewParts.tsx           ← Button, Notice, DialogActions — ViewStep, a step's body and its footer in a dialog,
+│                             or its action and links on a page; NoPasskeyHelp, what a browser that cannot
+│                             use passkeys is told; the "Passkey added" words (not exported)
+├── SignIn.tsx              ← AuthHeader, ViewStep, NoPasskeyHelp, Button, Field, Input, Notice
+├── Register.tsx            ← AuthHeader, ViewStep, NoPasskeyHelp, Button, Field, InfoPopover, Input, Label, Notice, UsernameInput
 ├── CheckEmailView.tsx      ← Button, Notice — the wait after a flow emails a link
 ├── ConfirmLinkPage.tsx     ← Button, Card, Notice — the page an emailed link opens
 ├── pairing-code.ts         ← isPairingCode: the number's format, for every view that draws one (not exported)
 ├── CreateProfileForm.tsx   ← UsernameInput, ViewStep
-├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ChangeEmailForm.tsx  ← OtpInput; the first two ViewStep, StepUpDialog AuthHeader
+├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ChangeEmailForm.tsx  ← OtpInput; the first two ViewStep, StepUpDialog AuthHeader,
+│                             RecoveryLoginForm NoPasskeyHelp
 ├── TotpView.tsx            ← OtpInput, RowPlaceholder, SettingsRow
 ├── PasskeysView.tsx  SessionsView.tsx  ← RowPlaceholder, SettingsRow
 ├── RecoveryCodesView.tsx   ← Card (the codes' well), Skeleton; AuthHeader and ViewStep for "Generate a new set?"
