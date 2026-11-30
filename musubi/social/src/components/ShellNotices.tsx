@@ -1,5 +1,4 @@
-import { InlineAction } from "@osn/auth-ui/InlineAction";
-import { describeAuthError } from "@osn/client";
+import { LoadFailed } from "@osn/auth-ui/LoadFailed";
 import { useAuth } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
@@ -25,7 +24,7 @@ import { LOAD_FAILED } from "./ShellFrame";
  *
  * **Profiles failed.** The account's profile list did not load. The shell
  * keeps the last list it had; this says the list is stale, and offers to list
- * again.
+ * again, in `@osn/auth-ui`'s failed-load line, as the Security views do.
  *
  * **Sign-in failed to load.** Signed out, the sign-in and create-account
  * dialogs' chunk did not load, so every Sign in stays invisible; this says to
@@ -91,35 +90,15 @@ export function ShellNotices() {
             </Notice>
           </Show>
           <Show when={listFailed() !== undefined}>
-            <Notice tone="danger" size="inline" alert>
-              {["Your profiles didn't load.", failureDetail(listFailed())]
-                .filter(Boolean)
-                .join(" ")}{" "}
-              {/* Gone while a retry is out, so clicks never stack up requests
-                against the rate limit the line may be naming. */}
-              <Show when={!profiles.loading}>
-                <InlineAction onClick={() => void refetchProfiles()}>Try again</InlineAction>
-              </Show>
-            </Notice>
+            <LoadFailed
+              lead="Your profiles didn't load."
+              error={listFailed()}
+              onRetry={() => void refetchProfiles()}
+              retrying={profiles.loading}
+            />
           </Show>
         </div>
       </Show>
     </>
   );
-}
-
-/**
- * The copy map's sentence, only when it says more than "didn't load" beside
- * a Try again: a `429` says to wait, status `0` to check the connection.
- */
-function failureDetail(err: unknown): string | undefined {
-  let status: unknown;
-  try {
-    status =
-      typeof err === "object" && err !== null ? (err as { status?: unknown }).status : undefined;
-  } catch {
-    // A throwing getter is not a status.
-    return undefined;
-  }
-  return status === 429 || status === 0 ? describeAuthError(err) : undefined;
 }

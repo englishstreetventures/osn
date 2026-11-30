@@ -1,4 +1,3 @@
-import { InlineAction } from "@osn/auth-ui/InlineAction";
 import {
   type AppStepUpRequest,
   describeAuthError,
@@ -8,7 +7,7 @@ import {
 import { useAuth } from "@osn/client/solid";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { A, useParams } from "@solidjs/router";
 import { createResource, createSignal, Match, Show, Switch, type JSX } from "solid-js";
 
@@ -221,7 +220,7 @@ export function ConfirmRequestPage() {
           <Match when={request.state === "errored"}>
             <Notice tone="danger" size="inline" alert>
               This request didn't load.{loadDetail(request.error)}{" "}
-              <InlineAction onClick={() => void refetch()}>Try again</InlineAction>
+              <NoticeAction onClick={() => void refetch()}>Try again</NoticeAction>
             </Notice>
           </Match>
 

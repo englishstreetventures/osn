@@ -1,10 +1,9 @@
-import { InlineAction } from "@osn/auth-ui/InlineAction";
 import { describeAuthError } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { createEffect, createSignal, Match, onMount, Show, Switch, type JSX } from "solid-js";
 
 import { localDay, statusOf } from "../lib/account-deletion";
@@ -259,7 +258,7 @@ export default function DeletionWindow(props: DeletionWindowProps) {
                   <Notice tone="danger" size="inline" alert>
                     Your deletion date didn't load.
                     {loadDetail(status())}{" "}
-                    <InlineAction onClick={() => void readStatus()}>Try again</InlineAction>
+                    <NoticeAction onClick={() => void readStatus()}>Try again</NoticeAction>
                   </Notice>
                 </Match>
               </Switch>

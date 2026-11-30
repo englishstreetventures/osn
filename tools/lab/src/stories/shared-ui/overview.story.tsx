@@ -24,7 +24,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Label } from "@shared/ui/ui/label";
 import { Meter } from "@shared/ui/ui/meter";
 import { Modal } from "@shared/ui/ui/modal";
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { Orb } from "@shared/ui/ui/orb";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
@@ -192,6 +192,14 @@ export const Everything = () => {
       <Entry name="Notice" from="@shared/ui/ui/notice">
         <div class="w-full max-w-md">
           <Notice tone="warn">Three guests have no email address.</Notice>
+        </div>
+      </Entry>
+
+      <Entry name="NoticeAction" from="@shared/ui/ui/notice">
+        <div class="w-full max-w-md">
+          <Notice tone="danger" size="inline">
+            Your profiles didn't load. <NoticeAction onClick={() => {}}>Try again</NoticeAction>
+          </Notice>
         </div>
       </Entry>
 

@@ -104,7 +104,7 @@ shared/ui/src/
     ├── menu-touch-classes.ts ← MENU_TOUCH, the guest site's 44px link-menu rows — no Kobalte
     ├── meter.tsx           ← Meter
     ├── modal.tsx           ← Modal — the platform <dialog>, top layer
-    ├── notice.tsx          ← Notice
+    ├── notice.tsx          ← Notice, NoticeAction
     ├── orb.tsx             ← Orb — a dotted sphere that moves while something is in progress; its own export
     ├── orb-api.ts          ← the types the `./ui/orb` export gives a consumer; no code
     ├── otp-input.tsx       ← OtpInput (6-digit code verification)
@@ -266,6 +266,41 @@ either: `shared/ui/tests/ui/notice.test.tsx` pins that string and an unfilled
 box's as the same less its one fill class, and `primitives.browser.test.tsx`
 holds the inline line boxless, an unfilled box's ground transparent, `accent`
 off `info`, the icon on the first line and sized from the text step.
+
+#### `NoticeAction` — the button that ends a notice's line
+
+```tsx
+<Notice tone="danger" size="inline" alert>
+  Your profiles didn't load. <NoticeAction onClick={retry}>Try again</NoticeAction>
+</Notice>
+```
+
+`NoticeAction`, from the same module, is the action a notice's line ends with:
+"Try again" after a failed load, "Lost your passkey?" after a failed sign-in,
+"Sign in again" when a step needs a fresh session. It is a
+`<button type="button">`, so a line inside a form never submits it, and it sets
+no colour: it keeps the line's ink in every tone, and is told from the words by
+its underline, drawn at rest 4px under the text, and its weight, 500. Keyboard
+focus draws `Button`'s ring and its contrast-theme outline ([[#Focus]]); a
+pointer press draws neither, and it does not press (scale), as `Button`'s inline
+link does not ([[#Press]]). It takes `onClick`, called with no arguments, and
+its words, and nothing else: no `class`, so no call site recolours it.
+
+It is not `Button`'s `variant="link" size="inline"`, which paints the accent
+ink and takes the sentence's weight: that is a link inside a sentence, and this
+is the action after one. A call site may not recolour a `Button`
+(`shadcn/no-restyle`), so the action could not be built from it.
+
+Uses: `@osn/auth-ui`'s `LoadFailed` (exported as `@osn/auth-ui/LoadFailed`,
+which Musubi's shell draws for its profile list) and `SignIn`'s passkey line;
+Musubi's `PageErrorBoundary`, in the entry chunk, which names nothing from
+`@osn/auth-ui` or `@osn/client` (`musubi/social/tests/webauthn-chunks.test.ts`);
+the account-deletion screens; and `/confirm/:requestId`.
+`shared/ui/tests/notice-action.browser.test.tsx` holds the ink in three tones,
+the underline and weight, a click that submits no form, and the focus mark from
+the keyboard only, in a contrast theme too. The lab's `NoticeActions` story, in
+`shared/ui/feedback`, shows it in each tone, under a field, in a box and on a
+line that wraps.
 
 ### `Chip` — a state in a pill: two variants, two treatments
 

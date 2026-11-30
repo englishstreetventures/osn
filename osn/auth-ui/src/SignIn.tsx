@@ -4,7 +4,7 @@ import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
-import { Notice } from "@shared/ui/ui/notice";
+import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import {
   batch,
@@ -18,7 +18,6 @@ import {
 
 import { AuthHeader } from "./AuthHeader";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
-import { InlineAction } from "./InlineAction";
 import { describePasskeyError } from "./passkey-errors";
 import { forgetDraft, forgetEnrolling } from "./pending-sign-up";
 import { hasPendingRecovery, RecoveryLoginForm, type RecoveryHold } from "./RecoveryLoginForm";
@@ -428,7 +427,7 @@ export function SignIn(props: SignInProps) {
                             without one sits beside it. */}
                         <Show when={line().passkey}>
                           {" "}
-                          <InlineAction onClick={openRecovery}>Lost your passkey?</InlineAction>
+                          <NoticeAction onClick={openRecovery}>Lost your passkey?</NoticeAction>
                         </Show>
                       </Notice>
                     )}

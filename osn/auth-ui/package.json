@@ -19,7 +19,7 @@
     "./DialogActions": "./src/DialogActions.tsx",
     "./DismissButton": "./src/DismissButton.tsx",
     "./handle-copy": "./src/handle-copy.ts",
-    "./InlineAction": "./src/InlineAction.tsx",
+    "./LoadFailed": "./src/LoadFailed.tsx",
     "./PasskeysView": "./src/PasskeysView.tsx",
     "./pending-recovery": "./src/pending-recovery.ts",
     "./pending-sign-up": "./src/pending-sign-up.ts",
