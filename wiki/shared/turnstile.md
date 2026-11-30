@@ -53,9 +53,10 @@ in by redirect), so it is the only frontend that must carry the osn-api sitekey.
 cire/host and cire/vendor still receive `PUBLIC_TURNSTILE_SITEKEY` in their
 builds, but no longer render an OSN ceremony form.
 
-Neither frontend lets the challenge follow the device's colour scheme: Turnstile
-draws in a fixed light or dark theme, and each passes its own. The invite claim
-form passes the welcome section's scheme (`sectionScheme(theme, "welcome")`, see
+Neither frontend leaves Turnstile on `auto`: it draws in a fixed light or dark
+theme, and each passes the scheme of the page around it. Musubi passes the scheme
+it resolved from its own theme setting, which follows the device only when that
+setting is System. The invite claim form passes the welcome section's scheme (`sectionScheme(theme, "welcome")`, see
 [[cire-invite-designs#The claim and welcome panel]]). A theme change while the
 challenge is unsolved draws it again; a solved one keeps its token.
 
