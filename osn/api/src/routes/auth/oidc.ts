@@ -84,7 +84,8 @@ const redirectHost = (redirectUri: string): string => {
  * one place a real page matters, since the user is stranded with no way back
  * to the app. Renders ONLY a fixed message keyed off the (enum) error code:
  * never any relying-party-supplied value (client_id, redirect_uri, state),
- * which would make this a reflected-content sink.
+ * which would make this a reflected-content sink — and never the code
+ * itself, which means nothing to the person reading.
  */
 const AUTHORIZE_ERROR_COPY = {
   invalid_client:
@@ -97,36 +98,61 @@ const AUTHORIZE_ERROR_COPY = {
 const hasAuthorizeErrorCopy = (code: string): code is keyof typeof AUTHORIZE_ERROR_COPY =>
   Object.hasOwn(AUTHORIZE_ERROR_COPY, code);
 
-export const renderAuthorizeErrorPage = (code: string): string => {
+/**
+ * The page's look: Musubi's dead-end card on `/authorize`, since this page
+ * stands in for it on another origin and cannot load Musubi's stylesheet.
+ * The colours copy Musubi's (`musubi/social/src/App.css`, `:root` and
+ * `.dark`), and so do the font stack, the 13/18 body and 14/20 heading at
+ * -0.15px, the 16px card corner and 24px padding, and the 28rem column.
+ * Dark unless the system asks for light, as Musubi resolves a missing
+ * preference; a theme chosen inside Musubi lives in its own origin's storage
+ * and cannot reach this page. The E2E suite's `musubi-authorize` flow holds
+ * the colours equal to App.css's.
+ */
+const AUTHORIZE_ERROR_STYLE = `:root{color-scheme:dark;--background:#1c1c1c;--foreground:#f2f2f2;--card:#242424;--muted-foreground:#a3a3a3;--border:#333333}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--background:#ffffff;--foreground:#292929;--card:#ffffff;--muted-foreground:#5d5d5d;--border:#ececec}}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:var(--background);color:var(--foreground);
+font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","SF Pro","Helvetica Neue",Helvetica,Arial,sans-serif;
+font-size:13px;line-height:18px;letter-spacing:-0.15px;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
+main{box-sizing:border-box;width:100%;max-width:28rem;padding:40px 24px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:24px}
+h1{margin:0 0 8px;font-size:14px;line-height:20px;font-weight:500}
+p{margin:0;color:var(--muted-foreground)}`;
+
+/**
+ * What the error page's response carries besides the body: it loads nothing
+ * and runs nothing, so its policy allows its own inline style and no more,
+ * and no site may frame it.
+ */
+export const AUTHORIZE_ERROR_HEADERS = {
+  "content-type": "text/html; charset=utf-8",
+  "content-security-policy":
+    "default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'",
+  "x-content-type-options": "nosniff",
+} as const;
+
+const escapeHtml = (text: string): string =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+export const renderAuthorizeErrorPage = (code: string, instanceName: string): string => {
   const message = hasAuthorizeErrorCopy(code)
     ? AUTHORIZE_ERROR_COPY[code]
     : AUTHORIZE_ERROR_COPY.invalid_request;
-  // `code` is one of our own enum values; escape defensively anyway.
-  const safeCode = code.replace(/[^a-z_]/g, "");
   return `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Sign-in error</title>
+<title>Can't complete sign-in · ${escapeHtml(instanceName)}</title>
 <style>
-:root{color-scheme:light dark}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;background:#fafafa;color:#1a1a1a}
-@media(prefers-color-scheme:dark){body{background:#0d0d0d;color:#ededed}}
-main{max-width:26rem;padding:2rem;text-align:center}
-h1{font-size:1.25rem;margin:0 0 .5rem}
-p{margin:0 0 .5rem;color:#666}
-@media(prefers-color-scheme:dark){p{color:#a0a0a0}}
-code{font-size:.8125rem;opacity:.6}
+${AUTHORIZE_ERROR_STYLE}
 </style>
 </head>
-<body><main>
+<body><main><div class="card">
 <h1>Can't complete sign-in</h1>
 <p>${message}</p>
-<p><code>${safeCode}</code></p>
-</main></body>
+</div></main></body>
 </html>`;
 };
 
@@ -263,8 +289,8 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
             // branded error page instead (the XHR context/decision routes below
             // keep returning JSON).
             set.status = 429;
-            set.headers["content-type"] = "text/html; charset=utf-8";
-            return renderAuthorizeErrorPage("rate_limited");
+            Object.assign(set.headers, AUTHORIZE_ERROR_HEADERS);
+            return renderAuthorizeErrorPage("rate_limited", authConfig.instanceName);
           }
 
           const q = query as Record<string, string | undefined>;
@@ -301,8 +327,8 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
               clientKind: "third_party",
             });
             set.status = oidc.code === "invalid_client" ? 401 : 400;
-            set.headers["content-type"] = "text/html; charset=utf-8";
-            return renderAuthorizeErrorPage(oidc.code);
+            Object.assign(set.headers, AUTHORIZE_ERROR_HEADERS);
+            return renderAuthorizeErrorPage(oidc.code, authConfig.instanceName);
           }
 
           const outcome = validated.success;
@@ -614,9 +640,11 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
       // -----------------------------------------------------------------------
       // POST /authorize/decline — a refusal that reads no session.
       //
-      // The way out for a screen with no profile to decide with — signed
-      // out, or an account whose deletion is pending: the relying party gets
-      // the same `access_denied` a Cancel sends. The binding cookie is the only
+      // The way back to the app from any screen: the consent screen sends
+      // every Cancel here, signed in or out, and the deletion screen its Back.
+      // The relying party gets the same `access_denied` a refusal posted to
+      // the decision route sends, with no session read and no freshness
+      // demand, since refusing grants nothing. The binding cookie is the only
       // proof this browser started the flow, so this route can refuse and do
       // nothing else, and it never reads the session cookie. A POST only: the
       // binding cookie is SameSite=Lax, which browsers send on a cross-site

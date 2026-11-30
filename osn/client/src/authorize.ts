@@ -13,9 +13,9 @@ import type { PublicProfile } from "./tokens";
  *     is pending.
  *  2. `submitDecision({ requestId, profileId, approved })` — the answer.
  *     Success returns an opaque `redirectTo` to assign verbatim.
- *  3. `decline(requestId)` — a refusal with no profile, for a screen that has
- *     none to decide with (an account whose deletion is pending). The same
- *     opaque `redirectTo`, carrying the refusal a Cancel sends.
+ *  3. `decline(requestId)` — a refusal with no profile and no session, which
+ *     the consent screen's Cancel sends from every screen. The same opaque
+ *     `redirectTo`, carrying `access_denied`.
  *
  * Every call must ride the per-request binding cookie
  * (`__Host-osn_oar_<12hex>`, HttpOnly) the provider set on the redirect that
@@ -140,18 +140,19 @@ export interface AuthorizeClient {
    */
   getContext(requestId: string, options?: AuthorizeCallOptions): Promise<AuthorizeContext>;
   /**
-   * Post the user's answer. A denial is a decision — Cancel posts
-   * `approved: false` rather than abandoning the request for its TTL.
-   * The returned `redirectTo` is opaque: assign it, never parse it.
+   * Post the user's answer. `approved: false` refuses, as `decline` does, but
+   * only for a session fresh enough to approve; the consent screen's Cancel
+   * uses `decline`. The returned `redirectTo` is opaque: assign it, never
+   * parse it.
    */
   submitDecision(
     input: AuthorizeDecisionInput,
     options?: AuthorizeCallOptions,
   ): Promise<{ redirectTo: string }>;
   /**
-   * Refuse the request with no profile, the way back for a screen that has
-   * none to decide with. Spends the request; the relying party gets the same
-   * refusal a Cancel sends. The returned `redirectTo` is opaque: assign it.
+   * Refuse the request with no profile and no session: the consent screen's
+   * Cancel, signed in or out. Spends the request; the relying party gets
+   * `access_denied`. The returned `redirectTo` is opaque: assign it.
    * Throws `AuthorizeError` with code `invalid_request` when the request has
    * expired, been answered, or was opened in a different browser.
    */

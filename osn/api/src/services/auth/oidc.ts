@@ -1846,9 +1846,9 @@ export function createOidcModule(ctx: AuthContext, profiles: ProfilesModule) {
 
   /**
    * Refuses a parked request without reading any session, sending the
-   * relying party `access_denied`: the way out for a browser with no
-   * session, and for one whose account's deletion is pending, which has no
-   * profile to decide with.
+   * relying party `access_denied`: the consent screen's Cancel, signed in or
+   * out, and the way back for an account whose deletion is pending, which has
+   * no profile to decide with.
    *
    * It takes the request id and the binding cookie's secret, and nothing
    * else: no account, no profile, no `approved` flag. Its requirement type is
