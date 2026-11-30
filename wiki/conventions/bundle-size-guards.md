@@ -497,21 +497,35 @@ The household list draws only the households near the screen
 (englishstreetventures/osn#2602, [[frontend-patterns]] §A long list drawn near
 the screen keeps rows by key, and moves the page itself), through
 `@tanstack/solid-virtual` 3.13.55 and the `@tanstack/virtual-core` 3.19.13 it
-pins. The two land in the chunk the household list already loads in, so the
-file count stays at 100; the total grows by the library. `main` had already
-passed the old 441831 B line by 3248 B before this change. The threshold is the
-branch's total plus the usual 11700 B.
+pins. Nothing loads them apart: `GuestTable` imports the list, `ModuleShell`
+imports `GuestTable`, and `OrganiserApp`, the portal's one island, imports
+`ModuleShell`. So the two land in `OrganiserApp`'s own chunk, and every
+organiser downloads them before the Overview paints, whether or not they open
+Guests: the first load grows by 13388 B, nearly all of the total's growth, and
+the file count stays at 100.
 
-| Build | Measured | Threshold |
-|---|---:|---:|
-| `main` | **445079 B**, 100 files | 441831 B, passed by 3248 B |
-| with the list drawn near the screen | **458433 B**, 100 files (+13354) | **470133 B** (+11700) |
+They stay eager by choice. The change exists to make Guests open fast, and a
+chunk of their own would put a fetch in front of the first Guests open;
+`ModuleShell` keeps its read views eager on the same trade, a rail click that
+pauses being worse than the bytes. `main` had already passed the old 441831 B
+line by 3248 B before this change. The threshold is the branch's total plus the
+usual 11700 B.
+
+| Build | Measured | First load | Threshold |
+|---|---:|---:|---:|
+| `main` | **445079 B**, 100 files | 223476 B (`OrganiserApp` 95803 B) | 441831 B, passed by 3248 B |
+| with the list drawn near the screen | **458618 B**, 100 files (+13539) | 236864 B (+13388; `OrganiserApp` 109191 B) | **470318 B** (+11700) |
 
 *Measured 2026-12-01 — `rm -rf cire/host/dist && bun run --cwd cire/host build`,
 which ends with `../../scripts/guard-bundle-size.sh .`, on `fix/cire-guests-speed`
-at `33b41a807`; the `main` figure is the same command in a worktree of
-`d35acec0b`, the branch's base, on the same machine. Both builds fetched their
-fonts (`check-astro-fonts` passed).*
+at `480baef8f`; the `main` figure is `bunx --bun astro build` and then the guard
+in the same checkout with `GuestTable.tsx` and `EditWorkspace.tsx` taken from
+`d35acec0b`, the branch's base, which import nothing else the branch changed.
+Both builds fetched their fonts (`check-astro-fonts` passed). The library's
+chunk is the one `grep -l shouldAdjustScrollPositionOnItemSizeChange
+cire/host/dist/_astro/*.js` names. First load: gzip level 9 with no timestamp,
+summed over `OrganiserApp`'s chunk and every chunk it imports statically (72
+chunks in both builds).*
 
 ### `cire/host` re-baselined for the invite builder's preview waves
 
