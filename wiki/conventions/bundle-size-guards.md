@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-01
 ---
 
 # Guards with a threshold
@@ -490,6 +490,28 @@ cire/host build`, which ends with `../../scripts/guard-bundle-size.sh .`, on
 `feat/shared-sortable-settle` at `0af4b5734`, twice; the `main` figure is the
 same build with `shared/sortable/src` taken from `origin/main` `65aad70ad`,
 which leaves every source the build reads as it is there.*
+
+### `cire/host` re-baselined for the household list drawn near the screen
+
+The household list draws only the households near the screen
+(englishstreetventures/osn#2602, [[frontend-patterns]] §A long list drawn near
+the screen keeps rows by key, and moves the page itself), through
+`@tanstack/solid-virtual` 3.13.55 and the `@tanstack/virtual-core` 3.19.13 it
+pins. The two land in the chunk the household list already loads in, so the
+file count stays at 100; the total grows by the library. `main` had already
+passed the old 441831 B line by 3248 B before this change. The threshold is the
+branch's total plus the usual 11700 B.
+
+| Build | Measured | Threshold |
+|---|---:|---:|
+| `main` | **445079 B**, 100 files | 441831 B, passed by 3248 B |
+| with the list drawn near the screen | **458306 B**, 100 files (+13227) | **470006 B** (+11700) |
+
+*Measured 2026-12-01 — `bun run --cwd cire/host build`, which ends with
+`../../scripts/guard-bundle-size.sh .`, on `fix/cire-guests-speed` before its
+first commit; the `main` figure is the same command in a worktree of
+`d35acec0b`, the branch's base, on the same machine. Both builds fetched their
+fonts (`check-astro-fonts` passed).*
 
 ### `cire/host` re-baselined for the invite builder's preview waves
 

@@ -69,6 +69,7 @@ import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
+import { revealWhere } from "../test-support/reveal";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const ROUTES = {
@@ -119,8 +120,14 @@ async function households(compact: boolean) {
       weddingSlug="rosa-and-viktor"
     />
   ));
+  // The list draws only the households near the screen: it is in once a few
+  // are drawn and the page is as long as all 300.
   await vi.waitFor(
-    () => expect(document.querySelectorAll("[data-household-bar]").length).toBeGreaterThan(20),
+    () =>
+      expect(
+        document.querySelectorAll("[data-household-bar]").length > 2 &&
+          document.documentElement.scrollHeight > 10 * innerHeight,
+      ).toBe(true),
     { timeout: 10_000 },
   );
   await document.fonts.ready;
@@ -243,8 +250,13 @@ describe("a guest's name", () => {
     // doubled to overflow in any font.
     await page.viewport(320, 844);
     await households(true);
-    const names = [...document.querySelectorAll<HTMLElement>("[data-name]")];
-    const long = names.find((n) => n.textContent?.includes("Wolfeschlegel"))!;
+    const group = await revealWhere(
+      (g) => g.querySelector("[data-name]")?.textContent?.includes("Wolfeschlegel") === true,
+      "[role=group][aria-labelledby]",
+    );
+    const long = [...group.querySelectorAll<HTMLElement>("[data-name]")].find((n) =>
+      n.textContent?.includes("Wolfeschlegel"),
+    )!;
     long.textContent = `${long.textContent} ${long.textContent}`;
     expect(getComputedStyle(long).whiteSpace).toBe("nowrap");
     expect(getComputedStyle(long).textOverflow).toBe("ellipsis");
@@ -265,6 +277,12 @@ describe("a plus-one", () => {
       __resetGuestsCache();
       __resetEventsCache();
       await households(compact);
+      // Of the households drawn, one of them a plus-one's: the list draws
+      // only those near the screen, so that is what this reads.
+      await revealWhere(
+        (g) => g.textContent?.includes("Plus-one of") === true,
+        "[role=group][aria-labelledby]",
+      );
       const listText = visibleText(document.body);
       expect([compact, /plus-one/i.test(listText)]).toEqual([compact, false]);
       expect([compact, /\+1 · \S+/.test(listText)]).toEqual([compact, true]);

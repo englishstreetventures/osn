@@ -26,7 +26,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-11-25
+last-reviewed: 2026-12-01
 ---
 
 # Frontend Patterns
@@ -655,6 +655,56 @@ of the menu's separators do ([[component-library]] §`DropdownMenu`).
 The fast tier cannot see it: read `getComputedStyle(hr).borderTopWidth` in the
 browser tier, with and without `emulateMedia({ forcedColors: "active" })`
 (`shared/ui/tests/dropdown-menu-default.browser.test.tsx`).
+
+### A long list drawn near the screen keeps rows by key, and moves the page itself
+
+A list of hundreds of rows that each mount a table — the households in
+`cire/host` — draws only the rows near the screen, through
+[`createWindowList`](../../cire/host/src/lib/window-list.ts) on
+`@tanstack/solid-virtual` with the window as the scroller. The library hands
+back items by index and leaves the rest to the caller; each of these went
+wrong once on the way to the households, and the helper handles it:
+
+- **Key the rows by the list's objects.** solid-virtual reconciles its items by
+  index, so a `<For>` over them keeps row 4 when a search puts another household
+  at index 4, and the row goes on drawing the old one. Map each item back to the
+  list's object by its key and `<For>` over those; map by the family key, not the
+  whole size key, or a row whose size key just changed drops out for a moment
+  and is drawn afresh, losing focus.
+- **Cache a row's size under what decides it.** The size key is the item's key
+  and how many parts it draws (`${key}:${parts}`): a search that shows two of a
+  household's five guests makes it shorter, and under the bare key the stale
+  size would make the rows after it jump as they are scrolled past.
+- **Freeze the estimate, and apply it to every row at once.** An estimate that
+  changes moves every row laid out with the old one, at whatever later
+  measurement next lays them out, with nothing to move the page with them. Fit
+  it once per layout from the first rows measured, then lay the whole list out
+  again (a new `getItemKey` function).
+- **Correct the page against the stack's foot, not the window's top.** The row
+  across the foot of the stuck stack is where the reader is. A first
+  measurement above that line, any measurement while scrolling up, and a row
+  above it re-wrapped by a narrower panel each move the page by their
+  difference, through `shouldAdjustScrollPositionOnItemSizeChange`.
+- **Measure the rows drawn this turn yourself.** The library skips the
+  measurement while the page scrolls and waits for its `ResizeObserver`, which
+  reports after the frame's first layout; a row drawn mid-scroll then sits at
+  its estimate for one read. Measuring in a microtask after the rows mount puts
+  them in place before `requestAnimationFrame` runs.
+- **Move the page through the list.** The library learns of a scroll it did not
+  make only at the next scroll event; a row measured before then is corrected
+  from the old position, and the correction undoes the move. A search that
+  brings the list back to the stack's foot calls the list's `scrollBy`, which
+  issues the scroll as the library's own.
+- **Place rows with `top`, in list order.** A `transform` makes each row a
+  containing block for the bar that sticks inside it; list order keeps Tab in
+  screen order. The row holding focus and its neighbours stay drawn, and print
+  draws every row with the box at `height: auto` and the rows static.
+
+`cire/host/tests/components/GuestsStack.browser.test.tsx` holds one case for
+each, on 300 households ([[browser-tests]]); `cire/host/DESIGN.md` §Long lists
+draw near the screen says what a host sees. The browser's find in page cannot
+find a row that is not drawn: the list's own search does, the cost the owner
+accepted on englishstreetventures/osn#2602.
 
 ## Motion follows the input
 
