@@ -278,6 +278,40 @@ describe("the step-up sheet from each of Settings' callers", () => {
   }
 });
 
+// A name a person typed, with no space to break at: the title and the
+// rename's line carry it, and must hold it inside a 320px sheet.
+describe("a passkey named with no space to break at, at 320px", () => {
+  const LONG = "WorkLaptopOfTheGreaterMetropolitanArea42";
+
+  it("its removal's title stays inside the sheet", async () => {
+    await page.viewport(320, 720);
+    fixture.passkeys[0]!.label = LONG;
+    const dialogs = watchBrowserDialogs();
+    renderSettings("security");
+    await press(`Remove ${LONG}`);
+    const sheet = await waitFor(() => screen.getByRole("dialog", { name: `Remove ${LONG}?` }));
+    const line = "You'll need another credential to sign in. Confirm it's you to remove it.";
+    expect(description(sheet)).toBe(line);
+    await expectCallerSheet(sheet, line, "passkey-remove-long-name", dialogs);
+  });
+
+  it("its rename's line stays inside the sheet", async () => {
+    await page.viewport(320, 720);
+    fixture.passkeys[0]!.label = LONG;
+    const dialogs = watchBrowserDialogs();
+    renderSettings("security");
+    await press(`Rename ${LONG}`);
+    const field = await waitFor(() => screen.getByRole("textbox"));
+    await userEvent.clear(field);
+    await userEvent.type(field, "Laptop");
+    await press("Save");
+    const sheet = await waitFor(() => screen.getByRole("dialog", { name: "Confirm it's you" }));
+    const line = `To rename ${LONG}, confirm it's you.`;
+    expect(description(sheet)).toBe(line);
+    await expectCallerSheet(sheet, line, "passkey-rename-long-name", dialogs);
+  });
+});
+
 describe("removing a passkey", () => {
   it("asks in the step-up sheet, with its warning, and never through a browser dialog", async () => {
     await page.viewport(390, 844);

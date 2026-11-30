@@ -107,7 +107,7 @@ vi.mock("../../src/lib/api", () => ({
 import { Layout } from "../../src/App";
 import { OrgDetailPage } from "../../src/pages/OrgDetailPage";
 import { railChunks, topBarChunks } from "../test-support/shell-chunks";
-import { settle } from "../test-support/step-up-walk";
+import { settle, watchBrowserDialogs } from "../test-support/step-up-walk";
 
 async function atViewport(width: number, height: number) {
   const resized =
@@ -160,6 +160,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   document.documentElement.classList.remove("dark");
+  vi.restoreAllMocks();
 });
 
 describe("the decline block", () => {
@@ -220,8 +221,8 @@ describe("the roster's removal", () => {
       it(`asks in a sheet that holds its words at ${width}px in ${theme} (${name.length} characters)`, async () => {
         if (theme === "dark") document.documentElement.classList.add("dark");
         mocks.org.name = name;
-        const asked = vi.spyOn(window, "confirm");
         await open(width, 800);
+        const dialogs = watchBrowserDialogs();
         fireEvent.click(screen.getByRole("button", { name: "Remove @carol" }));
         const sheet = await screen.findByRole("dialog", { name: `Remove @carol from ${name}?` });
         // The sheet's slide and the card's fade run their course first.
@@ -243,7 +244,7 @@ describe("the roster's removal", () => {
         for (const button of footer) {
           expect(button.getBoundingClientRect().height).toBe(width < 768 ? 40 : 32);
         }
-        expect(asked).not.toHaveBeenCalled();
+        for (const asked of dialogs) expect(asked).not.toHaveBeenCalled();
         await shot(`remove-member-${name.length}`, width, theme);
       });
     }
