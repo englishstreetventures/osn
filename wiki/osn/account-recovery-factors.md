@@ -8,7 +8,7 @@ related:
   - "[[sessions]]"
   - "[[identity-model]]"
   - "[[email-links]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Account recovery factors — TOTP and email-verified recovery
@@ -74,8 +74,10 @@ The restriction is a **distinct token audience**, not a flag:
   whole reason for the audience: a boolean claim on an `osn-access` token
   would be fail-open at every verifier not individually updated, three of
   which deploy on someone else's cadence.
-- `resolvePasskeyEnrollPrincipal` is the **only** resolver taught to accept the
-  new audience.
+- `resolvePasskeyEnrollPrincipal` is the **only** resolver that grants anything
+  on the new audience. `POST /login/recovery/end` also reads it, to end the
+  token's own restricted session and nothing else
+  ([[sessions#Ending one by its own token]]).
 - `sessions.restrictedUntil` exists as the source of truth for **rotation**:
   `refreshTokens` copies it forward and re-mints with the recovery audience
   while it is set. `completePasskeyRegistration` clears it. Without this the

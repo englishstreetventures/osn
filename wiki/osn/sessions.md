@@ -9,7 +9,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[cire-auth]]"
   - "[[coordination-store]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Session introspection + revocation
@@ -192,7 +192,7 @@ So the access token is minted with `aud: "osn-recovery"` instead of `"osn-access
 | `sessions.restricted_until` | `NULL` | Unix seconds, = `expires_at` |
 | `sessions.restricted_amr` | `NULL` | the factor that minted it — `otp`, `totp` or `webauthn`; `signup` on a sign-up's session, which names no ceremony; `NULL` on a restricted row written before migration 0009. Two triggers (migration `20261126022912_sessions_restriction_known`) refuse any other value, and any value on a row whose `restricted_until` is `NULL`, on insert and on update |
 | Lifetime | 30 days, sliding | **15 minutes, absolute — never slides** |
-| Accepted by | every verifier | `resolvePasskeyEnrollPrincipal` only |
+| Accepted by | every verifier | `resolvePasskeyEnrollPrincipal` only; `POST /login/recovery/end` reads it to end the token's own session ([[#Ending one by its own token]]) |
 | Counts against `MAX_SESSIONS_PER_ACCOUNT` | yes | yes |
 
 **`restricted_until` is the source of truth for rotation, not for request-time authorisation.** Request-time is the audience's job. The column exists because `refreshTokens` deletes the old row and inserts a new one: without it the restriction would die on the first silent refresh, five minutes in. Rotation copies the value forward, re-mints on the recovery audience while it is set, and pins the new row's `expires_at` to the **original** deadline rather than `now + TTL`.
@@ -234,6 +234,29 @@ That `UPDATE` is the one write that turns a restricted session into a full one, 
 **Refreshing one from the browser.** `@osn/client` exposes `refreshHeldSession` alongside `refreshSession`, and the difference is the whole reason it exists: it redeems the refresh cookie and returns the token set **without adopting it** — no storage write, no cached account, no session resource refetched. It is for a flow that deliberately holds a session rather than publishing one, which is every flow whose token the rest of the app would reject. Post-recovery passkey enrolment is the caller; holding the session is what puts it outside `authFetch`, so this is its only refresh path. Both share one single-flight `/token` grant, so a component refreshing while the provider bootstraps produces one request — two would replay a rotated cookie, which is what reuse detection revokes a family for.
 
 **Three routes mint one:** the email recovery status poll, `POST /login/recovery/email/:requestId/status` (for the tab holding the claim secret, once the emailed link is confirmed — [[email-links]]), and `POST /login/recovery/totp/complete` — see `wiki/osn/account-recovery-factors.md` §B; and the completing sign-up status poll, below.
+
+### Ending one by its own token
+
+`POST /login/recovery/end` ends a restricted session by the access token the tab holds. `RecoveryLoginForm` sends it, without waiting on the answer, whenever it lets a held session go without a passkey: Leave, "Start again" after a failed enrolment, the timed-out screen, the form unmounting with a session held, and a recovery answer that lands after the form has gone. After a passkey it sends nothing: the session is ordinary by then. `/logout` is never the way out, because it ends whatever session the browser's one cookie names, which by then may be another tab's sign-in.
+
+The route ([`routes/auth/recovery.ts`](../../osn/api/src/routes/auth/recovery.ts), over `endRestrictedSession` in [`sessions.ts`](../../osn/api/src/services/auth/sessions.ts)):
+
+1. Counts the call against its own per-IP limiter, `recovery_end`, 10 a minute; past it, 429.
+2. Verifies the bearer on the recovery audience only. No token, an ordinary or pending-deletion one, a bad or expired one, or one with no `osn_sid` reads nothing.
+3. Reads, in one batch on D1: the restricted sessions of the account that owns the token's profile (one whose deletion is pending included), the newest 100 live rotation records of their families, and the family of the session the cookie names, live or rotated out.
+4. Matches the token's `osn_sid` over those sessions and records, in constant time. A token a renewal has rotated past still names its device, so a renewal in flight when the person leaves does not save the session.
+5. Deletes the restricted sessions of the matched family, and only those: the delete itself keeps `restricted_until IS NOT NULL`, so a passkey that lifts the family between the reads and the delete costs it nothing.
+6. Clears the session cookie and its marker only when the delete removed a session and the cookie's family is the one ended. A cookie of another family, another tab's sign-in or another account's, stays.
+7. Answers 204 every time, a database failure included; the failure is logged and counted.
+
+What it leaves:
+
+- **The family's rotation records.** A later replay of an older cookie of the family counts `reuse_detected` with nothing left to revoke, as after a revoke by handle ([[#Reuse detection across isolates]]).
+- **A token rotated past more than 100 times** names nothing, so the call ends nothing. Only the cookie's holder can rotate it that often.
+- **A newer cookie the clear lands after.** The clear decides on the cookie the request carried. A sign-in elsewhere whose answer lands before this one's loses its cookie, and that page signs in again; `/logout` and `DELETE /sessions/:id` share the same order.
+- **A sign-up's restricted session** is ended too when its own token asks, though `Register` does not send the call.
+
+`osn.auth.recovery.session_end{result}` counts each call as `ended` or `none` ([[#Observability]]). Tests: [`tests/routes/recovery-end.test.ts`](../../osn/api/tests/routes/recovery-end.test.ts) (each branch above, the lift held between the reads and the delete), `tests/d1/rotated-sessions.test.ts` (the batch on D1), and Musubi's `tests/components/SignInFlow.browser.test.tsx` (the call on Leave, Start again and a closing dialog).
 
 ### A sign-up's session before its first passkey
 
@@ -424,6 +447,7 @@ erasure (by account) and a detected reuse (by account and family).
 - Spans: `auth.session.list`, `auth.session.revoke`, `auth.session.revoke_all`, `auth.session.resolve_binding` (the `osn_sid` lookup), `auth.session.classify_caller` (cookie-or-binding "who is calling"), `auth.session.check_live` (the live-session gate's read), `auth.session.end_replaced` (a sign-in ending the session its cookie named)
 - `Session token reuse: the family's rotation records could not be removed` (error, no cause and no ids) — a logout or sign-in ended a replayed token's family but could not delete its rotation records; a later replay of the token counts the reuse ([[#Endpoints]])
 - `Sign-in could not end the session its cookie named` (error, no cause and no ids) — a route that set a new session cookie could not end the family of the one the request carried; the sign-in answered with its cookie all the same ([[#Endpoints]])
+- `osn.auth.recovery.session_end{result}` — one per `POST /login/recovery/end` whose token verified and whose database calls succeeded: `ended` when it deleted a restricted session, `none` when the token named none (already gone, lifted by a passkey, or not this account's). Every call answers 204, so this is the only place the difference shows. The span is `auth.session.end_recovery`, and `osn.auth.session.operations` counts it as `action="end_recovery"` ([[#Ending one by its own token]])
 - `osn.auth.session.stale_refused{endpoint}` — one per `409 session_stale` from `liveSession` or `liveSessionGate` (passkey registration's complete does not count its own `session_stale`); `endpoint` names the route: its rate-limit name, or a name of its own where two routes share a limiter (`security_event_ack_all`, `session_revoke_others`) or the route has none in the auth set (`account_export`). No attribute names the account, the profile or the session. Metric export on workerd is deferred (englishstreetventures/osn#501) and the gate writes no log line, so on deployed tiers the signal is the route's 409 in Workers Logs, which captures every invocation
 - `osn.auth.session.passkeyless_refused{reader}` — one per ordinary session refused because its account holds no passkey and has no deletion job ([[#An ordinary session needs a passkey]]). `reader` = `session_cookie` (`verifyRefreshToken`: `POST /token` and the `/authorize` routes), `profile_switch` or `cross_device_approve` (the live-session gate, which then counts no `stale_refused`). A `/token` refusal also counts as `osn.auth.token.refresh{result="forbidden"}`. No attribute names the account or the session. Metric export on workerd is deferred (englishstreetventures/osn#501) and the refusal writes no log line, so on deployed tiers the signal is the route's `400 invalid_grant`, `302` to sign-in or `409` in Workers Logs, which looks like any dead session's
 - `SecurityInvalidationTrigger` union extended with `session_revoke`, `session_revoke_all`, and `passkey_delete` so the security-invalidation dashboard picks up user-initiated revocations alongside passkey-register, passkey-delete, recovery-code, and email-change triggers

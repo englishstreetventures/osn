@@ -10,7 +10,7 @@ related:
   - "[[sessions]]"
   - "[[rate-limiting]]"
   - "[[email]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Auth Flow Failure Runbook
@@ -32,7 +32,7 @@ Primary login is **passkey-only**. OTP and magic link are step-up / verification
 |---|---|
 | Register | `POST /register/{begin,complete}` → mandatory `POST /passkey/register/{begin,complete}` |
 | Login (passkey) | `POST /login/passkey/{begin,complete}` (identifier-bound or discoverable) |
-| Login (recovery) | `POST /login/recovery/complete` (a recovery code); `POST /login/recovery/email/begin`, `…/:requestId/{status,resend}` (an emailed link, confirmed through `POST /email-link/:requestId/confirm`) and `POST /login/recovery/totp/complete`, which mint a restricted session whose one permitted action is enrolling a passkey |
+| Login (recovery) | `POST /login/recovery/complete` (a recovery code); `POST /login/recovery/email/begin`, `…/:requestId/{status,resend}` (an emailed link, confirmed through `POST /email-link/:requestId/confirm`) and `POST /login/recovery/totp/complete`, which mint a restricted session whose one permitted action is enrolling a passkey; `POST /login/recovery/end`, which ends such a session by its own token |
 | Refresh | `POST /token` (HttpOnly cookie only — body fallback removed) |
 | Step-up | `POST /step-up/{passkey,otp}/{begin,complete}`, `POST /step-up/totp/complete` |
 | Authenticator app | `POST /totp/enroll/{begin,complete}`, `DELETE /totp`, `GET /totp/status` |
