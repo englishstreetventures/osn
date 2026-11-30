@@ -32,8 +32,12 @@ function stubTurnstile() {
     (_el: HTMLElement, _opts: RenderOptions) => `wid-${render.mock.calls.length}`,
   );
   const remove = vi.fn();
-  (globalThis as unknown as { turnstile?: unknown }).turnstile = { render, remove, reset: vi.fn() };
-  return { render, remove };
+  (globalThis as unknown as { turnstile?: unknown }).turnstile = {
+    render: draw,
+    remove,
+    reset: vi.fn(),
+  };
+  return { render: draw, remove };
 }
 
 afterEach(() => {
