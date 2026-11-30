@@ -157,7 +157,7 @@ export interface TurnstileWidgetProps {
    * The challenge's colour scheme. `"auto"` (the default) follows the device;
    * a host with a theme of its own passes that, so the challenge matches the
    * page. Turnstile fixes the theme at render time, so a change while the
-   * challenge is shown draws it again, with a fresh token.
+   * challenge is unsolved draws it again; a solved one keeps its theme.
    */
   theme?: "light" | "dark" | "auto";
   class?: string;
@@ -175,11 +175,14 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   let container: HTMLDivElement | undefined;
   let widgetId: string | undefined;
   let disposed = false;
+  // True from a token's arrival to its expiry or the next draw.
+  let solved = false;
   // Each load is numbered, so the answer to one that Try again replaced is
   // dropped.
   let attempts = 0;
 
   function removeWidget() {
+    solved = false;
     const ts = getTurnstile();
     if (ts && widgetId !== undefined) {
       try {
@@ -214,11 +217,18 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
           action: "turnstile-spin-v1",
           theme: props.theme ?? "auto",
           callback: (token) => {
+            solved = true;
             setFailed(false);
             props.onToken(token);
           },
-          "expired-callback": () => props.onToken(null),
-          "timeout-callback": () => props.onToken(null),
+          "expired-callback": () => {
+            solved = false;
+            props.onToken(null);
+          },
+          "timeout-callback": () => {
+            solved = false;
+            props.onToken(null);
+          },
           "error-callback": fail,
         });
         // Hand the parent a reset() bound to THIS widget instance so it can
@@ -229,6 +239,7 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
             if (!api || widgetId === undefined) return;
             // Drop the stale token immediately so the form can't replay it in
             // the gap before Cloudflare delivers a new one via `callback`.
+            solved = false;
             props.onToken(null);
             try {
               api.reset(widgetId);
@@ -255,11 +266,13 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
   onMount(show);
 
   // Turnstile has no call to change a drawn widget's theme: draw it again.
+  // A challenge the person has passed stays as it is, so a theme change
+  // never throws away a solved check; the next draw takes the new theme.
   createEffect(
     on(
       () => props.theme,
       () => {
-        if (disposed || !container) return;
+        if (disposed || !container || solved) return;
         // Focus inside the frame would fall to the page when it goes.
         if (container.contains(document.activeElement)) container.focus();
         setFailed(false);

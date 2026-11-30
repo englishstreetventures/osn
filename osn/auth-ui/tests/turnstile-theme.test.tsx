@@ -117,29 +117,40 @@ describe("turnstileTheme reaches Turnstile's render call", () => {
 });
 
 describe("TurnstileWidget follows a theme that changes while it is shown", () => {
-  it("draws the challenge again in the new theme, drops the old token and rebinds reset", async () => {
+  it("keeps a solved challenge as it is", async () => {
     const ts = stubTurnstile();
     ts.render.mockImplementation((_el, opts) => {
-      (opts as { callback?: (t: string) => void }).callback?.(`tok-${ts.render.mock.calls.length}`);
-      return `wid-${ts.render.mock.calls.length}`;
+      (opts as { callback?: (t: string) => void }).callback?.("tok");
+      return "wid-1";
     });
     const [theme, setTheme] = createSignal<"light" | "dark">("dark");
     const onToken = vi.fn();
+    render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={onToken} theme={theme()} />);
+    await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
+    setTheme("light");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ts.render).toHaveBeenCalledTimes(1);
+    expect(ts.remove).not.toHaveBeenCalled();
+    expect(onToken).not.toHaveBeenCalledWith(null);
+  });
+
+  it("draws an unsolved challenge again in the new theme and rebinds reset", async () => {
+    const ts = stubTurnstile();
+    const [theme, setTheme] = createSignal<"light" | "dark">("dark");
     let controls: { reset: () => void } | undefined;
     render(() => (
       <TurnstileWidget
         siteKey="0x4AAAtest"
-        onToken={onToken}
+        onToken={() => {}}
         onReady={(c) => (controls = c)}
         theme={theme()}
       />
     ));
-    await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok-1"));
+    await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(1));
     setTheme("light");
     await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(2));
     expect(ts.render.mock.calls[1]![1].theme).toBe("light");
     expect(ts.remove).toHaveBeenCalledWith("wid-1");
-    expect(onToken.mock.calls.map((c) => c[0])).toEqual(["tok-1", null, "tok-2"]);
     controls!.reset();
     expect(ts.reset).toHaveBeenCalledWith("wid-2");
   });
