@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Component Library (Zaidan)

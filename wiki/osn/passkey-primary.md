@@ -14,7 +14,7 @@ packages:
   - "@osn/client"
   - "@osn/auth-ui"
   - "@musubi/social"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Passkey-Primary Login

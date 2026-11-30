@@ -329,6 +329,40 @@ describe("focus at each view change", () => {
   });
 });
 
+describe("the emailed link's wait", () => {
+  // Every way out of the dialog ends the wait in this tab, as Cancel does, so
+  // the next sign-in here never shows someone's address and number again. A
+  // reload, which runs no cleanup, still resumes it.
+  it.each([
+    ["Escape", async () => userEvent.keyboard("{Escape}")],
+    [
+      "a press outside",
+      async () =>
+        userEvent.click(scrimOf(screen.getByRole("dialog", { name: RECOVER })), {
+          position: { x: 20, y: 20 },
+        }),
+    ],
+  ])("ends when %s closes the dialog", async (_, close) => {
+    hoisted.recovery.emailRecoveryBegin.mockResolvedValue({
+      requestId: "recovery_000000000001",
+      claimSecret: "c".repeat(64),
+      pairingCode: "47",
+      expiresAt: Math.floor(Date.now() / 1000) + 600,
+    });
+    mount();
+    const dialog = await openRecovery();
+    await userEvent.click(button(dialog, "Email me a link"));
+    await userEvent.fill(field(dialog, "Email address on the account"), "ada@example.com");
+    await userEvent.click(button(dialog, "Send the link"));
+    await within(dialog).findByRole("heading", { name: "Check your email" });
+    expect(sessionStorage.getItem("osn.recovery.pending")).not.toBeNull();
+
+    await close();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sessionStorage.getItem("osn.recovery.pending")).toBeNull();
+  });
+});
+
 describe("a held recovery session", () => {
   it("asks before Cancel, Escape or a press outside leaves it, and Leave ends it", async () => {
     const { setOpen } = mount();

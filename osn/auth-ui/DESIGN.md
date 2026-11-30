@@ -506,15 +506,21 @@ press outside reach the host's `onOpenChange` instead, which runs the same
 handler only if the host routes it there. A Resend is not such a call: on an
 emailed link's wait, in `RecoveryLoginForm` as on the step-up sheet (§8), every
 way out stays open while it runs, since leaving ends the wait on this side.
-`Register`'s wait holds Cancel while its Resend runs.
+`Register`'s wait holds Cancel while its Resend runs. However
+`RecoveryLoginForm` goes while it waits on an emailed link (Cancel, or the
+host's Escape, press outside or drag closing the dialog), the wait goes with
+it, here and in the tab's storage, so the next sign-in in that tab never
+shows someone's address and number again; a reload runs no cleanup, so its
+wait still resumes.
 
 **Cancel with a recovery session held.** From the moment `RecoveryLoginForm`
 holds a restricted recovery session (the enrolment step) until it lets go,
 leaving would lose a session the person has just proved they own, and the
 emailed link or authenticator code that got it. So Cancel asks first: the
 step gives way to the question "Leave without a passkey?", with the line
-"Your recovery session ends here. To get back in, you'll need to prove it's
-you again.", and the footer Cancel, "Leave". Cancel there goes back to the
+"To get back in, you'll need to prove it's you again.", and the footer
+Cancel, "Leave". The line promises nothing about the server, which keeps the
+session until it runs out (below). Cancel there goes back to the
 enrolment step; "Leave" drops the session here, stops its renewals and calls
 `onDismiss`, the question still on screen as the sheet leaves, so its height
 does not jump mid-slide. "Start again" after a failed enrolment drops it the
@@ -574,7 +580,7 @@ own.
 | Email, waiting | `CheckEmailView` for recovery: "If {address} has an account, a link is on its way.", the request's number, the junk-mail line naming the `productName` `SignIn` passes, once Resend unlocks, Resend after 120 seconds, "Start again" (back to the address, kept, from the first moment; after a decline or a wrong number the view keeps waiting, as for an address with no account); Back. Its error line says "We've sent all the links we can for this request. Use the newest one, or go back and start again." or "We couldn't send a new link just now. Try again in a moment."; and from the first moment the standing line "We can send up to 3 links for this request." (`linkLimit`, `LINK_SENDS_PER_REQUEST` in `src/link-lockout.ts`, osn-api's `EMAIL_LINK_MAX_SENDS`, the same for every address); once the link expires, "Send a new link" goes back to the address. A reload of the tab returns here, and `SignIn` opens on its recovery view |
 | Authenticator | "Email or @handle", "Code from your authenticator app" and the code boxes; Continue ("Checking…"); Back. A refused code, or one that got no answer, empties the boxes and puts focus in box 1; the identifier stays |
 | Enrol | "Add a passkey to get back in", what a recovery session is; "Add a passkey" ("Waiting for your passkey…", "Try again" after an error), "Start again" after an error; Cancel asks first (above) |
-| Leave? | "Leave without a passkey?", "Your recovery session ends here. To get back in, you'll need to prove it's you again."; Cancel (back to Enrol, its line kept), "Leave" |
+| Leave? | "Leave without a passkey?", "To get back in, you'll need to prove it's you again."; Cancel (back to Enrol, its line kept), "Leave" |
 | Enrolled | "Passkey added", "You're not signed in yet. Sign in with your new passkey to finish." (`Register`'s words for the same moment); "Sign in with your new passkey", which opens sign-in with the identifier the session was granted for filled in (the address on the emailed link, or the "Email or @handle" sent with the authenticator code, as sent) |
 | Expired | "That recovery session timed out"; "Start again" |
 
@@ -1460,7 +1466,8 @@ As built:
   going back, focus moving outside asking nothing, and Leave closing the
   dialog with no `/logout` sent; "Passkey added" and sign-in opening with
   "@ada" filled in and focused; the address for an emailed link clearing its
-  line as it is typed in; the recovery code in the code face with
+  line as it is typed in; Escape or a press on the scrim during the emailed
+  link's wait closing the dialog and leaving no wait in the tab's storage; the recovery code in the code face with
   `autocapitalize="none"` and `spellcheck="false"`; a browser that cannot use
   passkeys told so with no jargon on sign-in and the chooser, focus on each
   view's action; and each screen at 320 and 768px, light and dark, nothing

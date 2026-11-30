@@ -11,7 +11,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[step-up]]"
   - "[[email-verification-api]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-11-30
 ---
 
 # Emailed links
@@ -422,7 +422,10 @@ before it mails, reads, replaces or spends anything
 - **The wait survives a reload**: `RecoveryLoginForm` keeps the request, claim
   secret and address (never the number) in this tab's `sessionStorage`
   (`osn.recovery.pending`); `SignIn` opens on its recovery view and Musubi's
-  dialogs reopen sign-in. Resend unlocks after two minutes.
+  dialogs reopen sign-in. Closing the view any other way — Cancel, Escape, a
+  press outside, a drag — ends the wait there and in storage, so the next
+  sign-in in that tab never shows someone's address and number again. Resend
+  unlocks after two minutes.
 
 ## Step-up
 

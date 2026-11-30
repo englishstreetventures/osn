@@ -313,6 +313,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     epoch += 1;
     clearTimeout(expiryTimer);
     if (held() !== null) props.onHoldChange?.(null);
+    // However the form goes (Cancel, Escape, a press outside, a drag), an
+    // emailed link's wait goes with it, so the next sign-in in this tab never
+    // shows someone's address and number again. A reload runs no cleanup, so
+    // its wait still resumes.
+    if (waiting() !== null) leaveWait();
   });
 
   /**
@@ -1169,7 +1174,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
             Leave without a passkey?
           </h3>
           <p id={leaveLineId} class={line}>
-            Your recovery session ends here. To get back in, you'll need to prove it's you again.
+            To get back in, you'll need to prove it's you again.
           </p>
         </ViewStep>
       </Show>
