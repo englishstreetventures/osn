@@ -62,7 +62,11 @@ vi.mock("@simplewebauthn/browser", async (importOriginal) => ({
   startRegistration: hoisted.startRegistration,
 }));
 
+import { SignIn } from "@osn/auth-ui/SignIn";
+import { Dialog } from "@shared/ui/ui/dialog";
+
 import { AuthDialogs } from "../../src/components/AuthDialogs";
+import { ResponsiveDialogContent } from "../../src/components/ResponsiveDialogContent";
 
 /** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-signin";
@@ -213,6 +217,7 @@ afterEach(async () => {
   localStorage.clear();
   document.documentElement.classList.remove("dark");
   PublicKeyCredential.isConditionalMediationAvailable = conditional;
+  delete (window as { turnstile?: unknown }).turnstile;
   await page.viewport(414, 896);
 });
 
@@ -416,7 +421,7 @@ describe("a held recovery session", () => {
     expect(field(reopened, "Email or @handle")).toBeTruthy();
   });
 
-  it("says the passkey is added, and opens sign-in with the identifier filled in", async () => {
+  it("says the passkey is added, and opens sign-in with the identifier filled in and Continue focused", async () => {
     mount();
     const dialog = await reachEnrolment("@ada");
     await userEvent.click(button(dialog, "Add a passkey"));
@@ -429,7 +434,61 @@ describe("a held recovery session", () => {
     const signIn = await sheet(SIGN_IN);
     const identifier = field(signIn, "Email or @handle");
     expect(identifier.value).toBe("@ada");
-    expect(document.activeElement).toBe(identifier);
+    // The owner's "Continue when filled": nothing is left to type, so no
+    // keyboard rises.
+    expect(document.activeElement).toBe(button(signIn, "Continue"));
+  });
+});
+
+describe("coming back to sign-in with the identifier filled in", () => {
+  // The owner's "Continue when filled" (#2050): Continue takes focus, so no
+  // keyboard rises for a field with nothing left to type. Until the
+  // verification challenge hands over a token Continue is disabled and takes
+  // no focus; the challenge, what it waits on, holds focus meanwhile.
+  it("holds focus on the verification challenge until its token lets Continue take it", async () => {
+    let hand: ((token: string) => void) | undefined;
+    (window as { turnstile?: unknown }).turnstile = {
+      render: (_el: HTMLElement, opts: { callback?: (token: string) => void }) => {
+        hand = opts.callback;
+        return "widget";
+      },
+      reset: () => {},
+      remove: () => {},
+    };
+    render(() => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext.Provider value={signedOut() as any}>
+        <Dialog open onOpenChange={() => {}}>
+          <ResponsiveDialogContent>
+            <SignIn
+              host="dialog"
+              client={hoisted.login as never}
+              recoveryClient={hoisted.recovery as never}
+              turnstileSiteKey="0x4AAAAAADnA2piUnbgG_kVw"
+              productName="Musubi"
+              onCancel={() => {}}
+            />
+          </ResponsiveDialogContent>
+        </Dialog>
+      </AuthContext.Provider>
+    ));
+    const dialog = await sheet(SIGN_IN);
+    await userEvent.fill(field(dialog, "Email or @handle"), "@ada");
+    await userEvent.click(button(dialog, "Lost your passkey?"));
+    const recovering = await sheet(RECOVER);
+    await userEvent.click(button(recovering, "Back to sign in"));
+    const back = await sheet(SIGN_IN);
+
+    const proceed = button(back, "Continue") as HTMLButtonElement;
+    expect(proceed.disabled).toBe(true);
+    const challenge = within(back).getByRole("group", { name: "Human verification challenge" });
+    expect(document.activeElement).toBe(challenge);
+    // The dialog's focus trap leaves it there.
+    await new Promise((r) => setTimeout(r, 100));
+    expect(document.activeElement).toBe(challenge);
+
+    hand?.("tok-1");
+    await waitFor(() => expect(document.activeElement).toBe(proceed));
   });
 });
 

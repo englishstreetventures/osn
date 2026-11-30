@@ -880,6 +880,50 @@ describe("SignIn component", () => {
       expect(onCancel).not.toHaveBeenCalled();
     });
 
+    /**
+     * The owner's "Continue when filled" (#2050, 2026-11-30): a sign-in view
+     * that comes back with the identifier already in its field puts focus on
+     * Continue, so a phone's keyboard does not rise for a field with nothing
+     * left to type; an empty field still takes focus.
+     */
+    describe("coming back to sign-in with the identifier filled in", () => {
+      function renderBack(turnstileSiteKey?: string) {
+        render(() => (
+          <Dialog open onOpenChange={() => {}}>
+            <DialogContent presentation="sheet">
+              <SignIn
+                host="dialog"
+                client={asLogin(login)}
+                recoveryClient={asRecovery(recovery)}
+                turnstileSiteKey={turnstileSiteKey}
+                productName="Musubi"
+                onCancel={() => {}}
+              />
+            </DialogContent>
+          </Dialog>
+        ));
+      }
+
+      it("puts focus on Continue", () => {
+        renderBack();
+        fillIdentifier("alice");
+        fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+        fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+        expect(document.activeElement).toBe(screen.getByRole("button", { name: "Continue" }));
+      });
+
+      it("puts focus in the field when it comes back empty", () => {
+        renderBack();
+        fireEvent.click(screen.getByRole("button", { name: "Lost your passkey?" }));
+        fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
+        expect(document.activeElement).toBe(screen.getByLabelText(/Email or @handle/));
+      });
+
+      // Waiting on the verification challenge's token, focus is held on the
+      // challenge and handed to Continue: `SignInFlow.browser.test.tsx`, since
+      // happy-dom's focus() does not tell Kobalte's focus trap where focus is.
+    });
+
     it("takes no Cancel words in a dialog", () => {
       render(() => (
         <Dialog open onOpenChange={() => {}}>

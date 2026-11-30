@@ -224,15 +224,18 @@ As built:
   name. Its chooser's "Email me a link" is the step's action, and
   "Use your authenticator app" and "Use a recovery code" sit above it as
   `outline` Buttons, 40px tall below `md` in a dialog, as the step-up sheet's
-  other factors are: the owner's D22 on #2034 (2026-11-06, "'Email me a code'
-  is the primary action", written while recovery still emailed a code; the
-  emailed route is a link now, #2183). A new account has no recovery codes.
+  other factors are ([the owner's call](https://github.com/englishstreetventures/osn/issues/2050#issuecomment-7267301999), 2026-11-30:
+  "Email me a link", since the owner's D22 on #2034, "Email me a code", was
+  written when recovery emailed a code, and recovery now emails a link). A new
+  account has no recovery codes.
   Where the link cannot be finished (a browser that cannot add a passkey, or
   a host that passes no enrolment props), "Use a recovery code" is the action
   and nothing sits above it but, in such a browser, `NoPasskeyHelp`.
   The question asked before a held session is left takes the enrolment step's
   place, with the same footer: Cancel where Cancel was, "Leave" where "Add a
-  passkey" was, so a second press on the same spot stays.
+  passkey" was, so a second press on the same spot stays, and "Leave" in the
+  default fill, as "Generate new set" is: "As built", a step inside the same
+  sheet rather than a second one ([the owner's call](https://github.com/englishstreetventures/osn/issues/2050#issuecomment-7267301999), 2026-11-30).
   `SignIn`'s "Use a recovery code instead" is the footer's default commit in
   a dialog and the `secondary` fallback on a page.
 
@@ -1055,8 +1058,16 @@ step-up sheet opens on "Use passkey"; `SignIn`'s "Use a recovery code
 instead"), or its heading (`tabindex="-1"`, no mark: the enrolment, "Passkey
 added" and timed-out steps, as `Register`'s ends do). Back from a factor's step
 returns focus to that factor's button on the chooser, as the step-up sheet's
-"Use another method" does. The emailed link's wait leaves it to
-`CheckEmailView`'s heading. The question before leaving a held session puts
+"Use another method" does. The passkey form coming back with the identifier
+already in its field (after "Sign in with your new passkey", or Back with an
+identifier typed earlier) puts focus on Continue instead, so a phone's
+keyboard does not rise for a field with nothing left to type; an empty field
+still takes focus ("Continue when filled", [the owner's call](https://github.com/englishstreetventures/osn/issues/2050#issuecomment-7267301999), 2026-11-30). While
+Continue waits on the verification challenge's token it is disabled and takes
+no focus, so the challenge, what it waits on, holds focus (`TurnstileWidget`'s
+group, read as "Human verification challenge"), and Continue takes it once the
+token arrives, unless the person has moved focus meanwhile. The emailed link's
+wait leaves it to `CheckEmailView`'s heading. The question before leaving a held session puts
 focus on its Cancel, the safe choice, where the step's Cancel was, as "Generate
 a new set?" opens on Cancel; that Cancel is described by the question and its
 line (`aria-describedby`, through `ViewStep`'s `cancelDescribedBy`), so a
@@ -1065,7 +1076,8 @@ step's heading. A dialog's opening is no view change: the host decides where
 focus goes then (Musubi: the dialog itself), and a wait resumed after a
 reload is drawn as the view mounts, with focus left to `CheckEmailView`. Focus
 is moved from handlers and after an `await` only, never from an effect, where
-the step is not drawn yet.
+the step is not drawn yet; the one exception is Continue taking focus from
+the challenge, from an effect on the token, once Continue is drawn enabled.
 
 `AuthHeader` and `ViewStep` draw no control by hand: Cancel, the actions and
 the links are `@shared/ui` Buttons, with Button's ring. In a dialog the
@@ -1305,7 +1317,9 @@ As built:
   timeout under the question showing the timed-out step with focus on it; a
   late authenticator refusal drawing nothing once an emailed link's poll has
   moved the form on; and the identifier handed to sign-in being the one
-  sent, not the field's later value. `SignIn.test.tsx` hides a page's Cancel while one is held.
+  sent, not the field's later value. `SignIn.test.tsx` hides a page's Cancel while one is held, and puts focus on
+  Continue when sign-in comes back with the identifier filled in, in the
+  field when it comes back empty.
   happy-dom drops a click inside Kobalte's dialog once timers are faked, so
   the cases in a dialog run on real time with short sessions.
 - **Error lines in the package tests.** Each view's tests plant text in a
@@ -1465,7 +1479,8 @@ As built:
   Cancel, Escape and a press on the scrim each asking, Escape on the question
   going back, focus moving outside asking nothing, and Leave closing the
   dialog with no `/logout` sent; "Passkey added" and sign-in opening with
-  "@ada" filled in and focused; the address for an emailed link clearing its
+  "@ada" filled in and Continue focused; the challenge holding focus while
+  Continue waits on its token, then handing it to Continue; the address for an emailed link clearing its
   line as it is typed in; Escape or a press on the scrim during the emailed
   link's wait closing the dialog and leaving no wait in the tab's storage; the recovery code in the code face with
   `autocapitalize="none"` and `spellcheck="false"`; a browser that cannot use

@@ -6,7 +6,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
-import { batch, createSignal, createUniqueId, Show, onMount } from "solid-js";
+import { batch, createEffect, createSignal, createUniqueId, Show, onMount } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { describedBy, fieldError, plainError, type FieldError } from "./error-lines";
@@ -126,20 +126,56 @@ export function SignIn(props: SignInProps) {
   // current one is redeemed by `/login/passkey/begin` (tokens are single-use).
   let resetTurnstile: (() => void) | undefined;
 
+  let continueButton: HTMLButtonElement | undefined;
+  // Where focus waits for Continue to take it, while the verification
+  // challenge has no token yet; null when nothing waits.
+  const [waitingOn, setWaitingOn] = createSignal<HTMLElement | null>(null);
+
   /**
    * Moves to `next` with this form's error left behind, and focus on the new
    * view's marked control (`data-step-focus`): the identifier field, the
-   * recovery chooser's action, or the no-passkey view's action. Called from
-   * handlers only, so the view is drawn when it looks; the dialog's opening
-   * is the host's, and moves nothing here.
+   * recovery chooser's action, or the no-passkey view's action. The passkey
+   * form coming back with the identifier filled in puts focus on Continue
+   * instead, so a phone's keyboard does not rise for a field with nothing left
+   * to type (the owner's "Continue when filled", #2050). Called from handlers
+   * only, so the view is drawn when it looks; the dialog's opening is the
+   * host's, and moves nothing here.
    */
   function show(next: View) {
     batch(() => {
       setError(null);
       setView(next);
     });
+    setWaitingOn(null);
+    if (next === "passkey" && identifier().trim() && continueButton) {
+      if (!continueButton.disabled) {
+        continueButton.focus();
+        return;
+      }
+      // Continue is disabled until the verification challenge hands over a
+      // token, and a disabled button takes no focus. The challenge, what
+      // Continue waits on, holds it meanwhile (`TurnstileWidget`'s group,
+      // `tabindex="-1"`, no mark, read as "Human verification challenge"),
+      // and Continue takes it once it can.
+      const challenge = root?.querySelector<HTMLElement>('[role="group"][tabindex="-1"]');
+      if (challenge) {
+        challenge.focus();
+        setWaitingOn(challenge);
+        return;
+      }
+    }
     root?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
   }
+
+  // Continue takes the focus the challenge held for it once it can, unless
+  // the person has moved focus meanwhile.
+  createEffect(() => {
+    const held = waitingOn();
+    if (!held || view() !== "passkey" || busy()) return;
+    if (!identifier().trim() || (turnstileOn() && !turnstileToken())) return;
+    setWaitingOn(null);
+    if (document.activeElement === held) continueButton?.focus();
+  });
 
   /** The recovery form, with this form's error left behind. */
   function openRecovery() {
@@ -304,6 +340,7 @@ export function SignIn(props: SignInProps) {
               // token, and the widget drops it before the passkey prompt has
               // closed.
               <Button
+                ref={(el: HTMLButtonElement) => (continueButton = el)}
                 type="submit"
                 {...stepAction(props.host)}
                 busy={busy()}
