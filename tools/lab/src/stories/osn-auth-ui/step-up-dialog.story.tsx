@@ -624,7 +624,7 @@ export const Phone: Story = {
 };
 
 type PlaygroundArgs = {
-  purpose: StepUpPurpose;
+  purpose: (typeof PURPOSES)[number];
   passkeyOnly: boolean;
   authenticator: boolean;
   passkey: "succeeds" | "held" | "refused" | "none";
@@ -653,12 +653,35 @@ const CEREMONIES = {
 } satisfies Record<PlaygroundArgs["passkey"], RunPasskeyCeremony | undefined>;
 
 /**
- * The playground's line: its warning, else its reason. A host always gives
- * one, so with both fields blank the sheet says why as "Add a passkey" does.
+ * The line each purpose's caller gives the sheet (`osn/auth-ui/DESIGN.md` §8,
+ * Musubi's step-up requests): a reason, or a removal's warning.
  */
-function cause(reason: string, warning: string): StepUpCause {
+const PURPOSE_LINES = {
+  passkey_register: { reason: "To add a passkey, confirm it's you." },
+  passkey_delete: {
+    warning: "You'll need another credential to sign in. Confirm it's you to remove it.",
+  },
+  totp_enroll: { reason: "To add an authenticator app, confirm it's you." },
+  totp_disable: {
+    warning: "You'll lose it as a way back into your account. Confirm it's you to remove it.",
+  },
+  recovery_generate: { reason: "To generate recovery codes, confirm it's you." },
+  security_event_ack: { reason: "To acknowledge these alerts, confirm it's you." },
+  email_change: { reason: "To change your email, confirm it's you." },
+  account_delete: {
+    warning: "Confirm it's you to delete your account. You have 7 days to change your mind.",
+  },
+  cire_app_delete: { reason: "Cire asks Musubi to confirm it's you before it removes your data." },
+} satisfies Record<(typeof PURPOSES)[number], StepUpCause>;
+
+/**
+ * The playground's line: its warning, else its reason. A host always gives
+ * one, so with both fields blank the sheet says what the purpose's caller says.
+ */
+function cause(purpose: (typeof PURPOSES)[number], reason: string, warning: string): StepUpCause {
   if (warning) return { warning, reason: reason || undefined };
-  return { reason: reason || "To add a passkey, confirm it's you." };
+  if (reason) return { reason };
+  return PURPOSE_LINES[purpose];
 }
 
 export const Playground: Story<PlaygroundArgs> = {
@@ -708,7 +731,7 @@ export const Playground: Story<PlaygroundArgs> = {
                 purpose={key.purpose}
                 passkeyOnly={key.passkeyOnly}
                 title={key.title || undefined}
-                {...cause(key.reason, key.warning)}
+                {...cause(key.purpose, key.reason, key.warning)}
                 onToken={close}
                 onCancel={close}
               />

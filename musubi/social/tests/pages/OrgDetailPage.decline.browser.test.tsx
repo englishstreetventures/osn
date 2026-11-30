@@ -107,7 +107,7 @@ vi.mock("../../src/lib/api", () => ({
 import { Layout } from "../../src/App";
 import { OrgDetailPage } from "../../src/pages/OrgDetailPage";
 import { railChunks, topBarChunks } from "../test-support/shell-chunks";
-import { settle, watchBrowserDialogs } from "../test-support/step-up-walk";
+import { settle, textBox, watchBrowserDialogs } from "../test-support/step-up-walk";
 
 async function atViewport(width: number, height: number) {
   const resized =
@@ -203,13 +203,6 @@ describe("the decline block", () => {
     }
   }
 });
-
-/** The text box `element`'s words take, not the element's own. */
-function textBox(element: Element): DOMRect {
-  const range = document.createRange();
-  range.selectNodeContents(element);
-  return range.getBoundingClientRect();
-}
 
 describe("the roster's removal", () => {
   for (const [width, name] of [

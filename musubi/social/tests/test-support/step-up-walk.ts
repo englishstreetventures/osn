@@ -30,7 +30,7 @@ export function description(sheet: HTMLElement): string {
 }
 
 /** The box `element`'s words take, not the element's own. */
-function textBox(element: Element): DOMRect {
+export function textBox(element: Element): DOMRect {
   const range = document.createRange();
   range.selectNodeContents(element);
   return range.getBoundingClientRect();
