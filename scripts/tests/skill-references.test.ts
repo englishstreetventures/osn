@@ -72,12 +72,12 @@ describe("modern-web-guidance CLI matches the installed skill", () => {
 
   test("the pinned CLI release bundles the guides the installed skill names", () => {
     const route = readFileSync(join(ROOT, ".claude/skills/design-system/SKILL.md"), "utf8");
-    const cli = route.match(/npx -y modern-web-guidance@(\d+\.\d+\.\d+)/)?.[1];
+    const cli = route.match(/npx -y modern-web-guidance@(\d+\.\d+\.\d+)/)?.[1] ?? "";
     const skill = readFileSync(join(ROOT, ".agents/skills/modern-web-guidance/SKILL.md"), "utf8");
-    const installed = skill.match(/--skill-version (\S+)/)?.[1];
-    expect(cli).toBeDefined();
-    expect(installed).toBeDefined();
-    expect(REVIEWED[cli as string]).toBe(installed);
+    const installed = skill.match(/--skill-version (\S+)/)?.[1] ?? "";
+    expect(cli).not.toBe("");
+    expect(installed).not.toBe("");
+    expect(REVIEWED[cli]).toBe(installed);
   });
 });
 
