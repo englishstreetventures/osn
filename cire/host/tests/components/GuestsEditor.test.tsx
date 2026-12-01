@@ -336,6 +336,9 @@ describe("GuestsEditor", () => {
     )) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     expect(screen.getByText("Fix 1 error before saving.")).toBeTruthy();
+    // The one error is on an event, which this editor shows nowhere: the
+    // words name it, and no button offers a field that is not there.
+    expect(screen.queryByRole("button", { name: /^Fix / })).toBeNull();
   });
 
   it("runs the save flow: preview → shared modal → apply → toast", async () => {
