@@ -153,16 +153,56 @@
 }
 
 /*
- * The glyph is the tone's SHAPE, and the accent is its colour. Both carry the
+ * The mark is the tone's SHAPE, and the accent is its colour. Both carry the
  * tone, so neither alone has to.
+ *
+ * Its slot is one line of the message tall, so the mark sits centred on the
+ * first line however many the message wraps to. `1.45em` is the same height
+ * for a browser without the `lh` unit.
  */
 .ui-toast__glyph {
   flex: none;
-  width: 0.9rem;
-  text-align: center;
-  font-weight: 700;
+  display: flex;
+  align-items: center;
+  height: 1.45em;
+  height: 1lh;
   color: var(--toast-accent, currentColor);
   user-select: none;
+}
+
+.ui-toast__glyph svg,
+.ui-toast__close svg {
+  display: block;
+}
+
+/*
+ * Warning's triangle can take a fill of its own, for a light theme whose warn
+ * ink is too dark to read as amber at this size, and then its exclamation mark
+ * is painted in `--toast-mark-warn-ink` over the cut-out rather than left as a
+ * hole onto the surface, which would not read against a light fill.
+ */
+.ui-toast--warning .ui-toast__glyph {
+  color: var(--toast-mark-warn, var(--toast-accent, currentColor));
+}
+.ui-toast__mark-ink {
+  stroke: var(--toast-mark-warn-ink, transparent);
+}
+
+/*
+ * Under forced colours the mark keeps its own paint and takes the text colour,
+ * so the cut-out stays a hole onto the forced surface rather than a mask the
+ * browser has recoloured.
+ */
+@media (forced-colors: active) {
+  .ui-toast .ui-toast__glyph {
+    color: CanvasText;
+  }
+  .ui-toast__mark {
+    forced-color-adjust: none;
+  }
+  .ui-toast__mark-ink {
+    stroke: transparent;
+  }
 }
 
 .ui-toast--success {
@@ -181,7 +221,8 @@
   --toast-accent: var(--toast-accent-info, currentColor);
 }
 
-.ui-toast--loading .ui-toast__glyph {
+/* The square SVG turns, not its slot, so the arc turns about its own centre. */
+.ui-toast__spinner {
   /* motion-literal: a spinner's period, turning at an even speed; not a transition any token times */
   animation: ui-toast-spin 900ms linear infinite;
 }
@@ -222,7 +263,7 @@
 
 /*
  * `padding` here is not decoration: it brings the close button to the WCAG
- * 2.5.8 24px minimum target on a glyph this small.
+ * 2.5.8 24px minimum target around a cross one text size square.
  */
 .ui-toast__close {
   align-self: flex-start;
@@ -295,7 +336,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ui-toast,
   .ui-toast--leaving,
-  .ui-toast--loading .ui-toast__glyph {
+  .ui-toast__spinner {
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
   }

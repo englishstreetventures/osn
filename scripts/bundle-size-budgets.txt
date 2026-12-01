@@ -57,7 +57,8 @@ cire/invites   worker  200900   # measured 190660
 # @tanstack/solid-virtual and its virtual-core, eager in the portal's first-load chunk.
 cire/host      static  477404   # measured 465704
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
-cire/vendor    static  103718   # measured 99379
+# cire/vendor is then raised for the toast's drawn tone marks (englishstreetventures/osn#2644): +763 B on main's build.
+cire/vendor    static  108535   # measured 104196
 cire/landing   static  52425    # measured 40725
 musubi/landing static  26865    # measured 15206
 pulse/landing  static  28366    # measured 16683

@@ -58,6 +58,24 @@ describe("Toaster", () => {
     expect(document.querySelector(".ui-toast__glyph")?.getAttribute("aria-hidden")).toBe("true");
   });
 
+  it("cuts each toast's mark with a mask of its own", () => {
+    // Two toasts up at once must not share a mask id: the second mask with the
+    // same id would cut every mark with the first one's shape.
+    render(() => <Toaster />);
+    toast.success("Saved");
+    toast.error("Could not save");
+    const marks = [...document.querySelectorAll(".ui-toast__glyph svg")];
+    expect(marks).toHaveLength(2);
+    const ids = marks.map((svg) => svg.querySelector("mask")?.id);
+    expect(new Set(ids).size, `mask ids ${ids.join(", ")}`).toBe(2);
+    for (const svg of marks) {
+      const mask = svg.querySelector("mask")!;
+      expect(svg.querySelector(".ui-toast__mark-ground")?.getAttribute("mask")).toBe(
+        `url(#${mask.id})`,
+      );
+    }
+  });
+
   it("interrupts for an error and waits its turn for a confirmation", () => {
     render(() => <Toaster />);
     toast.error("Could not save");

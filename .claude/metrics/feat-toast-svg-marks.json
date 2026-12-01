@@ -1,0 +1,189 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/toast-svg-marks",
+    "base_sha": "1857fe59ec468330cbc3dda4410b805b20eb1398",
+    "head_sha": "a7b2c75ef2013a5a28d9f64800ecb3319e2481da",
+    "generated_at": "2026-12-01T07:18:47.117Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2644,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:3"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-01T05:05:46.363Z",
+    "last_ts": "2026-12-01T07:18:41.876Z",
+    "span_seconds": 7976,
+    "active_seconds": 3340,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 40.418807000000015,
+    "tokens": {
+      "input": 630,
+      "output": 226092,
+      "thinking": 95745,
+      "cache_write_5m": 1277373,
+      "cache_write_1h": 0,
+      "cache_read": 73768955
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 630,
+          "output": 226092,
+          "thinking": 95745,
+          "cache_write_5m": 1277373,
+          "cache_write_1h": 0,
+          "cache_read": 73768955
+        },
+        "usd_equivalent": 40.418807000000015,
+        "messages": 289
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 630,
+          "output": 226092,
+          "thinking": 95745,
+          "cache_write_5m": 1277373,
+          "cache_write_1h": 0,
+          "cache_read": 73768955
+        },
+        "usd_equivalent": 40.418807000000015,
+        "messages": 289
+      }
+    },
+    "effort": {
+      "high": 62,
+      "xhigh": 227
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 7,
+      "docs": 5,
+      "config": 0,
+      "source": 8
+    },
+    "loc": {
+      "generated": {
+        "added": 14,
+        "deleted": 0
+      },
+      "test": {
+        "added": 298,
+        "deleted": 8
+      },
+      "docs": {
+        "added": 88,
+        "deleted": 16
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 279,
+        "deleted": 30
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/invites",
+      "cire/vendor",
+      "musubi/social",
+      "pulse/web",
+      "shared/toast"
+    ],
+    "touches_migration": false,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 254,
+      "Read": 22,
+      "Skill": 15,
+      "Write": 3,
+      "ToolSearch": 2,
+      "SubagentHandback": 2,
+      "TaskStop": 1,
+      "Agent": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "new-feat": 1,
+      "design-system": 1,
+      "emil-design-eng": 1,
+      "apple-design": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "find-animation-opportunities": 1,
+      "animation-vocabulary": 1,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "write-pr": 1,
+      "review-docs": 1,
+      "review-security": 1,
+      "review-design": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "reviewer": 1
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 289,
+      "with_tools": 288,
+      "with_one_tool": 277,
+      "context_median": 266616,
+      "context_p90": 445304
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 5,
+    "located": 5,
+    "acted_on": 1,
+    "paired": 5,
+    "acted_on_paired": 1,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

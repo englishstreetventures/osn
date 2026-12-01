@@ -139,6 +139,25 @@ describe.each([
   });
 });
 
+/**
+ * The warning mark, which the contract does not name either: the toast's
+ * triangle (`--toast-mark-warn`) and the "!" painted on it. The triangle is a
+ * mark, which owes 3:1 on the surface a toast sits on (WCAG 1.4.11); the "!"
+ * is the shape that says which tone it is, so it is held to text's 4.5:1.
+ */
+describe.each([
+  ["dark", DARK],
+  ["light", LIGHT],
+] as const)("%s ramp — the warning mark", (_name, tokens) => {
+  it("--warn-mark on --surface-raised clears 3:1", () => {
+    expect(ratio(tokens, "warn-mark", "surface-raised")).toBeGreaterThanOrEqual(3);
+  });
+
+  it("--warn-mark-ink on --warn-mark clears 4.5:1", () => {
+    expect(ratio(tokens, "warn-mark-ink", "warn-mark")).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 describe("ramp shape", () => {
   it("declares the same tokens in both ramps", () => {
     // A token defined in dark and forgotten in light does not fail loudly — it
