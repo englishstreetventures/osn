@@ -215,19 +215,12 @@ function shown(el: Element): number {
  * editor's cards draw only those near the screen, so each is in once a few
  * are drawn, the read is no longer busy, and the page is as long as all 300.
  */
-async function loaded(sub: "list" | "rsvps" | "edit") {
-  const selector =
-    sub === "list"
-      ? "[data-household-bar]"
-      : sub === "edit"
-        ? "[data-card-head]"
-        : 'tbody > tr, ul[aria-label^="Replies"] > li';
+async function loaded(sub: "list" | "edit") {
+  const selector = sub === "list" ? "[data-household-bar]" : "[data-card-head]";
   const drawn = () =>
-    sub === "list" || sub === "edit"
-      ? document.querySelectorAll(selector).length > 2 &&
-        document.querySelector("[aria-busy=true]") === null &&
-        document.documentElement.scrollHeight > 10 * innerHeight
-      : document.querySelectorAll(selector).length > 20;
+    document.querySelectorAll(selector).length > 2 &&
+    document.querySelector("[aria-busy=true]") === null &&
+    document.documentElement.scrollHeight > 10 * innerHeight;
   await vi.waitFor(() => expect(drawn()).toBe(true), { timeout: 10_000 });
   await document.fonts.ready;
   await frames();

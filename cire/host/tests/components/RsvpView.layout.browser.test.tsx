@@ -47,6 +47,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import RsvpView from "../../src/components/RsvpView";
+import { everyDrawn, rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 
 // Three events. The first, the one on screen, is a 900-guest list; the other
@@ -66,6 +67,11 @@ const PAYLOAD = {
 };
 const FIRST_EVENT = PAYLOAD.events[0]!;
 const ROWS = FIRST_EVENT.guests.length + FIRST_EVENT.unresponded.length;
+/** A guest row: a table row on a wide panel, a block on a narrow one. The
+ *  list draws only the replies near the screen, between spacers that are no
+ *  guest's, and an open editor is a table row of its own. */
+const ROW =
+  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
 
 async function renderList(canEdit = true, compact = false) {
   authFetch.mockResolvedValue(
@@ -75,11 +81,15 @@ async function renderList(canEdit = true, compact = false) {
     }),
   );
   const view = render(() => <RsvpView weddingId="wed_1" canEdit={canEdit} compact={compact} />);
+  // The list draws only the replies near the screen: it is in once its
+  // screen-reader line names every guest, the first are drawn, and the read
+  // is done.
   await vi.waitFor(
-    () =>
-      expect(document.querySelectorAll('tbody > tr, ul[aria-label^="Replies"] > li')).toHaveLength(
-        ROWS,
-      ),
+    () => {
+      expect(rangeTotal()).toBe(ROWS);
+      expect(document.querySelectorAll(ROW).length).toBeGreaterThan(2);
+      expect(document.querySelector("[aria-busy=true]")).toBeNull();
+    },
     { timeout: 5_000 },
   );
   await document.fonts.ready;
@@ -119,8 +129,13 @@ function inside(inner: Element, outer: Element): boolean {
   return a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
 }
 
-/** Every head, badge, button and cell of a table that spills out of its column. */
-function spills(table: HTMLTableElement): string[] {
+/**
+ * Every head, badge, button and cell of a table that spills out of its column.
+ * The table draws only the rows near the screen, so this scrolls it from top
+ * to end and checks each guest row as it is drawn; it leaves the page at the
+ * end.
+ */
+async function spills(table: HTMLTableElement): Promise<string[]> {
   const out: string[] = [];
   for (const th of table.querySelectorAll("thead th")) {
     if (th.scrollWidth > th.clientWidth) out.push(`head "${th.textContent?.trim()}"`);
@@ -129,12 +144,15 @@ function spills(table: HTMLTableElement): string[] {
       if (!inside(button, th)) out.push(`"${button.textContent?.trim()}" in its head`);
     }
   }
-  for (const td of table.querySelectorAll<HTMLTableCellElement>("tbody td")) {
-    if (td.scrollWidth > td.clientWidth) out.push(`cell "${td.textContent?.trim()}"`);
-    for (const piece of td.querySelectorAll("[data-provenance], [data-status], button")) {
-      if (!inside(piece, td)) out.push(`"${piece.textContent?.trim()}" in its cell`);
+  const rows = await everyDrawn((row) => {
+    for (const td of row.querySelectorAll<HTMLTableCellElement>("td")) {
+      if (td.scrollWidth > td.clientWidth) out.push(`cell "${td.textContent?.trim()}"`);
+      for (const piece of td.querySelectorAll("[data-provenance], [data-status], button")) {
+        if (!inside(piece, td)) out.push(`"${piece.textContent?.trim()}" in its cell`);
+      }
     }
-  }
+  }, "tbody > tr[data-row-key]");
+  expect(rows).toBe(ROWS);
   return out;
 }
 
@@ -142,17 +160,23 @@ describe("the replies table's layout", () => {
   it("carries plus-ones with the longest inviter names, so the checks below see them", async () => {
     await page.viewport(1280, 900);
     await renderList();
-    const markers = [...document.querySelectorAll("tbody td span")]
-      .map((span) => span.textContent?.trim() ?? "")
-      .filter((text) => text.startsWith("Plus-one of"));
+    // The table draws only the rows near the screen: every row is read as it
+    // is drawn.
+    const markers: string[] = [];
+    let householdEntered = false;
+    await everyDrawn((row) => {
+      for (const span of row.querySelectorAll("td span")) {
+        const text = span.textContent?.trim() ?? "";
+        if (text.startsWith("Plus-one of")) markers.push(text);
+      }
+      // The icon's name: the badge also holds its hidden explanation.
+      for (const badge of row.querySelectorAll("[data-provenance]")) {
+        if (badge.textContent?.trim() === "Household-entered") householdEntered = true;
+      }
+    }, ROW);
     expect(markers.length).toBeGreaterThan(30);
     expect(markers.some((text) => text.includes("Wolfeschlegelsteinhausenbergerdorff"))).toBe(true);
-    expect(
-      [...document.querySelectorAll("tbody [data-provenance]")].some(
-        // The icon's name: the badge also holds its hidden explanation.
-        (badge) => badge.textContent?.trim() === "Household-entered",
-      ),
-    ).toBe(true);
+    expect(householdEntered).toBe(true);
   });
 
   it("is laid out fixed, from its own column widths rather than its rows", async () => {
@@ -172,7 +196,9 @@ describe("the replies table's layout", () => {
     // sized again from what is left, and every one of them would move.
     search("rao");
     expect(ceremony.isConnected).toBe(true);
-    expect(ceremony.querySelectorAll("tbody > tr").length).toBeLessThan(40);
+    // How many the table holds, as its screen-reader line names them: it
+    // draws only the rows near the screen.
+    expect(rangeTotal()).toBeLessThan(40);
     expect(columnShares(ceremony)).toEqual(before);
   });
 
@@ -185,7 +211,7 @@ describe("the replies table's layout", () => {
       it(`fits every head, badge, button and word inside its column for ${who} at ${width}px`, async () => {
         await page.viewport(width, height);
         await renderList(canEdit);
-        for (const table of tables()) expect(spills(table)).toEqual([]);
+        for (const table of tables()) expect(await spills(table)).toEqual([]);
       });
     }
 
@@ -193,15 +219,16 @@ describe("the replies table's layout", () => {
       await page.viewport(414, 896);
       await renderList(canEdit, true);
       expect(tables()).toHaveLength(0);
+      // The list draws only the blocks near the screen: each is checked as it
+      // is drawn.
       const out: string[] = [];
-      for (const block of document.querySelectorAll<HTMLElement>(
-        'ul[aria-label^="Replies"] > li',
-      )) {
+      const blocks = await everyDrawn((block) => {
         if (block.scrollWidth > block.clientWidth) out.push(`block "${block.textContent?.trim()}"`);
         for (const piece of block.querySelectorAll("p, span.inline-block, button")) {
           if (!inside(piece, block)) out.push(`"${piece.textContent?.trim()}" in its block`);
         }
-      }
+      }, ROW);
+      expect(blocks).toBe(ROWS);
       expect(out).toEqual([]);
     });
 
@@ -212,10 +239,14 @@ describe("the replies table's layout", () => {
       expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
       // The block keeps everything a row held: the button that records a
-      // reply is there for an editor, and for a viewer it is not.
-      expect(list.querySelectorAll("li button[aria-label*=' reply for ']").length).toBe(
-        canEdit ? ROWS : 0,
-      );
+      // reply is there for an editor, and for a viewer it is not. The list
+      // draws only the blocks near the screen, so each is read as it is drawn.
+      let buttons = 0;
+      const blocks = await everyDrawn((block) => {
+        buttons += block.querySelectorAll("button[aria-label*=' reply for ']").length;
+      }, ROW);
+      expect(blocks).toBe(ROWS);
+      expect(buttons).toBe(canEdit ? ROWS : 0);
     });
   }
 });
@@ -274,7 +305,8 @@ interface Samples {
   widening: number[];
   /** Whole narrowing steps — Solid's update and the layout together. */
   narrowingStep: number[];
-  /** Rows left in the document after each narrowing step. */
+  /** Rows the list holds after each narrowing step, as its screen-reader
+   *  line names them: it draws only those near the screen. */
   rowsLeft: number[];
 }
 
@@ -296,7 +328,7 @@ function pass(into: Samples) {
   for (const steps of NARROWING) {
     for (const value of steps) {
       step(value, into.narrowing, into.narrowingStep);
-      into.rowsLeft.push(document.querySelectorAll("tbody > tr").length);
+      into.rowsLeft.push(rangeTotal());
     }
     step("", into.widening);
   }

@@ -119,7 +119,7 @@ import {
   topBar,
 } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
-import { everyDrawn, revealWhere } from "../test-support/reveal";
+import { everyDrawn, rangeTotal, revealWhere } from "../test-support/reveal";
 
 const SIZES = [
   [1280, 800],
@@ -814,6 +814,9 @@ describe("the Guests views' bar icon buttons", () => {
 
 describe("moving within the stack", () => {
   const searchbox = () => within(viewBar()).getByRole("searchbox");
+  /** The guests' rows the table has drawn: it draws only those near the
+   *  screen, between spacer rows that are no guest's. */
+  const guestRows = () => document.querySelectorAll("tbody > tr[data-row-key]");
 
   it("brings a long search result back to the foot of the stack, focus kept", async () => {
     await page.viewport(1280, 800);
@@ -826,8 +829,13 @@ describe("moving within the stack", () => {
     // A surname a twelfth of the list carries: far more than a screen of rows.
     await userEvent.fill(box, "Sharma");
     await frames();
-    const rows = document.querySelectorAll("tbody > tr");
-    expectPass("search deep: more than a screen of rows is left", rows.length > 20);
+    const rows = guestRows();
+    // The table body stands for every row left, drawn or not.
+    expectPass(
+      "search deep: more than a screen of rows is left",
+      rect(document.querySelector("tbody")!).height > innerHeight,
+      `${rangeTotal()} rows`,
+    );
     const headFoot = rect(document.querySelector("thead th")!).bottom;
     expectPass(
       "search deep: the first row sits at the stack's foot",
@@ -855,8 +863,12 @@ describe("moving within the stack", () => {
     // One household's code: a row or two, far shorter than the page was.
     await userEvent.fill(searchbox(), GUESTS_300[200]!.publicId);
     await frames();
-    const rows = document.querySelectorAll("tbody > tr");
-    expectPass("search short: a few rows are left", rows.length > 0 && rows.length < 6);
+    const rows = guestRows();
+    expectPass(
+      "search short: a few rows are left",
+      rows.length > 0 && rangeTotal() < 6,
+      `${rangeTotal()} rows`,
+    );
     expectPass(
       "search short: the first row is not under the stack",
       rect(rows[0]!).top >= rect(document.querySelector("thead th")!).bottom - 1,
@@ -886,15 +898,18 @@ describe("moving within the stack", () => {
       const target = control();
       await userEvent.click(target);
       await frames();
-      const rows = document.querySelectorAll("tbody > tr");
+      const rows = guestRows();
       const headFoot = rect(document.querySelector("thead th")!).bottom;
       const first = rect(rows[0]!).top;
       expectPass(`${what}: the first row is not under the stack`, first >= headFoot - 1);
       // Where more than a screen of rows is left, the first sits at the foot.
+      // How many are left is what the table's screen-reader line names: it
+      // draws only the rows near the screen.
+      const left = rangeTotal();
       expectPass(
         `${what}: the first row sits at the stack's foot`,
-        rows.length <= 20 || Math.abs(first - headFoot) <= 1,
-        `${first} vs ${headFoot}, ${rows.length} rows`,
+        left <= 20 || Math.abs(first - headFoot) <= 1,
+        `${first} vs ${headFoot}, ${left} rows`,
       );
       expectPass(`${what}: focus stays on the control pressed`, document.activeElement === target);
     });
