@@ -61,7 +61,7 @@ export function perfSpecs(specs: AppSpec[]): AppSpec[] {
       build: [
         "sh",
         "-c",
-        `bunx --bun astro build && bun run ../../scripts/check-astro-fonts.ts ${PERF_OUT_DIR} || { echo "cireHost: the production build failed. It fetches the portal's fonts from Google Fonts, so it needs the network." >&2; exit 1; }`,
+        `bunx --bun astro build && bun run ../../scripts/check-astro-fonts.ts ${PERF_OUT_DIR} || { echo "cireHost: the production build failed (its log is above). If it failed fetching the portal's fonts from Google Fonts, the build needs the network." >&2; exit 1; }`,
       ],
       command: ["bunx", "--bun", "astro", "preview", "--port", port, "--ignore-lock"],
       env: { ...spec.env, [OUT_DIR_VAR]: PERF_OUT_DIR },

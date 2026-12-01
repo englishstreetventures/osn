@@ -126,6 +126,25 @@ describe("inputToPaint", () => {
     expect(timing.ms).toBe(72);
   });
 
+  test("with an end mark, a commit inside the mark's own task does not end it", () => {
+    const trace = [
+      ...click(),
+      paint(45_000, 2_000),
+      // The mark's task runs 60–66ms; the compositor commits the frame before
+      // it while that task is still running.
+      task(60_000, 6_000),
+      mark("perf:view-ready", 61_000),
+      commit(62_000, 500),
+      paint(70_000, 1_000),
+    ];
+    const timing = inputToPaint(trace, {
+      step: "households to rsvps",
+      input: "pointerdown",
+      after: "perf:view-ready",
+    });
+    expect(timing.ms).toBe(70);
+  });
+
   test("another process's paints and inputs never count", () => {
     const trace = [
       started(MAIN.pid),

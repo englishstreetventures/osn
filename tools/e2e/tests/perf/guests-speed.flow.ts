@@ -12,9 +12,10 @@
  * the drawing, not a read: a move to RSVPs that reads the replies fails
  * ("RSVPs read on open: cache aged"). Each step is its own Chrome trace,
  * started before the input and stopped once the view's state is reached and
- * two frames have passed. A step whose work lands after its input's task — the
- * households search, debounced; a saved reply, drawn when the API answers —
- * ends at the first paint after the page's last `performance.mark` of the
+ * two frames have passed. A step whose work can land after its input's task —
+ * a move, whose view may draw its rows in a later task; the households search,
+ * debounced; a saved reply, drawn when the API answers — ends at the first
+ * paint after the task holding the page's last `performance.mark` of the
  * change, put by a MutationObserver this flow adds to the page.
  *
  * Writes `e2e-artifacts/perf/timings.json` (every run, the median and the
@@ -24,9 +25,9 @@
  * holds only this flow's checks.
  *
  * A gated move's median must be at most its gate: half the median the same
- * move took before the views were drawn near the screen (d35acec0b, on this
- * harness). `PERF_GATE=0` records the timings without failing on them; the
- * nightly job sets it.
+ * move took, on this harness, when every view drew every row. `PERF_GATE=0`
+ * records the timings without failing on them; the nightly job sets it.
+ * Whatever passes or fails, `timings.json` holds every step measured.
  */
 
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -57,10 +58,9 @@ type View = "households" | "edit" | "rsvps";
 const TAB: Record<View, string> = { households: "Households", edit: "Edit", rsvps: "RSVPs" };
 
 /**
- * Each move's gate, in ms: half its median before the views were drawn near
- * the screen (d35acec0b), measured on this harness on 2026-12-01 at 1440×900
- * on an M-series Mac. The d35acec0b medians, in the order below: 246.1,
- * 333.2, 78.3, 469.5, 186.2, 64.6.
+ * Each move's gate, in ms: half its median when every view drew every row,
+ * measured on this harness on 2026-12-01 at 1440×900 on an M-series Mac.
+ * Those medians, in the order below: 246.1, 333.2, 78.3, 469.5, 186.2, 64.6.
  */
 const GATES: Record<string, number> = {
   "rsvps to households": 123,
@@ -81,14 +81,30 @@ const MOVES: readonly [View, View][] = [
   ["households", "rsvps"],
 ];
 
+/** What says each view is drawn: at least three of these, none in an outline. */
+const READY_ROWS: Record<View, string> = {
+  households: "[data-household-bar]",
+  edit: "[data-card-head]",
+  rsvps: '[aria-label*=" reply for "]',
+};
+
 /**
  * Marks the page puts for a step that ends after its input's task:
- * `perf:list-changed` when a list row is added or removed, and
+ * `perf:list-changed` when a list row is added or removed;
  * `perf:row-saved` when anything changes in the row of the guest named in
- * `__perfSaved` (or a row holding that guest's reply button is put in).
+ * `__perfSaved` (or a row holding that guest's reply button is put in); and
+ * `perf:view-ready`, once, when the rows named in `__perfReady` are drawn.
  */
 const MARKS = `(() => {
   const ROW = "tr, li, [role=group], [data-index]";
+  const ready = () => {
+    const want = window.__perfReady;
+    if (!want) return;
+    const rows = [...document.querySelectorAll(want)].filter((el) => !el.closest("[data-skeleton-outline]"));
+    if (rows.length < 3) return;
+    delete window.__perfReady;
+    performance.mark("perf:view-ready");
+  };
   const isRow = (node) => node instanceof Element && node.matches(ROW);
   const replyOf = (name) => '[aria-label$=" reply for ' + name + '"]';
   new MutationObserver((records) => {
@@ -108,6 +124,7 @@ const MARKS = `(() => {
     }
     if (list) performance.mark("perf:list-changed");
     if (saved) performance.mark("perf:row-saved");
+    ready();
   }).observe(document, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["aria-label"] });
 })();`;
 
@@ -182,10 +199,15 @@ test("cire-guests-speed", async ({ page, flow }) => {
       [selector, n] as const,
     );
   const READY: Record<View, () => Promise<unknown>> = {
-    households: () => drawn("[data-household-bar]"),
-    edit: () => drawn("[data-card-head]"),
-    rsvps: () => drawn('[aria-label*=" reply for "]'),
+    households: () => drawn(READY_ROWS.households),
+    edit: () => drawn(READY_ROWS.edit),
+    rsvps: () => drawn(READY_ROWS.rsvps),
   };
+  /** Have the page mark the moment `view`'s rows are drawn (`perf:view-ready`). */
+  const armReady = (view: View) =>
+    page.evaluate((rows) => {
+      (window as unknown as { __perfReady?: string }).__perfReady = rows;
+    }, READY_ROWS[view]);
   const tab = (view: View) => page.getByRole("tab", { name: TAB[view], exact: true });
   const visit = async (view: View) => {
     await tab(view).click();
@@ -266,145 +288,8 @@ test("cire-guests-speed", async ({ page, flow }) => {
     );
   });
 
-  await flow.step(`time the six moves, ${ROUNDS} rounds`, async () => {
-    for (let round = 1; round <= ROUNDS; round += 1) {
-      await freshRound();
-      for (const [from, to] of MOVES) {
-        const name = `${from} to ${to}`;
-        const requests = await timed(name, "pointerdown", () => tab(to).click(), READY[to]);
-        if (to === "rsvps") {
-          const reads = requests.filter((r) => /^GET \S+\/rsvps(\?|$)/.test(r)).length;
-          flow.check(`${name}, round ${round}: RSVPs read on open: cache aged`, 0, reads);
-        }
-      }
-    }
-  });
-
-  await flow.step("time the interactions", async () => {
-    await freshRound();
-
-    // Households: one key in the search, its list drawn once the debounce ends.
-    await visit("households");
-    const householdSearch = page.getByRole("searchbox", { name: "Search guests" });
-    const BARS = "[data-household-bar]";
-    const firstHousehold = await firstText(BARS);
-    for (let run = 0; run < ROUNDS; run += 1) {
-      await householdSearch.click();
-      await householdSearch.fill("");
-      await firstIs(BARS, firstHousehold, true);
-      await timed(
-        "households search key",
-        "keydown",
-        () => householdSearch.press("w"),
-        () => firstIs(BARS, firstHousehold, false),
-        "perf:list-changed",
-      );
-    }
-    await householdSearch.fill("");
-
-    // Edit: the first key of a draft (its save bar arrives) and a later one.
-    await visit("edit");
-    const name = page.getByRole("textbox", { name: "Household name" }).first();
-    const discard = page.getByRole("button", { name: "Discard changes" });
-    for (let run = 0; run < ROUNDS; run += 1) {
-      await name.click();
-      await name.press("End");
-      await timed(
-        "edit first key",
-        "keydown",
-        () => name.press("x"),
-        () => discard.waitFor(),
-      );
-      await timed(
-        "edit later key",
-        "keydown",
-        () => name.press("y"),
-        () => expect(name).toHaveValue(/xy$/),
-      );
-      await discard.click();
-      await discard.waitFor({ state: "detached" });
-    }
-
-    // RSVPs: open a reply's editor, and save a changed status. One save first,
-    // so every timed run opens a reply already recorded.
-    await visit("rsvps");
-    const first = page.locator('[aria-label*=" reply for "]').first();
-    const guest = (await first.getAttribute("aria-label"))!.replace(/^\w+ reply for /, "");
-    const reply = page.locator(`[aria-label$=" reply for ${guest}"]`);
-    const status = page.getByRole("combobox", { name: "Status" });
-    const saveReply = page.getByRole("button", { name: "Save reply" });
-    const record = async (to: string) => {
-      await status.selectOption(to);
-      await saveReply.click();
-      await saveReply.waitFor({ state: "detached" });
-    };
-    await reply.click();
-    await record("maybe");
-    await expect(reply).toHaveAttribute("aria-label", `Edit reply for ${guest}`);
-    for (let run = 0; run < ROUNDS; run += 1) {
-      await timed(
-        "rsvps open reply editor",
-        "pointerdown",
-        () => reply.click(),
-        () => status.waitFor(),
-      );
-      await status.selectOption(run % 2 === 0 ? "declined" : "attending");
-      await page.evaluate((who) => {
-        (window as unknown as { __perfSaved?: string }).__perfSaved = who;
-      }, guest);
-      const t0 = await pageNow();
-      await timed(
-        "rsvps save reply",
-        "pointerdown",
-        () => saveReply.click(),
-        async () => {
-          await saveReply.waitFor({ state: "detached" });
-          await markAfter("perf:row-saved", t0);
-        },
-        "perf:row-saved",
-      );
-      await page.evaluate(() => {
-        delete (window as unknown as { __perfSaved?: string }).__perfSaved;
-      });
-    }
-
-    // RSVPs: one key in the search, which filters at once.
-    const replySearch = page.getByRole("searchbox", { name: /^Search .* guests$/ });
-    const REPLIES = '[aria-label*=" reply for "]';
-    const firstReply = await firstText(REPLIES);
-    for (let run = 0; run < ROUNDS; run += 1) {
-      await replySearch.click();
-      await replySearch.fill("");
-      await firstIs(REPLIES, firstReply, true);
-      await timed(
-        "rsvps search key",
-        "keydown",
-        () => replySearch.press("w"),
-        () => firstIs(REPLIES, firstReply, false),
-      );
-    }
-    await replySearch.fill("");
-
-    // RSVPs: another event's tab, and back untimed.
-    const events = page.getByRole("tablist", { name: "Events" }).getByRole("tab");
-    for (let run = 0; run < ROUNDS; run += 1) {
-      await timed(
-        "rsvps event tab",
-        "pointerdown",
-        () => events.nth(1).click(),
-        async () => {
-          await expect(events.nth(1)).toHaveAttribute("aria-selected", "true");
-          await READY.rsvps();
-        },
-      );
-      await events.nth(0).click();
-      await expect(events.nth(0)).toHaveAttribute("aria-selected", "true");
-      await READY.rsvps();
-    }
-  });
-
-  await flow.step("write the timings and the median runs' traces", async () => {
-    const gate = process.env["PERF_GATE"] !== "0";
+  /** Every step measured so far, its median and worst, written out. */
+  const writeTimings = (gate: boolean) => {
     const out: Record<string, unknown> = {};
     const worst: Partial<Record<View, number>> = {};
     for (const [name, step] of steps) {
@@ -439,12 +324,173 @@ test("cire-guests-speed", async ({ page, flow }) => {
         2,
       )}\n`,
     );
-    for (const [name, limit] of Object.entries(GATES)) {
-      if (!gate) continue;
-      const mid = median(steps.get(name)!.runs);
-      expect
-        .soft(mid, `${name}: median ${mid}ms against a gate of ${limit}ms`)
-        .toBeLessThanOrEqual(limit);
-    }
-  });
+  };
+  const gate = process.env["PERF_GATE"] !== "0";
+  let written = false;
+  try {
+    await flow.step(`time the six moves, ${ROUNDS} rounds`, async () => {
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        await freshRound();
+        for (const [from, to] of MOVES) {
+          const name = `${from} to ${to}`;
+          // Ends at the paint after the rows are drawn: a view drawn near the
+          // screen can draw them a task after the click's.
+          const requests = await timed(
+            name,
+            "pointerdown",
+            async () => {
+              await armReady(to);
+              await tab(to).click();
+            },
+            READY[to],
+            "perf:view-ready",
+          );
+          // Only the view's own read of the replies is sent to this path, on
+          // mount, when its cache has aged.
+          if (to === "rsvps") {
+            const reads = requests.filter((r) => /^GET \S+\/rsvps(\?|$)/.test(r)).length;
+            flow.check(`${name}, round ${round}: RSVPs read on open: cache aged`, 0, reads);
+          }
+        }
+      }
+    });
+
+    await flow.step("time the interactions", async () => {
+      await freshRound();
+
+      // Households: one key in the search, its list drawn once the debounce ends.
+      await visit("households");
+      const householdSearch = page.getByRole("searchbox", { name: "Search guests" });
+      const BARS = "[data-household-bar]";
+      const firstHousehold = await firstText(BARS);
+      for (let run = 0; run < ROUNDS; run += 1) {
+        await householdSearch.click();
+        await householdSearch.fill("");
+        await firstIs(BARS, firstHousehold, true);
+        await timed(
+          "households search key",
+          "keydown",
+          () => householdSearch.press("w"),
+          () => firstIs(BARS, firstHousehold, false),
+          "perf:list-changed",
+        );
+      }
+      await householdSearch.fill("");
+
+      // Edit: the first key of a draft (its save bar arrives) and a later one.
+      await visit("edit");
+      const name = page.getByRole("textbox", { name: "Household name" }).first();
+      const discard = page.getByRole("button", { name: "Discard changes" });
+      for (let run = 0; run < ROUNDS; run += 1) {
+        await name.click();
+        await name.press("End");
+        await timed(
+          "edit first key",
+          "keydown",
+          () => name.press("x"),
+          () => discard.waitFor(),
+        );
+        await timed(
+          "edit later key",
+          "keydown",
+          () => name.press("y"),
+          () => expect(name).toHaveValue(/xy$/),
+        );
+        await discard.click();
+        await discard.waitFor({ state: "detached" });
+      }
+
+      // RSVPs: open a reply's editor, and save a changed status. One save first,
+      // so every timed run opens a reply already recorded.
+      await visit("rsvps");
+      const first = page.locator('[aria-label*=" reply for "]').first();
+      const guest = (await first.getAttribute("aria-label"))!.replace(/^\w+ reply for /, "");
+      const reply = page.locator(`[aria-label$=" reply for ${guest}"]`);
+      const status = page.getByRole("combobox", { name: "Status" });
+      const saveReply = page.getByRole("button", { name: "Save reply" });
+      const record = async (to: string) => {
+        await status.selectOption(to);
+        await saveReply.click();
+        await saveReply.waitFor({ state: "detached" });
+      };
+      await reply.click();
+      await record("maybe");
+      await expect(reply).toHaveAttribute("aria-label", `Edit reply for ${guest}`);
+      for (let run = 0; run < ROUNDS; run += 1) {
+        await timed(
+          "rsvps open reply editor",
+          "pointerdown",
+          () => reply.click(),
+          () => status.waitFor(),
+        );
+        await status.selectOption(run % 2 === 0 ? "declined" : "attending");
+        await page.evaluate((who) => {
+          (window as unknown as { __perfSaved?: string }).__perfSaved = who;
+        }, guest);
+        const t0 = await pageNow();
+        await timed(
+          "rsvps save reply",
+          "pointerdown",
+          () => saveReply.click(),
+          async () => {
+            await saveReply.waitFor({ state: "detached" });
+            await markAfter("perf:row-saved", t0);
+          },
+          "perf:row-saved",
+        );
+        await page.evaluate(() => {
+          delete (window as unknown as { __perfSaved?: string }).__perfSaved;
+        });
+      }
+
+      // RSVPs: one key in the search, which filters at once.
+      const replySearch = page.getByRole("searchbox", { name: /^Search .* guests$/ });
+      const REPLIES = '[aria-label*=" reply for "]';
+      const firstReply = await firstText(REPLIES);
+      for (let run = 0; run < ROUNDS; run += 1) {
+        await replySearch.click();
+        await replySearch.fill("");
+        await firstIs(REPLIES, firstReply, true);
+        await timed(
+          "rsvps search key",
+          "keydown",
+          () => replySearch.press("w"),
+          () => firstIs(REPLIES, firstReply, false),
+        );
+      }
+      await replySearch.fill("");
+
+      // RSVPs: another event's tab, and back untimed.
+      const events = page.getByRole("tablist", { name: "Events" }).getByRole("tab");
+      for (let run = 0; run < ROUNDS; run += 1) {
+        await timed(
+          "rsvps event tab",
+          "pointerdown",
+          () => events.nth(1).click(),
+          async () => {
+            await expect(events.nth(1)).toHaveAttribute("aria-selected", "true");
+            await READY.rsvps();
+          },
+        );
+        await events.nth(0).click();
+        await expect(events.nth(0)).toHaveAttribute("aria-selected", "true");
+        await READY.rsvps();
+      }
+    });
+
+    await flow.step("write the timings and the median runs' traces", async () => {
+      writeTimings(gate);
+      written = true;
+      for (const [name, limit] of Object.entries(GATES)) {
+        if (!gate) continue;
+        const mid = median(steps.get(name)!.runs);
+        expect
+          .soft(mid, `${name}: median ${mid}ms against a gate of ${limit}ms`)
+          .toBeLessThanOrEqual(limit);
+      }
+    });
+  } finally {
+    // A run that failed part way still leaves what it measured.
+    if (!written && steps.size > 0) writeTimings(gate);
+  }
 });

@@ -15,8 +15,9 @@ name: E2E perf
 # group, and is not a required check. It holds no secret and deploys nothing.
 on:
   schedule:
-    # 05:17 UTC daily, off the hour that every scheduled workflow asks for.
-    - cron: "17 5 * * *"
+    # 05:43 UTC daily, off the hour that every scheduled workflow asks for
+    # and off the minute of the other nightly E2E jobs.
+    - cron: "43 5 * * *"
   workflow_dispatch:
 
 env:

@@ -124,7 +124,22 @@ export function inputToPaint(trace: unknown, opts: PaintTimingOptions): PaintTim
     );
     const lastMark = marks.at(-1);
     if (!lastMark) throw new Error(`no ${opts.after} mark in the trace of ${opts.step}`);
-    done = Math.max(done, lastMark.ts);
+    // From the end of the task the mark was put in, as for the act's own
+    // task: a frame committed while that task still runs shows none of it.
+    const markTask = events
+      .filter(
+        (e) =>
+          isTask(e) &&
+          e.pid === lastMark.pid &&
+          e.tid === lastMark.tid &&
+          e.ts <= lastMark.ts &&
+          end(e) >= lastMark.ts,
+      )
+      .reduce<TraceEvent | undefined>(
+        (outer, e) => (outer === undefined || (e.dur ?? 0) > (outer.dur ?? 0) ? e : outer),
+        undefined,
+      );
+    done = Math.max(done, markTask ? end(markTask) : lastMark.ts);
   }
 
   const painted = events.find((e) => (e.name === "Paint" || e.name === "Commit") && e.ts >= done);
