@@ -965,7 +965,7 @@ const handler: ExportedHandler<Env> = {
             new Date(),
             { sheets: env.SHEETS, assets: env.ASSETS },
             // A purged wedding's unused Standard account is handed back to its
-            // holder: at most MAX_PURGES_PER_RUN subrequests.
+            // holder: at most PURGE_HAND_BACKS × MAX_PURGES_PER_RUN subrequests.
             { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
           )
           .pipe(
