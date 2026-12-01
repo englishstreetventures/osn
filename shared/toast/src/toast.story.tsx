@@ -289,7 +289,8 @@ export const Overflow = () => {
  * — a disc, or warning's triangle — and loading a faint ring with an arc
  * turning on it, about its own centre. Switch the lab to dark: the cut-outs are
  * holes onto the toast's surface, so they follow it, and the light theme's
- * warning stands on an amber fill with a dark "!" painted over its hole.
+ * warning stands on an amber fill with a dark exclamation mark painted over
+ * its hole.
  */
 export const Marks = () => {
   const row = (tone: ToastTone, extra: Partial<Toast> = {}): Toast => ({

@@ -177,9 +177,9 @@
 
 /*
  * Warning's triangle can take a fill of its own, for a light theme whose warn
- * ink is too dark to read as amber at this size, and then its "!" is painted in
- * `--toast-mark-warn-ink` over the cut-out rather than left as a hole onto the
- * surface, which would not read against a light fill.
+ * ink is too dark to read as amber at this size, and then its exclamation mark
+ * is painted in `--toast-mark-warn-ink` over the cut-out rather than left as a
+ * hole onto the surface, which would not read against a light fill.
  */
 .ui-toast--warning .ui-toast__glyph {
   color: var(--toast-mark-warn, var(--toast-accent, currentColor));
