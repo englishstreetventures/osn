@@ -46,7 +46,8 @@ import { runPasskeyRegistration } from "../lib/webauthn-registration";
  * likely to set up; recovery codes because they are the fallback for when
  * even that is gone. The sessions follow: where a person signs out a device
  * they lost, or every other device at once. A device signed out there that
- * turns out to be this one signs the page out, with the account menu's toast.
+ * turns out to be this one signs the page out as the account menu's Sign out
+ * does, with its toast or its line (`lib/sign-out.ts`).
  * Changing the account's email comes last: a link to the new address, then a
  * step-up for `email_change`. A change signs every other device out, and a
  * passkey step-up moves that passkey's "Last used", so both lists are read
