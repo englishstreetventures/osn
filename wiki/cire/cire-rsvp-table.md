@@ -101,7 +101,7 @@ the replies drawn; the search finds the rest (the owner's choice on
 englishstreetventures/osn#2602).
 
 Opening, moving or closing an editor, a save, and a read of the replies that
-drops a guest each leave the guest at the stack's foot where it was; only the
+adds or drops a guest each leave the guest at the stack's foot where it was; only the
 search, the filter, the sort and the event strip move the page. A read that
 hands back the same reply keeps its row, the same element: the view draws its
 own copy of each row, and redraws only those whose fields changed. Cancel and

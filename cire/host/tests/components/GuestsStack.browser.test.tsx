@@ -2737,19 +2737,28 @@ describe("the replies draw near the screen", () => {
     return { release: (body?: unknown) => release(body), reads: () => reads };
   }
 
-  /** Answer a reply's PUT with the stored row, as the API does; `holdNext` holds the next one. */
-  function answerPuts() {
+  /**
+   * Answer a reply's PUT with the stored row, as the API does; `holdNext`
+   * holds the next one, and `nextPut` settles once the next one is sent.
+   * With `"nothing"`, a PUT is answered `{}`, which the view cannot patch a
+   * row from, so it reads the replies again.
+   */
+  function answerPuts(answer: "row" | "nothing" = "row") {
     const routed = authFetch.getMockImplementation()!;
     const puts: string[] = [];
     let gets = 0;
     let held: Promise<void> | null = null;
+    let sent: (() => void) | null = null;
     authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const path = String(input).split("?")[0]!;
       if (init?.method === "PUT") {
         puts.push(path);
+        sent?.();
+        sent = null;
         const pending = held;
         held = null;
         if (pending) await pending;
+        if (answer === "nothing") return new Response("{}", { status: 200 });
         const body = JSON.parse(String(init.body)) as { status: string };
         const guestId = decodeURIComponent(/\/guests\/([^/]+)\/rsvps\//.exec(path)![1]!);
         return new Response(
@@ -2771,6 +2780,7 @@ describe("the replies draw near the screen", () => {
     return {
       puts,
       gets: () => gets,
+      nextPut: () => new Promise<void>((done) => (sent = done)),
       holdNext: () => {
         let release: () => void = () => {};
         held = new Promise<void>((done) => (release = done));
@@ -3654,13 +3664,278 @@ describe("the replies draw near the screen", () => {
       `${document.activeElement?.getAttribute("aria-label")}`,
     );
   });
+
+  // ── R24 ──
+  it("at 1280: under No reply, gives focus to the guest now last after the last one is saved", async () => {
+    await openRsvps(1280, 800);
+    answerPuts();
+    await userEvent.click(within(viewBar()).getByRole("radio", { name: /^No reply/ }));
+    await repliesStill();
+    const none = ORDER.filter((r) => r.status === "none");
+    const noReply = (n: number) =>
+      document.querySelector<HTMLElement>(`[data-row-key="${EVENT.id}/${none[n]!.guestId}"]`);
+    const last = none.length - 1;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await repliesStill();
+    await chooseStatus(noReply(last)!, "declined");
+    screen.getByRole("button", { name: "Save reply" }).click();
+    await vi.waitFor(() => expect(noReply(last)).toBeNull());
+    await repliesStill();
+    expectPass(
+      "rsvps no reply, last saved: focus goes to the reply of the guest now last",
+      noReply(last - 1) !== null && document.activeElement === replyButton(noReply(last - 1)!),
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+  });
+
+  it("at 1280: under No reply, gives focus to the search box when the save leaves no guest", async () => {
+    await openRsvps(1280, 800);
+    answerPuts();
+    // A guest still to reply, found alone by their whole name and household
+    // code: a whole name alone is shared in this list.
+    const words = (r: (typeof ORDER)[number]) => `${r.firstName} ${r.lastName} ${r.familyCode}`;
+    const only = ORDER.find(
+      (r) => r.status === "none" && filterRows(ORDER, words(r), "all").length === 1,
+    )!;
+    await userEvent.fill(searchbox(), words(only));
+    await userEvent.click(within(viewBar()).getByRole("radio", { name: /^No reply/ }));
+    await vi.waitFor(() => expect(replies().map(indexOf)).toEqual([ORDER.indexOf(only)]));
+    await chooseStatus(replies()[0]!, "declined");
+    screen.getByRole("button", { name: "Save reply" }).click();
+    await vi.waitFor(() => expect(screen.getByText("No guests match this filter.")).toBeTruthy());
+    await frames();
+    expectPass(
+      "rsvps no reply, none left: focus goes to the search box",
+      document.activeElement === searchbox(),
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+  });
+
+  // ── R25 ──
+  /** Open guest `i`'s editor, focus `button` in it, and take the page three screens on. */
+  async function editorAway(i: number, button: string) {
+    const row = await bringReply(i, 100);
+    replyButton(row).click();
+    const own = await vi.waitFor(() => screen.getByRole("button", { name: button }));
+    own.focus({ preventScroll: true });
+    window.scrollBy(0, 3 * innerHeight);
+    await repliesStill();
+    return own;
+  }
+
+  it("at 1280: leaves focus in the search box, and the page still, when the host types there before a save made away lands", async () => {
+    await openRsvps(1280, 800);
+    const net = answerPuts();
+    await editorAway(90, "Save reply");
+    const release = net.holdNext();
+    const sentPut = net.nextPut();
+    await userEvent.keyboard("{Enter}");
+    await sentPut;
+    // The host goes to the search box and presses a key while the PUT is out.
+    searchbox().focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowRight}");
+    await frames(1);
+    const line = replyLine();
+    const reader = replies().find((r) => rect(r).bottom > line + 1)!;
+    const top = rect(reader).top;
+    const held = everyFrame(() => rect(reader).top - top);
+    release();
+    await vi.waitFor(() => expect(editorRow()).toBeNull());
+    await repliesStill();
+    const trail = held();
+    expectPass(
+      "rsvps typed before the save landed: focus stays in the search box",
+      document.activeElement === searchbox(),
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    expectPass(
+      "rsvps typed before the save landed: the guest the host reads holds on every frame",
+      trail.length >= 12 && trail.every((m) => Math.abs(m) <= 1),
+      trail.join(", "),
+    );
+  });
+
+  it("at 1280: leaves focus and the page where the host took them when they wheel as a save brings its guest back", async () => {
+    await openRsvps(1280, 800);
+    answerPuts();
+    const save = await editorAway(90, "Save reply");
+    // Clicked from a script, which sends no pointerdown, so the frame the
+    // guest is brought back in can be caught before the return settles.
+    save.click();
+    const back = () => {
+      const row = reply(90);
+      return row !== null && rect(row).top >= replyLine() - 1 && rect(row).bottom <= innerHeight;
+    };
+    for (let i = 0; i < 120 && !back(); i += 1) await frames(1);
+    expectPass("rsvps wheel on the return: the guest is brought back on screen", back());
+    // The host turns the wheel back a little as the guest arrives.
+    document.documentElement.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
+    );
+    window.scrollBy(0, -100);
+    const row = reply(90)!;
+    const top = rect(row).top;
+    await repliesStill();
+    expectPass(
+      "rsvps wheel on the return: focus goes to no reply",
+      document.activeElement?.matches("[aria-label*=' reply for ']") !== true,
+      `${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    const now = reply(90);
+    expectPass(
+      "rsvps wheel on the return: the page stays where the host took it",
+      now !== null && Math.abs(rect(now).top - top) <= 1,
+      `${now ? rect(now).top : "not drawn"} vs ${top}`,
+    );
+  });
+
+  // ── R26 ──
+  it("at 1280: gives focus back to the guest's reply after a save the replies are read again for, the page still", async () => {
+    await openRsvps(1280, 800);
+    const i = 150;
+    const was = ORDER[i]!;
+    const status = was.status === "declined" ? "attending" : "declined";
+    // What the API holds once the save lands: the guest's new reply.
+    const stored = structuredClone(RSVPS_300);
+    const event = stored.events[0]!;
+    const replied = event.guests.find((g) => g.guestId === was.guestId);
+    if (replied) replied.status = status;
+    else {
+      const silent = event.unresponded.find((g) => g.guestId === was.guestId)!;
+      event.unresponded = event.unresponded.filter((g) => g !== silent);
+      event.guests.push({
+        ...silent,
+        status,
+        dietary: "",
+        dietaryPresets: [],
+        consentSource: "organiser_attested",
+      });
+    }
+    const routed = authFetch.getMockImplementation()!;
+    let landed = false;
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const path = String(input).split("?")[0]!;
+      if (landed && path.endsWith("/rsvps") && (init?.method ?? "GET") === "GET") {
+        return new Response(JSON.stringify(stored), { status: 200 });
+      }
+      return routed(input, init);
+    });
+    const net = answerPuts("nothing");
+    const row = await bringReply(i, 200);
+    const name = nameIn(row);
+    await chooseStatus(row, status);
+    const getsBefore = net.gets();
+    landed = true;
+    await frames(1);
+    const y = scrollY;
+    const scrolls = everyFrame(() => scrollY - y);
+    screen.getByRole("button", { name: "Save reply" }).click();
+    // Only the read that follows the save can show the new reply.
+    const word = status === "declined" ? "Declined" : "Attending";
+    await vi.waitFor(() => expect(reply(i)?.textContent).toContain(word));
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull());
+    await repliesStill();
+    const paged = scrolls();
+    const saved = reply(i)!;
+    expectPass(
+      "rsvps read again: Save gives focus to the guest's reply",
+      document.activeElement === replyButton(saved) &&
+        replyButton(saved).getAttribute("aria-label") === `Edit reply for ${name}`,
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    expectPass(
+      "rsvps read again: the saved guest shows the reply read back",
+      saved.textContent?.includes(word) === true,
+    );
+    expectPass(
+      "rsvps read again: the page held on every frame of the save",
+      paged.every((m) => Math.abs(m) <= 1),
+      paged.join(", "),
+    );
+    expectPass(
+      "rsvps read again: one PUT and one read of the replies",
+      net.puts.length === 1 && net.gets() === getsBefore + 1,
+      `${net.puts.length} PUT, ${net.gets() - getsBefore} GET`,
+    );
+  });
+
+  // ── R27 ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: holds the reader's guest when a read puts in a guest far above`, async () => {
+      const read = await viaHeldRead(width, height);
+      const reader = await bringReply(100);
+      await frames(1);
+      const top = rect(reader).top;
+      const held = everyFrame(() => rect(reader).top - top);
+      const added = structuredClone(RSVPS_300);
+      const event = added.events[0]!;
+      event.guests.splice(5, 0, { ...event.guests[5]!, guestId: "g_read_in", firstName: "Read" });
+      expectPass(
+        `rsvps read adds ${width}: the new guest is fifth from the top`,
+        mergeRows(event)[5]?.guestId === "g_read_in",
+      );
+      read.release(added);
+      await vi.waitFor(() => expect(rangeTotal()).toBe(ORDER.length + 1));
+      await frames(13);
+      const trail = held();
+      expectPass(
+        `rsvps read adds ${width}: the reader's guest holds on every frame`,
+        trail.length >= 13 && trail.every((m) => Math.abs(m) <= 1),
+        trail.join(", "),
+      );
+    });
+  }
+
+  // ── R28 ──
+  it("at 1280: shows a screen reader the head row and each guest drawn, and no spacer", async () => {
+    await openRsvps(1280, 800);
+    await bringReply(150, 200);
+    expectPass("rsvps ax: both spacers are drawn mid-list", spacers().length === 2);
+    const nodes = await accessibilityTree();
+    const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+    const tables = nodes.filter((n) => !n.ignored && n.role?.value === "table");
+    expectPass("rsvps ax: one table", tables.length === 1, `${tables.length}`);
+    const rows: AXNode[] = [];
+    const walk = (n: AXNode) => {
+      if (!n.ignored && n.role?.value === "row") rows.push(n);
+      for (const id of n.childIds ?? []) {
+        const child = byId.get(id);
+        if (child) walk(child);
+      }
+    };
+    walk(tables[0]!);
+    expectPass(
+      "rsvps ax: a row for the head and each guest drawn, none for a spacer",
+      rows.length === replies().length + 1,
+      `${rows.length} rows for ${replies().length} guests`,
+    );
+    // Chrome names no row; a row's words are in what it holds.
+    const words = (n: AXNode): string =>
+      [
+        n.ignored ? "" : (n.name?.value ?? "").trim(),
+        ...(n.childIds ?? []).map((id) => {
+          const child = byId.get(id);
+          return child ? words(child) : "";
+        }),
+      ]
+        .filter(Boolean)
+        .join(" ");
+    const empty = rows.filter((r) => words(r) === "");
+    expectPass(
+      "rsvps ax: every row holds words",
+      empty.length === 0,
+      `${empty.length} of ${rows.length} rows hold none`,
+    );
+  });
 });
 
 // ── Headers for assistive technology ─────────────────────────────────────────
 interface AXNode {
+  nodeId: string;
   ignored: boolean;
   role?: { value: string };
   name?: { value: string };
+  childIds?: string[];
 }
 interface Frame {
   frame: { id: string; url: string };

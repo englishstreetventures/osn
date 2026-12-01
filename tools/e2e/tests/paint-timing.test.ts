@@ -163,6 +163,12 @@ describe("inputToPaint", () => {
     );
   });
 
+  test("refuses what is not a trace, rather than finding no input in it", () => {
+    for (const trace of [{}, null]) {
+      expect(() => inputToPaint(trace, { step: "x", input: "pointerdown" })).toThrow("not a trace");
+    }
+  });
+
   test("a trace with no such input fails, naming the input and the step", () => {
     expect(() => inputToPaint(click(), { step: "edit first key", input: "keydown" })).toThrow(
       "no keydown in the trace of edit first key",

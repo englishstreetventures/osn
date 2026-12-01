@@ -39,6 +39,11 @@ describe("perfSpecs", () => {
     }
   });
 
+  test("refuses a portal with no port to serve the build on", () => {
+    const { PORT: _, ...env } = devHost.env;
+    expect(() => perfSpecs([{ ...devHost, env }])).toThrow("no PORT to serve the build on");
+  });
+
   test("the portal's Astro config reads the build's directory from the variable", () => {
     const code = readFileSync(join(REPO_ROOT, "cire/host/astro.config.mjs"), "utf8")
       .replace(/\/\*[\s\S]*?\*\//g, "")
