@@ -37,6 +37,7 @@ import {
 import { createCspReportRoutes } from "./routes/csp-report";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
 import {
   createInviteImageServeRoutes,
@@ -447,6 +448,11 @@ const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs:
  */
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 /**
+ * Default per-IP limiter for the operator's erasure route. As on the revoke,
+ * only a caller refused for a wrong or missing secret spends it.
+ */
+const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+/**
  * Default per-IP limiter for the digest's one-click stop link. A person clicks
  * once; a mail provider's one-click POSTs come from its own servers, so the
  * bucket is generous enough that several recipients behind one provider never
@@ -621,6 +627,16 @@ export interface AppOptions {
   osnArcKidSecret?: string;
   /** Override the internal revoke rate limiter (useful for testing). */
   internalRevokeLimiter?: RateLimiterBackend;
+  /**
+   * The bearer an operator presents to erase a payout account holder's Cire
+   * data, all but the held seat (`POST /internal/erase-cire-data`). Built
+   * from `CIRE_OPERATOR_ERASURE_SECRET`, which the operator puts on the Worker
+   * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
+   * route answers 503.
+   */
+  operatorErasureSecret?: string | null;
+  /** Override the operator erasure's rate limiter (useful for testing). */
+  operatorErasureLimiter?: RateLimiterBackend;
   /**
    * The secret the digest's stop-link key is derived from — the OIDC client
    * secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts`), under its own HKDF
@@ -937,6 +953,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     internalRevokeSecret = null,
     osnArcKidSecret,
     internalRevokeLimiter = defaultInternalRevokeLimiter,
+    operatorErasureSecret = null,
+    operatorErasureLimiter = defaultOperatorErasureLimiter,
     digestStopSecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
     resolveOsnAccountId,
@@ -1229,6 +1247,20 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         createInternalRevokeRoutes(db, {
           revokeSecret: internalRevokeSecret,
           limiter: internalRevokeLimiter,
+        }),
+      )
+      // An operator's erasure of a payout account holder's Cire data, all but
+      // the held seat. Mounted BEFORE the origin guard for the same reason: a
+      // call from a terminal, with no browser `Origin`, authenticated by a
+      // bearer secret (constant-time compared) that a run puts on the Worker,
+      // and off (503) without one.
+      .use(
+        createInternalOperatorErasureRoutes(db, {
+          secret: operatorErasureSecret,
+          limiter: operatorErasureLimiter,
+          bridge: accountRemovalBridge,
+          organiserOrigin,
+          deletionRecords,
         }),
       )
       // osn-api's account-deletion preview and erasure. Mounted BEFORE the

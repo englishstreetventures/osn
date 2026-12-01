@@ -63,6 +63,13 @@
  * batch keeps the seat for an account connected in between, then the call
  * stops before the account's clean-up. An account's erasure takes the seat.
  *
+ * **A payout account's holder, erased by an operator.** The `all_but_payout`
+ * scope (`routes/internal-operator-erasure.ts`) takes everything the `account`
+ * scope takes but each such owner seat, which stays with its notice row and
+ * the wedding's record of who holds the account, and then finishes: its first
+ * read passes over a held seat, and its clean-up counts one as nothing left to
+ * take.
+ *
  * **Safe to repeat.** Each wedding the person owns is one D1 batch, at most
  * {@link MAX_OWNED_WEDDINGS_PER_CALL} a call, and the account's clean-up takes
  * at most {@link MAX_LOWER_SEATS_PER_CALL} seats below owner; a call that
@@ -92,6 +99,7 @@ import {
 import { jsonEachIn } from "@shared/db-utils";
 import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Data, Effect } from "effect";
 
@@ -300,6 +308,14 @@ export const payoutHeldSeat = (
 ): SQL =>
   sql`(${holdsPayoutAccountSql(sql`${weddingId}`, profile)} AND ${otherOwnerOn(weddingId, profileIds)} AND EXISTS (SELECT 1 FROM ${weddings} held_wedding WHERE held_wedding.id = ${weddingId} AND held_wedding.deleted_at IS NULL))`;
 
+/**
+ * The `wedding_hosts` row a statement names `seat` (an alias, never the bare
+ * table, which {@link otherOwnerOn} reads inside) is an owner seat the holder
+ * rule keeps ({@link payoutHeldSeat}).
+ */
+const heldOwnerSeat = (seat: "owner_seat" | "left_seat", profileIds: ReadonlyArray<string>): SQL =>
+  sql`(${sql.raw(seat)}.role = 'owner' AND ${payoutHeldSeat(sql.raw(`${seat}.wedding_id`), sql.raw(`${seat}.osn_profile_id`), profileIds)})`;
+
 // ---------------------------------------------------------------------------
 // Preview
 // ---------------------------------------------------------------------------
@@ -393,7 +409,7 @@ function soleOwnerActions(
 }
 
 /** The wedding's Money gifts, in its registry's Settings tab. */
-const moneyGiftsPageOf = (origin: string, weddingId: string): string =>
+export const moneyGiftsPageOf = (origin: string, weddingId: string): string =>
   `${origin}/#/w/${encodeURIComponent(weddingId)}/registry/settings`;
 
 const PAYOUT_ONE =
@@ -538,9 +554,12 @@ interface EraseInput {
    * cire holds of it goes. `host`: the person is leaving cire as a host and
    * keeping the account, so their vendor listing claims and their guest
    * account links stay; seats, weddings, sessions and the rest go as for an
-   * account.
+   * account. `all_but_payout`: an operator erases, at the person's request,
+   * everything `account` takes but each owner seat the holder rule keeps
+   * ({@link payoutHeldSeat}), with its notice row and the wedding's record of
+   * who holds its payout account.
    */
-  readonly scope?: "account" | "host";
+  readonly scope?: "account" | "host" | "all_but_payout";
   /**
    * Called as each wedding's batch commits, when it took the owner seat of the
    * profile holding that wedding's payout account and another owner remains
@@ -568,7 +587,8 @@ interface EraseInput {
  * clean-up (below owner) or the next call (an owner seat, which the
  * clean-up's count reports), each of which records the seats it takes.
  *
- * With `keepHeldSeat` (a host's removal), an owner seat whose profile holds
+ * With `keepHeldSeat` (a host's removal, or an operator's erasure of all but
+ * the held seats), an owner seat whose profile holds
  * the wedding's payout account ({@link payoutHeldSeat}) stays, with its notice
  * row, under a guard in both deletes. The caller tells it stayed from the
  * seats the batch returns, against the owner seats its first read found.
@@ -703,6 +723,12 @@ const clearedIn = (column: AnySQLiteColumn, profiles: ReadonlyArray<string>, to:
  * owner since the call's first read), which the call must take first, and
  * seats below owner past this call's {@link MAX_LOWER_SEATS_PER_CALL}.
  *
+ * The `all_but_payout` scope runs the `account` scope's statements, except
+ * that an owner seat the holder rule keeps counts as no seat left, in the
+ * deleter's guard and in the last count, and the record of who holds a
+ * wedding's payout account stays while its holder sits there as an owner, as
+ * for the `host` scope.
+ *
  * Most of these UPDATEs scan their table: the columns are not indexed, and
  * they can name the person on weddings they left long ago. It runs once per
  * account, on the call that finishes.
@@ -712,11 +738,17 @@ function eraseAccountRows(input: EraseInput, now: Date) {
     const db = yield* DbService;
     const p = input.profileIds;
     const host = input.scope === "host";
+    const keepsHeld = input.scope === "all_but_payout";
     const ownerSeatOfRow = sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)} AND ${weddingHosts.role} = 'owner')`;
     // True once no seat of the profiles is left: every owner seat taken, and
     // every seat below owner, which this batch takes at most
     // MAX_LOWER_SEATS_PER_CALL of.
     const noSeatLeft = sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${inProfiles(weddingHosts.osnProfileId, p)})`;
+    // The same, a held owner seat aside: what is left to take for the
+    // `all_but_payout` scope.
+    const nothingLeftToTake = keepsHeld
+      ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND NOT ${heldOwnerSeat("left_seat", p)})`
+      : noSeatLeft;
 
     const results = yield* Effect.tryPromise({
       try: () =>
@@ -798,7 +830,7 @@ function eraseAccountRows(input: EraseInput, now: Date) {
             .update(weddings)
             .set({
               updatedByOsnProfileId: clearedIn(weddings.updatedByOsnProfileId, p, null),
-              deletedByOsnProfileId: sql`CASE WHEN ${inProfiles(weddings.deletedByOsnProfileId, p)} AND ${noSeatLeft} THEN NULL ELSE ${weddings.deletedByOsnProfileId} END`,
+              deletedByOsnProfileId: sql`CASE WHEN ${inProfiles(weddings.deletedByOsnProfileId, p)} AND ${nothingLeftToTake} THEN NULL ELSE ${weddings.deletedByOsnProfileId} END`,
             })
             .where(
               or(
@@ -832,14 +864,16 @@ function eraseAccountRows(input: EraseInput, now: Date) {
               ]),
           // A host's removal leaves the record of an account whose holder sits
           // as an owner on its wedding: one made owner since this call's first
-          // read, whose seat the next call keeps ({@link payoutHeldSeat}).
+          // read, whose seat the next call keeps ({@link payoutHeldSeat}). An
+          // operator's erasure of all but the held seats leaves it beside each
+          // seat it kept.
           db
             .update(registrySettings)
             .set({ stripeConnectedByOsnProfileId: null })
             .where(
               and(
                 inProfiles(registrySettings.stripeConnectedByOsnProfileId, p),
-                host
+                host || keepsHeld
                   ? sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} held_seat WHERE held_seat.wedding_id = ${outerColumn(registrySettings.weddingId)} AND held_seat.osn_profile_id = ${outerColumn(registrySettings.stripeConnectedByOsnProfileId)} AND held_seat.role = 'owner')`
                   : undefined,
               ),
@@ -919,7 +953,10 @@ function eraseAccountRows(input: EraseInput, now: Date) {
             .where(inProfiles(weddingUpgradePurchases.createdByOsnProfileId, p)),
           db
             .select({
-              owned: sql<number>`coalesce(sum(${weddingHosts.role} = 'owner'), 0)`,
+              // A held owner seat is not one left to take: it stays.
+              owned: keepsHeld
+                ? sql<number>`coalesce(sum(${weddingHosts.role} = 'owner'), 0) - (SELECT count(*) FROM ${weddingHosts} left_seat WHERE left_seat.osn_profile_id IN ${jsonEachIn(p)} AND ${heldOwnerSeat("left_seat", p)})`
+                : sql<number>`coalesce(sum(${weddingHosts.role} = 'owner'), 0)`,
               lower: sql<number>`coalesce(sum(${weddingHosts.role} <> 'owner'), 0)`,
             })
             .from(weddingHosts)
@@ -1006,6 +1043,11 @@ const ownedWeddings = (
  * the same rule before it calls; the writes hold it for a connect that lands
  * between the two.
  *
+ * An operator's erasure (`scope: "all_but_payout"`) keeps the same seats and
+ * goes on: its first read passes over a held seat, so held weddings never take
+ * a call's share, and it finishes once nothing but the held seats is left. Its
+ * route reads which weddings it kept afterwards; `payoutHeld` stays empty.
+ *
  * What the call has done so far is kept in `progress`, which the caller passes
  * when it must know what stands after a failure part way.
  */
@@ -1018,7 +1060,7 @@ function eraseWithOutcomes(
     readonly owned: ReadonlyArray<OwnedOutcome>;
     /** Weddings a seat below owner went from, on the call that ran the clean-up. */
     readonly lowerSeatWeddings: ReadonlyArray<string>;
-    /** Weddings whose holder's owner seat a host's removal kept. Empty for an account's erasure. */
+    /** Weddings whose holder's owner seat a host's removal kept. Empty for every other scope. */
     readonly payoutHeld: ReadonlyArray<string>;
   },
   AccountErasureError,
@@ -1026,9 +1068,13 @@ function eraseWithOutcomes(
 > {
   return Effect.gen(function* () {
     const db = yield* DbService;
+    const host = input.scope === "host";
+    const keepsHeld = input.scope === "all_but_payout";
+    const ownerSeat = alias(weddingHosts, "owner_seat");
     // Every seat of the profiles on the first weddings they own, oldest owner
     // seat first, in one statement: each wedding's batch takes these seats, by
-    // id, and the owner seats it returns are counted against them.
+    // id, and the owner seats it returns are counted against them. An
+    // operator's erasure passes over an owner seat it keeps.
     const seatRows = yield* Effect.tryPromise({
       try: () =>
         Promise.resolve(
@@ -1047,16 +1093,19 @@ function eraseWithOutcomes(
                 inArray(
                   weddingHosts.weddingId,
                   db
-                    .select({ weddingId: weddingHosts.weddingId })
-                    .from(weddingHosts)
+                    .select({ weddingId: ownerSeat.weddingId })
+                    .from(ownerSeat)
                     .where(
                       and(
-                        inProfiles(weddingHosts.osnProfileId, input.profileIds),
-                        eq(weddingHosts.role, "owner"),
+                        inProfiles(ownerSeat.osnProfileId, input.profileIds),
+                        eq(ownerSeat.role, "owner"),
+                        keepsHeld
+                          ? sql`NOT ${heldOwnerSeat("owner_seat", input.profileIds)}`
+                          : undefined,
                       ),
                     )
-                    .groupBy(weddingHosts.weddingId)
-                    .orderBy(asc(sql`min(${weddingHosts.createdAt})`), asc(weddingHosts.weddingId))
+                    .groupBy(ownerSeat.weddingId)
+                    .orderBy(asc(sql`min(${ownerSeat.createdAt})`), asc(ownerSeat.weddingId))
                     .limit(MAX_OWNED_WEDDINGS_PER_CALL + 1),
                 ),
               ),
@@ -1071,7 +1120,7 @@ function eraseWithOutcomes(
     // every call, so one that stops before its clean-up still ends them:
     // osn-api, not the person, makes the next call. A host's removal keeps
     // them for the portal's next call, and its clean-up ends them.
-    if (input.scope !== "host") {
+    if (!host) {
       yield* Effect.tryPromise({
         try: () =>
           Promise.resolve(
@@ -1085,7 +1134,7 @@ function eraseWithOutcomes(
     }
 
     const now = input.now ?? new Date();
-    const keepHeldSeat = input.scope === "host";
+    const keepHeldSeat = host || keepsHeld;
     const outcomes = progress.owned;
     const payoutHeld: string[] = [];
     for (const { weddingId, seats } of owned.slice(0, MAX_OWNED_WEDDINGS_PER_CALL)) {
@@ -1113,12 +1162,10 @@ function eraseWithOutcomes(
       // same, and costs only the portal's next call; the deletion record
       // lists the seats that went, not this. Matched by profile (one seat per
       // profile on a wedding), so a seat whose role changed in between counts
-      // by the role the first read saw.
+      // by the role the first read saw. An operator's erasure keeps the seat
+      // and goes on.
       const taken = new Set(outcome?.seatHolders ?? []);
-      if (
-        keepHeldSeat &&
-        seats.some((seat) => seat.role === "owner" && !taken.has(seat.profileId))
-      ) {
+      if (host && seats.some((seat) => seat.role === "owner" && !taken.has(seat.profileId))) {
         payoutHeld.push(weddingId);
       }
     }

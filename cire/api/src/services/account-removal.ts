@@ -108,10 +108,12 @@ function seats(
  * The live weddings on which a profile of the account sits as an owner and
  * holds the Stripe account money gifts are paid into, beside another owner
  * ({@link payoutHeldSeat}): what the removal refuses on, by name, at most
- * {@link MAX_LISTED_HOLDS}. One statement.
+ * `limit` ({@link MAX_LISTED_HOLDS} unless the caller asks for one more, to
+ * tell there are more). One statement.
  */
 function payoutHolds(
   profileIds: ReadonlyArray<string>,
+  limit: number = MAX_LISTED_HOLDS,
 ): Effect.Effect<ReadonlyArray<HeldPayoutWedding>, never, DbService> {
   return Effect.gen(function* () {
     if (profileIds.length === 0) return [];
@@ -134,7 +136,7 @@ function payoutHolds(
         )
         .groupBy(weddings.id)
         .orderBy(asc(weddings.displayName), asc(weddings.id))
-        .limit(MAX_LISTED_HOLDS)
+        .limit(limit)
         .all(),
     );
     return rows.map((row) => ({ weddingId: row.weddingId, name: row.name }));
