@@ -1689,9 +1689,13 @@ describe("a long list draws near the screen", () => {
         await panelTo(target);
         await whenStill();
         const moved = stop();
+        // Measured from where the household sat before the width changed,
+        // which is up to a pixel to one side of the foot by construction: a
+        // fraction of a pixel of re-wrap on top of that is no jump.
+        const from = moved[0] ?? 0;
         expectPass(
           `place ${layout}, ${side}: household 120 is first under the stack on every frame`,
-          moved.every((m) => Math.abs(m) <= 1),
+          moved.every((m) => Math.abs(m - from) <= 1),
           moved.join(", "),
         );
         const group = household(120);
