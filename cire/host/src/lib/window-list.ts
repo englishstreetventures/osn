@@ -103,6 +103,12 @@ export interface WindowListOptions<T> {
   /** Rows drawn past each edge of the screen. */
   overscan?: number;
   /**
+   * How many rows a layout's estimate is fitted from (3 if not given). A list
+   * whose rows vary in ways their parts do not say — a line that wraps —
+   * fits from more, or a few unlike rows fix the estimate for every row.
+   */
+  fitFrom?: number;
+  /**
    * The list is edited where it is read: rows are added, removed and put back
    * while the reader is deep in it, and a row on screen gains and loses parts.
    * Holds the reader's row through each change (see above). The household
@@ -183,10 +189,11 @@ export function cssPx(value: string, scope: Element): number {
 /** `fixed + perPart × parts`, fitted by least squares to measured rows. */
 function fitRows(
   samples: readonly (readonly [parts: number, size: number])[],
+  least: number,
 ): { fixed: number; perPart: number } | null {
   const n = samples.length;
   const distinct = new Set(samples.map(([parts]) => parts)).size;
-  if (n < 3 || distinct < 2) return null;
+  if (n < Math.max(3, least) || distinct < 2) return null;
   let sx = 0;
   let sy = 0;
   let sxy = 0;
@@ -409,22 +416,28 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // Every row drawn this turn, handed to the library once it is in the page:
   // it watches each for size changes, and is measured now. While the page
   // scrolls the library leaves a new row to its observer, which reports
-  // after the frame's animation callbacks have read the page; measured here,
-  // in the turn that drew it, a row's size and any move of the page it makes
-  // land before anything reads the frame.
+  // after the frame's animation callbacks have read the page; a row it has
+  // no size for is measured here, in the turn that drew it, so its size and
+  // any move of the page it makes land before anything reads the frame.
   function flush() {
     queued = false;
     const els = [...pending].filter((el) => el.isConnected);
     pending.clear();
     if (els.length === 0) return;
+    const keyOf = getItemKey();
     batch(() => {
       for (const el of els) {
         virtualizer.measureElement(el);
-        if (!virtualizer.isScrolling) continue;
         const index = Number(el.getAttribute("data-index") ?? Number.NaN);
-        if (Number.isInteger(index) && index >= 0) {
-          virtualizer.resizeItem(index, el.getBoundingClientRect().height);
-        }
+        if (!Number.isInteger(index) || index < 0) continue;
+        const key = keyOf(index);
+        if (virtualizer.itemSizeCache.has(key)) continue;
+        const size = el.getBoundingClientRect().height;
+        virtualizer.resizeItem(index, size);
+        // The library caches a size only when it differs from the estimate:
+        // a row exactly its estimate would stay unmeasured, and move when a
+        // fitted estimate replaced the guess.
+        if (!virtualizer.itemSizeCache.has(key)) virtualizer.itemSizeCache.set(key, size);
       }
     });
     learn(els);
@@ -452,7 +465,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       if (size !== undefined) seen.push([partsByIndex[index] ?? 1, size]);
     }
     samples.set(layoutNow, seen);
-    const fit = fitRows(seen);
+    const fit = fitRows(seen, o.fitFrom ?? 3);
     if (!fit) return;
     fits.set(layoutNow, fit);
     setFitted((n) => n + 1);

@@ -1622,6 +1622,9 @@ export default function RsvpView(props: RsvpViewProps) {
         return keys;
       },
       stack: table ? TABLE_STACK : BLOCK_STACK,
+      // A dietary answer can wrap a row taller than its parts say: fitted
+      // from a screen of rows, not the first few.
+      fitFrom: 12,
     });
     const spacing = flowSpacing(list, (item) => item.key);
 
