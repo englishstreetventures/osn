@@ -635,7 +635,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       readonly markers: OwnerNoticeMarkerStore;
     }): Effect.Effect<void, never, DbService> {
       const kind = "payout_holder_erased" as const;
-      const id = { kind, weddingId: input.weddingId, accountId: input.accountId };
+      const markId = { kind, weddingId: input.weddingId, accountId: input.accountId };
       /** One call to the marks, traced and counted; a failure logged by its reason alone. */
       const markerCall = <A>(
         op: OwnerNoticeMarkerOp,
@@ -654,7 +654,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           Effect.withSpan(`cire.ownerNotice.marker.${op}`, { attributes: { kind } }),
         );
       return Effect.gen(function* () {
-        if (yield* markerCall("read", input.markers.seen(id), false)) {
+        if (yield* markerCall("read", input.markers.seen(markId), false)) {
           metricOwnerNotice(kind, "already_sent");
           yield* Effect.logInfo("owner notice already sent").pipe(Effect.annotateLogs({ kind }));
           return;
@@ -682,7 +682,11 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           }),
         );
         if (!delivery.inFull) return;
-        yield* markerCall("write", input.markers.mark({ v: 1, ...id, at: Date.now() }), undefined);
+        yield* markerCall(
+          "write",
+          input.markers.mark({ v: 1, ...markId, at: Date.now() }),
+          undefined,
+        );
       });
     },
 

@@ -1314,7 +1314,7 @@ describe("the remaining owners' email, after a restore", () => {
     for (const entry of [read, write]) expect(entry).not.toContain("w1");
 
     const markerSpans = spans.filter((span) => span.name.startsWith("cire.ownerNotice.marker."));
-    expect(markerSpans.map((span) => span.name).sort()).toEqual([
+    expect(markerSpans.map((span) => span.name).toSorted()).toEqual([
       "cire.ownerNotice.marker.read",
       "cire.ownerNotice.marker.write",
     ]);
