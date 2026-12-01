@@ -732,8 +732,10 @@ wrong once on the way to the households, and the helper handles it:
   `MutationObserver` on the box hands focus back when focus went nowhere and the
   control's row was among the rows moved.
 
-A list edited where it is read — the guest editor's cards — passes `inPlace`,
-and four more things hold:
+The household list does not pass `inPlace`: its search moves the page itself,
+after any hold would, so a hold there would change where no search lands. A
+list edited where it is read — the guest editor's cards — passes it, and four
+more things hold:
 
 - **Key by an identity that survives a reload.** The draft gives every row a
   fresh key on each load, so the cards key by the household's server id and fall

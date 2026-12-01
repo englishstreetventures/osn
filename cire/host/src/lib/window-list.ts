@@ -90,7 +90,9 @@ export interface WindowListOptions<T> {
   /**
    * The list is edited where it is read: rows are added, removed and put back
    * while the reader is deep in it, and a row on screen gains and loses parts.
-   * Holds the reader's row through each change (see above).
+   * Holds the reader's row through each change (see above). The household
+   * list does not pass it: its search moves the page itself, after any hold
+   * would, so a hold there would change where no search lands.
    */
   inPlace?: boolean;
   /**
