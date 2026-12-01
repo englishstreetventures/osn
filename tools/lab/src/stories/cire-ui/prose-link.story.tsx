@@ -19,11 +19,13 @@ type ThemeChoice = CireTheme | "both";
 
 const THEME_OPTIONS = ["both", "dark", "light"] as const;
 
-const TONES = ["accent", "muted"] as const satisfies readonly ProseLinkTone[];
+const TONES = ["accent", "muted", "danger"] as const satisfies readonly ProseLinkTone[];
 
 const TONE_USE = {
   accent: "Readable gold: a link the sentence is about — the privacy notice, a listing to edit.",
   muted: "Secondary ink that brightens on hover: a way round to another screen, a shop page.",
+  danger:
+    "The error ink, on the one <button> it dresses: “Fix N errors” in the guest editor's save bar.",
 } satisfies Record<ProseLinkTone, string>;
 
 function themesFor(choice: ThemeChoice): CireTheme[] {
