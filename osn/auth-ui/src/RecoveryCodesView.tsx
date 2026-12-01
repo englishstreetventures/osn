@@ -15,6 +15,7 @@ import { Skeleton } from "@shared/ui/ui/skeleton";
 import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
+import { createCopy } from "./clipboard";
 import { LoadFailed } from "./LoadFailed";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
 import { exitWaitMs, OnUnmount } from "./sheet-exit";
@@ -41,9 +42,6 @@ export interface UnsavedCodes {
 
 /** The fewest codes left before the panel warns that they are running out. */
 const LOW_CODES = 3;
-/** How long "Copied" stays in the copy row's live region. */
-const COPIED_MS = 2000;
-const COPIED = "Copied";
 const COPY_FAILED = "Couldn't copy the codes. Copy them by hand or download the .txt.";
 
 /**
@@ -159,10 +157,9 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   const [confirmRotate, setConfirmRotate] = createSignal(false);
   // Generate pressed while the count is read again: busy until it lands.
   const [checking, setChecking] = createSignal(false);
-  // The codes step's own line, so a refused copy never shows above Generate.
-  const [copyError, setCopyError] = createSignal<string | null>(null);
-  // The copy row's live region: empty until a write lands.
-  const [copied, setCopied] = createSignal("");
+  // The copy row's live region, empty until a write lands, and the codes
+  // step's own line, so a refused copy never shows above Generate.
+  const clip = createCopy(COPY_FAILED);
   const [asking, setAsking] = createSignal(false);
   const rotateLineId = createUniqueId();
   const leaveLineId = createUniqueId();
@@ -259,10 +256,8 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     }),
   );
 
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
     disposed = true;
-    clearTimeout(copiedTimer);
     answer(false);
     // Leave was chosen: the move it lets run goes ahead.
     leaving?.();
@@ -342,7 +337,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
       const res = await props.client.generateRecoveryCodes({
         stepUpToken: token.token,
       });
-      setCopyError(null);
+      clip.reset();
       setCodes(res.codes);
       setAcknowledged(false);
       // The old set's count goes now, and the new one is read behind the
@@ -364,27 +359,10 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     setPending(false);
   }
 
-  let lastCopied = "";
-  async function copyToClipboard() {
+  function copyToClipboard() {
     const c = codes();
     if (!c) return;
-    setCopyError(null);
-    clearTimeout(copiedTimer);
-    setCopied("");
-    try {
-      // A browser with no clipboard API throws here too, into the same line.
-      await navigator.clipboard.writeText(c.join("\n"));
-    } catch {
-      setCopyError(COPY_FAILED);
-      return;
-    }
-    if (codes() !== c) return;
-    // VoiceOver skips a message the same as the last it read, even with the
-    // region emptied between: a no-break space makes each one new.
-    const message = lastCopied === COPIED ? `${COPIED}\u00a0` : COPIED;
-    lastCopied = message;
-    setCopied(message);
-    copiedTimer = setTimeout(() => setCopied(""), COPIED_MS);
+    void clip.copy(c.join("\n"), () => codes() === c);
   }
 
   function downloadTxt() {
@@ -402,9 +380,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   function acknowledge() {
     setAcknowledged(true);
     setCodes(null);
-    setCopyError(null);
-    clearTimeout(copiedTimer);
-    setCopied("");
+    clip.reset();
     props.onSaved?.();
     // Done went with the codes.
     heading?.focus();
@@ -522,7 +498,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
             <For each={codes()!}>{(c) => <li class="whitespace-nowrap">{c}</li>}</For>
           </ul>
         </Card>
-        <Show when={copyError()}>
+        <Show when={clip.failure()}>
           {(msg) => (
             <Notice tone="danger" size="inline" alert>
               {msg()}
@@ -546,7 +522,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
           aria-atomic="true"
           class="text-ui-sm leading-ui-snug text-ui-ink-secondary block min-h-lh"
         >
-          {copied()}
+          {clip.said()}
         </output>
         <Checkbox
           size="sm"

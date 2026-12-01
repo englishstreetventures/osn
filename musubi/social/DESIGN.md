@@ -1115,7 +1115,7 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   viewport:
   - Settings → Security: the card's column is 246px (37.7px boxes; 260px from
     a 334px viewport), after `main`'s `px-4` and the card's `p-5` and edge,
-    for `TotpView`'s enrolment step (#2054).
+    for `TotpView`'s enrolment step (#2629).
 - **Toasts** = top-center below `md`, one spacing step under the top bar
   (`--topbar-h` plus the notch inset), clear of the keyboard and the tab bar;
   bottom-right at `md+`.
