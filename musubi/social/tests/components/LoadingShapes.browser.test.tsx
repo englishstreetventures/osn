@@ -186,7 +186,7 @@ const person = (handle: string, displayName: string) => ({ handle, displayName }
 const THIS_DEVICE = {
   id: "aaaa000000000001",
   uaLabel: "Firefox on macOS",
-  createdAt: 1_700_000_000,
+  signedInAt: 1_700_000_000,
   lastUsedAt: 1_700_005_000,
   expiresAt: 1_702_592_000,
   isCurrent: true,
