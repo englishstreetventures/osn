@@ -3,11 +3,13 @@
  *
  * While a pointer, a held Space or a held Enter presses it, a `Button` scales
  * to 0.97 on `--dur-fast` and `--ease-out`, and eases back when let go. Every
- * variant presses, and so does an element wearing `buttonClass`. Never while
- * it is `disabled`, `aria-disabled` or `aria-busy`, never under
- * `prefers-reduced-motion: reduce`, and never left pressed: Enter, which gives
- * no `:active` in any engine, is let go by its keyup wherever it lands, by the
- * button losing focus, and by the window losing it.
+ * variant presses, and so does an element wearing `buttonClass`. A caller's
+ * own `scale` class wins over the press, and a `translate` or `transform` it
+ * sets stays while the button scales. Never while it is `disabled`,
+ * `aria-disabled` or `aria-busy`, never under `prefers-reduced-motion: reduce`,
+ * and never left pressed: Enter, which gives no `:active` in Chromium, is let
+ * go by its keyup wherever it lands, by the button losing focus, by the window
+ * losing it and by the button leaving the page, and leaves no listener behind.
  *
  * Real input throughout: `:active` holds only while the browser holds a real
  * mouse button or key down, so a dispatched event would test nothing. Each
@@ -16,7 +18,7 @@
  */
 
 import { cleanup, render, screen } from "@solidjs/testing-library";
-import { createSignal, type JSX } from "solid-js";
+import { createSignal, type JSX, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -59,7 +61,12 @@ const TARGET = '[data-testid="target"]';
 
 const shot = (name: string) => `__screenshots__/press.browser.test.tsx/${name}.png`;
 
+/** Puts back the listener methods {@link trackListeners} wrapped. */
+let stopTrackingListeners: (() => void) | undefined;
+
 afterEach(async () => {
+  stopTrackingListeners?.();
+  stopTrackingListeners = undefined;
   await input.releasePointer();
   await input.releaseKey("Space");
   await input.releaseKey("Enter");
@@ -173,6 +180,38 @@ describe("Button pressed by a pointer", () => {
     expect(scaleOf(target)).toBe(PRESSED);
   });
 
+  it("lets a caller's plain scale class win over the press", async () => {
+    const { target } = renderInFrame(() => (
+      <Button data-testid="target" class="scale-100">
+        Save
+      </Button>
+    ));
+    await input.pressPointer({ selector: TARGET });
+    expect(target.matches(":active")).toBe(true);
+    await settled(target);
+    expect(scaleOf(target)).toBe("1");
+  });
+
+  // Tailwind's `translate-*` writes `translate`; only an arbitrary
+  // `[transform:…]` writes `transform`, the property a press written as
+  // `transform` would fight over.
+  it.each([
+    ["translate-x-1", "translate"],
+    ["[transform:translateX(4px)]", "transform"],
+  ] as const)("keeps a caller's %s while it presses", async (cls, property) => {
+    const { target } = renderInFrame(() => (
+      <Button data-testid="target" class={cls}>
+        Save
+      </Button>
+    ));
+    const before = getComputedStyle(target)[property];
+    expect(before, `the caller's ${property}`).not.toBe("none");
+    await input.pressPointer({ selector: TARGET });
+    await settled(target);
+    expect(scaleOf(target)).toBe(PRESSED);
+    expect(getComputedStyle(target)[property]).toBe(before);
+  });
+
   it.each([
     ["choice", { "aria-pressed": "true" }],
     ["choice", { role: "radio", "aria-checked": "true" }],
@@ -208,7 +247,107 @@ describe("Button pressed by a pointer", () => {
   );
 });
 
+type Tracked = { target: EventTarget; type: string; listener: unknown; capture: boolean };
+
+/**
+ * Track every `keyup` and `blur` listener added on the named targets from now
+ * on that is still attached, as the DOM keeps them: one per target, type,
+ * listener and capture flag, so a remove with another capture flag takes
+ * nothing off. Returns the live ones, each as "<name> <type>[ capture]".
+ *
+ * Each target's own methods are wrapped, not `EventTarget.prototype`'s: the
+ * test runner gives `window` its own `addEventListener`, which calls the
+ * original and never looks at the prototype.
+ */
+function trackListeners(names: Map<EventTarget, string>) {
+  const live: Tracked[] = [];
+  const captureOf = (options?: boolean | EventListenerOptions) =>
+    typeof options === "boolean" ? options : Boolean(options?.capture);
+  const indexOf = (target: EventTarget, type: string, listener: unknown, capture: boolean) =>
+    live.findIndex(
+      (l) =>
+        l.target === target && l.type === type && l.listener === listener && l.capture === capture,
+    );
+  const restores = [...names.keys()].map((target) => {
+    const own = {
+      add: Object.getOwnPropertyDescriptor(target, "addEventListener"),
+      remove: Object.getOwnPropertyDescriptor(target, "removeEventListener"),
+    };
+    const add = target.addEventListener;
+    const remove = target.removeEventListener;
+    target.addEventListener = (type, listener, options) => {
+      const capture = captureOf(options);
+      if (
+        (type === "keyup" || type === "blur") &&
+        listener &&
+        indexOf(target, type, listener, capture) === -1
+      ) {
+        live.push({ target, type, listener, capture });
+      }
+      add.call(target, type, listener, options);
+    };
+    target.removeEventListener = (type, listener, options) => {
+      const at = indexOf(target, type, listener, captureOf(options));
+      if (at !== -1) live.splice(at, 1);
+      remove.call(target, type, listener, options);
+    };
+    return () => {
+      for (const [key, descriptor] of [
+        ["addEventListener", own.add],
+        ["removeEventListener", own.remove],
+      ] as const) {
+        if (descriptor) Object.defineProperty(target, key, descriptor);
+        else delete (target as Partial<EventTarget>)[key];
+      }
+    };
+  });
+  stopTrackingListeners = () => {
+    for (const restore of restores) restore();
+  };
+  return () => live.map((l) => `${names.get(l.target)} ${l.type}${l.capture ? " capture" : ""}`);
+}
+
 describe("Button pressed from the keyboard", () => {
+  it("leaves no listener behind after a held Enter repeats, or when it leaves the page mid-hold", async () => {
+    const [shown, setShown] = createSignal(true);
+    const downs: boolean[] = [];
+    const { target } = renderInFrame(() => (
+      <Show when={shown()}>
+        <Button data-testid="target" onKeyDown={(event) => downs.push(event.repeat)}>
+          Save
+        </Button>
+      </Show>
+    ));
+    const listening = trackListeners(
+      new Map<EventTarget, string>([
+        [document, "document"],
+        [window, "window"],
+        [target, "button"],
+      ]),
+    );
+    const held = ["document keyup capture", "button blur", "window blur"];
+    target.focus();
+
+    // A held key repeats: the second keydown comes with `repeat` set.
+    await input.holdKey("Enter");
+    await input.holdKey("Enter");
+    expect(downs).toEqual([false, true]);
+    expect(target.hasAttribute("data-enter-press")).toBe(true);
+    expect(listening()).toEqual(held);
+    await input.releaseKey("Enter");
+    expect(target.hasAttribute("data-enter-press")).toBe(false);
+    expect(listening()).toEqual([]);
+
+    // Held again, then taken off the page before Enter comes up.
+    await input.holdKey("Enter");
+    expect(listening()).toEqual(held);
+    setShown(false);
+    expect(target.isConnected).toBe(false);
+    expect(listening()).toEqual([]);
+    await input.releaseKey("Enter");
+    expect(listening()).toEqual([]);
+  });
+
   it("scales while Space is held, and lets go with it", async () => {
     const { frame, target } = renderInFrame(() => <Button data-testid="target">Save</Button>);
     target.focus();

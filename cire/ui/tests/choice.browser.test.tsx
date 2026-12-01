@@ -311,16 +311,15 @@ describe('Button variant="choice"', () => {
     }
   });
 
-  it("moves its hover on the fast step and its choosing on the base step, never the focus ring", () => {
-    // Values apart from the fallbacks, so the tokens are what is read.
+  it("moves its hover on the fast step, never the focus ring", () => {
+    // Values apart from the fallbacks, so the tokens are what is read. The
+    // chosen states' clocks, one per property, are held by
+    // `portal-pills.browser.test.tsx` "the clock each change runs on".
     render(() => (
       <div style={{ "--dur-fast": "70ms", "--dur-base": "170ms" }}>
         <Ramp>
           <Button variant="choice" aria-pressed="false">
             Desktop
-          </Button>
-          <Button variant="choice" aria-pressed="true">
-            Phone
           </Button>
         </Ramp>
       </div>
@@ -331,16 +330,6 @@ describe('Button variant="choice"', () => {
     );
     expect(idle.transitionProperty).not.toMatch(/outline|all/);
     expect(idle.transitionDuration).toBe("0.07s");
-    // Chosen, every colour runs on the base step; the press's `scale` alone
-    // keeps the fast one (`press.browser.test.tsx`).
-    const chosen = getComputedStyle(screen.getByRole("button", { name: "Phone" }));
-    const durations = chosen.transitionDuration.split(", ");
-    const clocks = chosen.transitionProperty
-      .split(", ")
-      .map((property, i) => [property, durations[i]] as const)
-      .filter(([property]) => property !== "scale");
-    expect(clocks.length).toBeGreaterThan(0);
-    expect(clocks.filter(([, duration]) => duration !== "0.17s")).toEqual([]);
   });
 
   it("lets a caller's plain hover class win over its own", async () => {

@@ -87,7 +87,7 @@ export type ButtonSize = "sm" | "md" | "lg" | "form" | "swatch" | "icon";
 /**
  * The press: while a pointer or a held Space presses the button (`:active`),
  * or a held Enter does (`data-enter-press`, which {@link Button} sets, since
- * Enter gives no `:active` in any engine), it scales to 0.97, and eases back
+ * Chromium gives Enter no `:active`), it scales to 0.97, and eases back
  * when let go, both on `--dur-fast` and `--ease-out` ({@link MOTION},
  * {@link CHOICE_MOTION}). Every variant presses.
  *
@@ -721,8 +721,9 @@ export default function Button<
 
   /**
    * Enter's half of the press ({@link PRESS}). A held Space is `:active`, but
-   * Enter activates the button on the way down and sets no `:active` in any
-   * engine, so the button marks itself `data-enter-press` while Enter is held.
+   * Enter activates the button on the way down and Chromium sets no `:active`
+   * for it, so the button marks itself `data-enter-press` while Enter is held;
+   * an engine that did set one would land the same scale from both rules.
    * Only when the key's default runs: a handler that takes Enter over, as a
    * menu trigger does to open its menu, stops this press as it stops Space's.
    *

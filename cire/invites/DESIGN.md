@@ -180,7 +180,7 @@ The portals' ladder, value for value, in `global.css`:
 
 | What                                                                           | Duration                                    | Easing                    |
 | ------------------------------------------------------------------------------ | ------------------------------------------- | ------------------------- |
-| A hover, a press, a focused control's colours; a `Button` scaling to 0.97 while a finger, Space or Enter holds it, chosen or not (`cire/host/DESIGN.md` §4, A press) | `--dur-fast`                                | `--ease-out`              |
+| A hover, a press, a focused control's colours; a `Button` scaling to 0.97 while a pointer, Space or Enter holds it, chosen or not; whether a tap on iOS Safari shows it is unverified (`cire/host/DESIGN.md` §4, A press) | `--dur-fast`                                | `--ease-out`              |
 | A choice being made: the answer pair (`Button` `choice`), a ticked dietary pill | `--dur-base`; its halfway hover `--dur-fast` | `--ease-in-out`; the hover `--ease-out` |
 | The event sheet's panel switch: a fade and the last 1.5rem from its own side   | `--dur-base`                                | `--ease-out`              |
 | The sheet's badge words after a press (`transition-badge-settle`)              | `--dur-base`                                | `--ease-out`              |

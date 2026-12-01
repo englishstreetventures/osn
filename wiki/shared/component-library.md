@@ -2453,15 +2453,15 @@ the owner's choice of 2026-12-02 on englishstreetventures/osn#2178 ("candidate
 A, scale only"), from three looks rendered in the lab, and the look
 `@shared/ui`'s `Button` takes (§Press above).
 
-- **Enter.** Enter activates a button on the way down and gives no `:active`
-  in any engine, so `Button` sets `data-enter-press` on itself while Enter is
-  held. It lets go on Enter's keyup wherever that lands, and when the button
-  loses focus, the window loses it or the button leaves the page, so a press
-  whose click moves focus or disables the button is never left pressed. It
-  presses only when the key's default runs: a handler that takes Enter over,
-  as Kobalte's menu trigger does through `as={Button}`, stops this press as it
-  stops Space's. Not `data-pressed`, which Kobalte's toggle button sets while
-  it is on.
+- **Enter.** Enter activates a button on the way down and, in Chromium, gives
+  no `:active` (Firefox and WebKit are unchecked), so `Button` sets
+  `data-enter-press` on itself while Enter is held. It lets go on Enter's keyup
+  wherever that lands, and when the button loses focus, the window loses it or
+  the button leaves the page, so a press whose click moves focus or disables
+  the button is never left pressed. It presses only when the key's default
+  runs: a handler that takes Enter over, as Kobalte's menu trigger does through
+  `as={Button}`, stops this press as it stops Space's. Not `data-pressed`,
+  which Kobalte's toggle button sets while it is on.
 - **`buttonClass` alone has no Enter.** An `<a>` or a trigger dressed with
   `buttonClass` presses under the pointer, and under Space where it is a
   `<button>`; Enter needs `Button`'s script.
@@ -2484,11 +2484,19 @@ A, scale only"), from three looks rendered in the lab, and the look
   wins over the press as over every default here. A call site that sets
   `transition-*` on a `Button` replaces the list, and the press then jumps.
 
-`cire/ui/tests/press.browser.test.tsx` holds each of these in Chromium with real
-mouse and keyboard input, since a dispatched event sets no `:active`;
-`cire/ui/tests/portal-pills.browser.test.tsx` holds a chosen pill's clock per
-property. The lab's `cire/ui/Button` → `Press — …` stories show each state
-([[component-lab]]).
+`cire/ui/tests/press.browser.test.tsx` runs in Chromium with real mouse and
+keyboard input, since a dispatched event sets no `:active`. It holds the press
+under a pointer, Space and Enter, on its clock and at every variant, and an
+`<a>` wearing `buttonClass` under a pointer; each way Enter lets go, and that a repeated Enter or a
+button removed mid-hold leaves no listener behind; a caller's handler that
+takes Enter over, which is how Kobalte's menu trigger does it (no Kobalte
+trigger is rendered); each refusal and reduced motion; a caller's plain
+`scale-100` winning over the press; and a caller's `translate` or `transform`
+staying while it scales. `cire/ui/tests/portal-pills.browser.test.tsx` holds a
+chosen pill's clock per property. Read from the code, not tested: that
+`buttonClass` alone has no Enter, that only a held button is a stacking context,
+and that a call site's `transition-*` makes the press jump. The lab's
+`cire/ui/Button` → `Press — …` stories show each state ([[component-lab]]).
 
 *Unverified — iOS Safari sets `:active` on a tap only when a touch listener sits on the element or an ancestor, and no cire app adds one; whether a tap shows the press on an iPhone has not been tried.*
 

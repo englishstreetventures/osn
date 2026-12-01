@@ -772,16 +772,19 @@ three looks rendered in the component lab, englishstreetventures/osn#2178:
 variant, on `--dur-fast` and `--ease-out`"). Every `@cire/ui` `Button`, in all
 four cire apps, scales to 0.97 while a pointer, a held Space or a held Enter
 presses it, and eases back the same way when let go: `--dur-fast` with
-`--ease-out` both ways, 90ms at a desk and 120ms on touch. It is the look
-`@shared/ui`'s `Button` takes. A chosen `choice` or `glass` keeps its colours
-on the choosing clock above and presses on the fast one. Nothing presses while
-`disabled`, `aria-disabled` or `aria-busy`, and nothing presses under
-`prefers-reduced-motion: reduce`, with no tone or other stand-in: the kill
-switch below zeroes durations only and would let the scale land at once, so the
-rule sits behind `motion-safe:`. It writes `scale`, never `transform`, so a
-transform a call site sets composes with it. Enter sets no `:active` in any
-engine, so the button marks itself (`data-enter-press`) while Enter is held and
-lets go on Enter's keyup, its own blur, the window's or its leaving the page
+`--ease-out` both ways, 90ms at a desk and 120ms on touch. Whether a tap on
+iOS Safari shows it is unverified: iOS sets `:active` on a tap only when a
+touch listener sits on the element or an ancestor, and no cire app adds one.
+It is the look `@shared/ui`'s `Button` takes. A chosen `choice` or `glass`
+keeps its colours on the choosing clock above and presses on the fast one.
+Nothing presses while `disabled`, `aria-disabled` or `aria-busy`, and nothing
+presses under `prefers-reduced-motion: reduce`, with no tone or other
+stand-in: the kill switch below zeroes durations only and would let the scale
+land at once, so the rule sits behind `motion-safe:`. It writes `scale`, never
+`transform`, so a transform a call site sets composes with it. Chromium sets
+no `:active` for Enter (Firefox and WebKit are unchecked), so the button marks
+itself (`data-enter-press`) while Enter is held and lets go on Enter's keyup,
+its own blur, the window's or its leaving the page
 (`wiki/shared/component-library.md` §cire's `Button`, The press). A wide
 `tile` comes in by 1.5% a side, about 6px on a 384px block.
 
