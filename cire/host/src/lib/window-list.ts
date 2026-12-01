@@ -318,7 +318,9 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // The size key each drawn row's element is cached under now.
   const rowSizeKeys = new WeakMap<Element, string>();
   // In a list edited in place, the size keys of rows on screen whose part
-  // count changed while they stayed drawn, until the new size is cached.
+  // count changed while they stayed drawn, for as long as the row is drawn
+  // and the layout holds. Once the new size is cached the adjust rule reads
+  // the cache first, so a key left here changes nothing.
   const regrown = new Set<string>();
   let queued = false;
 
@@ -340,10 +342,6 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     batch(() => {
       for (const el of els) virtualizer.measureElement(el);
     });
-    for (const el of els) {
-      const sizeKey = rowSizeKeys.get(el);
-      if (sizeKey !== undefined && virtualizer.itemSizeCache.has(sizeKey)) regrown.delete(sizeKey);
-    }
     learn(els);
   }
 

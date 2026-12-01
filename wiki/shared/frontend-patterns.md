@@ -743,8 +743,10 @@ and four more things hold:
   above the stack's foot, moves the page by its whole estimate error. The list
   records such a key as `regrown` and the adjust rule treats it as measured
   again; the page stays still and the new part appears where the reader was
-  looking. The key is cleared once its size is cached, when its row goes, and on
-  a change of layout.
+  looking. The key is cleared when its row goes and on a change of layout. A row
+  drawn for the first time is never marked: its first measurement must still
+  move the page when it lands above the reader, or the list jumps as the page
+  scrolls up.
 - **Focus a row once the page has come to rest.** `reveal` returns a promise
   that settles when the row is drawn and it and the page have held still for two
   frames, the library's own rule for retiring a scroll. A focus made before that

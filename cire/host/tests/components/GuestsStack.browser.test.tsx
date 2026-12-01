@@ -2255,6 +2255,38 @@ describe("the editor's cards draw near the screen", () => {
     );
   });
 
+  it("at 1280: does not jump as the page scrolls up three windows from the end of the cards", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    // The cards three windows above the end are drawn for the first time as
+    // the page comes up to them, and measured then: each must move the page
+    // by what it differs from the list's estimate, or the card the reader is
+    // on jumps. Past the cards drawn beyond the screen's edge, the reader's
+    // card is kept drawn by holding focus in it.
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await whenStill();
+    const line = editLine(cards()[0]!);
+    const reader = cards().find((c) => rect(c).top <= line + 1 && rect(c).bottom > line + 1);
+    expectPass("edit scroll up: a card is across the stack's foot", reader !== undefined);
+    tabStops(reader!).at(-1)!.focus({ preventScroll: true });
+    await frames();
+    const top = rect(reader!).top;
+    window.scrollBy(0, -3 * innerHeight);
+    const moved: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      await frames(1);
+      moved.push(
+        reader!.isConnected ? Math.round((rect(reader!).top - top) * 10) / 10 : Number.NaN,
+      );
+    }
+    expectPass(
+      "edit scroll up: the card at the stack's foot moved by three windows' height, every frame",
+      moved.every((m) => Math.abs(m - 3 * innerHeight) <= 1),
+      moved.join(", "),
+    );
+  });
+
   it("at 1280: names the cards drawn and how many there are, for a screen reader", async () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "edit" });
