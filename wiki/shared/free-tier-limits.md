@@ -13,7 +13,7 @@ related:
   - "[[cire-auth]]"
   - "[[dev-environment]]"
   - "[[realtime]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-02
 ---
 
 # Free-Tier Limits & Unavailability Runbook
@@ -346,6 +346,10 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 **A host's removal of their Cire data is one cire-api invocation a call.** `DELETE /api/organiser/account` makes the organiser session's read, the read of weddings whose payout account the person holds, and the deletion preview's read (the full list of seats is read only for a refusal, which erases nothing), then one erasure call with the `host` scope: at most 1 read, 3 statements for each of 3 owned weddings and the 19-statement account batch (the account batch less its vendor-listing and guest-link statements), and 3 statements for each owner notice (the wedding's owners, the budget's two writes), one per owner seat of the account's that goes: 41 with one such seat on each of the 3 weddings, and at most 50 of the 50, counting every statement singly, with two on each (two profiles of the account owning the same three weddings). Its outbound calls are osn-api's verify and cire's own account lookup, sent at once, and for each notice the address lookup, the names and the send: at most 11. A person who owns more weddings is answered `not_finished` and the portal calls again with the same confirmation. `cire/api/tests/routes/organiser-account.test.ts` (C13) holds the worst case at 50 statements or fewer on bun:sqlite.
 
 *Read from the code on 2026-11-25 (`cire/api/src/routes/organiser-account.ts`, `services/account-erasure.ts`, `lib/owner-notice-email.ts`); counted 41 and 50 statements in `cire/api/tests/routes/organiser-account.test.ts` (C13, C13b) on bun:sqlite; not measured on D1.*
+
+**An operator's erasure of a payout account's holder is one cire-api invocation a call.** `POST /internal/erase-cire-data` makes 1 read of the weddings the account alone owns (a refusal stops there and erases nothing), then one erasure call in the `all_but_payout` scope: 1 read of the weddings the person owns, 1 statement ending the organiser sessions, 3 statements for each of at most 3 owned weddings and the 21-statement account batch, then the read of the weddings whose seat it kept: 34 of the 50, counting every statement singly. Its outbound calls are one osn-api account lookup per profile named, at most `MAX_OPERATOR_PROFILE_IDS` = 20, four at a time; the deletion record's two R2 writes (three when the outcome's write is tried again) count against the separate limit on calls to Cloudflare's own services. A person who owns more weddings is answered `not_finished` and the operator calls again ([[dsar#Erasing a payout account's holder by email]]).
+
+*Read from the code on 2026-12-02 (`cire/api/src/routes/internal-operator-erasure.ts`, `services/account-erasure.ts`); the erasure's 32 statements counted by `cire/api/tests/services/account-erasure.test.ts` ("an operator's erasure … a call at the cap stays inside the 50 D1 queries"), which records every statement one call runs on bun:sqlite. Not measured on D1.*
 
 *Unverified — the reconciliation's figures counted from the code on 2026-11-06, a batch as one call, with the refund record and the owners' mail. Earlier figures estimated from reading the code on 2026-10-01, plus both R2 reconcilers on 2026-10-02, counting a batch as one call, as D1 does; neither reconciler's CPU time has been measured.*
 
