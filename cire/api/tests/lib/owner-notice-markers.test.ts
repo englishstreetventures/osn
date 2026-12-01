@@ -2,11 +2,7 @@ import { describe, expect, it } from "bun:test";
 
 import { Effect, Exit } from "effect";
 
-import {
-  memoryOwnerNoticeMarkers,
-  type OwnerNoticeMarker,
-  r2OwnerNoticeMarkers,
-} from "../../src/lib/owner-notice-markers";
+import { type OwnerNoticeMarker, r2OwnerNoticeMarkers } from "../../src/lib/owner-notice-markers";
 
 /**
  * The marker that a wedding's remaining owners were told an erasure took their
@@ -121,13 +117,5 @@ describe("owner-notice markers", () => {
     );
     expect(failure(await Effect.runPromiseExit(hung.seen(MARKER)))).toContain('"reason":"timeout"');
     expect(failure(await Effect.runPromiseExit(hung.mark(MARKER)))).toContain('"reason":"failed"');
-  });
-
-  it("the memory store finds what it marked, by the same key", async () => {
-    const markers = memoryOwnerNoticeMarkers();
-    expect(await Effect.runPromise(markers.seen(MARKER))).toBe(false);
-    await Effect.runPromise(markers.mark(MARKER));
-    expect(await Effect.runPromise(markers.seen(MARKER))).toBe(true);
-    expect(markers.markers()).toEqual([MARKER]);
   });
 });

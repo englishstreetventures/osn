@@ -719,7 +719,34 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     expect(markers.markers()).toHaveLength(3);
   });
 
-  it("marks nothing when osn-api does not answer, so a later call still tells the owners", async () => {
+  it("marks nothing when the send fails, so a call after a restore still tells the owners", async () => {
+    let failing = true;
+    const batches: SendEmailInput[][] = [];
+    const { notices, run } = setup(
+      {
+        emailLayer: Layer.succeed(EmailService, {
+          send: () => Effect.die("send should not be called when sendBatch exists"),
+          sendBatch: (inputs) =>
+            Effect.suspend(() => {
+              if (failing) return Effect.fail(new EmailError({ reason: "dispatch_failed" }));
+              batches.push([...inputs]);
+              return Effect.void;
+            }),
+        }),
+      },
+      ["usr_a", "usr_b"],
+    );
+    const markers = memoryOwnerNoticeMarkers();
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(batches).toEqual([]);
+    expect(markers.markers()).toEqual([]);
+    failing = false;
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(copiesOf(batches[0])).toEqual(["b@example.test"]);
+    expect(markers.markers()).toHaveLength(1);
+  });
+
+  it("marks nothing when osn-api does not answer, so a call after a restore still tells the owners", async () => {
     let down = true;
     const { notices, run, transport } = setup(
       {
@@ -755,7 +782,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     );
   });
 
-  it("marks nothing when only some owners were told, so a later call reaches the rest", async () => {
+  it("marks nothing when only some owners were told, so a call after a restore reaches the rest", async () => {
     // The budget lets one of two copies through; osn-api answering for only
     // some owners is the same: an owner who got no copy must not be marked told.
     const { notices, run, transport } = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b", "usr_c"]);

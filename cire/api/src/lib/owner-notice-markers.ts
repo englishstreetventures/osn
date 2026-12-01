@@ -14,7 +14,9 @@
  * no id is in the key, so no listing and no trace of the R2 call names anyone.
  * The object holds the two ids, the time and a fixed kind; anything else is
  * refused before the bucket is asked. The bucket's lifecycle rule deletes it
- * 31 days after it is written, as it does a record.
+ * 31 days after it is written, as it does a record. A mark stands for the
+ * wedding's owners at the send it records and names none of them, so an owner
+ * a restore seats again is not told by the call that follows.
  *
  * Workers-safe: no `node:*` import.
  */

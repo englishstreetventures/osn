@@ -159,7 +159,7 @@ The minimum information per row:
 | 12 months security_events | Covers a full audit cycle. SOC 2 auditors typically request 12-month windows of evidence. |
 | 90 d email_changes | Long enough to investigate a hostile email-change abuse claim; short enough to avoid stale PII. |
 | 31 d deletion records | D1 Time Travel restores a production database to any minute of the last 30 days, and the erasure requests recorded after the restore point are applied again after the restore, so a record outlives that window by one day, and only one. |
-| 31 d owner-email marks | A mark guards the same restore window as the records: a restore that can undo the email happens within 30 days of it, and the call that would send it again follows the restore within about a day. A longer life would keep an erased account's id longer than its own record does, for an email; past it, the owners get one more email. |
+| 31 d owner-email marks | A mark guards the same restore window as the records: a restore that can undo the email happens within 30 days of it, and the call that would send it again is expected within about a day of the restore. A longer life would keep an erased account's id longer than its own record does, for an email; a call later than that, or a mark that could not be written, sends the owners one more email. |
 | 24 months DSAR log | Mandatory under CCPA §999.317. Convenient default for GDPR record-keeping too. |
 | 6 months DSA reports | Art. 20 mandates appeal availability for at least 6 months after a moderation action. |
 | 7 d account-deletion window | Lets a person undo a deletion from any device that can still sign in, while bounding how long erasure waits. Owner decision, 2026-11-14. |

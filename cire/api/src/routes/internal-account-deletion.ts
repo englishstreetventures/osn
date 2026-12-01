@@ -17,11 +17,12 @@
  * calls as each wedding's batch commits, and after the response where the
  * request has `waitUntil`. It goes once per wedding and account: a mark in the
  * deletion-record bucket, read before the send and written after it, outlasts
- * a restore of this database that puts the seat back for the next call
- * (`lib/owner-notice-markers.ts`). A caller of the service that passes no hook
- * mails no one, which is how a replay of recorded erasures after a database
- * restore, and an operator's later run of an erasure, call it
- * (englishstreetventures/osn#2541, `services/account-erasure.ts`).
+ * for its 31 days a restore of this database that puts the seat back for the
+ * next call (`lib/owner-notice-markers.ts`). A caller of the service that
+ * passes no hook mails no one, which is how a replay of recorded erasures after
+ * a database restore, not built yet, and an operator's later run of an
+ * erasure must call it (englishstreetventures/osn#2541,
+ * `services/account-erasure.ts`).
  */
 import {
   type DeletionRecord,

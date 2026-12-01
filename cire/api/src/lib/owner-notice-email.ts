@@ -40,7 +40,8 @@
  *    its own; no per-person cap bounds it, since none can be kept without
  *    naming the person. A mark per wedding and account in the deletion-record
  *    bucket keeps a database restore, which puts the seat back for the next
- *    call to take, from sending it twice (`lib/owner-notice-markers.ts`).
+ *    call to take, from sending it twice while the mark lasts, 31 days
+ *    (`lib/owner-notice-markers.ts`).
  *
  * Each owner-change, delete and retire notice names who acted. The actor gets their own copy because a session
  * someone else is using is exactly the case where the real owner needs to
@@ -86,7 +87,7 @@ import type { RetireReason } from "../services/registry";
 import type { RefundNotice } from "../services/upgrades";
 import { getWaitUntil } from "./execution-ctx";
 import { formatMinor } from "./money";
-import type { OwnerNoticeMarkerError, OwnerNoticeMarkerStore } from "./owner-notice-markers";
+import { OwnerNoticeMarkerError, type OwnerNoticeMarkerStore } from "./owner-notice-markers";
 
 /** Owner-notice emails one wedding, or one acting owner, may cause per UTC
  *  day. A real ownership change mails a handful of people; this is room for
@@ -620,10 +621,11 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
      * account, and the erasure took their owner seat. Told to every owner
      * left outside `erasedProfileIds`, the account's profiles; none is named.
      *
-     * Once per wedding and account, whatever a database restore does: the
-     * notice reads its mark in `markers` first and sends nothing when it is
-     * there, and writes it once every owner it could reach was sent a copy
-     * (`lib/owner-notice-markers.ts`). A mark that cannot be read is no reason
+     * Once per wedding and account, across a database restore, while the mark
+     * lasts: the notice reads its mark in `markers` first and sends nothing
+     * when it is there, and writes it once every owner it could reach was sent
+     * a copy (`lib/owner-notice-markers.ts`). The mark stands for the owners
+     * at that send: an owner a restore seats again is not told. A mark that cannot be read is no reason
      * to keep the owners from hearing, so the notice goes; one that cannot be
      * written costs at most one more copy after a restore. Neither failure
      * reaches the erasure, and no line or span here names an id.
@@ -636,7 +638,11 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
     }): Effect.Effect<void, never, DbService> {
       const kind = "payout_holder_erased" as const;
       const markId = { kind, weddingId: input.weddingId, accountId: input.accountId };
-      /** One call to the marks, traced and counted; a failure logged by its reason alone. */
+      /**
+       * One call to the marks, traced and counted. Any failure, a crash
+       * included, is logged by its reason alone (`defect` for a crash) and
+       * answered with `orElse`.
+       */
       const markerCall = <A>(
         op: OwnerNoticeMarkerOp,
         call: Effect.Effect<A, OwnerNoticeMarkerError>,
@@ -644,18 +650,20 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       ) =>
         call.pipe(
           Effect.tap(() => Effect.sync(() => metricOwnerNoticeMarkerCall(op, "ok"))),
-          Effect.catchTag("OwnerNoticeMarkerError", (error) =>
-            Effect.logError(`owner notice marker ${op} failed`).pipe(
-              Effect.annotateLogs({ kind, reason: error.reason }),
+          Effect.catchCause((cause) => {
+            const error = Cause.squash(cause);
+            const reason = error instanceof OwnerNoticeMarkerError ? error.reason : "defect";
+            return Effect.logError(`owner notice marker ${op} failed`).pipe(
+              Effect.annotateLogs({ kind, reason }),
               Effect.andThen(Effect.sync(() => metricOwnerNoticeMarkerCall(op, "failed"))),
               Effect.as(orElse),
-            ),
-          ),
+            );
+          }),
           Effect.withSpan(`cire.ownerNotice.marker.${op}`, { attributes: { kind } }),
         );
       return Effect.gen(function* () {
         if (yield* markerCall("read", input.markers.seen(markId), false)) {
-          metricOwnerNotice(kind, "already_sent");
+          yield* Effect.sync(() => metricOwnerNotice(kind, "already_sent"));
           yield* Effect.logInfo("owner notice already sent").pipe(Effect.annotateLogs({ kind }));
           return;
         }
@@ -687,7 +695,15 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           input.markers.mark({ v: 1, ...markId, at: Date.now() }),
           undefined,
         );
-      });
+      }).pipe(
+        // The notice can run inline, on the erasure's own fiber: nothing in
+        // it may fail the erasure. The failure's tag only, as `deliver` logs.
+        Effect.catchCause((cause) =>
+          Effect.logWarning("owner notice failed").pipe(
+            Effect.annotateLogs({ kind, error: errorTag(Cause.squash(cause)) }),
+          ),
+        ),
+      );
     },
 
     /**

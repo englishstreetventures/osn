@@ -46,12 +46,13 @@
  * a hook only its caller passes (`onPayoutHolderLeft`), as each wedding's batch
  * commits. The service never mails on its own: a repeated call removes no
  * seat, so it mails no one, and a caller that passes no hook mails no one,
- * which is how a replay of recorded erasures after a database restore, and an
- * operator's later run of an erasure, call it (englishstreetventures/osn#2541).
+ * which is how a replay of recorded erasures after a database restore, not
+ * built yet, and an operator's later run of an erasure must call it
+ * (englishstreetventures/osn#2541).
  * After a restore of both osn-api's and cire's databases, osn-api's next
  * deletion sweep calls the route again and takes the restored seat; the
- * route's hook then finds the mark it left in the deletion-record bucket and
- * sends nothing (`lib/owner-notice-markers.ts`).
+ * route's hook then finds the mark it left in the deletion-record bucket and,
+ * while the mark lasts, sends nothing (`lib/owner-notice-markers.ts`).
  *
  * **A payout account's holder, removing their Cire data.** The `host` scope
  * keeps an owner seat whose profile holds the Stripe account the wedding's
@@ -542,7 +543,7 @@ interface EraseInput {
    * profile holding that wedding's payout account and another owner remains
    * ({@link OwnedOutcome.payoutHolderLeft}): the internal route's notice to the
    * remaining owners, once per wedding and account. Absent, nothing is sent,
-   * as a replay of recorded erasures after a database restore calls it
+   * as a replay of recorded erasures after a database restore must call it
    * (englishstreetventures/osn#2541).
    */
   readonly onPayoutHolderLeft?: (weddingId: string) => Effect.Effect<void>;
