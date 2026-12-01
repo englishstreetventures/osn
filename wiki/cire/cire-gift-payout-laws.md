@@ -6,7 +6,7 @@ related:
   - "[[account-deletion-laws]]"
   - "[[cire-auth]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-02
 ---
 
 # Gift payout laws
@@ -80,7 +80,7 @@ Each trace draws its next event against the model's state. Half start with a sec
 - **D1.** The test runs on bun:sqlite, which runs a batch one statement at a time; D1's batch is one transaction. The retire's two statements landing together is covered by `cire/api/tests/db/d1-integration.test.ts`.
 - **Which checker said so, and the compiler.** As for the deletion sets ([[account-deletion-laws#What the proofs and the tests do not show]]): `ALL PROOFS CHECK` comes from Bend's own checker, and CI's `Bend proofs` job also rechecks every set, this one included, with the BendTT kernel (`bend PROOF.bend --verdict`); `model.mjs` comes from Bend's compiler, which the agreement test runs.
 - **Not modelled:** the payout account's currency (every account here settles in the wedding's); the attach's insert arm, which runs only at generation 0 with no account; a detach whose Stripe time is before the row's connection, which its guard spares; the hosts people limit; several weddings sharing one account (`adoptStripeAccount`'s rules across weddings); who is emailed, and what an editor or a viewer is told; the gift events' matching by the gift's own account; the purge.
-- **"Remove my Cire data"** (the erasure's `host` scope) is not modelled. It keeps the holder's owner seat only on a live wedding with another owner (`payoutHeldSeat`), so it can take the holder's seat on a deleted wedding, or delete a wedding whose only owner is the holder; the two holder laws exempt every erasure for that reason.
+- **"Remove my Cire data"** (the erasure's `host` scope) and **an operator's erasure of a payout account's holder** (its `all_but_payout` scope, [[dsar#Erasing a payout account's holder by email]]) are not modelled: `Erase` is the account erasure alone, so `holder_erasure_closes_gifts` says nothing of them, and the second leaves money gifts open on a wedding whose holder's seat it keeps. Both keep the holder's owner seat only on a live wedding with another owner (`payoutHeldSeat`), so they can take the holder's seat on a deleted wedding, or delete a wedding whose only owner is the holder; the two holder laws exempt every erasure for that reason.
 - **Paths not driven:** `adoptStripeAccount` (the `Join` event drives the OAuth attach's call shape); a role change by another owner (self only, as the deletion test); `account.updated`'s time-order guard (every update the test sends is newer than the row) and the live refresh (`refreshStripeStatus`), which passes no Stripe time.
 - **Direct charges.** That cire never moves gift money through its platform account is the `Stripe-Account` header on each Checkout session (`cire/api/src/services/stripe.ts`), which no service the model follows writes. [`stripe.test.ts`](../../cire/api/tests/services/stripe.test.ts) checks the header on the gift session; it is not a law here.
 - **Cases not run.** A disagreement on a case neither the twelve named cases nor the sixty traces reach goes unseen.
