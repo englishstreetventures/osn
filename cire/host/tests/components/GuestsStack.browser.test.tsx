@@ -48,12 +48,20 @@ import "../../src/styles/global.css";
  *   drawing only matches edge to edge, nothing jumping as the page scrolls up
  *   (one window, or three with focus held) or the panel crosses its narrow
  *   line, every household in print, and a line for a screen reader naming
- *   which households are drawn.
+ *   which households are drawn;
+ * - the editor's cards are drawn the same way, edited in place: at most 30,
+ *   Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error"
+ *   landing focus on screen in a card not drawn, an open popover's card and a
+ *   card's sideways scroll kept, the page still as a card gains or loses a
+ *   guest, the card being read held as Undo, Discard or a reload puts a
+ *   household back far above, a deleted card closed over, and every card in
+ *   print.
  *
- * Artifacts: a screenshot per tab, size and theme, scrolled, in `__screenshots__/`
- * beside this file; `cire/host/.vitest/guests-stack/results.json`, one
- * pass or fail per named check, with no pixel values so a rerun writes the same
- * file; and `virtual.json` beside it, how many households and nodes the list
+ * Artifacts: a screenshot per tab, size and theme, scrolled, and of the
+ * editor's save bar offering "Fix 1 error", in `__screenshots__/` beside this
+ * file; `cire/host/.vitest/guests-stack/results.json`, one pass or fail per
+ * named check, with no pixel values so a rerun writes the same file; and
+ * `virtual.json` beside it, how many households or cards and nodes each list
  * drew at each width. All are gitignored.
  */
 
