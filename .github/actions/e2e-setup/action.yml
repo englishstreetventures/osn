@@ -75,8 +75,8 @@ runs:
     # job that uses this runs on a merge-queue group, and the save says so
     # again. CI's E2E job runs on pull requests only, so it saves into its own
     # pull request's scope; main's cache, which every branch and queue group
-    # can read, is written by the scheduled determinism run and, on a push to
-    # main, by the first browser leg in ci.yml.
+    # can read, is written by the scheduled determinism and perf runs and, on
+    # a push to main, by the first browser leg in ci.yml.
     - name: Key Chromium's system packages
       id: chromium-apt-key
       if: inputs.cache != 'false'
