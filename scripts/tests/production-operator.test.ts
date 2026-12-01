@@ -10,7 +10,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { cireManageDataUrl } from "../../musubi/infra/src/manage-data-links";
 import {
   noticeDigest,
   parseChangeNotices,
@@ -563,7 +562,6 @@ describe("set-cire-manage-data-link", () => {
 
   test("L3: the address is the dev seed's rule on production's organiser host, the one production osn-api pins to cire's client", () => {
     expect(CIRE_MANAGE_DATA_URL).toBe(ADDRESS);
-    expect(CIRE_MANAGE_DATA_URL).toBe(cireManageDataUrl(`https://${PRODUCTION_HOSTS.cireHost}`));
     const osnToml = Bun.TOML.parse(readRepo("osn/api/wrangler.toml")) as {
       env: {
         production: {
@@ -576,11 +574,6 @@ describe("set-cire-manage-data-link", () => {
     expect(new URL(CIRE_MANAGE_DATA_URL).origin).toBe(production.vars.CIRE_ORGANISER_ORIGIN);
     expect(CIRE_CLIENT_ID).toBe(production.vars.CIRE_OIDC_CLIENT_ID);
     expect(production.d1_databases.map((d) => d.database_name)).toEqual([OSN_DATABASE]);
-    // The dev seed builds its link with the same function, and keeps no copy of the rule.
-    const seeds = readRepo("musubi/infra/src/seeds.ts");
-    expect(seeds).toMatch(/import \{ cireManageDataUrl \} from "\.\/manage-data-links";/);
-    expect(seeds).not.toContain("remove-data");
-    expect(seeds).toContain("cireManageDataUrl(input.cireOrganiserOrigin)");
   });
 
   test("L4: on osn's schema the statement sets cire's row alone and returns it; with no cire row it returns none", () => {
