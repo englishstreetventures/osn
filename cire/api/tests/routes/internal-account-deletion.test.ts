@@ -1375,6 +1375,30 @@ describe("the remaining owners' email, after a restore", () => {
     }
   });
 
+  it("a marker store that throws instead of failing ends only the notice, logged by its tag", async () => {
+    // A store that breaks its own interface throws before the mark call can
+    // catch it; the notice's own edge stops it.
+    const throwing = {
+      seen: () => {
+        throw new Error("marker store threw for usr_erased");
+      },
+      mark: () => Effect.void,
+    } as OwnerNoticeMarkerStore;
+    const { app, records } = restorable([P, OTHER], { ownerNoticeMarkers: throwing });
+    let status = 0;
+    const logs = await captureLogs(async () => {
+      status = await erase(app);
+    });
+    expect(status).toBe(200);
+    expect(records.records()).toEqual([expect.objectContaining({ outcome })]);
+    const failed = logs
+      .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
+      .find((entry) => entry.includes("owner notice failed"));
+    expect(failed).toContain("kind: payout_holder_erased");
+    expect(failed).toContain("error: defect");
+    for (const named of [P, OTHER, "acc_erased"]) expect(logs).not.toContain(named);
+  });
+
   it("with no marker store given, the owners are still told and the gap is logged", async () => {
     const { app, told } = restorable([P, OTHER]);
     let status = 0;
@@ -1383,7 +1407,10 @@ describe("the remaining owners' email, after a restore", () => {
     });
     expect(status).toBe(200);
     expect(told()).toHaveLength(1);
-    expect(logs).toContain("owner notice marker read failed");
-    expect(logs).toContain("reason: no_bucket");
+    const entries = logs.split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/);
+    for (const op of ["read", "write"]) {
+      const line = entries.find((entry) => entry.includes(`owner notice marker ${op} failed`));
+      expect({ op, line }).toEqual({ op, line: expect.stringContaining("reason: no_bucket") });
+    }
   });
 });

@@ -58,6 +58,7 @@ describe("owner-notice markers", () => {
       { ...MARKER, weddingId: "../records/x" },
     ]) {
       const marked = await Effect.runPromiseExit(markers.mark(bad));
+      expect(failure(marked)).toContain('"_tag":"OwnerNoticeMarkerError"');
       expect(failure(marked)).toContain('"reason":"refused"');
       const seen = await Effect.runPromiseExit(markers.seen(bad));
       expect(failure(seen)).toContain('"reason":"refused"');
