@@ -15,6 +15,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
+import { expectCopyGlyph } from "../test-support/copy-glyph";
 
 /**
  * Recovery codes in Settings → Security, walked in a real Chromium: the real
@@ -30,7 +31,8 @@ import "../../src/App.css";
  *   asks, and unticked, it asks again;
  * - each code on one line at 320, 390 and 768px, one column below `md`;
  * - Copy says "Copied" in a live region drawn before the press, on a line of
- *   its own that moves nothing under it, and a refused write says so;
+ *   its own that moves nothing under it, and a refused write says so; it
+ *   leads with the copy glyph;
  * - the warning at 3 left and at 0, none at 4, and the no-codes notice;
  * - Generate filled only when the count says there are no codes, and Generate
  *   and Done at their own width;
@@ -683,6 +685,13 @@ describe("each screen", () => {
 
         await generate();
         await shot("new-codes");
+        // Copy leads with the copy glyph; its row shot beside "Download .txt".
+        const copy = screen.getByRole("button", { name: "Copy" });
+        expectCopyGlyph(copy, "Copy");
+        await page.screenshot({
+          path: `${SHOTS}/copy-row-${width}-${theme}.png`,
+          element: copy.parentElement!,
+        });
         await userEvent.click(screen.getByRole("button", { name: "Copy" }));
         await waitFor(() => expect(copyStatus().textContent?.trim()).toBe("Copied"));
         await shot("copied");

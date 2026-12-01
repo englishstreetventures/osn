@@ -7,6 +7,7 @@ import {
   MenuRoot,
 } from "@kobalte/core/menu";
 import { Separator } from "@kobalte/core/separator";
+import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import {
   menuLabelClass,
   menuPanelClass,
@@ -116,7 +117,12 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
             </MenuGroupLabel>
             <Separator class={menuSeparatorClass("accent")} />
             <MenuItem class={menuRowClass("accent")} onSelect={copy}>
-              Copy text
+              {/* The glyph and its words in one span, 8px apart, as the
+                  invite builder's menu leads a hidden section's row. */}
+              <span class="base:flex base:items-center base:gap-2">
+                <CopyGlyph />
+                Copy text
+              </span>
             </MenuItem>
           </MenuGroup>
         </MenuContent>

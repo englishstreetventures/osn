@@ -313,6 +313,12 @@ widths in light and dark.
    `Badge treatment="eyebrow"` (small caps, a step down in size, tracked to
    match) rather than upper case and tracking spelled out beside it. The three
    only work together, so they travel as one name
+8. **A copy action leads with the copy glyph** — the share sheet's Copy link
+   draws `@shared/ui`'s `CopyGlyph`, 14px at stroke 1.75, 8px before its
+   words in the button's own ink, the shape every product's copy action
+   draws (`wiki/shared/component-library.md` §`CopyGlyph`). The rest of the
+   sheet's destinations carry no glyph: Instagram, TikTok and More… copy the
+   link only when they cannot share it, and are named for where they share
 
 ## Onboarding illustrations
 
@@ -433,8 +439,11 @@ These rules govern `pulse/web`. The landing site's motion is in
   material too, or an opaque strip crosses its top.
 
 Where the app does not follow this yet: these controls fade their focus mark
-with the colour: `FilterChip.tsx`, `ShareEventButton.tsx`,
-`CalendarEventCard.tsx` and `routes/series/[id].tsx` (bare `transition`).
+with the colour: `FilterChip.tsx`, `CalendarEventCard.tsx` and
+`routes/series/[id].tsx` (bare `transition`). The share sheet's destinations
+fade `color`, `background-color` and `border-color` on `--ui-dur-fast` and
+`--ui-ease-out`, and `pulse/web/tests/styles/share-sheet-copy-link.browser.test.tsx`
+holds them to it.
 
 `tools/e2e/tests/support/pulse-explore.ts` holds the explore header to these
 rules: what its tab and search box fade, and its two loops stopping under
