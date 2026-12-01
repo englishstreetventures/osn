@@ -419,18 +419,19 @@ describe("Button — bar", () => {
 });
 
 describe("Button — motion", () => {
-  it("fades only what a hover changes, so the focus ring shows at once", () => {
+  it("fades only what a hover or a press changes, so the focus ring shows at once", () => {
     // Tailwind's `transition-colors` includes `outline-color`, which would fade
     // the focus ring in over the hover's duration. The ring must show the
-    // moment focus lands, so the transition names its properties instead.
-    // `choice` names its own list, with the ring's `box-shadow` (below).
+    // moment focus lands, so the transition names its properties instead:
+    // the colours a hover moves and the press's `scale`. `choice` names its
+    // own list, with the ring's `box-shadow` (below).
     const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.includes(variant)).filter(
       (variant) => {
         const cls = buttonClass({ variant }).split(/\s+/);
         return (
           cls.includes("base:transition-colors") ||
           !cls.includes(
-            "base:transition-[color,background-color,border-color,text-decoration-color]",
+            "base:transition-[color,background-color,border-color,text-decoration-color,scale]",
           )
         );
       },
@@ -455,20 +456,26 @@ describe("Button — motion", () => {
   it("moves a choice's hover on the fast step and its choosing on the base step", () => {
     // The one motion rule (cire/host DESIGN.md §4): a hover comes and goes on
     // --dur-fast with the arriving curve; a choice being made, marked by
-    // `aria-pressed` or `aria-checked`, arrives on --dur-base with in-out.
+    // `aria-pressed` or `aria-checked`, arrives on --dur-base with in-out. The
+    // press's `scale`, last in the list, keeps the fast step and the arriving
+    // curve in every state.
+    const chosen = (mark: string) => [
+      `base:${mark}:[transition-duration:var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-fast,100ms)]`,
+      `base:${mark}:[transition-timing-function:var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-out)]`,
+    ];
     for (const variant of CHOOSERS) {
       const cls = buttonClass({ variant }).split(/\s+/);
-      expect(cls.filter((c) => c.includes("transition"))).toEqual([
-        "base:transition-[color,background-color,border-color,box-shadow]",
+      expect(cls.filter((c) => c.includes("transition-["))).toEqual([
+        "base:transition-[color,background-color,border-color,box-shadow,scale]",
       ]);
-      const timing = cls.filter((c) => c.includes("duration-") || /:ease-/.test(c));
+      const timing = cls.filter(
+        (c) => c.includes("duration-") || /:ease-/.test(c) || c.includes("[transition-"),
+      );
       const expected = [
         "base:duration-(--dur-fast,100ms)",
         "base:ease-out",
-        "base:aria-pressed:duration-(--dur-base,150ms)",
-        "base:aria-pressed:ease-in-out",
-        "base:aria-checked:duration-(--dur-base,150ms)",
-        "base:aria-checked:ease-in-out",
+        ...chosen("aria-pressed"),
+        ...chosen("aria-checked"),
       ];
       expect(timing).toHaveLength(expected.length);
       expect(timing).toEqual(expect.arrayContaining(expected));

@@ -331,9 +331,16 @@ describe('Button variant="choice"', () => {
     );
     expect(idle.transitionProperty).not.toMatch(/outline|all/);
     expect(idle.transitionDuration).toBe("0.07s");
-    expect(getComputedStyle(screen.getByRole("button", { name: "Phone" })).transitionDuration).toBe(
-      "0.17s",
-    );
+    // Chosen, every colour runs on the base step; the press's `scale` alone
+    // keeps the fast one (`press.browser.test.tsx`).
+    const chosen = getComputedStyle(screen.getByRole("button", { name: "Phone" }));
+    const durations = chosen.transitionDuration.split(", ");
+    const clocks = chosen.transitionProperty
+      .split(", ")
+      .map((property, i) => [property, durations[i]] as const)
+      .filter(([property]) => property !== "scale");
+    expect(clocks.length).toBeGreaterThan(0);
+    expect(clocks.filter(([, duration]) => duration !== "0.17s")).toEqual([]);
   });
 
   it("lets a caller's plain hover class win over its own", async () => {

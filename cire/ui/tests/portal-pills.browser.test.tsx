@@ -585,6 +585,19 @@ describe("the clock each change runs on", () => {
     const style = getComputedStyle(el);
     return [style.transitionDuration, style.transitionTimingFunction];
   };
+  /** A computed list split at its top-level commas: `cubic-bezier()` has commas of its own. */
+  const entries = (list: string) => list.split(/,\s*(?![^()]*\))/);
+  /** Each transitioned property, with the duration and curve it runs on. */
+  const clocks = (el: Element) => {
+    const style = getComputedStyle(el);
+    const durations = entries(style.transitionDuration);
+    const curves = entries(style.transitionTimingFunction);
+    return entries(style.transitionProperty).map((property, i) => [
+      property,
+      durations[i],
+      curves[i],
+    ]);
+  };
 
   for (const variant of ["choice", "glass"] as const) {
     it(`moves a ${variant}'s hover on the fast step and its choosing on the base step`, () => {
@@ -606,11 +619,19 @@ describe("the clock each change runs on", () => {
         "0.07s",
         "cubic-bezier(0.1, 0.9, 0.2, 1)",
       ]);
+      // Chosen, every colour and shadow runs on the base step with in-out;
+      // the press's `scale` alone keeps the fast step and the arriving curve.
       for (const chosen of [
         screen.getByRole("button", { name: "Chosen" }),
         screen.getByRole("radio", { name: "Checked" }),
       ]) {
-        expect(clock(chosen)).toEqual(["0.17s", "cubic-bezier(0.6, 0, 0.4, 1)"]);
+        expect(clocks(chosen)).toEqual([
+          ["color", "0.17s", "cubic-bezier(0.6, 0, 0.4, 1)"],
+          ["background-color", "0.17s", "cubic-bezier(0.6, 0, 0.4, 1)"],
+          ["border-color", "0.17s", "cubic-bezier(0.6, 0, 0.4, 1)"],
+          ["box-shadow", "0.17s", "cubic-bezier(0.6, 0, 0.4, 1)"],
+          ["scale", "0.07s", "cubic-bezier(0.1, 0.9, 0.2, 1)"],
+        ]);
       }
       const properties = getComputedStyle(
         screen.getByRole("button", { name: "Idle" }),
