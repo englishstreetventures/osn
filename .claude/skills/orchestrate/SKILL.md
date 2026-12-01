@@ -477,7 +477,13 @@ line and the shepherd report:
 - A flake → not this branch's, but not nobody's: a check that fails for reasons the change does not cause, and ejects merge-queue groups, is fixed, not only rerun. The first time, rerun it once (`review-pr` Step 4). The second time this run sees the same flake, find its issue (`gh issue list --repo englishstreetventures/osn --state open --search "<job or test name>"`) or file one with `write-issue`, add this run's evidence — the job, the decisive line, the run link — and put its fix next in Step 0's order, ahead of the remaining feature work.
 - Once `MERGED`, **you** remove the worktree this run created and delete the local branch: `git -C <dir> status --porcelain` must print nothing first, since `--force` would take uncommitted work with it, then `git worktree remove --force <dir>`. Never leave one of those behind. A worktree another tool or session made — an adopted pull request's — stays where it is, and the closing summary names it.
 - Once `MERGED`, run `next-batch` §Claim step 5 for each `claimed:` line of that task, and send the owner its **Issues taken** block at once, not only in the closing summary. A task dropped or parked gets the same step.
-- Once `MERGED`, carry into the closing summary every close the subagent reported it could not make — tracker lines the classifier refused, a stacked pull request's closes that never registered (`write-pr` Step 6). Those issues stay open until the owner closes them by hand.
+- Once `MERGED`, read the state of every issue a `Closes` line in the body names, in either repository, whatever the subagent reported: a tracker issue a public pull request closes can stay open after the merge even when GitHub listed it as a closing reference before. Close each one still open with `gh api -X PATCH repos/englishstreetventures/<repo>/issues/<n> -f state=closed -f state_reason=completed`, and name it in the **Issues taken** block. Carry into the closing summary only what that call could not close — tracker lines the classifier refused, a stacked pull request's closes that never registered (`write-pr` Step 6): those stay open until the owner closes them by hand.
+
+  ```bash
+  gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -oE '^Closes (englishstreetventures/osn-tracker)?#[0-9]+' \
+    | while read -r _ ref; do repo=osn; case $ref in *osn-tracker*) repo=osn-tracker;; esac
+        gh api "repos/englishstreetventures/$repo/issues/${ref##*#}" --jq '"\(.number) \(.state)"'; done
+  ```
 
 **Between dependent tasks:** fetch `main` with Step 2's refspec and fast-forward local `main` so the next worktree is cut from the updated tip. A later task's branch that already exists and now conflicts is reported, not rebased: its Step 5 takes the `DIRTY` rule.
 
