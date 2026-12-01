@@ -324,7 +324,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -340,7 +340,7 @@
     },
     "musubi/landing": {
       "name": "@musubi/landing",
-      "version": "0.2.24",
+      "version": "0.2.25",
       "dependencies": {
         "@astrojs/solid-js": "7.1.6",
         "@shared/legal": "workspace:*",
@@ -361,7 +361,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.33.6",
+      "version": "0.33.7",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -393,7 +393,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.58.0",
+      "version": "3.58.1",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -425,7 +425,7 @@
     },
     "osn/auth-ui": {
       "name": "@osn/auth-ui",
-      "version": "7.7.3",
+      "version": "7.7.4",
       "dependencies": {
         "@osn/client": "workspace:*",
         "@shared/toast": "workspace:*",
@@ -447,7 +447,7 @@
     },
     "osn/client": {
       "name": "@osn/client",
-      "version": "4.11.0",
+      "version": "4.11.1",
       "dependencies": {
         "effect": "4.1.7",
       },
@@ -464,7 +464,7 @@
     },
     "osn/db": {
       "name": "@osn/db",
-      "version": "0.31.3",
+      "version": "0.31.4",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -482,7 +482,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.8",
+      "version": "0.30.9",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -511,7 +511,7 @@
     },
     "pulse/db": {
       "name": "@pulse/db",
-      "version": "0.20.24",
+      "version": "0.20.25",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -529,7 +529,7 @@
     },
     "pulse/infra": {
       "name": "@pulse/infra",
-      "version": "0.1.35",
+      "version": "0.1.36",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -545,7 +545,7 @@
     },
     "pulse/landing": {
       "name": "@pulse/landing",
-      "version": "0.1.40",
+      "version": "0.1.41",
       "dependencies": {
         "@astrojs/solid-js": "7.1.6",
         "@shared/legal": "workspace:*",
@@ -567,7 +567,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.130",
+      "version": "0.24.131",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -604,7 +604,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.1.29",
+      "version": "0.1.30",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -622,7 +622,7 @@
     },
     "shared/color": {
       "name": "@shared/color",
-      "version": "0.3.7",
+      "version": "0.3.8",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "vitest": "5.1.0",
@@ -630,7 +630,7 @@
     },
     "shared/coordination": {
       "name": "@shared/coordination",
-      "version": "0.1.4",
+      "version": "0.1.5",
       "devDependencies": {
         "@cloudflare/workers-types": "5.20261128.1",
         "@shared/typescript-config": "workspace:*",
@@ -640,7 +640,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.17.7",
+      "version": "0.17.8",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -656,7 +656,7 @@
     },
     "shared/db-utils": {
       "name": "@shared/db-utils",
-      "version": "0.11.0",
+      "version": "0.11.1",
       "dependencies": {
         "@effect/sql-d1": "4.1.7",
         "drizzle-orm": "1.0.0-rc.5",
@@ -670,7 +670,7 @@
     },
     "shared/design-tokens": {
       "name": "@shared/design-tokens",
-      "version": "0.12.0",
+      "version": "0.12.1",
       "dependencies": {
         "@shared/color": "workspace:*",
       },
@@ -681,7 +681,7 @@
     },
     "shared/dev-urls": {
       "name": "@shared/dev-urls",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "bin": {
         "dev-env": "./src/cli.ts",
       },
@@ -692,7 +692,7 @@
     },
     "shared/email": {
       "name": "@shared/email",
-      "version": "0.24.3",
+      "version": "0.24.4",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "effect": "4.1.7",
@@ -705,7 +705,7 @@
     },
     "shared/feature-flags": {
       "name": "@shared/feature-flags",
-      "version": "0.3.17",
+      "version": "0.3.18",
       "dependencies": {
         "@growthbook/growthbook": "2.0.0",
       },
@@ -716,7 +716,7 @@
     },
     "shared/infra": {
       "name": "@shared/infra",
-      "version": "0.13.0",
+      "version": "0.13.1",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -732,7 +732,7 @@
     },
     "shared/legal": {
       "name": "@shared/legal",
-      "version": "0.2.0",
+      "version": "0.2.1",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "vitest": "5.1.0",
@@ -740,7 +740,7 @@
     },
     "shared/observability": {
       "name": "@shared/observability",
-      "version": "0.28.0",
+      "version": "0.28.1",
       "dependencies": {
         "@effect/opentelemetry": "4.1.7",
         "@opentelemetry/api": "^1.9.1",
@@ -763,7 +763,7 @@
     },
     "shared/openapi-tools": {
       "name": "@shared/openapi-tools",
-      "version": "0.1.9",
+      "version": "0.1.10",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "vitest": "5.1.0",
@@ -771,7 +771,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.8.7",
+      "version": "0.8.8",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "jose": "6.2.18",
@@ -783,7 +783,7 @@
     },
     "shared/rate-limit": {
       "name": "@shared/rate-limit",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "vitest": "5.1.0",
@@ -791,7 +791,7 @@
     },
     "shared/realtime": {
       "name": "@shared/realtime",
-      "version": "0.2.33",
+      "version": "0.2.34",
       "dependencies": {
         "@shared/observability": "workspace:*",
         "effect": "4.1.7",
@@ -815,7 +815,7 @@
     },
     "shared/rp-auth": {
       "name": "@shared/rp-auth",
-      "version": "0.2.16",
+      "version": "0.2.17",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "@solidjs/testing-library": "^0.8.10",
@@ -834,7 +834,7 @@
     },
     "shared/sortable": {
       "name": "@shared/sortable",
-      "version": "0.3.7",
+      "version": "0.3.8",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "@solidjs/testing-library": "^0.8.10",
@@ -850,7 +850,7 @@
     },
     "shared/toast": {
       "name": "@shared/toast",
-      "version": "0.3.16",
+      "version": "0.3.17",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "@solidjs/testing-library": "^0.8.10",
@@ -866,7 +866,7 @@
     },
     "shared/turnstile": {
       "name": "@shared/turnstile",
-      "version": "0.2.43",
+      "version": "0.2.44",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "vitest": "5.1.0",
@@ -878,7 +878,7 @@
     },
     "shared/ui": {
       "name": "@shared/ui",
-      "version": "0.24.0",
+      "version": "0.24.1",
       "dependencies": {
         "@kobalte/core": "^0.13.14",
         "class-variance-authority": "^0.7.1",
@@ -921,7 +921,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.3.114",
+      "version": "0.3.115",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
@@ -947,7 +947,7 @@
     },
     "tools/metrics": {
       "name": "@tools/metrics",
-      "version": "0.2.69",
+      "version": "0.2.70",
       "dependencies": {
         "@observablehq/plot": "^0.6.17",
         "@shared/ui": "workspace:*",
@@ -992,7 +992,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.12.3",
+      "version": "0.12.4",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -1019,7 +1019,7 @@
     },
     "zap/db": {
       "name": "@zap/db",
-      "version": "0.7.6",
+      "version": "0.7.7",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -1037,7 +1037,7 @@
     },
     "zap/infra": {
       "name": "@zap/infra",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
