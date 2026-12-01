@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 190660 B | 200900 B *(re-baselined, englishstreetventures/osn#1765 — see below)* |
-| cire/host | static | 449964 B | 461664 B *(re-baselined, englishstreetventures/osn#2584 — see below)* |
+| cire/host | static | 465704 B | 477404 B *(re-baselined, englishstreetventures/osn#2602 — see below)* |
 | cire/vendor | static | 99379 B | 103718 B *(re-baselined, englishstreetventures/osn#1850 — see below)* |
 | cire/landing | static | 40725 B | 52425 B *(re-baselined down when `three` left; see below)* |
 | musubi/landing | static | 15206 B | 26865 B |
@@ -526,6 +526,13 @@ chunk is the one `grep -l shouldAdjustScrollPositionOnItemSizeChange
 cire/host/dist/_astro/*.js` names. First load: gzip level 9 with no timestamp,
 summed over `OrganiserApp`'s chunk and every chunk it imports statically (72
 chunks in both builds).*
+
+Rebased onto `main` at `6d172b21f`, after the phone menu's bottom sheet and the invite
+builder's preview waves had raised the line to 461664 B, the branch measured
+**465704 B** across 103 files. The threshold is that plus 11700 B: **477404 B**.
+
+*Measured 2026-12-01 — `rm -rf cire/host/dist && bun run --cwd cire/host build`,
+then `scripts/guard-bundle-size.sh cire/host`, on `fix/cire-guests-speed` rebased onto `6d172b21f`.*
 
 ### `cire/host` re-baselined for the invite builder's preview waves
 
