@@ -64,7 +64,15 @@ vi.mock("../../src/lib/authClients", () => ({
       fixture.stepUp ? Promise.resolve({ options: { challenge: "abc" } }) : new Promise(() => {}),
     passkeyComplete: () => Promise.resolve({ token: "stpup_x", expiresIn: 300 }),
   },
-  totpClient: { status: () => Promise.resolve({ enrolled: fixture.enrolled }) },
+  // Every field of `TotpStatus`: the row formats `createdAt` and `lastUsedAt`.
+  totpClient: {
+    status: () =>
+      Promise.resolve(
+        fixture.enrolled
+          ? { enrolled: true, label: null, createdAt: 1_700_000_000, lastUsedAt: null }
+          : { enrolled: false, label: null, createdAt: null, lastUsedAt: null },
+      ),
+  },
   sessionsClient: {
     list: () =>
       Promise.resolve({
