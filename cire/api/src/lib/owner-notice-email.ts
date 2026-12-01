@@ -738,9 +738,7 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
         const again = first === "unread" ? yield* readMark : null;
         const base = again !== null && again !== "unread" ? again : { salt, told: [...told] };
         const next = new Set(base.told);
-        for (const owner of delivery.sentTo) {
-          next.add(base.salt === salt ? digests.get(owner)! : yield* ownerDigest(base.salt, owner));
-        }
+        for (const owner of delivery.sentTo) next.add(yield* ownerDigest(base.salt, owner));
         yield* markerCall(
           "write",
           input.markers.mark({

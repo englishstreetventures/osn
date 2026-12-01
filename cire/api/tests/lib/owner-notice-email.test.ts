@@ -685,10 +685,14 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     const markers = memoryOwnerNoticeMarkers();
     const attrs = { kind: "payout_holder_erased", result: "already_sent" } as const;
     const readFailed = { op: "read", result: "failed" } as const;
+    const readOk = { op: "read", result: "ok" } as const;
     const failedBefore = await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readFailed);
+    const okBefore = await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readOk);
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
-    // No mark yet is an answer, not a failure.
+    // No mark yet is an answer, not a failure, and asks for no second read:
+    // one read and one write a notice.
     expect(await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readFailed)).toBe(failedBefore);
+    expect(await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, readOk)).toBe(okBefore + 1);
     expect(transport.batches).toHaveLength(1);
     const [mark] = markers.markers();
     expect(mark).toEqual({
