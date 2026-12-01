@@ -1,5 +1,7 @@
 import { Data } from "effect";
 
+import { cireManageDataUrl } from "./manage-data-links";
+
 export class SeedInputError extends Data.TaggedError("SeedInputError")<{
   /** Which input was refused, by the name of the secret or value it comes from. Never its content. */
   readonly input: string;
@@ -31,23 +33,6 @@ const CIRE_API_ARC_SCOPES = [
 ];
 
 const ORIGIN = /^https:\/\/[a-z0-9.-]+$/;
-
-/**
- * The organiser portal's "Remove my Cire data" screen, as a route on its
- * origin (`cire/host/src/lib/dashboard-route.ts`, the `remove-data` view).
- */
-const CIRE_REMOVAL_ROUTE = "/#/remove-data";
-
-/**
- * cire's manage-your-data link: the removal screen on the organiser portal.
- * osn-api answers it to Musubi's Connected apps because the portal's origin
- * is the one its deployment pins to cire's client (`CIRE_ORGANISER_ORIGIN`;
- * `clientAppOrigins` in osn/api/src/services/auth/client-links.ts). The
- * production statement in wiki/shared/production-deploy.md §3.5 is this,
- * from the production host; a test holds the two equal.
- */
-export const cireManageDataUrl = (organiserOrigin: string): string =>
-  `${organiserOrigin}${CIRE_REMOVAL_ROUTE}`;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const HEX = /^[0-9a-f]{64}$/;
 /** One P-256 coordinate: 32 bytes, base64url without padding. */
