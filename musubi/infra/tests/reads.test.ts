@@ -24,6 +24,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   OSN_ACCESS_TOKEN_TTL: "defaults to 300 seconds (build-deps.ts); production sets none either",
   OSN_CHANGE_NOTICE_SECRET:
     "no change notice is sent from dev: unset, the operator's change-notice route answers 501 (routes/change-notices.ts)",
+  OSN_DELETION_REPLAY_SECRET:
+    "the operator replays production's deletion records alone: unset, the replay route answers 501 (routes/deletion-replay.ts); put by hand for a dev drill",
   OSN_CHANGE_NOTICES_FILE:
     "read only by src/local.ts, the Bun dev server, and only while OSN_ENV is local; the E2E suite names its own registry",
   OSN_DELETION_FANOUT_MAX_JOBS:

@@ -12,6 +12,7 @@ import type {
   DeletionRecordKind,
   DeletionRecordWriteResult,
 } from "@shared/db-utils/deletion-records";
+import type { ReplayOutcome } from "@shared/db-utils/deletion-replay";
 import {
   BYTE_BUCKETS,
   createCounter,
@@ -33,6 +34,7 @@ const ZAP_METRICS = {
   accessDenied: "zap.access.denied",
   accountErased: "zap.account.erased",
   deletionRecordWrites: "zap.deletion.record.writes",
+  deletionReplayRecords: "zap.deletion.replay.records",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -198,3 +200,18 @@ export const metricDeletionRecordWrite = (
   kind: DeletionRecordKind,
   result: DeletionRecordWriteResult,
 ): void => deletionRecordWrites.inc({ kind, result });
+
+const deletionReplayRecords = createCounter<{
+  kind: "account_erased";
+  outcome: ReplayOutcome | "unreadable";
+  dry_run: boolean;
+}>({
+  name: ZAP_METRICS.deletionReplayRecords,
+  description: "Deletion records a replay after a database restore read, by what it did with each",
+  unit: "{record}",
+});
+
+export const metricDeletionReplayRecord = (
+  outcome: ReplayOutcome | "unreadable",
+  dryRun: boolean,
+): void => deletionReplayRecords.inc({ kind: "account_erased", outcome, dry_run: dryRun });

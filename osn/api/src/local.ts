@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 
 import { DbLive } from "@osn/db/service";
-import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { r2DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { memoryDeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { initObservability, PrettyLoggerLive } from "@shared/observability";
 import { Effect, Layer, ManagedRuntime } from "effect";
 
@@ -64,6 +65,7 @@ export async function buildAppDeps_Bun(): Promise<
       : process.env;
 
   const emailLayer = selectEmailLayer(env, observabilityLayer);
+  const bucket = memoryDeletionRecordBucket();
 
   const built = await buildAppDeps(env, {
     // One process, so its own memory is the shared state. A deployed Worker
@@ -75,8 +77,9 @@ export async function buildAppDeps_Bun(): Promise<
     // RED metrics). The Workers entry passes `false` — see AppDeps.
     includeObservabilityPlugin: true,
     // No bucket in a local run: the records of erasure requests are kept in
-    // this process and go with it.
-    deletionRecords: memoryDeletionRecordStore(),
+    // this process and go with it, where the replay reads them too.
+    deletionRecords: r2DeletionRecordStore(bucket),
+    deletionRecordBucket: bucket,
   });
   // A local stack may send its own change notices: the E2E stack names a
   // registry file of its own, since the one osn-api ships holds only notices

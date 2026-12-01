@@ -406,6 +406,79 @@ async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
 const all = (r: Reply["$"]): Record<DeletionApp, Reply["$"]> => ({ pulse: r, zap: r, cire: r });
 const due = START + 7 * DAY;
 
+// A replay after a database restore applies a recorded withdrawal as a cancel
+// that names its job and takes the record's time (`services/deletion-replay.ts`).
+// The model's Keep is that cancel: it read the job `read`, at `now`.
+describe("a replayed cancel and the model's Keep agree", () => {
+  it("cancels only the job it names, inside its window as at the record's time, never once claimed", async () => {
+    const pending: Mark = { $: "Pending" };
+    for (const claimed of [false, true]) {
+      for (const named of [true, false]) {
+        for (const offset of [-1, 0, 1]) {
+          // oxlint-disable-next-line no-await-in-loop -- one world each
+          const w = await world();
+          atTime(START);
+          // oxlint-disable-next-line no-await-in-loop -- one world each
+          await run(
+            w,
+            requestErasure({ accountId: w.accountId, cancel: null, heldHandleDigest: digest }),
+          );
+          // oxlint-disable-next-line no-await-in-loop -- one world each
+          const jobId = await run(
+            w,
+            Effect.gen(function* () {
+              const { db } = yield* Db;
+              if (claimed) {
+                yield* Effect.promise(() =>
+                  db
+                    .update(deletionJobs)
+                    .set({ purgeStartedAt: START + 1 })
+                    .where(eq(deletionJobs.accountId, w.accountId)),
+                );
+              }
+              const [job] = yield* Effect.promise(() =>
+                db.select().from(deletionJobs).where(eq(deletionJobs.accountId, w.accountId)),
+              );
+              return job?.jobId ?? null;
+            }),
+          );
+          const asOf = due + offset;
+          // The replay runs long after the record: only its time counts.
+          atTime(due + 30 * DAY);
+          // oxlint-disable-next-line no-await-in-loop -- one world each
+          const result = await run(
+            w,
+            cancelErasure(w.accountId, undefined, {
+              jobId: named ? jobId : `djob_${"0".repeat(32)}`,
+              asOf: asOf * 1_000,
+            }),
+          );
+          const predicted = model["account:step"](
+            {
+              $: "Scheduled",
+              job: 1,
+              due,
+              claimed,
+              pulse: pending,
+              zap: pending,
+              cire: pending,
+              everything: false,
+              next: 2,
+            },
+            { $: "Keep", now: asOf, read: named ? 1 : 2 },
+          );
+          expect([claimed, named, offset, result.cancelled]).toEqual([
+            claimed,
+            named,
+            offset,
+            predicted.$ === "Live",
+          ]);
+        }
+      }
+    }
+  });
+});
+
 describe("the deletion model and osn-api agree", () => {
   it("erases on the window's last second and not the second before", async () => {
     await expectModelAgrees([

@@ -312,4 +312,61 @@ describe("zap-api's Worker entry and its deletion records", () => {
       osn.restore();
     }
   });
+
+  // After a restore of zap-db-prod, the operator's replay erases again each
+  // account its records name, on D1 as workerd runs it, through the bucket
+  // the Worker binds.
+  it("replays a recorded erasure on restored rows through its own fetch, leaving the bystander's chat", async () => {
+    const bucket = (await mf.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
+    const mine = await run(createChat({ type: "group", title: "Mine" }, "usr_replayed"));
+    const theirs = await run(createChat({ type: "group", title: "Theirs" }, BOB));
+    const since = Date.now() - 5_000;
+    await bucket.put(
+      `records/${String(since + 1)}-account_erased-${"e".repeat(32)}.json`,
+      JSON.stringify({
+        v: 1,
+        kind: "account_erased",
+        at: since + 1,
+        accountId: "acc_replayed",
+        profileIds: ["usr_replayed"],
+      }),
+    );
+    const env: Env = {
+      DB: entryD1,
+      DELETION_RECORDS: bucket,
+      OSN_ISSUER_URL: OSN_ISSUER,
+      OSN_JWKS_URL: `${OSN_ISSUER}/.well-known/jwks.json`,
+    };
+    const secret = "zap-replay-secret-for-d1-tests-0123456789abcdef";
+    process.env.ZAP_DELETION_REPLAY_SECRET = secret;
+    try {
+      const res = await worker.fetch(
+        new Request("http://localhost/internal/deletion-records/replay", {
+          method: "POST",
+          headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+          body: JSON.stringify({ since, restoredAt: Date.now(), run: Date.now(), dryRun: false }),
+        }),
+        env,
+      );
+      expect(res.status).toBe(200);
+      const answer = (await res.json()) as {
+        done: boolean;
+        counts: { account_erased: { applied: number } };
+      };
+      expect(answer.done).toBe(true);
+      expect(answer.counts.account_erased.applied).toBeGreaterThanOrEqual(1);
+    } finally {
+      delete process.env.ZAP_DELETION_REPLAY_SECRET;
+    }
+    expect(await rawDb.select().from(chats).where(eq(chats.id, mine.id))).toEqual([]);
+    expect(
+      await rawDb.select().from(chatMembers).where(eq(chatMembers.chatId, theirs.id)),
+    ).toHaveLength(1);
+    expect(
+      await rawDb
+        .select()
+        .from(zapAccountPurges)
+        .where(eq(zapAccountPurges.accountId, "acc_replayed")),
+    ).toHaveLength(1);
+  });
 });
