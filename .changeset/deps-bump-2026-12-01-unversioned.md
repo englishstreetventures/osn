@@ -36,3 +36,7 @@ one copy.
 files exactly as the `mime` 4.0.7 bundled into Wrangler does.
 
 `cire/api`'s boot test stubs the `Span`, `Tracing` and `ExecutionContext` members that the new `@cloudflare/workers-types` require.
+
+`cross-spawn` moves to 7.1.0 in the lockfile, which fixes a critical command
+injection advisory on Windows. It is reached only through Stryker (`execa`),
+and `execa`'s `^7.0.6` range already admits 7.1.0.
