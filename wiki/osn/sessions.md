@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[coordination-store]]"
   - "[[social]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-01
 ---
 
 # Session introspection + revocation
@@ -79,7 +79,7 @@ Per-account hard cap: `MAX_SESSIONS_PER_ACCOUNT = 50`. Every insert of a new ses
 
 | Route | Purpose |
 |---|---|
-| `GET /sessions` | List the caller's active sessions with coarse UA labels + timestamps, flagging the caller's device: every session in the family of the session the cookie names, live or rotated out |
+| `GET /sessions` | List the caller's active sessions with coarse UA labels, when each device signed in (`signedInAt`) and when it was last used, flagging the caller's device: every session in the family of the session the cookie names, live or rotated out |
 | `DELETE /sessions/:id` | Revoke a device by the 16-hex public handle (first 16 chars of SHA-256 hash) of one of its sessions: every session of that session's family |
 | `POST /sessions/revoke-all-other` | Revoke every session EXCEPT the caller's own device (the family of the live session its cookie names, or, when there is no cookie or it names none, the one its access token's `osn_sid` names; `409 session_stale` when neither names one), delete the account's OIDC authorization codes in flight, then end the account's cire organiser sessions |
 
@@ -177,7 +177,7 @@ With neither a live cookie nor a resolvable `osn_sid` there is genuinely no self
 
 ## Rotation preserves metadata
 
-Refresh-token rotation (Copenhagen Book C2) inserts a new session row with a rotated session token while the old row stands, writes the rotation record while the new row stands, then deletes the old row while the new one stands; on D1 the three run as one batch, so the family always holds a session mid-rotation. We copy the old row's `ua_label` onto the new row, so the session list (`GET /sessions`) keeps showing the same "Firefox on macOS" entry instead of flipping to a new device. The rotation copies no IP hash: a row an earlier osn-api wrote with one rotates into a row without. The `last_used_at` timestamp is set to the rotation moment.
+Refresh-token rotation (Copenhagen Book C2) inserts a new session row with a rotated session token while the old row stands, writes the rotation record while the new row stands, then deletes the old row while the new one stands; on D1 the three run as one batch, so the family always holds a session mid-rotation. We copy the old row's `ua_label` onto the new row, so the session list (`GET /sessions`) keeps showing the same "Firefox on macOS" entry instead of flipping to a new device. The rotation copies no IP hash: a row an earlier osn-api wrote with one rotates into a row without. `authenticated_at` is copied forward too, so it keeps when the device signed in; `created_at` and `last_used_at` are set to the rotation moment. So the session list reports `coalesce(authenticated_at, created_at)` as `signedInAt`, never `created_at`, which would read as a sign-in minutes ago on any device in use.
 
 ## The restricted recovery session
 
