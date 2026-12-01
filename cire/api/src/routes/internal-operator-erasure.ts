@@ -92,13 +92,24 @@ const EraseBody = Schema.Struct({
     Schema.isMinLength(1),
     Schema.isMaxLength(MAX_OPERATOR_PROFILE_IDS),
   ),
-  /** The person's answer to each wedding they alone own, by action id; `delete` is the one there is. */
-  choices: Schema.optional(
-    Schema.Record(Schema.String.check(Schema.isMaxLength(128)), Schema.Literal("delete")),
-  ),
+  /**
+   * The person's answer to each wedding they alone own, by action id; `delete`
+   * is the one there is. Its keys are bounded after the decode
+   * ({@link answersInBounds}): a record's key check does not refuse.
+   */
+  choices: Schema.optional(Schema.Record(Schema.String, Schema.Literal("delete"))),
   /** Answers every wedding they alone own `delete`. */
   deleteEverything: Schema.optional(Schema.Boolean),
 });
+
+/** Most answers one call may carry, and the longest action id: the preview's own bounds. */
+const MAX_CHOICES = 101;
+const MAX_ACTION_ID = 128;
+
+const answersInBounds = (choices: Readonly<Record<string, "delete">> | undefined): boolean => {
+  const ids = Object.keys(choices ?? {});
+  return ids.length <= MAX_CHOICES && ids.every((id) => id.length <= MAX_ACTION_ID);
+};
 
 export interface OperatorErasureRouteOptions {
   /** The bearer the operator presents; absent, or too short, the route answers 503. */
@@ -115,14 +126,11 @@ export interface OperatorErasureRouteOptions {
 
 type SetStatus = { status?: number | string; headers: Record<string, string | number> };
 
-/** Pulls the token out of an `Authorization: Bearer <token>` header. */
-const bearer = (header: string | null): string | null => {
-  if (!header) return null;
-  const prefix = "Bearer ";
-  if (!header.startsWith(prefix)) return null;
-  const token = header.slice(prefix.length).trim();
-  return token.length > 0 ? token : null;
-};
+const BEARER = "Bearer ";
+
+/** The token of an `Authorization: Bearer <token>` header, exactly as sent, or null. */
+const bearer = (header: string | null): string | null =>
+  header?.startsWith(BEARER) ? header.slice(BEARER.length) : null;
 
 /** The one account every profile belongs to, or why there is none. */
 type Resolved =
@@ -135,16 +143,16 @@ async function accountOf(
 ): Promise<Resolved> {
   try {
     const answers = await Promise.all(profileIds.map((id) => bridge.resolveAccount(id)));
-    const accounts = new Set<string>();
+    let accountId: string | null = null;
     for (const answer of answers) {
       if (!answer.ok) return { ok: false, result: "unknown_account" };
-      accounts.add(answer.accountId);
+      if (accountId !== null && answer.accountId !== accountId) {
+        return { ok: false, result: "several_accounts" };
+      }
+      accountId = answer.accountId;
     }
-    const [accountId] = accounts;
-    if (accounts.size !== 1 || accountId === undefined) {
-      return { ok: false, result: "several_accounts" };
-    }
-    return { ok: true, accountId };
+    // The body names at least one profile, so an account answered.
+    return accountId === null ? { ok: false, result: "unknown_account" } : { ok: true, accountId };
   } catch {
     return { ok: false, result: "unavailable" };
   }
@@ -181,7 +189,7 @@ export const createInternalOperatorErasureRoutes = (
 
       const raw: unknown = await request.json().catch(() => null);
       const decoded = Schema.decodeUnknownOption(EraseBody)(raw);
-      if (Option.isNone(decoded)) {
+      if (Option.isNone(decoded) || !answersInBounds(decoded.value.choices)) {
         return answer(set, 400, "invalid", { error: "invalid_request" });
       }
       const body = decoded.value;
