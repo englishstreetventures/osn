@@ -1,8 +1,9 @@
-import { type Suggestion } from "@osn/client";
+import { describeAuthError, type Suggestion } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { toast } from "@shared/toast";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
+import { Notice } from "@shared/ui/ui/notice";
 import { A } from "@solidjs/router";
 import { createSignal, For, Show } from "solid-js";
 
@@ -10,7 +11,6 @@ import { ProfileAvatar } from "../components/Avatars";
 import { EmptyNote } from "../components/EmptyNote";
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SignedOutNote } from "../components/SignedOutNote";
-import { describeActionError } from "../lib/action-error";
 import { graphClient } from "../lib/api";
 import { scopeMark } from "../lib/page-cache";
 import { sentRequests, suggestions } from "../lib/page-data";
@@ -44,15 +44,19 @@ export function DiscoverPage() {
   const recommendations = suggestions.use(() => []);
 
   const [sending, setSending] = createSignal<Set<string>>(new Set());
+  /** A refused Connect: who it was for, then the copy map's sentence. */
+  const [failure, setFailure] = createSignal<string | null>(null);
 
   /**
    * Busy from the press. Waits for any read of the suggestions that is out,
    * and sends nothing for a card that read removed (`DESIGN.md` §Empty
    * states). A card asked is taken off at once: osn-api suggests nobody with
-   * a request in flight.
+   * a request in flight. A refusal is a line above the cards, cleared by the
+   * next press.
    */
   async function connect(handle: string) {
     if (sending().has(handle)) return;
+    setFailure(null);
     setSending((s) => new Set(s).add(handle));
     try {
       const mark = scopeMark();
@@ -71,7 +75,7 @@ export function DiscoverPage() {
       suggestions.invalidate();
       sentRequests.invalidate();
     } catch (err) {
-      toast.error(describeActionError(err, "Failed to send request"));
+      setFailure(`Couldn't send a request to @${handle}. ${describeAuthError(err)}`);
     } finally {
       setSending((s) => {
         const next = new Set(s);
@@ -91,6 +95,13 @@ export function DiscoverPage() {
       </div>
 
       <Show when={session()} fallback={<SignedOutNote>Sign in to discover people.</SignedOutNote>}>
+        <Show when={failure()}>
+          {(line) => (
+            <Notice tone="danger" size="inline" alert class="mb-4">
+              {line()}
+            </Notice>
+          )}
+        </Show>
         <div aria-busy={recommendations.busy || undefined}>
           <Show
             when={recommendations()}

@@ -149,6 +149,7 @@ export default function DeletionWindow(props: DeletionWindowProps) {
   async function keep() {
     if (keeping() || stepUp.open()) return;
     setKeepError(null);
+    data.clearFailure();
     const token = await stepUp.ask({
       purpose: "account_restore",
       reason: "To keep your account, confirm it's you.",
@@ -276,7 +277,8 @@ export default function DeletionWindow(props: DeletionWindowProps) {
               <Show when={props.app}>{(app) => <AppLine name={app().name} />}</Show>
             </div>
 
-            <Show when={keepError()}>
+            {/* One line above the buttons: each press takes the other's away. */}
+            <Show when={keepError() ?? data.failure()}>
               {(line) => (
                 <Notice tone="danger" size="inline" alert>
                   {line()}
@@ -303,7 +305,10 @@ export default function DeletionWindow(props: DeletionWindowProps) {
                 class="w-full max-md:h-11"
                 busy={data.downloading()}
                 disabled={!data.downloading() && (keeping() || leaving())}
-                onClick={() => void data.download()}
+                onClick={() => {
+                  setKeepError(null);
+                  void data.download();
+                }}
               >
                 {data.downloading() ? "Downloading…" : "Download my data"}
               </Button>

@@ -2,12 +2,14 @@ import { LoadFailed } from "@osn/auth-ui/LoadFailed";
 import { useAuth } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { useLocation } from "@solidjs/router";
+import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 import { osnAuth } from "../lib/auth";
 import { createProfileSheet } from "../lib/create-profile";
 import { PageCacheScope } from "../lib/page-cache";
+import { clearShellError, shellError } from "../lib/shell-error";
 import { useShellDialogs } from "./ShellDialogs";
 import { LOAD_FAILED } from "./ShellFrame";
 
@@ -25,6 +27,14 @@ import { LOAD_FAILED } from "./ShellFrame";
  * **Profiles failed.** The account's profile list did not load. The shell
  * keeps the last list it had; this says the list is stale, and offers to list
  * again, in `@osn/auth-ui`'s failed-load line, as the Security views do.
+ *
+ * **An account-menu action failed.** A profile switch, a sign-out or the
+ * create-profile sheet's load that failed says so here, first, in the line
+ * `shell-error.ts` holds: the menu that ran it has closed, so nothing else of
+ * it is left to stand by. The line goes when the next of those actions
+ * starts, when the page moves to another path, and when a session arrives
+ * after none, so a line about one page or one account does not stay over the
+ * next.
  *
  * **Sign-in failed to load.** Signed out, the sign-in and create-account
  * dialogs' chunk did not load, so every Sign in stays invisible; this says to
@@ -44,6 +54,16 @@ export function ShellNotices() {
   createEffect(() => {
     if (session()) setSignedOut(false);
   });
+  const location = useLocation();
+  createEffect(on(() => location.pathname, clearShellError, { defer: true }));
+  createEffect(
+    on(
+      () => Boolean(session()),
+      (signedIn, wasSignedIn) => {
+        if (signedIn && wasSignedIn === false) clearShellError();
+      },
+    ),
+  );
 
   const listFailed = () => (session() && !signedOut() ? profilesError() : undefined);
   const dialogsFailed = () => !session() && dialogs.failed();
@@ -60,8 +80,17 @@ export function ShellNotices() {
           create-profile sheet opened from either shell's account menu stays
           open across 768px. Nothing until its chunk is in. */}
       <Show when={createProfileSheet()}>{(Sheet) => <Dynamic component={Sheet()} />}</Show>
-      <Show when={signedOut() || listFailed() !== undefined || dialogsFailed()}>
+      <Show
+        when={shellError() !== null || signedOut() || listFailed() !== undefined || dialogsFailed()}
+      >
         <div class="mx-auto flex w-full max-w-2xl flex-col gap-3 px-4 pt-6 md:px-8 md:pt-8">
+          <Show when={shellError()}>
+            {(line) => (
+              <Notice tone="danger" size="inline" alert>
+                {line()}
+              </Notice>
+            )}
+          </Show>
           <Show when={signedOut()}>
             <Notice tone="info" size="sm" alert>
               <div class="flex flex-wrap items-center justify-between gap-2">

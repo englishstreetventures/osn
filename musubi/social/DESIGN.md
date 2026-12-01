@@ -789,32 +789,34 @@ its three motions that are not a colour or opacity change.
   one `DropdownMenuRadioItem` per profile — a 20px avatar, the display name
   (or the handle), the handle after it in the secondary ink, truncated — the
   active one checked; then "Add a profile", a plain row led by a 14px plus in
-  a 20px box so its words line up with the names above; then Sign out,
-  which says how it went in one toast (`src/lib/sign-out.ts`): "Signed out"
-  once osn-api has cleared its cookies; "We couldn't reach Musubi, so this
+  a 20px box so its words line up with the names above; then Sign out
+  (`src/lib/sign-out.ts`), which says "Signed out" in a toast once osn-api
+  has cleared its cookies. Otherwise the shell's line says so (§Empty states
+  and failed loads, A failed action): "We couldn't reach Musubi, so this
   browser may still be signed in. Reload and sign out again." when it could
-  not be reached, since a reload can then sign the browser back in; "Couldn't
-  sign out. Try again." when the page could not forget the session. One
-  toast, whichever shell's menu ran it.
+  not be reached, since a reload can then sign the browser back in;
+  "Couldn't sign out." and the copy map's sentence when the page could not
+  forget the session. One toast or one line, whichever shell's menu ran it.
   Choosing another switches to it and
   closes the menu; the check moves once the switch has landed, and while it
   runs every profile row is disabled, in either shell's menu
-  (`src/lib/profile-switch.ts`). An account of one profile shows no profile
+  (`src/lib/profile-switch.ts`). A refused switch is the shell's line,
+  "Couldn't switch to @handle." and the copy map's sentence. An account of one profile shows no profile
   rows, and "Add a profile" follows the identity label.
   "Add a profile" opens "Create a new profile", the app's sheet around
   `@osn/auth-ui`'s form (`CreateProfileSheet.tsx`), once the menu has closed
   (§Focus). The sheet is one for the page, drawn above the shell switch, and
   a chunk of its own, fetched as the menu opens; a press before it is in
   waits for it, and a load that fails says "Musubi could not finish loading.
-  Reload and try again." in a toast and opens nothing. It closes when the
+  Reload and try again." in the shell's line and opens nothing. It closes when the
   session ends. Settings' profiles and `@osn/auth-ui`'s add-a-profile card
   (through its `onCreate`) open the same sheet. A profile made there is said
   in a toast, "Profile @handle created", whose action "Switch to @handle"
   switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
   `aria-checked`, the hold and its end after a failure;
   `tests/App.profiles.browser.test.tsx` the add row in both shells, the sheet
-  and the profile it adds; `tests/App.profile-sheet-load-failure.browser.test.tsx`
-  the failed load.
+  and the profile it adds, and Sign out's toast and lines;
+  `tests/App.profile-sheet-load-failure.browser.test.tsx` the failed load.
 - **Settings' profiles** (`ProfilesSection.tsx`), in Settings → Profile's card
   under the handle, as a section of its own (a hairline above, 16px, a
   `text-title` heading at 500, a `text-body` line in the secondary ink): every
@@ -835,8 +837,9 @@ its three motions that are not a colour or opacity change.
   The sheet keeps naming the profile while it closes, and its "Delete
   profile" asks the same rules again as it is pressed, so a profile that
   became the one in use meanwhile (a switch in another tab) is not deleted.
-  It says "Deleted @handle" in a toast; a refusal says "Couldn't delete
-  @handle." and the copy map's sentence. While the list loads, one row's
+  It says "Deleted @handle" in a toast; a refusal keeps the sheet open and
+  says "Couldn't delete @handle." and the copy map's sentence above its
+  buttons. While the list loads, one row's
   placeholder holds its place (§Empty states and failed loads). The
   Profile tab draws no display-name field until a profile can be edited.
   `tests/App.profiles.browser.test.tsx` holds the rows, each refusal of
@@ -859,7 +862,12 @@ its three motions that are not a colour or opacity change.
   organisation as they open, and close when the page moves to another
   organisation (Back, Forward, a link), so none acts on the next one; a
   press on a sheet already closing does nothing, and Edit's and Delete's
-  stay while their call runs.
+  stay while their call runs. A refusal is a line above the action it
+  follows (§Empty states and failed loads, A failed action): Edit's and
+  Delete's in their sheets, which stay open; Decline's in its card, above
+  the button; a removal's under the "Members" heading, above the roster. A
+  write that answers once the page shows another organisation says nothing
+  there, and its sheet closes.
   `tests/pages/OrgDetailPage.roles.test.tsx` holds each standing and the
   close on a move, `tests/pages/OrgDetailPage.decline.browser.test.tsx` the
   sheet at 320px and 768px, and `musubi-org-detail` the owner removing an
@@ -1285,6 +1293,50 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
   checks the height alone, which `min-h-9` holds at one line too): "We delete
   it on or shortly after Wednesday, September 30, 2026." two lines (36px) at
   320, 390, 768 and 1280px.*
+- **A failed action** — a write the person pressed for that the server, the
+  network or the page refused — is one line, the same inline danger
+  `Notice` with `alert`, never a toast: a lead that names what failed and
+  whom it was for ("Couldn't accept @bob's request."), then the copy map's
+  sentence (`describeAuthError`), never the error's own text. Toasts say
+  only what went through. The line sits above the action it follows, the
+  rule `@osn/auth-ui` keeps (`osn/auth-ui/DESIGN.md` §7, The line):
+  - a row action's (Connections' Accept, Decline, Cancel, Remove and
+    Unblock; Discover's and `/search`'s Connect and Accept; a roster's
+    Remove) above its list, 16px over it (a roster's 12px under its heading
+    and 12px over the rows), since the row may be read away while the call
+    is out; in the rail's search panel, first in the panel and outside the
+    listbox, which may hold only options, with a long handle breaking
+    anywhere so the line stays inside the 215px panel;
+  - a dialog's whose call runs inside it (the organisation dialogs' Create
+    and Save, Delete's sheets for an organisation and a profile) inside the
+    dialog above its buttons, 16px under the last field or 12px under the
+    sheet's words, and the dialog stays open, keeping what was typed; the
+    organisation forms read the map's sentence for a form of details
+    ("Check the details you entered and try again.");
+  - Decline's in its card, above the button, and Download my data's and
+    Send me a link's above the pair, 12px from each;
+  - the account menu's (a profile switch, Sign out, the create-profile
+    sheet's load), whose menu has closed, in the shell's line: first in
+    `ShellNotices`' stack above the page (`src/lib/shell-error.ts`), one for
+    the page whichever shell's menu ran it.
+
+  Each press clears its line before it runs, so a second refusal mounts it
+  again and is announced again; opening a dialog clears its line too. A line
+  about one view does not follow the person to another: Connections' goes
+  when its tab changes, an organisation page's when it moves to another
+  organisation, the rail's search line when its panel closes, the shell's
+  when the path changes or a session arrives after none. A refusal that
+  answers once the view has changed (another tab, another organisation, the
+  rail's panel closed) says nothing there,
+  as `@osn/auth-ui`'s `PasskeysView` says nothing for a write that answers
+  after the account changed. It arrives at once, with no fade (§Motion). The
+  happy-dom tests under `tests/components/` and `tests/pages/` hold each
+  page's refusals at a server error and at `429`, with text the server sent
+  that never shows and no toast; the browser tests hold the shell's lines (a
+  switch at an ended session and at `429`, Sign out's throw at `500`, the
+  sheet's load) and the profile sheet's (`429` and `400`), and
+  `tests/components/FailedActionLines.browser.test.tsx` holds where the lines
+  sit at 390 and 1440px.
 - **A page that throws while it renders** shows "This page didn't load." with
   "Try again" in the content column, inside the shell: `PageErrorBoundary`
   wraps each route, so the rail, the tab bar and the account banners stay
@@ -1436,8 +1488,9 @@ default look (the control step, 14px, at 500, full ink, the words as written)
 
 - **An error about what was typed** goes in `Field`'s `errors`, announced and
   turning the edge red: the deletion flow's handle that does not match, and
-  its "New owner" with no member chosen. The organisation dialogs report a
-  refused save in a toast. The auth views draw their own `Notice` line
+  its "New owner" with no member chosen. A refusal from the server that names
+  no field is not a field error: the organisation dialogs draw it above their
+  buttons (§Empty states and failed loads, A failed action). The auth views draw their own `Notice` line
   and tie it to the field themselves (`osn/auth-ui/DESIGN.md` §7).
 - **What stays a bare `Label`.** A field with an `InfoPopover` beside its
   label, since a label cannot hold a button (`@osn/auth-ui`'s Register Email),
@@ -1565,7 +1618,7 @@ outline (§Focus). Every text field in the views is `@shared/ui`'s `Input` (or
 | `ConfirmLinkPage` | `/verify/:requestId`, a bare route with no app shell: the wordmark above the card, in `AuthorizePage`'s `<main>` column. A sign-up link's page offers the numbers to pick; a recovery link's asks for the number typed (`typeNumber`). Its expired card also answers a link whose id names no flow | `pages/VerifyEmailLinkPage.tsx` |
 | `RecoveryLoginForm` | Inside `SignIn`, from "Lost your passkey?" | — |
 | `TurnstileWidget` | Inside `SignIn`, `Register` and `RecoveryLoginForm`'s emailed-link step, when a site key is set | — |
-| `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading, and an intro where it has one (`PasskeysView` and `SessionsView` draw the heading alone), and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?" (the owner's D16 B), whose action is `destructive` (§Status colours); a device signed out there that turns out to be this one (its row was not marked) signs the page out with the account menu's toast. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
+| `PasskeysView`, `TotpView`, `RecoveryCodesView`, `SessionsView` | Settings → Security, in that order (the sessions after Recovery codes, the owner's D19 A), inside Settings' card, so their rows are nested 8px cards; each draws its own heading, and an intro where it has one (`PasskeysView` and `SessionsView` draw the heading alone), and each after the first is a section of its own under a hairline (`border-t pt-8`). The session list's current device carries the "This device" tag (§Chips) and no Sign out; "Sign out everywhere else" asks first in a sheet, "Sign out every other device?" (the owner's D16 B), whose action is `destructive` (§Status colours); a device signed out there that turns out to be this one (its row was not marked) signs the page out as the account menu's Sign out does, with its toast or its line. While the section's code loads, `SecurityLoading` draws the passkeys' head and one row, a block for each width as the view's own placeholder does | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
 | `ChangeEmailForm` | Settings → Security, last, after the sessions, a section of its own under a hairline (`border-t pt-8`). It draws its heading, "Change email", and no intro; its step-up is `StepUpDialog`'s sheet, which it opens itself for `email_change` with the passkey ceremony (a passkey, or a link to the current address). A change reads the sessions and the passkeys again behind the rows on screen (every other device is signed out; a passkey step-up moves its "Last used"), and hands the new address to the page: Settings → Account shows it for the session the change was made under, since that session's token names the old one. Under Account's Email, "Change it in Security.", a meta line tied to the field | `components/SecuritySection.tsx` (lazy), in `pages/SettingsPage.tsx` |
 | `SecurityEventsBanner` | The account banner stack, above every signed-in page; its footer's link, "your security settings", goes to `/settings#security` in the same tab (`securityHref`) | `components/SecurityEventsBannerMount.tsx`, via `AccountBannerStack.tsx` |
 | `ProfileOnboarding` | Settings, above the tabs, dismissible; its Create profile opens the app's create-profile sheet (`onCreate`, §Layout), which holds `CreateProfileForm` | `pages/SettingsPage.tsx` |
@@ -1597,28 +1650,30 @@ the account banners: `Notice`, `tone="info"`, `size="sm"`, `alert`, at the
 banners' width (`ShellNotices`). One notice however many requests failed,
 cleared by the next session. A sign-out in this tab and a cold load with no
 session show none: the runtime reports no end for either, and the account
-menu's Sign out says so in its own toast. So a person who signs out in one
+menu's Sign out says so itself. So a person who signs out in one
 tab sees the notice in every other open tab, which is true.
 
 The notice's Sign in opens the shell's sign-in dialog through
 `useShellDialogs()`, as the shells' own buttons do (§Responsive layout).
 
-A profile switch, a connection request, accept, reject, cancel, remove or
-unblock, and an organisation create that fails because the session ended also
-raises an error toast with the copy map's sentence, "Your session has ended.
-Sign in again." (`describeAuthError`), alone with no lead. Any other failure of
-those actions toasts the error's own message when it has one, else the action's
-fixed sentence ("Failed to switch profile"): `describeActionError` in
-`lib/action-error.ts`.
+A profile switch, a connection request, accept, decline, cancel, remove or
+unblock, an organisation's create, save, delete, decline or removal, and a
+profile's delete that fails says so in a line, never a toast (§Empty states
+and failed loads, A failed action); a session that ended reads the copy map's
+"Your session has ended. Sign in again." after the lead, as any other failure
+reads its sentence.
 
 Download my data and Send me a link (Settings → Account's "Your data", the
-deletion flow's first step, and Download on the window screen) say how they
-went in a toast: "Downloaded <file name>" or "Check your email for a link to
-download your data."; a limit reached says when to try again ("You can
-download your data once a day. Try again tomorrow."); any other failure leads
-with what failed and follows with the copy map's sentence. Keeping the account
-toasts "Your account is back", and declining an organisation "Organisation
-passed on" or "Organisation deleted".
+deletion flow's first step, and Download on the window screen) say they went
+in a toast: "Downloaded <file name>" or "Check your email for a link to
+download your data.". A refusal is a line above the buttons: a limit reached
+says when to try again ("You can download your data once a day. Try again
+tomorrow.", "You can ask for three links a day. Try again tomorrow."); any
+other failure leads with what failed and follows with the copy map's
+sentence. On the window screen it shares Keep's place above the buttons, and
+either press takes the other's line away. Keeping the account toasts "Your
+account is back", and declining an organisation "Organisation passed on" or
+"Organisation deleted".
 
 **What Musubi supplies:**
 
