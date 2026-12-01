@@ -8,9 +8,10 @@ import {
   CardFooter,
   CardHeader,
   CardTitle,
+  type CardPadding,
 } from "@shared/ui/ui/card";
 import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
-import { For, type JSX } from "solid-js";
+import { createSignal, For, onCleanup, type JSX } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Mono, Readout, Rule } from "../design-system/chrome.tsx";
@@ -179,6 +180,57 @@ export const Cards = () => (
     </Card>
   </div>
 );
+
+/** What each sized padding step paints. */
+const PADDING_USE = {
+  sm: "16px at every width",
+  md: "20px at every width",
+  lg: "24px at every width",
+  section: "A whole section of a page: 12px below 768px, 20px from it",
+} satisfies Record<Exclude<CardPadding, "none">, string>;
+
+/**
+ * A bare card at each sized step, captioned with the padding the browser
+ * painted. `section` steps with the window, not the card, so its caption reads
+ * again as the window crosses 768px.
+ */
+export const CardPaddings = () => {
+  const wide = window.matchMedia("(min-width: 768px)");
+  const [isWide, setWide] = createSignal(wide.matches);
+  const follow = () => setWide(wide.matches);
+  wide.addEventListener("change", follow);
+  onCleanup(() => wide.removeEventListener("change", follow));
+  return (
+    <div class="flex flex-col gap-6">
+      <div class="flex flex-wrap items-start gap-4">
+        <For each={Object.keys(PADDING_USE) as (keyof typeof PADDING_USE)[]}>
+          {(padding) => {
+            let card: HTMLDivElement | undefined;
+            return (
+              <div class="flex w-72 flex-col gap-3">
+                <Caption
+                  name={<Mono>padding="{padding}"</Mono>}
+                  value={
+                    <>
+                      padding <Readout of={() => card} property="padding-left" revision={isWide} />
+                    </>
+                  }
+                />
+                <Card padding={padding} ref={(el) => (card = el)}>
+                  <p class="text-body text-muted-foreground">{PADDING_USE[padding]}.</p>
+                </Card>
+              </div>
+            );
+          }}
+        </For>
+      </div>
+      <Rule>
+        Narrow the window under 768px to see <Mono>section</Mono> give its rows 12px; every other
+        step holds at every width.
+      </Rule>
+    </div>
+  );
+};
 
 /**
  * The copy glyph: alone in each tone, then leading an outline `Button`'s

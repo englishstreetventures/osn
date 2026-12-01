@@ -1537,6 +1537,18 @@ import { Input } from "@shared/ui/ui/input";
 </Card>;
 ```
 
+**`Card`'s `padding`** is `none` by default, for a card built from
+`CardHeader`, `CardContent` and `CardFooter`, which pad themselves. A card
+whose children are plain content takes a step: `sm` 16px, `md` 20px, `lg`
+24px, or `section`, 12px below `md` (768px) and 20px from it. `section` is a
+card that holds a whole section of a page across its column, so a phone gives
+the width to the rows inside: Musubi's Settings cards take it, which leaves a
+262px column on a 320px screen for `OtpInput`'s six boxes (§`OtpInput`,
+below; [musubi/social/DESIGN.md](../../musubi/social/DESIGN.md) §Responsive
+layout). It steps with the window, not the card, at the one breakpoint Musubi
+uses. `tests/card.browser.test.tsx` reads all four sides at 320, 767, 768 and
+1440px.
+
 **`CardTitle`'s weight is the contract's title weight**, as `DialogTitle`'s is.
 It reads `--ui-weight-title` through `font-ui-title`, which falls back to 600,
 so an app that maps nothing draws a semibold title, and an app
