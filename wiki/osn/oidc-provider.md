@@ -9,7 +9,7 @@ related:
   - "[[rate-limiting]]"
   - "[[cire-auth]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-02
 ---
 
 # OIDC provider
@@ -166,7 +166,7 @@ Three tables in `@osn/db` (migration `0002_wet_gamora`):
 | `allowed_scopes` | `openid profile email` |
 | `is_first_party` | `1` |
 | `owner_account_id` | null — a platform client, owned by nobody, so account erasure cannot disable it |
-| `manage_data_url` | `https://host.cireweddings.com/#/remove-data`, once the owner runs the step in [[production-deploy]] §3.5; null until then |
+| `manage_data_url` | `https://host.cireweddings.com/#/remove-data`, once the owner dispatches and approves the operator action in [[production-deploy]] §3.5; null until then |
 
 The redirect URI points at **cire-api**, never at a browser origin: cire runs the exchange server-side and mints its own cookie, so no OSN token reaches the browser. The secret lives in two places that must move together — `CIRE_OIDC_CLIENT_SECRET` on the cire-api production Worker and `oauth_clients.client_secret_hash` here. Rotating one alone locks organisers out at the token endpoint. cire-api also derives the key for its RSVP digest stop links from this secret ([[cire-rsvp-changes]]), so a rotation voids the stop links in emails already sent. Local development needs its own row in the local D1, with a `http://localhost:8787/…` callback.
 
@@ -176,7 +176,7 @@ The redirect URI points at **cire-api**, never at a browser origin: cire runs th
 
 An app may carry a link to its own screen for removing a person's data from it. Musubi's Settings › Connected apps shows it on the app's row as "Remove my data from <name>": Musubi's words and the app's registered name, never text the app supplies. It opens in a new tab with `rel="noopener noreferrer"`. cire's is its organiser portal's "Remove my Cire data" screen; Pulse has none (it has a leave route and no screen for it).
 
-**Who writes it.** Operators only: the musubi stack's dev seed, the E2E seed, and the owner's one-row statement in production ([[production-deploy]] §3.5). `POST /oidc/clients` does not take it, and no route writes it.
+**Who writes it.** Operators only: the musubi stack's dev seed, the E2E seed, and in production the operator workflow's `set-cire-manage-data-link`, which the owner dispatches and approves, or the owner's one-row statement that clears it ([[production-deploy]] §3.5). `POST /oidc/clients` does not take it, and no route writes it.
 
 **The rule, checked on every read** (`manageDataLink` in [`services/auth/client-links.ts`](../../osn/api/src/services/auth/client-links.ts)). `GET /oidc/connections` answers the stored value only when all of these hold, and null otherwise:
 

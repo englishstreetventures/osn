@@ -7,7 +7,8 @@ import { origin, PRODUCTION_HOSTS, stageHosts } from "@shared/infra";
 import { beforeAll, describe, expect, test } from "vitest";
 
 import { listMigrations, migrationStatements } from "../../../scripts/migration-files";
-import { cireManageDataUrl, osnSeedSql, SeedInputError } from "../src/seeds";
+import { cireManageDataUrl } from "../src/manage-data-links";
+import { osnSeedSql, SeedInputError } from "../src/seeds";
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const readRepo = (path: string): string => readFileSync(join(repoRoot, path), "utf8");
@@ -155,14 +156,6 @@ describe("osnSeedSql", () => {
       expect(new URL(link).href).toBe(link);
       expect(new URL(link).origin).toBe(host);
     }
-  });
-
-  test("S14: the production statement in the runbook sets the link this builder makes from the production host", () => {
-    const runbook = readRepo("wiki/shared/production-deploy.md");
-    const link = cireManageDataUrl(origin(PRODUCTION_HOSTS.cireHost));
-    expect(runbook).toContain(
-      `UPDATE oauth_clients SET manage_data_url = '${link}' WHERE client_id = 'cid_cire';`,
-    );
   });
 
   test("S15: a re-import sets cid_cire's link to the stack's, as it sets its redirect URIs", () => {

@@ -10,6 +10,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { cireManageDataUrl } from "../../musubi/infra/src/manage-data-links";
 import {
   noticeDigest,
   parseChangeNotices,
@@ -18,18 +19,22 @@ import { PRODUCTION_HOSTS } from "../../shared/infra/src/production-sites";
 import { listMigrations, migrationStatements } from "../migration-files";
 import {
   CHANGE_NOTICES_FILE,
+  CIRE_CLIENT_ID,
+  CIRE_MANAGE_DATA_URL,
   countSql,
   type Deps,
   generatePublicJwk,
   gitShow,
   lookupProductionCommits,
   nowSeconds,
+  OSN_DATABASE,
   parseWindow,
   permittedIn,
   RENEW_PATH,
   renewRouteIn,
   run,
   scopesIn,
+  SET_MANAGE_DATA_SQL,
   ZAP_DATABASE,
 } from "../production-operator";
 import { CI_USER_AGENT } from "../smoke-check";
@@ -475,6 +480,209 @@ describe("count-deletion-fanouts", () => {
     for (const drop of ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]) {
       const h = harness({ env: { ...env, [drop]: "" } });
       expect(await run(["count-deletion-fanouts"], h.deps)).toBe(2);
+      expect(h.text()).toContain(drop);
+      expect(h.sent).toEqual([]);
+    }
+  });
+});
+
+// ── cire's manage-your-data link ────────────────────────────────────────────
+
+describe("set-cire-manage-data-link", () => {
+  const LIST = `GET https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database?`;
+  const QUERY = `POST https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database/${UUID}/query`;
+  const env = { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_API_TOKEN: TOKEN };
+  const osnDb = { uuid: UUID, name: OSN_DATABASE, version: "production", num_tables: 40 };
+  const ADDRESS = "https://host.cireweddings.com/#/remove-data";
+  /** The answer to one UPDATE … RETURNING client_id, carrying `rows`. */
+  const returned = (rows: unknown[]) =>
+    cfOk([{ results: rows, success: true, meta: { changes: rows.length, duration: 1 } }]);
+  const setLine = `Setting manage_data_url of client ${CIRE_CLIENT_ID} in ${OSN_DATABASE} to ${ADDRESS}.`;
+  const AGAIN = "Dispatching again is safe";
+
+  /** osn's schema, migrated through osn/db's whole chain, with cire's row and one other. */
+  function osnSchema(withCire: boolean): Database {
+    const db = new Database(":memory:");
+    db.exec("PRAGMA foreign_keys = ON");
+    const dir = join(root, "osn/db/drizzle");
+    for (const file of listMigrations(dir)) {
+      for (const statement of migrationStatements(readFileSync(join(dir, file), "utf8"))) {
+        db.exec(statement);
+      }
+    }
+    const insert = db.prepare(
+      "INSERT INTO oauth_clients (id, client_id, name, redirect_uris, sector_identifier, created_at) VALUES (?, ?, ?, '[]', ?, 0)",
+    );
+    if (withCire) insert.run("oc_cire", CIRE_CLIENT_ID, "Cire", "cireweddings.com");
+    insert.run("oc_other", "cid_other", "Other", "other.example");
+    return db;
+  }
+
+  test("L1: the check step shows the database, the client id and the address, and sends nothing", async () => {
+    const h = harness();
+    expect(await run(["plan-cire-manage-data-link"], h.deps)).toBe(0);
+    const lines = [
+      `Database: ${OSN_DATABASE}, table oauth_clients.`,
+      `Client id: ${CIRE_CLIENT_ID}`,
+      `Address: ${ADDRESS}`,
+      "Approving set-cire-manage-data-link sets that client's manage_data_url to that address and prints how many rows changed.",
+    ];
+    expect(h.out).toEqual(lines);
+    expect(h.files.get("/github/summary")).toBe(`${lines.join("\n")}\n`);
+    expect(h.files.has("/github/output")).toBe(false);
+    expect(h.sent).toEqual([]);
+  });
+
+  test("L2: one listing of osn-db-prod, one UPDATE with the address and client id as bound parameters, and the count alone", async () => {
+    const h = harness({
+      env,
+      routes: {
+        [LIST]: [cfOk([{ ...osnDb, name: "osn-db-prod-old", uuid: CANARY }, osnDb])],
+        [QUERY]: [returned([{ client_id: CIRE_CLIENT_ID }])],
+      },
+    });
+    expect(await run(["set-cire-manage-data-link"], h.deps)).toBe(0);
+    expect(h.sent.map((s) => s.method)).toEqual(["GET", "POST"]);
+    expect(h.sent[0]?.url).toBe(
+      `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}/d1/database?name=osn-db-prod&per_page=100`,
+    );
+    for (const s of h.sent) {
+      expect(s.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
+      expect(s.redirect).toBe("manual");
+    }
+    expect(JSON.parse(h.sent[1]?.body ?? "")).toEqual({
+      sql: SET_MANAGE_DATA_SQL,
+      params: [ADDRESS, CIRE_CLIENT_ID],
+    });
+    expect(SET_MANAGE_DATA_SQL).not.toContain("'");
+    const lines = [setLine, "1 row changed"];
+    expect(h.out).toEqual(lines);
+    expect(h.files.get("/github/summary")).toBe(`${lines.join("\n")}\n`);
+    expectClean(h);
+  });
+
+  test("L3: the address is the dev seed's rule on production's organiser host, the one production osn-api pins to cire's client", () => {
+    expect(CIRE_MANAGE_DATA_URL).toBe(ADDRESS);
+    expect(CIRE_MANAGE_DATA_URL).toBe(cireManageDataUrl(`https://${PRODUCTION_HOSTS.cireHost}`));
+    const osnToml = Bun.TOML.parse(readRepo("osn/api/wrangler.toml")) as {
+      env: {
+        production: {
+          vars: { CIRE_ORGANISER_ORIGIN: string; CIRE_OIDC_CLIENT_ID: string };
+          d1_databases: { database_name: string }[];
+        };
+      };
+    };
+    const production = osnToml.env.production;
+    expect(new URL(CIRE_MANAGE_DATA_URL).origin).toBe(production.vars.CIRE_ORGANISER_ORIGIN);
+    expect(CIRE_CLIENT_ID).toBe(production.vars.CIRE_OIDC_CLIENT_ID);
+    expect(production.d1_databases.map((d) => d.database_name)).toEqual([OSN_DATABASE]);
+    // The dev seed builds its link with the same function, and keeps no copy of the rule.
+    const seeds = readRepo("musubi/infra/src/seeds.ts");
+    expect(seeds).toMatch(/import \{ cireManageDataUrl \} from "\.\/manage-data-links";/);
+    expect(seeds).not.toContain("remove-data");
+    expect(seeds).toContain("cireManageDataUrl(input.cireOrganiserOrigin)");
+  });
+
+  test("L4: on osn's schema the statement sets cire's row alone and returns it; with no cire row it returns none", () => {
+    const db = osnSchema(true);
+    expect(db.query(SET_MANAGE_DATA_SQL).all(ADDRESS, CIRE_CLIENT_ID)).toEqual([
+      { client_id: CIRE_CLIENT_ID },
+    ]);
+    expect(
+      db.query("SELECT client_id, manage_data_url FROM oauth_clients ORDER BY client_id").all(),
+    ).toEqual([
+      { client_id: CIRE_CLIENT_ID, manage_data_url: ADDRESS },
+      { client_id: "cid_other", manage_data_url: null },
+    ]);
+    // A second run sets the same value and returns the row again.
+    expect(db.query(SET_MANAGE_DATA_SQL).all(ADDRESS, CIRE_CLIENT_ID)).toHaveLength(1);
+
+    const empty = osnSchema(false);
+    expect(empty.query(SET_MANAGE_DATA_SQL).all(ADDRESS, CIRE_CLIENT_ID)).toEqual([]);
+    expect(
+      empty.query("SELECT manage_data_url FROM oauth_clients WHERE client_id = 'cid_other'").get(),
+    ).toEqual({ manage_data_url: null });
+  });
+
+  test("L5: no row, or more than one, refuses and never says 1 row changed", async () => {
+    const none = harness({
+      env,
+      routes: { [LIST]: [cfOk([osnDb])], [QUERY]: [returned([])] },
+    });
+    expect(await run(["set-cire-manage-data-link"], none.deps)).toBe(1);
+    expect(none.text()).toContain(`has client_id ${CIRE_CLIENT_ID}`);
+    expect(none.text()).toContain("§3.5");
+    expect(none.text()).not.toContain("1 row changed");
+    expectClean(none);
+
+    const two = harness({
+      env,
+      routes: {
+        [LIST]: [cfOk([osnDb])],
+        [QUERY]: [returned([{ client_id: CIRE_CLIENT_ID }, { client_id: CIRE_CLIENT_ID }])],
+      },
+    });
+    expect(await run(["set-cire-manage-data-link"], two.deps)).toBe(1);
+    expect(two.text()).toContain("returned 2 rows, not 1");
+    expect(two.text()).not.toContain("1 row changed");
+    expectClean(two);
+  });
+
+  test("L6: an answer of another shape, or a refused update, prints nothing from it and says dispatching again is safe", async () => {
+    const shapes: Response[] = [
+      json(200, { success: true, result: CANARY }),
+      cfOk([{ results: [{ client_id: CIRE_CLIENT_ID }], success: false, error: CANARY }]),
+      cfOk([
+        { results: [{ client_id: CIRE_CLIENT_ID }], success: true },
+        { results: [{ client_id: CANARY }], success: true },
+      ]),
+      cfOk([{ success: true, meta: { changes: 1 } }]),
+      cfOk([{ results: CANARY, success: true }]),
+      returned([CANARY]),
+      returned([{ client_id: CANARY }]),
+      returned([{ client_id: CIRE_CLIENT_ID, manage_data_url: CANARY }]),
+    ];
+    for (const answer of shapes) {
+      const h = harness({ env, routes: { [LIST]: [cfOk([osnDb])], [QUERY]: [answer] } });
+      expect(await run(["set-cire-manage-data-link"], h.deps)).toBe(1);
+      expect(h.text()).toContain("may have changed the row");
+      expect(h.text()).toContain(AGAIN);
+      expect(h.out).not.toContain("1 row changed");
+      expectClean(h);
+    }
+
+    // D1 refuses a statement naming a column osn-db-prod lacks, writing
+    // nothing; an answer that is not Cloudflare's envelope is refused the same way.
+    for (const [answer, said] of [
+      [
+        json(400, {
+          success: false,
+          errors: [{ code: 7500, message: `${CANARY} no such column` }],
+        }),
+        "The update answered 400, codes 7500.",
+      ],
+      [new Response(CANARY, { status: 200 }), "The update answered 200."],
+    ] as const) {
+      const refused = harness({ env, routes: { [LIST]: [cfOk([osnDb])], [QUERY]: [answer] } });
+      expect(await run(["set-cire-manage-data-link"], refused.deps)).toBe(1);
+      expect(refused.text()).toContain(said);
+      expect(refused.text()).toContain(AGAIN);
+      expect(refused.text()).toContain("20261119150713_oauth_clients_manage_data_url");
+      expect(refused.out).not.toContain("1 row changed");
+      expectClean(refused);
+    }
+
+    // A listing that fails sends no update.
+    const unlisted = harness({ env, routes: { [LIST]: [cfOk([])] } });
+    expect(await run(["set-cire-manage-data-link"], unlisted.deps)).toBe(1);
+    expect(unlisted.sent.map((s) => s.method)).toEqual(["GET"]);
+    expectClean(unlisted);
+  });
+
+  test("L7: without either Cloudflare variable it is a usage error, before any request", async () => {
+    for (const drop of ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]) {
+      const h = harness({ env: { ...env, [drop]: "" } });
+      expect(await run(["set-cire-manage-data-link"], h.deps)).toBe(2);
       expect(h.text()).toContain(drop);
       expect(h.sent).toEqual([]);
     }
@@ -1513,11 +1721,18 @@ describe("the command line", () => {
       ["count-deletion-fanouts", "WINDOW_START"],
       ["check-notice", "NOTICE_ID"],
       ["send-change-notice", "OSN_CHANGE_NOTICE_SECRET"],
+      ["set-cire-manage-data-link", "CLOUDFLARE_ACCOUNT_ID"],
     ] as const) {
       const result = await cli([action]);
       expect({ action, exitCode: result.exitCode }).toEqual({ action, exitCode: 2 });
       expect(result.output).toContain(missing);
     }
+  });
+
+  test("X3: the manage-data link's check, run as the workflow runs it, loads with no install and prints the address", async () => {
+    const result = await cli(["plan-cire-manage-data-link"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toContain("Address: https://host.cireweddings.com/#/remove-data\n");
   });
 
   test("X2: an unknown action, none, or a known one with anything after it exits 2", async () => {
@@ -1529,7 +1744,7 @@ describe("the command line", () => {
     });
     expect(await run(["check-window", "--force"], h.deps)).toBe(2);
     expect(h.out).toEqual([
-      "::error::production-operator: usage: production-operator.ts <check-window|plan-register|register-cire-arc|count-deletion-fanouts|check-notice|send-change-notice>",
+      "::error::production-operator: usage: production-operator.ts <check-window|plan-register|register-cire-arc|count-deletion-fanouts|check-notice|send-change-notice|plan-cire-manage-data-link|set-cire-manage-data-link>",
     ]);
   });
 });
@@ -1574,7 +1789,12 @@ describe("the workflow", () => {
       { type?: string; options?: string[]; default?: unknown; required?: boolean }
     >;
   };
-  const ACTIONS = ["count-deletion-fanouts", "register-cire-arc", "send-change-notice"];
+  const ACTIONS = [
+    "count-deletion-fanouts",
+    "register-cire-arc",
+    "send-change-notice",
+    "set-cire-manage-data-link",
+  ];
   const secretsRead = (fragment: unknown): string[] =>
     [
       ...new Set(
@@ -1637,6 +1857,12 @@ describe("the workflow", () => {
       {
         run: "bun --no-install scripts/production-operator.ts send-change-notice",
         secrets: ["OSN_CHANGE_NOTICE_SECRET"],
+      },
+    ]);
+    expect(reading("set-cire-manage-data-link")).toEqual([
+      {
+        run: "bun --no-install scripts/production-operator.ts set-cire-manage-data-link",
+        secrets: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"],
       },
     ]);
   });
@@ -1725,6 +1951,12 @@ describe("the workflow", () => {
           GITHUB_TOKEN: "${{ github.token }}",
         },
       },
+      {
+        id: undefined,
+        if: "inputs.action == 'set-cire-manage-data-link'",
+        run: "bun --no-install scripts/production-operator.ts plan-cire-manage-data-link",
+        env: undefined,
+      },
     ]);
     expect((workflow.jobs.check as { outputs?: unknown }).outputs).toMatchObject({
       commit: "${{ steps.plan.outputs.commit }}",
@@ -1741,6 +1973,13 @@ describe("the workflow", () => {
     expect(scriptSteps("count-deletion-fanouts")[0]?.env).toMatchObject({
       WINDOW_START: "${{ inputs.window_start }}",
       WINDOW_END: "${{ inputs.window_end }}",
+    });
+    // The address is code at the run's one commit, which both jobs check out,
+    // so the approved job needs nothing from the check job but its success.
+    expect(scriptSteps("set-cire-manage-data-link")).toHaveLength(1);
+    expect(scriptSteps("set-cire-manage-data-link")[0]?.env).toEqual({
+      CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+      CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
     });
     // The lookup reads deployment records, and the scopes at older commits,
     // which only the registration needs: the count's check takes one commit.
