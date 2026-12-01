@@ -15,8 +15,9 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
-import { appRequest, jsonBody } from "../test-helpers";
+import { appRequest, failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -182,21 +183,32 @@ function setup(
   return { db, store, app };
 }
 
+/** The call, with `headers` in place of the operator's bearer. */
+const send = (
+  app: ReturnType<typeof createApp>,
+  body: unknown,
+  headers: Record<string, string>,
+): Promise<Response> =>
+  appRequest(app, PATH, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify(body),
+  });
+
 const post = (
   app: ReturnType<typeof createApp>,
   body: unknown,
   bearer: string | null = SECRET,
-): Promise<Response> =>
-  appRequest(app, PATH, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
-    },
-    body: JSON.stringify(body),
-  });
+): Promise<Response> => send(app, body, bearer ? { authorization: `Bearer ${bearer}` } : {});
 
 const requests = (result: string) => counterValue(CIRE_METRICS.operatorErasureRequests, { result });
+
+/** Runs `call` and returns what it answered and how much the counter for `result` rose. */
+async function counted(result: string, call: () => Promise<Response>) {
+  const before = await requests(result);
+  const res = await call();
+  return { res, rose: (await requests(result)) - before };
+}
 
 describe("POST /internal/erase-cire-data — who may call it", () => {
   it.each([
@@ -214,14 +226,22 @@ describe("POST /internal/erase-cire-data — who may call it", () => {
     expect(await requests("disabled")).toBe(disabled + 1);
   });
 
+  it("a secret of exactly 32 characters turns it on", async () => {
+    const secret = "y".repeat(32);
+    const h = setup({ operatorErasureSecret: secret });
+    expect((await post(h.app, { profileIds: [P] }, secret)).status).toBe(200);
+  });
+
   it.each([
-    ["a missing bearer", null],
-    ["a wrong bearer", WRONG],
-  ])("refuses %s with 401 and writes nothing", async (_label, bearer) => {
+    ["a missing bearer", {}],
+    ["a wrong bearer", { authorization: `Bearer ${WRONG}` }],
+    ["the secret under another scheme", { authorization: `Token: ${SECRET}` }],
+    ["the secret with no scheme", { authorization: SECRET }],
+  ])("refuses %s with 401 and writes nothing", async (_label, headers) => {
     const h = setup();
     const before = everyRow(h.db);
     const unauthorised = await requests("unauthorised");
-    const res = await post(h.app, { profileIds: [P] }, bearer);
+    const res = await send(h.app, { profileIds: [P] }, headers);
     expect(res.status).toBe(401);
     expect(await jsonBody(res)).toEqual({ error: "unauthorised" });
     expect(everyRow(h.db)).toEqual(before);
@@ -232,13 +252,28 @@ describe("POST /internal/erase-cire-data — who may call it", () => {
   it("a refused caller spends the limiter and is refused 429 once it is empty; the operator never spends it", async () => {
     const limiter = exhaustedLimiter();
     const h = setup({ operatorErasureLimiter: limiter });
-    const refused = await post(h.app, { profileIds: [P] }, WRONG);
+    const { res: refused, rose } = await counted("unauthorised", () =>
+      post(h.app, { profileIds: [P] }, WRONG),
+    );
     expect(refused.status).toBe(429);
+    expect(refused.headers.get("retry-after")).toBe("60");
+    expect(await jsonBody(refused)).toEqual({ error: "Too many requests" });
+    expect(rose).toBe(1);
     expect(limiter.checks).toHaveLength(1);
 
     const operator = await post(h.app, { profileIds: [P] });
     expect(operator.status).toBe(200);
     expect(limiter.checks).toHaveLength(1);
+  });
+
+  it("refuses 429 a wrong secret from an address it cannot resolve", async () => {
+    const h = setup();
+    const res = await send(
+      h.app,
+      { profileIds: [P] },
+      { authorization: `Bearer ${WRONG}`, "cf-connecting-ip": "not-an-address" },
+    );
+    expect(res.status).toBe(429);
   });
 });
 
@@ -246,6 +281,22 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
   it.each([
     ["no profile", { profileIds: [] }],
     ["an id that is not a profile's", { profileIds: ["acc_holder"] }],
+    ["text before the prefix", { profileIds: ["x_usr_holder"] }],
+    ["a character past the id", { profileIds: ["usr_holder!"] }],
+    ["an id over 64 characters", { profileIds: [`usr_${"a".repeat(61)}`] }],
+    [
+      "an answer key over 128 characters",
+      { profileIds: [P], choices: { ["c".repeat(129)]: "delete" } },
+    ],
+    [
+      "more answers than weddings it can name",
+      {
+        profileIds: [P],
+        choices: Object.fromEntries(
+          Array.from({ length: 102 }, (_, i) => [`cire:wedding:w${i}`, "delete"]),
+        ),
+      },
+    ],
     [
       "more profiles than an account holds",
       { profileIds: Array.from({ length: 21 }, (_, i) => `usr_${i}`) },
@@ -255,16 +306,33 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
   ])("refuses %s with 400", async (_label, body) => {
     const h = setup();
     const before = everyRow(h.db);
-    const res = await post(h.app, body);
+    const { res, rose } = await counted("invalid", () => post(h.app, body));
     expect(res.status).toBe(400);
     expect(await jsonBody(res)).toEqual({ error: "invalid_request" });
+    expect(rose).toBe(1);
     expect(everyRow(h.db)).toEqual(before);
+  });
+
+  it("takes twenty profiles of one account, and counts a profile named twice once", async () => {
+    const twenty = Array.from({ length: 20 }, (_, i) => `usr_holder_${i}`);
+    const h = setup({ accounts: Object.fromEntries([P, ...twenty].map((id) => [id, ACCOUNT])) });
+    const many = await post(h.app, { profileIds: twenty });
+    expect(many.status).toBe(200);
+    expect(await jsonBody(many)).toMatchObject({ profiles: 20 });
+
+    const twice = await post(h.app, { profileIds: [P, P] });
+    expect(twice.status).toBe(200);
+    expect(await jsonBody(twice)).toMatchObject({ profiles: 1 });
+    expect(h.store.records().at(-1)).toMatchObject({ profileIds: [P] });
   });
 
   it("refuses a profile osn-api does not know, 404, writing nothing and recording nothing", async () => {
     const h = setup({ accounts: { [P]: ACCOUNT } });
     const before = everyRow(h.db);
-    const res = await post(h.app, { profileIds: [P, "usr_typo"] });
+    const { res, rose } = await counted("unknown_account", () =>
+      post(h.app, { profileIds: [P, "usr_typo"] }),
+    );
+    expect(rose).toBe(1);
     expect(res.status).toBe(404);
     expect(await jsonBody(res)).toEqual({ error: "unknown_account" });
     expect(everyRow(h.db)).toEqual(before);
@@ -274,7 +342,10 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
   it("refuses profiles of two accounts, 409, writing nothing", async () => {
     const h = setup({ accounts: { [P]: ACCOUNT, [OTHER]: OTHER_ACCOUNT } });
     const before = everyRow(h.db);
-    const res = await post(h.app, { profileIds: [P, OTHER] });
+    const { res, rose } = await counted("several_accounts", () =>
+      post(h.app, { profileIds: [P, OTHER] }),
+    );
+    expect(rose).toBe(1);
     expect(res.status).toBe(409);
     expect(await jsonBody(res)).toEqual({ error: "several_accounts" });
     expect(everyRow(h.db)).toEqual(before);
@@ -287,7 +358,8 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
   ] as const)("answers 503 and writes nothing when %s", async (_label, options) => {
     const h = setup(options);
     const before = everyRow(h.db);
-    const res = await post(h.app, { profileIds: [P] });
+    const { res, rose } = await counted("unavailable", () => post(h.app, { profileIds: [P] }));
+    expect(rose).toBe(1);
     expect(res.status).toBe(503);
     expect(await jsonBody(res)).toEqual({ error: "unavailable" });
     expect(everyRow(h.db)).toEqual(before);
@@ -300,7 +372,10 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
       wedding(db, "w_sole", [P]);
     });
     const before = everyRow(h.db);
-    const refused = await post(h.app, { profileIds: [P] });
+    const { res: refused, rose } = await counted("open_actions", () =>
+      post(h.app, { profileIds: [P] }),
+    );
+    expect(rose).toBe(1);
     expect(refused.status).toBe(409);
     expect(await jsonBody(refused)).toEqual({
       error: "open_actions",
@@ -315,12 +390,49 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
     });
     expect(answered.status).toBe(200);
     expect(seatsOf(h.db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+    expect(h.store.records()).toEqual([
+      expect.objectContaining({
+        deleteEverything: false,
+        deleteActions: ["cire:wedding:w_sole"],
+      }),
+    ]);
+  });
+
+  it("answering one of two weddings the account alone owns still refuses, naming the other", async () => {
+    const h = setup({}, (db) => {
+      wedding(db, "w_sole_a", [P]);
+      wedding(db, "w_sole_b", [P]);
+    });
+    const res = await post(h.app, {
+      profileIds: [P],
+      choices: { "cire:wedding:w_sole_a": "delete" },
+    });
+    expect(res.status).toBe(409);
+    expect(await jsonBody(res)).toEqual({
+      error: "open_actions",
+      openActions: [
+        { id: "cire:wedding:w_sole_b", weddingId: "w_sole_b", name: "Wedding w_sole_b" },
+      ],
+    });
+  });
+
+  it("past a hundred weddings the account alone owns, one action stands for them all", async () => {
+    const h = setup({}, (db) => {
+      for (let i = 0; i <= 100; i += 1) wedding(db, `w_sole_${String(i).padStart(3, "0")}`, [P]);
+    });
+    const res = await post(h.app, { profileIds: [P] });
+    expect(res.status).toBe(409);
+    expect(await jsonBody(res)).toEqual({
+      error: "open_actions",
+      openActions: [{ id: "cire:weddings:all", weddingId: null, name: null }],
+    });
   });
 
   it("answers 503 and erases nothing when the record cannot be written", async () => {
     const h = setup({ deletionRecords: missingDeletionRecordStore() });
     const before = everyRow(h.db);
-    const res = await post(h.app, { profileIds: [P] });
+    const { res, rose } = await counted("not_recorded", () => post(h.app, { profileIds: [P] }));
+    expect(rose).toBe(1);
     expect(res.status).toBe(503);
     expect(await jsonBody(res)).toEqual({ error: "deletion_not_recorded" });
     expect(everyRow(h.db)).toEqual(before);
@@ -392,28 +504,74 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       for (let i = 0; i < 4; i += 1) wedding(db, `w${i}`, [P]);
     });
     const body = { profileIds: [P], deleteEverything: true };
-    const first = await post(h.app, body);
+    const { res: first, rose } = await counted("not_finished", () => post(h.app, body));
+    expect(rose).toBe(1);
     expect(first.status).toBe(202);
     expect(await jsonBody(first)).toEqual({ status: "not_finished", profiles: 1 });
     const second = await post(h.app, body);
     expect(second.status).toBe(200);
     expect(await jsonBody(second)).toMatchObject({ status: "done", keptSeats: [] });
     expect(seatsOf(h.db, P)).toEqual([]);
+
+    // Each call is its own record; the first says it did not finish.
+    const [part, rest] = h.store.records() as Extract<
+      DeletionRecord,
+      { kind: "cire_data_erased" }
+    >[];
+    expect(part).toMatchObject({
+      deleteEverything: true,
+      deleteActions: ["cire:wedding:w0", "cire:wedding:w1", "cire:wedding:w2", "cire:wedding:w3"],
+    });
+    expect(part?.outcome).toMatchObject({
+      deletedWeddings: ["w0", "w1", "w2"],
+      cleanUp: "not_run",
+      finished: false,
+    });
+    expect(rest?.outcome).toMatchObject({ deletedWeddings: ["w3"], finished: true });
   });
 
-  it("past fifty kept seats, names fifty and says there are more", async () => {
-    const h = setup({}, (db) => {
-      for (let i = 0; i <= 50; i += 1) {
-        const id = `w${String(i).padStart(2, "0")}`;
-        wedding(db, id, [P, OTHER]);
-        holds(db, id, P);
-      }
+  it("keeps the record of a call that fails part way, saying what it did, and answers 500", async () => {
+    const h = setup();
+    const failing = failStatements(h.db, (statement) =>
+      /^delete from "registry_stripe_oauth_states"/i.test(statement),
+    );
+    const { res, rose } = await counted("error", () => post(h.app, { profileIds: [P] }));
+    failing.restore();
+    expect(failing.failed()).toBeGreaterThan(0);
+    expect(rose).toBe(1);
+    expect(res.status).toBe(500);
+    expect(await jsonBody(res)).toEqual({ error: "internal_error" });
+    const [record, ...more] = h.store.records() as Extract<
+      DeletionRecord,
+      { kind: "cire_data_erased" }
+    >[];
+    expect(more).toEqual([]);
+    expect(record?.outcome).toEqual({
+      deletedWeddings: [],
+      removedSeats: [{ weddingId: "w_shared", profileId: P }],
+      unsettledWeddings: [],
+      // The clean-up's batch was sent when the call failed.
+      cleanUp: "unsettled",
+      finished: false,
     });
-    const res = await post(h.app, { profileIds: [P] });
-    expect(res.status).toBe(200);
-    const answer = (await jsonBody(res)) as { keptSeats: unknown[]; keptSeatsMore: boolean };
-    expect(answer.keptSeats).toHaveLength(50);
-    expect(answer.keptSeatsMore).toBe(true);
+  });
+
+  it("names fifty kept seats, and past fifty says there are more", async () => {
+    const heldWedding = (db: TestDb, i: number) => {
+      const id = `w${String(i).padStart(2, "0")}`;
+      wedding(db, id, [P, OTHER]);
+      holds(db, id, P);
+    };
+    const h = setup({}, (db) => {
+      for (let i = 0; i < 50; i += 1) heldWedding(db, i);
+    });
+    type Answer = { keptSeats: unknown[]; keptSeatsMore: boolean };
+    const fifty = (await jsonBody(await post(h.app, { profileIds: [P] }))) as Answer;
+    expect([fifty.keptSeats.length, fifty.keptSeatsMore]).toEqual([50, false]);
+
+    heldWedding(h.db, 50);
+    const more = (await jsonBody(await post(h.app, { profileIds: [P] }))) as Answer;
+    expect([more.keptSeats.length, more.keptSeatsMore]).toEqual([50, true]);
   });
 
   it("its own log lines name no profile, account or wedding", async () => {
@@ -421,16 +579,29 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       seedHolder(db);
       wedding(db, "w_sole", [P, P2]);
     });
+    let spans: Awaited<ReturnType<typeof captureSpans>> = [];
     const logs = await captureLogs(async () => {
-      await post(h.app, { profileIds: [P, P2] });
-      await post(h.app, { profileIds: [P, P2], deleteEverything: true });
+      spans = await captureSpans(async () => {
+        await post(h.app, { profileIds: [P, P2] });
+        await post(h.app, { profileIds: [P, P2], deleteEverything: true });
+      });
     });
     for (const named of [P, P2, ACCOUNT, OTHER, BYSTANDER, "Wedding w_"]) {
       expect(logs).not.toContain(named);
     }
+    // What it does say: the refusal, then the erasure with its kept count.
+    expect(logs).toContain("operator erasure refused: open actions");
+    expect(logs).toContain("unanswered: 1");
+    expect(logs).toContain("operator erasure: done");
+    expect(logs).toContain("keptSeats: 1");
     const entries = logs.split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/);
     const own = entries.filter((entry) => /operator erasure/.test(entry));
-    expect(own.length).toBeGreaterThan(0);
     for (const entry of own) expect(entry).not.toMatch(/w_(held|shared|edit|sole)/);
+
+    const route = spans.filter((span) => span.name === "cire.operator_erasure.erase");
+    expect(route).toHaveLength(2);
+    for (const span of route) {
+      expect(JSON.stringify(span.attributes)).not.toMatch(/usr_|acc_|w_(held|shared|edit|sole)/);
+    }
   });
 });

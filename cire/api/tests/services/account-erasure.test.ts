@@ -1399,6 +1399,21 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
     ]);
     expect(connectorOf(db, "w1")).toBe(P);
   });
+
+  it("an account's erasure clears the holder's record on the call that runs its clean-up, even beside an owner seat made since its first read", async () => {
+    // What a replay of `account_erased` leans on: its clean-up, run on
+    // restored rows, clears the record whatever seat the restore brought back.
+    const db = makeDb();
+    wedding(db, "w1", [OTHER]);
+    seat(db, "w1", P, "editor", OTHER);
+    holds(db, "w1", P);
+    beforeStatement(db, /delete from "host_rsvp_notices"/i, () => {
+      db.update(weddingHosts).set({ role: "owner" }).where(eq(weddingHosts.osnProfileId, P)).run();
+    });
+
+    expect((await erase(db).result).status).toBe("not_finished");
+    expect(connectorOf(db, "w1")).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -2078,9 +2093,13 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
   });
 
   it("a wedding the account owns alone is deleted, its holder record with it, even when a profile of the account holds its payout account", async () => {
+    // Another person's wedding, so an owner outside the account exists
+    // somewhere: red when the holder rule's other-owner read is not tied to
+    // this seat's own wedding.
     const db = makeDb();
     wedding(db, "w_alone", [P, P2]);
     holdsAccount(db, "w_alone", P);
+    wedding(db, "w_theirs", [OTHER]);
 
     expect((await operator(db, [P, P2])).result).toEqual({ status: "done", kept: [] });
     expect(seatsOf(db, "w_alone")).toEqual([]);
