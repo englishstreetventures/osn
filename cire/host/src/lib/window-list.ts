@@ -332,8 +332,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
 
   const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
   // The stack's foot in px, read again whenever the page's width or what
-  // sits above the box changes size: a probe per scroll event would cost a
-  // layout each.
+  // sits above the box changes size, and on each change of layout: a probe
+  // per scroll event, or per `reveal`, would cost a layout each.
   let footPx = 0;
 
   // ── Measuring rows ───────────────────────────────────────────────────────
@@ -496,7 +496,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     // update in hand is done and its options are read again.
     flush();
     readMargin();
-    pad = stackFoot() + offset;
+    pad = footPx + offset;
     virtualizer.setOptions({
       ...virtualizer.options,
       scrollMargin: margin(),
