@@ -755,7 +755,9 @@ and four more things hold:
   above the stack's foot, moves the page by its whole estimate error. The list
   records such a key as `regrown` and the adjust rule treats it as measured
   again; the page stays still and the new part appears where the reader was
-  looking. The key is cleared when its row goes and on a change of layout. A row
+  looking. The key goes when its row does. One left across a change of layout
+  makes the row's first measurement in the new layout a measured-again one, and
+  the layout change puts the reader's row back with `reveal` either way. A row
   drawn for the first time is never marked: its first measurement must still
   move the page when it lands above the reader, or the list jumps as the page
   scrolls up.
