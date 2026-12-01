@@ -29,9 +29,12 @@
  * corner, half its height, so its ends are round; a form field — the guest
  * editor's — is 34px with the same corner, short of a pill, and a boxed button
  * beside one, Delete household and Add guest, is 34px too (`Button`'s `form`).
- * The bar's action, Add household, is the filters' 28px (`Button`'s `sm`). The guest site is not a portal: its
- * fields are the ink fill at the touch size, whose heights the forms checks
- * read; here only their 14px corner is.
+ * The bar's action, Add household, is the filters' 28px (`Button`'s `sm`). In
+ * the guest editor the flow also chooses Spreadsheet import and then Web editor
+ * at each width, and reads that the view bar's mode switch does not move, the
+ * bar keeps its height, and Add household is in the bar, left of its divider. The
+ * guest site is not a portal: its fields are the ink fill at the touch size,
+ * whose heights the forms checks read; here only their 14px corner is.
  *
  * Before the guest site, a third tab opens the marketing site with no claim and
  * no sign-in. At a phone and a desktop width it reads the hero's two calls to
@@ -215,6 +218,82 @@ async function atEachWidth(page: Page, measure: (width: number) => Promise<void>
     await page.emulateMedia({ colorScheme: "light" });
     await measure(size.width);
   }
+}
+
+/** Where `target` sits in the window, in px. */
+function boxOf(
+  target: Locator,
+): Promise<{ left: number; right: number; width: number; height: number }> {
+  return target.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, width: r.width, height: r.height };
+  });
+}
+
+/**
+ * The Edit view bar holds still as the host changes mode: Add household is
+ * the bar's own, left of the divider, so leaving the editor for the
+ * spreadsheet import takes it away without sliding the mode switch, and
+ * coming back puts it back without moving the switch either. The bar keeps
+ * its height in both modes. Read at each width; the editor must be open with
+ * no unsaved change.
+ */
+async function editBarHoldsStill(flow: Flow, page: Page, addHousehold: Locator): Promise<void> {
+  const bar = page.locator("[data-view-bar]");
+  const divider = bar.locator("[data-bar-divider]");
+  const modes = page.getByRole("radiogroup", { name: "How do you want to edit?" });
+  // In the bar, not drawn in the page: at some widths a button drawn in the
+  // page also sits left of the divider.
+  const inBar = bar.getByRole("button", { name: "Add household", exact: true });
+  // Booleans and counts, not pixels, go in the record: a rerun on another
+  // machine writes the same file.
+  const still = (a: { left: number; width: number }, b: { left: number; width: number }) =>
+    Math.abs(a.left - b.left) <= 0.5 && Math.abs(a.width - b.width) <= 0.5;
+  await atEachWidth(page, async (width) => {
+    await expect(addHousehold).toBeVisible();
+    flow.check(`edit bar at ${width}: Add household is in the view bar`, 1, await inBar.count());
+    const editor = await boxOf(modes);
+    const editorBar = await boxOf(bar);
+    const add = await boxOf(addHousehold);
+    flow.check(
+      `edit bar at ${width}: Add household sits left of the divider`,
+      true,
+      add.right <= (await boxOf(divider)).left,
+    );
+    await flow.step(`edit bar at ${width}: choose Spreadsheet import`, async () => {
+      await modes.getByRole("radio", { name: "Spreadsheet import" }).click();
+      await expect(addHousehold).toBeHidden();
+    });
+    flow.check(
+      `edit bar at ${width}: the mode switch stays put in import`,
+      true,
+      still(editor, await boxOf(modes)),
+    );
+    flow.check(
+      `edit bar at ${width}: the bar keeps its height in import`,
+      true,
+      Math.abs(editorBar.height - (await boxOf(bar)).height) <= 0.5,
+    );
+    await flow.step(`edit bar at ${width}: choose Web editor`, async () => {
+      await modes.getByRole("radio", { name: "Web editor" }).click();
+      await expect(addHousehold).toBeVisible();
+    });
+    flow.check(
+      `edit bar at ${width}: Add household is back in the view bar`,
+      1,
+      await inBar.count(),
+    );
+    flow.check(
+      `edit bar at ${width}: the mode switch stays put back in the editor`,
+      true,
+      still(editor, await boxOf(modes)),
+    );
+    flow.check(
+      `edit bar at ${width}: Add household is back left of the divider`,
+      true,
+      (await boxOf(addHousehold)).right <= (await boxOf(divider)).left,
+    );
+  });
 }
 
 /**
@@ -432,6 +511,16 @@ test("cire-soft-shapes", async ({ page, context, flow }) => {
 
   await hostSurfaces(flow, page);
   await hostForms(flow, page, HOST);
+
+  // After the surfaces checks, which read the import panel as met for the
+  // first time in this context: this step opens it too. They leave the Edit
+  // tab on the import, and the route alone does not change the mode.
+  await flow.step("open the guest editor again", async () => {
+    await page.goto(`${HOST}/guests/edit`);
+    await page.getByRole("radio", { name: "Web editor" }).click({ timeout: 60_000 });
+    await expect(addHousehold).toBeVisible();
+  });
+  await editBarHoldsStill(flow, page, addHousehold);
 
   const design = (name: "Classic" | "Gala") =>
     page

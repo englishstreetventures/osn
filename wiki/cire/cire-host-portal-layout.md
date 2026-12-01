@@ -8,7 +8,7 @@ related:
   - "[[cire-organiser]]"
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-01
 ---
 # Host Portal Layout System
 
@@ -371,9 +371,22 @@ component was previously reading a container it did not live in.
   47rem panel the rows stack and the household's actions go behind a "⋯". One
   menu serves the list, opened from whichever "⋯" was pressed, and the bar's
   icons and state marks share the shell's one tooltip panel (`TipLayer` in
-  `ActionTip.tsx`), so 300 households mount no popup of their own.
-- **Edit** (`EditWorkspace`, `GuestsEditor`) — the mode switch and Add
-  household sit in the view bar; each card's header sticks inside its card,
+  `ActionTip.tsx`), so 300 households mount no popup of their own. Only the
+  households near the screen are drawn (`lib/window-list.ts`, `cire/host/DESIGN.md`
+  §Long lists draw near the screen): a box as tall as the whole list under the
+  head strip, each drawn household placed in it at its `top`, the one holding
+  focus and the one whose menu is open kept drawn, every household in print.
+  Narrow, Deactivate's dialog opens once the menu has given focus back to its
+  "⋯", which it gives focus back to as it closes. A hidden line before the list names the households drawn and the
+  total; a search says how many match. The outline drawn while the list loads
+  draws its three samples whole, inside the same bordered frame
+  (`data-household-list`).
+- **Edit** (`EditWorkspace`, `GuestsEditor`) — Add household, a divider and the
+  mode switch sit in the view bar, in that order in the document as on screen:
+  `EditWorkspace` puts an empty `display: contents` mount before its divider and
+  hands the editor a view-bar context whose `end` slot is that mount, so the
+  editor's controls land there and leaving for the import moves nothing else;
+  each card's header sticks inside its card,
   its column heads following the table's sideways scroll; a cut-short event
   head opens its whole name in the editor's one popover. The Events module's Edit tab shares
   `EditWorkspace`, so its mode switch is in the bar too.
@@ -786,7 +799,7 @@ What that leaves testable, and where it lives:
 | Which preview layer mounts, and that its crossover matches `@4xl/builder` | `InviteBuilder.test.tsx` — a stub `ResizeObserver` reporting a fixed content-box width; a reasonable cheap choice in the unit tier, since happy-dom runs no layout, not a workaround for a missing harness |
 | The RSVP view's event tabs (in the view bar beside the shell's sub-tabs, ids apart, keys, a strip of twelve), sort heads, the head row stuck under the bar, and the stacked rows on a phone | `RsvpView.events.browser.test.tsx`, real Chromium, with the real `ModuleShell` around it; screenshots in light and dark land in its gitignored `__screenshots__/` |
 | The collapsed rail: icons and toggle that do not move, collapsed icons at 3:1 and the tooltip's text at 4.5:1 in both themes, the tooltip's place and stacking, labels only on the collapsed rail, Chrome's names and descriptions, labels kept off a locked row's card and no dwell, the label fade only after a press, the slide only on a press, reduced motion, and the phone's menu ignoring the choice at 390; the phone's bottom bar absent at 1280 with `--foot-h` at 0px, at 390 a fixed box at `bottom: var(--foot-h)` and a toast region standing on its top, and an open menu closed by widening past the rail breakpoint | `ModuleSidebar.collapse.browser.test.tsx`, real Chromium, real `ModuleShell`; clears `cire.host.rail` before and after each test, since the browser context is shared across files. Its frame-time measurement runs only with `VITE_RAIL_SLIDE_BENCH=1`. The toggle, the stored choice across a reload, a locked card opened and closed from the narrow rail and the rail sticking below the real top bar are in the `cire-checklist-starter` E2E flow |
-| The stuck stack on every Guests tab at 1280 and 390, under the real `TopBar`: layers meeting to the pixel inside the height limits, the household bar on screen, searches, reply filters, sorts, event and sub-tab changes landing at the stack's foot, the panel's hold letting go, `--bar-h` ahead of the bar's slide and gone with the bar, focus kept clear, an invite-message link's heading on screen, no sideways scroll on a phone, each view's narrow line, the invite builder's two tiers in the bar (one row at 1280, two at 1024, the phone's pill and menu at 390), one tooltip and no per-household popup | `GuestsStack.browser.test.tsx`, 300 households in the real `ModuleShell`; a pass or fail per check in `cire/host/.vitest/guests-stack/results.json` |
+| The stuck stack on every Guests tab at 1280 and 390, under the real `TopBar`: layers meeting to the pixel inside the height limits, the household bar on screen, the household list drawn near the screen (at most 30 of 300 drawn, the last reachable, focus and an open menu's household kept, Tab and Shift+Tab past the drawn edge, a search drawing matches edge to edge, the households drawn meeting edge to edge halfway down, across 47rem and after a print, nothing jumping as the page scrolls up or the panel narrows, every household in print, the hidden range line), searches, reply filters, sorts, event and sub-tab changes landing at the stack's foot, the panel's hold letting go, `--bar-h` ahead of the bar's slide and gone with the bar, focus kept clear, an invite-message link's heading on screen, no sideways scroll on a phone, each view's narrow line, the invite builder's two tiers in the bar (one row at 1280, two at 1024, the phone's pill and menu at 390), one tooltip and no per-household popup | `GuestsStack.browser.test.tsx`, 300 households in the real `ModuleShell`; a pass or fail per check in `cire/host/.vitest/guests-stack/results.json` |
 | The arriving view's fade in the module panel: the first view not fading, a sub-tab press under the stuck bar, a module change to a view with no `Suspense`, the `Suspense` hand-off, the run sheet's day replacing its own loading row at once, reduced motion, the invite builder not re-faded, and the Guests and Events editors' save bars outside the fade | `ModuleShell.view-arrive.browser.test.tsx`, real Chromium, real `ModuleShell` under the real `TopBar`; a pass or fail per check in `cire/host/.vitest/view-arrive/results.json`, and pictures of a sub-tab press at 390 and 1280 in light and dark in `e2e-artifacts/cire-host/view-arrive/` |
 | The page's one tooltip: hover after its delay, the skip window, never for a touch or a tap, keyboard focus at once, closed by Escape, activation, a press, leaving or blur, gone with its control, in `<body>` over a sticky bar, `TipNote`'s hidden text, and the scale-in on a delayed open only | `ActionTip.browser.test.tsx`, real Chromium |
 | The editors' unsaved-changes bar rising from the window's foot, gone at once on Discard, still under reduced motion, and a control Tab reaches behind it scrolling clear | `unsaved-bar.browser.test.tsx`, real Chromium, both editors |

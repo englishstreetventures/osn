@@ -1,0 +1,568 @@
+import {
+  createWindowVirtualizer,
+  defaultRangeExtractor,
+  type Range,
+  type VirtualItem,
+} from "@tanstack/solid-virtual";
+import {
+  type Accessor,
+  batch,
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  on,
+  onCleanup,
+  onMount,
+} from "solid-js";
+
+/**
+ * A long list that draws only the rows near the screen.
+ *
+ * The page scrolls the window, as it does everywhere in the portal, and the
+ * list keeps its full height: a box as tall as every row, with the rows near
+ * the screen drawn in it at their places (`cire/host/DESIGN.md` §Long lists
+ * draw near the screen). `@tanstack/solid-virtual` works out which rows those
+ * are; this wraps it with what a portal list needs on top:
+ *
+ * - **Rows are kept by key, never by place.** The library keeps its own items
+ *   by index, so a search that puts another household at index 4 would hand
+ *   index 4's row the new household's place and leave the old household in it.
+ *   `rows()` maps each drawn item back to the list's own object by key, and a
+ *   `<For>` over it keeps a row with its object.
+ * - **A row's size is cached under its key and how many parts it draws.** A
+ *   search that shows two of a household's five guests makes it a different
+ *   size; under its bare key the cached size would be wrong and the rows
+ *   after it would jump as they are scrolled past.
+ * - **The estimate for a row not yet drawn is frozen.** Fixed plus a size per
+ *   part, per layout, fitted once from the first rows measured in that
+ *   layout and never moved after: an estimate that kept learning would move
+ *   every row not yet drawn, and the reader with them.
+ * - **What stays drawn:** the rows near the screen, the row holding focus and
+ *   one either side of it (so Tab and Shift+Tab always have a next row to go
+ *   to, and a dialog gives focus back to a control still in the page), every
+ *   key in `pins` (an open menu's row), and, while the page prints, all of
+ *   them.
+ * - **Nothing jumps.** The row across the foot of the stuck stack is where
+ *   the reader is. A row above it that turns out a different size than was
+ *   laid out — measured for the first time, or any row while the page
+ *   scrolls up, or re-wrapped by a narrower panel — moves the page by the
+ *   difference, before the frame is painted, so that row stays put. A change
+ *   of layout puts it back as far from the stack's new foot. The browser's
+ *   own scroll anchoring is off for the box: the library corrects the scroll
+ *   itself, and two corrections would move it twice.
+ * - **Rows sit at `top`, not a transform,** so a row is never a stacking
+ *   context or a containing block for what sticks inside it, and they are in
+ *   the document in list order, which is the order Tab takes.
+ *
+ * The caller draws the box and its rows; this owns no markup. The box is
+ * `position: relative` at `totalSize()` px with `overflow-anchor: none`; each
+ * row is `position: absolute` across it at `place(item).top`, carrying
+ * `data-index` from `place(item).index`, its ref passed to `row`. For print,
+ * the box is `height: auto` and the rows `position: static`, so every row
+ * flows.
+ */
+
+export interface WindowListOptions<T> {
+  /** The items, in list order. A store array is fine: only keys are compared. */
+  items: Accessor<readonly T[]>;
+  /** An item's identity, the same across a search, a reload and a layout change. */
+  key: (item: T) => string;
+  /** How many parts the item draws now: a household's members a search leaves. */
+  parts: (item: T) => number;
+  /** The layout the rows draw in. A change measures every row again. */
+  layout: Accessor<string>;
+  /** The px size of a row of `parts` parts in `layout`, until rows are measured. */
+  guess: (layout: string) => { fixed: number; perPart: number };
+  /** Keys whose rows stay drawn wherever the page is. */
+  pins: Accessor<readonly string[]>;
+  /** The stuck stack above the rows, as a CSS length read in the box's scope. */
+  stack: string;
+  /** Rows drawn past each edge of the screen. */
+  overscan?: number;
+}
+
+export interface WindowList<T> {
+  /** Ref for the box the rows sit in. */
+  box: (el: HTMLElement) => void;
+  /** The box's height in px: every row's, drawn or not. */
+  totalSize: Accessor<number>;
+  /** The items drawn now, in list order. */
+  rows: Accessor<T[]>;
+  /** Where `item` is drawn: its index in the list and its top in the box. */
+  place: (item: T) => { index: number; top: number } | undefined;
+  /** Ref for `item`'s row: measured once drawn, and again when its index or parts change. */
+  row: (el: HTMLElement, item: T) => void;
+  /** Scroll so row `index` starts `offset` px below the foot of the stuck stack. */
+  reveal: (index: number, offset?: number) => void;
+  /**
+   * Move the page by `delta` px, through the list. A move the list did not
+   * make is heard only at the next scroll event; a row measured before then
+   * would correct the page from where it was, and undo the move.
+   */
+  scrollBy: (delta: number) => void;
+  /** The run of rows drawn around the screen, 0-based, and how many there are. */
+  range: Accessor<{ first: number; last: number; count: number } | null>;
+}
+
+/**
+ * How near the stuck stack's foot a row's edge counts as at it. The page
+ * scrolls to whole pixels and rows are fractional heights, so a row put at
+ * the foot sits a fraction of a pixel to one side of it, and each correction
+ * that keeps it there rounds again, which can carry it past a pixel. Either
+ * side, the row at the foot is the one the reader is on, and the row before
+ * it ends above them.
+ */
+const AT_FOOT_PX = 2;
+
+/** A px length from CSS, measured with a probe in `scope`. */
+function cssPx(value: string, scope: Element): number {
+  const probe = document.createElement("div");
+  probe.style.cssText = `position:absolute;visibility:hidden;height:${value}`;
+  scope.append(probe);
+  const px = probe.getBoundingClientRect().height;
+  probe.remove();
+  return px;
+}
+
+/** `fixed + perPart × parts`, fitted by least squares to measured rows. */
+function fitRows(
+  samples: readonly (readonly [parts: number, size: number])[],
+): { fixed: number; perPart: number } | null {
+  const n = samples.length;
+  const distinct = new Set(samples.map(([parts]) => parts)).size;
+  if (n < 3 || distinct < 2) return null;
+  let sx = 0;
+  let sy = 0;
+  let sxy = 0;
+  let sxx = 0;
+  for (const [x, y] of samples) {
+    sx += x;
+    sy += y;
+    sxy += x * y;
+    sxx += x * x;
+  }
+  const perPart = Math.max(0, (n * sxy - sx * sy) / (n * sxx - sx * sx));
+  const fixed = Math.max(0, (sy - perPart * sx) / n);
+  return { fixed, perPart };
+}
+
+interface Indexed<T> {
+  list: readonly T[];
+  keys: string[];
+  sizeKeys: string[];
+  byKey: Map<string, number>;
+  joined: string;
+}
+
+export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
+  let boxEl: HTMLElement | undefined;
+  const [boxSeen, setBoxSeen] = createSignal(false);
+  const [margin, setMargin] = createSignal(0);
+  const [active, setActive] = createSignal<string | null>(null);
+  const [printing, setPrinting] = createSignal(false);
+  // Bumped when a layout's estimate is fitted, to lay every row out again
+  // with it at once (see `learn`).
+  const [fitted, setFitted] = createSignal(0);
+
+  // Plain values the library reads while it lays rows out: a signal read
+  // there would make every measurement re-run its options.
+  let partsByIndex: number[] = [];
+  let layoutNow = "";
+  let pad = 0;
+  const fits = new Map<string, { fixed: number; perPart: number }>();
+  const samples = new Map<string, [number, number][]>();
+
+  // Keys, and the key each row's size is cached under. Equal while the keys
+  // and part counts are, so a reload that changes neither moves nothing.
+  const indexed = createMemo(
+    (): Indexed<T> => {
+      const list = [...o.items()];
+      const keys = list.map(o.key);
+      const parts = list.map(o.parts);
+      const sizeKeys = keys.map((key, i) => `${key}:${parts[i]}`);
+      partsByIndex = parts;
+      return {
+        list,
+        keys,
+        sizeKeys,
+        byKey: new Map(keys.map((key, i) => [key, i])),
+        joined: sizeKeys.join("\n"),
+      };
+    },
+    undefined,
+    { equals: (a, b) => a.joined === b.joined },
+  );
+
+  // A new function whenever the keys change, which is what makes the library
+  // lay every row out again. Sizes cached under keys still in the list stay.
+  const getItemKey = createMemo(() => {
+    const { sizeKeys } = indexed();
+    fitted();
+    return (index: number) => sizeKeys[index]!;
+  });
+
+  // The focused row leaves the list (a search hid it): it no longer holds
+  // anything drawn.
+  createComputed(() => {
+    const key = active();
+    if (key !== null && !indexed().byKey.has(key)) setActive(null);
+  });
+
+  const rangeExtractor = createMemo(() => {
+    const { byKey } = indexed();
+    const all = printing();
+    const extra: number[] = [];
+    for (const key of o.pins()) {
+      const index = byKey.get(key);
+      if (index !== undefined) extra.push(index);
+    }
+    const focused = active();
+    const at = focused === null ? undefined : byKey.get(focused);
+    if (at !== undefined) extra.push(at - 1, at, at + 1);
+    return (range: Range) => {
+      if (all) return Array.from({ length: range.count }, (_, i) => i);
+      const drawn = new Set(defaultRangeExtractor(range));
+      for (const index of extra) if (index >= 0 && index < range.count) drawn.add(index);
+      return [...drawn].toSorted((a, b) => a - b);
+    };
+  });
+
+  const estimate = (index: number) => {
+    const { fixed, perPart } = fits.get(layoutNow) ?? o.guess(layoutNow);
+    return fixed + perPart * (partsByIndex[index] ?? 1);
+  };
+
+  const virtualizer = createWindowVirtualizer<HTMLElement>({
+    get count() {
+      return indexed().keys.length;
+    },
+    get getItemKey() {
+      return getItemKey();
+    },
+    get rangeExtractor() {
+      return rangeExtractor();
+    },
+    get scrollMargin() {
+      return margin();
+    },
+    get enabled() {
+      return boxSeen();
+    },
+    get scrollPaddingStart() {
+      return pad;
+    },
+    estimateSize: estimate,
+    overscan: o.overscan ?? 4,
+    // The size as laid out, unrounded, so rows meet to the pixel.
+    measureElement: (el, entry) =>
+      entry?.borderBoxSize?.[0]?.blockSize ?? el.getBoundingClientRect().height,
+    onChange: () => readMargin(),
+  });
+
+  // When a row's measured size moves the page, so the row the reader is on —
+  // the one across the foot of the stuck stack — stays where it is. A first
+  // measurement does for a row that starts above that line, or for any row
+  // while the page scrolls up: it came in above what the reader was looking
+  // at. A row measured again does when it ends above the line (a narrower
+  // panel wraps every row taller) and the page is not scrolling up; one that
+  // ends within `AT_FOOT_PX` below the line ends at it, above the reader's row.
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    const line = (instance.scrollOffset ?? 0) + footPx;
+    if (!instance.itemSizeCache.has(item.key)) {
+      return item.start < line || instance.scrollDirection === "backward";
+    }
+    return item.end <= line + AT_FOOT_PX && instance.scrollDirection !== "backward";
+  };
+
+  /** The box's top in the page, which the library counts rows from. */
+  function readMargin() {
+    if (!boxEl?.isConnected) return;
+    const top = boxEl.getBoundingClientRect().top + window.scrollY;
+    if (Math.abs(top - margin()) > 0.5) setMargin(top);
+  }
+
+  const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
+  // The stack's foot in px, read again whenever the page's width or what
+  // sits above the box changes size: a probe per scroll event would cost a
+  // layout each.
+  let footPx = 0;
+
+  // ── Measuring rows ───────────────────────────────────────────────────────
+  const elements = new Map<string, HTMLElement>();
+  const rowKeys = new WeakMap<Element, string>();
+  const pending = new Set<HTMLElement>();
+  // Rows drawn while the page prints, measured once it has printed.
+  const unmeasured = new Set<HTMLElement>();
+  let queued = false;
+
+  function queueMeasure(el: HTMLElement) {
+    pending.add(el);
+    if (queued) return;
+    queued = true;
+    queueMicrotask(flush);
+  }
+
+  // Every row drawn this turn, handed to the library once it is in the page:
+  // it watches each for size changes, and measures it at once unless the
+  // page is scrolling, when its observer reports before the frame is painted.
+  function flush() {
+    queued = false;
+    const els = [...pending].filter((el) => el.isConnected);
+    pending.clear();
+    if (els.length === 0) return;
+    batch(() => {
+      for (const el of els) virtualizer.measureElement(el);
+    });
+    learn(els);
+  }
+
+  // The first rows measured in a layout fit its estimate, once, and every
+  // row is laid out again with it straight away. A row laid out with the
+  // old estimate and left so would take the new one at whatever later
+  // measurement next laid it out, and move the rows after it then, with
+  // nothing to say the page should move with them.
+  function learn(els: readonly HTMLElement[]) {
+    if (fits.has(layoutNow)) return;
+    const seen = samples.get(layoutNow) ?? [];
+    const keyOf = getItemKey();
+    for (const el of els) {
+      const index = Number(el.getAttribute("data-index") ?? Number.NaN);
+      if (!Number.isInteger(index) || index < 0) continue;
+      const size = virtualizer.itemSizeCache.get(keyOf(index));
+      if (size !== undefined) seen.push([partsByIndex[index] ?? 1, size]);
+    }
+    samples.set(layoutNow, seen);
+    const fit = fitRows(seen);
+    if (!fit) return;
+    fits.set(layoutNow, fit);
+    setFitted((n) => n + 1);
+  }
+
+  function row(el: HTMLElement, item: T) {
+    const key = o.key(item);
+    rowKeys.set(el, key);
+    elements.set(key, el);
+    const ident = createMemo(() => {
+      const { byKey, sizeKeys } = indexed();
+      const index = byKey.get(key);
+      return index === undefined ? "" : `${index}|${sizeKeys[index]}`;
+    });
+    // Print draws every row in the page's flow and reads no place from the
+    // library, so a row drawn for it is not measured: each measurement would
+    // lay every row after it out again, in a screen layout the printed page
+    // does not use. One still drawn after the print is measured then.
+    createEffect(
+      on(ident, () => {
+        if (printing()) unmeasured.add(el);
+        else queueMeasure(el);
+      }),
+    );
+    onCleanup(() => {
+      if (elements.get(key) === el) elements.delete(key);
+      pending.delete(el);
+      unmeasured.delete(el);
+    });
+  }
+  createEffect(
+    on(
+      printing,
+      (now) => {
+        if (now) return;
+        for (const el of unmeasured) queueMeasure(el);
+        unmeasured.clear();
+      },
+      { defer: true },
+    ),
+  );
+
+  // ── Where rows are ───────────────────────────────────────────────────────
+  // Each drawn item, back to the list's own object by its key: the part of
+  // the size key before the last ":". Not by the whole size key: a row whose
+  // part count just changed would miss for the moment before the library
+  // re-keys its items, drop out, and be drawn afresh, losing focus. Not by
+  // the item's index either, which can still be the old list's.
+  const placed = createMemo(() => {
+    const { list, keys, byKey } = indexed();
+    const top = margin();
+    const rows: T[] = [];
+    const at = new Map<string, { index: number; top: number }>();
+    for (const item of virtualizer.getVirtualItems() as VirtualItem[]) {
+      const sizeKey = String(item.key);
+      const index = byKey.get(sizeKey.slice(0, sizeKey.lastIndexOf(":")));
+      if (index === undefined || at.has(keys[index]!)) continue;
+      rows.push(list[index]!);
+      at.set(keys[index]!, { index, top: item.start - top });
+    }
+    return { rows, at };
+  });
+
+  const range = createMemo(() => {
+    const indexes = [...placed().at.values()].map((p) => p.index).toSorted((a, b) => a - b);
+    if (indexes.length === 0) return null;
+    const drawn = new Set(indexes);
+    let first = virtualizer.range?.startIndex ?? indexes[0]!;
+    if (!drawn.has(first)) first = indexes[0]!;
+    let last = first;
+    while (drawn.has(first - 1)) first -= 1;
+    while (drawn.has(last + 1)) last += 1;
+    return { first, last, count: indexed().keys.length };
+  });
+
+  function scrollBy(delta: number) {
+    if (boxSeen()) virtualizer.scrollToOffset(window.scrollY + delta);
+    else window.scrollBy({ top: delta, behavior: "instant" });
+  }
+
+  function reveal(index: number, offset = 0) {
+    pad = stackFoot() + offset;
+    virtualizer.options.scrollPaddingStart = pad;
+    virtualizer.scrollToIndex(index, { align: "start" });
+  }
+
+  // ── A change of layout keeps the reader's place ─────────────────────────
+  // Before the rows redraw: the row across the foot of the stuck stack, and
+  // how far its top is from the foot. After: every size measured again, and
+  // that row put back as far from the new foot, or at it when its top was
+  // within `AT_FOOT_PX` of the old one. Read from the rows' tops,
+  // which are still where the reader saw them: a panel narrowing has already
+  // made the rows taller, so their feet run into the rows below. Only once
+  // the reader has scrolled into the list: a list whose top is still below
+  // the stack has no place to keep.
+  let anchor: { key: string; offset: number } | null = null;
+  createComputed(
+    on(
+      o.layout,
+      () => {
+        anchor = null;
+        const foot = stackFoot();
+        if (!boxEl || boxEl.getBoundingClientRect().top >= foot) return;
+        let best: { index: number; key: string; offset: number } | null = null;
+        for (const [key, el] of elements) {
+          const top = el.getBoundingClientRect().top;
+          const index = indexed().byKey.get(key);
+          if (index === undefined || top > foot + AT_FOOT_PX) continue;
+          if (best === null || index > best.index) best = { index, key, offset: top - foot };
+        }
+        anchor = best && {
+          key: best.key,
+          offset: Math.abs(best.offset) <= AT_FOOT_PX ? 0 : best.offset,
+        };
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      o.layout,
+      (layout) => {
+        layoutNow = layout;
+        footPx = stackFoot();
+        virtualizer.measure();
+        for (const el of elements.values()) queueMeasure(el);
+        const held = anchor;
+        anchor = null;
+        const index = held ? indexed().byKey.get(held.key) : undefined;
+        if (held && index !== undefined) reveal(index, held.offset);
+      },
+      { defer: true },
+    ),
+  );
+  layoutNow = o.layout();
+
+  // ── The box ──────────────────────────────────────────────────────────────
+  function box(el: HTMLElement) {
+    boxEl = el;
+    // The row holding focus, by key: it and its neighbours stay drawn.
+    el.addEventListener("focusin", (event) => {
+      for (
+        let node = event.target as Element | null;
+        node && node !== el;
+        node = node.parentElement
+      ) {
+        const key = rowKeys.get(node);
+        if (key !== undefined) {
+          setActive(key);
+          return;
+        }
+      }
+    });
+    // Solid's `<For>` can take a row out of the document and put it back to
+    // reorder the rows around it as the set drawn changes, and a control
+    // taken out loses focus. When focus went nowhere and the control's row
+    // was among the rows moved, focus goes back to it.
+    let blurred: Element | null = null;
+    el.addEventListener("focusout", (event) => {
+      blurred = event.relatedTarget === null ? (event.target as Element) : null;
+    });
+    const moved = new MutationObserver((records) => {
+      const target = blurred;
+      blurred = null;
+      if (!(target instanceof HTMLElement) || !target.isConnected) return;
+      if (document.activeElement !== null && document.activeElement !== document.body) return;
+      const wasMoved = records.some((record) =>
+        [...record.removedNodes].some((node) => node.contains(target)),
+      );
+      if (wasMoved) target.focus({ preventScroll: true });
+    });
+    moved.observe(el, { childList: true });
+    onCleanup(() => moved.disconnect());
+  }
+
+  onMount(() => {
+    const el = boxEl;
+    if (!el) return;
+    const reread = () => {
+      footPx = stackFoot();
+      readMargin();
+    };
+    reread();
+    setBoxSeen(true);
+    // What sits above the box can change height without the window
+    // changing size: watch it, and the page's width, which a resized window
+    // or a scrollbar coming or going changes. The page's height alone
+    // follows the rows inside the box, which move neither the stack's foot
+    // nor the box's top, so a change of it alone reads nothing; the box's
+    // top is read again whenever the library lays the rows out (`onChange`).
+    const root = document.documentElement;
+    let rootWidth = -1;
+    const observer = new ResizeObserver((entries) => {
+      let moved = false;
+      for (const entry of entries) {
+        if (entry.target !== root) moved = true;
+        else {
+          const width = entry.contentBoxSize[0]?.inlineSize ?? entry.contentRect.width;
+          if (width !== rootWidth) moved = true;
+          rootWidth = width;
+        }
+      }
+      if (moved) reread();
+    });
+    observer.observe(root);
+    for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
+      for (let sib = node.previousElementSibling; sib; sib = sib.previousElementSibling) {
+        observer.observe(sib);
+      }
+    }
+    const before = () => setPrinting(true);
+    const after = () => setPrinting(false);
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    onCleanup(() => {
+      observer.disconnect();
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    });
+  });
+
+  return {
+    box,
+    totalSize: () => virtualizer.getTotalSize(),
+    rows: () => placed().rows,
+    place: (item) => placed().at.get(o.key(item)),
+    row,
+    reveal,
+    scrollBy,
+    range,
+  };
+}

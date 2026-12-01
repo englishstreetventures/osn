@@ -75,7 +75,8 @@ import {
   withPermission,
 } from "../lib/plus-one-permission";
 import { plusOneShort } from "../lib/rsvp-filter";
-import { chromeFoot, scrollToResults } from "../lib/scroll-to-results";
+import { chromeFoot, scrollDelta } from "../lib/scroll-to-results";
+import { createWindowList } from "../lib/window-list";
 import { IconButton, TipNote } from "./ActionTip";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch } from "./FilterField";
@@ -223,9 +224,7 @@ const isOpened = (family: FamilyGroup) => family.firstOpenedAt !== null;
 const SEARCH_DEBOUNCE_MS = 200;
 
 /** True when `family` itself (name or code) matches the query — as opposed to
- *  one of its members. Shared by the roster-level filter and each row's own
- *  member-visibility check so the two agree on what counts as a household
- *  match. */
+ *  one of its members. */
 function householdMatches(family: FamilyGroup, tokens: string[], lowerQuery: string): boolean {
   return (
     tokensPrefixName(family.familyName, tokens) ||
@@ -267,16 +266,35 @@ interface GuestTableProps {
  */
 const TABLE_MIN_REM = { plusOnes: 47, plain: 41 } as const;
 
-/** Where a focused control in a household's rows must stay below: the top bar,
- *  the view bar, the head strip when there is one, and the household's bar,
- *  and a rem more, because a switch's focusable input sits inside its label,
- *  below the track's top edge. */
+/**
+ * The stuck stack a household sits under: the top bar, the view bar, and the
+ * head strip when there is one. Set once, as `--hh-stack`, on the households'
+ * frame (`householdFrame`): a household's bar sticks at it, a focused
+ * control's scroll margin counts from it, and the list drawn near the screen
+ * reads where its rows meet the stack from it, so the three cannot part.
+ */
+const HOUSEHOLD_STACK_VAR =
+  "[--hh-stack:calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))]";
+
+/** Where a focused control in a household's rows must stay below: the stuck
+ *  stack and the household's bar, and a rem more, because a switch's
+ *  focusable input sits inside its label, below the track's top edge. */
 const ROWS_SCROLL_MARGIN =
-  "[&_:is(button,input,a,[tabindex])]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px)+var(--hh-bar-h)+1rem)]";
+  "[&_:is(button,input,a,[tabindex])]:scroll-mt-[calc(var(--hh-stack)+var(--hh-bar-h)+1rem)]";
+
+/**
+ * A household's height before it is drawn, per layout: its bar and rules,
+ * plus each guest it shows. The list fits better numbers from the first
+ * households it measures; these only stand in until then.
+ */
+const HOUSEHOLD_GUESS = {
+  wide: { fixed: 46, perPart: 56 },
+  compact: { fixed: 70, perPart: 120 },
+} as const;
 
 /** One row of a household's bar: its name and state, then what can be done. */
 const HOUSEHOLD_BAR =
-  "border-border bg-surface sticky top-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--heads-h,0px))] z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap";
+  "border-border bg-surface sticky top-(--hh-stack) z-5 flex h-(--hh-bar-h) items-center gap-3 border-b px-4 whitespace-nowrap";
 
 /**
  * What the households draw hollow from while they load (`SkeletonOutline`):
@@ -437,28 +455,54 @@ export default function GuestTable(props: GuestTableProps) {
   let searchDebounceTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(searchDebounceTimer));
 
+  /** The search that filters, trimmed. */
+  const searchQuery = createMemo(() => search().trim());
+
   function handleSearchInput(value: string) {
     setSearchInput(value);
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = setTimeout(() => setSearch(value), SEARCH_DEBOUNCE_MS);
   }
 
+  /**
+   * What the search leaves: each household it finds, by key, with the members
+   * it shows — all of them when the household itself matches, else those
+   * whose names do. The query is tokenised once and each household matched
+   * once per settled search; the list, the size it draws each household at
+   * and each household's own rows all read this. `null` with no search, when
+   * every household shows every member.
+   */
+  const searchShown = createMemo((): ReadonlyMap<string, FamilyMember[]> | null => {
+    const query = searchQuery();
+    if (!query) return null;
+    const tokens = tokeniseQuery(query);
+    const lowerQuery = query.toLowerCase();
+    const shown = new Map<string, FamilyMember[]>();
+    for (const family of families) {
+      if (householdMatches(family, tokens, lowerQuery)) {
+        shown.set(family.key, family.members);
+        continue;
+      }
+      const members = family.members.filter((m) =>
+        tokensPrefixName(`${m.firstName} ${m.lastName}`, tokens),
+      );
+      if (members.length > 0) shown.set(family.key, members);
+    }
+    return shown;
+  });
+
+  /** The members `family`'s rows draw: every one, unless a search shows fewer. */
+  const membersShown = (family: FamilyGroup) => searchShown()?.get(family.key) ?? family.members;
+
   // Membership only — which households have a match. Returns the ORIGINAL
   // `family` references from `families` unchanged (never a copy), so a
   // household whose visibility doesn't change between two searches keeps its
   // identity and `<For>` reuses its row instead of tearing it down and
   // remounting it. Which of a matched household's members are actually shown
-  // is a separate, per-row computation below (`visibleMembers`).
+  // is each row's own read of `searchShown` (`visibleMembers`).
   const visibleFamilies = createMemo(() => {
-    const query = search().trim();
-    if (!query) return families;
-    const tokens = tokeniseQuery(query);
-    const lowerQuery = query.toLowerCase();
-    return families.filter(
-      (family) =>
-        householdMatches(family, tokens, lowerQuery) ||
-        family.members.some((m) => tokensPrefixName(`${m.firstName} ${m.lastName}`, tokens)),
-    );
+    const shown = searchShown();
+    return shown === null ? families : families.filter((family) => shown.has(family.key));
   });
 
   const isShared = (family: FamilyGroup) =>
@@ -814,13 +858,20 @@ export default function GuestTable(props: GuestTableProps) {
 
   // A search redraws the list once the debounce settles. If the host had
   // scrolled into it, the page brings the list's top back to the foot of the
-  // stuck chrome; otherwise nothing moves, and focus stays in the field.
+  // stuck chrome; otherwise nothing moves, and focus stays in the field. The
+  // move goes through the list drawn near the screen when there is one
+  // (`scrollList`), so its corrections start from where the page now is.
   let results: HTMLDivElement | undefined;
+  let scrollList: ((delta: number) => void) | undefined;
   createEffect(
     on(
       search,
       () => {
-        if (results?.isConnected) scrollToResults(results, chromeFoot(results));
+        if (!results?.isConnected) return;
+        const move = scrollDelta(results.getBoundingClientRect().top, chromeFoot(results));
+        if (move === 0) return;
+        if (scrollList) scrollList(move);
+        else window.scrollBy({ top: move, behavior: "instant" });
       },
       { defer: true },
     ),
@@ -1047,6 +1098,15 @@ export default function GuestTable(props: GuestTableProps) {
    * no longer drawn — the household gone, or a search hiding it.
    */
   const [menuFamilyId, setMenuFamilyId] = createSignal<string | null>(null);
+  // The household whose menu is open, or has closed and not yet given focus
+  // back to its "⋯": the list keeps its row drawn until then, wherever the
+  // page has gone. A click on a button need not focus it (Safari's does
+  // not), so focus alone does not keep the row.
+  const [menuHeld, setMenuHeld] = createSignal<string | null>(null);
+  // Deactivate, chosen in the menu: its dialog opens once the menu has gone
+  // and focus is back on the "⋯". A modal dialog gives focus back, when it
+  // closes, to what had it when it opened, and a menu item would be gone.
+  let confirmAfterMenu: FamilyGroup | null = null;
   const [menuOpen, setMenuOpen] = createSignal(false);
   const menuFamily = () => {
     const id = menuFamilyId();
@@ -1077,6 +1137,8 @@ export default function GuestTable(props: GuestTableProps) {
       return;
     }
     setMenuFamilyId(family.familyId);
+    setMenuHeld(family.familyId);
+    confirmAfterMenu = null;
     menu.open(focus);
   }
 
@@ -1139,7 +1201,7 @@ export default function GuestTable(props: GuestTableProps) {
             fallback={
               <DropdownMenuItem
                 disabled={togglingId() === family.familyId}
-                onSelect={() => setConfirmingDialog(family)}
+                onSelect={() => (confirmAfterMenu = family)}
               >
                 Deactivate
               </DropdownMenuItem>
@@ -1174,11 +1236,17 @@ export default function GuestTable(props: GuestTableProps) {
         class="min-w-48"
         aria-label={`Actions for ${menuFamily()?.familyName ?? "this household"}`}
         // No trigger of Kobalte's to return to: focus goes back to the "⋯"
-        // that opened the menu, as it would to the trigger.
+        // that opened the menu, as it would to the trigger. Then a Deactivate
+        // chosen in it asks, with the "⋯" as where its dialog gives focus
+        // back; focus there keeps the household drawn until then.
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           const id = menuFamilyId();
           if (id !== null) actionsButton(id)?.focus({ preventScroll: true });
+          setMenuHeld(null);
+          const confirm = confirmAfterMenu;
+          confirmAfterMenu = null;
+          if (confirm) setConfirmingDialog(confirm);
         }}
       >
         <Show when={menuFamily()}>{(family) => menuItems(family())}</Show>
@@ -1280,13 +1348,23 @@ export default function GuestTable(props: GuestTableProps) {
           <Show when={compact()}>{countParagraph(() => countLine(), false)}</Show>
 
           <div ref={results}>
+            {/* How many households a search leaves, said once it settles. */}
+            <output class="sr-only">
+              {searchQuery()
+                ? `${visibleFamilies().length} ${
+                    visibleFamilies().length === 1 ? "household matches" : "households match"
+                  }`
+                : ""}
+            </output>
             <Show when={visibleFamilies().length === 0}>
               <p class="font-body text-text-muted text-ui-sm italic">
-                No guests match “{search().trim()}”.
+                No guests match “{searchQuery()}”.
               </p>
             </Show>
 
-            <Show when={visibleFamilies().length > 0}>{householdList(visibleFamilies)}</Show>
+            <Show when={visibleFamilies().length > 0}>
+              <WindowedHouseholds list={visibleFamilies} />
+            </Show>
           </div>
         </Show>
       </div>
@@ -1461,13 +1539,17 @@ export default function GuestTable(props: GuestTableProps) {
   );
 
   /**
-   * The households in their frame: the head strip on a wide panel, then each
-   * household's bar over its guests. The loaded list and the outline drawn
-   * while it loads (`hollowHouseholds`) are the same markup.
+   * The households in their frame: the head strip on a wide panel, then the
+   * households under it. The frame and the head strip are the same whether
+   * the list is the loaded one, drawn near the screen, or the outline drawn
+   * while it loads (`hollowHouseholds`), which draws every sample.
    */
-  function householdList(list: () => readonly FamilyGroup[]) {
+  function householdFrame(rows: JSX.Element) {
     return (
-      <div class="border-border flex flex-col rounded-sm border">
+      <div
+        data-household-list
+        class={`border-border flex flex-col rounded-sm border ${HOUSEHOLD_STACK_VAR}`}
+      >
         {/* The column heads, once for the whole list, stuck under the
           view bar. A table of its own with the households' columns, so
           it lines up with every one of them; hidden from assistive
@@ -1494,213 +1576,288 @@ export default function GuestTable(props: GuestTableProps) {
             </table>
           </div>
         </Show>
-        <For each={list()}>
-          {(family) => {
-            // Which of this household's members to show — reactive on
-            // `search()` and the household's own members, so a keystroke
-            // that leaves this household's own visibility unchanged (see
-            // `visibleFamilies` above) still updates its member rows
-            // without the outer `<For>` remounting the whole household.
-            const visibleMembers = createMemo(() => {
-              const query = search().trim();
-              if (!query) return family.members;
-              const tokens = tokeniseQuery(query);
-              if (householdMatches(family, tokens, query.toLowerCase())) return family.members;
-              return family.members.filter((m) =>
-                tokensPrefixName(`${m.firstName} ${m.lastName}`, tokens),
-              );
-            });
-            // Counted over every member, whatever the search shows.
-            const permission = createMemo(() => householdPermission(family.members));
-            const householdScope: PlusOneScope = {
-              kind: "household",
-              familyId: family.familyId,
-            };
-            const inviterName = (member: FamilyMember) => {
-              const inviter = family.members.find((m) => m.guestId === member.plusOneOf);
-              return inviter ? fullName(inviter) : "";
-            };
-            const nameId = `household-${createUniqueId()}`;
-            const plusOneControls = () => plusOnesShown() && canEdit() && permission().total > 0;
-            const plusOneSwitch = (member: FamilyMember, labelHidden: boolean) => (
-              <Switch
-                checked={member.plusOneAllowed === true}
-                label={labelHidden ? `${fullName(member)} may bring a plus-one` : "+1"}
-                labelHidden={labelHidden}
-                aria-label={labelHidden ? undefined : `${fullName(member)} may bring a plus-one`}
-                readOnly={!canEdit()}
-                busy={isBusy(`guest:${member.guestId}`) || isBusy(busyKey(householdScope))}
-                onChange={(allowed) =>
-                  requestPermission({ kind: "guest", guestId: member.guestId }, allowed)
-                }
-              />
-            );
-            /** The events a guest is invited to, as a quiet line of
-             *  names with a dot between: each name whole, the line free
-             *  to wrap between them. Nothing boxed that needs no box. */
-            const eventChips = (member: FamilyMember) => (
-              <p class="font-body text-text-muted text-ui-sm flex flex-wrap gap-x-1.5 gap-y-0.5">
-                <For each={member.events}>
-                  {(eventId, i) => (
-                    <span class="whitespace-nowrap">
-                      <Show when={i() > 0}>
-                        <span aria-hidden="true" class="text-text-faint mr-1.5">
-                          ·
-                        </span>
+        {rows}
+      </div>
+    );
+  }
+
+  /** Every household in `list`, in the page's flow: the outline's samples. */
+  function staticHouseholds(list: () => readonly FamilyGroup[]) {
+    return householdFrame(<For each={list()}>{(family) => householdRow(family)}</For>);
+  }
+
+  /**
+   * The loaded households, drawn near the screen (`lib/window-list.ts`,
+   * DESIGN.md §Long lists draw near the screen): a box as tall as every
+   * household, with those near the screen drawn at their places. A
+   * household whose menu is open stays drawn wherever the page goes, until
+   * focus is back on its "⋯"; from there focus holds it, through the
+   * Deactivate dialog the menu can open. A line for a screen reader says
+   * which are drawn and that there are more, read in place rather than
+   * announced as the page scrolls.
+   */
+  function WindowedHouseholds(p: { list: () => readonly FamilyGroup[] }) {
+    const keyOfFamily = (familyId: string | null | undefined) =>
+      familyId ? families.find((f) => f.familyId === familyId)?.key : undefined;
+    const windowed = createWindowList<FamilyGroup>({
+      items: p.list,
+      key: (family) => family.key,
+      parts: (family) => membersShown(family).length,
+      layout: () => (compact() ? "compact" : "wide"),
+      guess: (name) => (name === "compact" ? HOUSEHOLD_GUESS.compact : HOUSEHOLD_GUESS.wide),
+      pins: () => {
+        const key = keyOfFamily(menuHeld());
+        return key === undefined ? [] : [key];
+      },
+      stack: "var(--hh-stack)",
+    });
+    scrollList = windowed.scrollBy;
+    onCleanup(() => {
+      if (scrollList === windowed.scrollBy) scrollList = undefined;
+    });
+    const rangeLine = () => {
+      const range = windowed.range();
+      if (!range) return "";
+      const whole = range.first === 0 && range.last === range.count - 1;
+      return `Showing households ${range.first + 1}–${range.last + 1} of ${range.count}${
+        whole ? "" : "; scroll or Tab for more"
+      }`;
+    };
+    return (
+      <>
+        <p class="sr-only">{rangeLine()}</p>
+        {householdFrame(
+          <div
+            ref={windowed.box}
+            data-household-rows
+            class="relative [overflow-anchor:none] print:h-auto!"
+            style={{ height: `${windowed.totalSize()}px` }}
+          >
+            <For each={windowed.rows()}>
+              {(family) =>
+                householdRow(family, {
+                  index: () => windowed.place(family)?.index,
+                  top: () => windowed.place(family)?.top ?? 0,
+                  last: () => windowed.place(family)?.index === p.list().length - 1,
+                  ref: (el) => windowed.row(el, family),
+                })
+              }
+            </For>
+          </div>,
+        )}
+      </>
+    );
+  }
+
+  /**
+   * One household: its bar over its guests. `at` places it in the list drawn
+   * near the screen; without it, it sits in the page's flow.
+   */
+  function householdRow(
+    family: FamilyGroup,
+    at?: {
+      index: () => number | undefined;
+      top: () => number;
+      last: () => boolean;
+      ref: (el: HTMLElement) => void;
+    },
+  ) {
+    // Which of this household's members to show — reactive on
+    // the search and the household's own members, so a keystroke
+    // that leaves this household's own visibility unchanged (see
+    // `visibleFamilies` above) still updates its member rows
+    // without the outer `<For>` remounting the whole household.
+    const visibleMembers = createMemo(() => membersShown(family));
+    // Counted over every member, whatever the search shows.
+    const permission = createMemo(() => householdPermission(family.members));
+    const householdScope: PlusOneScope = {
+      kind: "household",
+      familyId: family.familyId,
+    };
+    const inviterName = (member: FamilyMember) => {
+      const inviter = family.members.find((m) => m.guestId === member.plusOneOf);
+      return inviter ? fullName(inviter) : "";
+    };
+    const nameId = `household-${createUniqueId()}`;
+    const plusOneControls = () => plusOnesShown() && canEdit() && permission().total > 0;
+    const plusOneSwitch = (member: FamilyMember, labelHidden: boolean) => (
+      <Switch
+        checked={member.plusOneAllowed === true}
+        label={labelHidden ? `${fullName(member)} may bring a plus-one` : "+1"}
+        labelHidden={labelHidden}
+        aria-label={labelHidden ? undefined : `${fullName(member)} may bring a plus-one`}
+        readOnly={!canEdit()}
+        busy={isBusy(`guest:${member.guestId}`) || isBusy(busyKey(householdScope))}
+        onChange={(allowed) =>
+          requestPermission({ kind: "guest", guestId: member.guestId }, allowed)
+        }
+      />
+    );
+    /** The events a guest is invited to, as a quiet line of
+     *  names with a dot between: each name whole, the line free
+     *  to wrap between them. Nothing boxed that needs no box. */
+    const eventChips = (member: FamilyMember) => (
+      <p class="font-body text-text-muted text-ui-sm flex flex-wrap gap-x-1.5 gap-y-0.5">
+        <For each={member.events}>
+          {(eventId, i) => (
+            <span class="whitespace-nowrap">
+              <Show when={i() > 0}>
+                <span aria-hidden="true" class="text-text-faint mr-1.5">
+                  ·
+                </span>
+              </Show>
+              {eventNameById().get(eventId) ?? eventId}
+            </span>
+          )}
+        </For>
+        <Show when={member.events.length === 0}>
+          <span>--</span>
+        </Show>
+      </p>
+    );
+    /** A guest's name on one line, cut short; under it, muted,
+     *  whose plus-one they are ("+1 · Kai" — the words in full
+     *  for a screen reader) and their address. */
+    const nameAndMeta = (member: FamilyMember) => (
+      <>
+        <span data-name class="text-text block truncate">
+          {member.firstName} {member.lastName}
+        </span>
+        <Show when={isPlusOne(member)}>
+          <span data-meta class="font-body text-gold-ink text-ui-xs mt-0.5 block truncate">
+            <span aria-hidden="true">{plusOneShort({ plusOneOfName: inviterName(member) })}</span>
+            <span class="sr-only">Plus-one of {inviterName(member) || "another guest"}</span>
+          </span>
+        </Show>
+        <GuestEmailLine member={member} />
+      </>
+    );
+    return (
+      // A group named by its household, so a screen reader hears
+      // whose rows these are; not a `fieldset`, which brings form
+      // semantics and a `min-content` inline size the table
+      // inside would be held to, nor a named `section`, which
+      // would make 300 landmarks.
+      <div
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
+        role="group"
+        aria-labelledby={nameId}
+        ref={(el) => at?.ref(el)}
+        data-index={at?.index()}
+        class={
+          at
+            ? `border-border absolute inset-x-0 print:static! print:top-auto!${
+                at.last() ? "" : " border-b"
+              }`
+            : "border-border border-b last:border-b-0"
+        }
+        style={at ? { top: `${at.top()}px` } : undefined}
+      >
+        {/* The household's bar: one fixed-height row, stuck
+          under the head strip while the household is on
+          screen, and gone with it. Opaque, so the rows
+          passing under it never show through. */}
+        <div class={HOUSEHOLD_BAR} data-household-bar>
+          {/* A deactivated household's name recedes; its mark
+            stays at full strength, so its word still reads. */}
+          <div class="flex min-w-0 flex-1 items-center gap-3">
+            <span
+              id={nameId}
+              class={`font-display text-ui-md min-w-12 truncate ${
+                isDeactivated(family) ? "text-text-muted" : "text-text"
+              }`}
+            >
+              {family.familyName}
+            </span>
+            {householdBadge(family)}
+          </div>
+          {/* The count, shortened to an icon and a fraction: the
+            narrow bar holds the name, its state and this. */}
+          <Show when={compact() && plusOneControls()}>
+            <span class="font-body text-text-muted text-ui-xs font-ui-mono flex shrink-0 items-center gap-1">
+              <span aria-hidden="true">
+                +1 {permission().allowed}/{permission().total}
+              </span>
+              <span class="sr-only">
+                Plus-ones: {permission().allowed} of {permission().total}
+              </span>
+            </span>
+          </Show>
+          <Show
+            when={compact()}
+            fallback={wideActions(family, permission, householdScope, plusOneControls)}
+          >
+            {narrowActions(family)}
+          </Show>
+        </div>
+
+        <Show
+          when={compact()}
+          fallback={
+            <Table
+              scroll="page"
+              aria-labelledby={nameId}
+              frame="none"
+              class={`[&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
+            >
+              {colgroup()}
+              {/* The real heads, for assistive technology: kept
+                in the table's layout, their words hidden and
+                the row given no height. The head strip above
+                is what the eye reads. */}
+              <thead>
+                <tr>
+                  <For each={HEADS()}>{(name) => <Th srOnly>{name}</Th>}</For>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={visibleMembers()}>
+                  {(member, index) => (
+                    <tr class="hover:[&>td]:bg-surface">
+                      <Td valign="middle">{nameAndMeta(member)}</Td>
+                      <Td valign="middle">{eventChips(member)}</Td>
+                      <Show when={plusOnesShown()}>
+                        <Td valign="middle">
+                          {/* A plus-one cannot bring one, so
+                            their row has no switch. */}
+                          <Show when={!isPlusOne(member)}>{plusOneSwitch(member, true)}</Show>
+                        </Td>
                       </Show>
-                      {eventNameById().get(eventId) ?? eventId}
-                    </span>
+                      <Td tone="muted" valign="middle" code class="whitespace-nowrap">
+                        <Show when={index() === 0}>{family.publicId}</Show>
+                      </Td>
+                    </tr>
                   )}
                 </For>
-                <Show when={member.events.length === 0}>
-                  <span>--</span>
-                </Show>
-              </p>
-            );
-            /** A guest's name on one line, cut short; under it, muted,
-             *  whose plus-one they are ("+1 · Kai" — the words in full
-             *  for a screen reader) and their address. */
-            const nameAndMeta = (member: FamilyMember) => (
-              <>
-                <span data-name class="text-text block truncate">
-                  {member.firstName} {member.lastName}
-                </span>
-                <Show when={isPlusOne(member)}>
-                  <span data-meta class="font-body text-gold-ink text-ui-xs mt-0.5 block truncate">
-                    <span aria-hidden="true">
-                      {plusOneShort({ plusOneOfName: inviterName(member) })}
-                    </span>
-                    <span class="sr-only">
-                      Plus-one of {inviterName(member) || "another guest"}
-                    </span>
-                  </span>
-                </Show>
-                <GuestEmailLine member={member} />
-              </>
-            );
-            return (
-              // A group named by its household, so a screen reader hears
-              // whose rows these are; not a `fieldset`, which brings form
-              // semantics and a `min-content` inline size the table
-              // inside would be held to, nor a named `section`, which
-              // would make 300 landmarks.
-              <div
-                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
-                role="group"
-                aria-labelledby={nameId}
-                class="border-border border-b last:border-b-0"
-              >
-                {/* The household's bar: one fixed-height row, stuck
-                  under the head strip while the household is on
-                  screen, and gone with it. Opaque, so the rows
-                  passing under it never show through. */}
-                <div class={HOUSEHOLD_BAR} data-household-bar>
-                  {/* A deactivated household's name recedes; its mark
-                    stays at full strength, so its word still reads. */}
-                  <div class="flex min-w-0 flex-1 items-center gap-3">
-                    <span
-                      id={nameId}
-                      class={`font-display text-ui-md min-w-12 truncate ${
-                        isDeactivated(family) ? "text-text-muted" : "text-text"
-                      }`}
-                    >
-                      {family.familyName}
-                    </span>
-                    {householdBadge(family)}
-                  </div>
-                  {/* The count, shortened to an icon and a fraction: the
-                    narrow bar holds the name, its state and this. */}
-                  <Show when={compact() && plusOneControls()}>
-                    <span class="font-body text-text-muted text-ui-xs font-ui-mono flex shrink-0 items-center gap-1">
-                      <span aria-hidden="true">
-                        +1 {permission().allowed}/{permission().total}
-                      </span>
-                      <span class="sr-only">
-                        Plus-ones: {permission().allowed} of {permission().total}
-                      </span>
-                    </span>
+              </tbody>
+            </Table>
+          }
+        >
+          {/* Each guest a block on a narrow panel — name; email;
+            events; their plus-one switch; the household's code
+            once — so nothing scrolls sideways. */}
+          <ul aria-labelledby={nameId} class={ROWS_SCROLL_MARGIN}>
+            <For each={visibleMembers()}>
+              {(member, index) => (
+                <li class="border-border/40 flex flex-col gap-2 border-b px-4 py-3 last:border-b-0">
+                  <div class="font-body text-ui-base min-w-0">{nameAndMeta(member)}</div>
+                  {eventChips(member)}
+                  <Show when={plusOnesShown() && !isPlusOne(member)}>
+                    <div class="font-body text-text-muted text-ui-sm">
+                      {plusOneSwitch(member, false)}
+                    </div>
                   </Show>
-                  <Show
-                    when={compact()}
-                    fallback={wideActions(family, permission, householdScope, plusOneControls)}
-                  >
-                    {narrowActions(family)}
+                  <Show when={index() === 0}>
+                    <p class="text-text-muted text-ui-sm tracking-ui-wide font-ui-mono">
+                      <span class="sr-only">Family code </span>
+                      {family.publicId}
+                    </p>
                   </Show>
-                </div>
-
-                <Show
-                  when={compact()}
-                  fallback={
-                    <Table
-                      scroll="page"
-                      aria-labelledby={nameId}
-                      frame="none"
-                      class={`[&>table]:table-fixed ${ROWS_SCROLL_MARGIN}`}
-                    >
-                      {colgroup()}
-                      {/* The real heads, for assistive technology: kept
-                        in the table's layout, their words hidden and
-                        the row given no height. The head strip above
-                        is what the eye reads. */}
-                      <thead>
-                        <tr>
-                          <For each={HEADS()}>{(name) => <Th srOnly>{name}</Th>}</For>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <For each={visibleMembers()}>
-                          {(member, index) => (
-                            <tr class="hover:[&>td]:bg-surface">
-                              <Td valign="middle">{nameAndMeta(member)}</Td>
-                              <Td valign="middle">{eventChips(member)}</Td>
-                              <Show when={plusOnesShown()}>
-                                <Td valign="middle">
-                                  {/* A plus-one cannot bring one, so
-                                    their row has no switch. */}
-                                  <Show when={!isPlusOne(member)}>
-                                    {plusOneSwitch(member, true)}
-                                  </Show>
-                                </Td>
-                              </Show>
-                              <Td tone="muted" valign="middle" code class="whitespace-nowrap">
-                                <Show when={index() === 0}>{family.publicId}</Show>
-                              </Td>
-                            </tr>
-                          )}
-                        </For>
-                      </tbody>
-                    </Table>
-                  }
-                >
-                  {/* Each guest a block on a narrow panel — name; email;
-                    events; their plus-one switch; the household's code
-                    once — so nothing scrolls sideways. */}
-                  <ul aria-labelledby={nameId} class={ROWS_SCROLL_MARGIN}>
-                    <For each={visibleMembers()}>
-                      {(member, index) => (
-                        <li class="border-border/40 flex flex-col gap-2 border-b px-4 py-3 last:border-b-0">
-                          <div class="font-body text-ui-base min-w-0">{nameAndMeta(member)}</div>
-                          {eventChips(member)}
-                          <Show when={plusOnesShown() && !isPlusOne(member)}>
-                            <div class="font-body text-text-muted text-ui-sm">
-                              {plusOneSwitch(member, false)}
-                            </div>
-                          </Show>
-                          <Show when={index() === 0}>
-                            <p class="text-text-muted text-ui-sm tracking-ui-wide font-ui-mono">
-                              <span class="sr-only">Family code </span>
-                              {family.publicId}
-                            </p>
-                          </Show>
-                        </li>
-                      )}
-                    </For>
-                  </ul>
-                </Show>
-              </div>
-            );
-          }}
-        </For>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
       </div>
     );
   }
@@ -1715,7 +1872,7 @@ export default function GuestTable(props: GuestTableProps) {
         <Show when={stacked}>
           {countParagraph(() => countLine(SAMPLE_COUNT.guests, SAMPLE_COUNT.households), false)}
         </Show>
-        <div>{householdList(() => SAMPLE_HOUSEHOLDS)}</div>
+        <div>{staticHouseholds(() => SAMPLE_HOUSEHOLDS)}</div>
       </div>
     );
   }

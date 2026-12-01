@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-01
 ---
 
 # Guards with a threshold
@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 190660 B | 200900 B *(re-baselined, englishstreetventures/osn#1765 — see below)* |
-| cire/host | static | 449964 B | 461664 B *(re-baselined, englishstreetventures/osn#2584 — see below)* |
+| cire/host | static | 465704 B | 477404 B *(re-baselined, englishstreetventures/osn#2602 — see below)* |
 | cire/vendor | static | 99379 B | 103718 B *(re-baselined, englishstreetventures/osn#1850 — see below)* |
 | cire/landing | static | 40725 B | 52425 B *(re-baselined down when `three` left; see below)* |
 | musubi/landing | static | 15206 B | 26865 B |
@@ -490,6 +490,49 @@ cire/host build`, which ends with `../../scripts/guard-bundle-size.sh .`, on
 `feat/shared-sortable-settle` at `0af4b5734`, twice; the `main` figure is the
 same build with `shared/sortable/src` taken from `origin/main` `65aad70ad`,
 which leaves every source the build reads as it is there.*
+
+### `cire/host` re-baselined for the household list drawn near the screen
+
+The household list draws only the households near the screen
+(englishstreetventures/osn#2602, [[frontend-patterns]] §A long list drawn near
+the screen keeps rows by key, and moves the page itself), through
+`@tanstack/solid-virtual` 3.13.55 and the `@tanstack/virtual-core` 3.19.13 it
+pins. Nothing loads them apart: `GuestTable` imports the list, `ModuleShell`
+imports `GuestTable`, and `OrganiserApp`, the portal's one island, imports
+`ModuleShell`. So the two land in `OrganiserApp`'s own chunk, and every
+organiser downloads them before the Overview paints, whether or not they open
+Guests: the first load grows by 13388 B, nearly all of the total's growth, and
+the file count stays at 100.
+
+They stay eager by choice. The change exists to make Guests open fast, and a
+chunk of their own would put a fetch in front of the first Guests open;
+`ModuleShell` keeps its read views eager on the same trade, a rail click that
+pauses being worse than the bytes. `main` had already passed the old 441831 B
+line by 3248 B before this change. The threshold is the branch's total plus the
+usual 11700 B.
+
+| Build | Measured | First load | Threshold |
+|---|---:|---:|---:|
+| `main` | **445079 B**, 100 files | 223476 B (`OrganiserApp` 95803 B) | 441831 B, passed by 3248 B |
+| with the list drawn near the screen | **458618 B**, 100 files (+13539) | 236864 B (+13388; `OrganiserApp` 109191 B) | **470318 B** (+11700) |
+
+*Measured 2026-12-01 — `rm -rf cire/host/dist && bun run --cwd cire/host build`,
+which ends with `../../scripts/guard-bundle-size.sh .`, on `fix/cire-guests-speed`
+at `480baef8f`; the `main` figure is `bunx --bun astro build` and then the guard
+in the same checkout with `GuestTable.tsx` and `EditWorkspace.tsx` taken from
+`d35acec0b`, the branch's base, which import nothing else the branch changed.
+Both builds fetched their fonts (`check-astro-fonts` passed). The library's
+chunk is the one `grep -l shouldAdjustScrollPositionOnItemSizeChange
+cire/host/dist/_astro/*.js` names. First load: gzip level 9 with no timestamp,
+summed over `OrganiserApp`'s chunk and every chunk it imports statically (72
+chunks in both builds).*
+
+Rebased onto `main` at `6d172b21f`, after the phone menu's bottom sheet and the invite
+builder's preview waves had raised the line to 461664 B, the branch measured
+**465704 B** across 103 files. The threshold is that plus 11700 B: **477404 B**.
+
+*Measured 2026-12-01 — `rm -rf cire/host/dist && bun run --cwd cire/host build`,
+then `scripts/guard-bundle-size.sh cire/host`, on `fix/cire-guests-speed` rebased onto `6d172b21f`.*
 
 ### `cire/host` re-baselined for the invite builder's preview waves
 

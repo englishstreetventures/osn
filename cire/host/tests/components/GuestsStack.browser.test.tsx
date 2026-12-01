@@ -40,12 +40,21 @@ import "../../src/styles/global.css";
  *   screen;
  * - icon-only controls show their names in the page's one tooltip on keyboard
  *   focus, and a household's mark its explanation on hover; no household
- *   control or editor head mounts a popup of its own.
+ *   control or editor head mounts a popup of its own;
+ * - the household list draws only the households near the screen
+ *   (`src/lib/window-list.ts`): at most 30 of the 300, the last reachable at
+ *   the end, focus and an open menu's household kept drawn however far the
+ *   page moves, Tab and Shift+Tab walking on past the drawn edge, a search
+ *   drawing only matches edge to edge, nothing jumping as the page scrolls up
+ *   (one window, or three with focus held) or the panel crosses its narrow
+ *   line, every household in print, and a line for a screen reader naming
+ *   which households are drawn.
  *
  * Artifacts: a screenshot per tab, size and theme, scrolled, in `__screenshots__/`
- * beside this file; and `cire/host/.vitest/guests-stack/results.json`, one
+ * beside this file; `cire/host/.vitest/guests-stack/results.json`, one
  * pass or fail per named check, with no pixel values so a rerun writes the same
- * file. Both are gitignored.
+ * file; and `virtual.json` beside it, how many households and nodes the list
+ * drew at each width. All are gitignored.
  */
 
 const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
@@ -91,6 +100,7 @@ import {
   topBar,
 } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
+import { revealWhere } from "../test-support/reveal";
 
 const SIZES = [
   [1280, 800],
@@ -127,6 +137,8 @@ const EMPTY_CUSTOMISATION = {
 
 // ── The record ───────────────────────────────────────────────────────────────
 const results: Record<string, "pass" | "fail"> = {};
+/** How much of the household list is drawn, per width: `virtual.json`. */
+const virtual: Record<string, { households: number; nodes: number }> = {};
 
 /** Assert `ok`, and write the outcome under `name` for the artifact. */
 function expectPass(name: string, ok: boolean, detail = "") {
@@ -162,6 +174,12 @@ afterAll(async () => {
     ".vitest/guests-stack/results.json",
     `${JSON.stringify(sorted, null, 2)}\n`,
   );
+  if (Object.keys(virtual).length > 0) {
+    await commands.writeFile(
+      ".vitest/guests-stack/virtual.json",
+      `${JSON.stringify(virtual, null, 2)}\n`,
+    );
+  }
 });
 
 // ── Page helpers ─────────────────────────────────────────────────────────────
@@ -179,7 +197,11 @@ function render(opts: PageOptions, routes: PageRoutes = FULL) {
   return renderOrganiserPage(opts);
 }
 
-/** Wait until the tab on screen has drawn its list. */
+/**
+ * Wait until the tab on screen has drawn its list. The household list draws
+ * only the households near the screen, so it is in once a few are drawn, the
+ * read is no longer busy, and the page is as long as all 300.
+ */
 async function loaded(sub: string) {
   const selector =
     sub === "list"
@@ -187,14 +209,80 @@ async function loaded(sub: string) {
       : sub === "edit"
         ? "[data-card-head]"
         : 'tbody > tr, ul[aria-label^="Replies"] > li';
-  await vi.waitFor(() => expect(document.querySelectorAll(selector).length).toBeGreaterThan(20), {
-    timeout: 10_000,
-  });
+  const drawnEnough = () =>
+    sub === "list"
+      ? document.querySelectorAll(selector).length > 2 &&
+        document.querySelector("[aria-busy=true]") === null &&
+        document.documentElement.scrollHeight > 10 * innerHeight
+      : document.querySelectorAll(selector).length > 20;
+  await vi.waitFor(() => expect(drawnEnough()).toBe(true), { timeout: 10_000 });
   await document.fonts.ready;
   await frames();
 }
 
+// ── The households drawn ─────────────────────────────────────────────────────
+/** The households the list has drawn, in the order they are in the page. */
+const drawn = () => [...document.querySelectorAll<HTMLElement>("[role=group][aria-labelledby]")];
+
+/** A household's name, as its bar reads it. */
+const nameOf = (group: Element) =>
+  document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent ?? "";
+
+/** A household's number in the fixture: every name ends in it ("Sharma 120"). */
+const numberOf = (group: Element) => Number(/(\d+)$/.exec(nameOf(group))?.[1] ?? Number.NaN);
+
+/** Household `n`, if it is drawn. */
+const household = (n: number) => drawn().find((g) => numberOf(g) === n);
+
+/** Scroll until household `n` is drawn, then put its top `below` px under the stack. */
+async function bringHousehold(n: number, below = 0): Promise<HTMLElement> {
+  const group = await revealWhere((g) => numberOf(g) === n, "[role=group][aria-labelledby]");
+  window.scrollTo(0, scrollY + rect(group).top - rowLine(group) + below);
+  await whenStill();
+  return household(n)!;
+}
+
+/**
+ * Wait, a frame at a time, until the page has stopped moving: the same scroll
+ * position and the same households at the same places for 12 frames running,
+ * which outlasts the list's 150ms wait for the end of a scroll. Gives up after
+ * two seconds' worth of frames.
+ */
+async function whenStill() {
+  let last = "";
+  let same = 0;
+  for (let i = 0; i < 120 && same < 12; i += 1) {
+    await frames(1);
+    const now = `${scrollY}|${drawn()
+      .map((g) => `${numberOf(g)}@${rect(g).top}`)
+      .join()}`;
+    same = now === last ? same + 1 : 0;
+    last = now;
+  }
+}
+
+/** The controls in `scope` Tab stops on, in order. */
+const tabStops = (scope: Element) =>
+  [
+    ...scope.querySelectorAll<HTMLElement>(
+      "button:not([disabled]), input:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])",
+    ),
+  ].filter((el) => el.getClientRects().length > 0);
+
 const rect = (el: Element) => el.getBoundingClientRect();
+
+/** The households drawn, top down. */
+const drawnDown = () => drawn().toSorted((a, b) => rect(a).top - rect(b).top);
+
+/**
+ * Whether each of `rows`, top down, starts where the one before ends, to the
+ * pixel: the households are placed from measured and estimated heights, so a
+ * gap or an overlap between two of them is a sum gone wrong.
+ */
+const edgeToEdge = (rows: readonly Element[]) =>
+  rows.slice(1).every((g, i) => Math.abs(rect(g).top - rect(rows[i]!).bottom) <= 1);
+const edges = (rows: readonly Element[]) =>
+  rows.map((g) => `${numberOf(g)}: ${rect(g).top}–${rect(g).bottom}`).join(", ");
 const viewBar = () => document.querySelector<HTMLElement>("[data-view-bar]")!;
 
 /** The one of `els` whose top sits at `y`, to the pixel. */
@@ -356,13 +444,9 @@ describe("the stuck stack on Guests", () => {
       await page.viewport(width, height);
       render({ module: "guests", sub: "list" });
       await loaded("list");
-      const groups = [...document.querySelectorAll<HTMLElement>("[role=group][aria-labelledby]")];
       const k = 120;
-      const group = groups[k]!;
-      const name = document.getElementById(group.getAttribute("aria-labelledby")!)!.textContent;
+      const group = await bringHousehold(k, 60);
       const ownBar = group.querySelector("[data-household-bar]")!;
-      window.scrollTo(0, scrollY + rect(group).top - rowLine(group) + 60);
-      await frames();
       const under2 = compact
         ? rect(viewBar()).bottom
         : rect(document.querySelector("[data-head-strip]")!).bottom;
@@ -370,10 +454,13 @@ describe("the stuck stack on Guests", () => {
       expectPass(
         `Households ${width}: the held bar is household k's`,
         held === ownBar,
-        String(name),
+        nameOf(group),
       );
       expectPass(`Households ${width}: the held bar is painted`, onTop(ownBar));
-      const earlier = groups.slice(0, k).map((g) => g.querySelector("[data-household-bar]")!);
+      // Of the households drawn: the list draws only those near the screen.
+      const earlier = drawn()
+        .filter((g) => numberOf(g) < k)
+        .map((g) => g.querySelector("[data-household-bar]")!);
       expectPass(
         `Households ${width}: no earlier household bar shows`,
         earlier.every((bar) => rect(bar).bottom <= under2 + 1),
@@ -435,25 +522,35 @@ describe("the stuck stack on Guests", () => {
     });
   }
 
-  // Phones only: a laptop's tables are wide by design.
+  // Phones only: a laptop's tables are wide by design. The household list
+  // draws only the households near the screen, so it is read at the top and
+  // again at the end.
   it(`at 390: nothing on RSVPs or Households scrolls sideways`, async () => {
     await page.viewport(390, 844);
     for (const sub of ["rsvps", "list"] as const) {
       const view = render({ module: "guests", sub });
       await loaded(sub);
-      const lists = [
-        ...document.querySelectorAll<HTMLElement>(
-          '[role=group] ul, ul[aria-label^="Replies"], [role=group] li, ul[aria-label^="Replies"] > li',
-        ),
-      ];
-      expectPass(
-        `phone ${sub}: no list is wider than its box`,
-        lists.length > 0 && lists.every((el) => el.scrollWidth <= el.clientWidth + 0.5),
-      );
-      expectPass(
-        `phone ${sub}: the page is no wider than the window`,
-        document.documentElement.scrollWidth <= innerWidth,
-      );
+      const places = sub === "list" ? (["top", "end"] as const) : (["top"] as const);
+      for (const place of places) {
+        if (place === "end") {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          await whenStill();
+        }
+        const lists = [
+          ...document.querySelectorAll<HTMLElement>(
+            '[role=group] ul, ul[aria-label^="Replies"], [role=group] li, ul[aria-label^="Replies"] > li',
+          ),
+        ];
+        const where = place === "top" ? "" : ` at the ${place}`;
+        expectPass(
+          `phone ${sub}${where}: no list is wider than its box`,
+          lists.length > 0 && lists.every((el) => el.scrollWidth <= el.clientWidth + 0.5),
+        );
+        expectPass(
+          `phone ${sub}${where}: the page is no wider than the window`,
+          document.documentElement.scrollWidth <= innerWidth,
+        );
+      }
       view.unmount();
       __resetGuestsCache();
       __resetEventsCache();
@@ -485,16 +582,35 @@ describe("one popup for the page, not one per control", () => {
       await page.viewport(width, height);
       render({ module: "guests", sub: "list" });
       await loaded("list");
-      const bars = document.querySelectorAll("[data-household-bar]");
-      const controls = document.querySelectorAll("[data-household-bar] button");
-      expectPass(`roots ${width}: every household is drawn`, bars.length === 300);
-      expectPass(`roots ${width}: their controls are drawn`, controls.length >= 300);
       // Kobalte's own triggers carry these attributes whatever their state.
-      expectPass(
-        `roots ${width}: no household control is a Kobalte trigger`,
+      const noTrigger = () =>
         document.querySelector(
           "[data-household-bar] [data-closed], [data-household-bar] [data-expanded], [data-household-bar] [aria-haspopup='true']",
-        ) === null,
+        ) === null;
+      for (const place of ["top", "end"] as const) {
+        if (place === "end") {
+          window.scrollTo(0, document.documentElement.scrollHeight);
+          await whenStill();
+        }
+        const bars = document.querySelectorAll("[data-household-bar]");
+        const controls = document.querySelectorAll("[data-household-bar] button");
+        expectPass(
+          `roots ${width} at the ${place}: a screen's worth of households is drawn`,
+          bars.length > 2 && bars.length <= 30,
+          `${bars.length}`,
+        );
+        expectPass(
+          `roots ${width} at the ${place}: their controls are drawn`,
+          controls.length >= bars.length,
+        );
+        expectPass(
+          `roots ${width} at the ${place}: no household control is a Kobalte trigger`,
+          noTrigger(),
+        );
+      }
+      expectPass(
+        `roots ${width}: the last household is drawn at the end`,
+        household(299) !== undefined,
       );
       expectPass(`roots ${width}: no menu is open`, document.querySelector("[role=menu]") === null);
     });
@@ -549,9 +665,11 @@ describe("one popup for the page, not one per control", () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "list" });
     await loaded("list");
-    const opened = [
-      ...document.querySelectorAll<HTMLElement>("[data-household-bar] [data-tip]"),
-    ].find((el) => el.textContent?.includes("Opened"))!;
+    const opens = (g: Element) =>
+      [...g.querySelectorAll<HTMLElement>("[data-household-bar] [data-tip]")].find((el) =>
+        el.textContent?.includes("Opened"),
+      );
+    const opened = opens(await revealWhere((g) => opens(g) !== undefined, "[role=group]"))!;
     opened.scrollIntoView({ block: "center" });
     await frames();
     await userEvent.hover(opened);
@@ -698,8 +816,10 @@ describe("moving within the stack", () => {
     window.scrollTo(0, document.documentElement.scrollHeight);
     await frames();
     await userEvent.fill(searchbox(), "Sharma");
+    // Every household drawn is a match once the search has taken: the list
+    // draws only those near the screen, so a count alone would pass at once.
     await vi.waitFor(() =>
-      expect(document.querySelectorAll("[data-household-bar]").length).toBeLessThan(40),
+      expect(drawn().length > 0 && drawn().every((g) => nameOf(g).includes("Sharma"))).toBe(true),
     );
     await frames();
     const first = document.querySelector("[data-household-bar]")!;
@@ -995,6 +1115,539 @@ describe("moving within the stack", () => {
     other.remove();
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expectPass("event name: no popover outlives its head", screen.queryByRole("dialog") === null);
+  });
+});
+
+// ── A long list draws near the screen ────────────────────────────────────────
+/**
+ * The household list draws only the households near the screen
+ * (`src/lib/window-list.ts`, `cire/host/DESIGN.md` §Long lists draw near the
+ * screen). Each case is one way that goes wrong: too much drawn, a household
+ * out of reach, focus or a menu's household dropped as the page moves, Tab
+ * stopping at the drawn edge, a row showing another household after a search,
+ * rows parting or overlapping, rows jumping as the page scrolls up or the
+ * panel narrows, a print missing households, and a screen reader left not
+ * knowing there is more.
+ */
+describe("a long list draws near the screen", () => {
+  const searchbox = () => within(viewBar()).getByRole("searchbox");
+  /** The status a search writes, "12 households match". */
+  const matchStatus = () =>
+    screen
+      .queryAllByRole("status")
+      .find((el) => /^\d+ households? match(es)?$/.test(el.textContent?.trim() ?? ""));
+
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: draws a screen's worth of the 300 households`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      const groups = drawn();
+      const nodes = groups.reduce((n, g) => n + 1 + g.querySelectorAll("*").length, 0);
+      virtual[String(width)] = { households: groups.length, nodes };
+      // Halfway down, the households drawn run unbroken across the window,
+      // and past each edge of it by no more than the list's four.
+      window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
+      await whenStill();
+      const mid = drawnDown();
+      const above = mid.filter((g) => rect(g).bottom <= 0).length;
+      const below = mid.filter((g) => rect(g).top >= innerHeight).length;
+      expectPass(
+        `near ${width}: halfway down, the households drawn cover the window`,
+        mid.length > 0 && rect(mid[0]!).top <= 0 && rect(mid.at(-1)!).bottom >= innerHeight,
+      );
+      expectPass(
+        `near ${width}: halfway down, each household starts where the one before ends`,
+        edgeToEdge(mid),
+        edges(mid),
+      );
+      expectPass(
+        `near ${width}: halfway down, at most four households are drawn past each edge`,
+        above <= 4 && below <= 4,
+        `${above} above, ${below} below`,
+      );
+      expectPass(
+        `near ${width}: the page is as long as the whole list`,
+        document.documentElement.scrollHeight > 20 * innerHeight,
+      );
+      expectPass(
+        `near ${width}: at most 30 households are drawn`,
+        groups.length > 2 && groups.length <= 30,
+        `${groups.length}`,
+      );
+      expectPass(`near ${width}: fewer than 3,000 nodes are drawn`, nodes < 3000, `${nodes}`);
+    });
+
+    it(`at ${width}: draws the last household, on screen, at the end`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await whenStill();
+      const last = household(299);
+      expectPass(`end ${width}: the last household is drawn`, last !== undefined);
+      const bar = last!.querySelector("[data-household-bar]")!;
+      expectPass(
+        `end ${width}: the list's frame closes it, with no rule of its own`,
+        getComputedStyle(last!).borderBottomWidth === "0px",
+      );
+      expectPass(
+        `end ${width}: its bar is on screen, below the stack`,
+        rect(bar).top >= rect(viewBar()).bottom - 1 &&
+          rect(bar).bottom <= innerHeight &&
+          onTop(bar),
+        `${rect(bar).top}–${rect(bar).bottom}`,
+      );
+    });
+
+    it(`at ${width}: is as long before its households are measured as after`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      // Only the households at the top are measured yet; the rest are laid
+      // out from the estimate the list fitted to those.
+      const estimated = document.documentElement.scrollHeight;
+      // A window at a time to the end, so every household is drawn and
+      // measured.
+      for (let i = 0; i < 400; i += 1) {
+        if (scrollY + innerHeight >= document.documentElement.scrollHeight - 1) break;
+        window.scrollBy(0, innerHeight);
+        await frames(2);
+      }
+      await whenStill();
+      const measured = document.documentElement.scrollHeight;
+      expectPass(
+        `length ${width}: the page is as long, to within 1%, before its households are measured as after`,
+        Math.abs(estimated - measured) <= 0.01 * measured,
+        `${estimated}px estimated, ${measured}px measured`,
+      );
+    });
+
+    it(`at ${width}: keeps focus on a switch whose household scrolls away`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      const group = await bringHousehold(150, 0);
+      const target = group.querySelector<HTMLElement>("[role=switch]")!;
+      target.focus();
+      await frames();
+      const from = scrollY;
+      window.scrollBy(0, 4 * innerHeight);
+      await whenStill();
+      expectPass(`kept focus ${width}: the page moved`, scrollY - from > 3 * innerHeight);
+      expectPass(
+        `kept focus ${width}: the switch still has focus`,
+        target.isConnected && document.activeElement === target,
+      );
+    });
+
+    it(`at ${width}: Tab walks on from the last household drawn`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      await bringHousehold(100, 0);
+      const last = drawn().reduce((a, b) => (numberOf(b) > numberOf(a) ? b : a));
+      const n = numberOf(last);
+      // Focused from a script, with no scroll: the next household is drawn
+      // before a key is pressed.
+      tabStops(last).at(-1)!.focus({ preventScroll: true });
+      await frames();
+      expectPass(`tab ${width}: focus draws the next household`, household(n + 1) !== undefined);
+      await userEvent.keyboard("{Tab}");
+      await frames();
+      expectPass(
+        `tab ${width}: Tab lands in the next household`,
+        document.activeElement?.closest("[role=group]") === household(n + 1),
+        `${nameOf(document.activeElement?.closest("[role=group]") ?? document.body)} after ${n}`,
+      );
+    });
+
+    it(`at ${width}: Shift+Tab walks back from the first household drawn`, async () => {
+      await page.viewport(width, height);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      await bringHousehold(150, 0);
+      const first = drawn().reduce((a, b) => (numberOf(b) < numberOf(a) ? b : a));
+      const n = numberOf(first);
+      tabStops(first)[0]!.focus({ preventScroll: true });
+      await frames();
+      expectPass(
+        `shift-tab ${width}: focus draws the household before`,
+        household(n - 1) !== undefined,
+      );
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await frames();
+      expectPass(
+        `shift-tab ${width}: Shift+Tab lands in the household before`,
+        document.activeElement?.closest("[role=group]") === household(n - 1),
+        `${nameOf(document.activeElement?.closest("[role=group]") ?? document.body)} before ${n}`,
+      );
+    });
+  }
+
+  it("at 390: keeps the open menu's household drawn, and gives focus back to its ⋯", async () => {
+    await page.viewport(390, 844);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const group = await bringHousehold(150, 0);
+    const trigger = within(group).getByRole("button", { name: /^Actions for / });
+    // A click that leaves focus where it was, as Safari's click on a button
+    // does: the open menu, not focus, keeps its household drawn.
+    trigger.click();
+    await vi.waitFor(() => expect(document.querySelector("[role=menu]")).not.toBeNull());
+    const from = scrollY;
+    window.scrollBy(0, 4 * innerHeight);
+    await whenStill();
+    expectPass("menu: the page moved", scrollY - from > 3 * innerHeight);
+    expectPass("menu: its household's ⋯ is still drawn", trigger.isConnected);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
+    expectPass(
+      "menu: closing gives focus back to its ⋯",
+      document.activeElement === trigger,
+      `${trigger.isConnected ? "drawn" : "gone"}; focus on ${document.activeElement?.tagName} ${
+        document.activeElement?.getAttribute("aria-label") ?? ""
+      }`,
+    );
+    // Closed, the menu holds nothing drawn. Focus, which holds a household
+    // of its own, moves to household 10, and the page goes where neither 10
+    // nor 150 is near the screen.
+    const ten = await bringHousehold(10, 0);
+    ten.querySelector<HTMLElement>("[role=switch]")!.focus();
+    await frames();
+    await bringHousehold(80, 0);
+    expectPass(
+      "menu: once it has closed, household 150 is not held drawn",
+      household(150) === undefined,
+      drawn().map(numberOf).join(", "),
+    );
+  });
+
+  it("at 390: gives focus back to the ⋯ when Deactivate's dialog closes, wherever the page went", async () => {
+    await page.viewport(390, 844);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const group = await bringHousehold(150, 0);
+    const trigger = within(group).getByRole("button", { name: /^Actions for / });
+    // A click that leaves focus where it was, as Safari's does.
+    trigger.click();
+    const deactivate = await vi.waitFor(() => screen.getByRole("menuitem", { name: "Deactivate" }));
+    await userEvent.click(deactivate);
+    await vi.waitFor(() => expect(document.querySelector("dialog[open]")).not.toBeNull());
+    await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
+    const from = scrollY;
+    window.scrollBy(0, 4 * innerHeight);
+    await whenStill();
+    expectPass("dialog: the page moved", scrollY - from > 3 * innerHeight);
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    expectPass(
+      "dialog: closing gives focus back to its household's ⋯",
+      trigger.isConnected && document.activeElement === trigger,
+      `${trigger.isConnected ? "drawn" : "gone"}; focus on ${document.activeElement?.tagName} ${
+        document.activeElement?.getAttribute("aria-label") ?? ""
+      }`,
+    );
+  });
+
+  it("draws only matches after a search, the first match first, edge to edge", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    // Household 0 is not an Okonkwo; the first match is household 1. A row
+    // kept by its place in the list would go on showing household 0.
+    await userEvent.fill(searchbox(), "Okonkwo");
+    await vi.waitFor(() =>
+      expect(drawn().length > 0 && drawn().every((g) => nameOf(g).includes("Okonkwo"))).toBe(true),
+    );
+    await whenStill();
+    const rows = drawnDown();
+    expectPass(
+      "search rows: every household drawn matches",
+      rows.every((g) => nameOf(g).includes("Okonkwo")),
+    );
+    expectPass("search rows: the first drawn is the first match", numberOf(rows[0]!) === 1);
+    expectPass(
+      "search rows: each household starts where the one before ends",
+      edgeToEdge(rows),
+      edges(rows),
+    );
+    expectPass("search rows: a status says how many match", matchStatus() !== undefined);
+  });
+
+  it("keeps focus in a household a search moves up the list", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    // Okonkwo 145 is the thirteenth Okonkwo: a search for the name keeps it
+    // drawn, held by focus, at index 12 in place of 145. The search lands
+    // with focus in its row (typed, then the row clicked within the wait),
+    // so the row must go on being the same element. A row matched to its
+    // household by the library's index would be lost for the moment the list
+    // is the new one and the library's items still the old, and drawn afresh
+    // without focus.
+    const group = await bringHousehold(145, 0);
+    const target = group.querySelector<HTMLElement>("[role=switch]")!;
+    target.focus();
+    await frames();
+    const box = searchbox() as HTMLInputElement;
+    box.value = "Okonkwo";
+    box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await vi.waitFor(() => expect(matchStatus()?.textContent).toBe("25 households match"));
+    await whenStill();
+    expectPass(
+      "search kept: Okonkwo 145 is drawn by the element it was before",
+      household(145) === group,
+      `${household(145) ? "redrawn" : "not drawn"}`,
+    );
+    expectPass(
+      "search kept: its switch still has focus",
+      target.isConnected && document.activeElement === target,
+      `focus on ${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label") ?? ""}`,
+    );
+  });
+
+  it("goes on drawing when the household holding focus leaves the list", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const group = await bringHousehold(120, 0);
+    group.querySelector<HTMLElement>("[role=switch]")!.focus();
+    await frames();
+    // Ten codes, 290 to 299: household 120 is not among them.
+    await userEvent.fill(searchbox(), "KITE-29");
+    await vi.waitFor(() => expect(matchStatus()?.textContent).toBe("10 households match"));
+    await whenStill();
+    expectPass(
+      "focus searched away: the households drawn are matches, from the first",
+      drawn().length > 2 &&
+        drawn().every((g) => g.textContent?.includes("KITE-29")) &&
+        household(290) !== undefined,
+      drawn().map(numberOf).join(", "),
+    );
+    // Left the list, it holds nothing drawn when the search is cleared and
+    // it comes back: focus is in the search field, not in it.
+    await userEvent.clear(searchbox());
+    await vi.waitFor(() => expect(household(0)).toBeDefined());
+    await whenStill();
+    expectPass(
+      "focus searched away: back in the list, household 120 is not held drawn",
+      household(120) === undefined,
+      drawn().map(numberOf).join(", "),
+    );
+  });
+
+  it("draws every household for print, none over another", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    await commands.emulateMedia({ media: "print" });
+    try {
+      window.dispatchEvent(new Event("beforeprint"));
+      await frames();
+      const rows = drawnDown();
+      expectPass("print: every household is drawn", rows.length === 300, `${rows.length}`);
+      expectPass(
+        "print: no household lies over the one before",
+        rows.slice(1).every((g, i) => rect(g).top >= rect(rows[i]!).bottom - 1),
+      );
+    } finally {
+      window.dispatchEvent(new Event("afterprint"));
+      await commands.emulateMedia({ media: null });
+    }
+    await whenStill();
+    expectPass("print: a screen's worth again after", drawn().length <= 30, `${drawn().length}`);
+  });
+
+  it("lays the households out edge to edge after a print that leaves the page elsewhere", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    // Households first drawn while the page prints are not measured then:
+    // those still on screen after it are, or they sit at their estimates,
+    // over or apart from their neighbours.
+    await commands.emulateMedia({ media: "print" });
+    try {
+      window.dispatchEvent(new Event("beforeprint"));
+      await frames();
+      window.scrollTo(0, Math.round(document.documentElement.scrollHeight / 2));
+      await frames();
+    } finally {
+      window.dispatchEvent(new Event("afterprint"));
+      await commands.emulateMedia({ media: null });
+    }
+    await whenStill();
+    const rows = drawnDown();
+    expectPass(
+      "after print: the households drawn cover the window",
+      rows.length > 0 && rect(rows[0]!).top <= 0 && rect(rows.at(-1)!).bottom >= innerHeight,
+      edges(rows),
+    );
+    expectPass(
+      "after print: each household starts where the one before ends",
+      edgeToEdge(rows),
+      edges(rows),
+    );
+  });
+
+  /**
+   * At the end of the list, the household across the stack's foot moves down
+   * by exactly the window's height when the page scrolls up one window: on
+   * the first frame and every frame after, while the households above it are
+   * drawn and measured. Any difference is a jump. Returns how far it had
+   * moved on each of 20 frames; none when no household was across the foot.
+   */
+  async function scrollUpFromEnd(screens = 1): Promise<number[]> {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await whenStill();
+    const line = rowLine(drawn()[0]!);
+    const group = drawn().find((g) => rect(g).top <= line + 1 && rect(g).bottom > line + 1);
+    if (!group) return [];
+    // Past the rows drawn beyond the screen's edge, the household is kept
+    // drawn by holding focus in it, and every household the page scrolls
+    // up to is drawn and measured on screen.
+    if (screens > 1) tabStops(group)[0]!.focus({ preventScroll: true });
+    await frames();
+    const top = rect(group).top;
+    window.scrollBy(0, -screens * innerHeight);
+    const moved: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      await frames(1);
+      moved.push(group.isConnected ? Math.round((rect(group).top - top) * 10) / 10 : Number.NaN);
+    }
+    return moved;
+  }
+  const steady = (moved: number[], screens = 1) =>
+    moved.length > 0 && moved.every((m) => Math.abs(m - screens * innerHeight) <= 1);
+
+  it("does not jump as the page scrolls up from the end", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const moved = await scrollUpFromEnd();
+    expectPass(
+      "scroll up: the household at the stack's foot moved by the window's height, every frame",
+      steady(moved),
+      moved.join(", "),
+    );
+  });
+
+  it("does not jump as the page scrolls up three windows from the end, focus held", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const moved = await scrollUpFromEnd(3);
+    expectPass(
+      "scroll up far: the focused household moved by three windows' height, every frame",
+      steady(moved, 3),
+      moved.join(", "),
+    );
+  });
+
+  it("does not jump as the page scrolls up from the end of a first-name search", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    // The back half of the list scrolled through first, so the list has
+    // measured those households whole before the search.
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await whenStill();
+    const screens = Math.ceil((scrollY - document.documentElement.scrollHeight / 2) / innerHeight);
+    for (let i = 0; i < screens; i += 1) {
+      window.scrollBy(0, -innerHeight);
+      await frames(2);
+    }
+    window.scrollTo(0, 0);
+    await whenStill();
+    // A first name: each household that matches shows only its Adas, so it
+    // is shorter than the list measured it before the search.
+    await userEvent.fill(searchbox(), "Ada");
+    await vi.waitFor(() => expect(matchStatus()).toBeDefined());
+    await whenStill();
+    const moved = await scrollUpFromEnd();
+    expectPass(
+      "scroll up, searched: the household at the stack's foot moved by the window's height, every frame",
+      steady(moved),
+      moved.join(", "),
+    );
+    const far = await scrollUpFromEnd(3);
+    expectPass(
+      "scroll up far, searched: the focused household moved by three windows' height, every frame",
+      steady(far, 3),
+      far.join(", "),
+    );
+  });
+
+  // The page scrolls to whole pixels and households are fractional heights,
+  // so a household put at the stack's foot sits a fraction of a pixel to one
+  // side of it, and the one before it ends there. Each side is checked.
+  for (const [side, toWhole] of [
+    ["below", Math.floor],
+    ["above", Math.ceil],
+  ] as const) {
+    it(`keeps household 120 first under the stack as the panel crosses its narrow line, from a fraction of a pixel ${side} the foot`, async () => {
+      await page.viewport(1280, 800);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      const start = await bringHousehold(120, 0);
+      window.scrollTo(0, toWhole(scrollY + rect(start).top - rowLine(start)));
+      await whenStill();
+      for (const [target, layout] of [
+        [47 * 16 - 1, "narrow"],
+        [48 * 16 + 1, "wide"],
+      ] as const) {
+        await panelTo(target);
+        await whenStill();
+        const group = household(120);
+        expectPass(`place ${layout}, ${side}: household 120 is drawn`, group !== undefined);
+        expectPass(
+          `place ${layout}, ${side}: household 120 is first under the stack`,
+          Math.abs(rect(group!).top - rowLine(group!)) <= 1,
+          `${rect(group!).top} vs ${rowLine(group!)}`,
+        );
+        const rows = drawnDown();
+        expectPass(
+          `place ${layout}, ${side}: each household starts where the one before ends`,
+          edgeToEdge(rows),
+          edges(rows),
+        );
+      }
+    });
+  }
+
+  it("names the households drawn and how many there are, for a screen reader", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "list" });
+    await loaded("list");
+    const line = () => screen.getByText(/^Showing households /);
+    const read = () => {
+      const m = /^Showing households (\d+)–(\d+) of (\d+); scroll or Tab for more$/.exec(
+        line().textContent?.trim() ?? "",
+      );
+      return m ? { first: Number(m[1]), last: Number(m[2]), of: Number(m[3]) } : null;
+    };
+    const check = (label: string) => {
+      const got = read();
+      const numbers = drawn().map(numberOf);
+      expectPass(
+        `range ${label}: names the households drawn, of all 300`,
+        got !== null &&
+          got.of === 300 &&
+          got.first === Math.min(...numbers) + 1 &&
+          got.last === Math.max(...numbers) + 1,
+        `${line().textContent} for ${Math.min(...numbers)}–${Math.max(...numbers)}`,
+      );
+      return got;
+    };
+    const top = check("at the top");
+    expectPass(
+      "range: is read in place, not announced",
+      line().closest("[aria-live], [role=status], [role=alert]") === null,
+    );
+    window.scrollBy(0, 5 * innerHeight);
+    await whenStill();
+    const later = check("after a scroll");
+    expectPass("range: changes as the page scrolls", later?.first !== top?.first);
   });
 });
 
@@ -1362,7 +2015,8 @@ describe("the invite builder's two tiers in the view bar", () => {
 // ── What the stuck layers cost ───────────────────────────────────────────────
 /**
  * Layout and style time over a scripted scroll through the 300 households,
- * with the stuck layers and with them forced static. Read from Chrome's own
+ * with the stuck layers and with them forced static, and the script time of
+ * the stuck runs: the list draws the households near the screen as it scrolls. Read from Chrome's own
  * counters (`Performance.getMetrics`), which a headless run still keeps. The
  * numbers vary by machine, so they are printed and written beside the results,
  * not asserted; `NEW-FEAT.md` and the pull request carry what was measured.
@@ -1382,7 +2036,12 @@ describe.runIf(import.meta.env.VITE_GUESTS_STACK_BENCH === "1")("the stuck layer
         metrics: { name: string; value: number }[];
       };
       const get = (n: string) => metrics.find((m) => m.name === n)?.value ?? 0;
-      return get("LayoutDuration") + get("RecalcStyleDuration");
+      return {
+        layout: get("LayoutDuration") + get("RecalcStyleDuration"),
+        // The list draws the households near the screen as the page scrolls,
+        // so scrolling now runs script: counted beside the layout it saves.
+        script: get("ScriptDuration"),
+      };
     };
     const run = async () => {
       window.scrollTo(0, 0);
@@ -1393,19 +2052,23 @@ describe.runIf(import.meta.env.VITE_GUESTS_STACK_BENCH === "1")("the stuck layer
         window.scrollTo(0, y);
         await frames(1);
       }
-      return (await metric()) - start;
+      const done = await metric();
+      return { layout: done.layout - start.layout, script: done.script - start.script };
     };
     await run(); // warm-up
     const stuck: number[] = [];
     const unstuck: number[] = [];
+    const scripted: number[] = [];
     const style = document.createElement("style");
     style.dataset.unstick = "";
     style.textContent =
       "[data-view-bar], [data-head-strip], [data-household-bar] { position: static !important; }";
     for (let round = 0; round < 3; round += 1) {
-      stuck.push(await run());
+      const held = await run();
+      stuck.push(held.layout);
+      scripted.push(held.script);
       document.head.append(style);
-      unstuck.push(await run());
+      unstuck.push((await run()).layout);
       style.remove();
     }
     const median = (xs: number[]) => xs.toSorted((a, b) => a - b)[1]!;
@@ -1413,6 +2076,7 @@ describe.runIf(import.meta.env.VITE_GUESTS_STACK_BENCH === "1")("the stuck layer
       stuckMs: Math.round(median(stuck) * 1000 * 10) / 10,
       unstuckMs: Math.round(median(unstuck) * 1000 * 10) / 10,
       ratio: Math.round((median(stuck) / median(unstuck)) * 100) / 100,
+      scriptMs: Math.round(median(scripted) * 1000 * 10) / 10,
       steps: Math.ceil((document.documentElement.scrollHeight - innerHeight) / 400),
     };
     // oxlint-disable-next-line no-console -- the measurement is this test's output.

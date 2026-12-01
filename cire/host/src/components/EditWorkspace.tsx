@@ -8,7 +8,13 @@ import { haptic } from "../lib/touch-feedback";
 import { confirmNavigation } from "../lib/unsaved-guard";
 import type { ImportKind } from "./ImportPanel";
 import PanelLoading from "./PanelLoading";
-import { createCompact, ViewBar } from "./ViewBar";
+import {
+  createCompact,
+  useViewBar,
+  ViewBar,
+  ViewBarContext,
+  type ViewBarContextValue,
+} from "./ViewBar";
 
 /** Split out of the eager portal bundle: ~900 lines dragging in `ChangeHistory`,
  *  `ChangePreview` and `import-templates` for a surface two clicks deep that
@@ -81,6 +87,25 @@ export default function EditWorkspace(props: {
   const baseId = createUniqueId();
   const hintId = (id: EditMode) => `${baseId}-${id}-hint`;
 
+  // The editor's own controls (Add household) go into the bar BEFORE the
+  // divider and the mode switch, in the document as on screen, so Tab meets
+  // them in the order the eye does. The bar's row is right-aligned: with the
+  // editor's controls on the far side of the switch, choosing the import took
+  // them away and slid the switch right by their width. Here the actions'
+  // mount is empty in import, takes no room, and the switch stays put.
+  //
+  // `contents` keeps the mount out of the row's flex layout, and
+  // `[&>div]:contents` does the same for the wrapper the editor's portal puts
+  // in it. Every other field of the bar is the shell's own.
+  const shellBar = useViewBar();
+  const [actionsMount, setActionsMount] = createSignal<HTMLElement>();
+  const editorBar: ViewBarContextValue | undefined = shellBar && {
+    mount: (slot) => (slot === "end" ? actionsMount() : shellBar.mount(slot)),
+    panelWidth: shellBar.panelWidth,
+    hold: shellBar.hold,
+    replaceTabs: shellBar.replaceTabs,
+  };
+
   function choose(next: EditMode) {
     if (next === mode()) return;
     // Leaving the editor with unsaved work is a real loss (the draft is local
@@ -107,8 +132,10 @@ export default function EditWorkspace(props: {
           two-item group is under the threshold where roving focus earns its
           complexity. */}
       <ViewBar slot="end">
-        {/* A hairline sets the mode switch apart from the module's sections
-            beside it: two segmented controls, two groups. */}
+        <span ref={setActionsMount} data-edit-actions class="contents [&>div]:contents" />
+        {/* A hairline sets the mode switch apart from whatever comes before
+            it in the row: the module's views, or the editor's own controls
+            in the mount before it. */}
         <span data-bar-divider aria-hidden="true" class="bg-border h-5 w-px shrink-0" />
         {/* A refused choice (an unsaved draft, confirm declined) never shows
             as made: `aria-checked` follows `mode()`, which `choose` leaves. */}
@@ -152,7 +179,13 @@ export default function EditWorkspace(props: {
         )}
       </For>
 
-      <Show when={mode() === "editor"}>{props.editor()}</Show>
+      <Show when={mode() === "editor"}>
+        {editorBar ? (
+          <ViewBarContext.Provider value={editorBar}>{props.editor()}</ViewBarContext.Provider>
+        ) : (
+          props.editor()
+        )}
+      </Show>
       <Show when={mode() === "import"}>
         <Suspense fallback={<PanelLoading />}>
           <ImportPanel weddingId={props.weddingId} kind={props.kind} canManage={props.canManage} />
