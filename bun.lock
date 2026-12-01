@@ -920,7 +920,7 @@
     },
     "tools/lab": {
       "name": "@tools/lab",
-      "version": "0.3.111",
+      "version": "0.3.112",
       "dependencies": {
         "@cire/ui": "workspace:*",
         "@osn/auth-ui": "workspace:*",
