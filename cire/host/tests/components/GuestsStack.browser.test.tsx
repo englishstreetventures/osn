@@ -1635,32 +1635,42 @@ describe("a long list draws near the screen", () => {
     );
   });
 
-  it("keeps household 120 first under the stack as the panel crosses its narrow line", async () => {
-    await page.viewport(1280, 800);
-    render({ module: "guests", sub: "list" });
-    await loaded("list");
-    await bringHousehold(120, 0);
-    for (const [target, layout] of [
-      [47 * 16 - 1, "narrow"],
-      [48 * 16 + 1, "wide"],
-    ] as const) {
-      await panelTo(target);
+  // The page scrolls to whole pixels and households are fractional heights,
+  // so a household put at the stack's foot sits a fraction of a pixel to one
+  // side of it, and the one before it ends there. Each side is checked.
+  for (const [side, toWhole] of [
+    ["below", Math.floor],
+    ["above", Math.ceil],
+  ] as const) {
+    it(`keeps household 120 first under the stack as the panel crosses its narrow line, from a fraction of a pixel ${side} the foot`, async () => {
+      await page.viewport(1280, 800);
+      render({ module: "guests", sub: "list" });
+      await loaded("list");
+      const start = await bringHousehold(120, 0);
+      window.scrollTo(0, toWhole(scrollY + rect(start).top - rowLine(start)));
       await whenStill();
-      const group = household(120);
-      expectPass(`place ${layout}: household 120 is drawn`, group !== undefined);
-      expectPass(
-        `place ${layout}: household 120 is first under the stack`,
-        Math.abs(rect(group!).top - rowLine(group!)) <= 1,
-        `${rect(group!).top} vs ${rowLine(group!)}`,
-      );
-      const rows = drawnDown();
-      expectPass(
-        `place ${layout}: each household starts where the one before ends`,
-        edgeToEdge(rows),
-        edges(rows),
-      );
-    }
-  });
+      for (const [target, layout] of [
+        [47 * 16 - 1, "narrow"],
+        [48 * 16 + 1, "wide"],
+      ] as const) {
+        await panelTo(target);
+        await whenStill();
+        const group = household(120);
+        expectPass(`place ${layout}, ${side}: household 120 is drawn`, group !== undefined);
+        expectPass(
+          `place ${layout}, ${side}: household 120 is first under the stack`,
+          Math.abs(rect(group!).top - rowLine(group!)) <= 1,
+          `${rect(group!).top} vs ${rowLine(group!)}`,
+        );
+        const rows = drawnDown();
+        expectPass(
+          `place ${layout}, ${side}: each household starts where the one before ends`,
+          edgeToEdge(rows),
+          edges(rows),
+        );
+      }
+    });
+  }
 
   it("names the households drawn and how many there are, for a screen reader", async () => {
     await page.viewport(1280, 800);

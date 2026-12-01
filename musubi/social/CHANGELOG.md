@@ -1,5 +1,19 @@
 # @osn/social
 
+## 0.33.3
+
+### Patch Changes
+
+- 5652a9b: Musubi's own pages say a refused action in a line beside it, in the copy map's words, and never show the error's own text. A refused connection request, accept, decline, cancel, removal or unblock, an organisation's create, save, delete, decline or member removal, a profile's delete, and Download my data or Send me a link each draw an inline danger line above the action they follow; dialogs whose write runs inside them stay open with the line above their buttons. A refused profile switch, a sign-out that fails and the create-profile sheet failing to load draw the shell's line above the page. A `429` reads the wait sentence everywhere. Toasts say only what went through, and `describeActionError` is gone.
+
+## 0.33.2
+
+### Patch Changes
+
+- 61cb663: The authenticator app's setup key shows in groups of four, with Copy beside it: Copy, or a copy of a selection inside the key, puts the key on the clipboard without spaces, "Copied" lands beside the button, and a refused write says so. On a phone the panel's "Add an authenticator app" sits under its intro. Confirm refuses a device name that holds the key. The set-up row reads "Added {day}" and "Last used {when}" or "Never used", as the passkey rows do. `RecoveryCodesView` and `TotpView` share one copy helper.
+- Updated dependencies [61cb663]
+  - @osn/auth-ui@7.7.0
+
 ## 0.33.1
 
 ### Patch Changes

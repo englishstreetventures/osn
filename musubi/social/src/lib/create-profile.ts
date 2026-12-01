@@ -1,7 +1,7 @@
-import { toast } from "@shared/toast";
 import { createRoot, createSignal, type Component } from "solid-js";
 
 import { LOAD_FAILED } from "../components/ShellFrame";
+import { clearShellError, showShellError } from "./shell-error";
 
 /**
  * The create-profile sheet, one for the page: the account menu's "Add a
@@ -11,7 +11,8 @@ import { LOAD_FAILED } from "../components/ShellFrame";
  * few visits make a profile. It is fetched when something that can open it
  * shows — the account menu opening, Settings' profiles drawing — and a press
  * opens it once it is in, so it never opens later, unasked: a load that fails
- * says to reload and opens nothing. `ShellNotices` draws it once loaded, above
+ * says to reload, in the shell's line above the page (`shell-error.ts`), and
+ * opens nothing. `ShellNotices` draws it once loaded, above
  * the shell switch, so an open sheet survives the window crossing 768px.
  */
 
@@ -50,10 +51,11 @@ export function preloadCreateProfile(): void {
 
 /** Opens the sheet once it is in, or says to reload. */
 export async function openCreateProfile(): Promise<void> {
+  clearShellError();
   try {
     await load();
   } catch {
-    toast.error(LOAD_FAILED);
+    showShellError(LOAD_FAILED);
     return;
   }
   setOpen(true);

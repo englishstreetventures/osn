@@ -685,6 +685,18 @@ wrong once on the way to the households, and the helper handles it:
   measurement above that line, any measurement while scrolling up, and a row
   above it re-wrapped by a narrower panel each move the page by their
   difference, through `shouldAdjustScrollPositionOnItemSizeChange`.
+- **Count a row's edge within two pixels of the foot as at it.** The page
+  scrolls to whole pixels and rows have fractional heights, so a row put at
+  the foot sits a fraction of a pixel to one side of it, and each correction
+  rounds again. Compared exactly, the row before it can end a sixteenth of a
+  pixel below the line and pass for the reader's row: a narrower panel wraps
+  it taller with no correction, the reader's row is pushed down, and the
+  change of layout then keeps the wrong row's top. Which side the fraction
+  falls on depends on the fonts, so a test that places a row at the foot
+  passes on one machine and fails on another; place it a fraction to each
+  side on purpose (`Math.floor` and `Math.ceil` of the scroll). A row at the
+  foot before a change of layout goes back to the foot, not to its fraction
+  of a pixel.
 - **Measure the rows drawn this turn yourself.** The library skips the
   measurement while the page scrolls and waits for its `ResizeObserver`, which
   reports after the frame's first layout; a row drawn mid-scroll then sits at

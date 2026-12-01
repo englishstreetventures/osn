@@ -1,4 +1,3 @@
-import { toast } from "@shared/toast";
 import { MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -66,6 +65,7 @@ vi.mock("../src/lib/authClients", () => ({
 
 import { Layout } from "../src/App";
 import { closeCreateProfile } from "../src/lib/create-profile";
+import { clearShellError } from "../src/lib/shell-error";
 import { railChunks } from "./test-support/shell-chunks";
 
 beforeEach(async () => {
@@ -82,6 +82,7 @@ afterEach(async () => {
     closeCreateProfile();
     await noDialog();
     cleanup();
+    clearShellError();
     vi.restoreAllMocks();
   } finally {
     // Lifted even when cleanup throws: the route holds for the whole page.
@@ -90,7 +91,6 @@ afterEach(async () => {
 });
 
 it("says to reload, and opens nothing, when the create sheet cannot load", async () => {
-  const failed = vi.spyOn(toast, "error");
   await page.viewport(1440, 900);
   render(() => (
     <MemoryRouter root={Layout}>
@@ -105,9 +105,12 @@ it("says to reload, and opens nothing, when the create sheet cannot load", async
   await userEvent.click(
     await waitFor(() => screen.getByRole("menuitem", { name: "Add a profile" })),
   );
-  await waitFor(() =>
-    expect(failed).toHaveBeenCalledWith("Musubi could not finish loading. Reload and try again."),
-  );
+  // The shell's line, above the page: never the browser's own words, which
+  // name the chunk's address.
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Musubi could not finish loading. Reload and try again.");
+  expect(alert.textContent).not.toContain("CreateProfileSheet");
+  expect(alert.textContent).not.toMatch(/fetch|import/i);
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -118,4 +121,6 @@ it("says to reload, and opens nothing, when the create sheet cannot load", async
     await waitFor(() => screen.getByRole("menuitem", { name: "Add a profile" })),
   );
   expect(await screen.findByRole("dialog", { name: "Create a new profile" })).toBeTruthy();
+  // The press cleared the line before it loaded.
+  expect(screen.queryByRole("alert")).toBeNull();
 }, 30_000);

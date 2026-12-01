@@ -174,6 +174,7 @@ vi.mock("../src/lib/authClients", () => ({
 import { Layout } from "../src/App";
 import { closeCreateProfile } from "../src/lib/create-profile";
 import { switching } from "../src/lib/profile-switch";
+import { clearShellError } from "../src/lib/shell-error";
 import { SettingsPage } from "../src/pages/SettingsPage";
 import { railChunks, topBarChunks } from "./test-support/shell-chunks";
 
@@ -277,6 +278,8 @@ afterEach(async () => {
   closeCreateProfile();
   await noDialog();
   cleanup();
+  // The shell's line is the page's too, and outlives an unmount.
+  clearShellError();
   // The toast queue is the page's too: a toast one case raised would sit over
   // the next case's shots.
   resetToasts();
@@ -309,8 +312,9 @@ describe("the account menu's Sign out", () => {
   });
 
   // osn-api never answered, so its cookies may stand and a reload can sign
-  // the browser back in: the toast must not say "Signed out".
-  it("says the browser may still be signed in, in one toast, when osn-api was not reached", async () => {
+  // the browser back in: nothing says "Signed out", and the shell's line says
+  // what to do, above the page.
+  it("says the browser may still be signed in, in the shell's line, when osn-api was not reached", async () => {
     control.logoutCleared = false;
     await page.viewport(1440, 900);
     renderApp("/");
@@ -318,23 +322,39 @@ describe("the account menu's Sign out", () => {
     await openMenu("aside");
     await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
-    await waitFor(() => expect(toastTexts()).toHaveLength(1));
-    expect(toastTexts()).toEqual([
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
       "We couldn't reach Musubi, so this browser may still be signed in. Reload and sign out again.",
-    ]);
+    );
+    expect(alert.closest("main")).toBeNull();
+    expect(toastTexts()).toEqual([]);
   });
 
-  it("says it could not sign out, in one toast, when signing out fails", async () => {
-    control.logoutFails = new Error("storage unavailable");
+  it("says it could not sign out, in the shell's line, without the error's text", async () => {
+    control.logoutFails = Object.assign(new Error("PLANTED storage text"), {
+      status: 500,
+      code: "internal_error",
+    });
     await page.viewport(1440, 900);
     renderApp("/");
     await railChunks();
     await openMenu("aside");
     await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
 
-    await waitFor(() => expect(toastTexts()).toHaveLength(1));
-    expect(toastTexts()).toEqual(["Couldn't sign out. Try again."]);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Couldn't sign out. Something went wrong on our side. Try again.",
+    );
+    expect(alert.textContent).not.toContain("PLANTED");
+    expect(toastTexts()).toEqual([]);
     expect(control.logouts).toBe(1);
+
+    // A second try clears it first, and a sign-out that goes through says so.
+    control.logoutFails = null;
+    await openMenu("aside");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+    await waitFor(() => expect(toastTexts()).toEqual(["Signed out"]));
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 
@@ -656,9 +676,13 @@ describe("Settings' profiles", () => {
     30_000,
   );
 
-  it("keeps the row and says why when the delete is refused, and lists again after a 400", async () => {
-    const failed = vi.spyOn(toast, "error");
-    control.deleteFails = Object.assign(new Error(""), { status: 429, code: "rate_limited" });
+  // The sheet stays open over a refusal, the line above its buttons: the
+  // handle, then the copy map's sentence, never the server's own words.
+  it("keeps the row and the sheet, says why in it, and lists again after a 400", async () => {
+    control.deleteFails = Object.assign(new Error("PLANTED server text"), {
+      status: 429,
+      code: "rate_limited",
+    });
     await page.viewport(1440, 900);
     renderApp("/settings");
     await railChunks();
@@ -667,21 +691,39 @@ describe("Settings' profiles", () => {
     const confirm = await waitFor(() =>
       screen.getByRole("dialog", { name: "Delete @alice_work?" }),
     );
-    await userEvent.click(within(confirm).getByRole("button", { name: "Delete profile" }));
-    await waitFor(() =>
-      expect(failed).toHaveBeenCalledWith(
-        "Couldn't delete @alice_work. Too many attempts. Wait a while, then try again.",
-      ),
+    const del = within(confirm).getByRole("button", { name: "Delete profile" });
+    await userEvent.click(del);
+    const alert = await within(confirm).findByRole("alert");
+    expect(alert.textContent).toContain(
+      "Couldn't delete @alice_work. Too many attempts. Wait a while, then try again.",
     );
-    await noDialog();
-    expect(within(section).getAllByRole("listitem")).toHaveLength(2);
+    expect(alert.textContent).not.toContain("PLANTED");
+    expect(alert.compareDocumentPosition(del) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Behind the open sheet the page is hidden from the accessibility tree,
+    // so the rows are counted as elements.
+    expect(section.querySelectorAll("li")).toHaveLength(2);
     expect(control.refetches).toBe(0);
 
-    control.deleteFails = Object.assign(new Error(""), { status: 400, code: "invalid_request" });
+    control.deleteFails = Object.assign(new Error("PLANTED server text"), {
+      status: 400,
+      code: "invalid_request",
+    });
+    await userEvent.click(del);
+    await waitFor(() => expect(control.refetches).toBe(1));
+    await waitFor(() =>
+      expect(within(confirm).getByRole("alert").textContent).toContain(
+        "Couldn't delete @alice_work. That didn't work. Try again.",
+      ),
+    );
+
+    // Cancel takes the line with the sheet: open again, it asks afresh.
+    await userEvent.click(within(confirm).getByRole("button", { name: "Cancel" }));
+    await noDialog();
     await userEvent.click(within(section).getByRole("button", { name: "Delete @alice_work" }));
     const again = await waitFor(() => screen.getByRole("dialog", { name: "Delete @alice_work?" }));
-    await userEvent.click(within(again).getByRole("button", { name: "Delete profile" }));
-    await waitFor(() => expect(control.refetches).toBe(1));
+    expect(within(again).queryByRole("alert")).toBeNull();
+    await userEvent.click(within(again).getByRole("button", { name: "Cancel" }));
+    await noDialog();
   }, 30_000);
 
   it("holds Delete while a profile switch runs", async () => {

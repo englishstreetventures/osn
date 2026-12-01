@@ -108,10 +108,23 @@ export function OrgDetailPage() {
   const [editName, setEditName] = createSignal("");
   const [editDesc, setEditDesc] = createSignal("");
   const [saving, setSaving] = createSignal(false);
+  // Each write's refusal is a line above the action it follows, the lead and
+  // the copy map's sentence: Save's and Delete's in their dialogs, which stay
+  // open; Decline's in its card; a removal's above the roster. Each press
+  // clears its own line first, so a second refusal is announced again. A
+  // refusal that answers once the page shows another organisation says
+  // nothing there: its line would sit on a page it is not about.
+  const [saveError, setSaveError] = createSignal<string | null>(null);
+  const [deleteError, setDeleteError] = createSignal<string | null>(null);
+  const [declineError, setDeclineError] = createSignal<string | null>(null);
+  const [removeError, setRemoveError] = createSignal<string | null>(null);
+  /** Whether the page still shows the organisation `handle`. */
+  const stillOn = (handle: string) => params.handle === handle;
 
   function openEdit() {
     const o = orgReady();
     if (o) {
+      setSaveError(null);
       setEditHandle(o.handle);
       setEditName(o.name);
       setEditDesc(o.description ?? "");
@@ -122,6 +135,7 @@ export function OrgDetailPage() {
   async function handleSave(e: Event) {
     e.preventDefault();
     if (saving() || !showEdit()) return;
+    setSaveError(null);
     setSaving(true);
     const handle = editHandle();
     try {
@@ -144,7 +158,9 @@ export function OrgDetailPage() {
       );
       myOrganisations.invalidate();
     } catch (err) {
-      toast.error(`Couldn't save the organisation. ${describeAuthError(err)}`);
+      if (stillOn(handle)) {
+        setSaveError(`Couldn't save the organisation. ${describeAuthError(err, "details")}`);
+      } else setShowEdit(false);
     } finally {
       setSaving(false);
     }
@@ -160,17 +176,20 @@ export function OrgDetailPage() {
   function openDelete() {
     const o = orgReady();
     if (!o) return;
+    setDeleteError(null);
     setDeleteHandle(o.handle);
     setConfirmDelete(true);
   }
 
   async function handleDelete() {
     if (deleting() || !confirmDelete()) return;
+    setDeleteError(null);
     setDeleting(true);
     const handle = deleteHandle();
     try {
       const mark = scopeMark();
       await orgClient.deleteOrg(handle);
+      setConfirmDelete(false);
       toast.success("Organisation deleted");
       navigate("/organisations");
       // Gone from the list at once; a link back to it is a first load, which
@@ -188,10 +207,11 @@ export function OrgDetailPage() {
       myOrganisations.invalidate();
       suggestions.invalidate();
     } catch (err) {
-      toast.error(`Couldn't delete the organisation. ${describeAuthError(err)}`);
+      if (stillOn(handle)) {
+        setDeleteError(`Couldn't delete the organisation. ${describeAuthError(err)}`);
+      } else setConfirmDelete(false);
     } finally {
       setDeleting(false);
-      setConfirmDelete(false);
     }
   }
 
@@ -227,6 +247,7 @@ export function OrgDetailPage() {
 
   async function handleDecline() {
     if (declining()) return;
+    setDeclineError(null);
     setDeclining(true);
     const handle = params.handle;
     try {
@@ -251,7 +272,9 @@ export function OrgDetailPage() {
       // 403: not the owner. 409: created here, or received over 30 days ago.
       const status = statusOf(err);
       if (status === 403 || status === 409) setDeclineRefused(true);
-      else toast.error(`Couldn't decline the organisation. ${describeAuthError(err)}`);
+      else if (stillOn(handle)) {
+        setDeclineError(`Couldn't decline the organisation. ${describeAuthError(err)}`);
+      }
     } finally {
       setDeclining(false);
     }
@@ -288,6 +311,7 @@ export function OrgDetailPage() {
     const target = removeTarget();
     if (!target || !removeOpen()) return;
     setRemoveOpen(false);
+    setRemoveError(null);
     return removeMember(target.org, target.handle);
   }
 
@@ -301,6 +325,8 @@ export function OrgDetailPage() {
         setRemoveOpen(false);
         if (!deleting()) setConfirmDelete(false);
         if (!saving()) setShowEdit(false);
+        setRemoveError(null);
+        setDeclineError(null);
       },
       { defer: true },
     ),
@@ -325,7 +351,9 @@ export function OrgDetailPage() {
           );
           suggestions.invalidate();
         } catch (err) {
-          toast.error(`Couldn't remove @${profileHandle}. ${describeAuthError(err)}`);
+          if (stillOn(handle)) {
+            setRemoveError(`Couldn't remove @${profileHandle}. ${describeAuthError(err)}`);
+          }
         }
       },
     );
@@ -415,6 +443,13 @@ export function OrgDetailPage() {
                     If you decline, it passes to its next admin or member, or is deleted if there is
                     none, and you leave it.
                   </p>
+                  <Show when={declineError()}>
+                    {(line) => (
+                      <Notice tone="danger" size="inline" alert>
+                        {line()}
+                      </Notice>
+                    )}
+                  </Show>
                   <Button
                     variant="secondary"
                     size="sm"
@@ -432,6 +467,13 @@ export function OrgDetailPage() {
                 <div class="mb-3 flex items-center justify-between">
                   <h2 class="text-foreground text-title font-medium">Members</h2>
                 </div>
+                <Show when={removeError()}>
+                  {(line) => (
+                    <Notice tone="danger" size="inline" alert class="mb-3">
+                      {line()}
+                    </Notice>
+                  )}
+                </Show>
                 <Show
                   when={members.state !== "errored"}
                   fallback={
@@ -520,8 +562,15 @@ export function OrgDetailPage() {
       >
         <ResponsiveDialogContent dismissible={!deleting()}>
           <AuthHeader host="dialog" title="Delete this organisation?" />
-          <div class="p-4">
+          <div class="flex flex-col gap-3 p-4">
             <DialogDescription>This cannot be undone.</DialogDescription>
+            <Show when={deleteError()}>
+              {(line) => (
+                <Notice tone="danger" size="inline" alert>
+                  {line()}
+                </Notice>
+              )}
+            </Show>
           </div>
           <DialogActions onCancel={() => setConfirmDelete(false)} cancelDisabled={deleting()}>
             <Button
@@ -598,6 +647,15 @@ export function OrgDetailPage() {
                   />
                 )}
               </Field>
+              {/* osn-api's refusal names no field, so the line sits above the
+                  buttons it follows. */}
+              <Show when={saveError()}>
+                {(line) => (
+                  <Notice tone="danger" size="inline" alert>
+                    {line()}
+                  </Notice>
+                )}
+              </Show>
             </div>
             <DialogActions onCancel={() => setShowEdit(false)} cancelDisabled={saving()}>
               <Button type="submit" size="sm" class="max-md:h-10" busy={saving()}>
