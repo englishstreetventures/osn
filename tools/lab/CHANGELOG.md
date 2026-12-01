@@ -1,5 +1,11 @@
 # @tools/lab
 
+## 0.3.112
+
+### Patch Changes
+
+- a57ccaa: The prose link story shows the `danger` tone beside `accent` and `muted`.
+
 ## 0.3.111
 
 ### Patch Changes
