@@ -96,13 +96,15 @@ type OsnRecord = Extract<DeletionRecord, { readonly kind: OsnReplayKind }>;
 export const REPLAY_STATEMENT_BUDGET = 40;
 
 /**
- * What each step costs at most, counted from the services: the account's
- * state read; `deleteProfile`'s profile read, two checks, five writes, its
+ * What each step costs at most, counted from the services, charged only to a
+ * step that writes: the account's state read; `deleteProfile`'s profile read, two checks, five writes, its
  * answer and its refusal's read; `cancelErasure`'s read and its six writes;
  * `requestErasure`'s read, its nine writes and its read after a failed batch.
  */
 export const REPLAY_STEP_COST = {
   state: 1,
+  /** Holding the job of a request a later record shows was withdrawn. */
+  hold: 1,
   profile_deleted: 10,
   account_deletion_withdrawn: 7,
   account_deletion_requested: 11,
@@ -233,7 +235,9 @@ const placeHolds = (sinceMs: number, untilMs: number, dryRun: boolean) =>
         db
           .update(deletionJobs)
           .set({
-            replayHold: sql`lower(hex(randomblob(16)))`,
+            // A job a replay of an earlier restore still holds keeps its key,
+            // so a release naming that key still frees it.
+            replayHold: sql`coalesce(${deletionJobs.replayHold}, lower(hex(randomblob(16))))`,
             replaySince: sinceMs,
           })
           .where(placeable(sinceMs, untilMs)),
@@ -330,14 +334,17 @@ interface AccountState {
   readonly profiles: Map<string, boolean>;
 }
 
-/** One statement: the account, its job and its profiles with whether each owns an organisation. */
-const readAccount = (accountId: string) =>
+const MISSING: AccountState = { exists: false, pending: false, job: null, profiles: new Map() };
+
+/** One statement: each account, its job and its profiles with whether each owns an organisation. */
+const readAccounts = (accountIds: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const rows = yield* Effect.tryPromise({
       try: () =>
         db
           .select({
+            id: accounts.id,
             deletedAt: accounts.deletedAt,
             jobAccount: deletionJobs.accountId,
             jobId: deletionJobs.jobId,
@@ -347,39 +354,76 @@ const readAccount = (accountId: string) =>
           })
           .from(accounts)
           .leftJoin(deletionJobs, eq(deletionJobs.accountId, accounts.id))
-          .where(eq(accounts.id, accountId))
-          .limit(1),
+          .where(inArray(accounts.id, jsonEachIn(accountIds))),
       catch: (cause) => new OsnReplayDbError({ cause }),
     });
-    const row = rows[0];
-    if (row === undefined) {
-      return { exists: false, pending: false, job: null, profiles: new Map() } as AccountState;
+    const states = new Map<string, AccountState>();
+    for (const row of rows) {
+      const profiles = new Map<string, boolean>(
+        (JSON.parse(row.profiles ?? "[]") as Array<[string, number]>).map(([id, owns]) => [
+          id,
+          Number(owns) === 1,
+        ]),
+      );
+      states.set(row.id, {
+        exists: true,
+        pending: row.deletedAt !== null,
+        job:
+          row.jobAccount === null || row.hardDeleteAt === null
+            ? null
+            : {
+                jobId: row.jobId,
+                hardDeleteAt: row.hardDeleteAt,
+                purgeStarted: row.purgeStartedAt !== null,
+              },
+        profiles,
+      });
     }
-    const profiles = new Map<string, boolean>(
-      (JSON.parse(row.profiles ?? "[]") as Array<[string, number]>).map(([id, owns]) => [
-        id,
-        Number(owns) === 1,
-      ]),
-    );
-    return {
-      exists: true,
-      pending: row.deletedAt !== null,
-      job:
-        row.jobAccount === null || row.hardDeleteAt === null
-          ? null
-          : {
-              jobId: row.jobId,
-              hardDeleteAt: row.hardDeleteAt,
-              purgeStarted: row.purgeStartedAt !== null,
-            },
-      profiles,
-    } as AccountState;
+    return states;
+  });
+
+/** {@link readAccounts} for one account. */
+const readAccount = (accountId: string) =>
+  readAccounts([accountId]).pipe(Effect.map((states) => states.get(accountId) ?? { ...MISSING }));
+
+/**
+ * Holds the job a request names when a later record, a lost-withdrawal log
+ * line or an unreadable withdrawal shows it was withdrawn: a rerun with new
+ * evidence finds the job an earlier run scheduled standing, unheld. Keeps a
+ * key already set; never holds a job a sweep has claimed. One statement.
+ */
+const holdJob = (accountId: string, jobId: string, sinceMs: number) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const held = yield* Effect.tryPromise({
+      try: () =>
+        db
+          .update(deletionJobs)
+          .set({
+            replayHold: sql`coalesce(${deletionJobs.replayHold}, lower(hex(randomblob(16))))`,
+            replaySince: sinceMs,
+          })
+          .where(
+            and(
+              eq(deletionJobs.accountId, accountId),
+              eq(deletionJobs.jobId, jobId),
+              isNull(deletionJobs.purgeStartedAt),
+            ),
+          ),
+      catch: (cause) => new OsnReplayDbError({ cause }),
+    });
+    return rowsChanged(held);
   });
 
 type Decision =
   | { readonly outcome: "applied" }
   | { readonly outcome: "unchanged" }
-  | { readonly outcome: "refused" | "needs_operator"; readonly reason: OsnReplayReason };
+  | {
+      readonly outcome: "refused" | "needs_operator";
+      readonly reason: OsnReplayReason;
+      /** The request's own job stands unclaimed, and a live call holds it. */
+      readonly holdJob?: string;
+    };
 
 const APPLIED: Decision = { outcome: "applied" };
 const UNCHANGED: Decision = { outcome: "unchanged" };
@@ -413,13 +457,14 @@ function decide(step: Step, state: AccountState, holdBefore: number | null): Dec
     case "account_deletion_requested": {
       if (!("plan" in step)) return UNCHANGED;
       if (step.plan === "superseded" || step.plan === "withdrawn") return UNCHANGED;
-      if (step.plan === "withdrawal_lost") {
-        return { outcome: "needs_operator", reason: "withdrawal_lost" };
-      }
-      // A withdrawal the logs show was lost, or one no one can read, could
-      // have withdrawn this request, whatever the restored rows hold.
-      if (holdBefore !== null && record.at < holdBefore) {
-        return { outcome: "needs_operator", reason: "withdrawal_lost" };
+      // A later record, a withdrawal the logs show was lost, or one no one
+      // can read shows this request may have been withdrawn, whatever the
+      // restored rows hold. Its job, where an earlier run wrote it, is held.
+      if (step.plan === "withdrawal_lost" || (holdBefore !== null && record.at < holdBefore)) {
+        const own = state.job;
+        return own !== null && own.jobId === record.jobId && !own.purgeStarted
+          ? { outcome: "needs_operator", reason: "withdrawal_lost", holdJob: record.jobId }
+          : { outcome: "needs_operator", reason: "withdrawal_lost" };
       }
       if (state.job !== null && state.job.jobId === record.jobId) return UNCHANGED;
       if (state.job !== null) return { outcome: "needs_operator", reason: "other_job" };
@@ -522,8 +567,11 @@ export const replayOsnRecords = (
 
     // The holds go first: a window too large to read, or a bucket that fails
     // to list it, still leaves every job that stood at the restore point held.
+    // Every live call places them, whatever cursor it carries: one statement,
+    // which a job this restore's replay has already held, released or written
+    // never matches. A dry run counts them on its first call.
     let holdsPlaced: number | null = null;
-    if (firstCall) {
+    if (firstCall || !input.dryRun) {
       holdsPlaced = yield* placeHolds(input.sinceMs, input.untilMs, input.dryRun);
       if (holdsPlaced > 0) metricDeletionReplayHolds("placed", holdsPlaced, input.dryRun);
     }
@@ -585,24 +633,25 @@ export const replayOsnRecords = (
 
     let spent = 0;
     let stoppedAt: ReplayCursor | null = null;
-    let accountsTaken = 0;
-    for (const { subject, fromIndex } of pending) {
-      const steps = stepsOf(subject.records);
-      if (input.dryRun) {
-        // A dry run decides an account whole, in one call, on one read.
-        if (accountsTaken >= REPLAY_STATEMENT_BUDGET) {
-          stoppedAt = steps[fromIndex]!.key;
-          break;
-        }
-        accountsTaken += 1;
-        const state = yield* readAccount(subject.id);
-        for (const step of steps.slice(fromIndex))
+    if (input.dryRun) {
+      // A dry run reads every account it has left in one statement and
+      // decides each whole, in one call: it writes nothing, so no read can go
+      // stale before a write.
+      const states = yield* readAccounts(pending.map(({ subject }) => subject.id));
+      for (const { subject, fromIndex } of pending) {
+        const state = states.get(subject.id) ?? { ...MISSING };
+        for (const step of stepsOf(subject.records).slice(fromIndex))
           count(step, subject.id, decide(step, state, holdBefore));
-        continue;
       }
-      const costOf = (step: Step) =>
-        "plan" in step && step.plan !== "schedule" ? 0 : REPLAY_STEP_COST[step.record.kind];
-      if (spent + REPLAY_STEP_COST.state + costOf(steps[fromIndex]!) > REPLAY_STATEMENT_BUDGET) {
+    }
+    for (const { subject, fromIndex } of input.dryRun ? [] : pending) {
+      const steps = stepsOf(subject.records);
+      // Room for the account's read and its most costly write, so a call
+      // always moves on.
+      if (
+        spent + REPLAY_STEP_COST.state + REPLAY_STEP_COST.account_deletion_requested >
+        REPLAY_STATEMENT_BUDGET
+      ) {
         stoppedAt = steps[fromIndex]!.key;
         break;
       }
@@ -610,14 +659,26 @@ export const replayOsnRecords = (
       let state = yield* readAccount(subject.id);
       for (let index = fromIndex; index < steps.length; index += 1) {
         const step = steps[index]!;
-        const cost = costOf(step);
+        // Decided first, in memory: a step that writes nothing costs nothing.
+        const decision = decide(step, state, holdBefore);
+        const holding = decision.outcome === "needs_operator" ? decision.holdJob : undefined;
+        const cost =
+          decision.outcome === "applied"
+            ? REPLAY_STEP_COST[step.record.kind]
+            : holding === undefined
+              ? 0
+              : REPLAY_STEP_COST.hold;
         if (spent + cost > REPLAY_STATEMENT_BUDGET) {
+          // The next call reads the account again and decides afresh.
           stoppedAt = step.key;
           break;
         }
         spent += cost;
-        const decision = decide(step, state, holdBefore);
         if (decision.outcome !== "applied") {
+          if (holding !== undefined) {
+            const placed = yield* holdJob(subject.id, holding, input.sinceMs);
+            if (placed > 0) metricDeletionReplayHolds("placed", placed, false);
+          }
           count(step, subject.id, decision);
           continue;
         }

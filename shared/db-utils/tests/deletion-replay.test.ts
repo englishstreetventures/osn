@@ -63,6 +63,7 @@ describe("the window", () => {
   it("runs from a minute before the restore point to just before the restore finished", async () => {
     const { bucket } = await withRecords([
       erased(SINCE - 61_000, "acc_before"),
+      erased(SINCE - 60_000, "acc_edge"),
       erased(SINCE - 30_000, "acc_lookback"),
       erased(SINCE, "acc_at"),
       erased(UNTIL - 1, "acc_last"),
@@ -73,6 +74,7 @@ describe("the window", () => {
     ]);
     const window = await run(readReplayWindow(bucket, BOUNDS));
     expect(window.map((entry) => accountOf(entry.record))).toEqual([
+      "acc_edge",
       "acc_lookback",
       "acc_at",
       "acc_last",
@@ -297,6 +299,20 @@ describe("the operator's lists", () => {
     puts = 0;
     expect((await run(updateOperatorList(counting, key, later))).written).toBe(false);
     expect(puts).toBe(0);
+  });
+
+  it("answers not written when a run's first write fails", async () => {
+    const bucket = memoryDeletionRecordBucket();
+    const failing = { ...bucket, put: () => Promise.reject(new Error("r2 down")) };
+    expect(
+      await run(
+        updateOperatorList(failing, operatorListKey(SINCE, RUN), {
+          fresh: true,
+          evaluated: ["k1"],
+          entries: [entry("k1")],
+        }),
+      ),
+    ).toEqual({ written: false, count: 0 });
   });
 
   it("writes the holds list whole, and answers false when the bucket fails", async () => {

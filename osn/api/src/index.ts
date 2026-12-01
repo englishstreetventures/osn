@@ -417,8 +417,13 @@ export const handler: OsnWorkerHandler = {
     // brought back (`wiki/compliance/backup-dr.md`). A bucket that fails, or
     // does not answer within 5 seconds, stops them too. Only those two sweeps
     // wait on the answer; every other sweep starts at once.
+    // A deployed tier that lost its bucket binding reads as a bucket that
+    // cannot answer: stopped. Only a local run, which binds none, sweeps.
+    const stopBucket =
+      env.DELETION_RECORDS ??
+      (isNonLocal(env) ? { head: () => Promise.reject(new Error("no bucket bound")) } : undefined);
     const stopped: Promise<boolean> = runOsn(
-      sweepStopState(env.DELETION_RECORDS, Date.now()).pipe(
+      sweepStopState(stopBucket, Date.now()).pipe(
         Effect.tap((stop) =>
           !stop.stopped
             ? Effect.void

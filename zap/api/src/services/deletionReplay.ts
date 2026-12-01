@@ -1,3 +1,4 @@
+import { jsonEachIn } from "@shared/db-utils";
 /**
  * Applies zap-api's deletion records again after a restore of its database.
  *
@@ -34,7 +35,7 @@ import {
 } from "@shared/db-utils/deletion-replay";
 import { zapAccountPurges } from "@zap/db/schema";
 import { Db } from "@zap/db/service";
-import { eq } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { metricDeletionReplayRecord } from "../metrics";
@@ -51,8 +52,12 @@ type ZapRecord = Extract<DeletionRecord, { readonly kind: ZapReplayKind }>;
  */
 export const ZAP_REPLAY_STATEMENT_BUDGET = 40;
 
-/** What one account costs: `purgeAccount`'s read, a batch of at most six, its last read; or a dry run's one read. */
-export const ZAP_REPLAY_STEP_COST = { live: 8, dry: 1 } as const;
+/**
+ * What one account costs a live call: `purgeAccount`'s read, a batch of at
+ * most six, its last read; one statement when its ledger already shows the
+ * account erased. A dry run reads every account in one statement.
+ */
+export const ZAP_REPLAY_STEP_COST = { live: 8, erasedBefore: 1 } as const;
 
 export class ZapReplayDbError extends Data.TaggedError("ZapReplayDbError")<{
   readonly cause: unknown;
@@ -87,8 +92,8 @@ export interface ZapReplayResult {
 const isZapRecord = (record: DeletionRecord): record is ZapRecord =>
   record.kind === "account_erased";
 
-/** Whether Zap's ledger shows the account erased: one statement. */
-const erasedBefore = (accountId: string) =>
+/** The accounts Zap's ledger shows erased, of `accountIds`: one statement. */
+const erasedBefore = (accountIds: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
     const rows = yield* Effect.tryPromise({
@@ -96,11 +101,10 @@ const erasedBefore = (accountId: string) =>
         db
           .select({ accountId: zapAccountPurges.accountId })
           .from(zapAccountPurges)
-          .where(eq(zapAccountPurges.accountId, accountId))
-          .limit(1),
+          .where(inArray(zapAccountPurges.accountId, jsonEachIn(accountIds))),
       catch: (cause) => new ZapReplayDbError({ cause }),
     });
-    return rows.length > 0;
+    return new Set(rows.map((row) => row.accountId));
   });
 
 /**
@@ -147,24 +151,33 @@ export const replayZapRecords = (
       }
     }
 
-    const cost = input.dryRun ? ZAP_REPLAY_STEP_COST.dry : ZAP_REPLAY_STEP_COST.live;
+    // A dry run reads the ledger for every account it has left in one
+    // statement, and decides each in one call: it writes nothing.
+    const erased = input.dryRun
+      ? yield* erasedBefore(pending.map(({ subject }) => subject.id))
+      : new Set<string>();
     let spent = 0;
     let stoppedAt: ReplayCursor | null = null;
     for (const { subject, fromIndex } of pending) {
-      if (spent + cost > ZAP_REPLAY_STATEMENT_BUDGET) {
-        stoppedAt = subject.records[fromIndex]!.key;
-        break;
+      let applied: boolean;
+      if (input.dryRun) {
+        applied = !erased.has(subject.id);
+      } else {
+        // Room for the most an erasure costs, so a call never passes the budget.
+        if (spent + ZAP_REPLAY_STEP_COST.live > ZAP_REPLAY_STATEMENT_BUDGET) {
+          stoppedAt = subject.records[fromIndex]!.key;
+          break;
+        }
+        // Every profile any of the account's records names: each erasure call
+        // named the account's profiles as osn-api read them then.
+        const profileIds = [...new Set(subject.records.flatMap((r) => r.record.profileIds))];
+        const alreadyProcessed = yield* purgeAccount(subject.id, profileIds).pipe(
+          Effect.map((result) => result.alreadyProcessed),
+          Effect.mapError((cause: ZapErasureDbError) => new ZapReplayDbError({ cause })),
+        );
+        spent += alreadyProcessed ? ZAP_REPLAY_STEP_COST.erasedBefore : ZAP_REPLAY_STEP_COST.live;
+        applied = !alreadyProcessed;
       }
-      spent += cost;
-      // Every profile any of the account's records names: each erasure call
-      // named the account's profiles as osn-api read them then.
-      const profileIds = [...new Set(subject.records.flatMap((r) => r.record.profileIds))];
-      const applied = input.dryRun
-        ? !(yield* erasedBefore(subject.id))
-        : !(yield* purgeAccount(subject.id, profileIds).pipe(
-            Effect.map((result) => result.alreadyProcessed),
-            Effect.mapError((cause: ZapErasureDbError) => new ZapReplayDbError({ cause })),
-          ));
       // The account's newest record carries what the erasure did; its
       // earlier records, one erasure asked for again, change nothing more.
       const records = subject.records.slice(fromIndex);

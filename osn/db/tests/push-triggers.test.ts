@@ -47,6 +47,8 @@ it("a database built by db:push, then pushed again, refuses a member role outsid
         "accounts_email_lower_case_update",
         "deletion_jobs_delete_everything_no_choices",
         "deletion_jobs_delete_everything_no_choices_update",
+        "deletion_jobs_replay_hold_shape",
+        "deletion_jobs_replay_hold_shape_update",
         "organisation_members_role_known",
         "organisation_members_role_known_update",
         "sessions_restriction_known",
