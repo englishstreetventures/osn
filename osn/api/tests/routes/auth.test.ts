@@ -2042,7 +2042,8 @@ describe("auth routes", () => {
       expect(json.sessions).toHaveLength(1);
       expect(json.sessions[0]!.isCurrent).toBe(true);
       expect(json.sessions[0]!.id).toMatch(/^[0-9a-f]{16}$/);
-      // The response schema carries the sign-in time through, and nothing else.
+      // Exactly these keys: the sign-in time comes through, and nothing more
+      // about the session (its full hash, an address, the row's `created_at`).
       expect(Object.keys(json.sessions[0]!).toSorted()).toEqual([
         "expiresAt",
         "id",
