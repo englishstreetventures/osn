@@ -3,7 +3,8 @@ description: >-
   Node and Bun, the dependencies except the infra packages, and the Chromium
   build tools/e2e's pinned @playwright/test wants, with its system libraries.
   Shared by the E2E job in ci.yml, the E2E determinism job in
-  e2e-repro.yml and the E2E Stripe test mode job, so they install alike.
+  e2e-repro.yml, the E2E Stripe test mode job and the E2E perf job, so they
+  install alike.
   Runs after actions/checkout.
 
 inputs:

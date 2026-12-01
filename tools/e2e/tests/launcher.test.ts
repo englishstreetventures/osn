@@ -4,8 +4,8 @@ import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { clockReaches, prepareRun } from "../src/launcher";
-import { baseEnv } from "../src/stack";
+import { clockReaches, prepareRun, stackSpecs } from "../src/launcher";
+import { appSpecs, baseEnv } from "../src/stack";
 
 // The clock reaching both runtimes is what keeps the seeded RSVP deadline open
 // and "starts in the future" true on every run, whatever the real date.
@@ -70,5 +70,35 @@ describe("prepareRun", () => {
     expect(await prepareRun({ osnApi: port }, dir, [join(dir, "state")])).toEqual([]);
     expect(existsSync(sentinel)).toBe(false);
     expect(existsSync(join(dir, "state"))).toBe(true);
+  });
+});
+
+describe("stackSpecs", () => {
+  test("with no options it boots the stack's own specs, every app", () => {
+    expect(stackSpecs(undefined, undefined, {})).toEqual(appSpecs());
+  });
+
+  test("a run's rewrite is what boots, and its apps are picked from the rewritten specs", () => {
+    const specs = stackSpecs(undefined, undefined, {
+      apps: new Set(["osnApi", "cireHost"]),
+      specs: (all) =>
+        all.map((spec) =>
+          spec.name === "cireHost" ? { ...spec, command: ["serve", "built"] } : spec,
+        ),
+    });
+    expect(specs.map((spec) => spec.name)).toEqual(["osnApi", "cireHost"]);
+    expect(specs.find((spec) => spec.name === "cireHost")?.command).toEqual(["serve", "built"]);
+  });
+
+  test("the rewrite sees every spec, not only the apps the run boots", () => {
+    let seen: string[] = [];
+    stackSpecs(undefined, undefined, {
+      apps: new Set(["osnApi"]),
+      specs: (all) => {
+        seen = all.map((spec) => spec.name);
+        return all;
+      },
+    });
+    expect(seen).toEqual(appSpecs().map((spec) => spec.name));
   });
 });

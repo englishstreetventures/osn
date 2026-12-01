@@ -1,0 +1,59 @@
+name: E2E perf
+
+# How long the organiser portal's Guests views take to draw
+# (`bun run test:e2e:perf`, tools/e2e/src/perf-launcher.ts): every move
+# between Households, Edit and RSVPs, and the interactions inside them, timed
+# from input to the next paint in a Chrome trace, against a production build of
+# the portal and the dev seed's 199 households.
+#
+# Record only (`PERF_GATE=0`): a shared runner's timings move from night to
+# night, so a slow night is no failure. Every other check in the flow still
+# fails the run. The timings, and the median run's trace of each step, are in
+# the artifact's `perf/` folder; a local run gates them.
+#
+# It runs daily and by hand, never on a pull request, a push or a merge-queue
+# group, and is not a required check. It holds no secret and deploys nothing.
+on:
+  schedule:
+    # 05:17 UTC daily, off the hour that every scheduled workflow asks for.
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+# Reads the checkout and uploads an artifact; nothing else.
+permissions:
+  contents: read
+
+jobs:
+  perf:
+    name: E2E perf
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: e2e-perf
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/e2e-setup
+
+      - name: Time the Guests views
+        timeout-minutes: 20
+        env:
+          PERF_GATE: "0"
+        run: bun run test:e2e:perf
+
+      # timings.json and the median traces under perf/, results.json,
+      # the final screenshot and the servers' logs; on failure too.
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-perf-artifacts
+          path: e2e-artifacts/
+          if-no-files-found: warn
+          retention-days: 14

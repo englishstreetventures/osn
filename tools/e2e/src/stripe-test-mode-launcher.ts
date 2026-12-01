@@ -20,7 +20,7 @@
  * With no flag it runs:
  *  1. The same key and account check; a refusal stops it before any port
  *     check or process.
- *  2. The suite clock starts at the real now: `E2E_STRIPE_CLOCK_T0` is set
+ *  2. The suite clock starts at the real now: `E2E_REAL_CLOCK_T0` is set
  *     before `config.ts` first loads, and the run refuses to go on unless the
  *     loaded clock agrees. Stripe refuses a Checkout session that closes
  *     before real now plus 30 minutes, and cire-api an event signed more than
@@ -254,7 +254,7 @@ async function run(env: Env): Promise<number> {
   }
 
   const realStart = Date.now();
-  process.env["E2E_STRIPE_CLOCK_T0"] = String(realStart);
+  process.env["E2E_REAL_CLOCK_T0"] = String(realStart);
   const config = await import("./config");
   if (Math.abs(config.CLOCK_T0 - Date.now()) > CLOCK_SLACK_MS) {
     say(
