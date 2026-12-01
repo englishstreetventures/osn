@@ -5,26 +5,27 @@
  * events: a phone's tap shows a message's time and a mouse click does not; the
  * keyboard moves through the messages as one tab stop and opens a message's
  * info; a right-click opens it unless the words were already selected or the
- * pointer was a finger; the menu's lazy module never trips the boundary a
- * portal wraps its view in. Then what it paints: every word at 4.5:1 on the
- * two grounds a thread sits on (the host's bare page, the vendor's card), the
- * reply box and its button at one height and the box's corner — for both of
- * the composer's looks, the 34px field the portals draw and the 36px pill
- * `COMPOSER_SIZE` switches them to — the button's arrival on a transition list
- * that leaves its focus ring alone, and that ring drawn whole once the button
- * has arrived.
+ * pointer was a finger, and its Copy text leads with the copy glyph; the
+ * menu's lazy module never trips the boundary a portal wraps its view in.
+ * Then what it paints: every word at 4.5:1 on the two grounds a thread sits
+ * on (the host's bare page, the vendor's card), the reply box and its button
+ * at one height and the box's corner — for both of the composer's looks, the
+ * 34px field the portals draw and the 36px pill `COMPOSER_SIZE` switches them
+ * to — the button's arrival on a transition list that leaves its focus ring
+ * alone, and that ring drawn whole once the button has arrived.
  */
 
 import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal, Suspense, type JSX } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import { cardClass } from "../src/card";
 import { clockTime } from "../src/lib/message-time";
 import MessageComposer, { COMPOSER_SIZE, type ComposerSize } from "../src/message-composer";
 import MessageThread, { type MessageThreadItem } from "../src/message-thread";
+import { expectCopyGlyph } from "./test-support/copy-glyph";
 import { inkRatio } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
@@ -337,6 +338,33 @@ describe("MessageThread under a pointer and a finger", () => {
     await menuOpens();
     expect(fallbacks).toBe(0);
   });
+});
+
+describe("MessageThread's Copy text", () => {
+  for (const ramp of RAMPS) {
+    it(`leads with the copy glyph (${ramp})`, async () => {
+      // The menu portals to <body>, so the ramp goes on the root.
+      if (ramp === "light") document.documentElement.dataset.ramp = "light";
+      try {
+        render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+        const theirs = row("We'd be about 120 guests.");
+        await primeMenu(theirs);
+        await userEvent.click(theirs, { button: "right" });
+        const panel = await menuOpens();
+        // Measured once the panel's pop has settled: mid-scale, it is smaller.
+        await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+        expectCopyGlyph(screen.getByRole("menuitem", { name: "Copy text" }), "Copy text");
+        await page.screenshot({
+          path: `__screenshots__/message-thread.browser.test.tsx/copy-text-${ramp}.png`,
+          element: panel,
+        });
+        await userEvent.keyboard("{Escape}");
+        await waitFor(() => expect(menu()).toBeNull());
+      } finally {
+        delete document.documentElement.dataset.ramp;
+      }
+    });
+  }
 });
 
 describe("MessageThread to a screen reader", () => {

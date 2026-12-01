@@ -1,5 +1,6 @@
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
+import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import {
   Dialog,
   DialogContent,
@@ -8,7 +9,7 @@ import {
   DialogClose,
 } from "@shared/ui/ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Show, type JSX } from "solid-js";
 
 import { recordShareInvoked } from "../lib/rsvps";
 import { withShareSource, type ShareSource } from "../lib/shareSource";
@@ -17,6 +18,12 @@ import { createIsMobile } from "../lib/useIsMobile";
 interface Destination {
   id: ShareSource;
   label: string;
+  /**
+   * The glyph that leads the label, hidden from assistive technology. Only a
+   * row whose whole job is to copy has one: the copy glyph, as every copy
+   * action in every product leads with it.
+   */
+  glyph?: () => JSX.Element;
   /**
    * Async because some destinations need to await `navigator.clipboard`
    * or `navigator.share`. Returns true if the user-visible action
@@ -90,6 +97,7 @@ const DESTINATIONS: Destination[] = [
   {
     id: "copy_link",
     label: "Copy link",
+    glyph: () => <CopyGlyph />,
     handle: async (url) => {
       const ok = await copyToClipboard(url);
       if (ok) toast.success("Link copied");
@@ -169,8 +177,9 @@ export function ShareEventButton(props: ShareEventButtonProps) {
             onClick={() => {
               void pick(dest);
             }}
-            class="border-border/60 bg-card hover:bg-accent text-foreground rounded-md border px-3 py-2 text-left text-sm transition-colors"
+            class="border-border/60 bg-card hover:bg-accent text-foreground flex items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition-[color,background-color,border-color] duration-(--ui-dur-fast) ease-(--ui-ease-out)"
           >
+            {dest.glyph?.()}
             {dest.label}
           </button>
         )}

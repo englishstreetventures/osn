@@ -92,6 +92,7 @@ shared/ui/src/
     ├── choice.ts           ← the boxes, the row rule and the note slot Checkbox, RadioGroupItem and Switch share
     ├── chip.tsx            ← Chip
     ├── control.ts          ← controlClass, sizes, fills, faces, heights — the box Input, Textarea and Select share
+    ├── copy-glyph.tsx      ← CopyGlyph — the mark that leads every copy action's words
     ├── dialog.tsx          ← Dialog, DialogContent, … (Kobalte)
     ├── dropdown-menu.tsx   ← DropdownMenu, its items, checkbox, radio and link rows, DropdownMenuHandle (Kobalte)
     ├── empty-state.tsx     ← EmptyState
@@ -340,6 +341,49 @@ the reader. Nothing else reaches the `<span>`, typed or spread — no handler, n
 markup, no `aria-hidden`, `hidden` or `aria-label`, and no `title`: a badge that
 needs explaining sits in `Tooltip` (below). A chip that has to be pressed is a
 `Button`.
+
+### `CopyGlyph` — the mark every copy action leads with
+
+`<CopyGlyph tone class>` is the copy glyph — two overlapping rounded squares,
+lucide's `copy` (lucide-solid 1.66.0) at a 1.75 stroke — in
+[copy-glyph.tsx](../../shared/ui/src/ui/copy-glyph.tsx). Every button or menu
+row that copies to the clipboard, in every product, leads its words with it:
+
+| Where | Control | Drawn by | Ink |
+| --- | --- | --- | --- |
+| `@osn/auth-ui` (in Musubi's Settings) | `RecoveryCodesView`'s Copy, `TotpView`'s Copy ("Copy setup key") | `CopyGlyph tone="tertiary"` | Musubi's resting icon, `--subtle` |
+| `@cire/ui` (both portals' threads) | the message info menu's "Copy text" | `CopyGlyph` | the row's own |
+| `@pulse/web` | the share sheet's "Copy link" | `CopyGlyph` | the button's own |
+| `@cire/host` | the invite builder's "Copy message" / "Copy template", the narrow household menu's "Copy message" | lucide's `Copy` itself, the portal's icon set | the control's own |
+
+It is 14px, the size each product draws a glyph beside its words at (cire's
+download pill, Musubi's rail, pulse's explore bar), 8px before them: a
+`Button`'s own gap, or a menu row's `span` of glyph and words with
+`flex items-center gap-2`, as cire's invite-builder menu leads a hidden
+section. A glyph alone in an icon button, as the cire household bar's Copy
+message, is 16px and drawn by its own icon set. `tone` is `current`, the
+default, the control's own ink, so the glyph fades with a disabled control and
+turns with a highlighted row; or `tertiary`, the contract's resting-icon ink,
+for a host whose icons rest lighter than their words. It takes `width` and
+`height` 14 as a floor where no stylesheet reaches it, and is always
+`aria-hidden`: the words, or the control's `aria-label`, name it. It takes a
+layout `class` and `tone` and nothing else, unlike the `SafeProps` spread of
+§Adding a new component: nothing else about the glyph is the caller's.
+
+Two kinds of test hold it. `cire/host/tests/components/copy-glyph.test.tsx`
+renders it beside lucide's own `Copy` — the host portal depends on both — and
+fails when their shapes, frame, stroke or hidden state differ, as a lucide
+upgrade that redraws `copy` would. Each control's own browser test holds the
+glyph where it is drawn: its first `svg`, hidden, 14px at stroke 1.75, 8px
+before its words and centred on their line, through `expectCopyGlyph` (one
+file, `tests/test-support/copy-glyph.ts`, in each of `musubi/social`,
+`cire/host`, `cire/ui` and `pulse/web`), and shoots it in both themes:
+`TotpPanel.browser.test.tsx` and `SettingsPage.recovery-codes.browser.test.tsx`
+in Musubi, `InviteMessageCopy.browser.test.tsx` and
+`GuestTable.compact.browser.test.tsx` in cire's host,
+`message-thread.browser.test.tsx` in `@cire/ui`, and
+`share-sheet-copy-link.browser.test.tsx` in pulse. The controls' accessible
+names are held by the tests that already find them by name.
 
 ### `Tooltip` — a label that explains itself on hover
 

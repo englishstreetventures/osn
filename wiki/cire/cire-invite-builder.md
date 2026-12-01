@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-01
 ---
 # Cire invite builder
 
@@ -1376,8 +1376,8 @@ codes changed and neither counts as sent
 
 **The invite message copies a household's message.** Under the first-line
 field sit a household picker, a preview of the composed message and a copy
-button (`InviteMessageCopy`), so an organiser can send the message without
-leaving the Invite module:
+button led by the copy glyph (`InviteMessageCopy`; [[component-library#`CopyGlyph` — the mark every copy action leads with]]),
+so an organiser can send the message without leaving the Invite module:
 
 - **Which households.** Read fresh from `GET /households` the first time Codes
   is shown in a builder mount, not from the households cache: a deactivation in

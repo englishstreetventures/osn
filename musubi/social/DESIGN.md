@@ -346,7 +346,11 @@ draws it as this tag in place of a Sign out, the owner's D20 A).
 
 ## Icons
 
-- **14px** (`h-3.5 w-3.5`) — sidebar navigation icons
+- **14px** (`h-3.5 w-3.5`) — sidebar navigation icons, and the copy glyph
+  that leads a Copy button's word in Settings → Security (the recovery codes'
+  and the setup key's, `@osn/auth-ui`'s), `@shared/ui`'s `CopyGlyph` at
+  `tone="tertiary"`: the resting icon's `--subtle`, 8px before the word,
+  which keeps the button's ink
 - **20px** (`h-5 w-5`) — card / content icons (row chevrons, etc.) and the
   mobile bottom-tab-bar icons
 - Inline SVG, `stroke="currentColor"`. A resting icon takes `text-subtle`; the

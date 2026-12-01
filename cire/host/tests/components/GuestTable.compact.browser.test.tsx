@@ -1,8 +1,9 @@
 import { cleanup, render, screen, within } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { userEvent } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
+import { expectCopyGlyph } from "../test-support/copy-glyph";
 
 /**
  * The household list's narrow layout: each household's actions in one "⋯"
@@ -19,7 +20,9 @@ import "../../src/styles/global.css";
  * One menu serves every household: each "⋯" is a plain button that opens it
  * for its own household, so the list mounts one menu however long it is. The
  * keyboard opens it as Kobalte's own trigger would, on its first item, and
- * closing gives focus back to the "⋯" that opened it.
+ * closing gives focus back to the "⋯" that opened it. Copy message leads with
+ * the copy glyph, as every copy action does; the other rows keep their words
+ * alone.
  *
  * The factories are written literally: the shared-factory idiom in
  * `test-support/mocks.ts` does not resolve in the browser project.
@@ -317,4 +320,33 @@ describe("the one household menu", () => {
       ).toBeNull();
     }
   });
+
+  it.each(["dark", "light"])(
+    "leads Copy message with the copy glyph, and no other row (%s)",
+    async (theme) => {
+      document.documentElement.dataset.theme = theme;
+      try {
+        await page.viewport(390, 700);
+        await mount(true);
+        await menuOf("Sharma");
+        const menu = screen.getByRole("menu", { name: "Actions for Sharma" });
+        const copy = within(menu).getByRole("menuitem", { name: "Copy message" });
+        await vi.waitFor(() => expect(copy.hasAttribute("data-disabled")).toBe(false));
+        // Measured once the panel's pop has settled: mid-scale, it is smaller.
+        await Promise.all(document.getAnimations().map((a) => a.finished.catch(() => {})));
+        expectCopyGlyph(copy, "Copy message");
+        const glyphed = within(menu)
+          .getAllByRole("menuitem")
+          .filter((item) => item.querySelector("svg"));
+        expect(glyphed).toEqual([copy]);
+        await page.screenshot({
+          path: `__screenshots__/GuestTable.compact.browser.test.tsx/menu-copy-message-${theme}.png`,
+          element: menu,
+        });
+        await closeMenu();
+      } finally {
+        delete document.documentElement.dataset.theme;
+      }
+    },
+  );
 });

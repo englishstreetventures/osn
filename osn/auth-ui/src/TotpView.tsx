@@ -8,6 +8,7 @@ import {
 } from "@osn/client";
 import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
+import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { labelVariants } from "@shared/ui/ui/label";
@@ -449,6 +450,7 @@ export function TotpView(props: TotpViewProps) {
                   onClick={copyKey}
                   aria-label="Copy setup key"
                 >
+                  <CopyGlyph tone="tertiary" />
                   Copy
                 </Button>
                 <output

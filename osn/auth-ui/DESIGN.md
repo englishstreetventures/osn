@@ -330,8 +330,8 @@ As built:
   padding="sm"`, of `font-ui-mono`: one column below `md` and two from it,
   each code on one line (`whitespace-nowrap`), the list `translate="no"`. A
   code is 19 characters, about 148px at Musubi's 13px, which two columns at
-  390px cannot hold. Under the well, Copy and "Download .txt" (`outline`)
-  sit in a wrapping row, and under the row the copy's live region holds a
+  390px cannot hold. Under the well, Copy, led by the copy glyph, and
+  "Download .txt" (`outline`) sit in a wrapping row, and under the row the copy's live region holds a
   line of its own (`min-h-lh`), empty until "Copied" arrives in the
   secondary ink at the body size, so nothing under it moves as the word
   comes and goes; the "I've saved these
@@ -353,8 +353,15 @@ As built:
   size, so the step needs no held line under it and nothing moves as the
   word comes and goes. A refused copy's line sits between the key and Copy,
   12px from each, as `RecoveryCodesView`'s does between its well and its
-  buttons (§7). Confirm and Cancel, under the code boxes, are Button's
-  default size, 40px tall below `md` (`max-md:h-10`).
+  buttons (§7). "Download .txt" keeps its words alone: no shared part draws
+  a download glyph. Both views' Copy leads its word with the copy glyph every
+  product's copy action draws, `@shared/ui`'s `CopyGlyph`: 14px, 8px before
+  the word (Button's own gap), hidden from assistive technology, in Musubi's
+  resting-icon ink (`tone="tertiary"`, the host's `--subtle`;
+  `musubi/social/DESIGN.md` §Icons) while the word keeps the button's
+  (`wiki/shared/component-library.md` §`CopyGlyph`). Confirm and Cancel,
+  under the code boxes, are Button's default size, 40px tall below `md`
+  (`max-md:h-10`).
 - **A first load's placeholder** stands for one row whose words take one
   line each (`RowPlaceholder`, internal): 92px from `md` (three 18px lines
   in Musubi) and 144px below it, where the 40px actions sit under the words.
@@ -501,8 +508,8 @@ besides the default:
 | `ViewStep`, `StepLink`, `SwitchLine`, `NoPasskeyHelp` (`src/ViewParts.tsx`, internal) | Button, Notice; `DialogActions`                                                                                                           | `link`; `link` at `inline` (`SwitchLine`)                                                                                     |
 | `DialogActions` (`src/DialogActions.tsx`, exported for the host's own dialogs)        | Button, Dialog (`DialogFooter`)                                                                                                           | `secondary` (a dialog's Cancel, as every dialog's dismiss button)                                                             |
 | `PasskeysView`                                                                        | Button, Card, Input, Notice, NoticeAction (through `LoadFailed`), Skeleton                                                                                                     | `outline`, `ghost`                                                                                                            |
-| `TotpView`                                                                            | Button, Card, Field, Input, Notice, NoticeAction (through `LoadFailed`), OtpInput, QrCode, Skeleton                                                                            | `outline`, `ghost`                                                                                                            |
-| `RecoveryCodesView`                                                                   | Button, Card, Checkbox, Dialog (two sheets), Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                                     | `outline` (Copy, "Download .txt"), `secondary` (Generate once a set may exist; a dialog's Cancel)                             |
+| `TotpView`                                                                            | Button, Card, CopyGlyph, Field, Input, Notice, NoticeAction (through `LoadFailed`), OtpInput, QrCode, Skeleton                                                                 | `outline`, `ghost`                                                                                                            |
+| `RecoveryCodesView`                                                                   | Button, Card, Checkbox, CopyGlyph, Dialog (two sheets), Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                          | `outline` (Copy, "Download .txt"), `secondary` (Generate once a set may exist; a dialog's Cancel)                             |
 | `SessionsView`                                                                        | Button, Card, Chip, Dialog, `DialogDescription`, Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                                                                                                            | `outline`, `destructive` (the sheet's "Sign out everywhere else"), `secondary` (the sheet's Cancel) |
 | `SecurityEventsBanner`                                                                | Button, Notice                                                                                                                            | `outline`; `link` at `inline` (through `buttonVariants`, the footer's link) |
 | `ChangeEmailForm`                                                                     | Button, Field, Input, Notice; `CheckEmailView` for the new address's link, `StepUpDialog`                                                 | —                                                                                                                             |
