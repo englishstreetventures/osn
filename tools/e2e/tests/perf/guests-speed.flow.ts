@@ -58,15 +58,17 @@ const TAB: Record<View, string> = { households: "Households", edit: "Edit", rsvp
 
 /**
  * Each move's gate, in ms: half its median before the views were drawn near
- * the screen (d35acec0b), measured on this harness. `null`: recorded, not gated.
+ * the screen (d35acec0b), measured on this harness on 2026-12-01 at 1440×900
+ * on an M-series Mac. The d35acec0b medians, in the order below: 246.1,
+ * 333.2, 78.3, 469.5, 186.2, 64.6.
  */
-const GATES: Record<string, number | null> = {
-  "rsvps to households": null,
-  "households to edit": null,
-  "edit to rsvps": null,
-  "rsvps to edit": null,
-  "edit to households": null,
-  "households to rsvps": null,
+const GATES: Record<string, number> = {
+  "rsvps to households": 123,
+  "households to edit": 166.6,
+  "edit to rsvps": 39.1,
+  "rsvps to edit": 234.7,
+  "edit to households": 93.1,
+  "households to rsvps": 32.3,
 };
 
 /** The six moves, in the order a round makes them: it starts and ends on RSVPs. */
@@ -138,6 +140,36 @@ test("cire-guests-speed", async ({ page, flow }) => {
     page.waitForFunction(
       ([mark, t0]) => performance.getEntriesByName(mark).some((e) => e.startTime > t0),
       [name, since] as const,
+    );
+
+  /**
+   * The first six `selector`s in the page, as text: the list's first rows
+   * once the page is at its top. A search for "w" changes them (the wedding's
+   * first household holds no "w", and its fourth guest none either); clearing
+   * the search puts them back. Read from those rows alone: rows further down
+   * are drawn and dropped as a list drawn near the screen settles, which says
+   * nothing about the search.
+   */
+  const FIRST_ROWS = 6;
+  const firstText = (selector: string) =>
+    page.evaluate(
+      ([sel, n]) =>
+        [...document.querySelectorAll(sel)]
+          .slice(0, n)
+          .map((el) => el.getAttribute("aria-label") ?? el.textContent)
+          .join("\n"),
+      [selector, FIRST_ROWS] as const,
+    );
+  const firstIs = (selector: string, text: string, is: boolean) =>
+    page.waitForFunction(
+      ([sel, n, want, same]) => {
+        const now = [...document.querySelectorAll(sel)]
+          .slice(0, n)
+          .map((el) => el.getAttribute("aria-label") ?? el.textContent)
+          .join("\n");
+        return now !== "" && (now === want) === same;
+      },
+      [selector, FIRST_ROWS, text, is] as const,
     );
 
   /** At least `n` of `selector` drawn and not in a loading outline. */
@@ -254,17 +286,17 @@ test("cire-guests-speed", async ({ page, flow }) => {
     // Households: one key in the search, its list drawn once the debounce ends.
     await visit("households");
     const householdSearch = page.getByRole("searchbox", { name: "Search guests" });
+    const BARS = "[data-household-bar]";
+    const firstHousehold = await firstText(BARS);
     for (let run = 0; run < ROUNDS; run += 1) {
       await householdSearch.click();
-      const t0 = await pageNow();
       await householdSearch.fill("");
-      if (run > 0) await markAfter("perf:list-changed", t0);
-      const t1 = await pageNow();
+      await firstIs(BARS, firstHousehold, true);
       await timed(
         "households search key",
         "keydown",
         () => householdSearch.press("w"),
-        () => markAfter("perf:list-changed", t1),
+        () => firstIs(BARS, firstHousehold, false),
         "perf:list-changed",
       );
     }
@@ -338,17 +370,17 @@ test("cire-guests-speed", async ({ page, flow }) => {
 
     // RSVPs: one key in the search, which filters at once.
     const replySearch = page.getByRole("searchbox", { name: /^Search .* guests$/ });
+    const REPLIES = '[aria-label*=" reply for "]';
+    const firstReply = await firstText(REPLIES);
     for (let run = 0; run < ROUNDS; run += 1) {
       await replySearch.click();
-      const t0 = await pageNow();
       await replySearch.fill("");
-      if (run > 0) await markAfter("perf:list-changed", t0);
-      const t1 = await pageNow();
+      await firstIs(REPLIES, firstReply, true);
       await timed(
         "rsvps search key",
         "keydown",
         () => replySearch.press("w"),
-        () => markAfter("perf:list-changed", t1),
+        () => firstIs(REPLIES, firstReply, false),
       );
     }
     await replySearch.fill("");
@@ -408,7 +440,7 @@ test("cire-guests-speed", async ({ page, flow }) => {
       )}\n`,
     );
     for (const [name, limit] of Object.entries(GATES)) {
-      if (limit === null || !gate) continue;
+      if (!gate) continue;
       const mid = median(steps.get(name)!.runs);
       expect
         .soft(mid, `${name}: median ${mid}ms against a gate of ${limit}ms`)
