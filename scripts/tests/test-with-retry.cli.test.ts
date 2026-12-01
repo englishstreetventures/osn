@@ -93,7 +93,7 @@ const ESC = "\u001B";
 // prefix and in colour (Vitest colours its output whenever CI is set), and
 // lines that must not be taken for a failure.
 const FIRST_RUN = [
-  "bun test v1.4.4",
+  "bun test v1.4.5",
   "(pass) grid > keeps 3×3 cells [0.20ms]",
   "(fail) grid > fills 100% of the row [5001.23ms]",
   `@shared/ui:test:browser: ${ESC}[31m     ${ESC}[31m×${ESC}[31m opens the menu${ESC}[39m 12ms`,

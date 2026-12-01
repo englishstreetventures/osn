@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
@@ -38,7 +38,7 @@ describe("skill files that routers open by path", () => {
 });
 
 describe("modern-web-guidance routing", () => {
-  const PINNED = "DISABLE_TELEMETRY=1 npx -y modern-web-guidance@1.0.0";
+  const PINNED = "DISABLE_TELEMETRY=1 npx -y modern-web-guidance@1.0.1";
 
   test("the design-system row holds the pinned, telemetry-off command", () => {
     const text = readFileSync(join(ROOT, ".claude/skills/design-system/SKILL.md"), "utf8");
@@ -59,5 +59,44 @@ describe("modern-web-guidance routing", () => {
     ]) {
       expect(readFileSync(join(ROOT, path), "utf8")).toContain("modern-web-guidance");
     }
+  });
+});
+
+describe("modern-web-guidance CLI matches the installed skill", () => {
+  // Each CLI release bundles its own copy of the guides, stamped with a skill
+  // version. A pair goes in this table only once someone has checked that the
+  // release's bundled skill-version.txt says that version.
+  const REVIEWED: Record<string, string> = {
+    "1.0.1": "2026_11_10-47b4c80e",
+  };
+
+  test("the pinned CLI release bundles the guides the installed skill names", () => {
+    const route = readFileSync(join(ROOT, ".claude/skills/design-system/SKILL.md"), "utf8");
+    const cli = route.match(/npx -y modern-web-guidance@(\d+\.\d+\.\d+)/)?.[1] ?? "";
+    const skill = readFileSync(join(ROOT, ".agents/skills/modern-web-guidance/SKILL.md"), "utf8");
+    const installed = skill.match(/--skill-version (\S+)/)?.[1] ?? "";
+    expect(cli).not.toBe("");
+    expect(installed).not.toBe("");
+    expect(REVIEWED[cli]).toBe(installed);
+  });
+});
+
+describe("third-party skill frontmatter", () => {
+  const SKILLS = join(ROOT, ".agents/skills");
+  const frontmatter = (name: string) =>
+    readFileSync(join(SKILLS, name, "SKILL.md"), "utf8").split(/^---$/m)[1] ?? "";
+
+  test("the skills that run only by the owner's call keep disable-model-invocation", () => {
+    for (const name of ["review-animations", "prototype", "pick-ui-library"]) {
+      expect(frontmatter(name)).toMatch(/^disable-model-invocation: true$/m);
+    }
+  });
+
+  test("no third-party skill grants itself tools", () => {
+    const granting = readdirSync(SKILLS, { withFileTypes: true })
+      .filter((d) => d.isDirectory() && existsSync(join(SKILLS, d.name, "SKILL.md")))
+      .map((d) => d.name)
+      .filter((name) => /^allowed-tools:/m.test(frontmatter(name)));
+    expect(granting).toEqual([]);
   });
 });

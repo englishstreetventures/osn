@@ -8,7 +8,7 @@ related:
   - "[[contributing]]"
   - "[[wiki-search]]"
   - "[[review-findings]]"
-last-reviewed: 2026-11-24
+last-reviewed: 2026-12-01
 ---
 
 # Agent tooling
@@ -192,7 +192,7 @@ DISABLE_TELEMETRY=1 npx --before=2026-09-22 skills@1.7.0 add '<owner>/<repo>#<co
 
 Name both agents: with only one target directory the CLI copies the files instead of symlinking them. **The same commit must add `.github/CODEOWNERS` rules and changeset-allowlist entries for `.agents/**` and `skills-lock.json`**, because that tree is someone else's instructions running with full agent permissions.
 
-To move a pin, read the upstream change first — `git diff <old-sha>..<new-sha> -- <skill folder>` in a clone of the source. Check that `git ls-remote` lists no branch or tag named like the new SHA, since the CLI tries a ref as a branch or tag before it tries it as a commit. Then re-run the recipe with the new SHA and `--skill <name>`. **Never run `npx skills update`.** With a commit pinned it re-installs the same commit, and it passes no `--agent` to the install it runs, so outside an agent session it writes a copy for every coding tool it finds in your home directory.
+To move a pin, read the upstream change first — `git diff <old-sha>..<new-sha> -- <skill folder>` in a clone of the source. Check that `git ls-remote` lists no branch or tag named like the new SHA, since the CLI tries a ref as a branch or tag before it tries it as a commit. Then re-run the recipe with the new SHA and `--skill <name>`. In that diff, read every `description:` and `disable-model-invocation` line, and every path to another skill's file: a wider description makes a skill load itself in sessions that never read the design-system skill's rules, and a skill that sends the reader to another's `SKILL.md` by path opens it past its `disable-model-invocation`. Answer each in the design-system skill. Moving `modern-web-guidance` also moves the CLI version in the design-system skill's command, to the npm release whose bundled `skill-version.txt` matches the new `--skill-version`; `scripts/tests/skill-references.test.ts` holds the reviewed pairs and fails until both move. **Never run `npx skills update`.** With a commit pinned it re-installs the same commit, and it passes no `--agent` to the install it runs, so outside an agent session it writes a copy for every coding tool it finds in your home directory.
 
 `scripts/check-skills-lock.ts` recomputes the CLI's folder hash and fails when a lock entry is not pinned to a full SHA, a folder no longer matches its hash, or a folder under `.agents/skills/` has no entry. The CLI never checks the hash after writing it; this runs on every pull request, through `bun run test:scripts`. It cannot tell whether the tree matches upstream at `ref` — that needs the network, and is what reading the diff is for.
 
