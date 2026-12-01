@@ -1086,7 +1086,10 @@ Owner steps, in order:
    (`bunx wrangler d1 time-travel restore <db> --env production --bookmark=<bookmark>`)
    loses every write since, deletions people asked for among them
    ([[backup-dr#Failure modes and mitigations]]), so it is the last resort; a failed
-   release is fixed forward (§4.2).
+   release is fixed forward (§4.2). A restore follows
+   [[backup-dr#Runbook: replay the deletion records after a restore]]: the sweep stop
+   first, then the restore, the replay's dry run and live run, the stop lifted, and the
+   holds settled.
 3. **After the release**, the next release's counts read `(__alchemy_migrations)` and
    "Wrangler's ledger frozen". Do not approve a re-run of any release run that started
    before this one.
