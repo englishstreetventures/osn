@@ -71,7 +71,8 @@ function SignedIn(props: { children: JSX.Element }) {
 function renderSection() {
   render(() => (
     <SignedIn>
-      <Card padding="md">
+      {/* Settings' card, as `SettingsPage` draws it. */}
+      <Card padding="section">
         <ConnectedAppsSection />
       </Card>
     </SignedIn>

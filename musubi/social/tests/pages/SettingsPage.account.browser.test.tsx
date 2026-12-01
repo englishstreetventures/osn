@@ -9,7 +9,7 @@ import "../../src/App.css";
  * Settings → Account in the shell, in a real Chromium: "Your data" and the
  * danger zone. Holds that the data buttons and "Delete account…" are 40px
  * tall below `md` and `sm`'s 32px from it, and that nothing scrolls sideways
- * on a 320px phone, where the data buttons wrap.
+ * on a 320px phone, where the data buttons share one row.
  */
 
 vi.mock("@osn/client/solid", async () => {
@@ -109,7 +109,8 @@ describe("Settings → Account", () => {
     const link = screen.getByRole("button", { name: "Send me a link" });
     expect(height(download)).toBe(40);
     expect(height(link)).toBe(40);
-    // They wrap onto two rows at 320px rather than squeeze.
+    // Both inside the screen at 320px; their row wraps rather than squeeze
+    // where it is narrower.
     expect(download.getBoundingClientRect().right).toBeLessThanOrEqual(320);
     expect(link.getBoundingClientRect().right).toBeLessThanOrEqual(320);
     const remove = screen.getByRole("link", { name: "Delete account…" });
