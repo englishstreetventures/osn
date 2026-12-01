@@ -32,14 +32,16 @@ export const stepUpClient: StepUpClient = {
 export const ADDED = 1_700_000_000;
 
 /**
- * Settings → Security's card in musubi: `Card padding="md"`, which a panel's
- * rows nest inside, so they take a nested row's 8px corner. `phone` narrows it to
- * a 320px screen's column after `main`'s 16px each side.
+ * Settings → Security's card in musubi: `Card padding="section"`, which a
+ * panel's rows nest inside, so they take a nested row's 8px corner. `phone`
+ * narrows it to a 320px screen's column after `main`'s 16px each side. The
+ * card's padding follows the window, not this box: 12px only in a window
+ * under 768px, 20px in a wider one.
  */
 export function SettingsCard(props: { children: JSX.Element; phone?: boolean }) {
   return (
     <div class={props.phone ? "w-72" : "w-full max-w-2xl"}>
-      <Card padding="md" class="flex flex-col gap-3">
+      <Card padding="section" class="flex flex-col gap-3">
         {props.children}
       </Card>
     </div>
