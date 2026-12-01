@@ -592,11 +592,11 @@ export default function GuestsEditor(props: {
    * lists draw near the screen): a box as tall as every card, with those near
    * the screen drawn at their places, 24px apart. A card whose cut-short head
    * has the popover open stays drawn wherever the page goes. The list is
-   * drawn within the update that adds its first household, so a card asked
-   * for is always asked of it. A card the host edits grows or shrinks at its
-   * foot, and a household put back or taken away above them leaves the card
-   * they are reading where it was. A line for a screen reader says which are
-   * drawn and that there are more.
+   * drawn within the update that adds its first household, so it is in place
+   * before Add household asks it for the new card. A card the host edits
+   * grows or shrinks at its foot, and a household put back or taken away
+   * above them leaves the card they are reading where it was. A line for a
+   * screen reader says which are drawn and that there are more.
    */
   function WindowedCards() {
     const windowed = createWindowList<DraftFamily>({
