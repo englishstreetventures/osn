@@ -105,6 +105,16 @@ export interface WindowList<T> {
   range: Accessor<{ first: number; last: number; count: number } | null>;
 }
 
+/**
+ * How near the stuck stack's foot a row's edge counts as at it. The page
+ * scrolls to whole pixels and rows are fractional heights, so a row put at
+ * the foot sits a fraction of a pixel to one side of it, and each correction
+ * that keeps it there rounds again, which can carry it past a pixel. Either
+ * side, the row at the foot is the one the reader is on, and the row before
+ * it ends above them.
+ */
+const AT_FOOT_PX = 2;
+
 /** A px length from CSS, measured with a probe in `scope`. */
 function cssPx(value: string, scope: Element): number {
   const probe = document.createElement("div");
@@ -255,13 +265,14 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // measurement does for a row that starts above that line, or for any row
   // while the page scrolls up: it came in above what the reader was looking
   // at. A row measured again does when it ends above the line (a narrower
-  // panel wraps every row taller) and the page is not scrolling up.
+  // panel wraps every row taller) and the page is not scrolling up; one that
+  // ends within `AT_FOOT_PX` below the line ends at it, above the reader's row.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     const line = (instance.scrollOffset ?? 0) + footPx;
     if (!instance.itemSizeCache.has(item.key)) {
       return item.start < line || instance.scrollDirection === "backward";
     }
-    return item.end <= line && instance.scrollDirection !== "backward";
+    return item.end <= line + AT_FOOT_PX && instance.scrollDirection !== "backward";
   };
 
   /** The box's top in the page, which the library counts rows from. */
@@ -412,7 +423,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // ── A change of layout keeps the reader's place ─────────────────────────
   // Before the rows redraw: the row across the foot of the stuck stack, and
   // how far its top is from the foot. After: every size measured again, and
-  // that row put back as far from the new foot. Read from the rows' tops,
+  // that row put back as far from the new foot, or at it when its top was
+  // within `AT_FOOT_PX` of the old one. Read from the rows' tops,
   // which are still where the reader saw them: a panel narrowing has already
   // made the rows taller, so their feet run into the rows below. Only once
   // the reader has scrolled into the list: a list whose top is still below
@@ -429,10 +441,13 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
         for (const [key, el] of elements) {
           const top = el.getBoundingClientRect().top;
           const index = indexed().byKey.get(key);
-          if (index === undefined || top > foot + 0.5) continue;
+          if (index === undefined || top > foot + AT_FOOT_PX) continue;
           if (best === null || index > best.index) best = { index, key, offset: top - foot };
         }
-        anchor = best && { key: best.key, offset: best.offset };
+        anchor = best && {
+          key: best.key,
+          offset: Math.abs(best.offset) <= AT_FOOT_PX ? 0 : best.offset,
+        };
       },
       { defer: true },
     ),
