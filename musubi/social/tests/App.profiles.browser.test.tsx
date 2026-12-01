@@ -881,6 +881,27 @@ describe("an account at its profile cap", () => {
     ).toBeTruthy();
   });
 
+  // Settings stays open while the list changes under it: a create from the
+  // account menu, or one in another tab that a relist brings in.
+  it("in Settings, follows the list to the cap and back", async () => {
+    signIn(profilesOf(2), { max: 3 });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(within(section).getByRole("button", { name: "Add a profile" })).toBeTruthy();
+
+    control.set!.profiles(profilesOf(3));
+    await waitFor(() => expect(within(section).getByText(capLine(3))).toBeTruthy());
+    expect(within(section).queryByRole("button", { name: "Add a profile" })).toBeNull();
+
+    control.set!.profiles(profilesOf(2));
+    await waitFor(() =>
+      expect(within(section).getByRole("button", { name: "Add a profile" })).toBeTruthy(),
+    );
+    expect(within(section).queryByText(capLine(3))).toBeNull();
+  });
+
   it("with the cap unknown, offers Add a profile as before", async () => {
     signIn(profilesOf(3), { max: null });
     await page.viewport(1440, 900);

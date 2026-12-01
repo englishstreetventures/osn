@@ -112,11 +112,13 @@ it.effect("listProfiles reads an answer with no cap as an unknown cap", () =>
 
 it.effect("listProfiles refuses a cap that is not a whole number", () =>
   Effect.gen(function* () {
-    stubListAnswer({ maxProfiles: "5" });
     const auth = yield* OsnAuth;
     yield* seedSession();
-    const error = yield* Effect.flip(auth.listProfiles());
-    expect(error._tag).toBe("ProfileManagementError");
+    for (const cap of ["5", 2.5]) {
+      stubListAnswer({ maxProfiles: cap });
+      const error = yield* Effect.flip(auth.listProfiles());
+      expect(error._tag).toBe("ProfileManagementError");
+    }
   }).pipe(Effect.provide(createTestLayer())),
 );
 
