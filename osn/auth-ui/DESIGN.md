@@ -288,7 +288,8 @@ As built:
   two meta lines ("Added …" or "Signed in …", then "Last used …" or "Never
   used", one each, so
   a long date never wraps into a third; the last alone for an authenticator
-  whose status gives no day, which the server never sends for one set up). A row ends in its actions, `outline`
+  whose status gives no day, which the server never sends for one set up, and
+  for a session from an osn-api that sends no sign-in time). A row ends in its actions, `outline`
   `sm` buttons, or in a tag: `SessionsView`'s "This device" is an outline
   neutral `Chip` (`treatment="tag"`) in the actions slot, on the row nothing
   can be done to here. From `md` the actions, or the tag, sit at the row's
@@ -859,7 +860,7 @@ the device ("Unknown device" when unnamed), "Signed in {when}" then "Last
 used {when}" or "Never used", Sign out, named "Sign out {device}" so it is
 never one more "Sign out" beside the app's own. Unlike a factor's row, a
 session's row keeps the time of day, since when a device was last used
-matters more than when a passkey was ([the owner's call](https://github.com/englishstreetventures/osn/issues/2630#issuecomment-7299767015), 2026-12-01):
+matters more than when a passkey was ([the owner's call](https://github.com/englishstreetventures/osn/issues/2630#issuecomment-7299767015), 2026-12-01).
 "{when}" is the passkey rows' days, then "at" and the time while they name
 one day ("today at 3:04 PM", "yesterday at 9:12 AM", "6 days ago at 6:30
 PM"), and the days alone from a week back ("2 weeks ago"), where a time would
@@ -1704,6 +1705,12 @@ As built:
   the toast inside the window, and nothing scrolling sideways. Every date is
   fixed but the "3 days ago", so the shots read the same on any day. Shots in
   `e2e-artifacts/musubi-passkeys/`.
+  `musubi/social/tests/components/SessionsPanel.browser.test.tsx` draws the
+  session list in Settings → Security at 320 and 1440px, light and dark, with
+  the clock pinned at the longest dates ("Signed in 6 days ago at 12:59 PM",
+  "Last used 6 days ago at 12:59 PM"), and holds each date one line tall, so a
+  row keeps its placeholder's height, with nothing scrolling sideways. Shots in
+  `e2e-artifacts/musubi-sessions/`.
   `musubi/social/tests/components/TotpPanel.browser.test.tsx` walks the
   authenticator panel's setup screens the same way — none set up, the add's
   sheet, the setup panel, the key copied, a copy refused, a refused code, set

@@ -20,6 +20,9 @@ export function dayDate(unixSeconds: number): string {
 // would put "vor 3 Tagen" inside an English line.
 const relativeDays = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const relativeCount = new Intl.RelativeTimeFormat("en", { numeric: "always" });
+// "3:04 PM" in the reader's own clock ("15:04" in en-GB), never seconds. Built
+// once: a `toLocaleTimeString` call with options builds a formatter each time.
+const clockTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
 
 /**
  * How many calendar days ago `unixSeconds` was, in words: "today",
@@ -29,7 +32,11 @@ const relativeCount = new Intl.RelativeTimeFormat("en", { numeric: "always" });
  * time after `now` (a clock behind the server's) is "today".
  */
 export function daysAgo(unixSeconds: number, now: Date = new Date()): string {
-  const days = calendarDaysAgo(unixSeconds, now);
+  return dayWords(calendarDaysAgo(unixSeconds, now));
+}
+
+/** `daysAgo`'s words for a count of calendar days. */
+function dayWords(days: number): string {
   if (days < 7) return relativeDays.format(-days, "day");
   if (days < 30) return relativeCount.format(-Math.floor(days / 7), "week");
   // Twelve 30-day months come before 365 days: from there it is a year.
@@ -52,14 +59,6 @@ function calendarDaysAgo(unixSeconds: number, now: Date): number {
   return Math.max(0, days);
 }
 
-/** "3:04 PM", in the reader's own clock ("15:04" in en-GB); never seconds. */
-function timeOfDay(unixSeconds: number): string {
-  return new Date(unixSeconds * 1000).toLocaleTimeString(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
 /**
  * A session's when: `daysAgo`'s words, then the time while they name one day
  * ("today at 3:04 PM", "yesterday at 9:12 AM", "6 days ago at 6:30 PM"), and
@@ -67,8 +66,9 @@ function timeOfDay(unixSeconds: number): string {
  * day.
  */
 export function daysAgoAt(unixSeconds: number, now: Date = new Date()): string {
-  const words = daysAgo(unixSeconds, now);
-  return calendarDaysAgo(unixSeconds, now) < 7 ? `${words} at ${timeOfDay(unixSeconds)}` : words;
+  const days = calendarDaysAgo(unixSeconds, now);
+  const words = dayWords(days);
+  return days < 7 ? `${words} at ${clockTime.format(unixSeconds * 1000)}` : words;
 }
 
 /** A row's "last used" line: how many days ago, never a time; "Never used" for none. */
