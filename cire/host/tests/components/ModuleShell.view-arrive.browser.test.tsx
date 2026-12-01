@@ -211,9 +211,9 @@ function shown(el: Element): number {
 }
 
 /**
- * Wait until a Guests tab has drawn its list. The household list draws only
- * the households near the screen, so it is in once a few are drawn, the read
- * is no longer busy, and the page is as long as all 300.
+ * Wait until a Guests tab has drawn its list. The household list and the
+ * editor's cards draw only those near the screen, so each is in once a few
+ * are drawn, the read is no longer busy, and the page is as long as all 300.
  */
 async function loaded(sub: "list" | "rsvps" | "edit") {
   const selector =
@@ -223,7 +223,7 @@ async function loaded(sub: "list" | "rsvps" | "edit") {
         ? "[data-card-head]"
         : 'tbody > tr, ul[aria-label^="Replies"] > li';
   const drawn = () =>
-    sub === "list"
+    sub === "list" || sub === "edit"
       ? document.querySelectorAll(selector).length > 2 &&
         document.querySelector("[aria-busy=true]") === null &&
         document.documentElement.scrollHeight > 10 * innerHeight
