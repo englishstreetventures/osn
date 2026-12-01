@@ -1062,19 +1062,17 @@ describe("the cire stack's deletion-record bucket", () => {
       await evaluateCire({ stage: "dev", env: stackEnv() }),
       await evaluateCire({ stage: "production", env: productionEnv() }),
     ]) {
-      const rules: ReadonlyArray<{
-        enabled?: boolean;
-        prefix?: string;
-        deleteObjectsTransition?: { condition: { type: string; maxAge?: number } };
-      }> = resourcesOf(evaluation).CireDeletionRecords?.Props.lifecycleRules ?? [];
+      const rules = resourcesOf(evaluation).CireDeletionRecords?.Props.lifecycleRules ?? [];
       for (const prefix of ["records/", "owner-notices/"]) {
-        const deleted = rules.some(
-          (rule) =>
+        const deleted = rules.some((rule) => {
+          const condition = rule.deleteObjectsTransition?.condition;
+          return (
             rule.enabled === true &&
             prefix.startsWith(rule.prefix ?? "") &&
-            rule.deleteObjectsTransition?.condition.type === "Age" &&
-            (rule.deleteObjectsTransition.condition.maxAge ?? Infinity) <= 31 * 24 * 60 * 60,
-        );
+            condition?.type === "Age" &&
+            condition.maxAge <= 31 * 24 * 60 * 60
+          );
+        });
         expect({ prefix, deleted }).toEqual({ prefix, deleted: true });
       }
     }
