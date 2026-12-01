@@ -685,9 +685,15 @@ describe("each screen", () => {
 
         await generate();
         await shot("new-codes");
-        // Copy leads with the copy glyph; its row shot beside "Download .txt".
+        // Copy leads with the copy glyph, in Musubi's resting icon's ink; its
+        // row shot beside "Download .txt".
         const copy = screen.getByRole("button", { name: "Copy" });
-        expectCopyGlyph(copy, "Copy");
+        const glyph = expectCopyGlyph(copy, "Copy");
+        const subtle = document.createElement("span");
+        subtle.style.color = "var(--subtle)";
+        document.body.append(subtle);
+        expect(getComputedStyle(glyph).color).toBe(getComputedStyle(subtle).color);
+        subtle.remove();
         await page.screenshot({
           path: `${SHOTS}/copy-row-${width}-${theme}.png`,
           element: copy.parentElement!,

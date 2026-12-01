@@ -58,8 +58,8 @@ it("fades a destination's colours on the hover clock and never its focus outline
   const sheet = await open();
   const style = getComputedStyle(within(sheet).getByRole("button", { name: "Copy link" }));
   const properties = style.transitionProperty.split(",").map((p) => p.trim());
+  // Named, so `outline-color` is not among them.
   expect(properties).toEqual(["color", "background-color", "border-color"]);
-  expect(properties).not.toContain("outline-color");
   // `--ui-dur-fast`, 120ms (`pulse/DESIGN.md` §Motion).
   expect(style.transitionDuration).toBe("0.12s");
 });
