@@ -537,6 +537,26 @@ describe("erasure cancel and purge on D1", () => {
     expect(await job(accountId)).toBeUndefined();
   });
 
+  // A replay after a database restore holds a job between a sweep's read and
+  // its claim: the claim's own WHERE refuses it, so no app is reached.
+  it("a replay hold that lands while the fan-out is held before its claim stops the purge", async () => {
+    const { accountId, pastWindowMs } = await scheduled("ced1heldfirst");
+
+    const claim = hold(/^update "deletion_jobs" set "purge_started_at"/);
+    const sweep = run(runFanOutRetrySweep({ nowMs: pastWindowMs, config }));
+    await claim.reached;
+    await db
+      .update(deletionJobs)
+      .set({ replayHold: "a".repeat(32), replaySince: 1 })
+      .where(eq(deletionJobs.accountId, accountId));
+    claim.release();
+    await sweep;
+
+    expect(purgesOf(accountId)).toBe(0);
+    expect((await job(accountId))?.purgeStartedAt).toBeNull();
+    expect(await deletedAt(accountId)).not.toBeNull();
+  });
+
   it("of two cancels of one job, the second's batch writes nothing", async () => {
     const { accountId } = await scheduled("ced1twice");
 
