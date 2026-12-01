@@ -6,18 +6,25 @@ import { splitProps, type Component, type ComponentProps } from "solid-js";
  *
  * `none` is the default and is not an oversight: a card built from
  * `CardHeader` / `CardContent` / `CardFooter` gets its padding from those, and
- * adding any here would double it. The three sized steps are for the other
+ * adding any here would double it. The sized steps are for the other
  * shape — a card whose children are just content — which is what 15 call sites
  * across `@pulse/web` and `@musubi/social` were spelling as `class="p-4"`,
  * `"p-5"` and `"p-6"`.
+ *
+ * `section` is a card that holds a whole section of a page, the full width of
+ * its column: 12px below the `md` breakpoint (768px), so a phone gives that
+ * width to the rows inside, and `md`'s 20px from it. Musubi's Settings cards
+ * take it, so a 320px screen leaves a 262px column for the authenticator's six
+ * code boxes.
  */
-type CardPadding = "none" | "sm" | "md" | "lg";
+type CardPadding = "none" | "sm" | "md" | "lg" | "section";
 
 const CARD_PADDING = {
   none: "",
   sm: "base:p-4",
   md: "base:p-5",
   lg: "base:p-6",
+  section: "base:p-3 md:base:p-5",
 } satisfies Readonly<Record<CardPadding, string>>;
 
 /**
