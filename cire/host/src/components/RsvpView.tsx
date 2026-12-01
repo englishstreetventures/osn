@@ -1710,7 +1710,12 @@ export default function RsvpView(props: RsvpViewProps) {
       const cols = props.canEdit ? 5 : 4;
       const spacer = (px: Accessor<number>) => (
         <tr data-spacer aria-hidden="true" class="print:hidden">
-          <td colSpan={cols} class="border-0 p-0" style={{ height: `${px()}px` }} />
+          <td
+            colSpan={cols}
+            aria-hidden="true"
+            class="border-0 p-0"
+            style={{ height: `${px()}px` }}
+          />
         </tr>
       );
       return (
