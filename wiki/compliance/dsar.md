@@ -555,18 +555,21 @@ a live wedding's payout account beside another owner. That seat keeps its RSVP
 notice row and the wedding's record of who holds the account
 (`registry_settings.stripe_connected_by_osn_profile_id`), so money gifts there
 stay open. The person need not sign in. On production the owner runs every step
-below under their own Cloudflare login; an agent never does.
+below under their own Cloudflare login; an agent never does. Run each command
+from the repository root, starting it with a space so fish keeps it out of the
+shell's history: the lookup carries the person's address in hex, and the call
+their profile ids.
 
 1. **Find the account's profiles.** Save the address the request came from,
    exactly as written, in a file with an editor (`~/cire-erasure.address`),
    never typed into a command: an address can carry quotes. Turn it into hex,
-   trimmed and lower-cased as osn-api stores it (`trim().toLowerCase()`), and
+   lower-cased as osn-api stores it once the editor's newline is trimmed, and
    look the account up by that hex on osn's production database, so nothing in
    the address reaches the query as SQL:
 
    ```bash
    bun -e 'const a = (await Bun.file(`${Bun.env.HOME}/cire-erasure.address`).text()).trim().toLowerCase(); console.log(Buffer.from(a).toString("hex").toUpperCase())'
-   cd osn/api && bunx wrangler d1 execute osn-db-prod --remote --env production --command \
+   bunx wrangler d1 execute osn-db-prod --remote --env production --config osn/api/wrangler.toml --command \
      "SELECT a.email, u.handle, u.id FROM users u JOIN accounts a ON a.id = u.account_id WHERE hex(a.email) = '<the hex>' AND a.deleted_at IS NULL"
    ```
 
@@ -582,7 +585,7 @@ below under their own Cloudflare login; an agent never does.
    touch ~/cire-erasure.secret ~/cire-erasure.header
    chmod 600 ~/cire-erasure.secret ~/cire-erasure.header
    openssl rand -hex 32 | tr -d '\n' > ~/cire-erasure.secret
-   cd cire/api && bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production < ~/cire-erasure.secret
+   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml < ~/cire-erasure.secret
    printf 'authorization: Bearer ' > ~/cire-erasure.header; cat ~/cire-erasure.secret >> ~/cire-erasure.header
    ```
 3. **Call it**, with the profile ids from step 1:
@@ -618,8 +621,8 @@ below under their own Cloudflare login; an agent never does.
      not be recorded ([[backup-dr#Deletion records outside the databases]]).
      None of these writes anything.
 4. **Take the secret off**, the same day:
-   `bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production`
-   from `cire/api`, then `rm ~/cire-erasure.secret ~/cire-erasure.header ~/cire-erasure.address`.
+   `bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production --config cire/api/wrangler.toml`,
+   then `rm ~/cire-erasure.secret ~/cire-erasure.header ~/cire-erasure.address`.
    A production release that ships cire-api refuses while the secret is on
    it, which holds back the whole release; a release that leaves cire-api out
    does not look ([[production-deploy#3.2 cire-api (Cloudflare Worker)]]).
