@@ -44,19 +44,19 @@
     "@shared/realtime": "workspace:*",
     "@shared/turnstile": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.1.4",
+    "effect": "4.1.7",
     "elysia": "^1.4.30",
     "fflate": "0.8.3"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20260903.1",
+    "@cloudflare/workers-types": "5.20261128.1",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/sdk-metrics": "2.12.1",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "jose": "6.2.17",
+    "jose": "6.2.18",
     "miniflare": "^4.20260730.0",
     "typescript": "7.1.0-beta",
-    "wrangler": "4.156.1"
+    "wrangler": "4.160.0"
   }
 }

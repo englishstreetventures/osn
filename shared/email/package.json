@@ -21,11 +21,11 @@
   },
   "dependencies": {
     "@shared/observability": "workspace:*",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.4",
+    "@effect/vitest": "4.1.7",
     "@shared/typescript-config": "workspace:*",
-    "vitest": "5.0.5"
+    "vitest": "5.1.0"
   }
 }
