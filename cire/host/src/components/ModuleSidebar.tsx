@@ -1,14 +1,12 @@
-import Button, { buttonClass } from "@cire/ui/button";
+import Button from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
-import { Dialog } from "@kobalte/core/dialog";
 import { Popover } from "@kobalte/core/popover";
 import { Tooltip } from "@kobalte/core/tooltip";
 import LayoutGrid from "lucide-solid/icons/layout-grid";
 import Lock from "lucide-solid/icons/lock";
 import PanelLeftClose from "lucide-solid/icons/panel-left-close";
 import PanelLeftOpen from "lucide-solid/icons/panel-left-open";
-import X from "lucide-solid/icons/x";
 import {
   type ComponentProps,
   createEffect,
@@ -16,10 +14,12 @@ import {
   createUniqueId,
   For,
   type JSX,
+  lazy,
   on,
   onCleanup,
   Show,
   splitProps,
+  Suspense,
   untrack,
 } from "solid-js";
 import { Portal } from "solid-js/web";
@@ -34,6 +34,9 @@ import { haptic } from "../lib/touch-feedback";
 import LockedExport from "./LockedExport";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
+
+/** The phone menu's sheet, in a chunk of its own (see `MenuSheet`). */
+const MenuSheet = lazy(() => import("./MenuSheet"));
 
 /** Shared row shape for both surfaces, so the rail and the sheet read as the
  *  same control at two sizes rather than as two different navs. The gap
@@ -92,7 +95,9 @@ const menuTile =
   "font-body text-ui-xs tracking-ui-normal relative flex w-full flex-col items-center justify-center gap-2 " +
   "rounded-ui-field border px-2 py-4 text-center transition-ui-colors duration-(--dur-fast) ease-(--ease-out)";
 
-const menuTileIdle = "border-border bg-surface/60 text-text hover:border-border-strong";
+/** On the sheet's `--surface` ground, an idle tile is the raised surface, so
+ *  it stands off the sheet by its fill as well as its hairline. */
+const menuTileIdle = "border-border bg-surface-raised text-text hover:border-border-strong";
 
 /** The open module's tile. Its word is `gold-ink`, not `gold`: gold is a metal
  *  with no contrast contract (`styles/global.css`), about 2.2:1 on its own
@@ -447,10 +452,12 @@ function LockedRow(props: {
  * - Narrow container — a bar fixed to the foot of the screen, in reach of a
  *   thumb: Overview, Guests, Events and Invite, then More. More opens every
  *   module as a grid of tiles in a sheet that rises from the bar, all of them
- *   on one screen with no scrolling. The sheet is a Kobalte dialog, so focus
- *   trapping, escape-to-close, background scroll lock, `aria-modal`, and focus
- *   restored to More on close all come from the library. When the open module
- *   is not one of the bar's four, More wears its icon and name.
+ *   on one screen with no scrolling. The sheet is `@shared/ui`'s `Dialog`
+ *   (`MenuSheet`), so focus trapping, escape-to-close, background scroll lock
+ *   and `aria-modal` come from the library; focus goes back to More on close
+ *   (`restoreFocus`), or to the rail's open module when More has gone with the
+ *   bar. When the open module is not one of the bar's four, More wears its
+ *   icon and name.
  *
  * Only one surface is laid out at a time — the other is `display: none`, so
  * assistive tech sees one nav, never a duplicate.
@@ -482,6 +489,11 @@ export default function ModuleSidebar(props: {
    *  paint, so a wide shell never paints the bar, and a test DOM with no
    *  layout keeps it. */
   const [narrow, setNarrow] = createSignal(true);
+  /** Whether the probe has reported at least once, or cannot: the menu's lazy
+   *  chunk renders only after it, so a wide shell, which the first report
+   *  turns away from the bar, never fetches it. A test DOM with no
+   *  `ResizeObserver` has nothing to wait for. */
+  const [probed, setProbed] = createSignal(typeof ResizeObserver === "undefined");
   // Tells what lives outside the shell — a view's save bar, the toasts — that
   // the bar holds the foot of the screen (`--foot-h` in `global.css`).
   createEffect(() => {
@@ -549,6 +561,20 @@ export default function ModuleSidebar(props: {
 
   const current = () => moduleDef(props.active);
 
+  /**
+   * Where focus goes when the menu closes: More, which opened it. When the
+   * shell has grown past the rail breakpoint with the menu open, More went
+   * with the bar, so focus goes to the rail's open module instead of falling
+   * to `<body>` (WCAG 2.4.3).
+   */
+  const restoreFocus = () => {
+    if (sheetTrigger?.isConnected) {
+      sheetTrigger.focus();
+      return;
+    }
+    document.querySelector<HTMLElement>('[data-rail] [aria-current="page"]')?.focus();
+  };
+
   /** The open module lives only in the menu, not on the bar: More then wears
    *  its icon and name, so the bar still says where the host is. */
   const inMenu = () => !(PHONE_TABS as readonly Module[]).includes(props.active);
@@ -589,6 +615,7 @@ export default function ModuleSidebar(props: {
       if (!box) return;
       const shown = box.width > 0 || box.height > 0;
       setNarrow(shown);
+      setProbed(true);
       if (!shown) setSheetOpen(false);
     });
     observer.observe(el);
@@ -812,47 +839,41 @@ export default function ModuleSidebar(props: {
                   come through here, while picking a module (which closes the
                   menu by setting the signal directly) stays silent — a module
                   switch is navigation, not a dismissal. */}
-                <Dialog
-                  open={sheetOpen()}
-                  onOpenChange={(open) => {
-                    if (!open) haptic("dismiss");
-                    setSheetOpen(open);
-                  }}
+                {/* A plain button that opens the controlled dialog, not a
+                      `DialogTrigger`, which owns its colour and type: the tab
+                      wears the bar's. `aria-haspopup` and `aria-expanded` say
+                      what a trigger would; the menu gives focus back to it
+                      on close (`onClosed`). */}
+                <button
+                  type="button"
+                  ref={sheetTrigger}
+                  aria-haspopup="dialog"
+                  aria-expanded={sheetOpen()}
+                  onClick={() => setSheetOpen(true)}
+                  aria-label={`${moreWord()}, open wedding navigation`}
+                  class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
                 >
-                  <Dialog.Trigger
-                    ref={sheetTrigger}
-                    aria-label={`${moreWord()}, open wedding navigation`}
-                    class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
-                  >
-                    <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
-                      <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
-                    </span>
-                    <span aria-hidden="true" class="max-w-full truncate">
-                      {moreWord()}
-                    </span>
-                  </Dialog.Trigger>
-
-                  <Dialog.Portal>
-                    <Dialog.Overlay class="sheet-scrim bg-ui-scrim fixed inset-0 z-40" />
-                    {/* The dialog takes its accessible name from Dialog.Title —
-                      Kobalte wires the aria-labelledby. */}
-                    <Dialog.Content class="sheet-rise border-border bg-surface-raised rounded-t-ui-sheet @container/menu fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[calc(100dvh-var(--chrome-h))] max-w-lg flex-col border-x border-t shadow-(--elev-2) outline-none">
-                      <div class="flex items-center justify-between gap-4 px-5 pt-4 pb-2">
-                        <Dialog.Title class="font-display text-text text-ui-md leading-ui-tight font-light">
-                          Wedding modules
-                        </Dialog.Title>
-                        <Dialog.CloseButton
-                          aria-label="Close modules"
-                          class={buttonClass({ variant: "bare", size: "icon" })}
-                        >
-                          <X aria-hidden="true" strokeWidth={1.75} class="size-4" />
-                        </Dialog.CloseButton>
-                      </div>
-
-                      <nav
-                        aria-label="All wedding modules"
-                        class="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-[calc(env(safe-area-inset-bottom)+1.25rem)]"
-                      >
+                  <span class={`${tabMark} ${inMenu() ? "bg-gold/10" : ""}`}>
+                    <ModuleIcon icon={inMenu() ? current().icon : LayoutGrid} />
+                  </span>
+                  <span aria-hidden="true" class="max-w-full truncate">
+                    {moreWord()}
+                  </span>
+                </button>
+                {/* Loaded lazily (see `MenuSheet`): rendered only while the
+                    bar is, and only once the probe has reported, so a phone
+                    fetches it as the bar mounts and a desk never does. */}
+                <Show when={probed()}>
+                  <Suspense>
+                    <MenuSheet
+                      open={sheetOpen()}
+                      onOpenChange={(open) => {
+                        if (!open) haptic("dismiss");
+                        setSheetOpen(open);
+                      }}
+                      onClosed={restoreFocus}
+                    >
+                      <nav aria-label="All wedding modules" class="px-4 pt-3 pb-5">
                         <ul class="grid grid-cols-3 gap-2 @md/menu:grid-cols-4">
                           <For each={MODULE_NAV}>
                             {(mod) => {
@@ -918,9 +939,9 @@ export default function ModuleSidebar(props: {
                           </For>
                         </ul>
                       </nav>
-                    </Dialog.Content>
-                  </Dialog.Portal>
-                </Dialog>
+                    </MenuSheet>
+                  </Suspense>
+                </Show>
               </li>
             </ul>
           </nav>

@@ -276,6 +276,11 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   await logApiCalls(page, ORIGINS.cireApi);
   await countPushPongs(page);
   await countReturnTraffic(page, `${ORIGINS.cireApi}/api/organiser/weddings`);
+  // Every request for the phone menu's lazy sheet chunk, from the first load.
+  const menuChunkRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("MenuSheet")) menuChunkRequests.push(request.url());
+  });
   // From before the sign-in, so a form that sent itself on arrival is seen.
   const creates: string[] = [];
   const watchCreates = (request: Request): void => {
@@ -638,6 +643,9 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const phone = await flow.step(
     "on a phone, move between modules from the bottom bar",
     async () => {
+      // The menu's sheet is a lazy chunk the bar renders: at the desk's width,
+      // where there is no bar, the page has never fetched it.
+      const deskFetched = menuChunkRequests.length > 0;
       await page.setViewportSize({ width: 390, height: 844 });
       // `astro dev`'s own toolbar sits over the middle of the bar; production
       // has none.
@@ -665,7 +673,32 @@ test("cire-checklist-starter", async ({ page, flow }) => {
       await menu.getByRole("button", { name: "Checklist", exact: true }).click();
       await expect(menu).toBeHidden();
       await page.waitForURL(/\/checklist/);
+      // The menu is the shared bottom sheet: its title row drags it down to
+      // close, past a quarter of its height.
+      await more.click();
+      await expect(menu).toBeVisible();
+      // Read once it has finished rising.
+      await expect
+        .poll(async () => {
+          const b = await menu.boundingBox();
+          return b ? Math.round(b.y + b.height) : -1;
+        })
+        .toBe(844);
+      const sheetBox = (await menu.boundingBox())!;
+      const title = (await menu.getByRole("heading", { name: "Wedding modules" }).boundingBox())!;
+      const grab = { x: title.x + 4, y: title.y + title.height / 2 };
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      await page.mouse.move(grab.x, grab.y + sheetBox.height * 0.5, { steps: 12 });
+      await page.mouse.up();
+      await expect(menu).toBeHidden();
+      // Focus comes back to More, which opened it.
+      const focusBack = await more.evaluate((el) => el === document.activeElement);
       return {
+        deskFetched,
+        phoneFetched: menuChunkRequests.length > 0,
+        focusBack,
+        sheetFoot: Math.round(sheetBox.y + sheetBox.height),
         atFoot: box !== null && Math.abs(box.y + box.height - 844) <= 1,
         guestsMarked,
         tiles,
@@ -679,6 +712,10 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   flow.check("phone: More lists every module and its close button", 12, phone.tiles);
   flow.check("phone: a locked tile opens its offer", true, phone.offer);
   flow.check("phone: a tile press returns to the checklist, named on More", true, phone.back);
+  flow.check("phone: the menu rises to rest at the screen's foot, in px", 844, phone.sheetFoot);
+  flow.check("phone: closed by a drag, the menu gives focus back to More", true, phone.focusBack);
+  flow.check("desk: the menu's sheet chunk was never fetched", false, phone.deskFetched);
+  flow.check("phone: the bar fetched the menu's sheet chunk", true, phone.phoneFetched);
   await flow.step("back to the desk's width, the rail again", async () => {
     if (desk) await page.setViewportSize(desk);
     await expect(phoneBar).toHaveCount(0);
@@ -827,7 +864,7 @@ test("cire-checklist-starter", async ({ page, flow }) => {
   const STARTER_ITEM: ViewContent = {
     selector: '[aria-labelledby="checklist-starter-title"] input[type="checkbox"]',
   };
-  const OVERVIEW: ViewContent = { selector: "span", text: "attending across" };
+  const OVERVIEW: ViewContent = { selector: "p", text: "attending across" };
   const HOUSEHOLDS: ViewContent = { selector: "td", text: cached.code };
   const GUEST_EDITOR: ViewContent = { selector: `[aria-label="Remove ${cached.ada}"]` };
   const RSVPS: ViewContent = { selector: `[aria-label="Edit reply for ${cached.ada} Alpha"]` };

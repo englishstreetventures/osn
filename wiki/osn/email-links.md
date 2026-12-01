@@ -11,7 +11,7 @@ related:
   - "[[account-recovery-factors]]"
   - "[[step-up]]"
   - "[[email-verification-api]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-01
 ---
 
 # Emailed links
@@ -494,10 +494,12 @@ before it mails, reads, replaces or spends anything
   per-address counter as sign-up's links (`registration_link_lockout`, three in
   24 hours), so a mailbox that turns down links stops getting them. Resends:
   3 a day per mailbox (`linkResendCap`, counted apart from step-up's).
-- **The UI** is `ChangeEmailForm`: the new address, `CheckEmailView` with
-  "Use a different email", then `StepUpDialog` for `email_change`. A failed
-  complete goes back to the wait, whose poll says whether the request can be
-  completed again (step up again) or is spent (send a new link).
+- **The UI** is `ChangeEmailForm`, last on the Security tab of Musubi's Settings: the
+  new address, `CheckEmailView` with "Start again", then `StepUpDialog` for
+  `email_change`. A failed complete goes back to the wait, whose poll says
+  whether the request can be completed again (step up again, in a new sheet
+  with a new token) or is spent (send a new link). End to end:
+  `musubi-step-up-email`, whose first complete osn-api refuses.
 
 ## Mailbox keys
 

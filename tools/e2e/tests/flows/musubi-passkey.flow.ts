@@ -1038,8 +1038,19 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   let secret = "";
   await flow.step("add an authenticator app: the setup key", async () => {
-    secret = (await page.getByLabel("Or enter this setup key by hand").textContent()) ?? "";
+    // The figure its caption names holds the key, in fours; `totpCode` takes
+    // the spaces out.
+    secret =
+      (await page
+        .getByRole("figure", { name: "Or enter this setup key by hand" })
+        .locator("code")
+        .textContent()) ?? "";
   });
+  flow.check(
+    "totp: the setup key reads in groups of four",
+    true,
+    /^(?:[A-Z2-7]{4} ){7}[A-Z2-7]{4}$/.test(secret),
+  );
   await totpSetupSurfaces(flow, page);
   await otpDigitSurfaces(
     flow,
@@ -1079,6 +1090,22 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     "the authenticator app was enrolled",
     true,
     flow.saw("POST osn-api /totp/enroll/complete 200"),
+  );
+  // The row's two lines, from the server's real status: a day in the suite's
+  // locale, never a time, and the passkey rows' words. Booleans only, so the
+  // record holds no date.
+  const appRow = removeApp.locator("xpath=../..");
+  const appAdded = (await appRow.getByText(/^Added /).textContent()) ?? "";
+  const appUsed = (await appRow.getByText(/^(Last used |Never used)/).textContent()) ?? "";
+  flow.check(
+    "totp: the row says the day it was added",
+    true,
+    /^Added \d{1,2} [A-Z][a-z]{2,3} \d{4}$/.test(appAdded),
+  );
+  flow.check(
+    "totp: the row says when it was last used, in days",
+    true,
+    /^(Last used [a-z0-9 ]+|Never used)$/.test(appUsed),
   );
 
   // The step-up sheet asks first, with no browser dialog: titled with the
@@ -1909,7 +1936,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // osn-api allows 10 profile lists a minute per client address
   // (`profileList`, osn/api/src/routes/auth/limiters.ts), in memory and shared
   // by the whole run. Two short of it leaves room for musubi-org-detail's one
-  // and musubi-recovery's one; musubi-step-up-email lists none.
+  // and musubi-recovery's one; musubi-step-up-email lists none from the
+  // suite's address.
   flow.check(
     "the flow lists profiles no more than eight times",
     true,

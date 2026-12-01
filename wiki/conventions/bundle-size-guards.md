@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-11-19
+last-reviewed: 2026-11-27
 ---
 
 # Guards with a threshold
@@ -237,7 +237,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 | App | Mode | Measured | Threshold |
 |---|---|---:|---:|
 | cire/invites | worker | 190660 B | 200900 B *(re-baselined, englishstreetventures/osn#1765 — see below)* |
-| cire/host | static | 430131 B | 441831 B *(re-baselined, englishstreetventures/osn#2415 — see below)* |
+| cire/host | static | 449964 B | 461664 B *(re-baselined, englishstreetventures/osn#2584 — see below)* |
 | cire/vendor | static | 99379 B | 103718 B *(re-baselined, englishstreetventures/osn#1850 — see below)* |
 | cire/landing | static | 40725 B | 52425 B *(re-baselined down when `three` left; see below)* |
 | musubi/landing | static | 15206 B | 26865 B |
@@ -525,6 +525,38 @@ then `../../scripts/guard-bundle-size.sh .` in `cire/host`, on
 `bunx --bun astro build` then the same guard in a worktree of `d6185d29a`, the
 branch's merge base, in the same container. Chunk figures are `gzip -nc` per
 file from the branch build.*
+
+### `cire/host` re-baselined for the phone menu's shared sheet
+
+The host's phone module menu is `@shared/ui`'s `Dialog` with
+`presentation="bottom"` (englishstreetventures/osn#2584), which brings the
+shared sheet's drag and spring. `MenuSheet` is a dynamic import rendered only
+while the phone's bottom bar is, and only once the bar's probe has reported,
+so a phone fetches it as the bar mounts and a desk never does
+(`cire-checklist-starter` checks both); the static guard counts every chunk in `dist/_astro`, lazy
+ones included, so the total grows by it. `main` was already over its 441831 B
+guard before this change. The raise waits on the owner's ready on the stack.
+
+| Build | Measured | Threshold |
+|---|---:|---:|
+| `main` | **442869 B** | 441831 B |
+| with the shared sheet | **449964 B**, 103 files (+7095) | **461664 B** |
+
+The new file is the `MenuSheet` chunk, 5611 B, the shared dialog and its
+drag, which a desk never fetches. The stylesheet every page loads grows by
+1186 B, the shared dialog's classes: the host's Tailwind scan now reads
+`dialog.tsx`, which it skipped while no page drew a `Dialog` (28468 B against
+27282 B with the old `@source not` line back). The rest, about 0.3 KB, is the
+first load's own script (`Stat`, the lazy wrapper, the probe and the plain More
+button).
+
+*Measured 2026-11-27 — `bun run --cwd cire/host build`, which ends with
+`guard-bundle-size.sh .`, on `feat/cire-host-figures-sheet`; the `main` figure
+is the same build in a worktree of `b33ca9f3b`, the branch's merge base, on
+the same machine. The chunk figure is `gzip -nc` on `MenuSheet.*.js`; the
+stylesheet figures are `gzip -nc` summed over `dist/_astro/*.css`, the second
+from `bunx --bun astro build` with `@source not "…/shared/ui/src/ui/dialog.tsx";`
+restored in `global.css`.*
 
 ### `cire/host` re-baselined for Remove my Cire data
 

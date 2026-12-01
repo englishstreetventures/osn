@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-01
 ---
 
 # Component Library (Zaidan)
@@ -141,11 +141,14 @@ osn/auth-ui/src/
 ├── ConfirmLinkPage.tsx     ← Button, Card, Notice — the page an emailed link opens
 ├── pairing-code.ts         ← isPairingCode: the number's format, for every view that draws one (not exported)
 ├── CreateProfileForm.tsx   ← UsernameInput, ViewStep
-├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ChangeEmailForm.tsx  ← OtpInput; the first two ViewStep, StepUpDialog AuthHeader,
+├── StepUpDialog.tsx  RecoveryLoginForm.tsx  ← OtpInput, ViewStep; StepUpDialog AuthHeader,
 │                             RecoveryLoginForm NoPasskeyHelp
+├── ChangeEmailForm.tsx     ← Button, Field, Input, Notice; CheckEmailView, StepUpDialog
 ├── TotpView.tsx            ← OtpInput, RowPlaceholder, SettingsRow
 ├── PasskeysView.tsx  SessionsView.tsx  ← RowPlaceholder, SettingsRow
-├── RecoveryCodesView.tsx   ← Card (the codes' well), Notice, Skeleton; AuthHeader and ViewStep for "Generate a new set?" and "Leave without saving your codes?"
+├── RecoveryCodesView.tsx   ← Card (the codes' well), Notice, Skeleton, createCopy; AuthHeader and ViewStep for "Generate a new set?" and "Leave without saving your codes?"
+├── clipboard.ts            ← createCopy: a Copy's "Copied" and its refused line, for TotpView and
+│                             RecoveryCodesView (not exported)
 ├── SettingsRow.tsx         ← Card: a Settings panel's row, nested in the host's card (not exported)
 ├── RowPlaceholder.tsx      ← one SettingsRow's Skeleton, a block for each width (not exported)
 ├── DialogActions.tsx       ← Button, DialogFooter — every dialog's footer: Cancel, then the action
@@ -1298,6 +1301,16 @@ query after the `max-md` ones, so it would round the sheet's bottom corners.
 `shared/ui/tests/dialog.browser.test.tsx` holds the shadow and the scrim,
 mapped and unmapped, and the sheet's corners at 390, 700, 767, 768 and 1440px.
 
+**`presentation="bottom"` is the sheet at every width.** The same place,
+corners, inset, slide, scrim and drag-to-close as `sheet` below `md`, with no
+`max-md:` gate, for a caller that decides for itself when a sheet is wanted:
+cire's host portal mounts its phone module menu only while its shell's
+container is narrow, which a window breakpoint cannot see. A `bottom` panel
+never takes the centred card's place or shape, so nothing in it fights the
+card's centring. `shared/ui/tests/dialog-drag.browser.test.tsx` holds it flush
+at the foot and full width at 1280px, its title row the handle, and a drag
+closing it; the lab's `shared/ui/overlays/DialogBottomSheet` shows it.
+
 **A sheet slides; a card fades.** Below `md`, `presentation="sheet"` rises
 from its own height below the bottom edge over `--ui-dur-slow` (320ms) and
 falls back over `--ui-dur-base` (200ms), both on `--ui-ease-sheet`, at full
@@ -1502,8 +1515,8 @@ with no token and follows the token set on an ancestor.
 takes a six-digit code, one digit per box, in
 [otp-input.tsx](../../shared/ui/src/ui/otp-input.tsx). `@osn/auth-ui` is its
 only caller, for every six-digit code it asks for: sign-up (`Register`),
-recovery sign-in (`RecoveryLoginForm`), authenticator enrolment (`TotpView`),
-step-up (`StepUpDialog`) and an email change (`ChangeEmailForm`). Each ties its
+recovery sign-in (`RecoveryLoginForm`), authenticator enrolment (`TotpView`)
+and step-up (`StepUpDialog`). Each ties its
 error line to the boxes and passes `error` only for a refused code
 (`osn/auth-ui/DESIGN.md` §7).
 

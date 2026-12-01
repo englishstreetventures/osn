@@ -8,7 +8,8 @@ import { Skeleton } from "@shared/ui/ui/skeleton";
  * 40px tall, so the row, and this block, are taller below `md`. A `tagged` row
  * ends in a tag instead of buttons (`SessionsView`'s "This device"), 22px tall
  * below `md`. `Skeleton` takes its height inline, so each width gets its own
- * block. A row whose words wrap is taller still. The heights assume Musubi's
+ * block. A row whose words wrap is taller still, and one given a single
+ * meta line (`SettingsRow`) shorter. The heights assume Musubi's
  * type mapping (18px lines); a host with other leading draws rows of another
  * height. Internal to this package.
  */

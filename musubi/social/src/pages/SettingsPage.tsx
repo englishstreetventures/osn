@@ -1,5 +1,6 @@
 import { ProfileOnboarding } from "@osn/auth-ui/ProfileOnboarding";
 import type { UnsavedCodes } from "@osn/auth-ui/RecoveryCodesView";
+import type { Session } from "@osn/client";
 import { useAuth } from "@osn/client/solid";
 import { clsx } from "@shared/ui/lib/utils";
 import { buttonVariants } from "@shared/ui/ui/button";
@@ -96,6 +97,24 @@ export function SettingsPage() {
   // Claims are read for display and the profile id only; no request carries
   // this token — every client sends through the page's auth runtime.
   const claims = createMemo(() => getTokenClaims(session()?.accessToken ?? null));
+  // The address a change on the Security tab answered, with the session the
+  // page held when the answer landed. That session's token names the address
+  // it was issued with; the next session loaded (a reload, a switch, another
+  // account) brings a token naming its own. A change still out when the page
+  // signs out or in never answers here: the auth runtime fails an answer to a
+  // request made for a session it no longer holds.
+  const [changedEmail, setChangedEmail] = createSignal<{
+    readonly session: Session;
+    readonly email: string;
+  } | null>(null);
+  const accountEmail = () => {
+    const changed = changedEmail();
+    return changed && changed.session === session() ? changed.email : claims().email;
+  };
+  const emailChanged = (email: string) => {
+    const current = session();
+    if (current) setChangedEmail({ session: current, email });
+  };
   const activeProfile = createMemo(
     () => profiles()?.find((p) => p.id === activeProfileId()) ?? null,
   );
@@ -148,11 +167,18 @@ export function SettingsPage() {
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
+              <Label tone="muted" size="sm" for="settings-handle">
                 Handle
               </Label>
-              <Input value={`@${claims().handle ?? ""}`} disabled />
-              <p class="text-muted-foreground text-meta">Handles cannot be changed.</p>
+              <Input
+                id="settings-handle"
+                value={`@${claims().handle ?? ""}`}
+                disabled
+                aria-describedby="settings-handle-note"
+              />
+              <p id="settings-handle-note" class="text-muted-foreground text-meta">
+                Handles cannot be changed.
+              </p>
             </div>
 
             <ProfilesSection />
@@ -163,17 +189,30 @@ export function SettingsPage() {
         <Show when={section() === "account"}>
           <Card padding="md" class="flex flex-col gap-5">
             <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
+              <Label tone="muted" size="sm" for="settings-email">
                 Email
               </Label>
-              <Input value={claims().email ?? ""} disabled />
+              <Input
+                id="settings-email"
+                value={accountEmail() ?? ""}
+                disabled
+                aria-describedby="settings-email-note"
+              />
+              <p id="settings-email-note" class="text-muted-foreground text-meta">
+                Change it in Security.
+              </p>
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <Label tone="muted" size="sm">
+              <Label tone="muted" size="sm" for="settings-profile-id">
                 Profile ID
               </Label>
-              <Input value={claims().profileId ?? ""} disabled face="code" />
+              <Input
+                id="settings-profile-id"
+                value={claims().profileId ?? ""}
+                disabled
+                face="code"
+              />
             </div>
 
             <section aria-labelledby="settings-your-data" class="border-t pt-4">
@@ -204,18 +243,23 @@ export function SettingsPage() {
           </Card>
         </Show>
 
-        {/* Security section — manage passkeys (add / rename / delete). */}
+        {/* Security section — passkeys, the authenticator, recovery codes,
+            sessions and the account's email. */}
         <Show when={section() === "security"}>
           <Card padding="md" class="flex flex-col gap-3">
             <Show
               when={claims().profileId}
               fallback={
-                <p class="text-muted-foreground text-body">Sign in to manage your passkeys.</p>
+                <p class="text-muted-foreground text-body">Sign in to manage your security.</p>
               }
             >
               {(profileId) => (
                 <Suspense fallback={<SecurityLoading />}>
-                  <SecuritySection profileId={profileId()} onUnsavedCodesChange={setUnsavedCodes} />
+                  <SecuritySection
+                    profileId={profileId()}
+                    onUnsavedCodesChange={setUnsavedCodes}
+                    onEmailChanged={emailChanged}
+                  />
                 </Suspense>
               )}
             </Show>

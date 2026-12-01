@@ -45,8 +45,12 @@ vi.mock("@osn/auth-ui/SessionsView", () => ({
     return <div data-testid="sessions" />;
   },
 }));
+vi.mock("@osn/auth-ui/ChangeEmailForm", () => ({
+  ChangeEmailForm: () => <div data-testid="change-email" />,
+}));
 
 const clients = vi.hoisted(() => ({
+  accountClient: { kind: "account" },
   passkeysClient: { kind: "passkeys" },
   recoveryClient: { kind: "recovery" },
   sessionsClient: { kind: "sessions" },

@@ -48,11 +48,12 @@
 # Blank lines and lines starting with # are ignored.
 
 cire/invites   worker  200900   # measured 190660
-# cire/host is set for the invite builder's two preview waves (englishstreetventures/osn#2415),
+# cire/host is set for the phone menu's shared bottom sheet (englishstreetventures/osn#2584), a lazy
+# chunk only a phone fetches, on top of the invite builder's two preview waves (englishstreetventures/osn#2415),
 # lazy chunks fetched only when the narrow preview opens. Measured 429585 in a build that could not fetch
 # fonts; 430131 adds the 546 bytes of @font-face rules main's own build carries
 # (wiki/conventions/bundle-size-guards.md has both builds).
-cire/host      static  441831   # measured 430131
+cire/host      static  461664   # measured 449964
 # cire/vendor is set for the enquiry thread and the theme, haptics and auto-size helpers it takes from @cire/ui.
 cire/vendor    static  103718   # measured 99379
 cire/landing   static  52425    # measured 40725

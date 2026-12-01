@@ -64,7 +64,15 @@ vi.mock("../../src/lib/authClients", () => ({
       fixture.stepUp ? Promise.resolve({ options: { challenge: "abc" } }) : new Promise(() => {}),
     passkeyComplete: () => Promise.resolve({ token: "stpup_x", expiresIn: 300 }),
   },
-  totpClient: { status: () => Promise.resolve({ enrolled: fixture.enrolled }) },
+  // Every field of `TotpStatus`: the row formats `createdAt` and `lastUsedAt`.
+  totpClient: {
+    status: () =>
+      Promise.resolve(
+        fixture.enrolled
+          ? { enrolled: true, label: null, createdAt: 1_700_000_000, lastUsedAt: null }
+          : { enrolled: false, label: null, createdAt: null, lastUsedAt: null },
+      ),
+  },
   sessionsClient: {
     list: () =>
       Promise.resolve({
@@ -172,7 +180,7 @@ const CALLERS: Caller[] = [
     open: async () => {
       renderSettings("security");
       await press("Rename Work laptop");
-      const field = await waitFor(() => screen.getByRole("textbox"));
+      const field = await waitFor(() => screen.getByRole("textbox", { name: "Passkey name" }));
       await userEvent.clear(field);
       await userEvent.type(field, "Laptop");
       await press("Save");
@@ -301,7 +309,7 @@ describe("a passkey named with no space to break at, at 320px", () => {
     const dialogs = watchBrowserDialogs();
     renderSettings("security");
     await press(`Rename ${LONG}`);
-    const field = await waitFor(() => screen.getByRole("textbox"));
+    const field = await waitFor(() => screen.getByRole("textbox", { name: "Passkey name" }));
     await userEvent.clear(field);
     await userEvent.type(field, "Laptop");
     await press("Save");

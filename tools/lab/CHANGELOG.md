@@ -1,5 +1,31 @@
 # @tools/lab
 
+## 0.3.109
+
+### Patch Changes
+
+- 7bf6464: `shared/ui/overlays/DialogBottomSheet` shows a `Dialog` with `presentation="bottom"`.
+- Updated dependencies [7bf6464]
+- Updated dependencies [9abc079]
+  - @shared/ui@0.22.0
+  - @osn/auth-ui@7.6.2
+
+## 0.3.108
+
+### Patch Changes
+
+- 5955efb: The Security tab of Musubi's Settings changes the account's email: `ChangeEmailForm` mounts last, after the sessions. A change reads the sessions and passkeys again, and the Account tab shows the new address, with "Change it in Security." under the field; Handle, Email and Profile ID are named by their labels, and the tab's sign-in note speaks of security, not only passkeys. In `@osn/auth-ui`, `ChangeEmailForm`'s "Send a link" is 40px tall below `md`, its address field takes no spellcheck or capitals, the finishing and done lines take focus as they appear, and the done line draws the address as the wait does, so a long one breaks inside a phone's column. The lab has a story for each state of the form, a long address among them.
+- Updated dependencies [5955efb]
+  - @osn/auth-ui@7.6.1
+
+## 0.3.107
+
+### Patch Changes
+
+- ea8ff23: Every step-up sheet says why it asks: `StepUpDialog`'s props now require a `reason` or a `warning` (`StepUpCause`), so a host that gives neither does not compile, and an empty `warning` leaves the `reason` as the line. In Musubi, removing a member from an organisation asks first in a confirmation sheet, "Remove {name} from {organisation}?", with a red Remove, and the organisation page's Edit, Delete and Remove each act on the organisation they opened on. The lab's step-up stories each give the sheet its line.
+- Updated dependencies [ea8ff23]
+  - @osn/auth-ui@7.6.0
+
 ## 0.3.106
 
 ### Patch Changes

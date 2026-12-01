@@ -105,7 +105,10 @@ const DIALOG_SCRIM_MOTION = {
     "md:base:data-[expanded]:animate-in md:base:data-[closed]:animate-out md:base:data-[closed]:fade-out-0 md:base:data-[expanded]:fade-in-0 " +
     "max-md:base:data-[expanded]:animate-sheet-in max-md:base:data-[closed]:animate-sheet-out " +
     "max-md:base:data-[closed]:opacity-0 max-md:base:starting:opacity-0",
-} satisfies Readonly<Record<"centred" | "sheet", string>>;
+  bottom:
+    "base:data-[expanded]:animate-sheet-in base:data-[closed]:animate-sheet-out " +
+    "base:data-[closed]:opacity-0 base:starting:opacity-0",
+} satisfies Readonly<Record<"centred" | "sheet" | "bottom", string>>;
 
 /**
  * The veil behind the panel. It paints the contract's scrim role,
@@ -129,6 +132,10 @@ const DialogOverlay: Component<
   );
 };
 
+/** The centred card's place and shape, which `sheet` overrides below `md`. */
+const DIALOG_CENTRED =
+  "base:top-1/2 base:left-1/2 base:max-w-lg base:-translate-x-1/2 base:-translate-y-1/2 base:rounded-ui-lg";
+
 /**
  * Where the panel sits, and what shape that makes it.
  *
@@ -145,6 +152,10 @@ const DialogOverlay: Component<
  * A caller that spells this out in classes gets it right on the axis it
  * remembers and wrong on the other two; that is what this replaces.
  *
+ * `bottom` is the sheet at every width: the same classes with no `max-md:`
+ * gate, for a caller that decides for itself when a sheet is wanted, as a
+ * menu that mounts only in a narrow container does. It drags at every width.
+ *
  * The sheet also moves differently: `DIALOG_MOTION` below. Below `md` it can
  * be dragged down (`SheetDrag`), which `--ui-sheet-drag` marks, so the script
  * reads the breakpoint the classes use rather than a second copy of it; and a
@@ -160,7 +171,13 @@ const DIALOG_PRESENTATION = {
     "max-md:base:border-x-0 max-md:base:border-b-0 " +
     "max-md:base:pb-[max(0px,env(safe-area-inset-bottom))] " +
     "max-md:base:[--ui-sheet-drag:1] max-md:base:overscroll-y-contain",
-} satisfies Readonly<Record<"centred" | "sheet", string>>;
+  bottom:
+    "base:bottom-0 base:left-0 " +
+    "base:rounded-t-ui-sheet " +
+    "base:border-x-0 base:border-b-0 " +
+    "base:pb-[max(0px,env(safe-area-inset-bottom))] " +
+    "base:[--ui-sheet-drag:1] base:overscroll-y-contain base:data-[dragging]:cursor-grabbing",
+} satisfies Readonly<Record<"centred" | "sheet" | "bottom", string>>;
 
 /**
  * How the panel comes and goes, by presentation.
@@ -169,8 +186,8 @@ const DIALOG_PRESENTATION = {
  * `sheet` does the same at `md` and up, where it is the card; below `md` it
  * slides up from its own height below the bottom edge over `--ui-dur-slow`
  * and back down over `--ui-dur-base`, both on `--ui-ease-sheet`, at full
- * opacity and with no scale. The slide is a `transform` transition from
- * `@starting-style` in and to the closed state out, so a sheet closed or
+ * opacity and with no scale; `bottom` slides at every width. The slide is a
+ * `transform` transition from `@starting-style` in and to the closed state out, so a sheet closed or
  * reopened part-way turns round from where it is. It is on `transform`, not
  * `translate`: the card's centring and the sheet's reset of it are both on
  * `translate`, so a sheet carried across `md` while open would otherwise fly
@@ -185,6 +202,9 @@ const DIALOG_MOTION = {
     "md:base:data-[expanded]:animate-in md:base:data-[closed]:animate-out md:base:data-[closed]:fade-out-0 md:base:data-[expanded]:fade-in-0 md:base:data-[closed]:zoom-out md:base:data-[expanded]:zoom-in " +
     "max-md:base:data-[expanded]:animate-sheet-in max-md:base:data-[closed]:animate-sheet-out " +
     "max-md:base:data-[closed]:sheet-hidden max-md:base:starting:sheet-hidden",
+  bottom:
+    "base:data-[expanded]:animate-sheet-in base:data-[closed]:animate-sheet-out " +
+    "base:data-[closed]:sheet-hidden base:starting:sheet-hidden",
 } satisfies Readonly<Record<keyof typeof DIALOG_PRESENTATION, string>>;
 
 /**
@@ -235,6 +255,8 @@ function keepWrappedFocusInView(event: FocusEvent) {
 /** What `DialogHeader` needs from the sheet around it: whether it is the drag's handle, and whether a drag is under way. */
 interface SheetHandle {
   dragging: Accessor<boolean>;
+  /** A `bottom` sheet: the handle at every width, not only below `md`. */
+  always: boolean;
 }
 const SheetHandleContext = createContext<SheetHandle>();
 
@@ -754,7 +776,10 @@ function SheetDrag(props: {
 }
 
 type DialogContentProps = ComponentProps<"div"> &
-  Pick<DialogContentOptions, "onEscapeKeyDown" | "onInteractOutside"> & {
+  Pick<
+    DialogContentOptions,
+    "onEscapeKeyDown" | "onInteractOutside" | "onOpenAutoFocus" | "onCloseAutoFocus"
+  > & {
     presentation?: keyof typeof DIALOG_PRESENTATION;
     /**
      * False while the host refuses to close: a drag then gives with resistance
@@ -813,7 +838,10 @@ const DialogContent: ParentComponent<DialogContentProps> = (props) => {
       <DialogOverlay presentation={presentation()} />
       <KobalteDialog.Content
         class={clsx(
-          "base:bg-ui-surface base:border-ui-hairline base:fixed base:top-1/2 base:left-1/2 base:z-50 base:w-full base:max-w-lg base:-translate-x-1/2 base:-translate-y-1/2 base:rounded-ui-lg base:border base:shadow-[var(--ui-elev-2)] base:focus:outline-none",
+          "base:bg-ui-surface base:border-ui-hairline base:fixed base:z-50 base:w-full base:border base:shadow-[var(--ui-elev-2)] base:focus:outline-none",
+          // Centred, as a card: every presentation but `bottom`, which is
+          // never one, so none of these is left for its own classes to beat.
+          presentation() !== "bottom" && DIALOG_CENTRED,
           "base:max-h-[85dvh] base:overflow-y-auto base:scroll-edge-timeline",
           "base:data-[dragging]:select-none max-md:base:data-[dragging]:cursor-grabbing",
           DIALOG_SCROLL_PADDING,
@@ -827,10 +855,16 @@ const DialogContent: ParentComponent<DialogContentProps> = (props) => {
         onInteractOutside={onInteractOutside}
         {...others}
       >
-        <Show when={presentation() === "sheet"}>
+        <Show when={presentation() !== "centred"}>
           <SheetDrag dismissible={dismissible} setDragging={setDragging} />
         </Show>
-        <SheetHandleContext.Provider value={presentation() === "sheet" ? { dragging } : undefined}>
+        <SheetHandleContext.Provider
+          value={
+            presentation() === "centred"
+              ? undefined
+              : { dragging, always: presentation() === "bottom" }
+          }
+        >
           {local.children}
         </SheetHandleContext.Provider>
       </KobalteDialog.Content>
@@ -868,6 +902,7 @@ const SCROLL_EDGE =
  * the title row is the handle (the owner's choice on #2288).
  */
 const SHEET_HANDLE = "max-md:base:touch-none max-md:base:select-none";
+const BOTTOM_HANDLE = "base:touch-none base:select-none";
 
 const DialogHeader: Component<ComponentProps<"div">> = (props) => {
   const [local, others] = splitProps(props, ["class", "ref"]);
@@ -904,8 +939,15 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
         "base:sticky base:top-0 base:z-1 base:bg-ui-surface",
         "base:flex base:items-center base:justify-between base:border-b base:border-ui-hairline base:p-4",
         SCROLL_EDGE,
-        sheet && SHEET_HANDLE,
-        sheet && (sheet.dragging() ? "max-md:base:cursor-grabbing" : "max-md:base:cursor-grab"),
+        sheet && (sheet.always ? BOTTOM_HANDLE : SHEET_HANDLE),
+        sheet &&
+          (sheet.always
+            ? sheet.dragging()
+              ? "base:cursor-grabbing"
+              : "base:cursor-grab"
+            : sheet.dragging()
+              ? "max-md:base:cursor-grabbing"
+              : "max-md:base:cursor-grab"),
         local.class,
       )}
       {...others}

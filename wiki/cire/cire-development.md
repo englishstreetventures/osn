@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-11-19
+last-reviewed: 2026-12-01
 ---
 
 # Cire development guide
@@ -456,6 +456,35 @@ its stack sets every value, against its own osn-api
 Local mail goes to the in-memory recorder. To read it in an inbox instead, run
 the Resend emulator and set `RESEND_API_KEY` and `RESEND_API_URL` in
 `cire/api/.env` (Bun) or `cire/api/.dev.vars` (`wrangler dev`): [[email#Local emulation]].
+
+### Picturing the signed-in portal
+
+Only the E2E stack can sign an organiser in locally (above), so a screenshot of
+the portal on real, seeded weddings comes from a flow run on it. Write a
+throwaway flow under `tools/e2e/tests/flows/`, outside git, that calls
+`signInToCireHost`, goes to `${ORIGINS.cireHost}/#/w/<wedding>/<module>` for
+each view, and shoots it at the widths wanted, then run it alone:
+`bun run --cwd tools/e2e e2e <flow name>`. The seeded weddings are in
+`tools/e2e/src/config.ts` (`wed_bootstrap` is the sample wedding; the Gold
+ones are named for what they hold, such as `wed_e2e_money` and
+`wed_e2e_seating`). Delete the file before committing: a flow that waits on a
+timer or adds a sign-in breaks `tools/e2e/tests/flows.test.ts`.
+
+Four things catch a first attempt:
+
+- **Every run clears `e2e-artifacts/`**, screenshots included. Copy a run's
+  shots out of the repository before the next run, or a before-and-after
+  comparison loses its before.
+- **The host runs `astro dev`** on the stack, so a source edit made while the
+  run is under way shows up in its later shots. Do not edit while capturing a
+  baseline.
+- **`astro dev` draws its own toolbar** at the foot of the page, over anything
+  fixed there; production has none. Hide it in the flow with
+  `page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" })`,
+  and do the same in a committed flow that presses something at the foot.
+- **A full-page screenshot draws a `fixed` element where the page's height
+  puts it**, mid-page on a long view. Shoot the viewport as well to see what is
+  fixed to the screen.
 
 ### Adding a column
 

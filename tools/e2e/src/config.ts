@@ -113,6 +113,14 @@ export const ACCOUNT_DELETION_ADDRESS = "192.0.2.11";
 export const CIRE_REMOVAL_ADDRESS = "192.0.2.12";
 
 /**
+ * The client address `musubi-step-up-email`'s Musubi tab reaches osn-api from
+ * once it loads the app (TEST-NET-1, never routed), for the same reason as
+ * {@link ACCOUNT_DELETION_ADDRESS}: the app's profile list, token grant,
+ * step-up and email change spend their own windows.
+ */
+export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
+
+/**
  * The fixed ports `PORTLESS=0` uses. Written out rather than imported because
  * Playwright loads this file under Node, which cannot run a workspace package's
  * TypeScript; `tests/config.test.ts` holds them equal to `DEV_APPS` in

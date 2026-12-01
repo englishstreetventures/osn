@@ -8,7 +8,7 @@ related:
   - "[[cire-organiser]]"
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
-last-reviewed: 2026-11-23
+last-reviewed: 2026-11-27
 ---
 # Host Portal Layout System
 
@@ -207,8 +207,9 @@ component was previously reading a container it did not live in.
 - **Phone bottom bar** (`ModuleSidebar`) — below `@2xl/shell`, Overview, Guests,
   Events, Invite and More sit in a bar fixed to the foot of the screen; More
   opens every module as a grid of tiles in a sheet that rises from the bar, on
-  one screen, with no scrolling. The bar is portalled to `<body>`, since a
-  `fixed` element inside a `container-type` box pins to that box: a 1px probe
+  one screen, with no scrolling. The sheet is `@shared/ui`'s `Dialog` with
+  `presentation="bottom"`, a sheet at every width, which drags down to close.
+  The bar is portalled to `<body>`, since a `fixed` element inside a `container-type` box pins to that box: a 1px probe
   the shell's container query hides decides whether it mounts. While it shows,
   `<html>` carries `data-tab-bar` and `--foot-h` is the bar's height plus the
   safe-area inset (0 today: the viewport meta has no `viewport-fit=cover`);
