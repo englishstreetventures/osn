@@ -206,16 +206,30 @@ describe("deletion records: a store that fails", () => {
     jobId: "djob_a",
   } as const;
 
-  it("a withdrawal's put answered too late stays once it lands, and its error hands the put back", async () => {
-    const { target, late, land } = lateBucket();
-    const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
-    const failure = await failureOf(store.write(withdrawal));
-    expect(failure).toBeInstanceOf(DeletionRecordWriteError);
-    expect((failure as DeletionRecordWriteError).landing).toBeInstanceOf(Promise);
-    // The store's own reaction to the put, had it one, runs before this
-    // await resumes: it was attached first.
-    await land();
-    expect(target.objects.size).toBe(1);
+  it("a withdrawal's put answered too late stays once it lands, of either withdrawal kind, and its error hands the put back", async () => {
+    const restored = {
+      v: 1,
+      kind: "wedding_restored",
+      at: 1_790_000_000_000,
+      weddingId: "wed_a",
+      profileId: "usr_a",
+    } as const;
+    for (const record of [withdrawal, restored]) {
+      const { target, late, land } = lateBucket();
+      const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
+      // oxlint-disable-next-line no-await-in-loop -- one kind at a time
+      const failure = await failureOf(store.write(record));
+      expect(failure).toBeInstanceOf(DeletionRecordWriteError);
+      expect((failure as DeletionRecordWriteError).landing).toBeInstanceOf(Promise);
+      // The store's own reaction to the put, had it one, runs before this
+      // await resumes: it was attached first.
+      // oxlint-disable-next-line no-await-in-loop -- one kind at a time
+      await land();
+      expect({ kind: record.kind, kept: target.objects.size }).toEqual({
+        kind: record.kind,
+        kept: 1,
+      });
+    }
   });
 
   it("a late withdrawal record stays when the withdrawal stands, and goes once it lands when the database refused it", async () => {
