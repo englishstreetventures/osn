@@ -68,10 +68,15 @@ class MaintenanceSweepError extends Data.TaggedError("MaintenanceSweepError")<{
 }> {}
 
 /**
- * Deleted weddings one daily run hard-deletes, oldest first. A bounded
- * estimate, not a measurement: every cron job shares one invocation's D1
- * query ceiling, and a purge's cascade is the largest single write any job
- * makes. A run that leaves more due than this logs it and records the backlog.
+ * Deleted weddings one daily run hard-deletes, oldest first. Each costs one
+ * batch, which D1 counts as one query against the invocation's ceiling, and
+ * at most one hand-back read; the run adds one batch of candidate reads. So
+ * the purge spends at most 1 + 2 × this of the 50 queries the whole daily cron
+ * shares on Workers Free. A run that leaves more due than this logs it and
+ * records the backlog.
+ *
+ * @see wiki/shared/free-tier-limits.md — the rows one purge writes, and the
+ *   daily run's query headroom this keeps.
  */
 export const MAX_PURGES_PER_RUN = 3;
 
