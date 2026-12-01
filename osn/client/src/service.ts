@@ -27,6 +27,7 @@ import {
 import type {
   AccountSession,
   HeldSession,
+  ProfileList,
   ProfileToken,
   PublicProfile,
   Session,
@@ -282,8 +283,9 @@ export interface OsnAuthService {
   // The profile methods send through `authFetch`, so an expired token is
   // renewed first. "No session" stays a `ProfileManagementError`; a session
   // that ended on the way is an `AuthExpiredError`.
+  /** The account's profiles, and the most it may hold (`ProfileList`). */
   readonly listProfiles: () => Effect.Effect<
-    PublicProfile[],
+    ProfileList,
     ProfileManagementError | AuthExpiredError | StorageError
   >;
 
@@ -1488,7 +1490,10 @@ export function createOsnAuthLive(
       const listProfiles = () =>
         Effect.map(
           profileRequest("/profiles/list", { method: "GET" }, decodeListProfilesResponse),
-          (res) => res.profiles as PublicProfile[],
+          (res): ProfileList => ({
+            profiles: res.profiles as PublicProfile[],
+            maxProfiles: res.maxProfiles ?? null,
+          }),
         );
 
       const switchProfile = (profileId: string) =>

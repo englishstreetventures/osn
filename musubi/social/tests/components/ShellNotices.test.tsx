@@ -48,7 +48,7 @@ function fakeRuntime(): OsnAuthRuntime {
   const service = {
     loadSession: () =>
       Effect.sync(() => (world.account ? sessionFor(world.account, world.profile!) : null)),
-    listProfiles: () => Effect.sync(() => []),
+    listProfiles: () => Effect.sync(() => ({ profiles: [], maxProfiles: 5 })),
     getActiveProfile: () => Effect.sync(() => world.profile),
     switchProfile: (profileId: string) =>
       Effect.sync(() => {

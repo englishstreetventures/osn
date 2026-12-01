@@ -12104,6 +12104,18 @@
               "application/json": {
                 "schema": {
                   "properties": {
+                    "maxProfiles": {
+                      "anyOf": [
+                        {
+                          "default": 0,
+                          "format": "integer",
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    },
                     "profiles": {
                       "items": {
                         "properties": {
@@ -12142,7 +12154,8 @@
                     }
                   },
                   "required": [
-                    "profiles"
+                    "profiles",
+                    "maxProfiles"
                   ],
                   "type": "object"
                 }

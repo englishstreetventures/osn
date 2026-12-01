@@ -33,6 +33,13 @@ interface AuthContextValue {
    */
   profiles: Resource<PublicProfile[] | null>;
   /**
+   * The most profiles the account may hold, as the list now in `profiles`
+   * came with it from osn-api: null while there is no list, and when the
+   * answer named no cap. It goes and stays with that list, so the two never
+   * disagree.
+   */
+  maxProfiles: () => number | null;
+  /**
    * Why the last profile list failed, for `describeAuthError`; undefined once
    * a list loads, while signed out, and when the session ended on the way —
    * the end itself is the news then, not the list.
@@ -161,15 +168,22 @@ export function AuthProvider(props: AuthProviderProps) {
     !session.error && session() && !pendingDeletion() ? true : null,
   );
   const listable = createMemo(() => (listsProfiles ? hasSession() : null));
+  // Each list's cap, held against that very list: whichever list the resource
+  // shows — the newest, the one kept after a failure, or none — the cap read
+  // is the one it came with.
+  const capOf = new WeakMap<PublicProfile[], number>();
   const [profiles, { mutate: mutateProfiles, refetch: refetchProfileList }] = createResource<
     PublicProfile[] | null,
     true
   >(listable, async (_, info) => {
     const epoch = profilesEpoch;
     try {
-      const list = await run(Effect.flatMap(OsnAuth, (auth) => auth.listProfiles()));
+      const { profiles: list, maxProfiles } = await run(
+        Effect.flatMap(OsnAuth, (auth) => auth.listProfiles()),
+      );
       if (epoch !== profilesEpoch) return null;
       setProfilesError(undefined);
+      if (maxProfiles !== null) capOf.set(list, maxProfiles);
       return list;
     } catch (err) {
       if (epoch !== profilesEpoch || isAuthExpiredError(err)) return null;
@@ -201,6 +215,13 @@ export function AuthProvider(props: AuthProviderProps) {
 
   const refetchProfiles = async () => {
     await refetchProfileList();
+  };
+
+  // Read where it is called, as `profiles()` is: the provider never reads the
+  // list itself.
+  const maxProfiles = () => {
+    const list = profiles();
+    return list ? (capOf.get(list) ?? null) : null;
   };
 
   const [activeProfileId, setActiveProfileId] = createSignal<string | null>(null);
@@ -327,6 +348,7 @@ export function AuthProvider(props: AuthProviderProps) {
       value={{
         session,
         profiles,
+        maxProfiles,
         profilesError,
         refetchProfiles,
         activeProfileId,

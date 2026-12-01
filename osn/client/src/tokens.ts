@@ -65,6 +65,16 @@ export interface PublicProfile {
   avatarUrl: string | null;
 }
 
+/** An account's profiles, and the most it may hold. */
+export interface ProfileList {
+  profiles: PublicProfile[];
+  /**
+   * The most profiles the account may hold, from osn-api; `null` when the
+   * answer named none, so the cap is unknown.
+   */
+  maxProfiles: number | null;
+}
+
 export interface ProfileToken {
   accessToken: string;
   /** Unix timestamp (ms) when the access token expires */
@@ -128,8 +138,14 @@ const PublicProfileSchema = Schema.Struct({
   avatarUrl: Schema.NullOr(Schema.String),
 });
 
+/**
+ * `maxProfiles` is optional: an osn-api that predates it answers without one,
+ * and the list still loads with the cap unknown. One that is there must be a
+ * whole number.
+ */
 const ListProfilesResponseSchema = Schema.Struct({
   profiles: Schema.Array(PublicProfileSchema),
+  maxProfiles: Schema.optional(Schema.Number.check(Schema.isInt())),
 });
 
 export const decodeListProfilesResponse = Schema.decodeUnknownSync(ListProfilesResponseSchema);

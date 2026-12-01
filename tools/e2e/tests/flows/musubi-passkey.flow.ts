@@ -95,6 +95,7 @@ import {
   test,
   totpCode,
   waitingScreenNumber,
+  writeRow,
 } from "../support/fixtures";
 import {
   AUTHORIZE_TITLES,
@@ -715,6 +716,14 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // in-app visit to /terms leaves unspent. The add-a-profile card opens the
   // same sheet; the surfaces above open and close it from there, never
   // submitting it.
+  // The account may hold two, so the second profile reaches its cap: the
+  // list the create makes carries the account's own cap, and the menu below
+  // then offers no add. Two, not sign-up's five, so the check reads the row.
+  writeRow(
+    DB_FILES.osn,
+    "UPDATE accounts SET max_profiles = 2 WHERE id = (SELECT account_id FROM users WHERE handle = ?)",
+    ada.handle,
+  );
   const createSheet = page.getByRole("dialog", { name: "Create a new profile" });
   await flow.step("create a second profile from the account menu's row", async () => {
     await page.getByRole("link", { name: "Settings" }).first().click();
@@ -754,11 +763,25 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       await profileRows.evaluateAll((rows) => rows.map((row) => row.getAttribute("aria-checked")))
     ).join(" ");
   const switches = () => flow.count("POST osn-api /profiles/switch ");
+  const capLine = menu.locator('[role="menuitem"]', {
+    hasText: "You've reached this account's limit of 2 profiles.",
+  });
   await flow.step("account menu: open it on two profiles", async () => {
     await accountMenu.click();
     await expect(profileRows).toHaveCount(2);
+    await expect(capLine).toHaveCount(1);
   });
   flow.check("account menu: a radio row per profile", 2, await profileRows.count());
+  flow.check(
+    "account menu: at the account's cap of two, no Add a profile",
+    0,
+    await menu.locator('[role="menuitem"]', { hasText: "Add a profile" }).count(),
+  );
+  flow.check(
+    "account menu: the cap's line is a row that cannot be chosen",
+    "true",
+    (await capLine.getAttribute("aria-disabled")) ?? "",
+  );
   flow.check(
     "account menu: the profile in force is the checked row",
     "true false",

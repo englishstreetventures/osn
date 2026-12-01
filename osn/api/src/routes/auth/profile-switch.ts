@@ -51,7 +51,9 @@ export function createProfileSwitchRoutes(ctx: AuthRouteContext) {
         },
         {
           response: {
-            200: t.Object({ profiles: t.Array(publicProfile) }),
+            // `maxProfiles`: the most profiles the account may hold, so a
+            // client can stop offering to add one at the cap.
+            200: t.Object({ profiles: t.Array(publicProfile), maxProfiles: t.Integer() }),
             400: errorResponse,
             401: errorResponse,
             429: errorResponse,
