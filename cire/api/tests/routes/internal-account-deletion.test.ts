@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, setSystemTime } from "bun:test";
 
 import {
@@ -19,12 +20,19 @@ import {
 } from "@shared/db-utils/deletion-records";
 import { makeLogEmailLive } from "@shared/email";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/bun-sqlite";
 import { Effect } from "effect";
 
 import type { AppOptions } from "../../src/app";
 import { createApp } from "../../src/app";
 import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import {
+  memoryOwnerNoticeMarkers,
+  OwnerNoticeMarkerError,
+  type OwnerNoticeMarkerStore,
+  r2OwnerNoticeMarkers,
+} from "../../src/lib/owner-notice-markers";
 import { CIRE_METRICS } from "../../src/metrics";
 import {
   MAX_LOWER_SEATS_PER_CALL,
@@ -1109,5 +1117,226 @@ describe("the deletion record of an erasure", () => {
     });
     expect(untouched(db)).toBe(true);
     expect(otherSeat(db)).toBe(1);
+  });
+});
+
+describe("the remaining owners' email, after a restore", () => {
+  // A D1 Time Travel restore puts the erased holder's seat back, so the next
+  // erasure call takes it again. The marker in the deletion-record bucket,
+  // which no restore rewinds, is what stops the owners being told twice.
+  const THIRD = "usr_third_owner";
+  const addressOf = (id: string) => `${id}@example.test`;
+
+  const holds = (db: TestDb) =>
+    db
+      .insert(registrySettings)
+      .values({
+        weddingId: "w1",
+        stripeAccountId: "acct_w1",
+        stripeConnectedByOsnProfileId: P,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .run();
+
+  /**
+   * A wedding whose payout account P holds, and a way to put its database back
+   * to how it stood before any call: a copy of the bytes, opened as a new
+   * database under a new app, as a Time Travel restore leaves the Worker.
+   */
+  function restorable(owners: readonly string[], extra: Partial<AppOptions> = {}) {
+    const records = memoryDeletionRecordStore();
+    const mail = makeLogEmailLive();
+    const options: Partial<AppOptions> = {
+      emailLayer: mail.layer,
+      organiserEmailLookup: async (ids) => ({
+        answered: true,
+        emails: new Map(ids.map((id) => [id, addressOf(id)] as const)),
+      }),
+      ...extra,
+    };
+    const { db, app } = setup(owners, undefined, records, options);
+    holds(db);
+    const snapshot = db.$client.serialize();
+    const restored = () => {
+      const sqlite = Database.deserialize(snapshot);
+      sqlite.exec("PRAGMA foreign_keys = ON;");
+      const copy = drizzle({ client: sqlite });
+      return {
+        db: copy,
+        app: createApp(copy, {
+          deletionRecords: records,
+          osnIssuerUrl: OSN_ISSUER,
+          osnTestKey: auth.key,
+          organiserOrigin: PORTAL,
+          ...options,
+        }),
+      };
+    };
+    const told = () => mail.recorded().map((m) => [m.template, m.to]);
+    return { db, app, records, told, restored };
+  }
+
+  const erase = async (app: ReturnType<typeof createApp>) =>
+    (await post(app, ERASE, await arc.token("account:erase"), eraseBody)).status;
+
+  const holderSeat = (db: TestDb) =>
+    db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, P)).all().length;
+
+  const outcome = {
+    deletedWeddings: [],
+    removedSeats: [{ weddingId: "w1", profileId: P }],
+    unsettledWeddings: [],
+    cleanUp: "done",
+    finished: true,
+  };
+
+  it("a first erasure tells each remaining owner once, and marks the wedding and account with ids alone", async () => {
+    const markers = memoryOwnerNoticeMarkers();
+    const { db, app, records, told } = restorable([P, OTHER, THIRD], {
+      ownerNoticeMarkers: markers,
+    });
+    expect(await erase(app)).toBe(200);
+    expect(holderSeat(db)).toBe(0);
+    expect(told()).toEqual([
+      ["registry-payout-holder-erased", addressOf(OTHER)],
+      ["registry-payout-holder-erased", addressOf(THIRD)],
+    ]);
+    expect(records.records()).toEqual([
+      expect.objectContaining({ kind: "account_erased", outcome }),
+    ]);
+    expect(markers.markers()).toEqual([
+      {
+        v: 1,
+        kind: "payout_holder_erased",
+        at: expect.any(Number),
+        weddingId: "w1",
+        accountId: "acc_erased",
+      },
+    ]);
+  });
+
+  it("a call on the database restored to before the email takes the seat again and tells no one", async () => {
+    const markers = memoryOwnerNoticeMarkers();
+    const { app, records, told, restored } = restorable([P, OTHER], {
+      ownerNoticeMarkers: markers,
+    });
+    expect(await erase(app)).toBe(200);
+    expect(told()).toHaveLength(1);
+
+    const after = restored();
+    expect(holderSeat(after.db)).toBe(1);
+    let status = 0;
+    const logs = await captureLogs(async () => {
+      status = await erase(after.app);
+    });
+    expect(status).toBe(200);
+    // The erasure ran again in full and recorded itself; only the email held.
+    expect(holderSeat(after.db)).toBe(0);
+    expect(records.records()).toEqual([
+      expect.objectContaining({ kind: "account_erased", outcome }),
+      expect.objectContaining({ kind: "account_erased", outcome }),
+    ]);
+    expect(told()).toHaveLength(1);
+    const skipped = logs
+      .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
+      .find((entry) => entry.includes("owner notice already sent"));
+    expect(skipped).toContain("kind: payout_holder_erased");
+    for (const named of [P, OTHER, "acc_erased"]) expect(logs).not.toContain(named);
+  });
+
+  it("a marker that cannot be written costs the erasure nothing, and a restore one more email at most", async () => {
+    const memory = memoryOwnerNoticeMarkers();
+    let failing = 1;
+    const flaky: OwnerNoticeMarkerStore = {
+      seen: memory.seen,
+      mark: (marker) =>
+        failing-- > 0
+          ? Effect.fail(new OwnerNoticeMarkerError({ reason: "failed" }))
+          : memory.mark(marker),
+    };
+    const { app, records, told, restored } = restorable([P, OTHER], {
+      ownerNoticeMarkers: flaky,
+    });
+    expect(await erase(app)).toBe(200);
+    expect(records.records()).toEqual([expect.objectContaining({ outcome })]);
+    expect(told()).toHaveLength(1);
+    expect(memory.markers()).toEqual([]);
+
+    // The first call after a restore sends one more, and this time marks it.
+    expect(await erase(restored().app)).toBe(200);
+    expect(told()).toHaveLength(2);
+    expect(memory.markers()).toHaveLength(1);
+
+    // A second restore sends nothing more.
+    expect(await erase(restored().app)).toBe(200);
+    expect(told()).toHaveLength(2);
+  });
+
+  it("with the marker store failing and timing out, the owners are still told, and nothing names a person", async () => {
+    const markers = r2OwnerNoticeMarkers(
+      {
+        head: () => Promise.reject(new Error("r2 down for usr_erased")),
+        put: () => new Promise(() => undefined),
+      },
+      { timeoutMs: 20 },
+    );
+    const { app, records, told } = restorable([P, OTHER], { ownerNoticeMarkers: markers });
+    const counted = (op: "read" | "write") =>
+      counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, { op, result: "failed" });
+    const before = { read: await counted("read"), write: await counted("write") };
+    let status = 0;
+    let spans: Awaited<ReturnType<typeof captureSpans>> = [];
+    const logs = await captureLogs(async () => {
+      spans = await captureSpans(async () => {
+        status = await erase(app);
+      });
+    });
+    expect(status).toBe(200);
+    expect(records.records()).toEqual([expect.objectContaining({ outcome })]);
+    expect(told()).toEqual([["registry-payout-holder-erased", addressOf(OTHER)]]);
+    expect({ read: await counted("read"), write: await counted("write") }).toEqual({
+      read: before.read + 1,
+      write: before.write + 1,
+    });
+
+    const entries = logs
+      .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
+      .filter((entry) => !entry.includes("[email:log]"));
+    const read = entries.find((entry) => entry.includes("owner notice marker read failed"));
+    const write = entries.find((entry) => entry.includes("owner notice marker write failed"));
+    expect(read).toContain("reason: failed");
+    expect(write).toContain("reason: timeout");
+    for (const named of [P, OTHER, EDITOR, "acc_erased", addressOf(OTHER)]) {
+      for (const entry of entries) expect(entry).not.toContain(named);
+    }
+    // Neither marker line names the wedding either.
+    for (const entry of [read, write]) expect(entry).not.toContain("w1");
+
+    const markerSpans = spans.filter((span) => span.name.startsWith("cire.ownerNotice.marker."));
+    expect(markerSpans.map((span) => span.name).sort()).toEqual([
+      "cire.ownerNotice.marker.read",
+      "cire.ownerNotice.marker.write",
+    ]);
+    for (const span of spans) {
+      const values = JSON.stringify(span.attributes);
+      for (const named of [P, OTHER, EDITOR, "acc_erased"]) expect(values).not.toContain(named);
+    }
+    for (const span of markerSpans) {
+      expect(span.attributes.kind).toBe("payout_holder_erased");
+      expect(JSON.stringify(span.attributes)).not.toContain("w1");
+    }
+  });
+
+  it("with no marker store given, the owners are still told and the gap is logged", async () => {
+    const { app, told } = restorable([P, OTHER]);
+    let status = 0;
+    const logs = await captureLogs(async () => {
+      status = await erase(app);
+    });
+    expect(status).toBe(200);
+    expect(told()).toHaveLength(1);
+    expect(logs).toContain("owner notice marker read failed");
+    expect(logs).toContain("reason: no_bucket");
   });
 });

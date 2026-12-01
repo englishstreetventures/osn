@@ -1050,6 +1050,35 @@ describe("the cire stack's deletion-record bucket", () => {
       expect(boundTo).toEqual(["CireApi.DELETION_RECORDS"]);
     }
   });
+
+  // cire-api keeps two kinds of object there: the records (`records/`,
+  // shared/db-utils/src/deletion-records.ts) and the marker that a wedding's
+  // remaining owners were told an erasure took their payout account's holder
+  // (`owner-notices/`, cire/api/src/lib/owner-notice-markers.ts). Both hold an
+  // erased person's ids, so a rule narrowed to one prefix must not leave the
+  // other kept for ever.
+  test("KD2: every prefix cire-api writes there is deleted within 31 days", async () => {
+    for (const evaluation of [
+      await evaluateCire({ stage: "dev", env: stackEnv() }),
+      await evaluateCire({ stage: "production", env: productionEnv() }),
+    ]) {
+      const rules: ReadonlyArray<{
+        enabled?: boolean;
+        prefix?: string;
+        deleteObjectsTransition?: { condition: { type: string; maxAge?: number } };
+      }> = resourcesOf(evaluation).CireDeletionRecords?.Props.lifecycleRules ?? [];
+      for (const prefix of ["records/", "owner-notices/"]) {
+        const deleted = rules.some(
+          (rule) =>
+            rule.enabled === true &&
+            prefix.startsWith(rule.prefix ?? "") &&
+            rule.deleteObjectsTransition?.condition.type === "Age" &&
+            (rule.deleteObjectsTransition.condition.maxAge ?? Infinity) <= 31 * 24 * 60 * 60,
+        );
+        expect({ prefix, deleted }).toEqual({ prefix, deleted: true });
+      }
+    }
+  });
 });
 
 describe("the test cache", () => {

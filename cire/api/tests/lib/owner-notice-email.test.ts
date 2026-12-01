@@ -10,6 +10,10 @@ import { DbService } from "../../src/db";
 import { createDb } from "../../src/db/setup";
 import { createOwnerNotices, formatRestoreUntil } from "../../src/lib/owner-notice-email";
 import type { OwnerNoticeDeps } from "../../src/lib/owner-notice-email";
+import {
+  memoryOwnerNoticeMarkers,
+  type OwnerNoticeMarkerStore,
+} from "../../src/lib/owner-notice-markers";
 import { CIRE_METRICS } from "../../src/metrics";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding, ownerSeat } from "../test-helpers/wedding";
@@ -592,6 +596,15 @@ describe("createOwnerNotices — an owner who left", () => {
  * notice spends the wedding's budget only, and names no one.
  */
 describe("createOwnerNotices — a payout account holder erased", () => {
+  /** The notice for `weddingId`, marked in `markers` (a fresh store by default). */
+  const holderErased = (
+    notices: ReturnType<typeof createOwnerNotices>,
+    weddingId: string,
+    erasedProfileIds: string[],
+    markers: OwnerNoticeMarkerStore = memoryOwnerNoticeMarkers(),
+    accountId = "acc_erased",
+  ) => notices.payoutHolderErased({ weddingId, accountId, erasedProfileIds, markers });
+
   it("tells every owner outside the erased account, naming no one", async () => {
     // Names nobody, so it asks osn-api for no display name: one call fewer
     // in the erasure's invocation.
@@ -605,9 +618,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
       },
       ["usr_a", "usr_b", "usr_c"],
     );
-    await run(
-      notices.payoutHolderErased({ weddingId: "wed_one", erasedProfileIds: ["usr_a", "usr_c"] }),
-    );
+    await run(holderErased(notices, "wed_one", ["usr_a", "usr_c"]));
     expect(transport.batches).toEqual([
       [
         {
@@ -627,15 +638,15 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     const { notices, run, transport } = setup();
     const attrs = { kind: "payout_holder_erased", result: "no_recipients" } as const;
     const before = await counterValue(CIRE_METRICS.ownerNotice, attrs);
-    await run(notices.payoutHolderErased({ weddingId: "wed_gone", erasedProfileIds: ["usr_a"] }));
+    await run(holderErased(notices, "wed_gone", ["usr_a"]));
     expect(transport.batches).toEqual([]);
     expect(await counterValue(CIRE_METRICS.ownerNotice, attrs)).toBe(before + 1);
   });
 
   it("spends the wedding's budget alone, and writes none keyed by a person", async () => {
     const { notices, run, transport, db } = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b"]);
-    const erased = () =>
-      notices.payoutHolderErased({ weddingId: "wed_one", erasedProfileIds: ["usr_a"] });
+    // A fresh marker store each time, so the budget, not a marker, holds the second.
+    const erased = () => holderErased(notices, "wed_one", ["usr_a"]);
     await run(erased());
     expect(copiesOf(transport.batches[0])).toEqual(["b@example.test"]);
     // The wedding's budget is now spent.
@@ -648,6 +659,124 @@ describe("createOwnerNotices — a payout account holder erased", () => {
         .all()
         .map((row) => row.key),
     ).toEqual(["wedding:wed_one"]);
+  });
+
+  it("sends nothing for a wedding and account already marked, and counts it as already sent", async () => {
+    const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
+    const markers = memoryOwnerNoticeMarkers();
+    const attrs = { kind: "payout_holder_erased", result: "already_sent" } as const;
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(transport.batches).toHaveLength(1);
+    expect(markers.markers()).toEqual([
+      {
+        v: 1,
+        kind: "payout_holder_erased",
+        at: expect.any(Number),
+        weddingId: "wed_one",
+        accountId: "acc_erased",
+      },
+    ]);
+    const before = await counterValue(CIRE_METRICS.ownerNotice, attrs);
+    const reads = await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, {
+      op: "read",
+      result: "ok",
+    });
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(transport.batches).toHaveLength(1);
+    expect(await counterValue(CIRE_METRICS.ownerNotice, attrs)).toBe(before + 1);
+    expect(
+      await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, { op: "read", result: "ok" }),
+    ).toBe(reads + 1);
+  });
+
+  it("asks osn-api nothing, and marks nothing, when no owner outside the account is left", async () => {
+    const asked: string[][] = [];
+    const { notices, run, transport } = setup(
+      {
+        lookup: async (ids) => {
+          asked.push([...ids]);
+          return { answered: true, emails: new Map() };
+        },
+      },
+      ["usr_a", "usr_b"],
+    );
+    const markers = memoryOwnerNoticeMarkers();
+    await run(holderErased(notices, "wed_one", ["usr_a", "usr_b"], markers));
+    expect(asked).toEqual([]);
+    expect(transport.batches).toEqual([]);
+    expect(markers.markers()).toEqual([]);
+  });
+
+  it("a marker for another account on the wedding, or for the account on another wedding, stops nothing", async () => {
+    const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
+    const markers = memoryOwnerNoticeMarkers();
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers, "acc_earlier"));
+    await run(holderErased(notices, "wed_two", ["usr_a"], markers));
+    expect(transport.batches).toHaveLength(2);
+    // The account's own notice on the first wedding still goes.
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(transport.batches).toHaveLength(3);
+    expect(markers.markers()).toHaveLength(3);
+  });
+
+  it("marks nothing when osn-api does not answer, so a later call still tells the owners", async () => {
+    let down = true;
+    const { notices, run, transport } = setup(
+      {
+        lookup: async (ids) =>
+          down
+            ? { answered: false, emails: new Map() }
+            : {
+                answered: true,
+                emails: new Map(
+                  ids.flatMap((id) => (ADDRESSES[id] ? [[id, ADDRESSES[id]] as const] : [])),
+                ),
+              },
+      },
+      ["usr_a", "usr_b"],
+    );
+    const markers = memoryOwnerNoticeMarkers();
+    const failed = { kind: "payout_holder_erased", result: "failed" } as const;
+    const written = { op: "write", result: "ok" } as const;
+    const before = {
+      failed: await counterValue(CIRE_METRICS.ownerNotice, failed),
+      written: await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, written),
+    };
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(transport.batches).toEqual([]);
+    expect(markers.markers()).toEqual([]);
+    expect(await counterValue(CIRE_METRICS.ownerNotice, failed)).toBe(before.failed + 1);
+    down = false;
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(copiesOf(transport.batches[0])).toEqual(["b@example.test"]);
+    expect(markers.markers()).toHaveLength(1);
+    expect(await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, written)).toBe(
+      before.written + 1,
+    );
+  });
+
+  it("marks nothing when only some owners were told, so a later call reaches the rest", async () => {
+    // The budget lets one of two copies through; osn-api answering for only
+    // some owners is the same: an owner who got no copy must not be marked told.
+    const { notices, run, transport } = setup({ emailsPerDay: 1 }, ["usr_a", "usr_b", "usr_c"]);
+    const markers = memoryOwnerNoticeMarkers();
+    await run(holderErased(notices, "wed_one", ["usr_a"], markers));
+    expect(copiesOf(transport.batches[0])).toHaveLength(1);
+    expect(markers.markers()).toEqual([]);
+
+    const partly = setup(
+      {
+        lookup: async () => ({
+          answered: false,
+          emails: new Map([["usr_b", "b@example.test"]]),
+        }),
+      },
+      ["usr_a", "usr_b", "usr_c"],
+    );
+    const partlyMarkers = memoryOwnerNoticeMarkers();
+    await partly.run(holderErased(partly.notices, "wed_one", ["usr_a"], partlyMarkers));
+    expect(copiesOf(partly.transport.batches[0])).toEqual(["b@example.test"]);
+    expect(partlyMarkers.markers()).toEqual([]);
   });
 });
 

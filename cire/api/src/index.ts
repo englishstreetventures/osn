@@ -24,6 +24,7 @@ import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
+import { missingOwnerNoticeMarkers, r2OwnerNoticeMarkers } from "./lib/owner-notice-markers";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
@@ -81,7 +82,9 @@ export interface Env {
   ASSETS?: R2Bucket;
   // The `cire-deletion-records` R2 bucket: each erasure request and withdrawal
   // cire accepts is recorded here before it is written, so a D1 restore cannot
-  // lose it. Absent ⇒ those routes answer 503, on every tier.
+  // lose it, beside the marks that an erased payout holder's co-owners were
+  // told (lib/owner-notice-markers.ts). Absent ⇒ those routes answer 503, on
+  // every tier.
   DELETION_RECORDS?: R2Bucket;
   // Cloudflare Workers Images binding — transforms the R2 originals into
   // responsive, modern-format variants on the public serve path. Absent (local
@@ -573,6 +576,11 @@ const handler: ExportedHandler<Env> = {
         deletionRecords: env.DELETION_RECORDS
           ? r2DeletionRecordStore(env.DELETION_RECORDS)
           : missingDeletionRecordStore(),
+        // The same bucket keeps the marks that an erased payout holder's
+        // co-owners were told, so a D1 restore cannot tell them twice.
+        ownerNoticeMarkers: env.DELETION_RECORDS
+          ? r2OwnerNoticeMarkers(env.DELETION_RECORDS)
+          : missingOwnerNoticeMarkers(),
         // A deployed tier never serves a shop's bytes un-encoded: with no
         // Images binding the thumbnail route answers 503 instead.
         registryThumbRequireTransform: isDeployedTier(env),
