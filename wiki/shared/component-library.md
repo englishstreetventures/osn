@@ -2442,9 +2442,13 @@ starts `inline-flex … whitespace-nowrap`, which holds a long link to one line.
 `proseLinkClass({ tone })`, from the same file, gives an `<a>` set in running
 text its classes instead: inline, so it wraps with its sentence; underlined at
 rest at a 2px offset, so colour is not the only thing marking it (WCAG 1.4.1);
-no type size and no weight, so it takes the sentence's. Two tones: `accent`
+no type size and no weight, so it takes the sentence's. Three tones: `accent`
 (the default), readable gold, unchanged on hover; `muted`, the secondary ink,
-brightening to the body ink on hover as `touchLink` does. A link inside a
+brightening to the body ink on hover as `touchLink` does; `danger`, the error
+ink (`--ui-danger`), for the one action that ends a line of error words, such as
+the guest editor's "Fix 2 errors" in "Fix 2 errors before saving."
+(`cire/host/DESIGN.md`, "The stuck stack"). The `danger` tone is the one a `<button
+type="button">` wears. A link inside a
 tinted `Notice` takes `accent` too, not the notice's ink (owner,
 englishstreetventures/osn#1838). It draws `Button`'s focus ring itself, since
 `@cire/landing` has no blanket `:focus-visible` rule, and its transition names

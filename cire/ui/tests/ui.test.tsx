@@ -483,7 +483,7 @@ describe("Button — motion", () => {
  * runs this project alone.
  */
 describe("proseLinkClass", () => {
-  const TONES = ["accent", "muted"] as const satisfies readonly ProseLinkTone[];
+  const TONES = ["accent", "muted", "danger"] as const satisfies readonly ProseLinkTone[];
   const classes = (tone?: ProseLinkTone) => proseLinkClass(tone ? { tone } : {}).split(/\s+/);
 
   it("is underlined at rest at a 2px offset, in every tone", () => {

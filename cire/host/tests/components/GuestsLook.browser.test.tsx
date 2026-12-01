@@ -103,10 +103,11 @@ async function open(sub: string, width: number, height: number, theme: string) {
       : sub === "edit"
         ? "[data-card-head]"
         : 'tbody > tr, ul[aria-label^="Replies"] > li';
-  // The household list draws only the households near the screen: it is in
-  // once a few are drawn and the page is as long as all 300.
+  // The household list and the editor's cards draw only those near the
+  // screen: each is in once a few are drawn and the page is as long as all
+  // 300.
   const drawn = () =>
-    sub === "list"
+    sub === "list" || sub === "edit"
       ? document.querySelectorAll(marker).length > 2 &&
         document.querySelector("[aria-busy=true]") === null &&
         document.documentElement.scrollHeight > 10 * innerHeight

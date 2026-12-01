@@ -658,8 +658,8 @@ browser tier, with and without `emulateMedia({ forcedColors: "active" })`
 
 ### A long list drawn near the screen keeps rows by key, and moves the page itself
 
-A list of hundreds of rows that each mount a table — the households in
-`cire/host` — draws only the rows near the screen, through
+A list of hundreds of rows that each mount a table — the households and the
+guest editor's cards in `cire/host` — draws only the rows near the screen, through
 [`createWindowList`](../../cire/host/src/lib/window-list.ts) on
 `@tanstack/solid-virtual` with the window as the scroller. The library hands
 back items by index and leaves the rest to the caller; each of these went
@@ -707,10 +707,41 @@ wrong once on the way to the households, and the helper handles it:
   from the old position, and the correction undoes the move. A search that
   brings the list back to the stack's foot calls the list's `scrollBy`, which
   issues the scroll as the library's own.
+- **Aim a scroll from what the frame will paint, and tell the library where
+  the page went.** `reveal` (a change of layout, an edit held, a card brought
+  to focus) runs inside a Solid update, and a scroll aimed there can be
+  painted one frame out of place. Three things do it, each red on its own in
+  the per-frame tests:
+  - rows queued to measure in a microtask were measured after the write, and
+    the library applies no correction while its own write is unread, so their
+    errors moved the rows but not the page;
+  - the options the library lays rows out from — a layout's first fitted
+    estimate (a new `getItemKey`) and a list top the layout moved — reach it
+    only once the update is done, after the write;
+  - the library reads the page's offset from the next scroll event, so until
+    then it draws the rows its old offset points at in the new layout (on a
+    narrower panel, rows far above the reader, and none where the reader is),
+    measures them with its write unread, and their errors move the reader's
+    row.
+
+  So `reveal` measures the queued rows first, hands `scrollMargin`,
+  `getItemKey` and `scrollPaddingStart` over with `setOptions` at once, writes,
+  and then reports the page's offset through the `observeElementOffset`
+  callback the list wraps round `observeWindowOffset`, which the library reads
+  as its own write read back. It reports only when the page is where the
+  write aimed it: on iOS the library can hold a write back during a fling,
+  and then the scroll event must say where the page went. A test sees the
+  frame out of place only with a reader that runs first in every frame,
+  started before the change, and the change made inside a frame's callbacks
+  (`everyFrame` in `GuestsStack.browser.test.tsx`): a read after
+  `await frames(1)` runs after the library's own correction.
 - **Place rows with `top`, in list order.** A `transform` makes each row a
   containing block for the bar that sticks inside it; list order keeps Tab in
   screen order. The row holding focus and its neighbours stay drawn, and print
   draws every row with the box at `height: auto` and the rows static.
+  [`WindowedRows`](../../cire/host/src/lib/windowed-rows.tsx) draws the box and
+  the screen reader's range line for both lists, so they say and print the
+  same; each row draws its own element, placed by `WINDOW_ROW`.
 - **Measure nothing for print.** Print reads no place from the library, and
   each row measured makes the library place every row after it again: 300 rows
   measured one at a time is 300 passes over the list before the print dialog
@@ -722,7 +753,8 @@ wrong once on the way to the households, and the helper handles it:
   neither the stuck stack's foot nor the list's top. Watch the elements above
   the list and the page's width, and leave a change of the page's height alone:
   reading the foot with a probe costs two forced layouts, and the page grows
-  with every row first measured.
+  with every row first measured. The foot is read again on each change of
+  layout too, and `reveal` aims from the value held, not a probe of its own.
 - **Keep a menu's row without counting on focus.** A click on a button need not
   focus it (Safari's does not), so the row whose menu is open stays drawn by
   the menu, until focus is back on its trigger, not by focus alone.
@@ -732,10 +764,57 @@ wrong once on the way to the households, and the helper handles it:
   `MutationObserver` on the box hands focus back when focus went nowhere and the
   control's row was among the rows moved.
 
+The household list does not pass `inPlace`: its search moves the page itself,
+after any hold would, so a hold there would change where no search lands. A
+list edited where it is read — the guest editor's cards — passes it, and four
+more things hold:
+
+- **Key by an identity that survives a reload.** The draft gives every row a
+  fresh key on each load, so the cards key by the household's server id and fall
+  back to the draft key only for one not saved yet. Under the draft key a reload
+  would make every row new, and nothing could be held. The list compares items
+  by identity as well as by key, so a reload that hands back new objects under
+  the same keys draws the new objects.
+- **Hold the reader's row through an edit.** Undo, Discard or a reload can put a
+  row back far above the reader. Before the rows redraw (a `createComputed`,
+  which runs before Solid's render effects), read the row across the stack's foot
+  from the box's children, still the old list's; after, if it is still in the
+  list and moved, `reveal` it back to the same offset. A row that left the list
+  holds nothing, so a deleted row is closed over. Read the list before the
+  change from `on`'s second argument, and not with `defer: true`: a deferred `on`
+  records no input on its first run, and the first edit would find no list
+  before it.
+- **A row on screen that gains a part grows at its foot.** Its size key changes
+  with its part count, so the library sees a row never measured and, its top
+  above the stack's foot, moves the page by its whole estimate error. The list
+  records such a key as `regrown` and the adjust rule treats it as measured
+  again; the page stays still and the new part appears where the reader was
+  looking. The key goes when its row does. One left across a change of layout
+  makes the row's first measurement in the new layout a measured-again one, and
+  the layout change puts the reader's row back with `reveal` either way. A row
+  drawn for the first time is never marked: its first measurement must still
+  move the page when it lands above the reader, or the list jumps as the page
+  scrolls up.
+- **Focus a row once the page has come to rest.** `reveal(index, offset, {
+  settle: true, signal })` returns a promise that settles when the row is
+  drawn and a frame finds it, and the page, where the frame before did. The
+  wait reads the page every frame, so only a caller that acts on it asks for
+  it; a plain `reveal` scrolls and returns nothing. The caller focuses then,
+  and the browser's own scroll places the field by its scroll margins; the
+  library takes that scroll as the reader's and stops moving the page for the
+  reveal. While the promise is pending, a wheel, touch, press or key from the
+  reader cancels the focus, so a reader who scrolls away as the row arrives is
+  not pulled back to it, and however the focus ends the editor aborts
+  `signal`, which ends the wait on the next frame. A row drawn already is
+  focused at once. `onRowAdded` hands each row to the caller
+  as it enters the box, to restore what the browser dropped when it left, such
+  as a table's sideways scroll.
+
 `cire/host/tests/components/GuestsStack.browser.test.tsx` holds one case for
 each, on 300 households ([[browser-tests]]); `cire/host/DESIGN.md` §Long lists
 draw near the screen says what a host sees. The browser's find in page cannot
-find a row that is not drawn: the list's own search does, the cost the owner
+find a row that is not drawn: on Households the list's own search does, and on
+Edit "Fix N errors" goes to an error wherever its card is; the cost the owner
 accepted on englishstreetventures/osn#2602.
 
 ## Motion follows the input

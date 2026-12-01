@@ -77,6 +77,7 @@ import {
 import { plusOneShort } from "../lib/rsvp-filter";
 import { chromeFoot, scrollDelta } from "../lib/scroll-to-results";
 import { createWindowList } from "../lib/window-list";
+import { WINDOW_ROW, WindowedRows } from "../lib/windowed-rows";
 import { IconButton, TipNote } from "./ActionTip";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch } from "./FilterField";
@@ -1621,37 +1622,17 @@ export default function GuestTable(props: GuestTableProps) {
     onCleanup(() => {
       if (scrollList === windowed.scrollBy) scrollList = undefined;
     });
-    const rangeLine = () => {
-      const range = windowed.range();
-      if (!range) return "";
-      const whole = range.first === 0 && range.last === range.count - 1;
-      return `Showing households ${range.first + 1}–${range.last + 1} of ${range.count}${
-        whole ? "" : "; scroll or Tab for more"
-      }`;
-    };
     return (
-      <>
-        <p class="sr-only">{rangeLine()}</p>
-        {householdFrame(
-          <div
-            ref={windowed.box}
-            data-household-rows
-            class="relative [overflow-anchor:none] print:h-auto!"
-            style={{ height: `${windowed.totalSize()}px` }}
-          >
-            <For each={windowed.rows()}>
-              {(family) =>
-                householdRow(family, {
-                  index: () => windowed.place(family)?.index,
-                  top: () => windowed.place(family)?.top ?? 0,
-                  last: () => windowed.place(family)?.index === p.list().length - 1,
-                  ref: (el) => windowed.row(el, family),
-                })
-              }
-            </For>
-          </div>,
-        )}
-      </>
+      <WindowedRows list={windowed} noun="households" frame={householdFrame} data-household-rows="">
+        {(family) =>
+          householdRow(family, {
+            index: () => windowed.place(family)?.index,
+            top: () => windowed.place(family)?.top ?? 0,
+            last: () => windowed.place(family)?.index === p.list().length - 1,
+            ref: (el) => windowed.row(el, family),
+          })
+        }
+      </WindowedRows>
     );
   }
 
@@ -1752,9 +1733,7 @@ export default function GuestTable(props: GuestTableProps) {
         data-index={at?.index()}
         class={
           at
-            ? `border-border absolute inset-x-0 print:static! print:top-auto!${
-                at.last() ? "" : " border-b"
-              }`
+            ? `border-border ${WINDOW_ROW}${at.last() ? "" : " border-b"}`
             : "border-border border-b last:border-b-0"
         }
         style={at ? { top: `${at.top()}px` } : undefined}

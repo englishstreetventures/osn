@@ -1,6 +1,7 @@
 import {
   createWindowVirtualizer,
   defaultRangeExtractor,
+  observeWindowOffset,
   type Range,
   type VirtualItem,
 } from "@tanstack/solid-virtual";
@@ -48,19 +49,28 @@ import {
  *   laid out — measured for the first time, or any row while the page
  *   scrolls up, or re-wrapped by a narrower panel — moves the page by the
  *   difference, before the frame is painted, so that row stays put. A change
- *   of layout puts it back as far from the stack's new foot. The browser's
+ *   of layout puts it back as far from the stack's new foot, in the frame the
+ *   layout changes, not the one after. The browser's
  *   own scroll anchoring is off for the box: the library corrects the scroll
  *   itself, and two corrections would move it twice.
  * - **Rows sit at `top`, not a transform,** so a row is never a stacking
  *   context or a containing block for what sticks inside it, and they are in
  *   the document in list order, which is the order Tab takes.
+ * - **A list edited in place (`inPlace`) holds the reader's row through an
+ *   edit.** A row added, removed or put back above the reader — an undo far
+ *   up the list — leaves the row across the stack's foot where it was. A row
+ *   drawn on screen that gains or loses a part grows or shrinks at its foot,
+ *   and the page does not move for it; one not drawn is measured afresh when
+ *   it is. If the reader's own row leaves the list, the rows after it close
+ *   up.
  *
- * The caller draws the box and its rows; this owns no markup. The box is
- * `position: relative` at `totalSize()` px with `overflow-anchor: none`; each
- * row is `position: absolute` across it at `place(item).top`, carrying
- * `data-index` from `place(item).index`, its ref passed to `row`. For print,
- * the box is `height: auto` and the rows `position: static`, so every row
- * flows.
+ * This owns no markup: `WindowedRows` (`windowed-rows.tsx`) draws the box and
+ * the screen reader's range line. The box is `position: relative` at
+ * `totalSize()` px with `overflow-anchor: none`; each row, drawn by the
+ * caller, is `position: absolute` across it at `place(item).top`
+ * (`WINDOW_ROW`), carrying `data-index` from `place(item).index`, its ref
+ * passed to `row`. For print, the box is `height: auto` and the rows
+ * `position: static`, so every row flows.
  */
 
 export interface WindowListOptions<T> {
@@ -80,6 +90,32 @@ export interface WindowListOptions<T> {
   stack: string;
   /** Rows drawn past each edge of the screen. */
   overscan?: number;
+  /**
+   * The list is edited where it is read: rows are added, removed and put back
+   * while the reader is deep in it, and a row on screen gains and loses parts.
+   * Holds the reader's row through each change (see above). The household
+   * list does not pass it: its search moves the page itself, after any hold
+   * would, so a hold there would change where no search lands.
+   */
+  inPlace?: boolean;
+  /**
+   * Called with each row's element as it enters the box: first drawn, drawn
+   * again after leaving, or put back by a reorder. What the browser keeps on
+   * an element and loses when it leaves the page — a sideways scroll — goes
+   * back here.
+   */
+  onRowAdded?: (el: HTMLElement) => void;
+}
+
+/**
+ * A `reveal` its caller waits on. The wait reads the row and the page on
+ * every frame until they hold still, so only a caller that acts once they do
+ * asks for it, and stops it once it no longer will.
+ */
+export interface RevealWait {
+  settle: true;
+  /** Ends the wait, with nothing, on the next frame. */
+  signal?: AbortSignal;
 }
 
 export interface WindowList<T> {
@@ -94,7 +130,14 @@ export interface WindowList<T> {
   /** Ref for `item`'s row: measured once drawn, and again when its index or parts change. */
   row: (el: HTMLElement, item: T) => void;
   /** Scroll so row `index` starts `offset` px below the foot of the stuck stack. */
-  reveal: (index: number, offset?: number) => void;
+  reveal(index: number, offset?: number): void;
+  /**
+   * The same, and wait: settles once the row is drawn and it and the page
+   * have held still from one frame to the next — the page has stopped moving
+   * to it — with its element; with nothing if the row is not drawn by then,
+   * or on the first frame after `wait.signal` aborts.
+   */
+  reveal(index: number, offset: number, wait: RevealWait): Promise<HTMLElement | undefined>;
   /**
    * Move the page by `delta` px, through the list. A move the list did not
    * make is heard only at the next scroll event; a row measured before then
@@ -173,8 +216,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   const fits = new Map<string, { fixed: number; perPart: number }>();
   const samples = new Map<string, [number, number][]>();
 
-  // Keys, and the key each row's size is cached under. Equal while the keys
-  // and part counts are, so a reload that changes neither moves nothing.
+  // Keys, and the key each row's size is cached under. Equal while the keys,
+  // the part counts and the items themselves are. A reload that hands back
+  // new items under the same keys and counts lays every row out again at the
+  // sizes it had, so nothing moves, and draws the new items.
   const indexed = createMemo(
     (): Indexed<T> => {
       const list = [...o.items()];
@@ -191,7 +236,9 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       };
     },
     undefined,
-    { equals: (a, b) => a.joined === b.joined },
+    {
+      equals: (a, b) => a.joined === b.joined && a.list.every((item, i) => item === b.list[i]),
+    },
   );
 
   // A new function whenever the keys change, which is what makes the library
@@ -228,6 +275,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     };
   });
 
+  // Where the library hears the page's scroll from: the callback its window
+  // observer reports each scroll event to. `reveal` reports through it too.
+  let reportOffset: ((offset: number, isScrolling: boolean) => void) | undefined;
+
   const estimate = (index: number) => {
     const { fixed, perPart } = fits.get(layoutNow) ?? o.guess(layoutNow);
     return fixed + perPart * (partsByIndex[index] ?? 1);
@@ -253,6 +304,14 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       return pad;
     },
     estimateSize: estimate,
+    observeElementOffset: (instance, report) => {
+      reportOffset = report;
+      const stop = observeWindowOffset(instance, report);
+      return () => {
+        if (reportOffset === report) reportOffset = undefined;
+        stop?.();
+      };
+    },
     overscan: o.overscan ?? 4,
     // The size as laid out, unrounded, so rows meet to the pixel.
     measureElement: (el, entry) =>
@@ -267,9 +326,12 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // at. A row measured again does when it ends above the line (a narrower
   // panel wraps every row taller) and the page is not scrolling up; one that
   // ends within `AT_FOOT_PX` below the line ends at it, above the reader's row.
+  // So does a row on screen that gained or lost a part (`regrown`): its size
+  // is cached under its new part count as if never measured, but it grows or
+  // shrinks at its foot, where the host is working, like any row measured again.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     const line = (instance.scrollOffset ?? 0) + footPx;
-    if (!instance.itemSizeCache.has(item.key)) {
+    if (!instance.itemSizeCache.has(item.key) && !regrown.has(String(item.key))) {
       return item.start < line || instance.scrollDirection === "backward";
     }
     return item.end <= line + AT_FOOT_PX && instance.scrollDirection !== "backward";
@@ -284,8 +346,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
 
   const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
   // The stack's foot in px, read again whenever the page's width or what
-  // sits above the box changes size: a probe per scroll event would cost a
-  // layout each.
+  // sits above the box changes size, and on each change of layout: a probe
+  // per scroll event, or per `reveal`, would cost a layout each.
   let footPx = 0;
 
   // ── Measuring rows ───────────────────────────────────────────────────────
@@ -294,6 +356,16 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   const pending = new Set<HTMLElement>();
   // Rows drawn while the page prints, measured once it has printed.
   const unmeasured = new Set<HTMLElement>();
+  // The size key each drawn row's element is cached under now.
+  const rowSizeKeys = new WeakMap<Element, string>();
+  // In a list edited in place, the size keys of rows on screen whose part
+  // count changed while they stayed drawn, for as long as the row is drawn.
+  // Once the new size is cached the adjust rule reads the cache first, so a
+  // key left here changes nothing until a change of layout empties the
+  // cache; the row's first measurement in the new layout then follows the
+  // measured-again rule, and the layout change puts the reader's row back
+  // with `reveal` whichever rule moved the page.
+  const regrown = new Set<string>();
   let queued = false;
 
   function queueMeasure(el: HTMLElement) {
@@ -353,7 +425,14 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     // lay every row after it out again, in a screen layout the printed page
     // does not use. One still drawn after the print is measured then.
     createEffect(
-      on(ident, () => {
+      on(ident, (now) => {
+        const sizeKey = now.slice(now.indexOf("|") + 1);
+        const before = rowSizeKeys.get(el);
+        if (before !== undefined && before !== sizeKey) {
+          regrown.delete(before);
+          if (o.inPlace && sizeKey !== "") regrown.add(sizeKey);
+        }
+        rowSizeKeys.set(el, sizeKey);
         if (printing()) unmeasured.add(el);
         else queueMeasure(el);
       }),
@@ -362,6 +441,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       if (elements.get(key) === el) elements.delete(key);
       pending.delete(el);
       unmeasured.delete(el);
+      const sizeKey = rowSizeKeys.get(el);
+      if (sizeKey !== undefined) regrown.delete(sizeKey);
     });
   }
   createEffect(
@@ -414,10 +495,77 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     else window.scrollBy({ top: delta, behavior: "instant" });
   }
 
-  function reveal(index: number, offset = 0) {
-    pad = stackFoot() + offset;
-    virtualizer.options.scrollPaddingStart = pad;
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+  });
+
+  function reveal(index: number, offset?: number): void;
+  function reveal(
+    index: number,
+    offset: number,
+    wait: RevealWait,
+  ): Promise<HTMLElement | undefined>;
+  function reveal(
+    index: number,
+    offset = 0,
+    wait?: RevealWait,
+  ): Promise<HTMLElement | undefined> | undefined {
+    // Aimed from where the rows are drawn. A size the library learns once
+    // its scroll is written moves the rows but not the page, and the frame
+    // is painted so. So the rows queued to measure are measured now, not in
+    // the microtask their refs queued, and what the library lays rows out
+    // from — the box's top, which a change of layout can move, and the key
+    // function a layout's first fit renews — goes to it now, not once the
+    // update in hand is done and its options are read again.
+    flush();
+    readMargin();
+    pad = footPx + offset;
+    virtualizer.setOptions({
+      ...virtualizer.options,
+      scrollMargin: margin(),
+      getItemKey: getItemKey(),
+      scrollPaddingStart: pad,
+    });
     virtualizer.scrollToIndex(index, { align: "start" });
+    // The library reads where the page is from the scroll event, a frame
+    // later. Until then it draws the rows around where the page was — after
+    // a change of layout, rows far from the reader's — and measures them
+    // with its own scroll unread, so their errors move the reader's row.
+    // Told at once, it draws the rows where the page is, and a row first
+    // measured above the reader moves the page with it. Only when the page
+    // is where the write aimed it: the library can hold a write back while
+    // a touch fling runs on, and then the scroll event says where it went.
+    const target = virtualizer.getOffsetForIndex(index, "start")?.[0];
+    if (target !== undefined && Math.abs(window.scrollY - target) < 1) {
+      reportOffset?.(window.scrollY, false);
+    }
+    return wait ? settled(indexed().keys[index], wait.signal) : undefined;
+  }
+
+  // Row `key`'s element once it is drawn and a frame finds it, and the page's
+  // scroll, where the frame before did: the page has stopped moving to it.
+  // Gives up after two seconds' worth of frames, or once `signal` aborts.
+  function settled(
+    key: string | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<HTMLElement | undefined> {
+    return new Promise((resolve) => {
+      let last = "";
+      const step = (left: number) => {
+        if (signal?.aborted) {
+          resolve(undefined);
+          return;
+        }
+        const el = key === undefined ? undefined : elements.get(key);
+        const now = el?.isConnected ? `${window.scrollY}|${el.getBoundingClientRect().top}` : "";
+        const still = now !== "" && now === last;
+        last = now;
+        if (still || left <= 0 || gone) resolve(el?.isConnected ? el : undefined);
+        else requestAnimationFrame(() => step(left - 1));
+      };
+      requestAnimationFrame(() => step(120));
+    });
   }
 
   // ── A change of layout keeps the reader's place ─────────────────────────
@@ -470,6 +618,52 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   );
   layoutNow = o.layout();
 
+  // ── An edit keeps the reader's place ────────────────────────────────────
+  // In a list edited in place, any change to which rows there are or how
+  // many parts each draws. Before the rows redraw: the row across the foot of
+  // the stuck stack, read from the rows in the box, which are still the old
+  // list's and where the reader saw them, and how far its top is from the
+  // foot. After: if that row is still in the list and the change moved it,
+  // the page moves so it is back as far from the foot. A row that left the
+  // list holds nothing, and the rows after it close up. (Not `defer`: a
+  // deferred `on` records no input on its first run, and the first edit
+  // would find no list before it.)
+  let editAnchor: { key: string; offset: number } | null = null;
+  if (o.inPlace) {
+    createComputed(
+      on(indexed, (_now, before) => {
+        if (editAnchor || !before || !boxEl) return;
+        const foot = footPx;
+        if (boxEl.getBoundingClientRect().top >= foot) return;
+        let best: { index: number; key: string; offset: number } | null = null;
+        for (const child of boxEl.children) {
+          const key = rowKeys.get(child);
+          const index = key === undefined ? undefined : before.byKey.get(key);
+          if (key === undefined || index === undefined) continue;
+          const top = child.getBoundingClientRect().top;
+          if (top > foot + 0.5) continue;
+          if (best === null || index > best.index) best = { index, key, offset: top - foot };
+        }
+        editAnchor = best && { key: best.key, offset: best.offset };
+      }),
+    );
+    createEffect(
+      on(
+        indexed,
+        () => {
+          const held = editAnchor;
+          editAnchor = null;
+          const index = held ? indexed().byKey.get(held.key) : undefined;
+          if (!held || index === undefined) return;
+          const item = virtualizer.measurementsCache[index];
+          const top = item ? item.start - window.scrollY : Number.NaN;
+          if (Math.abs(top - (footPx + held.offset)) > 0.5) reveal(index, held.offset);
+        },
+        { defer: true },
+      ),
+    );
+  }
+
   // ── The box ──────────────────────────────────────────────────────────────
   function box(el: HTMLElement) {
     boxEl = el;
@@ -490,12 +684,22 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     // Solid's `<For>` can take a row out of the document and put it back to
     // reorder the rows around it as the set drawn changes, and a control
     // taken out loses focus. When focus went nowhere and the control's row
-    // was among the rows moved, focus goes back to it.
+    // was among the rows moved, focus goes back to it. Each row put in is
+    // handed to `onRowAdded`.
     let blurred: Element | null = null;
     el.addEventListener("focusout", (event) => {
       blurred = event.relatedTarget === null ? (event.target as Element) : null;
     });
     const moved = new MutationObserver((records) => {
+      if (o.onRowAdded) {
+        for (const record of records) {
+          for (const node of record.addedNodes) {
+            if (node instanceof HTMLElement && node.isConnected && rowKeys.has(node)) {
+              o.onRowAdded(node);
+            }
+          }
+        }
+      }
       const target = blurred;
       blurred = null;
       if (!(target instanceof HTMLElement) || !target.isConnected) return;

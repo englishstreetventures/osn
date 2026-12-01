@@ -6,7 +6,7 @@ related:
   - "[[contributing]]"
   - "[[review-findings]]"
   - "[[commands]]"
-last-reviewed: 2026-11-25
+last-reviewed: 2026-12-01
 ---
 
 # Stacked PRs
@@ -171,7 +171,7 @@ gh api repos/englishstreetventures/osn/rules/branches/main \
   git diff --name-status refs/remotes/origin/main HEAD   # must list only this pull request's own changes
   ```
 
-  Resolve each conflict by keeping the child's side of the lines the stack owns and `main`'s side of everything else. The merge keeps a changeset the release consumed without any conflict, because the child's history added it and `main`'s only deleted it: the last command lists it, so `git rm` it, and move any wording change it carried to the line the release wrote in that package's `CHANGELOG.md`. Then `bun install --frozen-lockfile`, the changed packages' tests, a plain `git push`, and `queue-sim.sh` on what is left, before it is queued again. No force-push is needed, and the squash flattens the merge commit. The owner's go-ahead to queue the stack covers this one merge per child; a conflict with anything else that merged meanwhile goes back to the owner ([[#Rebasing a stack]]).
+  Git takes the merge base from before the parent's commits, so a file both the parent and the child changed can conflict where neither side disagrees. Per conflicted file, a three-way merge with the parent's last head as the base settles most of them: `git show HEAD:<f>`, `git show <parent's last head>:<f>` and `git show refs/remotes/origin/main:<f>` into three scratch files, the first copied over `<f>`, then `git merge-file <f> <base> <main's>`. Resolve what is left by keeping the child's side of the lines the stack owns and `main`'s side of everything else. Then clear the child's stale base, which `/prep-pr` Step 0 would otherwise diff against: `git config --unset branch.<branch>.gh-merge-base`. The merge keeps a changeset the release consumed without any conflict, because the child's history added it and `main`'s only deleted it: the last command lists it, so `git rm` it, and move any wording change it carried to the line the release wrote in that package's `CHANGELOG.md`. Then `bun install --frozen-lockfile`, the changed packages' tests, a plain `git push`, and `queue-sim.sh` on what is left, before it is queued again. No force-push is needed, and the squash flattens the merge commit. The owner's go-ahead to queue the stack covers this one merge per child; a conflict with anything else that merged meanwhile goes back to the owner ([[#Rebasing a stack]]).
 
 ### One pull request at a time
 

@@ -1,4 +1,4 @@
-import Button from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
 import Skeleton from "@cire/ui/skeleton";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -14,6 +14,7 @@ import { Table, Td, Th } from "@shared/ui/ui/table";
 import Plus from "lucide-solid/icons/plus";
 import {
   type Accessor,
+  createComputed,
   createEffect,
   createMemo,
   createSelector,
@@ -71,6 +72,8 @@ import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
 import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../lib/save-bar";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
+import { createWindowList } from "../lib/window-list";
+import { WINDOW_ROW, WindowedRows } from "../lib/windowed-rows";
 import { IconButton } from "./ActionTip";
 import ChangePreview, {
   type ApplyChangeBody,
@@ -101,10 +104,46 @@ const tableWidth = (events: number) =>
     COLUMNS.event * events
   }rem)`;
 
-/** Where a focused field in a card's rows must stay below: the top bar, the
- *  view bar, and the card's stuck header and head strip. */
+/**
+ * The stuck stack a card's header sits under: the top bar and the view bar.
+ * Set once, as `--edit-stack`, on the box round the cards: a card's header
+ * sticks at it, a focused field's scroll margin counts from it, and the cards
+ * drawn near the screen read where they meet the stack from it, so the three
+ * cannot part.
+ */
+const EDIT_STACK_VAR = "[--edit-stack:calc(var(--chrome-h)+var(--bar-h,0px))]";
+
+/** Where a focused field in a card's rows must stay below: the stuck stack,
+ *  and the card's stuck header and head strip. */
 const ROWS_SCROLL_MARGIN =
-  "[&_:is(button,input,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--card-head-h)+var(--head-strip-h)+0.5rem)]";
+  "[&_:is(button,input,a)]:scroll-mt-[calc(var(--edit-stack)+var(--card-head-h)+var(--head-strip-h)+0.5rem)]";
+
+/**
+ * A card's height before it is drawn, per layout: its header, Add guest and
+ * the 24px after it, plus each guest's row. Fitted to every card of the
+ * 300-household test wedding (`tests/test-support/guests-300.ts`, five
+ * events): a one-guest card is 230px wide and 276px narrow, each guest's row
+ * 59px, and a row holding an address the guest gave 25px more. The list fits
+ * its own numbers from the first cards it measures; these only stand in until
+ * then.
+ */
+const CARD_GUESS = {
+  wide: { fixed: 175, perPart: 61 },
+  compact: { fixed: 221, perPart: 61 },
+} as const;
+
+/** A card's identity in the list drawn near the screen: the household's id,
+ *  which holds across a reload, or, for one not saved yet, its draft key. */
+const cardKey = (family: DraftFamily) => family.id ?? family.key;
+
+/** Where to take focus in a card once it is drawn. */
+type FocusPick = (card: HTMLElement) => HTMLElement | null;
+/** A card waiting for focus, and what ends the list's wait for it. */
+interface PendingFocus {
+  key: string;
+  pick: FocusPick;
+  stop: AbortController;
+}
 interface PreviewResponse {
   changeId: string;
   plan: ChangePlan;
@@ -150,17 +189,84 @@ export default function GuestsEditor(props: {
     if (store.loaded() || loadError()) ready();
   });
 
-  // Each card's name field, by household key, so Add household can hand focus
-  // to the card it just added — which may be a long way down the page.
-  const nameFields = new Map<string, HTMLInputElement>();
+  // ── Taking focus to a card ──────────────────────────────────────────────
+  // The cards are drawn near the screen, so the one Add household or "Fix N
+  // errors" means may not be in the page. Drawn, it takes focus at once, and
+  // the browser brings the field on screen. Not drawn, it waits here: the
+  // page moves to it, and focus is taken once the card is drawn and the page
+  // has come to rest, so the browser's own scroll — which keeps a field
+  // clear of the stack and the save bar — has the last word. The wait ends
+  // when it is taken, when the host scrolls, presses or types meanwhile,
+  // when the card leaves the list, and on a reload; however it ends, the
+  // list stops reading the page for it.
+  const [pendingFocus, setPendingFocus] = createSignal<PendingFocus | null>(null);
+  /** The cards drawn near the screen, while they are. */
+  let cards:
+    | {
+        drawn: (key: string) => HTMLElement | undefined;
+        reveal: (key: string, signal: AbortSignal) => Promise<HTMLElement | undefined>;
+      }
+    | undefined;
+
+  function focusCard(key: string, pick: FocusPick) {
+    const drawn = cards?.drawn(key);
+    if (drawn) {
+      setPendingFocus(null);
+      pick(drawn)?.focus();
+      return;
+    }
+    const want = { key, pick, stop: new AbortController() };
+    setPendingFocus(want);
+    void takeUp(want);
+  }
+
+  async function takeUp(want: PendingFocus) {
+    const card = await cards?.reveal(want.key, want.stop.signal);
+    if (pendingFocus() !== want) return;
+    setPendingFocus(null);
+    if (card?.isConnected) want.pick(card)?.focus();
+  }
+
+  createEffect(() => {
+    const want = pendingFocus();
+    if (!want) return;
+    const drop = () => setPendingFocus(null);
+    const kinds = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+    for (const kind of kinds) {
+      window.addEventListener(kind, drop, { capture: true, passive: true });
+    }
+    onCleanup(() => {
+      for (const kind of kinds) window.removeEventListener(kind, drop, { capture: true });
+      want.stop.abort();
+    });
+  });
+  createComputed(() => {
+    const want = pendingFocus();
+    if (want && !store.draft.families.some((f) => cardKey(f) === want.key)) {
+      setPendingFocus(null);
+    }
+  });
+
+  /** Add a household at the end of the list, and hand focus to its name. */
   function addHousehold() {
     const key = store.addFamily();
-    nameFields.get(key)?.focus();
+    focusCard(key, (card) => card.querySelector<HTMLElement>("input[aria-label='Household name']"));
   }
 
   // Each card's head strip follows its table's sideways scroll. One listener
   // for the whole editor, in the capture phase because `scroll` does not
-  // bubble; it finds the strip from the box that scrolled.
+  // bubble; it finds the strip from the box that scrolled. Where each card's
+  // table was scrolled to is kept by card, so a card drawn again — after the
+  // page took it out of the document — opens where it was left.
+  const sideways = new Map<string, number>();
+  function restoreSideways(row: HTMLElement) {
+    const left = sideways.get(row.dataset.familyKey ?? "");
+    if (left === undefined) return;
+    const box = row.querySelector<HTMLElement>("[data-edit-card] section");
+    const strip = row.querySelector<HTMLElement>("[data-head-strip]");
+    if (box) box.scrollLeft = left;
+    if (strip) strip.scrollLeft = left;
+  }
   onMount(() => {
     const follow = (event: Event) => {
       const box = event.target;
@@ -169,14 +275,19 @@ export default function GuestsEditor(props: {
         .closest("[data-edit-card]")
         ?.querySelector<HTMLElement>("[data-head-strip]");
       if (strip) strip.scrollLeft = box.scrollLeft;
+      const key = box.closest<HTMLElement>("[data-family-key]")?.dataset.familyKey;
+      if (key === undefined) return;
+      if (box.scrollLeft > 0) sideways.set(key, box.scrollLeft);
+      else sideways.delete(key);
     };
     document.addEventListener("scroll", follow, { capture: true, passive: true });
     onCleanup(() => document.removeEventListener("scroll", follow, { capture: true }));
   });
 
   // Which event heads do not fit their column, read from the first card's
-  // strip: every strip has the same columns, so one answer serves all. Those
-  // heads become buttons that show the whole name.
+  // strip drawn: every strip has the same columns, so one answer serves all.
+  // Those heads become buttons that show the whole name. Read again from
+  // another card's once the one it was read from has left the page.
   const [clipped, setClipped] = createSignal<ReadonlySet<string>>(new Set());
   let firstStrip: HTMLElement | undefined;
   function measureHeads() {
@@ -202,14 +313,29 @@ export default function GuestsEditor(props: {
 
   // One popover for every cut-short head in every card: a head is a plain
   // button that opens it at itself, so a long event name on a 300-household
-  // draft mounts one popover, not one per card.
-  const [openHead, setOpenHead] = createSignal<{ el: HTMLElement; name: string } | null>(null);
+  // draft mounts one popover, not one per card. Its card stays drawn while it
+  // is open, wherever the page goes.
+  const [openHead, setOpenHead] = createSignal<{
+    el: HTMLElement;
+    name: string;
+    key: string;
+  } | null>(null);
   const shownHead = heldWhileClosing(openHead);
   const isOpenHead = createSelector<HTMLElement | undefined, HTMLElement | undefined>(
     () => openHead()?.el,
   );
   function toggleHead(el: HTMLElement, name: string) {
-    setOpenHead((now) => (now?.el === el ? null : { el, name }));
+    const key = el.closest<HTMLElement>("[data-family-key]")?.dataset.familyKey ?? "";
+    setOpenHead((now) => (now?.el === el ? null : { el, name, key }));
+  }
+
+  /** What belongs to the cards as drawn, dropped when the draft is read
+   *  again: the card waiting for focus, the open head, and each card's
+   *  sideways scroll. */
+  function dropCardState() {
+    setPendingFocus(null);
+    setOpenHead(null);
+    sideways.clear();
   }
   // Whether the popover closed because the host went elsewhere — a press or
   // focus outside — in which case focus stays where they took it.
@@ -316,6 +442,7 @@ export default function GuestsEditor(props: {
 
   async function loadInto(knownRevision?: string) {
     const rows = await fetchRows(knownRevision);
+    dropCardState();
     store.load(rows.events, rows.guests, rows.households, rows.revision);
   }
 
@@ -326,6 +453,7 @@ export default function GuestsEditor(props: {
     setBusy(true);
     try {
       const rows = await fetchRows();
+      dropCardState();
       setReplayNotes(store.rebase(rows.events, rows.guests, rows.households, rows.revision));
       setStale(false);
       haptic("commit");
@@ -368,6 +496,7 @@ export default function GuestsEditor(props: {
       try {
         const rows = await fetchRows(head);
         if (gone) return;
+        dropCardState();
         if (store.dirty()) {
           setReplayNotes(store.rebase(rows.events, rows.guests, rows.households, rows.revision));
         } else store.load(rows.events, rows.guests, rows.households, rows.revision);
@@ -432,6 +561,126 @@ export default function GuestsEditor(props: {
   });
 
   const hasErrors = () => store.errors().length > 0;
+
+  // Whether any error sits on a card — a household's or a guest's — rather
+  // than on an event, which this editor does not show. Only then is there a
+  // field for "Fix N errors" to take the host to.
+  const eventKeys = createMemo(() => new Set(store.draft.events.map((e) => e.key)));
+  const errorsOnCards = () => store.errors().some((e) => !eventKeys().has(e.key));
+
+  /** Take focus to the first error on a card, in list order: the household's
+   *  name, or the guest's field — the Email field when the address is all
+   *  that is wrong, otherwise the first field marked invalid. */
+  function fixFirstError() {
+    const errors = errorsByKey();
+    for (const family of store.draft.families) {
+      const guest = errors.has(family.key)
+        ? undefined
+        : family.guests.find((g) => errors.has(g.key));
+      if (!errors.has(family.key) && !guest) continue;
+      const emailOnly =
+        guest !== undefined && errors.get(guest.key)!.every((m) => m === EMAIL_ERROR);
+      const guestKey = guest?.key;
+      focusCard(cardKey(family), (card) => {
+        const scope = guestKey ? card.querySelector(`tr[data-guest-key="${guestKey}"]`) : card;
+        return (
+          (emailOnly
+            ? scope?.querySelector<HTMLElement>("input[type=email][aria-invalid='true']")
+            : null) ??
+          scope?.querySelector<HTMLElement>("[aria-invalid='true']") ??
+          null
+        );
+      });
+      return;
+    }
+  }
+
+  /**
+   * The cards, drawn near the screen (`lib/window-list.ts`, DESIGN.md §Long
+   * lists draw near the screen): a box as tall as every card, with those near
+   * the screen drawn at their places, 24px apart. A card whose cut-short head
+   * has the popover open stays drawn wherever the page goes. The list is
+   * drawn within the update that adds its first household, so it is in place
+   * before Add household asks it for the new card. A card the host edits
+   * grows or shrinks at its foot, and a household put back or taken away
+   * above them leaves the card they are reading where it was. A line for a
+   * screen reader says which are drawn and that there are more.
+   */
+  function WindowedCards() {
+    const windowed = createWindowList<DraftFamily>({
+      items: () => store.draft.families,
+      key: cardKey,
+      parts: (family) => family.guests.length,
+      layout: () => (compact() ? "compact" : "wide"),
+      guess: (name) => (name === "compact" ? CARD_GUESS.compact : CARD_GUESS.wide),
+      pins: () => {
+        const head = shownHead()?.key;
+        return head ? [head] : [];
+      },
+      stack: "var(--edit-stack)",
+      overscan: 2,
+      inPlace: true,
+      onRowAdded: restoreSideways,
+    });
+    let box: HTMLElement | undefined;
+    const handle = {
+      drawn: (key: string) =>
+        [...(box?.children ?? [])].find(
+          (el): el is HTMLElement =>
+            el instanceof HTMLElement && el.dataset.familyKey === key && el.isConnected,
+        ),
+      reveal: (key: string, signal: AbortSignal) => {
+        const index = store.draft.families.findIndex((f) => cardKey(f) === key);
+        return index === -1
+          ? Promise.resolve(undefined)
+          : windowed.reveal(index, 0, { settle: true, signal });
+      },
+    };
+    cards = handle;
+    onCleanup(() => {
+      if (cards === handle) cards = undefined;
+    });
+    return (
+      <WindowedRows
+        list={windowed}
+        noun="households"
+        ref={(el) => {
+          box = el;
+        }}
+        data-edit-rows=""
+      >
+        {(family) => (
+          <div
+            ref={(el) => {
+              windowed.row(el, family);
+              // The strip the heads were read from may have left with its
+              // card: read them from one in the page.
+              queueMicrotask(() => {
+                if (!firstStrip?.isConnected) measureHeads();
+              });
+            }}
+            data-index={windowed.place(family)?.index}
+            data-family-key={cardKey(family)}
+            class={`${WINDOW_ROW}${
+              windowed.place(family)?.index === store.draft.families.length - 1 ? "" : " pb-6"
+            }`}
+            style={{ top: `${windowed.place(family)?.top ?? 0}px` }}
+          >
+            <FamilyCard
+              family={family}
+              events={eventColumns()}
+              errorsByKey={errorsByKey()}
+              store={store}
+              compact={compact}
+              clipped={clipped}
+              onHead={toggleHead}
+              isOpenHead={isOpenHead}
+            />
+          </div>
+        )}
+      </WindowedRows>
+    );
+  }
 
   async function handleSave() {
     if (hasErrors() || !store.dirty()) return;
@@ -620,7 +869,7 @@ export default function GuestsEditor(props: {
           adds no gap. */}
       <div
         ref={rowsBox}
-        class={`flex flex-col gap-8 empty:hidden ${CLEAR_OF_SAVE_BAR}`}
+        class={`flex flex-col gap-8 empty:hidden ${EDIT_STACK_VAR} ${CLEAR_OF_SAVE_BAR}`}
         aria-busy={!store.loaded() && !loadError() ? "true" : undefined}
       >
         <Show when={!store.loaded() && !loadError()}>
@@ -646,27 +895,7 @@ export default function GuestsEditor(props: {
               />
             }
           >
-            <div class="flex flex-col gap-6">
-              <For each={store.draft.families}>
-                {(family, index) => (
-                  <FamilyCard
-                    family={family}
-                    events={eventColumns()}
-                    errorsByKey={errorsByKey()}
-                    store={store}
-                    compact={compact}
-                    clipped={clipped}
-                    onHead={toggleHead}
-                    isOpenHead={isOpenHead}
-                    nameRef={(el) => {
-                      nameFields.set(family.key, el);
-                      onCleanup(() => nameFields.delete(family.key));
-                      if (index() === 0) queueMicrotask(measureHeads);
-                    }}
-                  />
-                )}
-              </For>
-            </div>
+            <WindowedCards />
           </Show>
         </Show>
       </div>
@@ -760,10 +989,31 @@ export default function GuestsEditor(props: {
           >
             <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
               <span class="font-body text-text-muted text-ui-sm">
+                {/* With an error on a card, "Fix N errors" is the way to it: a
+                    button in the line's own ink that takes focus to the first,
+                    wherever it is in the list — the page draws only the cards
+                    near the screen, so find in page cannot. */}
                 <Show when={hasErrors()} fallback="You have unsaved changes.">
                   <span class="text-error">
-                    Fix {store.errors().length} {store.errors().length === 1 ? "error" : "errors"}{" "}
-                    before saving.
+                    <Show
+                      when={errorsOnCards()}
+                      fallback={
+                        <>
+                          Fix {store.errors().length}{" "}
+                          {store.errors().length === 1 ? "error" : "errors"} before saving.
+                        </>
+                      }
+                    >
+                      <button
+                        type="button"
+                        class={proseLinkClass({ tone: "danger" })}
+                        onClick={fixFirstError}
+                      >
+                        Fix {store.errors().length}{" "}
+                        {store.errors().length === 1 ? "error" : "errors"}
+                      </button>{" "}
+                      before saving.
+                    </Show>
                   </span>
                 </Show>
               </span>
@@ -902,7 +1152,6 @@ function FamilyCard(props: {
   clipped: Accessor<ReadonlySet<string>>;
   onHead: (el: HTMLElement, name: string) => void;
   isOpenHead: (el: HTMLElement | undefined) => boolean;
-  nameRef: (el: HTMLInputElement) => void;
 }) {
   const famErrors = () => props.errorsByKey.get(props.family.key) ?? [];
   const width = () => tableWidth(props.events.length);
@@ -951,7 +1200,7 @@ function FamilyCard(props: {
     >
       <div
         data-card-head
-        class={`border-border sticky top-[calc(var(--chrome-h)+var(--bar-h,0px))] z-10 -mx-4 border-b px-4 ${CARD_GROUND}`}
+        class={`border-border sticky top-(--edit-stack) z-10 -mx-4 border-b px-4 ${CARD_GROUND}`}
       >
         {/* One fixed-height row. On a narrow panel it holds the name alone,
             its label carried by the field itself; the code and delete move
@@ -966,7 +1215,6 @@ function FamilyCard(props: {
             </span>
           </Show>
           <Input
-            ref={props.nameRef}
             size="form-compact"
             value={props.family.familyName}
             aria-label="Household name"
@@ -1196,7 +1444,7 @@ function GuestRow(props: {
   const errorsId = createUniqueId();
   return (
     <>
-      <tr class="hover:[&>td]:bg-surface/50">
+      <tr data-guest-key={props.guest.key} class="hover:[&>td]:bg-surface/50">
         <Td>
           {/* No `Field` around these: the column heading names the control, so a
               visible label per cell would repeat it 200 times down the page.
