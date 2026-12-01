@@ -54,9 +54,14 @@ describe("zap-api on dev against Wrangler's production config", () => {
     ].toSorted();
     const devNames = Object.keys(resourcesOf(dev).ZapApi?.Props.env ?? {}).toSorted();
 
-    // Dev adds exactly the tier marker and the CORS list to production's names.
+    // Dev adds exactly the tier marker and the CORS list to production's
+    // names, and lacks the replay's secret: the operator replays production's
+    // records alone; on dev the route answers 501 unless put by hand for a drill.
     const devOnly = new Set(["OSN_ENV", "ZAP_CORS_ORIGIN"]);
-    expect(devNames.filter((name) => !devOnly.has(name))).toEqual(productionNames);
+    const productionOnly = new Set(["ZAP_DELETION_REPLAY_SECRET"]);
+    expect(devNames.filter((name) => !devOnly.has(name))).toEqual(
+      productionNames.filter((name) => !productionOnly.has(name)),
+    );
     expect(devNames).toEqual(
       [
         "DB",

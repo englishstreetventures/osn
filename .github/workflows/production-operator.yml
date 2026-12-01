@@ -15,6 +15,11 @@
 #   | send-change-notice     | OSN_CHANGE_NOTICE_SECRET   | a change notice to every account, sent   |
 #   |                        |                            | by production osn-api, at most max_sends |
 #   |                        |                            | this run; with dry_run, nothing: counts  |
+#   | replay-deletions       | OSN_DELETION_REPLAY_SECRET | the chosen product's deletion records,   |
+#   |                        | or ZAP_DELETION_REPLAY_    | applied again after a restore of its     |
+#   |                        | SECRET, the product's alone| database; on osn, holds on the restored  |
+#   |                        |                            | deletion jobs, or their release; with    |
+#   |                        |                            | dry_run, nothing: counts                 |
 #
 # Rules every action keeps:
 #   - The job that holds a secret runs under `environment: production`, after
@@ -56,6 +61,15 @@
 # one batch osn-api could not confirm, and some in it may get the notice twice.
 # wiki/osn/change-notices.md is the runbook.
 #
+# replay-deletions applies a product's deletion records again after a D1 Time
+# Travel restore of its database (wiki/compliance/backup-dr.md, "After a
+# restore", is the runbook). The check job checks the restore point and when
+# the restore finished, and says by when the run must start. The job passes
+# only the chosen product's secret. On osn, release_holds names hold keys from
+# the operator's holds list instead, and the run releases those alone. Hold
+# keys name no one: random keys, mapped to a job only in the private bucket
+# and the database. Run it with dry_run first.
+#
 # count-deletion-fanouts' window defaults to the one the account-deletion
 # follow-up asked about: from the production release of 2026-11-16T02:17:49Z to
 # the one of 2026-11-17T00:59:22Z. Both ends are included.
@@ -77,6 +91,7 @@ on:
           - count-deletion-fanouts
           - register-cire-arc
           - send-change-notice
+          - replay-deletions
       window_start:
         description: "count-deletion-fanouts: the window's start, YYYY-MM-DDTHH:MM:SSZ, included. The default is the 2026-11-16 release."
         required: false
@@ -92,7 +107,7 @@ on:
         required: false
         type: string
       dry_run:
-        description: "send-change-notice: count the accounts it would reach, and send nothing."
+        description: "send-change-notice: count the accounts it would reach, and send nothing. replay-deletions: count what it would do, and write nothing."
         required: false
         type: boolean
         default: true
@@ -105,6 +120,29 @@ on:
         required: false
         type: boolean
         default: false
+      product:
+        description: "replay-deletions: whose deletion records to replay, osn or zap."
+        required: false
+        type: choice
+        options:
+          - osn
+          - zap
+      restore_point:
+        description: "replay-deletions: the restore point, YYYY-MM-DDTHH:MM:SSZ: the minute `time-travel info` ran for the bookmark restored, rounded down. Never later."
+        required: false
+        type: string
+      restored_at:
+        description: "replay-deletions: when the `time-travel restore` command finished, YYYY-MM-DDTHH:MM:SSZ, rounded up to the minute."
+        required: false
+        type: string
+      lost_withdrawals_before:
+        description: "replay-deletions, osn: the time of the latest `deletion record write failed` line of kind account_deletion_withdrawn since the restore point, YYYY-MM-DDTHH:MM:SSZ; empty when none."
+        required: false
+        type: string
+      release_holds:
+        description: "replay-deletions, osn: hold keys from operator/holds.json to release, separated by spaces or commas. Given, the run releases them and replays nothing."
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -174,6 +212,17 @@ jobs:
           MAX_SENDS: ${{ inputs.max_sends }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun --no-install scripts/production-operator.ts check-notice
+
+      - name: Check the replay's inputs
+        if: inputs.action == 'replay-deletions'
+        env:
+          PRODUCT: ${{ inputs.product }}
+          RESTORE_POINT: ${{ inputs.restore_point }}
+          RESTORED_AT: ${{ inputs.restored_at }}
+          LOST_WITHDRAWALS_BEFORE: ${{ inputs.lost_withdrawals_before }}
+          RELEASE_HOLDS: ${{ inputs.release_holds }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bun --no-install scripts/production-operator.ts check-replay
 
   register-cire-arc:
     name: Renew cire-api's ARC scopes at production osn-api
@@ -273,3 +322,37 @@ jobs:
           EXPECTED_NOTICE_DIGEST: ${{ needs.check.outputs.notice_digest }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun --no-install scripts/production-operator.ts send-change-notice
+
+  replay-deletions:
+    name: Replay a product's deletion records after a database restore
+    needs: check
+    if: inputs.action == 'replay-deletions'
+    runs-on: ubuntu-latest
+    # A 700-record window takes about 230 calls; each well under a second.
+    timeout-minutes: 60
+    environment: production
+    # One run at a time: two would write the same holds and lists.
+    concurrency:
+      group: production-operator-replay-deletions
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Replay
+        env:
+          # Only the chosen product's secret reaches the step.
+          OSN_DELETION_REPLAY_SECRET: ${{ inputs.product == 'osn' && secrets.OSN_DELETION_REPLAY_SECRET || '' }}
+          ZAP_DELETION_REPLAY_SECRET: ${{ inputs.product == 'zap' && secrets.ZAP_DELETION_REPLAY_SECRET || '' }}
+          PRODUCT: ${{ inputs.product }}
+          RESTORE_POINT: ${{ inputs.restore_point }}
+          RESTORED_AT: ${{ inputs.restored_at }}
+          LOST_WITHDRAWALS_BEFORE: ${{ inputs.lost_withdrawals_before }}
+          RELEASE_HOLDS: ${{ inputs.release_holds }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bun --no-install scripts/production-operator.ts replay-deletions
