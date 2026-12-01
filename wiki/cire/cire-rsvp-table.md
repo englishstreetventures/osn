@@ -7,7 +7,7 @@ related:
   - "[[cire-rsvp-changes]]"
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-01
 ---
 # The RSVP table
 
@@ -78,9 +78,38 @@ search, and the filter takes a row of its own, each reply shown as its mark
 and count, its word its name and tip, and All keeping its word.
 
 A search, a reply, a sort or another event made deep in the list brings the
-list's top back to the foot of the stuck chrome, and leaves focus where it was;
-made with the list in view, it moves nothing
-(`cire/host/src/lib/scroll-to-results.ts`).
+list's first row back to the foot of the stuck chrome (in the table, the foot
+of its head row), and leaves focus where it was; made with the list in view, it
+moves nothing (`scrollDelta` in `cire/host/src/lib/scroll-to-results.ts`, the
+move made through the list's `reveal`).
+
+**Only the replies near the screen are drawn** (`WindowedReplies` in
+`RsvpView.tsx`, on `lib/window-list.ts`; `cire/host/DESIGN.md` §Long lists draw
+near the screen), in the table and in the stacked replies alike: the rows sit in
+flow between a spacer as tall as the rows above not drawn and one as tall as
+those below, since a table row cannot be placed out of its columns. Rows are
+keyed by event and guest, so one event's sizes are never another's. The table's
+editor is a row of its own under its guest; the stacked editor opens inside its
+guest's block. An open editor and its guest stay drawn wherever the page goes,
+with what was typed; the guest holding focus and one either side stay drawn too.
+A hidden line before the list names the guests drawn and the total, the editor
+not counted ("Showing guests 31–55 of 600; scroll or Tab for more"); the table
+carries `aria-rowcount` and each row `aria-rowindex` (the head row and an open
+editor's row counted), and each stacked reply `aria-posinset` and
+`aria-setsize`. Print draws every reply. The browser's find in page finds only
+the replies drawn; the search finds the rest (the owner's choice on
+englishstreetventures/osn#2602).
+
+Opening, moving or closing an editor, a save, and a read of the replies that
+drops a guest each leave the guest at the stack's foot where it was; only the
+search, the filter, the sort and the event strip move the page. A read that
+hands back the same reply keeps its row, the same element: the view draws its
+own copy of each row, and redraws only those whose fields changed. Cancel and
+Save give focus back to the guest's reply button, at once when the guest is on
+screen and otherwise after one move that puts the guest at the stack's foot; a
+guest the reply filter no longer shows hands it to the guest now in its place,
+or to the search box when none is left. Scrolling, touching or typing before
+then cancels it.
 
 The panel, top to bottom:
 

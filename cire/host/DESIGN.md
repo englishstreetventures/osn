@@ -2412,7 +2412,8 @@ Every offset is a sum of heights the page already knows, never a guess:
   from a `ResizeObserver` and removes it with the bar, so every use carries a
   `0px` fallback and a layer holds at the top bar's foot before the first
   measure.
-- `--hh-bar-h`, `--card-head-h` (2.75rem) and `--head-strip-h` (2.125rem) —
+- `--hh-bar-h`, `--card-head-h` (2.75rem), `--head-strip-h` (2.125rem) and
+  `--rsvp-head-h` (2.75rem, the RSVP table's head row with its hairline) —
   the fixed rows. Each is one line, `whitespace-nowrap`, at that height.
 - `--heads-h` — set by a view that has a head strip (the strip and its
   hairline), `0px` where it has none.
@@ -2517,8 +2518,8 @@ is taller than the window. When every error is on an event, which the editor
 does not show, the line is words alone.
 
 **Moving within the stack.** A search, a reply filter, a sort or an event change
-made deep in a list brings the list's top back to the stack's foot, focus left
-in the field; made with the list already in view, it moves nothing
+made deep in a list brings the list's top back to the stack's foot (on RSVPs,
+its first row to the foot of the head row), focus left in the field; made with the list already in view, it moves nothing
 (`lib/scroll-to-results.ts`). A sub-tab or module change made with the bar
 stuck puts the new panel's top at the foot, once, and holds the panel at least
 a screen tall until its view's data lands, so the page cannot clamp meanwhile.
@@ -2558,11 +2559,13 @@ cell costs every scrolled frame.
 
 ### Long lists draw near the screen
 
-A list that can run to hundreds of rows — the households, and the guest
-editor's household cards — draws only the rows near the screen: a box as tall as
-the whole list, with those rows drawn at their
-places in it, and the rest drawn as the page reaches them (`lib/window-list.ts`,
-on `@tanstack/solid-virtual`). The page still scrolls the window, the scrollbar
+A list that can run to hundreds of rows — the households, the guest editor's
+household cards, and the RSVP replies — draws only the rows near the screen: a
+box as tall as the whole list, with those rows drawn at their places in it, and
+the rest drawn as the page reaches them (`lib/window-list.ts`, on
+`@tanstack/solid-virtual`). A table's rows cannot leave its columns, so the
+RSVP table, and its stacked replies with it, draw their rows in flow, between a
+spacer row as tall as the rows above not drawn and one as tall as those below. The page still scrolls the window, the scrollbar
 is the whole list's, and each row's own sticky bar still holds under the stuck
 stack while its row is on screen. What it keeps:
 
@@ -2581,19 +2584,33 @@ stack while its row is on screen. What it keeps:
   "Reload and keep my edits" putting a household back far above leaves the card
   at the stack's foot where it was; a card deleted from under the stack is
   closed over by the next. A card drawn again keeps where its table was
-  scrolled sideways.
+  scrolled sideways. On RSVPs, a reply editor opens under its guest and grows
+  at its foot, the page still; one closing, or moving to another guest, or a
+  read that drops a guest above the reader, leaves the guest at the stack's
+  foot where it was.
+- **Focus goes back where it came from.** Cancel and Save give focus back to
+  the guest's reply button: at once when the guest is on screen, otherwise in
+  one move of the page that puts the guest at the stack's foot. A guest the
+  reply filter no longer shows hands it to the guest now in its place. The
+  host scrolling, touching or typing before then keeps focus where they put it.
 - **The order is the list's.** Rows sit in the document in list order, placed
-  with `top`, never a transform: Tab follows the screen, and a row is never a
-  stacking context for the bar that sticks inside it.
+  with `top` or in flow between spacers, never a transform: Tab follows the
+  screen, and a row is never a stacking context for the bar that sticks inside
+  it.
 - **Print draws every row**, in the page's flow.
 - **A screen reader is told there is more.** A line before the list, read in
   place and not announced as the page scrolls, names the rows drawn and the
   total: "Showing households 1–12 of 300; scroll or Tab for more", the same
-  words on Edit. A search says how many match, once.
+  words on Edit and RSVPs ("Showing guests …", an open editor not counted). A
+  search says how many match, once. The RSVP table also numbers its rows
+  (`aria-rowcount` on the table, `aria-rowindex` on each row, the head row and
+  an open editor's row counted), and each stacked reply says where it is in the
+  set (`aria-posinset`, `aria-setsize`).
 
 The cost, the owner's choice on englishstreetventures/osn#2602 ("Virtualise the
-lists"): the browser's find in page no longer finds a row that is not drawn. On
-Households the list's own search does. Edit has no search; "Fix N errors" takes
+lists", and for RSVPs "Virtualise"): the browser's find in page no longer
+finds a row that is not drawn. On Households and RSVPs the list's own search
+does. Edit has no search; "Fix N errors" takes
 the host to an error wherever its card is.
 
 ### A column head that sorts

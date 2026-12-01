@@ -401,7 +401,9 @@ above a modal, below).
 Each label gets its own Kobalte root. A closed one does no positioning: Popper
 starts `autoUpdate` only once the panel mounts. Showing every row of a 900-row
 RSVP list again, about 120 of them badged, costs 4 to 12 ms more with each
-badge inside `Tooltip` than with the same badges bare.
+badge inside `Tooltip` than with the same badges bare. The RSVP list now draws
+only the replies near the screen, so a full redraw like that happens only in
+print.
 
 *Measured 2026-10-20 — a one-off script over the fixture
 `cire/host/tests/components/RsvpView.layout.browser.test.tsx` held that day:
