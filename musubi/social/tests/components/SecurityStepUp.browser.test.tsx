@@ -77,7 +77,11 @@ vi.mock("../../src/lib/authClients", () => ({
     emailStatus: () => new Promise(() => {}),
   },
   // Enrolled, so the step-up offers the authenticator, whose step is the code row.
-  totpClient: { status: () => Promise.resolve({ enrolled: true }) },
+  // Every field of `TotpStatus`: the row formats `createdAt` and `lastUsedAt`.
+  totpClient: {
+    status: () =>
+      Promise.resolve({ enrolled: true, label: null, createdAt: 1_700_000_000, lastUsedAt: null }),
+  },
   sessionsClient: {
     list: () =>
       Promise.resolve({
