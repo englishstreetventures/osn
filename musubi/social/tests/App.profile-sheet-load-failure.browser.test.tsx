@@ -41,6 +41,7 @@ vi.mock("@osn/client/solid", async () => {
     switchProfile: () => Promise.reject(new Error("not in this test")),
     createProfile: () => Promise.reject(new Error("not in this test")),
     deleteProfile: () => Promise.resolve(),
+    maxProfiles: () => 5,
     profilesError: () => undefined,
     refetchProfiles: () => Promise.resolve(),
   };

@@ -61,6 +61,7 @@ vi.mock("@osn/client/solid", async () => {
   const signedIn = {
     session: resource({ accessToken: `e30.${claims}.sig`, expiresAt: Date.now() + 300_000 }),
     profiles: resource(profiles),
+    maxProfiles: () => 5,
     activeProfileId: active,
     pendingDeletion: () => false,
     login: () => undefined,

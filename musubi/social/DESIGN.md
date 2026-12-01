@@ -807,6 +807,16 @@ its three motions that are not a colour or opacity change.
   (`src/lib/profile-switch.ts`). A refused switch is the shell's line,
   "Couldn't switch to @handle." and the copy map's sentence. An account of one profile shows no profile
   rows, and "Add a profile" follows the identity label.
+  An account at its cap has no "Add a profile". The cap is the
+  `maxProfiles` osn-api sends with the list, the account's own, never a
+  number of the app's (`src/lib/profile-cap.ts`). In the row's place a row
+  that cannot be chosen (`DropdownMenuItem disabled`, the shared disabled
+  look) says "You've reached this account's limit of 5 profiles." with the
+  account's own number, and "profile" for a cap of one (the owner's choice
+  on #2595, 2026-12-01: "B Disabled row"). A screen reader's own cursor
+  reads it; arrow keys pass over it, as over every disabled row. An account
+  past its cap reads the same. While the cap is unknown (no list yet, or an
+  answer that names none) the row shows, and osn-api refuses past the cap.
   "Add a profile" opens "Create a new profile", the app's sheet around
   `@osn/auth-ui`'s form (`CreateProfileSheet.tsx`), once the menu has closed
   (§Focus). The sheet is one for the page, drawn above the shell switch, and
@@ -819,7 +829,11 @@ its three motions that are not a colour or opacity change.
   switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
   `aria-checked`, the hold and its end after a failure;
   `tests/App.profiles.browser.test.tsx` the add row in both shells, the sheet
-  and the profile it adds, and Sign out's toast and lines;
+  and the profile it adds, Sign out's toast and lines, and the cap: its row
+  in both shells at a cap of 3, "Add a profile" below it (4 of 5, 5 of 8)
+  and, in Settings, with it unknown or at a cap of 1, one over, and the add
+  that reaches it;
+  `musubi-passkey` reaches a cap of two on the real stack;
   `tests/App.profile-sheet-load-failure.browser.test.tsx` the failed load.
 - **Settings' profiles** (`ProfilesSection.tsx`), in Settings → Profile's card
   under the handle, as a section of its own (a hairline above, 16px, a
@@ -827,7 +841,11 @@ its three motions that are not a colour or opacity change.
   profile of the account as a nested row (`Card radius="md" padding="sm"`,
   §Radii) with its 36px avatar, its name at `text-title` and 500 and its
   handle under it; then "Add a profile" (`secondary`, `sm`, `max-md:h-10`),
-  which opens the same sheet. The profile in use carries the outline tag
+  which opens the same sheet. An account at its cap (as the account menu
+  reads it) has no button: in its place, 12px under the list, the
+  section's own `text-body` line in the secondary ink says the menu's words,
+  "You've reached this account's limit of 5 profiles." with its own number
+  (`tests/App.profiles.browser.test.tsx`, at 390 and 1440px). The profile in use carries the outline tag
   "Active" and no Delete, as the current device's session row carries no
   Sign out (the owner's D20 A); with no way to tell which profile is in use
   (no active profile and no `sub` in the token), no row offers Delete. Every

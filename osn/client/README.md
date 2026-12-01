@@ -85,13 +85,16 @@ A client that sends through `authFetch` lets a rejection about the session
   pending at once, and stays so if the renewal fails.
 - `profiles` never throws when read. A list that fails to load keeps the
   last list it had (null before the first) and sets `profilesError`, which
-  goes to `describeAuthError`; `refetchProfiles()` tries again. Losing the
+  goes to `describeAuthError`; `refetchProfiles()` tries again.
+  `maxProfiles()` is the most profiles the account may hold, as the list in
+  `profiles` came with it from osn-api: null with no list, or when the answer
+  named none, so it never disagrees with the list on screen. Losing the
   session in any way (signing out, an ended session, a reload that finds
   none) or adopting another account's session leaves neither the old list
   nor an error behind, even from a list still loading.
 
 ## Consumed by
 
-`@musubi/social`, and `@osn/auth-ui` components (which take client
-instances as props). Pulse and cire sign in through `@shared/rp-auth`
-instead.
+`@musubi/social`, `@osn/auth-ui` components (which take client
+instances as props), and `@tools/lab`'s stories of them. Pulse and cire sign
+in through `@shared/rp-auth` instead.

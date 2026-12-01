@@ -58,7 +58,7 @@ it.effect("listProfiles calls GET /profiles/list with Bearer auth and returns th
       "fetch",
       vi.fn().mockResolvedValue({
         ok: true,
-        json: () => Promise.resolve({ profiles }),
+        json: () => Promise.resolve({ profiles, maxProfiles: 5 }),
       }),
     );
 
@@ -66,11 +66,57 @@ it.effect("listProfiles calls GET /profiles/list with Bearer auth and returns th
     yield* seedSession();
     const result = yield* auth.listProfiles();
 
-    expect(result).toEqual(profiles);
+    expect(result).toEqual({ profiles, maxProfiles: 5 });
     const [url, init] = vi.mocked(fetch).mock.calls[0]!;
     expect(url).toBe("https://osn.example.com/profiles/list");
     expect(init).toEqual(expect.objectContaining({ method: "GET", credentials: "include" }));
     expect(new Headers(init!.headers).get("authorization")).toMatch(/^Bearer /);
+  }).pipe(Effect.provide(createTestLayer())),
+);
+
+/** A `GET /profiles/list` answer with the given body, one profile listed. */
+function stubListAnswer(extra: Record<string, unknown>) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve({
+          profiles: [
+            {
+              id: "usr_aaaaaaaaaaaa",
+              handle: "alice",
+              email: "a@b.com",
+              displayName: null,
+              avatarUrl: null,
+            },
+          ],
+          ...extra,
+        }),
+    }),
+  );
+}
+
+// An osn-api that predates the cap answers without it: the list still loads,
+// and the cap is unknown rather than a reason to fail the list.
+it.effect("listProfiles reads an answer with no cap as an unknown cap", () =>
+  Effect.gen(function* () {
+    stubListAnswer({});
+    const auth = yield* OsnAuth;
+    yield* seedSession();
+    const result = yield* auth.listProfiles();
+    expect(result.maxProfiles).toBeNull();
+    expect(result.profiles.map((p) => p.handle)).toEqual(["alice"]);
+  }).pipe(Effect.provide(createTestLayer())),
+);
+
+it.effect("listProfiles refuses a cap that is not a whole number", () =>
+  Effect.gen(function* () {
+    stubListAnswer({ maxProfiles: "5" });
+    const auth = yield* OsnAuth;
+    yield* seedSession();
+    const error = yield* Effect.flip(auth.listProfiles());
+    expect(error._tag).toBe("ProfileManagementError");
   }).pipe(Effect.provide(createTestLayer())),
 );
 
@@ -410,7 +456,7 @@ it.effect("F34: listProfiles renews an expired token before it sends", () =>
           { status: 200, headers: { "content-type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify({ profiles: [] }), {
+      return new Response(JSON.stringify({ profiles: [], maxProfiles: 5 }), {
         status: 200,
         headers: { "content-type": "application/json" },
       });

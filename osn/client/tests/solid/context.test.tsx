@@ -68,7 +68,7 @@ function fakeRuntime() {
     listProfiles: () =>
       Effect.sync(() => {
         ran.push("listProfiles");
-        return [];
+        return { profiles: [], maxProfiles: 5 };
       }),
     getActiveProfile: () =>
       Effect.sync(() => {
@@ -218,12 +218,15 @@ function listingRuntime(
   return { runtime, emit, listProfiles, dropSessionQuietly };
 }
 
+/** A list answer: these profiles, under the sign-up cap of five. */
+const listed = (...profiles: (typeof alice)[]) => ({ profiles, maxProfiles: 5 });
+
 const serverFailure = () =>
   new ProfileManagementError({ cause: "PLANTED", status: 500, code: "internal_error" });
 
 it("a failed relist keeps the list it had, and says why without throwing", async () => {
   const { runtime } = listingRuntime([
-    () => Effect.succeed([alice, bob]),
+    () => Effect.succeed(listed(alice, bob)),
     () => Effect.fail(serverFailure()),
   ]);
   const { auth, dispose } = mount(runtime);
@@ -236,13 +239,43 @@ it("a failed relist keeps the list it had, and says why without throwing", async
   expect(() => auth().profiles()).not.toThrow();
   expect(auth().profiles()).toEqual([alice, bob]);
   expect(auth().profilesError()).toBeInstanceOf(ProfileManagementError);
+  // The cap belongs to the list kept.
+  expect(auth().maxProfiles()).toBe(5);
+  dispose();
+});
+
+it("the cap is the one the list came with, and goes with the session", async () => {
+  const { runtime, emit } = listingRuntime([
+    () => Effect.succeed({ profiles: [alice, bob], maxProfiles: 3 }),
+  ]);
+  const { auth, dispose } = mount(runtime);
+  expect(auth().maxProfiles()).toBeNull();
+  await settle();
+  expect(auth().maxProfiles()).toBe(3);
+
+  emit({ kind: "ended" });
+  await settle();
+
+  expect(auth().profiles()).toBeNull();
+  expect(auth().maxProfiles()).toBeNull();
+  dispose();
+});
+
+it("a list with no cap leaves the cap unknown", async () => {
+  const { runtime } = listingRuntime([
+    () => Effect.succeed({ profiles: [alice], maxProfiles: null }),
+  ]);
+  const { auth, dispose } = mount(runtime);
+  await settle();
+  expect(auth().profiles()).toEqual([alice]);
+  expect(auth().maxProfiles()).toBeNull();
   dispose();
 });
 
 it("a relist that succeeds after a failure clears the error", async () => {
   const { runtime } = listingRuntime([
     () => Effect.fail(serverFailure()),
-    () => Effect.succeed([alice]),
+    () => Effect.succeed(listed(alice)),
   ]);
   const { auth, dispose } = mount(runtime);
   await settle();
@@ -290,7 +323,7 @@ it("a log out clears a list error it outlives", async () => {
 // one's list fails.
 it("adopting a session over another drops the old list, even if the new list fails", async () => {
   const { runtime } = listingRuntime([
-    () => Effect.succeed([alice, bob]),
+    () => Effect.succeed(listed(alice, bob)),
     () => Effect.fail(serverFailure()),
   ]);
   const { auth, dispose } = mount(runtime);
@@ -313,7 +346,7 @@ it("adopting a session over another drops the old list, even if the new list fai
 // A failed load leaves the session resource in error, and reading
 // `session.latest` then rethrows that error.
 it("adopting a session after the stored one failed to load lists the profiles once", async () => {
-  const { runtime, listProfiles } = listingRuntime([() => Effect.succeed([alice])], {
+  const { runtime, listProfiles } = listingRuntime([() => Effect.succeed(listed(alice))], {
     failFirstLoad: true,
   });
   const { auth, dispose } = mount(runtime);
@@ -339,7 +372,7 @@ it("adopting a session after the stored one failed to load lists the profiles on
 // listeners the session ended before the list call itself rejects.
 it("a list that fails after the session ended (a server failure) leaves no error and no old list behind", async () => {
   const { runtime } = listingRuntime([
-    () => Effect.succeed([alice, bob]),
+    () => Effect.succeed(listed(alice, bob)),
     (emit) =>
       Effect.suspend(() => {
         emit({ kind: "ended" });
@@ -386,9 +419,9 @@ it("an expired session while listing leaves no error to show", async () => {
 // sign-in, against a rate-limited route.
 it("adopting a first session lists the profiles once", async () => {
   const { runtime, emit, listProfiles } = listingRuntime([
-    () => Effect.succeed([alice]),
-    () => Effect.succeed([alice]),
-    () => Effect.succeed([alice]),
+    () => Effect.succeed(listed(alice)),
+    () => Effect.succeed(listed(alice)),
+    () => Effect.succeed(listed(alice)),
   ]);
   const { auth, dispose } = mount(runtime);
   await settle();
@@ -411,7 +444,7 @@ it("adopting a first session lists the profiles once", async () => {
 
 it("a list held when the session goes away by another path never shows in the next account", async () => {
   const { runtime, emit, dropSessionQuietly } = listingRuntime([
-    () => Effect.succeed([alice, bob]),
+    () => Effect.succeed(listed(alice, bob)),
     () => Effect.fail(serverFailure()),
   ]);
   const { auth, dispose } = mount(runtime);
@@ -442,8 +475,8 @@ it("a list held when the session goes away by another path never shows in the ne
 
 it("adopting a session over another lists the profiles again", async () => {
   const { runtime, listProfiles } = listingRuntime([
-    () => Effect.succeed([alice]),
-    () => Effect.succeed([alice, bob]),
+    () => Effect.succeed(listed(alice)),
+    () => Effect.succeed(listed(alice, bob)),
   ]);
   const { auth, dispose } = mount(runtime);
   await settle();
@@ -477,7 +510,7 @@ const tokenOn = (aud: string) => {
 it("a pending-deletion session lists no profiles, and the provider follows a change of audience", async () => {
   const listeners = new Set<(change: SessionChange) => void>();
   let aud = "osn-access";
-  const listProfiles = vi.fn(() => Effect.succeed([]));
+  const listProfiles = vi.fn(() => Effect.succeed(listed()));
   const service = {
     loadSession: () =>
       Effect.sync(() => ({
@@ -539,7 +572,7 @@ describe("renewSession", () => {
           scopes: [],
         })),
       refreshSession: refresh,
-      listProfiles: () => Effect.succeed([]),
+      listProfiles: () => Effect.succeed(listed()),
       getActiveProfile: () => Effect.succeed(DEFAULT),
     } as unknown as OsnAuthService;
     const runtime: OsnAuthRuntime = {
@@ -611,7 +644,7 @@ describe("renewSession", () => {
     // list goes out on the pending session, and `/profiles/list` refuses it.
     const listeners = new Set<(change: SessionChange) => void>();
     let aud = "osn-access";
-    const listProfiles = vi.fn(() => Effect.succeed([]));
+    const listProfiles = vi.fn(() => Effect.succeed(listed()));
     const service = {
       loadSession: () =>
         Effect.sync(() => ({
