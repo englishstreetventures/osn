@@ -371,6 +371,7 @@ describe("legal pages", () => {
     // Asked by email, the operator's erasure keeps that one seat
     // (`cire/api/src/routes/internal-operator-erasure.ts`).
     expect(text).toMatch(/keep only your owner place on\s+that wedding/);
+    expect(text).toMatch(/you are still an owner there, and get the emails Cire sends/);
   });
 });
 
