@@ -274,19 +274,9 @@ export interface R2BucketLike {
 export const DELETION_RECORD_TIMEOUT_MS = 5_000;
 
 /**
- * The withdrawal kinds: their routes go ahead when the record cannot be
- * written (`neverBlocking`), so a record of one that lands late is true.
- */
-const WITHDRAWAL_KINDS: ReadonlySet<DeletionRecordKind> = new Set([
-  "account_deletion_withdrawn",
-  "wedding_restored",
-]);
-
-/**
  * The product's R2 bucket. A put that fails or does not answer in time is a
  * write error. A put that has not answered in time may still land, after its
- * request was refused, so its key is deleted once it settles; a withdrawal's
- * is kept, since the withdrawal went ahead.
+ * request was refused, so its key is deleted once it settles.
  */
 export function r2DeletionRecordStore(
   bucket: R2BucketLike,
@@ -327,9 +317,7 @@ export function r2DeletionRecordStore(
           record.kind,
           key,
           () => bucket.put(key, body, { httpMetadata: { contentType: "application/json" } }),
-          WITHDRAWAL_KINDS.has(record.kind)
-            ? undefined
-            : () => void bucket.delete(key).catch(() => undefined),
+          () => void bucket.delete(key).catch(() => undefined),
         );
         return { key, kind: record.kind };
       }),

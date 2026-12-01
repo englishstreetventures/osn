@@ -5,6 +5,8 @@ import {
   type DeletionRecordBucket,
   memoryDeletionRecordBucket,
   operatorListKey,
+  REPLAY_MAX_AGE_MS,
+  REPLAY_MAX_RECORDS,
 } from "@shared/db-utils/deletion-replay";
 import { Db } from "@zap/db/service";
 import { applySchema } from "@zap/db/testing";
@@ -90,13 +92,17 @@ type World = Awaited<ReturnType<typeof world>>;
 
 function restore(
   w: World,
-  options: { bucket?: DeletionRecordBucket; secret?: string | undefined } = {},
+  options: { bucket?: DeletionRecordBucket | null; secret?: string | undefined } = {},
 ) {
   const restored = database(w.snapshot.bytes);
-  const route = createDeletionReplayRoutes(options.bucket ?? w.bucket, restored.layer, {
-    now: () => Date.now() + 60_000,
-    secret: () => ("secret" in options ? options.secret : SECRET),
-  });
+  const route = createDeletionReplayRoutes(
+    options.bucket === undefined ? w.bucket : options.bucket,
+    restored.layer,
+    {
+      now: () => Date.now() + 60_000,
+      secret: () => ("secret" in options ? options.secret : SECRET),
+    },
+  );
   const call = async (
     body: Record<string, unknown>,
     authorization: string | null = `Bearer ${SECRET}`,
@@ -240,6 +246,15 @@ describe("a run", () => {
     }
     expect(perCall.length).toBeGreaterThan(1);
     expect(Math.max(...perCall)).toBeLessThanOrEqual(ZAP_REPLAY_STATEMENT_BUDGET);
+    // A dry run of the same window reads the ledger once, in one call; a
+    // rerun finds every account erased and spends a statement on each.
+    const again = restore(w);
+    const dry = await again.call(again.bodyOf({ dryRun: true }));
+    expect(dry.body.done).toBe(true);
+    expect(again.statements).toHaveLength(1);
+    const rerun = await r.replay();
+    expect(rerun.answers).toHaveLength(1);
+    expect(rerun.counts.applied).toBe(0);
     const list = await w.bucket.get(operatorListKey(body.since, body.run));
     const entries = (JSON.parse((await list?.text()) ?? "{}") as { entries: unknown[] }).entries;
     expect(entries).toEqual([
@@ -293,6 +308,44 @@ describe("who may call it", () => {
     expect((await on.call({ since: "soon" })).status).toBe(422);
     expect(bucketCalls).toBe(0);
     expect(on.statements).toEqual([]);
+  });
+
+  it("refuses inputs out of bounds, a missing bucket, a failing one and a window too large, reading no row", async () => {
+    const w = await world();
+    const r = restore(w);
+    const now = Date.now();
+    const body = r.bodyOf();
+    for (const [extra, error] of [
+      [{ since: now + 60_000 - REPLAY_MAX_AGE_MS - 1_000 }, "bad_restore_point"],
+      [{ since: now + 120_000 }, "bad_restore_point"],
+      [{ restoredAt: body.since }, "bad_restored_at"],
+      [{ restoredAt: now + 120_000 }, "bad_restored_at"],
+    ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await r.call({ ...body, ...extra })).toEqual({ status: 400, body: { error } });
+    }
+    expect((await r.call({ ...body, cursor: "acc_x" })).status).toBe(422);
+    const none = restore(w, { bucket: null });
+    expect(await none.call(body)).toEqual({ status: 501, body: { error: "no_bucket" } });
+    const listless = restore(w, {
+      bucket: { ...w.bucket, list: () => Promise.reject(new Error("r2 down")) },
+    });
+    expect(await listless.call(body)).toEqual({
+      status: 503,
+      body: { error: "bucket_unavailable" },
+    });
+    for (let i = 0; i <= REPLAY_MAX_RECORDS; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- seeding keys alone
+      await w.bucket.put(
+        `records/${String(w.snapshot.at + i)}-account_erased-${String(i).padStart(32, "0")}.json`,
+        "{}",
+      );
+    }
+    expect(await r.call(r.bodyOf())).toEqual({
+      status: 409,
+      body: { error: "window_too_large", records: REPLAY_MAX_RECORDS + 1 },
+    });
+    expect([r.statements, none.statements, listless.statements]).toEqual([[], [], []]);
   });
 
   it("names no account or profile in its answers", async () => {

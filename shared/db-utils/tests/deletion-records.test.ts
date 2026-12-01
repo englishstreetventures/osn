@@ -194,26 +194,6 @@ describe("deletion records: a store that fails", () => {
     expect(target.objects.size).toBe(0);
   });
 
-  // A withdrawal goes ahead when its record is not written in time, so a
-  // record of one that lands late is true; deleting it would leave a replay
-  // after a restore to undo the withdrawal.
-  it("a withdrawal's put answered too late stays once it lands", async () => {
-    const { target, late, land } = lateBucket();
-    const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
-    const withdrawal = {
-      v: 1,
-      kind: "account_deletion_withdrawn",
-      at: 1_790_000_000_000,
-      accountId: "acc_a",
-      jobId: "djob_a",
-    } as const;
-    expect(await failureOf(store.write(withdrawal))).toBeInstanceOf(DeletionRecordWriteError);
-    // The store's own reaction to the put, if it had one, runs before this
-    // await resumes: it was attached first.
-    await land();
-    expect(target.objects.size).toBe(1);
-  });
-
   it("a put that never settles ends as a write error", async () => {
     const store = r2DeletionRecordStore(
       { put: () => new Promise(() => {}), delete: async () => {} },

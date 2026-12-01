@@ -2144,6 +2144,9 @@ describe("check-replay and replay-deletions", () => {
       [json(409, { error: "sweeps_not_stopped", note: CANARY }), "sweep/stop"],
       [json(409, { error: "window_too_large", records: 701, note: CANARY }), "701 records"],
       [json(500, { error: "internal", note: CANARY }), "before the hold's migration"],
+      [json(501, { error: "no_bucket", note: CANARY }), "no deletion-record bucket"],
+      [json(503, { error: "bucket_unavailable", note: CANARY }), "Dispatch again"],
+      [answer({ done: false, cursor: null }), "does not read"],
       [
         new Response(null, { status: 302, headers: { location: "https://elsewhere.example" } }),
         "redirect",
@@ -2213,6 +2216,81 @@ describe("check-replay and replay-deletions", () => {
     expect(h.text()).toContain("Released 1 hold; 1 key names no held job.");
     expect(h.text()).toContain("Jobs still held: 4.");
     expectClean(h);
+  });
+
+  test("RP9: more keys than one release call takes go out in calls of 200, and the counts are summed", async () => {
+    const keys = Array.from({ length: 201 }, (_, i) => i.toString(16).padStart(32, "0"));
+    const h = harness({
+      env: inputs({ RELEASE_HOLDS: keys.join(" "), DRY_RUN: "true" }),
+      routes: {
+        [OSN_URL]: [
+          json(200, {
+            ok: true,
+            dryRun: true,
+            released: 199,
+            notHeld: 1,
+            held: null,
+            holdsList: null,
+          }),
+          json(200, {
+            ok: true,
+            dryRun: true,
+            released: 1,
+            notHeld: 0,
+            held: null,
+            holdsList: null,
+          }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(
+      h.sent.map((s) => (JSON.parse(s.body ?? "{}") as { release: string[] }).release.length),
+    ).toEqual([200, 1]);
+    expect(h.text()).toContain("Dry run: would release 200 holds; 1 key names no held job.");
+    expectClean(h);
+  });
+
+  test("RP10: a run whose operator list or holds list could not be written says to dispatch again", async () => {
+    const h = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [answer({ operatorList: "not_written" })] },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.text()).toContain("The operator list could not be written: dispatch again");
+    const release = harness({
+      env: inputs({ RELEASE_HOLDS: HOLD }),
+      routes: {
+        [OSN_URL]: [
+          json(200, {
+            ok: true,
+            dryRun: false,
+            released: 1,
+            notHeld: 0,
+            held: 0,
+            holdsList: false,
+          }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], release.deps)).toBe(0);
+    expect(release.text()).toContain("The holds list could not be written");
+  });
+
+  test("RP11: set-osn-api-secret.yml sets OSN_DELETION_REPLAY_SECRET on production alone, and hands it to the step only when chosen", () => {
+    const source = readRepo(".github/workflows/set-osn-api-secret.yml");
+    expect(source).toContain(
+      "SUPPLIED_OSN_DELETION_REPLAY_SECRET: ${{ inputs.secret == 'OSN_DELETION_REPLAY_SECRET' && secrets.OSN_DELETION_REPLAY_SECRET || '' }}",
+    );
+    expect(source).toMatch(
+      /OSN_DELETION_REPLAY_SECRET\)\n\s+tiers="production"; source="supplied"; rotate="allow"; +bytes=0; min_chars=32 ;;/,
+    );
+    const workflow = Bun.YAML.parse(source) as {
+      on: { workflow_dispatch: { inputs: { secret: { options: string[] } } } };
+    };
+    expect(workflow.on.workflow_dispatch.inputs.secret.options).toContain(
+      "OSN_DELETION_REPLAY_SECRET",
+    );
   });
 
   test("RP8: the script's literals agree with the routes and services it calls", () => {

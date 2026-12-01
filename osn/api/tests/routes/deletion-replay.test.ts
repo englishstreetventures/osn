@@ -23,6 +23,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import type { AccountErasureRateLimiters } from "../../src/routes/account-erasure";
 import { createDeletionReplayRoutes } from "../../src/routes/deletion-replay";
+import { runHardDeleteSweep } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import {
   OSN_REPLAY_KINDS,
@@ -182,7 +183,11 @@ interface Answer {
 function restore(
   w: World,
   snapshot: { bytes: Uint8Array },
-  options: { bucket?: DeletionRecordBucket; secret?: string | undefined; now?: () => number } = {},
+  options: {
+    bucket?: DeletionRecordBucket | null;
+    secret?: string | undefined;
+    now?: () => number;
+  } = {},
 ) {
   const sqlite = Database.deserialize(snapshot.bytes);
   const statements: string[] = [];
@@ -197,7 +202,7 @@ function restore(
   const route = createDeletionReplayRoutes(
     {
       secret: "secret" in options ? options.secret : SECRET,
-      bucket: options.bucket ?? w.bucket,
+      bucket: options.bucket === undefined ? w.bucket : options.bucket,
       authConfig: config,
     },
     Layer.succeed(Db, { db: held.db }),
@@ -284,7 +289,7 @@ function restore(
   /** The last live run's operator list, without record keys. */
   const list = async () => {
     if (lastList === null) return [];
-    const object = await (options.bucket ?? w.bucket).get(lastList);
+    const object = await w.bucket.get(lastList);
     if (object === null) return [];
     return (
       JSON.parse(await object.text()) as {
@@ -294,7 +299,7 @@ function restore(
   };
   /** The holds list, as the operator reads it. */
   const holds = async () => {
-    const object = await (options.bucket ?? w.bucket).get(HOLDS_LIST_KEY);
+    const object = await w.bucket.get(HOLDS_LIST_KEY);
     if (object === null) return null;
     return (
       JSON.parse(await object.text()) as {
@@ -440,7 +445,7 @@ describe("an account deletion accepted after the restore point", () => {
     expect(job?.delete_everything).toBe(0);
   });
 
-  it("is not purged before its recorded window ends", async () => {
+  it("is not purged a second before its recorded window ends, and is once it has", async () => {
     const w = await world();
     const snap = w.snapshot();
     await w.requestDeletion();
@@ -449,9 +454,24 @@ describe("an account deletion accepted after the restore point", () => {
     const job = r.row<{ hard_delete_at: number }>(
       "SELECT hard_delete_at FROM deletion_jobs WHERE account_id = ?",
       w.eraser.profile.accountId,
+    )!;
+    // Every app done, so only the window and the hold stand in the way.
+    r.sqlite.run(
+      "UPDATE deletion_jobs SET pulse_done_at = 1, zap_done_at = 1, cire_done_at = 1 WHERE account_id = ?",
+      [w.eraser.profile.accountId],
     );
-    // The window is the one the person was given: seven days from the request.
-    expect(job?.hard_delete_at).toBeGreaterThan(Math.floor(Date.now() / 1000) + 6 * 86_400);
+    const sweep = (nowMs: number) =>
+      Effect.runPromise(
+        runHardDeleteSweep({ nowMs }).pipe(
+          Effect.provide(Layer.succeed(Db, { db: drizzle({ client: r.sqlite }) })),
+        ),
+      );
+    expect(await sweep((job.hard_delete_at - 1) * 1_000)).toEqual({ purged: 0 });
+    expect(await sweep(job.hard_delete_at * 1_000)).toEqual({ purged: 1 });
+    expect(r.row("SELECT 1 FROM accounts WHERE id = ?", w.eraser.profile.accountId)).toBeNull();
+    expect(
+      r.row("SELECT 1 FROM accounts WHERE id = ?", w.bystander.profile.accountId),
+    ).not.toBeNull();
   });
 });
 
@@ -1207,6 +1227,230 @@ describe("the hold", () => {
     expect(answer).toEqual({ status: 409, body: { error: "window_changed" } });
     expect(r.dump()).toBe(before);
     expect(JSON.stringify((await w.bucket.list({ prefix: "" })).objects)).toBe(keys);
+  });
+});
+
+describe("found in review", () => {
+  it("cancels a job with no id when the withdrawal names none, and leaves a job with one", async () => {
+    for (const legacy of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      const w = await world();
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      await w.requestDeletion();
+      const snap = w.snapshot();
+      const r = restore(w, snap);
+      if (legacy) {
+        r.sqlite.run("UPDATE deletion_jobs SET job_id = NULL WHERE account_id = ?", [
+          w.eraser.profile.accountId,
+        ]);
+      }
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      await w.record({
+        v: 1,
+        kind: "account_deletion_withdrawn",
+        at: Date.now(),
+        accountId: w.eraser.profile.accountId,
+        jobId: null,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      const { counts: got } = await r.replay(snap.at);
+      expect({ legacy, applied: got.account_deletion_withdrawn?.applied }).toEqual({
+        legacy,
+        applied: legacy ? 1 : 0,
+      });
+      expect({ legacy, kept: r.holdOf(w.eraser.profile.accountId) !== undefined }).toEqual({
+        legacy,
+        kept: !legacy,
+      });
+    }
+  });
+
+  it("counts a schedule a live request beat to the write as raced, and a profile deletion the rows refuse after the read", async () => {
+    const w = await world();
+    const second = await w.addProfile("erasertwo");
+    const snap = w.snapshot();
+    await w.deleteProfile(second.id);
+    const r = restore(w, snap);
+    // The profile comes to own an organisation between the replay's read and
+    // the profile service's own checks.
+    const profileRead = r.held.hold(/^select .* from "users"/);
+    const replaying = r.replay(snap.at);
+    await profileRead.reached;
+    r.sqlite.run(
+      "INSERT INTO organisations (id, handle, name, owner_id, created_at, updated_at) VALUES ('org_000000000002', 'racedclub', 'Raced', ?, 0, 0)",
+      [second.id],
+    );
+    profileRead.release();
+    const { counts: got } = await replaying;
+    expect(got.profile_deleted).toEqual({
+      applied: 0,
+      unchanged: 0,
+      refused: 0,
+      needs_operator: 1,
+    });
+    expect((await r.list()).map((e) => e.reason)).toEqual(["raced"]);
+
+    const w2 = await world();
+    const snap2 = w2.snapshot();
+    await w2.requestDeletion();
+    const r2 = restore(w2, snap2);
+    const insert = r2.held.hold(/^insert into "deletion_jobs"/);
+    const replaying2 = r2.replay(snap2.at);
+    await insert.reached;
+    r2.sqlite.run(
+      "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, job_id) VALUES (?, ?, ?, 'djob_live')",
+      [
+        w2.eraser.profile.accountId,
+        Math.floor(Date.now() / 1000),
+        Math.floor(Date.now() / 1000) + 86_400,
+      ],
+    );
+    // A live request writes its tombstone last.
+    r2.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
+      Math.floor(Date.now() / 1000),
+      w2.eraser.profile.accountId,
+    ]);
+    insert.release();
+    const { counts: got2 } = await replaying2;
+    expect(got2.account_deletion_requested?.needs_operator).toBe(1);
+    expect((await r2.list()).map((e) => e.reason)).toEqual(["raced"]);
+  });
+
+  it("holds a job an earlier run scheduled once a rerun learns of a lost withdrawal", async () => {
+    const w = await world();
+    const snap = w.snapshot();
+    await w.requestDeletion();
+    const r = restore(w, snap);
+    await r.replay(snap.at);
+    expect(r.holdOf(w.eraser.profile.accountId)).toBeNull();
+    // The operator finds a lost withdrawal in the logs after the first run.
+    const again = await r.replay(snap.at, { holdRequestsBefore: Date.now() });
+    expect(again.counts.account_deletion_requested?.needs_operator).toBe(1);
+    expect(r.holdOf(w.eraser.profile.accountId)).toMatch(/^[0-9a-f]{32}$/);
+    expect((await r.holds())?.map((e) => e.subject)).toEqual([w.eraser.profile.accountId]);
+  });
+
+  it("places the holds on a live call that carries a cursor, whatever came before it", async () => {
+    const w = await world();
+    const second = await w.addProfile("erasertwo");
+    await w.requestDeletion();
+    const snap = w.snapshot();
+    const r = restore(w, snap);
+    await w.record({
+      v: 1,
+      kind: "profile_deleted",
+      at: Date.now(),
+      accountId: w.eraser.profile.accountId,
+      profileId: second.id,
+    });
+    const listed = await w.bucket.list({ prefix: "records/" });
+    const last = listed.objects[listed.objects.length - 1]!.key;
+    const answer = await r.call({ ...r.bodyOf(snap.at), cursor: last.slice(8, -5) });
+    expect(answer.status).toBe(200);
+    expect(r.holdOf(w.eraser.profile.accountId)).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  it("keeps the key of a hold an earlier restore's replay placed, under the new restore point", async () => {
+    const w = await world();
+    await w.requestDeletion();
+    const snap = w.snapshot();
+    const r = restore(w, snap);
+    const key = "e".repeat(32);
+    r.sqlite.run(
+      "UPDATE deletion_jobs SET replay_hold = ?, replay_since = 1 WHERE account_id = ?",
+      [key, w.eraser.profile.accountId],
+    );
+    await r.replay(snap.at);
+    expect(
+      r.row(
+        "SELECT replay_hold, replay_since FROM deletion_jobs WHERE account_id = ?",
+        w.eraser.profile.accountId,
+      ),
+    ).toEqual({ replay_hold: key, replay_since: snap.at });
+  });
+
+  it("answers 503 when the bucket cannot list the window, the holds already placed, and 501 with no bucket", async () => {
+    const w = await world();
+    await w.requestDeletion();
+    const snap = w.snapshot();
+    const listless: DeletionRecordBucket = {
+      ...w.bucket,
+      list: () => Promise.reject(new Error("r2 down")),
+    };
+    const r = restore(w, snap, { bucket: listless });
+    expect(await r.call(r.bodyOf(snap.at))).toEqual({
+      status: 503,
+      body: { error: "bucket_unavailable" },
+    });
+    expect(r.holdOf(w.eraser.profile.accountId)).toMatch(/^[0-9a-f]{32}$/);
+    const none = restore(w, snap, { bucket: null });
+    expect(await none.call(none.bodyOf(snap.at))).toEqual({
+      status: 501,
+      body: { error: "no_bucket" },
+    });
+    expect(none.statements).toEqual([]);
+  });
+
+  it("answers not_written when a later call finds no run list, and writes none", async () => {
+    const w = await world();
+    const extra = [];
+    for (const handle of ["erasera", "eraserb", "eraserc", "eraserd"]) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      extra.push(await w.addProfile(handle));
+    }
+    const snap = w.snapshot();
+    for (const p of extra) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await w.deleteProfile(p.id);
+    }
+    await w.requestDeletion();
+    const r = restore(w, snap);
+    const body = r.bodyOf(snap.at);
+    const first = await r.call(body);
+    expect(first.body.done).toBe(false);
+    await w.bucket.delete(operatorListKey(snap.at, body.run));
+    const second = await r.call({ ...body, cursor: first.body.cursor });
+    expect(second.body.operatorList).toBe("not_written");
+    expect(await w.bucket.get(operatorListKey(snap.at, body.run))).toBeNull();
+  });
+
+  it("costs each kind of step no more than its planned statements", async () => {
+    const cases = [
+      ["account_deletion_requested", async (w: World) => w.requestDeletion()],
+      [
+        "profile_deleted",
+        async (w: World) => w.deleteProfile((await w.addProfile("erasercost")).id),
+      ],
+    ] as const;
+    for (const [kind, act] of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      const w = await world();
+      if (kind === "profile_deleted") {
+        // oxlint-disable-next-line no-await-in-loop -- one world each
+        await w.addProfile("erasersnap");
+      }
+      const snap = w.snapshot();
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      await act(w);
+      const r = restore(w, snap);
+      // oxlint-disable-next-line no-await-in-loop -- one world each
+      await r.replay(snap.at);
+      // Beside the step: the account's read and the hold's three statements.
+      expect({
+        kind,
+        within:
+          r.statements.length <= REPLAY_STEP_COST[kind] + REPLAY_STEP_COST.state + HOLD_STATEMENTS,
+      }).toEqual({ kind, within: true });
+    }
+    const w = await world();
+    await w.requestDeletion();
+    const snap = w.snapshot();
+    await w.withdraw();
+    const r = restore(w, snap);
+    await r.replay(snap.at);
+    expect(r.statements.length).toBeLessThanOrEqual(
+      REPLAY_STEP_COST.account_deletion_withdrawn + REPLAY_STEP_COST.state + HOLD_STATEMENTS,
+    );
   });
 });
 
