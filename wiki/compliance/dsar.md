@@ -611,7 +611,10 @@ below under their own Cloudflare login; an agent never does.
    to clear it — in that wedding's Money gifts, hand money gifts to another
    owner or disconnect the account (the link), then remove the rest with
    Remove my Cire data in the portal's account menu, or reply and the operator
-   runs the call again, which then takes the seat; and the kept item, if any.
+   runs the call again, which then takes the seat; that until then they are
+   still an owner there and get the emails Cire sends that wedding's owners,
+   the daily RSVP email among them unless they turn it off; and the kept item,
+   if any.
 
 The answer names weddings, so it stays in the operator's terminal: never paste
 it into an issue, a pull request or a CI log. The route's own log lines and
