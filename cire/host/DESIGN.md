@@ -599,6 +599,15 @@ one row:
   search row as the bar's icon button, its words hidden text, its name and
   its tooltip, as the reply key beside it is drawn: that row has about 358px
   for the search box, the sort select, the key and the download.
+- **A copy action** leads its words with lucide's `copy` glyph at 14px,
+  stroke 1.75, 8px before them, in the words' own ink — the shape every
+  product's copy action draws (`@shared/ui`'s `CopyGlyph` outside the
+  portal, `wiki/shared/component-library.md` §`CopyGlyph`). The invite
+  builder's "Copy message" / "Copy template" is `quiet` at `sm`, the 28px
+  pill, led by it (`invite/InviteMessageCopy.tsx`), as a download leads with
+  its own. Alone in a household bar's icon button, the glyph is 16px, as
+  every row icon action's is. A menu row that copies leads the same way, the
+  glyph and its words in one `span` (§7, Households).
 - **A block pressed to choose** — the code-style and re-mint radio cards
   (14px), a design or an envelope card (16px, both `invite/picker-card.ts`) — is marked as `choice` marks an answer, at
   its own corner: a gold edge and a 2px ring at 60%, no wash; under the
@@ -1555,7 +1564,8 @@ choice):
   click shows nothing.
 - **A right-click** opens the message's info in the shared menu's `accent`
   look: "You sent" or "They sent" over the whole date and time, a rule, "Copy
-  text". When the clipboard refuses, the words are selected instead. Words that
+  text", led by the copy glyph (`@shared/ui`'s `CopyGlyph`, 14px, 8px before
+  its words in one `span`, in the row's ink). When the clipboard refuses, the words are selected instead. Words that
   were already selected keep the browser's own menu, and a finger never opens
   it, so a long press keeps the phone's text callout. The menu's code loads the
   first time a pointer or focus enters the thread.
@@ -2488,7 +2498,10 @@ n/m", then four icon actions with their
 names as tooltips — Allow everyone, Allow no one, Copy message, Deactivate (or
 Reactivate). Deactivate's confirmation takes the icons' place in the same row.
 Narrow, the state is one word, and the
-actions sit behind a "⋯"; Deactivate there opens a confirmation dialog,
+actions sit behind a "⋯", where Copy message alone leads with its glyph (the
+copy glyph at 14px, 8px before its words in one `span`, as the invite
+builder's phone menu leads only a hidden section's row) and the other rows
+keep their words alone; Deactivate there opens a confirmation dialog,
 since a menu closes on choosing. One menu serves the list: each "⋯" is a plain
 button that opens it for its own household, on its first item from the
 keyboard, and closing gives focus back to that "⋯". Deactivate's dialog opens

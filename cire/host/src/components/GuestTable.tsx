@@ -1194,7 +1194,13 @@ export default function GuestTable(props: GuestTableProps) {
           <DropdownMenuSeparator />
         </Show>
         <DropdownMenuItem disabled={!messageSettled()} onSelect={() => void copyMessage(family)}>
-          Copy message
+          {/* Led by the copy glyph, as every copy action is; the other rows
+              keep their words alone, as the invite builder's menu marks only
+              the rows its icon means. */}
+          <span class="flex items-center gap-2">
+            <Copy aria-hidden="true" strokeWidth={1.75} class="size-3.5 shrink-0" />
+            Copy message
+          </span>
         </DropdownMenuItem>
         <Show when={props.canManage}>
           <Show

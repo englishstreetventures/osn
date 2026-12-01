@@ -28,7 +28,7 @@
 import * as schema from "@osn/db/schema";
 import type { DbService } from "@osn/db/service";
 import { jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/sqlite-core";
 
 import { appTarget, DELETION_APPS, type DeletionAppsConfig } from "./deletion-apps";
@@ -365,12 +365,16 @@ export async function* exportLines(opts: {
     yield jsonLine({ section: "totp", record });
   }
 
-  // sessions — coarse device metadata: the UA label, and when the session was created and last used.
+  // sessions — coarse device metadata: the UA label; when the device signed in
+  // (`signedInAt`, as Settings shows it: `authenticated_at`, kept across
+  // renewals, else `created_at`); when it was last used; and when the row was
+  // written (`createdAt`, the sign-in or the last renewal).
   for await (const row of keyset(async (cursor) =>
     db
       .select({
         _cursor: sessions.id,
         uaLabel: sessions.uaLabel,
+        signedInAt: sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`,
         lastUsedAt: sessions.lastUsedAt,
         createdAt: sessions.createdAt,
       })

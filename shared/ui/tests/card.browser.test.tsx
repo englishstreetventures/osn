@@ -62,3 +62,36 @@ describe("CardTitle's weight", () => {
     });
   }
 });
+
+/**
+ * `padding="section"` steps at the `md` breakpoint, 768px: 12px inside below
+ * it, so a phone gives the card's rows the width, and 20px from it. Read on
+ * each side of the step, so a 12px rule that sorts after the 20px one, or a
+ * step one pixel off, fails here.
+ */
+describe('Card padding="section"', () => {
+  const cases = [
+    { width: 320, padding: "12px" },
+    { width: 767, padding: "12px" },
+    { width: 768, padding: "20px" },
+    { width: 1440, padding: "20px" },
+  ] as const;
+  for (const { width, padding } of cases) {
+    it(`is ${padding} on every side at ${width}px`, async () => {
+      await page.viewport(width, 600);
+      render(() => (
+        <Card padding="section" data-testid="card">
+          Garden, Saturday
+        </Card>
+      ));
+      await frames();
+      const style = getComputedStyle(screen.getByTestId("card"));
+      expect([
+        style.paddingTop,
+        style.paddingRight,
+        style.paddingBottom,
+        style.paddingLeft,
+      ]).toEqual([padding, padding, padding, padding]);
+    });
+  }
+});

@@ -108,7 +108,7 @@ vi.mock("../../src/lib/authClients", () => {
             {
               id: "aaaa000000000001",
               uaLabel: `Device of ${profile}`,
-              createdAt: 1_700_000_000,
+              signedInAt: 1_700_000_000,
               lastUsedAt: null,
               expiresAt: 1_702_592_000,
               isCurrent: true,

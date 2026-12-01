@@ -84,6 +84,95 @@ describe("listAccountSessions", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
+  // A renewal rewrites `created_at`; the list's sign-in time is the device's
+  // own, carried across renewals.
+  it.effect("lists when the device signed in, which a refresh keeps", () =>
+    Effect.gen(function* () {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      return yield* Effect.gen(function* () {
+        const profile = yield* registerWithPasskey(auth, "list-signin@example.com", "listsignin");
+        const me = (yield* auth.issueTokens(
+          profile.id,
+          profile.accountId,
+          profile.email,
+          profile.handle,
+          profile.displayName,
+        )).refreshToken;
+        const signedIn = Math.floor(Date.now() / 1000) - 3 * 86_400;
+        sqlite
+          .query("UPDATE sessions SET authenticated_at = ?, created_at = ? WHERE account_id = ?")
+          .run(signedIn, signedIn, profile.accountId);
+        const refreshed = yield* auth.refreshTokens(me);
+
+        const { sessions } = yield* auth.listAccountSessions(
+          profile.accountId,
+          auth.hashSessionToken(refreshed.refreshToken),
+        );
+
+        expect(sessions).toHaveLength(1);
+        expect(sessions[0]!.signedInAt).toBe(signedIn);
+        expect(sessions[0]).not.toHaveProperty("createdAt");
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  // A row written before `authenticated_at` existed holds none: the time the
+  // row was written stands in.
+  it.effect("lists a row with no sign-in time by when the row was written", () =>
+    Effect.gen(function* () {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      return yield* Effect.gen(function* () {
+        const profile = yield* registerWithPasskey(auth, "list-old@example.com", "listold");
+        yield* auth.issueTokens(
+          profile.id,
+          profile.accountId,
+          profile.email,
+          profile.handle,
+          profile.displayName,
+        );
+        const written = Math.floor(Date.now() / 1000) - 86_400;
+        sqlite
+          .query("UPDATE sessions SET authenticated_at = NULL, created_at = ? WHERE account_id = ?")
+          .run(written, profile.accountId);
+
+        const { sessions } = yield* auth.listAccountSessions(profile.accountId, null);
+
+        expect(sessions.map((s) => s.signedInAt)).toEqual([written]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
+  // "Active sessions": a row past its `expires_at` (a lapsed sign-in, a
+  // cross-device reservation nobody claimed) signs nothing in, so it is not
+  // listed, however long it waits to be deleted.
+  it.effect("lists no session past its expiry", () =>
+    Effect.gen(function* () {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      return yield* Effect.gen(function* () {
+        const profile = yield* registerWithPasskey(auth, "list-expired@example.com", "listexp");
+        const open = (uaLabel: string) =>
+          auth.issueTokens(
+            profile.id,
+            profile.accountId,
+            profile.email,
+            profile.handle,
+            profile.displayName,
+            undefined,
+            { uaLabel },
+          );
+        const lapsed = (yield* open("Lapsed laptop")).refreshToken;
+        yield* open("Live phone");
+        sqlite
+          .query("UPDATE sessions SET expires_at = ? WHERE id = ?")
+          .run(Math.floor(Date.now() / 1000) - 1, auth.hashSessionToken(lapsed));
+
+        const { sessions } = yield* auth.listAccountSessions(profile.accountId, null);
+
+        expect(sessions.map((s) => s.uaLabel)).toEqual(["Live phone"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("does not expose sessions from other accounts", () =>
     Effect.gen(function* () {
       const alice = yield* registerWithPasskey(auth, "list-a@example.com", "lista");

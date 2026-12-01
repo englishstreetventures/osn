@@ -9,6 +9,7 @@ import {
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Checkbox } from "@shared/ui/ui/checkbox";
+import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
@@ -507,6 +508,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         </Show>
         <div class="flex flex-wrap gap-2">
           <Button variant="outline" class="max-md:h-10" onClick={copyToClipboard}>
+            <CopyGlyph tone="tertiary" />
             Copy
           </Button>
           <Button variant="outline" class="max-md:h-10" onClick={downloadTxt}>

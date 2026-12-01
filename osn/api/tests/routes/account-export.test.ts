@@ -311,9 +311,15 @@ describe("GET /account/export — bundle", () => {
     // profiles + the session issued during seeding.
     expect(bySection("profiles").some((p) => p.handle === "exporter")).toBe(true);
     expect(bySection("sessions").length).toBeGreaterThanOrEqual(1);
-    // A session record carries the device label and its times, and no IP hash.
+    // A session record carries the device label and its times, the sign-in
+    // Settings shows among them, and no IP hash.
     for (const session of bySection("sessions")) {
-      expect(Object.keys(session).toSorted()).toEqual(["createdAt", "lastUsedAt", "uaLabel"]);
+      expect(Object.keys(session).toSorted()).toEqual([
+        "createdAt",
+        "lastUsedAt",
+        "signedInAt",
+        "uaLabel",
+      ]);
     }
 
     // recovery_codes is a counts-only singleton.

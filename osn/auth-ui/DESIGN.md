@@ -285,10 +285,11 @@ As built:
   and take the nested corner; a row standing alone on a page would take
   `Card`'s own 16px: a nested row's corner sits inside the card's, so it is
   the smaller ([the owner's call](https://github.com/englishstreetventures/osn/issues/2034#issuecomment-6680062893), 2026-11-06). A row holds a name,
-  two meta lines ("Added …" or "Created …", then "Last used …" or "Never
+  two meta lines ("Added …" or "Signed in …", then "Last used …" or "Never
   used", one each, so
   a long date never wraps into a third; the last alone for an authenticator
-  whose status gives no day, which the server never sends for one set up). A row ends in its actions, `outline`
+  whose status gives no day, which the server never sends for one set up, and
+  for a session from an osn-api that sends no sign-in time). A row ends in its actions, `outline`
   `sm` buttons, or in a tag: `SessionsView`'s "This device" is an outline
   neutral `Chip` (`treatment="tag"`) in the actions slot, on the row nothing
   can be done to here. From `md` the actions, or the tag, sit at the row's
@@ -330,8 +331,8 @@ As built:
   padding="sm"`, of `font-ui-mono`: one column below `md` and two from it,
   each code on one line (`whitespace-nowrap`), the list `translate="no"`. A
   code is 19 characters, about 148px at Musubi's 13px, which two columns at
-  390px cannot hold. Under the well, Copy and "Download .txt" (`outline`)
-  sit in a wrapping row, and under the row the copy's live region holds a
+  390px cannot hold. Under the well, Copy, led by the copy glyph, and
+  "Download .txt" (`outline`) sit in a wrapping row, and under the row the copy's live region holds a
   line of its own (`min-h-lh`), empty until "Copied" arrives in the
   secondary ink at the body size, so nothing under it moves as the word
   comes and goes; the "I've saved these
@@ -353,8 +354,15 @@ As built:
   size, so the step needs no held line under it and nothing moves as the
   word comes and goes. A refused copy's line sits between the key and Copy,
   12px from each, as `RecoveryCodesView`'s does between its well and its
-  buttons (§7). Confirm and Cancel, under the code boxes, are Button's
-  default size, 40px tall below `md` (`max-md:h-10`).
+  buttons (§7). "Download .txt" keeps its words alone: no shared part draws
+  a download glyph. Both views' Copy leads its word with the copy glyph every
+  product's copy action draws, `@shared/ui`'s `CopyGlyph`: 14px, 8px before
+  the word (Button's own gap), hidden from assistive technology, in Musubi's
+  resting-icon ink (`tone="tertiary"`, the host's `--subtle`;
+  `musubi/social/DESIGN.md` §Icons) while the word keeps the button's
+  (`wiki/shared/component-library.md` §`CopyGlyph`). Confirm and Cancel,
+  under the code boxes, are Button's default size, 40px tall below `md`
+  (`max-md:h-10`).
 - **A first load's placeholder** stands for one row whose words take one
   line each (`RowPlaceholder`, internal): 92px from `md` (three 18px lines
   in Musubi) and 144px below it, where the 40px actions sit under the words.
@@ -501,8 +509,8 @@ besides the default:
 | `ViewStep`, `StepLink`, `SwitchLine`, `NoPasskeyHelp` (`src/ViewParts.tsx`, internal) | Button, Notice; `DialogActions`                                                                                                           | `link`; `link` at `inline` (`SwitchLine`)                                                                                     |
 | `DialogActions` (`src/DialogActions.tsx`, exported for the host's own dialogs)        | Button, Dialog (`DialogFooter`)                                                                                                           | `secondary` (a dialog's Cancel, as every dialog's dismiss button)                                                             |
 | `PasskeysView`                                                                        | Button, Card, Input, Notice, NoticeAction (through `LoadFailed`), Skeleton                                                                                                     | `outline`, `ghost`                                                                                                            |
-| `TotpView`                                                                            | Button, Card, Field, Input, Notice, NoticeAction (through `LoadFailed`), OtpInput, QrCode, Skeleton                                                                            | `outline`, `ghost`                                                                                                            |
-| `RecoveryCodesView`                                                                   | Button, Card, Checkbox, Dialog (two sheets), Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                                     | `outline` (Copy, "Download .txt"), `secondary` (Generate once a set may exist; a dialog's Cancel)                             |
+| `TotpView`                                                                            | Button, Card, CopyGlyph, Field, Input, Notice, NoticeAction (through `LoadFailed`), OtpInput, QrCode, Skeleton                                                                 | `outline`, `ghost`                                                                                                            |
+| `RecoveryCodesView`                                                                   | Button, Card, Checkbox, CopyGlyph, Dialog (two sheets), Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                          | `outline` (Copy, "Download .txt"), `secondary` (Generate once a set may exist; a dialog's Cancel)                             |
 | `SessionsView`                                                                        | Button, Card, Chip, Dialog, `DialogDescription`, Notice, NoticeAction (through `LoadFailed`), Skeleton; `AuthHeader`, `ViewStep`, `LoadFailed`                                                                                                            | `outline`, `destructive` (the sheet's "Sign out everywhere else"), `secondary` (the sheet's Cancel) |
 | `SecurityEventsBanner`                                                                | Button, Notice                                                                                                                            | `outline`; `link` at `inline` (through `buttonVariants`, the footer's link) |
 | `ChangeEmailForm`                                                                     | Button, Field, Input, Notice; `CheckEmailView` for the new address's link, `StepUpDialog`                                                 | —                                                                                                                             |
@@ -848,9 +856,19 @@ States: loading (one placeholder per row the list last held, one when none is
 known, each by kind, so this device's row holds a tagged one); failed to load
 ("Your sessions didn't load.", §7); the list, this device first with the tag
 "This device" and no Sign out, then the rest in the server's order, each row
-the device ("Unknown device" when unnamed), "Created … · Last used …", Sign
-out, named "Sign out {device}" so it is never one more "Sign out" beside the
-app's own. A device's Sign out acts at once and asks nothing, busy "Signing
+the device ("Unknown device" when unnamed), "Signed in {when}" then "Last
+used {when}" or "Never used", Sign out, named "Sign out {device}" so it is
+never one more "Sign out" beside the app's own. Unlike a factor's row, a
+session's row keeps the time of day, since when a device was last used
+matters more than when a passkey was ([the owner's call](https://github.com/englishstreetventures/osn/issues/2630#issuecomment-7299767015), 2026-12-01).
+"{when}" is the passkey rows' days, then "at" and the time while they name
+one day ("today at 3:04 PM", "yesterday at 9:12 AM", "6 days ago at 6:30
+PM"), and the days alone from a week back ("2 weeks ago"), where a time would
+name no day. The time is the reader's own clock ("15:04" in en-GB), never its
+seconds; the words around it stay English. "Signed in" is when the device
+signed in, which osn-api keeps across every renewal (`signedInAt`, [the
+owner's call](https://github.com/englishstreetventures/osn/issues/2630#issuecomment-7300444539)); a list from an osn-api that sends none draws
+"Last used" alone. A device's Sign out acts at once and asks nothing, busy "Signing
 out…"; every other action is disabled while it runs. "Sign out everywhere
 else" opens a confirm sheet, "Sign out every other device?", with the line
 "Every other phone, computer and browser signed in to your account is signed
@@ -1391,6 +1409,7 @@ new view takes its words from here, and a new action adds its row here.
 | Say the last passkey stays          | "You can't remove your last passkey."                                                                                                  | `PasskeysView`, under the list                                                                                                                                                                |
 | Say there is none                   | "You don't have any passkeys yet."; "You don't have any recovery codes yet."                                                           | `PasskeysView`, `RecoveryCodesView`                                                                                                                                                           |
 | When a factor was added and used    | "Added {day}"; "Last used today", "yesterday", "{n} days ago", "{n} weeks ago", "{n} months ago", "{n} years ago"; "Never used"        | `PasskeysView`, `TotpView` (`dayDate`, `lastUsedLine` in `src/dates.ts`)                                                                                                                      |
+| When a device signed in and was used | "Signed in {when}"; "Last used {when}"; "Never used", where "{when}" is "today at 3:04 PM", "yesterday at …", "{n} days ago at …", then "{n} weeks ago" and on with no time | `SessionsView` (`daysAgoAt` in `src/dates.ts`)                                                                                                                                                  |
 | Take a factor off                   | "Remove", named "Remove {name}"; the step-up sheet titled "Remove {name}?"                                                             | `PasskeysView`, `TotpView`                                                                                                                                                                    |
 | End one session                     | "Sign out", named "Sign out {device}"; all others "Sign out everywhere else"                                                           | `SessionsView`                                                                                                                                                                                |
 | Ask before signing out the rest     | "Sign out every other device?", answered by "Sign out everywhere else"; "Cancel" answers no                                            | `SessionsView`'s sheet                                                                                                                                                                        |
@@ -1662,8 +1681,12 @@ As built:
   loads, and not drawn under a failed load or a list last known to be empty;
   and the none state with no such line. `dates.test.ts` holds `daysAgo`'s
   boundaries on both sides (6 and 7 days, 29 and 30, 359 and 360, 365),
-  calendar days across midnight, and a time ahead of the clock as today. The
-  names the server gives, and the transports it keeps, are
+  calendar days across midnight, and a time ahead of the clock as today.
+  `SessionsView.test.tsx` holds a session row's words: "Signed in" and "Last
+  used" in days with the time while the days name one day ("6 days ago at
+  …"), the days alone from a week back ("1 week ago"), "Never used", never
+  "Last used never", "Created" or a time's seconds, and "Last used" alone from
+  a list with no sign-in time. The names the server gives, and the transports it keeps, are
   `osn/api/tests/routes/passkey-default-name.test.ts`'s.
   `RecoveryCodesView.test.tsx` fails a status read under a host's
   `Suspense`: the panel's own line with Try again, no fallback, the generate
@@ -1682,6 +1705,12 @@ As built:
   the toast inside the window, and nothing scrolling sideways. Every date is
   fixed but the "3 days ago", so the shots read the same on any day. Shots in
   `e2e-artifacts/musubi-passkeys/`.
+  `musubi/social/tests/components/SessionsPanel.browser.test.tsx` draws the
+  session list in Settings → Security at 320 and 1440px, light and dark, with
+  the clock pinned at the longest dates ("Signed in 6 days ago at 12:59 PM",
+  "Last used 6 days ago at 12:59 PM"), and holds each date one line tall, so a
+  row keeps its placeholder's height, with nothing scrolling sideways. Shots in
+  `e2e-artifacts/musubi-sessions/`.
   `musubi/social/tests/components/TotpPanel.browser.test.tsx` walks the
   authenticator panel's setup screens the same way — none set up, the add's
   sheet, the setup panel, the key copied, a copy refused, a refused code, set

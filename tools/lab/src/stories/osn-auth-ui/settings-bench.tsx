@@ -2,7 +2,7 @@ import type { StepUpClient } from "@osn/client";
 import { Button } from "@shared/ui/ui/button";
 import { Card } from "@shared/ui/ui/card";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
-import { createSignal, type JSX } from "solid-js";
+import { createSignal, Show, type JSX } from "solid-js";
 
 // What the Settings panels' and the auth views' stories share: the frames
 // musubi draws them in, and clients whose calls answer from fixed data or
@@ -32,17 +32,30 @@ export const stepUpClient: StepUpClient = {
 export const ADDED = 1_700_000_000;
 
 /**
- * Settings → Security's card in musubi: `Card padding="md"`, which a panel's
- * rows nest inside, so they take a nested row's 8px corner. `phone` narrows it to
- * a 320px screen's column after `main`'s 16px each side.
+ * Settings → Security's card in musubi: `Card padding="section"`, which a
+ * panel's rows nest inside, so they take a nested row's 8px corner. That step
+ * follows the window, 12px under 768px and 20px from it, so `phone` draws the
+ * phone's 12px itself, inside an unpadded card: a 320px screen's card after
+ * `main`'s 16px each side, with its 262px column, in a window of any width.
  */
 export function SettingsCard(props: { children: JSX.Element; phone?: boolean }) {
   return (
-    <div class={props.phone ? "w-72" : "w-full max-w-2xl"}>
-      <Card padding="md" class="flex flex-col gap-3">
-        {props.children}
-      </Card>
-    </div>
+    <Show
+      when={props.phone}
+      fallback={
+        <div class="w-full max-w-2xl">
+          <Card padding="section" class="flex flex-col gap-3">
+            {props.children}
+          </Card>
+        </div>
+      }
+    >
+      <div class="w-72">
+        <Card padding="none">
+          <div class="flex flex-col gap-3 p-3">{props.children}</div>
+        </Card>
+      </div>
+    </Show>
   );
 }
 

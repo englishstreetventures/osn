@@ -346,7 +346,11 @@ draws it as this tag in place of a Sign out, the owner's D20 A).
 
 ## Icons
 
-- **14px** (`h-3.5 w-3.5`) — sidebar navigation icons
+- **14px** (`h-3.5 w-3.5`) — sidebar navigation icons, and the copy glyph
+  that leads a Copy button's word in Settings → Security (the recovery codes'
+  and the setup key's, `@osn/auth-ui`'s), `@shared/ui`'s `CopyGlyph` at
+  `tone="tertiary"`: the resting icon's `--subtle`, 8px before the word,
+  which keeps the button's ink
 - **20px** (`h-5 w-5`) — card / content icons (row chevrons, etc.) and the
   mobile bottom-tab-bar icons
 - Inline SVG, `stroke="currentColor"`. A resting icon takes `text-subtle`; the
@@ -1117,13 +1121,15 @@ in a `.ts`, `.tsx` or `.css` file, and an `@media`, `@custom-variant` or
   at a 260px column, so a screen that hosts one gives the row at least 260px
   on a phone (drop an inner card's padding below `md` rather than squeeze the
   boxes). `TotpView`'s enrolment step drops its frame below `md`, so in
-  Settings → Security its code row takes the card's whole column. The
+  Settings → Security its code row takes the card's whole column. Every
+  Settings tab's card is `Card padding="section"`, 12px inside below `md` and
+  20px from it ([the owner's
+  call](https://github.com/englishstreetventures/osn/issues/2629#issuecomment-7299766737),
+  2026-12-01, over trimming `main`'s `px-4`), so at a 320px viewport the
+  column is 262px and each box 40.3px; at 390px, 332px and 48px. The
   step-up's code row is in its sheet, inside the sheet's 16px padding: 288px
-  at a 320px viewport. Where the app does not follow this yet, at a 320px
-  viewport:
-  - Settings → Security: the card's column is 246px (37.7px boxes; 260px from
-    a 334px viewport), after `main`'s `px-4` and the card's `p-5` and edge,
-    for `TotpView`'s enrolment step (#2629).
+  at a 320px viewport. `tools/e2e` records the setup row at 320 and 390px
+  (`totpSetupSurfaces` in `musubi-surfaces.ts`).
 - **Toasts** = top-center below `md`, one spacing step under the top bar
   (`--topbar-h` plus the notch inset), clear of the keyboard and the tab bar;
   bottom-right at `md+`.

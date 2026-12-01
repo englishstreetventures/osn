@@ -2,6 +2,7 @@ import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Select } from "@shared/ui/ui/select";
+import Copy from "lucide-solid/icons/copy";
 import { createEffect, createSignal, createUniqueId, For, on, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
@@ -205,6 +206,7 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
           aria-describedby={unsaved() ? copyNoteId : undefined}
           onClick={() => void copy()}
         >
+          <Copy aria-hidden="true" strokeWidth={1.75} class="size-3.5 shrink-0" />
           {chosen() ? "Copy message" : "Copy template"}
         </Button>
         <Show when={unsaved()}>

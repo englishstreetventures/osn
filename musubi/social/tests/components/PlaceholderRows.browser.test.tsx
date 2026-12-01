@@ -91,7 +91,7 @@ vi.mock("../../src/lib/authClients", () => ({
               {
                 id: "aaaa000000000001",
                 uaLabel: "Firefox on macOS",
-                createdAt: 1_700_000_000,
+                signedInAt: 1_700_000_000,
                 lastUsedAt: 1_700_000_100,
                 expiresAt: 1_702_592_000,
                 isCurrent: true,
@@ -311,7 +311,7 @@ const DATA_PAGES: {
       sessions: three.map((handle, i) => ({
         id: `aaaa00000000000${i}`,
         uaLabel: `Device ${handle}`,
-        createdAt: 1_700_000_000,
+        signedInAt: 1_700_000_000,
         lastUsedAt: 1_700_000_100,
         expiresAt: 1_702_592_000,
         isCurrent: i === 0,
@@ -330,7 +330,7 @@ const DATA_PAGES: {
       sessions: three.map((handle, i) => ({
         id: `bbbb00000000000${i}`,
         uaLabel: `Device ${handle}`,
-        createdAt: 1_700_000_000,
+        signedInAt: 1_700_000_000,
         lastUsedAt: 1_700_000_100,
         expiresAt: 1_702_592_000,
         isCurrent: false,

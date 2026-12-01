@@ -1,5 +1,41 @@
 # @tools/lab
 
+## 0.3.114
+
+### Patch Changes
+
+- cb59a35: The Security tab of Settings dates each session by when its device signed in and when it was last used: "Signed in 3 days ago at 9:12 AM", "Last used yesterday at 10:47 PM". The time, in the reader's own clock and without seconds, follows the day words while they name one day; from a week back the day words stand alone ("2 weeks ago"). A session with no recorded use reads "Never used".
+
+  `GET /sessions` returns `signedInAt` in place of `createdAt`: when the device signed in, kept across every renewal (`coalesce(authenticated_at, created_at)`), and lists only unexpired sessions. `@osn/client`'s `SessionSummary` carries the same field. A list without it draws the row's "Last used" line alone. The account export's `sessions` records gain the same `signedInAt`.
+
+- Updated dependencies [cb59a35]
+  - @osn/client@4.11.0
+  - @osn/auth-ui@7.7.3
+
+## 0.3.113
+
+### Patch Changes
+
+- 943535d: `shared/ui/display` adds `CardPaddings`, a bare card at each padding step captioned with what the browser painted. The Settings stand-in in `settings-bench.tsx` takes `padding="section"` as Musubi's Settings cards do, and its `phone` frame draws the phone's 12px in a window of any width, so the Settings panels' `Phone` stories show the 262px column a 320px screen gets.
+- Updated dependencies [943535d]
+  - @shared/ui@0.24.0
+  - @osn/auth-ui@7.7.2
+
+## 0.3.112
+
+### Patch Changes
+
+- a57ccaa: The prose link story shows the `danger` tone beside `accent` and `muted`.
+
+## 0.3.111
+
+### Patch Changes
+
+- bbff448: Every copy action leads its words with one copy glyph. `@shared/ui` adds `CopyGlyph` (`@shared/ui/ui/copy-glyph`): lucide's `copy` at 14px and a 1.75 stroke, hidden from assistive technology, in the control's own ink or, with `tone="tertiary"`, the resting-icon ink. `@osn/auth-ui`'s two Copy buttons (recovery codes, setup key) lead with it in Musubi's resting-icon ink; pulse's share sheet leads Copy link with it, and its destinations fade their colours without their focus outline. Musubi's browser tests hold the glyph on both Copy buttons; the lab shows it under `shared/ui/display`.
+- Updated dependencies [bbff448]
+  - @shared/ui@0.23.0
+  - @osn/auth-ui@7.7.1
+
 ## 0.3.110
 
 ### Patch Changes

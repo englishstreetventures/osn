@@ -1,5 +1,17 @@
 # @shared/ui
 
+## 0.24.0
+
+### Minor Changes
+
+- 943535d: `Card` takes `padding="section"`: 12px inside below the `md` breakpoint (768px) and 20px from it, for a card that holds a whole section of a page, so a phone gives that width to the rows inside.
+
+## 0.23.0
+
+### Minor Changes
+
+- bbff448: Every copy action leads its words with one copy glyph. `@shared/ui` adds `CopyGlyph` (`@shared/ui/ui/copy-glyph`): lucide's `copy` at 14px and a 1.75 stroke, hidden from assistive technology, in the control's own ink or, with `tone="tertiary"`, the resting-icon ink. `@osn/auth-ui`'s two Copy buttons (recovery codes, setup key) lead with it in Musubi's resting-icon ink; pulse's share sheet leads Copy link with it, and its destinations fade their colours without their focus outline. Musubi's browser tests hold the glyph on both Copy buttons; the lab shows it under `shared/ui/display`.
+
 ## 0.22.0
 
 ### Minor Changes

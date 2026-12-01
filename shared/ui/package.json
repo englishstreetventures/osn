@@ -1,6 +1,6 @@
 {
   "name": "@shared/ui",
-  "version": "0.22.0",
+  "version": "0.24.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -19,6 +19,7 @@
     "./ui/checkbox": "./src/ui/checkbox.tsx",
     "./ui/chip": "./src/ui/chip.tsx",
     "./ui/control": "./src/ui/control.ts",
+    "./ui/copy-glyph": "./src/ui/copy-glyph.tsx",
     "./ui/dialog": "./src/ui/dialog.tsx",
     "./ui/dropdown-menu": "./src/ui/dropdown-menu.tsx",
     "./ui/empty-state": "./src/ui/empty-state.tsx",

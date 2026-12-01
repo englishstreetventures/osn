@@ -155,7 +155,7 @@ export function SettingsPage() {
 
         {/* Profile section */}
         <Show when={section() === "profile"}>
-          <Card padding="md" class="flex flex-col gap-5">
+          <Card padding="section" class="flex flex-col gap-5">
             <div class="flex items-center gap-4">
               <ProfileAvatar profile={activeProfile()} class="size-16" size="lg" decorative />
               <div>
@@ -187,7 +187,7 @@ export function SettingsPage() {
 
         {/* Account section */}
         <Show when={section() === "account"}>
-          <Card padding="md" class="flex flex-col gap-5">
+          <Card padding="section" class="flex flex-col gap-5">
             <div class="flex flex-col gap-1.5">
               <Label tone="muted" size="sm" for="settings-email">
                 Email
@@ -246,7 +246,7 @@ export function SettingsPage() {
         {/* Security section — passkeys, the authenticator, recovery codes,
             sessions and the account's email. */}
         <Show when={section() === "security"}>
-          <Card padding="md" class="flex flex-col gap-3">
+          <Card padding="section" class="flex flex-col gap-3">
             <Show
               when={claims().profileId}
               fallback={
@@ -268,7 +268,7 @@ export function SettingsPage() {
 
         {/* Connected apps section */}
         <Show when={section() === "apps"}>
-          <Card padding="md" class="flex flex-col gap-4">
+          <Card padding="section" class="flex flex-col gap-4">
             {/* Static words, so they show while the section's code loads. */}
             <p class="text-muted-foreground text-body">
               Apps you have signed in to with your {PRODUCT_NAME} account. Revoking removes an app's

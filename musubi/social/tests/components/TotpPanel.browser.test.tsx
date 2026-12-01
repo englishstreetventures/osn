@@ -6,6 +6,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
+import { expectCopyGlyph } from "../test-support/copy-glyph";
 
 /**
  * Settings → Security's authenticator panel (`@osn/auth-ui`'s `TotpView`) in
@@ -17,7 +18,8 @@ import "../../src/App.css";
  * width, and from `md` beside the heading (at 390px too, the issue's phone);
  * each group of the key stays on one line; "Copied" lands beside Copy and
  * moves nothing; a copy of a selection inside the key, made and pasted by the
- * browser itself, has no spaces; the row says "Added {day}" and "Last used
+ * browser itself, has no spaces; Copy leads with the copy glyph in the
+ * resting icon's ink (`--subtle`); the row says "Added {day}" and "Last used
  * 3 days ago"; nothing scrolls sideways. Shots in `e2e-artifacts/musubi-totp/`:
  * the panel's own section, the whole page for the sheet, and the key's figure
  * alone for the key and the copy's two outcomes.
@@ -113,7 +115,7 @@ vi.mock("../../src/lib/authClients", () => ({
           {
             id: "aaaa000000000001",
             uaLabel: "Firefox on macOS",
-            createdAt: 1_700_000_000,
+            signedInAt: 1_700_000_000,
             lastUsedAt: 1_700_000_100,
             expiresAt: 1_702_592_000,
             isCurrent: true,
@@ -392,6 +394,13 @@ describe.each(SCREENS)("Settings → Authenticator app at %ipx, %s", (width, the
     await openSetup();
     const write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue();
     const copy = screen.getByRole("button", { name: "Copy setup key" });
+    // The copy glyph leads Copy, in Musubi's resting icon's ink.
+    const glyph = expectCopyGlyph(copy, "Copy");
+    const subtle = document.createElement("span");
+    subtle.style.color = "var(--subtle)";
+    document.body.append(subtle);
+    expect(getComputedStyle(glyph).color).toBe(getComputedStyle(subtle).color);
+    subtle.remove();
     const name = screen.getByRole("textbox", { name: "Name this device (optional)" });
     // Against the button, since the click scrolls the page.
     const below = () => name.getBoundingClientRect().top - copy.getBoundingClientRect().top;

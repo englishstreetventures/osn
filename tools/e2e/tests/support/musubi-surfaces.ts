@@ -2146,12 +2146,13 @@ export async function totpSetupSurfaces(flow: Flow, page: Page): Promise<void> {
     6,
     await row.getByRole("textbox", { name: /^Code from the app Digit [1-6]$/ }).count(),
   );
-  // The card's column: the viewport less `main`'s `px-4`, the card's `p-5` and
-  // its 1px edges. The boxes share it at a gap of 4px to 8px, to 48px each
-  // (`OtpInput`'s geometry).
+  // The card's column: the viewport less `main`'s `px-4`, the card's 12px
+  // below `md` (`Card padding="section"`) and its 1px edges. The boxes share
+  // it at a gap of 4px to 8px, to 48px each (`OtpInput`'s geometry), so at
+  // 320px each is over the 40px floor a 260px column gives.
   const widths = [
-    { width: 320, column: "246px", box: "37.7px" },
-    { width: 390, column: "316px", box: "48px" },
+    { width: 320, column: "262px", box: "40.3px" },
+    { width: 390, column: "332px", box: "48px" },
   ] as const;
   await restoring(page, async () => {
     for (const { width, column, box } of widths) {
