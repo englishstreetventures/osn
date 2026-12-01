@@ -8,4 +8,4 @@
 
 Settings → Security dates each session by when its device signed in and when it was last used: "Signed in 3 days ago at 9:12 AM", "Last used today at 3:04 PM". The time, in the reader's own clock and without seconds, follows the day words while they name one day; from a week back the day words stand alone ("2 weeks ago"). A session with no recorded use reads "Never used".
 
-`GET /sessions` returns `signedInAt` in place of `createdAt`: when the device signed in, kept across every renewal (`coalesce(authenticated_at, created_at)`). `@osn/client`'s `SessionSummary` carries the same field. A list without it draws the row's "Last used" line alone.
+`GET /sessions` returns `signedInAt` in place of `createdAt`: when the device signed in, kept across every renewal (`coalesce(authenticated_at, created_at)`), and lists only unexpired sessions. `@osn/client`'s `SessionSummary` carries the same field. A list without it draws the row's "Last used" line alone. The account export's `sessions` records gain the same `signedInAt`.
