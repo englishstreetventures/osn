@@ -56,7 +56,11 @@ async function openMenu(profiles: Face[]) {
       </div>
     </AuthContext.Provider>
   ));
-  await userEvent.click(screen.getByRole("button", { name: "Account menu" }));
+  // Kobalte sets `aria-hidden` on `<body>` while a menu is open and as an open
+  // one unmounts, and clears it in a later timer-then-frame callback, so the
+  // menu the last test left open can still be hiding `<body>` when this one
+  // renders: the trigger is waited for, not read at once.
+  await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
   await waitFor(() => expect(screen.getAllByRole("menuitemradio")).toHaveLength(profiles.length));
   await document.fonts.ready;
 }

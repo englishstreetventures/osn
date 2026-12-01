@@ -1,6 +1,6 @@
 {
   "name": "@shared/rp-auth",
-  "version": "0.2.16",
+  "version": "0.2.17",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -31,8 +31,8 @@
     "@solidjs/testing-library": "^0.8.10",
     "happy-dom": "^21.0.4",
     "solid-js": "^1.9.18",
-    "vite": "^8.3.3",
+    "vite": "8.3.8",
     "vite-plugin-solid": "^2.11.14",
-    "vitest": "5.0.5"
+    "vitest": "5.1.0"
   }
 }

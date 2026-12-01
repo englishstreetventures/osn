@@ -1,6 +1,6 @@
 {
   "name": "@musubi/infra",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -23,14 +23,14 @@
   },
   "dependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.85",
-    "@effect/platform-bun": "4.1.4",
-    "@effect/platform-node": "4.1.4",
+    "@effect/platform-bun": "4.1.7",
+    "@effect/platform-node": "4.1.7",
     "@shared/infra": "workspace:*",
     "alchemy": "2.0.0-beta.85",
-    "effect": "4.1.4"
+    "effect": "4.1.7"
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
-    "vitest": "5.0.5"
+    "vitest": "5.1.0"
   }
 }

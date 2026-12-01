@@ -82,11 +82,26 @@ class StubSpan {
   setAttributes(_attributes: Record<string, boolean | number | string | undefined>): this {
     return this;
   }
-  // `recordException` became a required member of `Span` in
-  // @cloudflare/workers-types 5.20260903.1. Typed off the interface rather
-  // than restated, so the next daily types release cannot silently drift the
-  // stub away from the real signature. Nothing in the boot path records an
-  // exception, so it does nothing.
+  // The members below are typed off `Span` rather than restated, so a daily
+  // types release that changes a signature fails here instead of drifting.
+  // Nothing in the boot path reads a span's context, renames it, sets its
+  // status, links it or records an exception, so each does nothing; the
+  // context is the all-zero one W3C trace context defines as invalid.
+  spanContext(): ReturnType<Span["spanContext"]> {
+    return { traceId: "0".repeat(32), spanId: "0".repeat(16), traceFlags: 0 };
+  }
+  updateName(_name: string): this {
+    return this;
+  }
+  setStatus(_status: Parameters<Span["setStatus"]>[0]): this {
+    return this;
+  }
+  addLink(_link: Parameters<Span["addLink"]>[0]): this {
+    return this;
+  }
+  addLinks(_links: Parameters<Span["addLinks"]>[0]): this {
+    return this;
+  }
   recordException(_exception: Parameters<Span["recordException"]>[0]): void {}
   end(): void {}
 }
@@ -101,6 +116,10 @@ const ctx: ExecutionContext = {
   // invocation.
   exports: {},
   abort: () => {},
+  // The handler never routes a request to a virtual host.
+  mapVirtualHost: () => {
+    throw new Error("virtual hosts not available in this test context");
+  },
   tracing: {
     enterSpan: () => {
       throw new Error("tracing not available in this test context");
@@ -109,6 +128,12 @@ const ctx: ExecutionContext = {
       throw new Error("tracing not available in this test context");
     },
     startSpan: () => new StubSpan(),
+    // No span is ever active in a boot test, and nothing in `src` reads or
+    // sets the active span.
+    getActiveSpan: () => undefined,
+    withActiveSpan: () => {
+      throw new Error("tracing not available in this test context");
+    },
     Span: StubSpan,
   },
 };
