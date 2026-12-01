@@ -1,5 +1,14 @@
 # @osn/social
 
+## 0.33.5
+
+### Patch Changes
+
+- 943535d: Every Settings tab's card is `Card padding="section"`, 12px inside on a phone, so on a 320px screen the authenticator's setup row is 262px and each of its six code boxes 40.3px, over the 40px floor. From 768px the cards keep 20px.
+- Updated dependencies [943535d]
+  - @shared/ui@0.24.0
+  - @osn/auth-ui@7.7.2
+
 ## 0.33.4
 
 ### Patch Changes
