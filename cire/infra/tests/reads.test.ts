@@ -31,7 +31,7 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   CIRE_LOCAL_HOSTNAME:
     "read only by src/local.ts, the Bun dev server, which listens on the address it names; the E2E suite sets it to loopback",
   CIRE_OPERATOR_ERASURE_SECRET:
-    "unset, the operator's erasure route answers 503 (routes/internal-operator-erasure.ts); production holds it only for a run",
+    "unset, the operator's erasure route answers 503 (routes/internal-operator-erasure.ts); production holds it only for a run, and a release refuses while it is there",
   CIRE_OPS_EMAIL:
     "unset, no vendor-claim reminder is sent (lib/claim-review-email.ts); the inventory declares it on neither tier",
   GROWTHBOOK_CLIENT_KEY: "dev has no GrowthBook key; every flag serves its coded default",

@@ -1261,6 +1261,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           bridge: accountRemovalBridge,
           organiserOrigin,
           deletionRecords,
+          signals: weddingSignals,
         }),
       )
       // osn-api's account-deletion preview and erasure. Mounted BEFORE the

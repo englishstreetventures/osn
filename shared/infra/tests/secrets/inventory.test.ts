@@ -131,16 +131,16 @@ describe("secret inventory", () => {
     expect(tierSecrets("cire-api", "dev").secrets).not.toContain("CIRE_OPS_EMAIL");
   });
 
-  test("cire-api production may hold the operator's erasure secret, and needs it on neither tier, since a run deletes it after", () => {
+  test("a release refuses cire-api while an operator's erasure secret is left on it, which no tier needs", () => {
     const name = "CIRE_OPERATOR_ERASURE_SECRET";
-    expect(tierSecrets("cire-api", "production").optional).toContain(name);
+    expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
     for (const tier of TIERS) {
-      expect({ tier, required: tierSecrets("cire-api", tier).secrets.includes(name) }).toEqual({
+      const row = tierSecrets("cire-api", tier);
+      expect({ tier, needed: row.secrets.includes(name) || row.optional.includes(name) }).toEqual({
         tier,
-        required: false,
+        needed: false,
       });
     }
-    expect(tierSecrets("cire-api", "dev").optional).not.toContain(name);
   });
 
   test("dev forbids the local mail emulator's address, which a deployed Worker refuses", () => {

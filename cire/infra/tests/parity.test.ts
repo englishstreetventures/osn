@@ -88,8 +88,6 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   GROWTHBOOK_CLIENT_KEY: "dev has no GrowthBook key; every flag serves its coded default",
   CIRE_OPS_EMAIL:
     "dev sends no operator alerts: the address is unset there (tests/reads.test.ts, UNSET_ON_DEV)",
-  CIRE_OPERATOR_ERASURE_SECRET:
-    "the operator's erasure runs on production alone, its secret put for a run (tests/reads.test.ts, UNSET_ON_DEV)",
 };
 
 /** Keys of `cire/invites/wrangler.jsonc` that declare no var, binding or secret. */

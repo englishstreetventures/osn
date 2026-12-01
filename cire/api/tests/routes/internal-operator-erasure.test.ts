@@ -7,6 +7,7 @@ import {
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import type { HubNamespace } from "@shared/realtime/server";
 import { eq, sql } from "drizzle-orm";
 
 import { createApp } from "../../src/app";
@@ -172,15 +173,27 @@ function setup(
   const db = createDb(":memory:");
   seed(db);
   const store = memoryDeletionRecordStore();
+  // Every members-changed signal: its wedding topic, and whose sockets it closes.
+  const signalled: { topic: string; revoked: readonly string[] }[] = [];
+  const realtimeHub: HubNamespace = {
+    getByName: (topic) => ({
+      publish: async (_signal, targets) => {
+        signalled.push({ topic, revoked: [...(targets?.revoke ?? [])].toSorted() });
+        return 1;
+      },
+      fetch: async () => new Response(null, { status: 426 }),
+    }),
+  };
   const { accounts, ...rest } = options;
   const app = createApp(db, {
     organiserOrigin: PORTAL,
     operatorErasureSecret: SECRET,
     accountRemovalBridge: bridge(accounts),
     deletionRecords: store,
+    realtimeHub,
     ...rest,
   });
-  return { db, store, app };
+  return { db, store, app, signalled };
 }
 
 /** The call, with `headers` in place of the operator's bearer. */
@@ -516,6 +529,12 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       { weddingId: "w_shared", role: "viewer" },
     ]);
     expect(await requests("done")).toBe(done + 1);
+    // The weddings the person left close their sockets; the one they still
+    // own is not signalled.
+    expect(h.signalled.map((s) => [s.topic.replace(/^\D*:/, ""), s.revoked]).toSorted()).toEqual([
+      ["w_edit", [P]],
+      ["w_shared", [P]],
+    ]);
 
     const records = h.store.records();
     expect(records).toHaveLength(1);
@@ -546,6 +565,17 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       keptSeats: [{ weddingId: "w_held" }],
     });
     expect(seatsOf(h.db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+  });
+
+  it("closes no socket on a wedding where the person still holds an owner seat", async () => {
+    const h = setup({}, (db) => {
+      wedding(db, "w_held", [P, OTHER]);
+      holds(db, "w_held", P);
+      seat(db, "w_held", P2, "editor");
+    });
+    expect((await post(h.app, { profileIds: [P, P2] })).status).toBe(200);
+    expect(seatsOf(h.db, P2)).toEqual([]);
+    expect(h.signalled.map((s) => s.revoked)).toEqual([[]]);
   });
 
   it("answers 202 past three owned weddings, and the next call finishes", async () => {

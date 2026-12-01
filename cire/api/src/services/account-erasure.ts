@@ -159,9 +159,9 @@ const MAX_PAYOUT_ACTIONS = 20;
 const MAX_NAME_IN_TEXT = 120;
 
 /** A sole-owned wedding's action id: this, then the wedding's id. */
-export const ACTION_PREFIX = "cire:wedding:";
+const ACTION_PREFIX = "cire:wedding:";
 /** The one action standing for every sole-owned wedding, past {@link MAX_PREVIEW_ACTIONS}. */
-export const ACTION_ALL = "cire:weddings:all";
+const ACTION_ALL = "cire:weddings:all";
 const PAYOUT_PREFIX = "cire:payout:";
 const PAYOUT_REST = "cire:payouts:rest";
 
@@ -501,6 +501,22 @@ function preview(
     return soleOwnerActions(sole, linkOrigin(input.organiserOrigin));
   }).pipe(Effect.withSpan("cire.account_deletion.preview"));
 }
+
+/**
+ * The weddings the person agreed to delete, from their answers to the
+ * sole-owner actions: every one (`deleteEverything`, or the action standing
+ * for them all), or those answered by id. What `answeredDeletes` takes.
+ */
+export const answeredDeletes = (
+  choices: Readonly<Record<string, "delete">> | undefined,
+  deleteEverything: boolean | undefined,
+): ReadonlySet<string> | "all" => {
+  const ids = Object.keys(choices ?? {});
+  if (deleteEverything === true || ids.includes(ACTION_ALL)) return "all";
+  return new Set(
+    ids.filter((id) => id.startsWith(ACTION_PREFIX)).map((id) => id.slice(ACTION_PREFIX.length)),
+  );
+};
 
 /** A wedding the account alone owns as an operator's erasure asks about it: its action id and name. */
 export interface SoleOwnerChoice {

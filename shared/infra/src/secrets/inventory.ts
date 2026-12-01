@@ -211,17 +211,22 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         ],
         // CIRE_OPS_EMAIL: the operator's address for the daily cron's claim
         // reminder and the R2 reconcilers' alerts; unset, the cron only logs.
-        // CIRE_OPERATOR_ERASURE_SECRET: the bearer for the operator's erasure
-        // of a payout account holder's Cire data; put for a run and deleted
-        // after, so unset between runs, when the route answers 503.
         optional: [
           "CIRE_INTERNAL_REVOKE_SECRET",
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
-          "CIRE_OPERATOR_ERASURE_SECRET",
           "CIRE_OPS_EMAIL",
           "OSN_ARC_KID_SECRET",
         ],
-        forbidden: ["RESEND_API_URL", "STRIPE_API_URL", "STRIPE_CONNECT_URL"],
+        // CIRE_OPERATOR_ERASURE_SECRET: the bearer for an operator's erasure of
+        // a payout account holder's Cire data, put on the Worker for one run
+        // and deleted after it. Forbidden here so a release refuses while one
+        // is left behind: the route answers 503 without it.
+        forbidden: [
+          "CIRE_OPERATOR_ERASURE_SECRET",
+          "RESEND_API_URL",
+          "STRIPE_API_URL",
+          "STRIPE_CONNECT_URL",
+        ],
       },
     },
   },
