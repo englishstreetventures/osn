@@ -75,6 +75,22 @@ describe("design-token contract", () => {
     expect(CSS).not.toMatch(/--ui-accent-soft:\s*var\(--pulse-accent-soft\)/);
   });
 
+  it('holds the warning toast\'s triangle at 3:1 on the toast and its "!" at 4.5:1 on it', () => {
+    // `@shared/toast` fills warning's triangle with `--toast-mark-warn` and
+    // paints its "!" in `--toast-mark-warn-ink`. The triangle is a mark, which
+    // owes 3:1 on the surface it sits on (WCAG 1.4.11); the "!" is the shape
+    // that says which tone it is, so it is held to text's 4.5:1.
+    const failures = checkContractConformance({
+      css: CSS,
+      scopes: SCOPES,
+      pairs: [
+        { fg: "--toast-mark-warn", bg: "--toast-surface", min: 3 },
+        { fg: "--toast-mark-warn-ink", bg: "--toast-mark-warn", min: 4.5 },
+      ],
+    });
+    expect(failures.map((f) => `[${f.scope}] ${f.fg} on ${f.bg} — ${f.reason}`)).toEqual([]);
+  });
+
   it("imports the contract stylesheet, or the mapping is dead custom properties", () => {
     expect(CSS).toMatch(/@import\s+["']@shared\/design-tokens\/tokens\.css["']/);
   });

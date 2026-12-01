@@ -13,7 +13,7 @@ related:
   - "[[cire-upgrades]]"
   - "[[cire-checklist-tasks]]"
   - "[[cire-budget]]"
-last-reviewed: 2026-11-13
+last-reviewed: 2026-12-01
 ---
 # Toasts — `@shared/toast` and the `--toast-*` contract
 
@@ -147,7 +147,9 @@ its vocabulary onto them once:
 | `--toast-action-case`, `--toast-action-tracking` | The action's label: `uppercase` at `0.08em` by default |
 | `--toast-action-radius`, `--toast-action-size`, `--toast-action-weight` | The action's corner (just inside the toast's), type size (`0.78rem`) and weight (the toast's) |
 | `--toast-focus` | Focus ring on the action/close buttons |
-| `--toast-accent-success` / `-error` / `-warn` / `-info` | The tone glyph's colour |
+| `--toast-accent-success` / `-error` / `-warn` / `-info` | The tone mark's colour |
+| `--toast-mark-warn` | Warning's triangle, where it differs from `--toast-accent-warn`: a light theme whose warn ink reads brown as a fill sets an amber here. Falls back to `--toast-accent-warn` |
+| `--toast-mark-warn-ink` | The "!" painted over the triangle's cut-out, for a fill too light for the surface to read on. Unset, the "!" is a hole onto the surface |
 
 ```css
 /* musubi/social, pulse/web — the shadcn ramp */
@@ -173,7 +175,10 @@ Class names, for a test or a rare app-side override: the container is
 `.ui-toaster` with a `.ui-toaster--<position>` modifier, and a toast is
 `.ui-toast` with `.ui-toast--<tone>` plus `.ui-toast--leaving` while it animates
 out. Its parts are `.ui-toast__glyph`, `.ui-toast__sr`, `.ui-toast__message`,
-`.ui-toast__action` and `.ui-toast__close`. A toast also carries
+`.ui-toast__action` and `.ui-toast__close`. The glyph slot holds one SVG,
+`.ui-toast__mark` (`.ui-toast__spinner` too for loading), whose filled shape
+is `.ui-toast__mark-ground` and whose painted "!" is `.ui-toast__mark-ink`. A
+toast also carries
 `data-toast-id`, the id `toast()` returned, so the code that raised it can find
 it.
 
@@ -209,10 +214,26 @@ CSS sink.
 
 ## Accessibility
 
-- **Tone is never hue alone.** Each tone leads with a differently-*shaped* glyph
-  (`✓ ✕ ! i`), `aria-hidden`, with an `sr-only` word read in its place —
-  following `cire/host`'s `Notice.tsx`. `error` and `warning` are exactly the
-  pair red-green colour blindness collapses.
+- **Tone is never hue alone.** Each tone leads with a differently-*shaped*
+  mark, an inline SVG with `aria-hidden`, and an `sr-only` word is read in its
+  place — following `@shared/ui`'s `Notice`. Success, error and info are a
+  disc in the tone's accent with a check, a cross or an "i" cut out of it;
+  warning is a triangle with an "!" cut out; loading is a faint ring with an
+  arc turning on it, about the mark's own centre. `error` and `warning` are
+  exactly the pair red-green colour blindness collapses, which is why warning
+  alone is a triangle. The owner chose this set and its size, 1.15em, from
+  marks rendered on Musubi's and cire's themes (englishstreetventures/osn#2644).
+- **The cut-out is a hole**, made with an SVG mask, not a stroke in the
+  surface's colour: the mark shows whatever the toast paints behind it, in
+  every app, with no second copy of `--toast-surface` to keep in step. Each
+  mask takes an id from `createUniqueId()`, since several toasts can be up at
+  once. Under `forced-colors` the mark keeps its own paint
+  (`forced-color-adjust: none`) in `CanvasText`, so the hole still shows the
+  forced surface.
+- **The mark's slot is one line tall** (`height: 1lh`), so the mark sits
+  centred on the message's first line however many lines it wraps to. The
+  close button draws Lucide's `x` at the text size, inside padding that makes
+  it 25.6px square, over the WCAG 2.5.8 24px minimum.
 - **Errors interrupt, confirmations wait.** `role="alert"` +
   `aria-live="assertive"` for `error`; `role="status"` + `polite` otherwise. The
   thing the user just did did not happen — that is worth interrupting for; a
@@ -221,7 +242,8 @@ CSS sink.
   mid-sentence.
 - **Motion is opt-out at the source**, not only via an app's global clamp:
   animations collapse to ~0.01ms under `prefers-reduced-motion: reduce` (near-zero
-  rather than `none`, so `animationend` listeners still fire).
+  rather than `none`, so `animationend` listeners still fire). The loading
+  arc then rests where it starts, at the top right.
 
 ## Mounting
 
@@ -322,9 +344,14 @@ at import, not at use.
 `[...document.querySelectorAll("div")].find(d => d.textContent === message)` and
 then walks parents until `position: fixed`. So the message must live in an
 element whose `textContent` is **exactly** the message — that is
-`.ui-toast__message`, and the tone glyph (`.ui-toast__glyph`) and its `sr-only`
+`.ui-toast__message`, and the tone mark (`.ui-toast__glyph`) and its `sr-only`
 word (`.ui-toast__sr`) are siblings *outside* it, deliberately. Fold them in and
 the lookup breaks, taking the z-index regression guard with it.
+
+The toast queue is a module singleton, so a browser suite that renders a page
+per case calls `resetToasts()` after each: a toast left queued by one case
+opens the next page's container before that page's sheet, and the sheet's
+backdrop then sits over it.
 
 `document.elementFromPoint` is useless against the container: it is
 `pointer-events: none` and hit-testing sees straight through it. Assert computed
@@ -334,7 +361,10 @@ style, DOM position and containing-block ancestry instead.
 `getComputedStyle` returns the empty string and a contrast assertion is
 meaningless there. `InvitePage.browser.test.tsx` composites the painted toast on
 a 1×1 canvas (`paintedBackdrop` / `paintedInk`) and asserts both the message and
-the tone glyph clear 4.5:1 against the surface they land on. Compositing rather
+the tone mark's disc clear 4.5:1 against the surface they land on. The
+cut-out has no colour of its own to read, so the test draws the mark 240px
+square, screenshots it and reads two pixels: the cut-out must be the toast's
+own surface, and clear 4.5:1 against the disc. Compositing rather
 than reading one node's colour is the point — `--toast-border` is an alpha
 colour and Tailwind's `/12`-style modifiers compute to `color-mix` results Chrome
 serialises as `oklab(… / .12)`. The canvas parses whatever `getComputedStyle`
@@ -345,9 +375,16 @@ bun run --cwd shared/toast test:run
 bun run --cwd cire/invites test:browser     # the contrast + stacking assertions
 ```
 
+Each app's stylesheet test holds warning's mark: `--toast-mark-warn` at 3:1 on
+the toast's surface (WCAG 1.4.11, for a mark) and its "!" at 4.5:1 on the fill
+— `design-token-contract.test.ts` in `musubi/social` and `pulse/web`, and the
+`--warn-mark` pair in `cire/host`'s and `cire/vendor`'s `tokens.test.ts`.
+`cire/invites` sets neither name: its warning mark is the organiser's gold ink
+with a hole for its "!", and no invite raises a warning toast.
+
 **By hand.** `bun run dev:lab` → **shared/toast** benches the half no assertion
-reaches: how a toast enters and leaves, whether the tone glyphs are tellable
-apart at a glance, how the stack behaves when five arrive at once, and what a
+reaches: how a toast enters and leaves, whether the tone marks are tellable
+apart at a glance (`Marks` holds every tone still), how the stack behaves when five arrive at once, and what a
 three-line message does to the layout. The lab borrows `@musubi/social`'s
 stylesheet — the one that maps the shadcn ramp onto `--toast-*` — so its
 **light · dark** toggle re-themes toasts exactly as the app does, which is where

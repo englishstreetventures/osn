@@ -1,31 +1,146 @@
-import { Show } from "solid-js";
+import { createUniqueId, type JSX, Show } from "solid-js";
 
 import { DEFAULT_DURATION, dismiss, pause, scheduleDismiss } from "./store";
 import type { Toast as ToastModel } from "./types";
 
+/*
+ * Path data for the triangle, the cross and the info mark: Lucide, ISC
+ * License, Copyright (c) 2026 Lucide Icons and Contributors. Permission to
+ * use, copy, modify, and/or distribute this software for any purpose with or
+ * without fee is hereby granted, provided that the above copyright notice and
+ * this permission notice appear in all copies.
+ */
+
+/** The disc every tone but warning stands on; its 2-unit stroke takes it to 11. */
+const DISC = "M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z";
+/** Lucide's `triangle-alert` outline, filled. */
+const TRIANGLE = "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3";
+
+/**
+ * A filled ground — a disc, or warning's triangle — in the tone's accent, with
+ * the tone's mark cut out of it.
+ *
+ * The cut is a hole, made with a mask, not a stroke painted in the surface's
+ * colour: whatever the toast paints behind it shows through, so no app has to
+ * keep a second copy of its surface in step. Each mask needs an id of its own,
+ * since two toasts can be up at once. `ink` lays the mark over the hole a
+ * second time, transparent unless the app paints it
+ * (`--toast-mark-warn-ink`), for a ground too light for the surface to read
+ * on: warning's amber, in a light theme.
+ */
+function CutMark(props: { ground: string; cut: string; ink?: boolean }) {
+  const id = `ui-toast-cut-${createUniqueId()}`;
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      width="1.15em"
+      height="1.15em"
+      aria-hidden="true"
+      class="ui-toast__mark"
+    >
+      <mask id={id} maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">
+        <path d={props.ground} fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round" />
+        <path
+          d={props.cut}
+          fill="none"
+          stroke="#000"
+          stroke-width="2.25"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </mask>
+      <path
+        class="ui-toast__mark-ground"
+        d={props.ground}
+        mask={`url(#${id})`}
+        fill="currentColor"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linejoin="round"
+      />
+      <Show when={props.ink}>
+        <path
+          class="ui-toast__mark-ink"
+          d={props.cut}
+          fill="none"
+          stroke-width="2.25"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </Show>
+    </svg>
+  );
+}
+
+/** A faint ring with an arc turning on it, about the mark's own centre. */
+function Spinner() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      width="1.15em"
+      height="1.15em"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="3"
+      stroke-linecap="round"
+      aria-hidden="true"
+      class="ui-toast__mark ui-toast__spinner"
+    >
+      <circle cx="12" cy="12" r="9.5" opacity="0.25" />
+      <path d="M21.5 12a9.5 9.5 0 0 0-9.5-9.5" />
+    </svg>
+  );
+}
+
 interface Mark {
-  /** Seen, never read. */
-  glyph: string;
+  /** Seen, never read. Built per toast, so each mask gets its own id. */
+  glyph: () => JSX.Element;
   /** Read, never seen. */
   word: string;
 }
 
 /**
- * Tone marks, following `Notice.tsx` in the host portal: a differently-SHAPED
- * glyph per tone rather than three colours of one shape. Tone carried by hue
+ * Tone marks, following `@shared/ui`'s `Notice`: a differently-SHAPED
+ * mark per tone rather than three colours of one shape. Tone carried by hue
  * alone puts "saved" and "failed to save" in the same rectangle, and
- * error/warning is exactly the pair red-green colour blindness collapses.
+ * error/warning is exactly the pair red-green colour blindness collapses —
+ * which is why warning alone stands on a triangle, not a disc.
  *
- * The glyph is `aria-hidden` and a word is read in its place — "✕" is not a
- * thing to hear.
+ * The mark is `aria-hidden` and a word is read in its place — a drawn cross is
+ * not a thing to hear.
  */
 const MARK = {
-  success: { glyph: "✓", word: "Success" },
-  error: { glyph: "✕", word: "Error" },
-  warning: { glyph: "!", word: "Warning" },
-  info: { glyph: "i", word: "Note" },
-  loading: { glyph: "◠", word: "Working" },
+  success: { glyph: () => <CutMark ground={DISC} cut="m7.5 12.5 3 3 6-6" />, word: "Success" },
+  error: { glyph: () => <CutMark ground={DISC} cut="m15 9-6 6M9 9l6 6" />, word: "Error" },
+  warning: {
+    glyph: () => <CutMark ground={TRIANGLE} cut="M12 9.5v4M12 17.25h.01" ink />,
+    word: "Warning",
+  },
+  info: { glyph: () => <CutMark ground={DISC} cut="M12 16.5v-5M12 7.5h.01" />, word: "Note" },
+  loading: { glyph: Spinner, word: "Working" },
 } satisfies Readonly<Record<ToastModel["tone"], Mark>>;
+
+/** Lucide's `x`, at the toast's text size. */
+function Cross() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      width="1em"
+      height="1em"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="2"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M18 6 6 18M6 6l12 12" />
+    </svg>
+  );
+}
 
 export function ToastItem(props: { toast: ToastModel; class?: string }) {
   /**
@@ -62,7 +177,7 @@ export function ToastItem(props: { toast: ToastModel; class?: string }) {
       onFocusOut={resumeClock}
     >
       <span aria-hidden="true" class="ui-toast__glyph">
-        {MARK[props.toast.tone].glyph}
+        {MARK[props.toast.tone].glyph()}
       </span>
       <span class="ui-toast__sr">{MARK[props.toast.tone].word}: </span>
       {/*
@@ -96,7 +211,7 @@ export function ToastItem(props: { toast: ToastModel; class?: string }) {
           aria-label="Dismiss notification"
           onClick={() => dismiss(props.toast.id)}
         >
-          <span aria-hidden="true">✕</span>
+          <Cross />
         </button>
       </Show>
     </div>

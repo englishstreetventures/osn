@@ -1,4 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
+import { resetToasts } from "@shared/toast";
 import { cleanup, fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 
 import "../../src/styles/global.css";
@@ -172,17 +173,54 @@ function paintedBackdrop(element: Element): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-/** The ink an element is painted IN, composited over its own backdrop. */
-function paintedInk(element: Element): string {
+/**
+ * The ink an element is painted IN, composited over its own backdrop: its
+ * `color`, or for an SVG shape its `fill`.
+ */
+function paintedInk(element: Element, property: "color" | "fill" = "color"): string {
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = paintedBackdrop(element);
   ctx.fillRect(0, 0, 1, 1);
-  ctx.fillStyle = getComputedStyle(element).color;
+  ctx.fillStyle = getComputedStyle(element)[property];
   ctx.fillRect(0, 0, 1, 1);
   const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
   return `rgb(${r}, ${g}, ${b})`;
+}
+
+/**
+ * The pixels an SVG mark paints at points of its 24-unit viewBox, read from a
+ * screenshot of it drawn 240px square, so each point sits well inside a stroke
+ * rather than on an antialiased edge. Its one-line slot is let grow with it,
+ * so the toast's own surface still lies behind every point.
+ */
+async function markPixels(
+  mark: SVGSVGElement,
+  points: readonly (readonly [number, number])[],
+): Promise<string[]> {
+  mark.setAttribute("width", "240");
+  mark.setAttribute("height", "240");
+  (mark.parentElement as HTMLElement).style.height = "auto";
+  const base64 = await page.screenshot({ element: mark, save: false });
+  // Decoded by hand, not through `fetch`: this suite stubs `fetch` for the API.
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext("2d")!;
+  ctx.drawImage(bitmap, 0, 0);
+  const scale = bitmap.width / 24;
+  return points.map(([x, y]) => {
+    const [r, g, b] = ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data;
+    return `rgb(${r}, ${g}, ${b})`;
+  });
+}
+
+/** The largest gap between two `rgb(…)` strings in any one channel. */
+function channelGap(a: string, b: string): number {
+  const channels = (c: string) => c.match(/\d+/g)!.map(Number);
+  const [x, y] = [channels(a), channels(b)];
+  return Math.max(...x.map((v, i) => Math.abs(v - y[i])));
 }
 
 /**
@@ -338,6 +376,11 @@ describe.each([
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    // The toast queue is a module singleton, so a toast one case raised is
+    // still queued when the next page mounts: its container would open before
+    // that page's sheet does, and the sheet's backdrop would then sit over it.
+    // An app's page starts with an empty queue; so does each case here.
+    resetToasts();
   });
 
   it("keeps the Respond fill painted after a complete save", async () => {
@@ -443,12 +486,38 @@ describe.each([
       "the toast message is illegible on its own surface",
     ).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
 
-    // And the tone glyph, which is the half that carries the organiser's
-    // semantic colour and the half the page tokens got wrong.
-    const glyph = toast.querySelector(".ui-toast__glyph")!;
+    // And the tone mark, which is the half that carries the organiser's
+    // semantic colour and the half the page tokens got wrong: a disc in that
+    // colour with the tone's mark cut out of it. The disc, as painted, on the
+    // surface it sits on.
+    const mark = toast.querySelector<SVGSVGElement>(".ui-toast__glyph svg")!;
+    const disc = mark.querySelector(".ui-toast__mark-ground")!;
     expect(
-      contrastRatio(paintedInk(glyph), paintedBackdrop(glyph)),
-      "the tone glyph is illegible on the toast surface",
+      contrastRatio(paintedInk(disc, "fill"), paintedBackdrop(mark)),
+      "the tone mark is illegible on the toast surface",
+    ).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
+
+    // And the cut-out against the disc, read from the pixels, since a hole has
+    // no colour of its own to read: once the toast has settled, the check's
+    // corner (10.5, 15.5) and a point of disc clear of the check (12, 4.5).
+    // The cut-out must show the toast's own surface, never a fallback white.
+    await Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY)
+        .map((a) => a.finished.catch(() => {})),
+    );
+    const [cut, painted] = await markPixels(mark, [
+      [10.5, 15.5],
+      [12, 4.5],
+    ]);
+    expect(
+      channelGap(cut, paintedBackdrop(mark)),
+      `the cut-out (${cut}) is not the toast surface (${paintedBackdrop(mark)})`,
+    ).toBeLessThanOrEqual(3);
+    expect(
+      contrastRatio(cut, painted),
+      "the cut-out is illegible on the tone mark",
     ).toBeGreaterThanOrEqual(WCAG_TEXT_MIN);
   });
 

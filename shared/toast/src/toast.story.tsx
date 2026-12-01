@@ -1,8 +1,9 @@
 import { For, onMount } from "solid-js";
 
 import { resetToasts, toast } from "./index";
+import { ToastItem } from "./Toast";
 import { Toaster } from "./Toaster";
-import type { ToastPosition, ToastTone } from "./types";
+import type { Toast, ToastPosition, ToastTone } from "./types";
 
 /**
  * Rendered by the component lab (`bun run dev:lab`) — a story living next to
@@ -89,9 +90,9 @@ function Section(props: {
  * Every tone, raised on demand.
  *
  * The thing to check is that tone is never carried by hue alone: each one leads
- * with a differently-*shaped* glyph, because `error` and `warning` are exactly
+ * with a differently-*shaped* mark, because `error` and `warning` are exactly
  * the pair red-green colour blindness collapses. Squint, or switch the lab to
- * dark, and they should still be tellable apart.
+ * dark, and they should still be tellable apart. `Marks` holds them still.
  */
 export const Tones = () => {
   useCleanQueue();
@@ -246,10 +247,10 @@ export const Interactive = () => {
 /**
  * A long message and a short one, side by side.
  *
- * The message wraps inside a capped container and the glyph stays pinned to the
- * first line — `align-items: flex-start`, not `center`, which is the difference
- * between a tidy three-line toast and one with a glyph floating in the middle
- * of it.
+ * The message wraps inside a capped container and the mark stays centred on the
+ * first line — `align-items: flex-start` and a slot one line tall, not
+ * `center`, which is the difference between a tidy three-line toast and one
+ * with a mark floating in the middle of it.
  */
 export const Overflow = () => {
   useCleanQueue();
@@ -277,6 +278,44 @@ export const Overflow = () => {
         </Button>
       </Section>
       <Toaster position="bottom-right" />
+    </div>
+  );
+};
+
+/**
+ * Every tone's mark at rest, in place: no queue, no clock, nothing leaving.
+ *
+ * Each mark is a filled shape in the tone's accent with the mark cut out of it
+ * — a disc, or warning's triangle — and loading a faint ring with an arc
+ * turning on it, about its own centre. Switch the lab to dark: the cut-outs are
+ * holes onto the toast's surface, so they follow it, and the light theme's
+ * warning stands on an amber fill with a dark "!" painted over its hole.
+ */
+export const Marks = () => {
+  const row = (tone: ToastTone, extra: Partial<Toast> = {}): Toast => ({
+    id: `mark-${tone}`,
+    seq: 0,
+    tone,
+    message: MESSAGE[tone],
+    duration: Number.POSITIVE_INFINITY,
+    ...extra,
+  });
+  return (
+    <div class="flex max-w-sm flex-col gap-2">
+      <For each={TONES}>{(tone) => <ToastItem toast={row(tone)} />}</For>
+      <ToastItem
+        toast={row("info", {
+          id: "mark-dismissible",
+          message: "A standing note",
+          dismissible: true,
+        })}
+      />
+      <ToastItem
+        toast={row("error", {
+          id: "mark-action",
+          action: { label: "Retry", onClick: () => {} },
+        })}
+      />
     </div>
   );
 };

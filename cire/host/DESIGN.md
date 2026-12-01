@@ -98,6 +98,7 @@ be used as a class somewhere too, which means the invite preview works by luck;
 | `--success` / `--warn` / `--error`              | status; separate from the accent, as status colour always should be |
 | `--status-yes`, `--status-no`, `--status-maybe` | the fills of a status mark's circle (§Status marks); opaque         |
 | `--status-no-ink`, `--status-maybe-ink`         | the glyph on the red and tint circles; **≥ 4.5:1** on its circle    |
+| `--warn-mark`, `--warn-mark-ink`                | the warning toast's triangle and its "!": the fill **≥ 3:1** on `--surface-raised`, the "!" **≥ 4.5:1** on the fill. Dark takes `--warn`; light an amber, `oklch(63% 0.135 70)` (3.13:1), since `--warn` reads brown as a fill that small (the owner's call, englishstreetventures/osn#2644), with `--on-gold`'s ink for the "!" (4.60:1) |
 | `--focus`                                       | the focus ring                                                      |
 | `--inner-lip`, `--elev-1`, `--elev-2`           | depth                                                               |
 | `--glass-edge`, `--glass-ring`                  | the chosen glass's lit inner edge and its outer ring: the ring is the hairline at 0.5px in dark and `--gold-ink` at 80% and 1px in light (the owner's choice on #2371), **≥ 3:1** on the track there (§7, `SegmentedTabs`) |

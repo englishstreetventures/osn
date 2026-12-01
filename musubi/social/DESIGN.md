@@ -105,6 +105,14 @@ Three hues, each held to its uses:
   running-low line and its used-every-code line, and `PasskeysView`'s
   "You don't have any passkeys yet." (all `Notice tone="warn" size="sm"`); and the security-events banner (`border-ui-warn/40 bg-ui-warn/10`, in
   `@osn/auth-ui`'s `SecurityEventsBanner`), a wash with no warn ink.
+  One fill is warn's too: the warning toast's triangle (`@shared/toast`),
+  `--toast-mark-warn`. In light it is amber, `oklch(66% 0.14 70)`, not the
+  warn ink, which reads brown as a fill that small (the owner's call,
+  englishstreetventures/osn#2644: "The light mode warning could be more
+  orange/yellow it's quite dull"), at 3.20:1 on `--popover`, with its "!"
+  painted in `--popover-foreground`, 4.54:1 on the amber. In dark it is the
+  warn ink, and its "!" the surface. `tests/styles/design-token-contract.test.ts`
+  holds both pairs, 3:1 and 4.5:1, in both themes.
 - **Red** — `--destructive`. Remove and delete: the `destructive` Button (red
   fill, at rest) and `ghostDanger` (red ink on hover only, with no hover fill — red text never
   sits on `--muted` — for a Remove repeated
@@ -366,9 +374,9 @@ draws it as this tag in place of a Sign out, the owner's D20 A).
   both draw; an add is a 14px plus in a 20px box (the account menu's "Add a
   profile").
   `tests/styles/no-glyph-icons.test.ts` fails on a glyph or a character
-  reference for one anywhere in `src/` outside comments. One remains outside
-  `src/`: `@shared/toast` marks each tone with a glyph, and its own pull
-  request turns them to SVG. `@osn/auth-ui` reads its own `src/` the same way.
+  reference for one anywhere in `src/` outside comments. `@shared/toast`
+  draws its tone marks and its close cross as SVG too. `@osn/auth-ui` reads
+  its own `src/` the same way.
 
 ## Avatars
 

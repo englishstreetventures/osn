@@ -123,6 +123,7 @@ Built on oklch for perceptual uniformity. Extends the base shadcn token system w
 | ---------------- | ---------------------- | ---------------------------------- |
 | `--close-friend` | `oklch(0.66 0.16 145)` | Green ring on close-friend avatars |
 | `--badge-live`   | `oklch(0.72 0.17 22)`  | Live event indicator dot           |
+| `--toast-mark-warn` | Light: `oklch(66% 0.14 70)` / Dark: `--toast-accent-warn` | The warning toast's triangle: amber in light, where the warn ink reads brown as a fill (the owner's call, englishstreetventures/osn#2644). 3.20:1 on `--popover`; its "!" (`--toast-mark-warn-ink`) is `--popover-foreground` in light, 5.98:1 on the amber, and the surface in dark. `tests/styles/design-token-contract.test.ts` holds both pairs |
 
 ### Warm-tinted neutrals
 

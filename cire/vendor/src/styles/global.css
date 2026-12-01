@@ -102,6 +102,14 @@
   --warn: oklch(80% 0.125 78);
   --error: oklch(68% 0.14 21);
 
+  /* A warning mark: the toast's triangle, filled, and the "!" painted on it.
+     The fill holds 3:1 on `surface-raised`, where a toast sits, and the ink
+     4.5:1 on the fill. Dark's warn is amber already; light's is too dark to
+     read as amber at this size, so light takes its own (the owner's call,
+     englishstreetventures/osn#2644). */
+  --warn-mark: oklch(80% 0.125 78);
+  --warn-mark-ink: oklch(16.8% 0.026 148);
+
   /* Reply marks: a filled circle and a glyph (`cire/host/DESIGN.md` §Status marks).
      Attending is solid gold with `--on-gold` on it; Declined a deep muted red
      with a light glyph, never a red border; Maybe a gold tint. Each glyph
@@ -173,6 +181,9 @@
     --success: oklch(43% 0.115 148);
     --warn: oklch(45% 0.105 62);
     --error: oklch(46% 0.15 25);
+
+    --warn-mark: oklch(63% 0.135 70);
+    --warn-mark-ink: oklch(24% 0.018 340);
     --status-yes: oklch(64% 0.095 78);
     --status-no: oklch(47% 0.14 24);
     --status-no-ink: oklch(97% 0.01 24);
@@ -220,6 +231,9 @@
   --success: oklch(43% 0.115 148);
   --warn: oklch(45% 0.105 62);
   --error: oklch(46% 0.15 25);
+
+  --warn-mark: oklch(63% 0.135 70);
+  --warn-mark-ink: oklch(24% 0.018 340);
   --status-yes: oklch(64% 0.095 78);
   --status-no: oklch(47% 0.14 24);
   --status-no-ink: oklch(97% 0.01 24);
@@ -292,6 +306,8 @@
   --toast-accent-success: var(--success);
   --toast-accent-error: var(--error);
   --toast-accent-warn: var(--warn);
+  --toast-mark-warn: var(--warn-mark);
+  --toast-mark-warn-ink: var(--warn-mark-ink);
   --toast-accent-info: var(--text-muted);
 }
 
