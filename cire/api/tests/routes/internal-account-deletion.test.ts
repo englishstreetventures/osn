@@ -31,6 +31,7 @@ import {
   memoryOwnerNoticeMarkers,
   OwnerNoticeMarkerError,
   type OwnerNoticeMarkerStore,
+  ownerDigest,
   r2OwnerNoticeMarkers,
 } from "../../src/lib/owner-notice-markers";
 import { CIRE_METRICS } from "../../src/metrics";
@@ -713,6 +714,10 @@ describe("the deletion record of an erasure", () => {
       for (const named of [P, "acc_erased", `${OTHER}@example.test`]) {
         for (const line of lines) expect(line).not.toContain(named);
       }
+      // The notice's own lines name no id at all, the wedding's included.
+      const notice = lines.filter((line) => line.includes("owner notice"));
+      if (lookup === "fails") expect(notice.join("\n")).toContain("owner notice not sent");
+      for (const line of notice) expect(line).not.toContain("w1");
     }
   });
 
@@ -1205,15 +1210,24 @@ describe("the remaining owners' email, after a restore", () => {
     expect(records.records()).toEqual([
       expect.objectContaining({ kind: "account_erased", outcome }),
     ]);
-    expect(markers.markers()).toEqual([
-      {
-        v: 1,
-        kind: "payout_holder_erased",
-        at: expect.any(Number),
-        weddingId: "w1",
-        accountId: "acc_erased",
-      },
-    ]);
+    const [mark, ...more] = markers.markers();
+    expect(more).toEqual([]);
+    expect(mark).toEqual({
+      v: 1,
+      kind: "payout_holder_erased",
+      at: expect.any(Number),
+      weddingId: "w1",
+      accountId: "acc_erased",
+      salt: expect.stringMatching(/^[0-9a-f]{32}$/),
+      told: [
+        await Effect.runPromise(ownerDigest(mark!.salt, OTHER)),
+        await Effect.runPromise(ownerDigest(mark!.salt, THIRD)),
+      ].toSorted(),
+    });
+    // Other people appear only as salted digests; no address, no name.
+    for (const named of [OTHER, THIRD, addressOf(OTHER), "Ama & Jonah"]) {
+      expect(JSON.stringify(mark)).not.toContain(named);
+    }
   });
 
   it("a call on the database restored to before the email takes the seat again and tells no one", async () => {
@@ -1242,13 +1256,13 @@ describe("the remaining owners' email, after a restore", () => {
       .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
       .find((entry) => entry.includes("owner notice already sent"));
     expect(skipped).toContain("kind: payout_holder_erased");
+    expect(skipped).not.toContain("w1");
     for (const named of [P, OTHER, "acc_erased"]) expect(logs).not.toContain(named);
   });
 
-  it("the mark stands for the wedding's owners at the first send: an owner the restore brings back is not told", async () => {
-    // Keyed by wedding and account alone, so a mark holds no one's id but the
-    // erased account's. The cost: an owner removed before the first send, whom
-    // the restore seats again, gets no copy from the call that follows.
+  it("an owner removed before the first email, whom a restore seats again, is told by the next call, and no one twice", async () => {
+    // The mark holds a salted digest of each owner told, so the call after the
+    // restore mails the owner the first send never reached, and only them.
     const markers = memoryOwnerNoticeMarkers();
     const { db, app, told, restored } = restorable([P, OTHER, THIRD], {
       ownerNoticeMarkers: markers,
@@ -1261,15 +1275,36 @@ describe("the remaining owners' email, after a restore", () => {
     expect(
       after.db.select().from(weddingHosts).where(eq(weddingHosts.osnProfileId, THIRD)).all(),
     ).toHaveLength(1);
-    expect(await erase(after.app)).toBe(200);
-    expect(told()).toEqual([["registry-payout-holder-erased", addressOf(OTHER)]]);
+    let status = 0;
+    const logs = await captureLogs(async () => {
+      status = await erase(after.app);
+    });
+    expect(status).toBe(200);
+    expect(told()).toEqual([
+      ["registry-payout-holder-erased", addressOf(OTHER)],
+      ["registry-payout-holder-erased", addressOf(THIRD)],
+    ]);
+    const [mark] = markers.markers();
+    expect(mark?.told).toHaveLength(2);
+    // The test's log transport prints each address it is handed; every other
+    // line names no one.
+    const lines = logs
+      .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
+      .filter((line) => !line.includes("[email:log]"));
+    for (const named of [P, OTHER, THIRD, "acc_erased"]) {
+      for (const line of lines) expect(line).not.toContain(named);
+    }
+
+    // A third call on the restored rows tells no one.
+    expect(await erase(restored().app)).toBe(200);
+    expect(told()).toHaveLength(2);
   });
 
   it("a marker that cannot be written costs the erasure nothing, and a restore one more email at most", async () => {
     const memory = memoryOwnerNoticeMarkers();
     let failing = 1;
     const flaky: OwnerNoticeMarkerStore = {
-      seen: memory.seen,
+      read: memory.read,
       mark: (marker) =>
         failing-- > 0
           ? Effect.fail(new OwnerNoticeMarkerError({ reason: "failed" }))
@@ -1296,7 +1331,7 @@ describe("the remaining owners' email, after a restore", () => {
   it("with the marker store failing and timing out, the owners are still told, and nothing names a person", async () => {
     const markers = r2OwnerNoticeMarkers(
       {
-        head: () => Promise.reject(new Error("r2 down for usr_erased")),
+        get: () => Promise.reject(new Error("r2 down for usr_erased")),
         put: () => new Promise(() => undefined),
       },
       { timeoutMs: 20 },
@@ -1352,7 +1387,7 @@ describe("the remaining owners' email, after a restore", () => {
     // Run inline, as on the Bun entry and here, the notice shares the
     // erasure's fiber: a defect in it must stop at the notice.
     const crashing: OwnerNoticeMarkerStore = {
-      seen: () => Effect.die(new Error("marker store crashed for usr_erased")),
+      read: () => Effect.die(new Error("marker store crashed for usr_erased")),
       mark: () => Effect.die(new Error("marker store crashed for usr_erased")),
     };
     const { app, records, told } = restorable([P, OTHER], { ownerNoticeMarkers: crashing });
@@ -1379,7 +1414,7 @@ describe("the remaining owners' email, after a restore", () => {
     // A store that breaks its own interface throws before the mark call can
     // catch it; the notice's own edge stops it.
     const throwing = {
-      seen: () => {
+      read: () => {
         throw new Error("marker store threw for usr_erased");
       },
       mark: () => Effect.void,
@@ -1396,6 +1431,7 @@ describe("the remaining owners' email, after a restore", () => {
       .find((entry) => entry.includes("owner notice failed"));
     expect(failed).toContain("kind: payout_holder_erased");
     expect(failed).toContain("error: defect");
+    expect(failed).not.toContain("w1");
     for (const named of [P, OTHER, "acc_erased"]) expect(logs).not.toContain(named);
   });
 

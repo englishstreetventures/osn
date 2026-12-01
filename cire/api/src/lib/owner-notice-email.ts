@@ -39,8 +39,9 @@
  *    person held, each wedding needing a paid tier and a connected account of
  *    its own; no per-person cap bounds it, since none can be kept without
  *    naming the person. A mark per wedding and account in the deletion-record
- *    bucket keeps a database restore, which puts the seat back for the next
- *    call to take, from sending it twice while the mark lasts, 31 days
+ *    bucket, holding a salted digest of each owner told, keeps a database
+ *    restore, which puts the seat back for the next call to take, from telling
+ *    any owner twice while the mark lasts, 31 days
  *    (`lib/owner-notice-markers.ts`).
  *
  * Each owner-change, delete and retire notice names who acted. The actor gets their own copy because a session
@@ -87,7 +88,12 @@ import type { RetireReason } from "../services/registry";
 import type { RefundNotice } from "../services/upgrades";
 import { getWaitUntil } from "./execution-ctx";
 import { formatMinor } from "./money";
-import { OwnerNoticeMarkerError, type OwnerNoticeMarkerStore } from "./owner-notice-markers";
+import {
+  newMarkerSalt,
+  OwnerNoticeMarkerError,
+  type OwnerNoticeMarkerStore,
+  ownerDigest,
+} from "./owner-notice-markers";
 
 /** Owner-notice emails one wedding, or one acting owner, may cause per UTC
  *  day. A real ownership change mails a handful of people; this is room for
@@ -343,23 +349,28 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
   /**
    * The shared tail: look up, build one email per distinct address (first
    * recipient listed wins), spend the email budget, send, count. Never fails.
-   * Says, beside the result, whether every recipient osn-api could answer for
-   * was sent a copy: a send the budget cut short, or one osn-api answered only
-   * in part, is not.
+   * Says, beside the result, which recipients a copy went to: each recipient
+   * whose address a sent copy carried, so owners sharing an address count
+   * once each. A plan of `already_sent` sends nothing and is counted as such.
+   *
+   * The payout-holder notice's lines name no id at all, the wedding's included
+   * (`payoutHolderErased`); the others carry the wedding's id.
    */
-  const deliverInFull = <A extends string>(
+  const deliverTracked = <A extends string>(
     kind: OwnerNoticeKind,
     weddingId: string,
     actorOsnProfileId: string,
     now: Date,
     build: () => Effect.Effect<
-      { recipients: Recipient<A>[]; named: string[]; render: RenderFor<A> } | null,
+      { recipients: Recipient<A>[]; named: string[]; render: RenderFor<A> } | "already_sent" | null,
       never,
       DbService
     >,
-  ): Effect.Effect<Delivery, never, DbService> =>
-    Effect.gen(function* () {
+  ): Effect.Effect<Delivery, never, DbService> => {
+    const where = kind === "payout_holder_erased" ? { kind } : { weddingId, kind };
+    return Effect.gen(function* () {
       const plan = yield* build();
+      if (plan === "already_sent") return notSent("already_sent");
       if (!plan || plan.recipients.length === 0) return notSent("no_recipients");
 
       const [answer, displays] = yield* resolve(
@@ -368,14 +379,24 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       );
       if (!answer.answered && answer.emails.size === 0) return notSent("failed");
 
-      const seen = new Set<string>();
-      const inputs: SendEmailInput[] = [];
-      const unbudgeted: SendEmailInput[] = [];
+      // One email per distinct address; each lists every recipient it reaches.
+      const byAddress = new Map<string, string[]>();
+      const inputs: { input: SendEmailInput; reaches: string[] }[] = [];
+      const unbudgeted: { input: SendEmailInput; reaches: string[] }[] = [];
       for (const recipient of plan.recipients) {
         const to = answer.emails.get(recipient.osnProfileId);
-        if (!to || seen.has(to.toLowerCase())) continue;
-        seen.add(to.toLowerCase());
-        (recipient.unbudgeted ? unbudgeted : inputs).push(plan.render(recipient, to, displays));
+        if (!to) continue;
+        const reached = byAddress.get(to.toLowerCase());
+        if (reached) {
+          reached.push(recipient.osnProfileId);
+          continue;
+        }
+        const reaches = [recipient.osnProfileId];
+        byAddress.set(to.toLowerCase(), reaches);
+        (recipient.unbudgeted ? unbudgeted : inputs).push({
+          input: plan.render(recipient, to, displays),
+          reaches,
+        });
       }
       if (inputs.length === 0 && unbudgeted.length === 0) return notSent("no_recipients");
 
@@ -399,14 +420,17 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
         over_budget: inputs.length - allowed,
       });
 
-      yield* sendAll(budgeted);
-      return { result: "sent", inFull: answer.answered && allowed >= inputs.length } as const;
+      yield* sendAll(budgeted.map(({ input }) => input));
+      return {
+        result: "sent",
+        sentTo: budgeted.flatMap(({ reaches }) => reaches),
+      } as const;
     }).pipe(
       Effect.catchCause((cause) =>
         // The failure's tag only: an address or a provider message never
         // reaches the log.
         Effect.logWarning("owner notice failed").pipe(
-          Effect.annotateLogs({ weddingId, kind, error: errorTag(Cause.squash(cause)) }),
+          Effect.annotateLogs({ ...where, error: errorTag(Cause.squash(cause)) }),
           Effect.as(notSent("failed")),
         ),
       ),
@@ -415,20 +439,23 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           Effect.andThen(
             result === "sent"
               ? Effect.void
-              : Effect.logWarning("owner notice not sent").pipe(
-                  Effect.annotateLogs({ weddingId, kind, result }),
-                ),
+              : result === "already_sent"
+                ? Effect.logInfo("owner notice already sent").pipe(Effect.annotateLogs(where))
+                : Effect.logWarning("owner notice not sent").pipe(
+                    Effect.annotateLogs({ ...where, result }),
+                  ),
           ),
         ),
       ),
       Effect.withSpan(`cire.ownerNotice.${kind}`),
     );
+  };
 
-  const deliver = <A extends string>(...args: Parameters<typeof deliverInFull<A>>) =>
-    deliverInFull<A>(...args).pipe(Effect.map(({ result }) => result));
+  const deliver = <A extends string>(...args: Parameters<typeof deliverTracked<A>>) =>
+    deliverTracked<A>(...args).pipe(Effect.map(({ result }) => result));
 
-  const deliverVoid = <A extends string>(...args: Parameters<typeof deliverInFull<A>>) =>
-    deliverInFull<A>(...args).pipe(Effect.asVoid);
+  const deliverVoid = <A extends string>(...args: Parameters<typeof deliverTracked<A>>) =>
+    deliverTracked<A>(...args).pipe(Effect.asVoid);
 
   return {
     /** An owner was added, promoted, removed or demoted. */
@@ -621,14 +648,16 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
      * account, and the erasure took their owner seat. Told to every owner
      * left outside `erasedProfileIds`, the account's profiles; none is named.
      *
-     * Once per wedding and account, across a database restore, while the mark
-     * lasts: the notice reads its mark in `markers` first and sends nothing
-     * when it is there, and writes it once every owner it could reach was sent
-     * a copy (`lib/owner-notice-markers.ts`). The mark stands for the owners
-     * at that send: an owner a restore seats again is not told. A mark that cannot be read is no reason
-     * to keep the owners from hearing, so the notice goes; one that cannot be
-     * written costs at most one more copy after a restore. Neither failure
-     * reaches the erasure, and no line or span here names an id.
+     * Once per owner, wedding and account, across a database restore, while
+     * the mark lasts (`lib/owner-notice-markers.ts`): the notice reads its mark
+     * in `markers` first, mails only the owners whose salted digest the mark
+     * does not hold, and adds a digest for each owner a copy went to. So an
+     * owner a restore seats again, whom the first send never reached, is told
+     * by the next call, and no owner told is told twice. A mark that cannot be
+     * read is no reason to keep the owners from hearing, so every owner is
+     * mailed and a fresh mark written; one that cannot be written costs at most
+     * one more copy each after a restore. Neither failure reaches the erasure,
+     * and no line or span here names an id.
      */
     payoutHolderErased(input: {
       readonly weddingId: string;
@@ -662,19 +691,24 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           Effect.withSpan(`cire.ownerNotice.marker.${op}`, { attributes: { kind } }),
         );
       return Effect.gen(function* () {
-        if (yield* markerCall("read", input.markers.seen(markId), false)) {
-          yield* Effect.sync(() => metricOwnerNotice(kind, "already_sent"));
-          yield* Effect.logInfo("owner notice already sent").pipe(Effect.annotateLogs({ kind }));
-          return;
-        }
-        const delivery = yield* deliverInFull(kind, input.weddingId, "", new Date(), () =>
+        const kept = yield* markerCall("read", input.markers.read(markId), null);
+        const salt = kept?.salt ?? newMarkerSalt();
+        const told = new Set(kept?.told ?? []);
+        // Each owner's digest under the mark's salt, worked out once.
+        const digests = new Map<string, string>();
+        const delivery = yield* deliverTracked(kind, input.weddingId, "", new Date(), () =>
           Effect.gen(function* () {
             const wedding = yield* weddingOwners(input.weddingId);
             if (!wedding) return null;
             const erased = new Set(input.erasedProfileIds);
-            const recipients: Recipient<"owner">[] = wedding.owners
-              .filter((id) => !erased.has(id))
-              .map((osnProfileId) => ({ osnProfileId, audience: "owner" as const }));
+            const owners = wedding.owners.filter((id) => !erased.has(id));
+            for (const owner of owners) digests.set(owner, yield* ownerDigest(salt, owner));
+            const untold = owners.filter((owner) => !told.has(digests.get(owner)!));
+            if (owners.length > 0 && untold.length === 0) return "already_sent" as const;
+            const recipients: Recipient<"owner">[] = untold.map((osnProfileId) => ({
+              osnProfileId,
+              audience: "owner" as const,
+            }));
             // One data object for every copy: the batch sender renders a shared
             // object once.
             const data = {
@@ -689,10 +723,11 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
             return { recipients, named: [], render };
           }),
         );
-        if (!delivery.inFull) return;
+        if (delivery.sentTo.length === 0) return;
+        for (const owner of delivery.sentTo) told.add(digests.get(owner)!);
         yield* markerCall(
           "write",
-          input.markers.mark({ v: 1, ...markId, at: Date.now() }),
+          input.markers.mark({ v: 1, ...markId, at: Date.now(), salt, told: [...told].toSorted() }),
           undefined,
         );
       }).pipe(
@@ -750,16 +785,16 @@ function errorTag(error: unknown): string {
   return "defect";
 }
 
-/** How a notice ended, and whether it was sent to every recipient osn-api answered for. */
+/** How a notice ended, and the recipients a copy went to. */
 interface Delivery {
   readonly result: OwnerNoticeResult;
-  /** True only for a send, and only when the budget held no copy back and osn-api answered in full. */
-  readonly inFull: boolean;
+  /** Each recipient whose address a sent copy carried; empty unless the result is `sent`. */
+  readonly sentTo: ReadonlyArray<string>;
 }
 
 const notSent = (result: Exclude<OwnerNoticeResult, "sent">): Delivery => ({
   result,
-  inFull: false,
+  sentTo: [],
 });
 
 type RenderFor<A extends string = Audience> = (

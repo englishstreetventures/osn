@@ -15,10 +15,11 @@
  * The erasure's one email — to the remaining owners of a wedding whose payout
  * account holder it took — is sent from here, through the hook the service
  * calls as each wedding's batch commits, and after the response where the
- * request has `waitUntil`. It goes once per wedding and account: a mark in the
- * deletion-record bucket, read before the send and written after it, outlasts
- * for its 31 days a restore of this database that puts the seat back for the
- * next call (`lib/owner-notice-markers.ts`). A caller of the service that
+ * request has `waitUntil`. It goes once to each owner, per wedding and
+ * account: a mark in the deletion-record bucket, read before the send and
+ * written after it with a salted digest of each owner told, outlasts for its
+ * 31 days a restore of this database that puts the seat back for the next call
+ * (`lib/owner-notice-markers.ts`). A caller of the service that
  * passes no hook mails no one, which is how a replay of recorded erasures after
  * a database restore, not built yet, and an operator's later run of an
  * erasure must call it (englishstreetventures/osn#2541,

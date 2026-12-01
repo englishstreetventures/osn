@@ -2,14 +2,22 @@ import { describe, expect, it } from "bun:test";
 
 import { Effect, Exit } from "effect";
 
-import { type OwnerNoticeMarker, r2OwnerNoticeMarkers } from "../../src/lib/owner-notice-markers";
+import {
+  newMarkerSalt,
+  type OwnerNoticeMarker,
+  ownerDigest,
+  r2OwnerNoticeMarkers,
+} from "../../src/lib/owner-notice-markers";
 
 /**
- * The marker that a wedding's remaining owners were told an erasure took their
+ * The mark that a wedding's remaining owners were told an erasure took their
  * payout account's holder. It lives in the deletion-record bucket, beside
- * erased people's records, so it must hold ids and nothing else, and its key
- * must name no one.
+ * erased people's records, so it holds ids, a salt and salted digests of the
+ * owners told, and nothing else, and its key names no one.
  */
+
+const SALT = "0123456789abcdef0123456789abcdef";
+const TOLD = "a".repeat(64);
 
 const MARKER: OwnerNoticeMarker = {
   v: 1,
@@ -17,6 +25,8 @@ const MARKER: OwnerNoticeMarker = {
   at: 1_790_000_000_000,
   weddingId: "wed_one",
   accountId: "acc_erased",
+  salt: SALT,
+  told: [TOLD],
 };
 
 /** A bucket that records every call it gets and keeps what it is given. */
@@ -28,9 +38,10 @@ function recordingBucket() {
     objects,
     calls,
     types,
-    head: async (key: string) => {
-      calls.push(`head ${key}`);
-      return objects.has(key) ? {} : null;
+    get: async (key: string) => {
+      calls.push(`get ${key}`);
+      const body = objects.get(key);
+      return body === undefined ? null : { text: async () => body };
     },
     put: async (
       key: string,
@@ -49,21 +60,30 @@ const failure = (exit: Exit.Exit<unknown, unknown>) =>
   Exit.isFailure(exit) ? JSON.stringify(exit.cause) : "succeeded";
 
 describe("owner-notice markers", () => {
-  it("refuses an address or a name in place of an id, and asks the bucket nothing", async () => {
+  it("refuses an address or a name in place of an id or a digest, and asks the bucket nothing", async () => {
     const bucket = recordingBucket();
     const markers = r2OwnerNoticeMarkers(bucket);
     for (const bad of [
       { ...MARKER, accountId: "person@example.test" },
       { ...MARKER, weddingId: "Ama and Jonah" },
       { ...MARKER, weddingId: "../records/x" },
+      { ...MARKER, told: ["usr_other_owner"] },
+      { ...MARKER, told: ["owner@example.test"] },
+      { ...MARKER, salt: "not a salt" },
+      { ...MARKER, told: Array.from({ length: 101 }, () => TOLD) },
     ]) {
       const marked = await Effect.runPromiseExit(markers.mark(bad));
       expect(failure(marked)).toContain('"_tag":"OwnerNoticeMarkerError"');
       expect(failure(marked)).toContain('"reason":"refused"');
-      const seen = await Effect.runPromiseExit(markers.seen(bad));
-      expect(failure(seen)).toContain('"reason":"refused"');
     }
-    // A field the marker does not carry is refused too.
+    for (const bad of [
+      { ...MARKER, accountId: "person@example.test" },
+      { ...MARKER, weddingId: "../records/x" },
+    ]) {
+      const read = await Effect.runPromiseExit(markers.read(bad));
+      expect(failure(read)).toContain('"reason":"refused"');
+    }
+    // A field the mark does not carry is refused too.
     const extra = await Effect.runPromiseExit(
       markers.mark({ ...MARKER, email: "person@example.test" } as OwnerNoticeMarker),
     );
@@ -71,7 +91,7 @@ describe("owner-notice markers", () => {
     expect(bucket.calls).toEqual([]);
   });
 
-  it("keys each wedding and account apart, under a key that names neither", async () => {
+  it("keys each wedding and account apart, under a key that names neither, and reads back what it wrote", async () => {
     const bucket = recordingBucket();
     const markers = r2OwnerNoticeMarkers(bucket);
     await Effect.runPromise(markers.mark(MARKER));
@@ -80,43 +100,83 @@ describe("owner-notice markers", () => {
     expect(key).toMatch(/^owner-notices\/payout-holder-erased\/[0-9a-f]{64}\.json$/);
     expect(key).not.toContain("wed_one");
     expect(key).not.toContain("acc_erased");
-    // The body holds the ids and nothing more, stored as JSON.
+    // The body holds the ids, the salt and the digests, and nothing more, as JSON.
     expect(JSON.parse(bucket.objects.get(key!)!)).toEqual(MARKER);
     expect(bucket.types).toEqual(["application/json"]);
 
-    expect(await Effect.runPromise(markers.seen(MARKER))).toBe(true);
+    expect(await Effect.runPromise(markers.read(MARKER))).toEqual(MARKER);
     for (const other of [
       { ...MARKER, accountId: "acc_other" },
       { ...MARKER, weddingId: "wed_two" },
       // The ids swapped name another pair.
       { ...MARKER, weddingId: "acc_erased", accountId: "wed_one" },
     ]) {
-      expect({ other, seen: await Effect.runPromise(markers.seen(other)) }).toEqual({
+      expect({ other, read: await Effect.runPromise(markers.read(other)) }).toEqual({
         other,
-        seen: false,
+        read: null,
       });
     }
   });
 
-  it("answers a bucket that fails or does not answer in time as a failure, never as seen", async () => {
+  it("reads a body that is not a mark as a failure, never as told", async () => {
+    const bucket = recordingBucket();
+    const markers = r2OwnerNoticeMarkers(bucket);
+    await Effect.runPromise(markers.mark(MARKER));
+    const [key] = [...bucket.objects.keys()];
+    for (const body of [
+      "not json",
+      JSON.stringify({ ...MARKER, told: ["usr_other_owner"] }),
+      JSON.stringify({ ...MARKER, extra: true }),
+    ]) {
+      bucket.objects.set(key!, body);
+      expect(failure(await Effect.runPromiseExit(markers.read(MARKER)))).toContain(
+        '"reason":"unreadable"',
+      );
+    }
+  });
+
+  it("digests an owner's id under the mark's salt: another salt or another owner gives another digest", async () => {
+    const digest = await Effect.runPromise(ownerDigest(SALT, "usr_other_owner"));
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(digest).not.toContain("usr_other_owner");
+    expect(await Effect.runPromise(ownerDigest(SALT, "usr_other_owner"))).toBe(digest);
+    expect(await Effect.runPromise(ownerDigest(SALT, "usr_third_owner"))).not.toBe(digest);
+    const salt = newMarkerSalt();
+    expect(salt).toMatch(/^[0-9a-f]{32}$/);
+    expect(newMarkerSalt()).not.toBe(salt);
+    expect(await Effect.runPromise(ownerDigest(salt, "usr_other_owner"))).not.toBe(digest);
+  });
+
+  it("answers a bucket that fails or does not answer in time as a failure, never as told", async () => {
     const markers = r2OwnerNoticeMarkers(
       {
-        head: () => Promise.reject(new Error("r2 down")),
+        get: () => Promise.reject(new Error("r2 down")),
         put: () => new Promise(() => undefined),
       },
       { timeoutMs: 20 },
     );
-    expect(failure(await Effect.runPromiseExit(markers.seen(MARKER)))).toContain(
+    expect(failure(await Effect.runPromiseExit(markers.read(MARKER)))).toContain(
       '"reason":"failed"',
     );
     expect(failure(await Effect.runPromiseExit(markers.mark(MARKER)))).toContain(
       '"reason":"timeout"',
     );
     const hung = r2OwnerNoticeMarkers(
-      { head: () => new Promise(() => undefined), put: () => Promise.reject(new Error("no")) },
+      { get: () => new Promise(() => undefined), put: () => Promise.reject(new Error("no")) },
       { timeoutMs: 20 },
     );
-    expect(failure(await Effect.runPromiseExit(hung.seen(MARKER)))).toContain('"reason":"timeout"');
+    expect(failure(await Effect.runPromiseExit(hung.read(MARKER)))).toContain('"reason":"timeout"');
     expect(failure(await Effect.runPromiseExit(hung.mark(MARKER)))).toContain('"reason":"failed"');
+    // A body that cannot be read out in time is a failure too.
+    const slowBody = r2OwnerNoticeMarkers(
+      {
+        get: async () => ({ text: () => new Promise<string>(() => undefined) }),
+        put: async () => ({}),
+      },
+      { timeoutMs: 20 },
+    );
+    expect(failure(await Effect.runPromiseExit(slowBody.read(MARKER)))).toContain(
+      '"reason":"timeout"',
+    );
   });
 });

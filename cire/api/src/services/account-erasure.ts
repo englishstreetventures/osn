@@ -52,7 +52,8 @@
  * After a restore of both osn-api's and cire's databases, osn-api's next
  * deletion sweep calls the route again and takes the restored seat; the
  * route's hook then finds the mark it left in the deletion-record bucket and,
- * while the mark lasts, sends nothing (`lib/owner-notice-markers.ts`).
+ * while the mark lasts, tells no owner it already told
+ * (`lib/owner-notice-markers.ts`).
  *
  * **A payout account's holder, removing their Cire data.** The `host` scope
  * keeps an owner seat whose profile holds the Stripe account the wedding's
@@ -542,7 +543,7 @@ interface EraseInput {
    * Called as each wedding's batch commits, when it took the owner seat of the
    * profile holding that wedding's payout account and another owner remains
    * ({@link OwnedOutcome.payoutHolderLeft}): the internal route's notice to the
-   * remaining owners, once per wedding and account. Absent, nothing is sent,
+   * remaining owners, once to each per wedding and account. Absent, nothing is sent,
    * as a replay of recorded erasures after a database restore must call it
    * (englishstreetventures/osn#2541).
    */
