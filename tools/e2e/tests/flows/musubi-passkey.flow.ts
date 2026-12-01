@@ -1534,6 +1534,17 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     phoneRegister,
   );
 
+  // The session list osn-api answers once signed in again, read for its
+  // dates in the sessions step below.
+  type Listed = { isCurrent: boolean; signedInAt?: number; lastUsedAt: number | null };
+  let listed: Promise<{ sessions: Listed[] }> | undefined;
+  const onSessionList = (response: Response) => {
+    if (response.url() === securityReads[3] && response.request().method() === "GET") {
+      listed = response.json() as Promise<{ sessions: Listed[] }>;
+    }
+  };
+  page.on("response", onSessionList);
+
   // The Security tab is still the one open. Signed in again, it is a first
   // load: the cache went with the session that ended, so with its reads held
   // (the shell's recovery prompt's read with them) it draws its placeholders
@@ -1598,8 +1609,30 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   let sessionsAfterRecovery = false;
   let firstRow = "";
   let otherDevice = "";
+  let keptSignIn = false;
+  let rowDates = "";
   await flow.step("sessions: two, after Recovery codes, this device first", async () => {
     await expect(sessionRows).toHaveCount(2);
+    page.off("response", onSessionList);
+    // The other device is the sign-in the refused renewal left, renewed once
+    // since it signed in: its sign-in time stays before that renewal.
+    const other = (await listed)?.sessions.find((s) => !s.isCurrent);
+    keptSignIn =
+      typeof other?.signedInAt === "number" &&
+      other.lastUsedAt !== null &&
+      other.signedInAt < other.lastUsedAt;
+    // Each row's dates, the time of day written as {time}: the clocks tick in
+    // real time, so the minutes differ from run to run.
+    const datesOf = async (row: number) =>
+      (
+        await sessionRows
+          .nth(row)
+          .getByText(/^(Signed in|Last used|Never used)/)
+          .allTextContents()
+      )
+        .map((line) => line.replace(/\d{1,2}:\d{2}[\s\u202f]*[ap]\.?m\.?/gi, "{time}"))
+        .join(" · ");
+    rowDates = `${await datesOf(0)} | ${await datesOf(1)}`;
     sessionsAfterRecovery = await page
       .getByRole("heading", { name: "Recovery codes" })
       .evaluate(
@@ -1614,6 +1647,16 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   flow.check("sessions: the list follows Recovery codes", true, sessionsAfterRecovery);
   flow.check("sessions: this device first, tagged, with no Sign out", "true 0", firstRow);
+  flow.check(
+    "sessions: osn-api lists the other device's sign-in, kept across its renewal",
+    true,
+    keptSignIn,
+  );
+  flow.check(
+    "sessions: each row says when it signed in and was last used, in days with the time",
+    "Signed in today at {time} · Last used today at {time} | Signed in today at {time} · Last used today at {time}",
+    rowDates,
+  );
   await sessionsSurfaces(flow, page, sessionsPanel);
 
   const confirmSheet = page.getByRole("dialog", { name: "Sign out every other device?" });
