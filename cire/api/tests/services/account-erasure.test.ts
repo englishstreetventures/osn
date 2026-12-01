@@ -2153,6 +2153,63 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     expect(deleterOf(db, "w_other_account")).toBe(OTHER_ACCOUNT_PROFILE);
   });
 
+  it("deletes no wedding the person did not answer, even one left to them alone since the answers were read", async () => {
+    const db = makeDb();
+    wedding(db, "w1", [P, OTHER]);
+    // The other owner steps down between the route's read and this call's batch.
+    beforeStatement(db, /^update "weddings" set "deleted_at"/i, () => {
+      db.delete(weddingHosts)
+        .where(and(eq(weddingHosts.weddingId, "w1"), eq(weddingHosts.osnProfileId, OTHER)))
+        .run();
+    });
+    const unanswered = await run(
+      db,
+      accountErasureService.eraseWithOutcomes({
+        accountId: ACCOUNT,
+        profileIds: [P],
+        now: NOW,
+        scope: "all_but_payout",
+        answeredDeletes: new Set(),
+      }),
+    );
+    expect(unanswered.result).toEqual({ status: "not_finished" });
+    expect(weddingRow(db, "w1")?.deletedAt).toBeNull();
+    expect(seatsOf(db, "w1")).toEqual([{ profile: P, role: "owner" }]);
+    expect(liveWithNoOwner(db)).toEqual([]);
+
+    // Answered, the next call deletes it.
+    const answered = await run(
+      db,
+      accountErasureService.eraseWithOutcomes({
+        accountId: ACCOUNT,
+        profileIds: [P],
+        now: NOW,
+        scope: "all_but_payout",
+        answeredDeletes: new Set(["w1"]),
+      }),
+    );
+    expect(answered.result).toEqual({ status: "done", kept: [] });
+    expect(weddingRow(db, "w1")?.deletedAt).toEqual(NOW);
+  });
+
+  it("a seat that stops being held between the first read and the clean-up leaves the call not finished, and the next call takes it", async () => {
+    const db = makeDb();
+    wedding(db, "w_held", [P, OTHER]);
+    holdsAccount(db, "w_held", P);
+    // The holder hands money gifts over before the clean-up runs.
+    beforeStatement(db, /delete from "host_rsvp_notices"/i, () => {
+      db.update(registrySettings)
+        .set({ stripeAccountId: null, stripeConnectedByOsnProfileId: null })
+        .where(eq(registrySettings.weddingId, "w_held"))
+        .run();
+    });
+
+    expect((await operator(db)).result).toEqual({ status: "not_finished" });
+    expect(seatsHeldBy(db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+    expect((await operator(db)).result).toEqual({ status: "done", kept: [] });
+    expect(seatsHeldBy(db, P)).toEqual([]);
+  });
+
   it("a call at the cap stays inside the 50 D1 queries one Worker invocation may make", async () => {
     const db = makeDb();
     for (let i = 0; i < MAX_OWNED_WEDDINGS_PER_CALL; i += 1) wedding(db, `w${i}`, [P]);

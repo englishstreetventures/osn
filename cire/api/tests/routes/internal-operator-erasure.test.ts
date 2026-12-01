@@ -15,7 +15,7 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { CIRE_METRICS } from "../../src/metrics";
 import type { OsnRemovalBridge } from "../../src/services/osn-bridge";
-import { appRequest, failStatements, jsonBody } from "../test-helpers";
+import { appRequest, beforeStatement, failStatements, jsonBody } from "../test-helpers";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -325,6 +325,25 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
     expect((await post(h.app, { profileIds: [P], choices })).status).toBe(200);
   });
 
+  it("asks osn-api about at most four profiles at once", async () => {
+    let inFlight = 0;
+    let most = 0;
+    const slow: OsnRemovalBridge = {
+      ...bridge(),
+      resolveAccount: async () => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        inFlight -= 1;
+        return { ok: true, accountId: ACCOUNT };
+      },
+    };
+    const h = setup({ accountRemovalBridge: slow });
+    const twenty = Array.from({ length: 20 }, (_, i) => `usr_holder_${i}`);
+    expect((await post(h.app, { profileIds: twenty })).status).toBe(200);
+    expect(most).toBe(4);
+  });
+
   it("takes twenty profiles of one account, and counts a profile named twice once", async () => {
     const twenty = Array.from({ length: 20 }, (_, i) => `usr_holder_${i}`);
     const h = setup({ accounts: Object.fromEntries([P, ...twenty].map((id) => [id, ACCOUNT])) });
@@ -408,6 +427,24 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
         deleteActions: ["cire:wedding:w_sole"],
       }),
     ]);
+  });
+
+  it("keeps a wedding left to the account alone since its answers were read, and asks about it on the next call", async () => {
+    const h = setup({}, (db) => wedding(db, "w1", [P, OTHER]));
+    // The other owner steps down after the route's read, before the wedding's batch.
+    beforeStatement(h.db, /^update "weddings" set "deleted_at"/i, () => {
+      h.db.delete(weddingHosts).where(eq(weddingHosts.osnProfileId, OTHER)).run();
+    });
+    const first = await post(h.app, { profileIds: [P] });
+    expect(first.status).toBe(202);
+    expect(seatsOf(h.db, P)).toEqual([{ weddingId: "w1", role: "owner" }]);
+
+    const next = await post(h.app, { profileIds: [P] });
+    expect(next.status).toBe(409);
+    expect(await jsonBody(next)).toEqual({
+      error: "open_actions",
+      openActions: [{ id: "cire:wedding:w1", weddingId: "w1", name: "Wedding w1" }],
+    });
   });
 
   it("answering one of two weddings the account alone owns still refuses, naming the other", async () => {

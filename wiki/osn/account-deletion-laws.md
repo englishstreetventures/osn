@@ -8,7 +8,7 @@ related:
   - "[[cire-auth]]"
   - "[[dsar]]"
   - "[[cire-gift-payout-laws]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-02
 ---
 
 # Account deletion laws
@@ -86,7 +86,7 @@ The model makes one assumption the code does not state: one clock that never goe
 - **The compiler.** `model.mjs` comes from Bend's compiler, which Bend's README calls "99% AI-written and not yet fully audited". The agreement tests run the compiled module, so a compiler bug that changes a rule shows up there, not in the proofs.
 - **Races inside one call.** Each event is atomic in the model. What happens between one call's read and its batch is left to the service tests: a profile made between the soft delete's read and its batch is redacted but not held, as `requestErasure` says.
 - **D1.** The tests run on bun:sqlite, which runs a batch one statement at a time; D1's batch is atomic. `osn/api/tests/d1/` covers the D1 behaviour.
-- **What is not modelled.** Email; ARC and step-up; the route's handle confirmation, live-session check and step-up; pepper rotation ([[account-deletion#Handle holds]]); the `deleted_` handle prefix; an organisation's own handle, which the hard delete frees at once when it deletes the organisation; the decline of an inherited organisation; Pulse's and Zap's own erasure rules; cire's three-weddings-a-call cap and the 100-action preview cap; the legacy `host` seat role; a wedding restore's seven-day window; the gift-payout holds on a deleted wedding's purge.
+- **What is not modelled.** Email; ARC and step-up; the route's handle confirmation, live-session check and step-up; pepper rotation ([[account-deletion#Handle holds]]); the `deleted_` handle prefix; an organisation's own handle, which the hard delete frees at once when it deletes the organisation; the decline of an inherited organisation; Pulse's and Zap's own erasure rules; cire's three-weddings-a-call cap and the 100-action preview cap; the erasure's `host` scope ("Remove my Cire data") and `all_but_payout` scope (an operator's erasure of a payout account's holder, which keeps that owner seat and deletes only a wedding the person answered `delete` for, [[dsar#Erasing a payout account's holder by email]]), whose agreement test drives only the account's own scope; the legacy `host` seat role; a wedding restore's seven-day window; the gift-payout holds on a deleted wedding's purge.
 - **Cases not run.** The agreement tests run named boundary cases and fixed-seed traces (40 account traces, 60 requests, 40 organisations, 60 wedding traces). A disagreement on a case none of them reaches goes unseen.
 
 ## Running it

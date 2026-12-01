@@ -21,12 +21,14 @@ import type { OperatorErasureResult } from "../metrics";
 import { runCire } from "../observability";
 import {
   accountErasureService,
+  ACTION_ALL,
+  ACTION_PREFIX,
   erasureProgress,
   moneyGiftsPageOf,
 } from "../services/account-erasure";
 import { linkOrigin } from "../services/account-export";
 import { accountRemovalService, MAX_LISTED_HOLDS } from "../services/account-removal";
-import type { OsnRemovalBridge } from "../services/osn-bridge";
+import type { OsnAccountResolution, OsnRemovalBridge } from "../services/osn-bridge";
 
 /**
  * An operator erases a person's Cire data at their written request, all but
@@ -82,6 +84,9 @@ export const MIN_OPERATOR_ERASURE_SECRET_LENGTH = 32;
  */
 export const MAX_OPERATOR_PROFILE_IDS = 20;
 
+/** osn-api lookups one call has in flight at once. */
+const MAX_LOOKUPS_IN_FLIGHT = 4;
+
 const ProfileId = Schema.String.check(
   Schema.isMaxLength(64),
   Schema.isPattern(/^usr_[A-Za-z0-9_]+$/),
@@ -132,6 +137,22 @@ const BEARER = "Bearer ";
 const bearer = (header: string | null): string | null =>
   header?.startsWith(BEARER) ? header.slice(BEARER.length) : null;
 
+/**
+ * The weddings the person agreed to delete: every one, or those answered by
+ * id. The erasure deletes no other, so one left to the account alone since
+ * the answers were read is kept and asked about on the next call.
+ */
+const answeredDeletes = (body: {
+  readonly choices?: Readonly<Record<string, "delete">> | undefined;
+  readonly deleteEverything?: boolean | undefined;
+}): ReadonlySet<string> | "all" => {
+  const ids = Object.keys(body.choices ?? {});
+  if (body.deleteEverything === true || ids.includes(ACTION_ALL)) return "all";
+  return new Set(
+    ids.filter((id) => id.startsWith(ACTION_PREFIX)).map((id) => id.slice(ACTION_PREFIX.length)),
+  );
+};
+
 /** The one account every profile belongs to, or why there is none. */
 type Resolved =
   | { readonly ok: true; readonly accountId: string }
@@ -142,7 +163,13 @@ async function accountOf(
   profileIds: ReadonlyArray<string>,
 ): Promise<Resolved> {
   try {
-    const answers = await Promise.all(profileIds.map((id) => bridge.resolveAccount(id)));
+    // A few at a time: a Worker holds six connections open, and each lookup's
+    // own 5-second limit starts when it is called.
+    const answers: OsnAccountResolution[] = [];
+    for (let i = 0; i < profileIds.length; i += MAX_LOOKUPS_IN_FLIGHT) {
+      const batch = profileIds.slice(i, i + MAX_LOOKUPS_IN_FLIGHT);
+      answers.push(...(await Promise.all(batch.map((id) => bridge.resolveAccount(id)))));
+    }
     let accountId: string | null = null;
     for (const answer of answers) {
       if (!answer.ok) return { ok: false, result: "unknown_account" };
@@ -210,32 +237,17 @@ export const createInternalOperatorErasureRoutes = (
         Effect.gen(function* () {
           // Every wedding the account alone owns needs its answer, on the rows
           // as they stand now, as "Remove my Cire data" asks it.
-          const actions = yield* accountErasureService.preview({
-            profileIds,
-            deletesAt: Math.floor(Date.now() / 1000),
-            organiserOrigin,
-          });
+          const actions = yield* accountErasureService.soleOwnerChoices(profileIds);
           const unanswered = actions.filter(
             (action) => !body.deleteEverything && body.choices?.[action.id] !== "delete",
           );
           if (unanswered.length > 0) {
-            const { seats } = yield* accountRemovalService.seats(profileIds);
-            const names = new Map(seats.map((seat) => [seat.weddingId, seat.name]));
             yield* Effect.logInfo("operator erasure refused: open actions").pipe(
               Effect.annotateLogs({ unanswered: unanswered.length }),
             );
             return answer(set, 409, "open_actions", {
               error: "open_actions",
-              openActions: unanswered.map((action) => {
-                const weddingId = action.id.startsWith("cire:wedding:")
-                  ? action.id.slice("cire:wedding:".length)
-                  : null;
-                return {
-                  id: action.id,
-                  weddingId,
-                  name: weddingId === null ? null : (names.get(weddingId) ?? null),
-                };
-              }),
+              openActions: unanswered,
             });
           }
 
@@ -259,7 +271,15 @@ export const createInternalOperatorErasureRoutes = (
 
           const progress = erasureProgress();
           const { result } = yield* accountErasureService
-            .eraseWithOutcomes({ accountId, profileIds, scope: "all_but_payout" }, progress)
+            .eraseWithOutcomes(
+              {
+                accountId,
+                profileIds,
+                scope: "all_but_payout",
+                answeredDeletes: answeredDeletes(body),
+              },
+              progress,
+            )
             .pipe(
               // A failure, a defect or an interruption: what the call did
               // before it stopped, and the batch it had sent.

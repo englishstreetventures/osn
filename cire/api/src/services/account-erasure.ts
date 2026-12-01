@@ -158,8 +158,10 @@ const MAX_PAYOUT_ACTIONS = 20;
 /** Characters of a wedding's name a label quotes: the name's own write-time limit. */
 const MAX_NAME_IN_TEXT = 120;
 
-const ACTION_PREFIX = "cire:wedding:";
-const ACTION_ALL = "cire:weddings:all";
+/** A sole-owned wedding's action id: this, then the wedding's id. */
+export const ACTION_PREFIX = "cire:wedding:";
+/** The one action standing for every sole-owned wedding, past {@link MAX_PREVIEW_ACTIONS}. */
+export const ACTION_ALL = "cire:weddings:all";
 const PAYOUT_PREFIX = "cire:payout:";
 const PAYOUT_REST = "cire:payouts:rest";
 
@@ -500,6 +502,37 @@ function preview(
   }).pipe(Effect.withSpan("cire.account_deletion.preview"));
 }
 
+/** A wedding the account alone owns as an operator's erasure asks about it: its action id and name. */
+export interface SoleOwnerChoice {
+  readonly id: string;
+  /** Null for the one action standing for them all. */
+  readonly weddingId: string | null;
+  readonly name: string | null;
+}
+
+/**
+ * The questions of {@link preview}, with each wedding's name beside its action
+ * id rather than inside a label: what an operator's erasure refuses on and
+ * names to the operator. One statement.
+ */
+function soleOwnerChoices(
+  profileIds: ReadonlyArray<string>,
+): Effect.Effect<ReadonlyArray<SoleOwnerChoice>, AccountErasureError, DbService> {
+  return Effect.gen(function* () {
+    const db = yield* DbService;
+    const sole = yield* Effect.tryPromise({
+      try: () => Promise.resolve(soleOwnedQuery(db, profileIds).all()),
+      catch: (e) => new AccountErasureError({ reason: String(e) }),
+    });
+    if (sole.length > MAX_PREVIEW_ACTIONS) return [{ id: ACTION_ALL, weddingId: null, name: null }];
+    return sole.map((row) => ({
+      id: `${ACTION_PREFIX}${row.weddingId}`,
+      weddingId: row.weddingId,
+      name: row.name,
+    }));
+  }).pipe(Effect.withSpan("cire.account_deletion.preview"));
+}
+
 /**
  * What deleting the account of `profileIds` would leave open in cire, as
  * osn-api's preview asks: the sole-owner actions of {@link preview}, which the
@@ -561,6 +594,15 @@ interface EraseInput {
    */
   readonly scope?: "account" | "host" | "all_but_payout";
   /**
+   * The weddings the person answered `delete` for, or `all`: then no other
+   * wedding is deleted. One the account has come to own alone since its route
+   * read the answers (its other owner left) keeps the account's seats there,
+   * and the call answers `not_finished`, so the route's next read asks about
+   * it. Absent, every wedding left with no owner is deleted, as osn-api's
+   * account erasure does whatever was answered.
+   */
+  readonly answeredDeletes?: ReadonlySet<string> | "all";
+  /**
    * Called as each wedding's batch commits, when it took the owner seat of the
    * profile holding that wedding's payout account and another owner remains
    * ({@link OwnedOutcome.payoutHolderLeft}): the internal route's notice to the
@@ -592,6 +634,11 @@ interface EraseInput {
  * the wedding's payout account ({@link payoutHeldSeat}) stays, with its notice
  * row, under a guard in both deletes. The caller tells it stayed from the
  * seats the batch returns, against the owner seats its first read found.
+ *
+ * Without `mayDelete` (a wedding the person did not answer `delete` for), the
+ * wedding is never deleted, and its seats and notice rows go only while an
+ * owner outside the account remains; the seats left then answer the call
+ * `not_finished`.
  */
 function eraseOwnedWedding(
   weddingId: string,
@@ -599,6 +646,7 @@ function eraseOwnedWedding(
   profileIds: ReadonlyArray<string>,
   now: Date,
   keepHeldSeat: boolean,
+  mayDelete: boolean,
 ): Effect.Effect<OwnedOutcome | null, AccountErasureError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -609,6 +657,9 @@ function eraseOwnedWedding(
     // An owner seat of `profile` here that the holder rule keeps.
     const heldSeatOf = (profile: SQL) =>
       sql`EXISTS (SELECT 1 FROM ${weddingHosts} held_seat WHERE held_seat.wedding_id = ${weddingId} AND held_seat.osn_profile_id = ${profile} AND held_seat.role = 'owner' AND ${payoutHeldSeat(weddingId, profile, profileIds)})`;
+    // A wedding the person did not answer `delete` for is never deleted, and
+    // never left with no owner: its seats go only while another owner remains.
+    const seatsMayGo = mayDelete ? undefined : otherOwnerOn(weddingId, profileIds);
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
@@ -623,6 +674,7 @@ function eraseOwnedWedding(
                 eq(weddings.id, weddingId),
                 isNull(weddings.deletedAt),
                 sql`NOT ${otherOwnerOn(weddingId, profileIds)}`,
+                mayDelete ? undefined : sql`0`,
               ),
             )
             .returning({ id: weddings.id }),
@@ -635,6 +687,7 @@ function eraseOwnedWedding(
                 keepHeldSeat
                   ? sql`NOT ${heldSeatOf(outerColumn(hostRsvpNotices.osnProfileId))}`
                   : undefined,
+                seatsMayGo,
               ),
             ),
           db
@@ -647,6 +700,7 @@ function eraseOwnedWedding(
                 keepHeldSeat
                   ? sql`NOT ${heldSeatOf(outerColumn(weddingHosts.osnProfileId))}`
                   : undefined,
+                seatsMayGo,
               ),
             )
             // Whether the seat's profile holds the wedding's payout account,
@@ -1141,12 +1195,14 @@ function eraseWithOutcomes(
       progress.writing = { weddingId };
       // A batch that fails may have committed with its answer lost: it stays
       // the one being written, which the record lists as unsettled.
+      const answered = input.answeredDeletes;
       const outcome = yield* eraseOwnedWedding(
         weddingId,
         seats,
         input.profileIds,
         now,
         keepHeldSeat,
+        answered === undefined || answered === "all" || answered.has(weddingId),
       );
       progress.writing = null;
       if (outcome) outcomes.push(outcome);
@@ -1208,4 +1264,10 @@ function erase(input: EraseInput): Effect.Effect<ErasureResult, AccountErasureEr
   return eraseWithOutcomes(input).pipe(Effect.map(({ result }) => result));
 }
 
-export const accountErasureService = { preview, deletionPreview, erase, eraseWithOutcomes };
+export const accountErasureService = {
+  preview,
+  soleOwnerChoices,
+  deletionPreview,
+  erase,
+  eraseWithOutcomes,
+};
