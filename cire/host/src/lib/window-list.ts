@@ -164,6 +164,12 @@ export interface WindowList<T> {
   scrollBy: (delta: number) => void;
   /** The run of rows drawn around the screen, 0-based, and how many there are. */
   range: Accessor<{ first: number; last: number; count: number } | null>;
+  /**
+   * The stuck stack's foot, in px from the window's top, as last read (on
+   * mount, a change of width or of what sits above the box, and a change of
+   * layout): no layout is forced to read it.
+   */
+  foot: () => number;
 }
 
 /**
@@ -835,5 +841,6 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     reveal,
     scrollBy,
     range,
+    foot: () => footPx,
   };
 }

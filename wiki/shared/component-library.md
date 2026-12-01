@@ -976,7 +976,10 @@ scroll modes.
   narrower than its columns, since a clipped column is gone. Cire's RSVP and
   household tables use it under the host portal's stuck stack
   (`cire/host/DESIGN.md` §The stuck stack). A union type: `label` belongs to
-  box mode only.
+  box mode only. Page mode passes no other attribute to its `<table>`: a table
+  that draws only some of its rows sets `aria-rowcount` on it from its body
+  (`tbody.closest("table")`), as the RSVP table does, and removes it when its
+  body unmounts.
 
 `frame="none"` drops the box's border and radius, for a table inside something
 that already draws its edge. `Th srOnly` keeps a head in the table for

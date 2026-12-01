@@ -88,7 +88,7 @@ import {
 } from "../lib/rsvps-store";
 import { chromeFoot, scrollDelta, scrollToResults } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
-import { createWindowList, cssPx, type WindowList } from "../lib/window-list";
+import { createWindowList, type WindowList } from "../lib/window-list";
 import { flowSpacing, RangeLine } from "../lib/windowed-rows";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch, FilterSelect } from "./FilterField";
@@ -291,9 +291,10 @@ const SORT_CHOICES = [
 ] as const satisfies readonly { value: string; label: string; sort: RsvpSort | null }[];
 
 /** Where a stuck head row's bottom is, for a focused control's scroll margin:
- *  the top bar, the view bar, and the head row (`--rsvp-head-h`). */
+ *  the top bar, the view bar, and the head row (`--rsvp-head-h`), with room
+ *  for the focus ring above the control. */
 const ROW_SCROLL_MARGIN =
-  "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--rsvp-head-h))]";
+  "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--rsvp-head-h)+0.5rem)]";
 
 /** The stuck stack the table's rows pass under: the top bar, the view bar
  *  and the head row. */
@@ -374,6 +375,8 @@ function claimFocus(): FocusClaim {
 /** Likewise for the stacked rows on a phone, which have no head row. */
 const BLOCK_SCROLL_MARGIN =
   "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
+/** The stacked replies' frame, loaded or as their outline. */
+const BLOCK_FRAME = `border-border flex flex-col rounded-sm border ${BLOCK_SCROLL_MARGIN}`;
 
 /** Identifies the row being edited (event + guest) so only one form is open. */
 interface EditTarget {
@@ -1361,7 +1364,7 @@ export default function RsvpView(props: RsvpViewProps) {
   /** The head row's offset: under the top bar and the view bar. */
   // A fixed height, so the stack a row passes under is a sum of tokens, never
   // a guess (DESIGN.md §The stuck stack): the hairline under it counted in.
-  const HEAD_TOP = "top-[calc(var(--chrome-h)+var(--bar-h,0px))] h-(--rsvp-head-h) align-middle";
+  const HEAD_TOP = "top-[calc(var(--chrome-h)+var(--bar-h,0px))] h-(--rsvp-head-h)";
 
   return (
     <div class="flex flex-col gap-8">
@@ -1629,8 +1632,7 @@ export default function RsvpView(props: RsvpViewProps) {
     const spacing = flowSpacing(list, (item) => item.key);
 
     let boxEl: HTMLElement | undefined;
-    const foot = () =>
-      boxEl?.parentElement ? cssPx(table ? TABLE_STACK : BLOCK_STACK, boxEl.parentElement) : 0;
+    const foot = list.foot;
     const handle = { list, items, box: () => boxEl, foot };
     replies = handle;
     onCleanup(() => {
@@ -1656,8 +1658,8 @@ export default function RsvpView(props: RsvpViewProps) {
         for (const child of boxEl.children) {
           const key = child.getAttribute("data-row-key");
           if (key === null || key.endsWith("/editor")) continue;
-          const top = child.getBoundingClientRect().top;
-          if (child.getBoundingClientRect().bottom > line + 0.5) {
+          const { top, bottom } = child.getBoundingClientRect();
+          if (bottom > line + 0.5) {
             hold = { key, top };
             return;
           }
@@ -1751,7 +1753,7 @@ export default function RsvpView(props: RsvpViewProps) {
           // oxlint-disable-next-line jsx-a11y/no-redundant-roles
           role="list"
           aria-label={`Replies for ${p.section().event.name}`}
-          class={`border-border flex flex-col rounded-sm border [overflow-anchor:none] ${BLOCK_SCROLL_MARGIN}`}
+          class={`${BLOCK_FRAME} [overflow-anchor:none]`}
         >
           <For each={list.rows()}>
             {(item) => (
@@ -1907,10 +1909,7 @@ export default function RsvpView(props: RsvpViewProps) {
    */
   function renderBlocks(section: () => NonNullable<ReturnType<typeof selected>>) {
     return (
-      <ul
-        aria-label={`Replies for ${section().event.name}`}
-        class={`border-border flex flex-col rounded-sm border ${BLOCK_SCROLL_MARGIN}`}
-      >
+      <ul aria-label={`Replies for ${section().event.name}`} class={BLOCK_FRAME}>
         <For each={section().visible()}>{(row) => guestBlock(section().event.id, row)}</For>
       </ul>
     );

@@ -3012,6 +3012,19 @@ describe("the replies draw near the screen", () => {
         document.activeElement === (reply(firstIndex - 1) && replyButton(reply(firstIndex - 1)!)),
         `${document.activeElement?.getAttribute("aria-label")}`,
       );
+      // From a guest at the stack's foot, Shift+Tab reaches one under the
+      // stuck stack, which the page brings out with its focus ring (2px at a
+      // 2px offset) clear of the stack.
+      await bringReply(150);
+      replyButton(reply(150)!).focus({ preventScroll: true });
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await frames(2);
+      const ring = rect(document.activeElement!).top - 4;
+      expectPass(
+        `rsvps shift-tab ${width}: the focused reply's ring is below the stuck stack`,
+        ring >= replyLine() - 0.5,
+        `${ring} vs ${replyLine()}`,
+      );
     });
   }
 
