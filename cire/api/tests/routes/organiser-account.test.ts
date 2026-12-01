@@ -1351,6 +1351,23 @@ describe("a host's removal of their Cire data: the deletion record", () => {
     }
   });
 
+  it("finishes with a wedding the person alone owned and deleted already, which needs no answer", async () => {
+    const h = await setup();
+    insertWedding(h.db, {
+      id: "w_gone",
+      slug: "slug-w_gone",
+      displayName: "Gone",
+      owners: [P],
+      createdAt: new Date(Date.now() - 2 * 86_400_000),
+      deletedAt: new Date(Date.now() - 86_400_000),
+    });
+    // Four owned weddings: three a call, then the rest.
+    const cookie = await confirmation(h);
+    expect((await remove(h, cookie, ANSWERS)).status).toBe(202);
+    expect((await remove(h, cookie, ANSWERS)).status).toBe(200);
+    expect(seatsOf(h.db, "w_gone")).toEqual([]);
+  });
+
   it("keeps a wedding left to the account alone since the answers were read, and asks about it on the next call", async () => {
     const h = await setup();
     // The other owner of w_shared steps down after the removal's read,

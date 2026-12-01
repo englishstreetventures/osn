@@ -2156,6 +2156,7 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
   it("deletes no wedding the person did not answer, even one left to them alone since the answers were read", async () => {
     const db = makeDb();
     wedding(db, "w1", [P, OTHER]);
+    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
     // The other owner steps down between the route's read and this call's batch.
     beforeStatement(db, /^update "weddings" set "deleted_at"/i, () => {
       db.delete(weddingHosts)
@@ -2176,6 +2177,10 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     expect(weddingRow(db, "w1")?.deletedAt).toBeNull();
     expect(seatsOf(db, "w1")).toEqual([{ profile: P, role: "owner" }]);
     expect(liveWithNoOwner(db)).toEqual([]);
+    // The kept seat keeps its notice row.
+    expect(db.select({ p: hostRsvpNotices.osnProfileId }).from(hostRsvpNotices).all()).toEqual([
+      { p: P },
+    ]);
 
     // Answered, the next call deletes it.
     const answered = await run(
@@ -2191,6 +2196,32 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     expect(answered.result).toEqual({ status: "done", kept: [] });
     expect(weddingRow(db, "w1")?.deletedAt).toEqual(NOW);
   });
+
+  it.each(["all_but_payout", "host"] as const)(
+    "in the %s scope, a deleted wedding the account owned alone loses its seats though no one answered for it",
+    async (scope) => {
+      const db = makeDb();
+      const deletedAt = new Date(NOW.getTime() - DAY_S * 1000);
+      wedding(db, "w_deleted", [P], { deletedAt });
+      db.insert(hostRsvpNotices)
+        .values({ weddingId: "w_deleted", osnProfileId: P, updatedAt: NOW })
+        .run();
+      const { result } = await run(
+        db,
+        accountErasureService.eraseWithOutcomes({
+          accountId: ACCOUNT,
+          profileIds: [P],
+          now: NOW,
+          scope,
+          answeredDeletes: new Set(),
+        }),
+      );
+      expect(result.status).toBe("done");
+      expect(seatsOf(db, "w_deleted")).toEqual([]);
+      expect(db.select().from(hostRsvpNotices).all()).toEqual([]);
+      expect(weddingRow(db, "w_deleted")?.deletedAt).toEqual(deletedAt);
+    },
+  );
 
   it("a seat that stops being held between the first read and the clean-up leaves the call not finished, and the next call takes it", async () => {
     const db = makeDb();

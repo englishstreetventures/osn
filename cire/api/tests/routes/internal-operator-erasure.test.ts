@@ -460,6 +460,22 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
     });
   });
 
+  it("finishes with a wedding the account alone owned and deleted already, which needs no answer", async () => {
+    const h = setup({}, (db) => {
+      insertWedding(db, {
+        id: "w_gone",
+        slug: "slug-w_gone",
+        displayName: "Wedding w_gone",
+        owners: [P],
+        createdAt: new Date(NOW.getTime() - 60 * DAY_MS),
+        deletedAt: new Date(NOW.getTime() - DAY_MS),
+      });
+    });
+    const res = await post(h.app, { profileIds: [P] });
+    expect(res.status).toBe(200);
+    expect(seatsOf(h.db, P)).toEqual([]);
+  });
+
   it("answering one of two weddings the account alone owns still refuses, naming the other", async () => {
     const h = setup({}, (db) => {
       wedding(db, "w_sole_a", [P]);

@@ -653,8 +653,8 @@ interface EraseInput {
  *
  * Without `mayDelete` (a wedding the person did not answer `delete` for), the
  * wedding is never deleted, and its seats and notice rows go only while an
- * owner outside the account remains; the seats left then answer the call
- * `not_finished`.
+ * owner outside the account remains, or once the wedding is deleted already;
+ * the seats left then answer the call `not_finished`.
  */
 function eraseOwnedWedding(
   weddingId: string,
@@ -674,8 +674,11 @@ function eraseOwnedWedding(
     const heldSeatOf = (profile: SQL) =>
       sql`EXISTS (SELECT 1 FROM ${weddingHosts} held_seat WHERE held_seat.wedding_id = ${weddingId} AND held_seat.osn_profile_id = ${profile} AND held_seat.role = 'owner' AND ${payoutHeldSeat(weddingId, profile, profileIds)})`;
     // A wedding the person did not answer `delete` for is never deleted, and
-    // never left with no owner: its seats go only while another owner remains.
-    const seatsMayGo = mayDelete ? undefined : otherOwnerOn(weddingId, profileIds);
+    // never left live with no owner: its seats go only while another owner
+    // remains, or once it is deleted already.
+    const seatsMayGo = mayDelete
+      ? undefined
+      : sql`(${otherOwnerOn(weddingId, profileIds)} OR NOT EXISTS (SELECT 1 FROM ${weddings} kept_wedding WHERE kept_wedding.id = ${weddingId} AND kept_wedding.deleted_at IS NULL))`;
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
@@ -1130,7 +1133,11 @@ function eraseWithOutcomes(
     readonly owned: ReadonlyArray<OwnedOutcome>;
     /** Weddings a seat below owner went from, on the call that ran the clean-up. */
     readonly lowerSeatWeddings: ReadonlyArray<string>;
-    /** Weddings whose holder's owner seat a host's removal kept. Empty for every other scope. */
+    /**
+     * Weddings where a host's removal kept an owner seat it found: the
+     * holder's, or one on a wedding left to the account alone unanswered.
+     * Empty for every other scope.
+     */
     readonly payoutHeld: ReadonlyArray<string>;
   },
   AccountErasureError,
@@ -1230,8 +1237,9 @@ function eraseWithOutcomes(
         yield* input.onPayoutHolderLeft(weddingId);
       }
       // An owner seat the first read found that the batch did not take: the
-      // holder rule kept it. One another request took in between reads the
-      // same, and costs only the portal's next call; the deletion record
+      // holder rule kept it, or the wedding was left to the account alone
+      // with no `delete` answer. One another request took in between reads
+      // the same, and costs only the portal's next call; the deletion record
       // lists the seats that went, not this. Matched by profile (one seat per
       // profile on a wedding), so a seat whose role changed in between counts
       // by the role the first read saw. An operator's erasure keeps the seat

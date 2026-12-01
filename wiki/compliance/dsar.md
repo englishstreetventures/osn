@@ -560,18 +560,20 @@ below under their own Cloudflare login; an agent never does.
 1. **Find the account's profiles.** Save the address the request came from,
    exactly as written, in a file with an editor (`~/cire-erasure.address`),
    never typed into a command: an address can carry quotes. Turn it into hex,
-   lower case first, and look the account up by that hex on osn's production
-   database, so nothing in the address reaches the query as SQL:
+   trimmed and lower-cased as osn-api stores it (`trim().toLowerCase()`), and
+   look the account up by that hex on osn's production database, so nothing in
+   the address reaches the query as SQL:
 
    ```bash
-   tr 'A-Z' 'a-z' < ~/cire-erasure.address | tr -d '\n' | xxd -p | tr -d '\n' | tr 'a-f' 'A-F'
+   bun -e 'const a = (await Bun.file(`${Bun.env.HOME}/cire-erasure.address`).text()).trim().toLowerCase(); console.log(Buffer.from(a).toString("hex").toUpperCase())'
    cd osn/api && bunx wrangler d1 execute osn-db-prod --remote --env production --command \
      "SELECT a.email, u.handle, u.id FROM users u JOIN accounts a ON a.id = u.account_id WHERE hex(a.email) = '<the hex>' AND a.deleted_at IS NULL"
    ```
 
    Check that every row's `email` is the request's address. Each row is one
-   profile id; the call names every one. No row: the account is gone, or in
-   its deletion window, whose erasure reaches Cire at its end.
+   profile id; the call names every one. No row: first check the saved address
+   against the request character by character; then the account is gone, or
+   in its deletion window, whose erasure reaches Cire at its end.
 2. **Put a fresh secret on the Worker for this run**, in files outside the
    repository that only you can read. It never goes in a command line or a
    shell history, and the route answers 503 without it:
@@ -598,7 +600,8 @@ below under their own Cloudflare login; an agent never does.
      with `"choices":{"cire:wedding:<id>":"delete"}` for each agreed wedding, or
      `"deleteEverything":true` when they agreed to all. A wedding the account
      comes to own alone during a call (its other owner leaves) is kept, the
-     call answers 202, and the next call names it here.
+     call answers 202, and the next call names it here. A wedding already
+     deleted needs no answer: its seats go.
    - **202 `not_finished`**: more than three owned weddings, more than 200
      seats below owner, or a wedding to ask about. Call again with the same
      body until it answers 200 or 409.
@@ -617,8 +620,9 @@ below under their own Cloudflare login; an agent never does.
 4. **Take the secret off**, the same day:
    `bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production`
    from `cire/api`, then `rm ~/cire-erasure.secret ~/cire-erasure.header ~/cire-erasure.address`.
-   A production release refuses cire-api while the secret is on it
-   ([[production-deploy#3.2 cire-api (Cloudflare Worker)]]).
+   A production release that ships cire-api refuses while the secret is on
+   it, which holds back the whole release; a release that leaves cire-api out
+   does not look ([[production-deploy#3.2 cire-api (Cloudflare Worker)]]).
 5. **Answer the person**, as [[#Refusals]] asks of a request met in part:
    what was erased; each kept wedding by name, and why its seat was kept — they
    connected the account its money gifts are paid into, and the owner decided
