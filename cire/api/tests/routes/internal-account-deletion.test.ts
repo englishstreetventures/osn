@@ -1350,8 +1350,9 @@ describe("the remaining owners' email, after a restore", () => {
     expect(status).toBe(200);
     expect(records.records()).toEqual([expect.objectContaining({ outcome })]);
     expect(told()).toEqual([["registry-payout-holder-erased", addressOf(OTHER)]]);
+    // The first read, and the read again before the write.
     expect({ read: await counted("read"), write: await counted("write") }).toEqual({
-      read: before.read + 1,
+      read: before.read + 2,
       write: before.write + 1,
     });
 
@@ -1370,6 +1371,7 @@ describe("the remaining owners' email, after a restore", () => {
 
     const markerSpans = spans.filter((span) => span.name.startsWith("cire.ownerNotice.marker."));
     expect(markerSpans.map((span) => span.name).toSorted()).toEqual([
+      "cire.ownerNotice.marker.read",
       "cire.ownerNotice.marker.read",
       "cire.ownerNotice.marker.write",
     ]);
@@ -1411,15 +1413,15 @@ describe("the remaining owners' email, after a restore", () => {
   });
 
   it("a marker store that throws instead of failing ends only the notice, logged by its tag", async () => {
-    // A store that breaks its own interface throws before the mark call can
-    // catch it; the notice's own edge stops it.
+    // A store that breaks its own interface throws as the write is asked of
+    // it, before the mark call can catch it; the notice's own edge stops it.
     const throwing = {
-      read: () => {
+      read: () => Effect.succeed(null),
+      mark: () => {
         throw new Error("marker store threw for usr_erased");
       },
-      mark: () => Effect.void,
     } as OwnerNoticeMarkerStore;
-    const { app, records } = restorable([P, OTHER], { ownerNoticeMarkers: throwing });
+    const { app, records, told } = restorable([P, OTHER], { ownerNoticeMarkers: throwing });
     let status = 0;
     const logs = await captureLogs(async () => {
       status = await erase(app);
@@ -1432,7 +1434,14 @@ describe("the remaining owners' email, after a restore", () => {
     expect(failed).toContain("kind: payout_holder_erased");
     expect(failed).toContain("error: defect");
     expect(failed).not.toContain("w1");
-    for (const named of [P, OTHER, "acc_erased"]) expect(logs).not.toContain(named);
+    // The email went before the write was asked for.
+    expect(told()).toEqual([["registry-payout-holder-erased", addressOf(OTHER)]]);
+    const lines = logs
+      .split(/\n(?=\[\d{2}:\d{2}:\d{2}\.\d{3}\])/)
+      .filter((line) => !line.includes("[email:log]"));
+    for (const named of [P, OTHER, "acc_erased"]) {
+      for (const line of lines) expect(line).not.toContain(named);
+    }
   });
 
   it("with no marker store given, the owners are still told and the gap is logged", async () => {

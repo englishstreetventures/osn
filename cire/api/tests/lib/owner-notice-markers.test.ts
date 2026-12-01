@@ -70,7 +70,7 @@ describe("owner-notice markers", () => {
       { ...MARKER, told: ["usr_other_owner"] },
       { ...MARKER, told: ["owner@example.test"] },
       { ...MARKER, salt: "not a salt" },
-      { ...MARKER, told: Array.from({ length: 101 }, () => TOLD) },
+      { ...MARKER, told: Array.from({ length: 501 }, () => TOLD) },
     ]) {
       const marked = await Effect.runPromiseExit(markers.mark(bad));
       expect(failure(marked)).toContain('"_tag":"OwnerNoticeMarkerError"');
@@ -89,6 +89,14 @@ describe("owner-notice markers", () => {
     );
     expect(failure(extra)).toContain('"reason":"refused"');
     expect(bucket.calls).toEqual([]);
+  });
+
+  it("holds up to 500 owners told", async () => {
+    const bucket = recordingBucket();
+    const markers = r2OwnerNoticeMarkers(bucket);
+    const full = { ...MARKER, told: Array.from({ length: 500 }, () => TOLD) };
+    await Effect.runPromise(markers.mark(full));
+    expect(await Effect.runPromise(markers.read(full))).toEqual(full);
   });
 
   it("keys each wedding and account apart, under a key that names neither, and reads back what it wrote", async () => {
@@ -137,7 +145,8 @@ describe("owner-notice markers", () => {
 
   it("digests an owner's id under the mark's salt: another salt or another owner gives another digest", async () => {
     const digest = await Effect.runPromise(ownerDigest(SALT, "usr_other_owner"));
-    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    // The formula the compliance pages state: SHA-256 of `<salt>:<profile id>`.
+    expect(digest).toBe("2c80e390017a111553927b5d2262f3cfaff6b6ac726cc23512cf5c925badd320");
     expect(digest).not.toContain("usr_other_owner");
     expect(await Effect.runPromise(ownerDigest(SALT, "usr_other_owner"))).toBe(digest);
     expect(await Effect.runPromise(ownerDigest(SALT, "usr_third_owner"))).not.toBe(digest);

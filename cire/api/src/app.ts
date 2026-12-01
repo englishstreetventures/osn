@@ -558,8 +558,9 @@ export interface AppOptions {
   deletionRecords?: DeletionRecordStore;
   /**
    * Where the email to a wedding's remaining owners, when an account erasure
-   * takes their payout account's holder, is marked sent, so a restore of the
-   * database cannot send it twice (`lib/owner-notice-markers.ts`): the same
+   * takes their payout account's holder, is marked with each owner told, so a
+   * restore of the database cannot tell an owner twice
+   * (`lib/owner-notice-markers.ts`): the same
    * bucket as `deletionRecords` on Workers, memory on the Bun entry. Absent,
    * each such email goes unguarded and logs it.
    */

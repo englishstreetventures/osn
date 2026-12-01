@@ -655,8 +655,9 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
      * owner a restore seats again, whom the first send never reached, is told
      * by the next call, and no owner told is told twice. A mark that cannot be
      * read is no reason to keep the owners from hearing, so every owner is
-     * mailed and a fresh mark written; one that cannot be written costs at most
-     * one more copy each after a restore. Neither failure reaches the erasure,
+     * mailed; the mark is read once more before the write and added to when it
+     * is there, and written afresh only when it still cannot be read. One that
+     * cannot be written costs at most one more copy each after a restore. Neither failure reaches the erasure,
      * and no line or span here names an id.
      */
     payoutHolderErased(input: {
@@ -672,11 +673,11 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
        * included, is logged by its reason alone (`defect` for a crash) and
        * answered with `orElse`.
        */
-      const markerCall = <A>(
+      const markerCall = <A, B>(
         op: OwnerNoticeMarkerOp,
         call: Effect.Effect<A, OwnerNoticeMarkerError>,
-        orElse: A,
-      ) =>
+        orElse: B,
+      ): Effect.Effect<A | B> =>
         call.pipe(
           Effect.tap(() => Effect.sync(() => metricOwnerNoticeMarkerCall(op, "ok"))),
           Effect.catchCause((cause) => {
@@ -690,8 +691,15 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           }),
           Effect.withSpan(`cire.ownerNotice.marker.${op}`, { attributes: { kind } }),
         );
+      // Built on each run, so a store that throws does so inside the notice.
+      const readMark = markerCall(
+        "read",
+        Effect.suspend(() => input.markers.read(markId)),
+        "unread" as const,
+      );
       return Effect.gen(function* () {
-        const kept = yield* markerCall("read", input.markers.read(markId), null);
+        const first = yield* readMark;
+        const kept = first === "unread" ? null : first;
         const salt = kept?.salt ?? newMarkerSalt();
         const told = new Set(kept?.told ?? []);
         // Each owner's digest under the mark's salt, worked out once.
@@ -724,10 +732,24 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
           }),
         );
         if (delivery.sentTo.length === 0) return;
-        for (const owner of delivery.sentTo) told.add(digests.get(owner)!);
+        // A first read that failed may have hidden a mark: read once more and,
+        // if one is there, add to it under its own salt rather than write over
+        // the owners it holds.
+        const again = first === "unread" ? yield* readMark : null;
+        const base = again !== null && again !== "unread" ? again : { salt, told: [...told] };
+        const next = new Set(base.told);
+        for (const owner of delivery.sentTo) {
+          next.add(base.salt === salt ? digests.get(owner)! : yield* ownerDigest(base.salt, owner));
+        }
         yield* markerCall(
           "write",
-          input.markers.mark({ v: 1, ...markId, at: Date.now(), salt, told: [...told].toSorted() }),
+          input.markers.mark({
+            v: 1,
+            ...markId,
+            at: Date.now(),
+            salt: base.salt,
+            told: [...next].toSorted(),
+          }),
           undefined,
         );
       }).pipe(

@@ -16,10 +16,10 @@
  * its first write, and, for each owner a copy went to, the SHA-256 of
  * `<salt>:<profile id>`; anything else is refused before the bucket is asked.
  * The salt is the mark's own, so one owner's digest differs from mark to mark
- * and no two marks can be joined on an owner; no key is needed, since the
- * records beside the marks hold account and profile ids as they are. The
- * bucket's lifecycle rule deletes a mark 31 days after its last write, as it
- * does a record.
+ * and no table of digests serves two marks. The salt is not a secret, so the
+ * digests are pseudonymous: the bucket must be held as close as cire's
+ * database, whose `wedding_hosts` lists every owner. The bucket's lifecycle
+ * rule deletes a mark 31 days after its last write, as it does a record.
  *
  * Workers-safe: no `node:*` import.
  */
@@ -33,8 +33,14 @@ const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/));
 const Hex = (length: number) =>
   Schema.String.check(Schema.isPattern(new RegExp(`^[0-9a-f]{${length}}$`)));
 
-/** Owners one mark can hold: twice a wedding's hosts cap (`MAX_HOSTS_PER_WEDDING`, 50). */
-const MAX_TOLD = 100;
+/**
+ * Owners one mark can hold. `told` gathers every owner reached across the
+ * calls of the mark's life, and each write starts its 31 days again; a wedding
+ * holds at most 50 hosts at a time (`MAX_HOSTS_PER_WEDDING`), so this is ten
+ * full turnovers. A write past it is refused and logged, which costs at most
+ * one more copy each after a restore.
+ */
+const MAX_TOLD = 500;
 
 const OwnerNoticeMarkerSchema = Schema.Struct({
   v: Schema.Literal(1),

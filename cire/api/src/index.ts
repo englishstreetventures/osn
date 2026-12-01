@@ -576,8 +576,9 @@ const handler: ExportedHandler<Env> = {
         deletionRecords: env.DELETION_RECORDS
           ? r2DeletionRecordStore(env.DELETION_RECORDS)
           : missingDeletionRecordStore(),
-        // The same bucket keeps the marks that an erased payout holder's
-        // co-owners were told, so a D1 restore cannot tell them twice.
+        // The same bucket keeps, per wedding, a mark of each co-owner told that
+        // an erased account held the payout account, so a D1 restore cannot
+        // tell any of them twice.
         ownerNoticeMarkers: env.DELETION_RECORDS
           ? r2OwnerNoticeMarkers(env.DELETION_RECORDS)
           : missingOwnerNoticeMarkers(),
