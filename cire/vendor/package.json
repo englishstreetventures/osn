@@ -28,7 +28,7 @@
     "@shared/toast": "workspace:*",
     "@shared/ui": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
-    "astro": "7.4.13",
+    "astro": "7.4.12",
     "solid-js": "^1.9.18",
     "tailwindcss": "^4.3.3"
   },
@@ -41,7 +41,7 @@
     "@testing-library/jest-dom": "^7.0.1",
     "@vitest/browser-playwright": "5.1.0",
     "happy-dom": "^21.0.4",
-    "playwright": "1.65.1",
+    "playwright": "1.64.1",
     "typescript": "7.1.0-beta",
     "vite": "8.3.8",
     "vite-plugin-solid": "^2.11.14",
