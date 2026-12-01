@@ -707,10 +707,41 @@ wrong once on the way to the households, and the helper handles it:
   from the old position, and the correction undoes the move. A search that
   brings the list back to the stack's foot calls the list's `scrollBy`, which
   issues the scroll as the library's own.
+- **Aim a scroll from what the frame will paint, and tell the library where
+  the page went.** `reveal` (a change of layout, an edit held, a card brought
+  to focus) runs inside a Solid update, and a scroll aimed there can be
+  painted one frame out of place. Three things do it, each red on its own in
+  the per-frame tests:
+  - rows queued to measure in a microtask were measured after the write, and
+    the library applies no correction while its own write is unread, so their
+    errors moved the rows but not the page;
+  - the options the library lays rows out from — a layout's first fitted
+    estimate (a new `getItemKey`) and a list top the layout moved — reach it
+    only once the update is done, after the write;
+  - the library reads the page's offset from the next scroll event, so until
+    then it draws the rows its old offset points at in the new layout (on a
+    narrower panel, rows far above the reader, and none where the reader is),
+    measures them with its write unread, and their errors move the reader's
+    row.
+
+  So `reveal` measures the queued rows first, hands `scrollMargin`,
+  `getItemKey` and `scrollPaddingStart` over with `setOptions` at once, writes,
+  and then reports the page's offset through the `observeElementOffset`
+  callback the list wraps round `observeWindowOffset`, which the library reads
+  as its own write read back. It reports only when the page is where the
+  write aimed it: on iOS the library can hold a write back during a fling,
+  and then the scroll event must say where the page went. A test sees the
+  frame out of place only with a reader that runs first in every frame,
+  started before the change, and the change made inside a frame's callbacks
+  (`everyFrame` in `GuestsStack.browser.test.tsx`): a read after
+  `await frames(1)` runs after the library's own correction.
 - **Place rows with `top`, in list order.** A `transform` makes each row a
   containing block for the bar that sticks inside it; list order keeps Tab in
   screen order. The row holding focus and its neighbours stay drawn, and print
   draws every row with the box at `height: auto` and the rows static.
+  [`WindowedRows`](../../cire/host/src/lib/windowed-rows.tsx) draws the box and
+  the screen reader's range line for both lists, so they say and print the
+  same; each row draws its own element, placed by `WINDOW_ROW`.
 - **Measure nothing for print.** Print reads no place from the library, and
   each row measured makes the library place every row after it again: 300 rows
   measured one at a time is 300 passes over the list before the print dialog
@@ -722,7 +753,8 @@ wrong once on the way to the households, and the helper handles it:
   neither the stuck stack's foot nor the list's top. Watch the elements above
   the list and the page's width, and leave a change of the page's height alone:
   reading the foot with a probe costs two forced layouts, and the page grows
-  with every row first measured.
+  with every row first measured. The foot is read again on each change of
+  layout too, and `reveal` aims from the value held, not a probe of its own.
 - **Keep a menu's row without counting on focus.** A click on a button need not
   focus it (Safari's does not), so the row whose menu is open stays drawn by
   the menu, until focus is back on its trigger, not by focus alone.
@@ -763,14 +795,18 @@ more things hold:
   drawn for the first time is never marked: its first measurement must still
   move the page when it lands above the reader, or the list jumps as the page
   scrolls up.
-- **Focus a row once the page has come to rest.** `reveal` returns a promise
-  that settles when the row is drawn and a frame finds it, and the page, where
-  the frame before did. The caller focuses then, and the browser's own scroll
-  places the field by its scroll margins; the library takes that scroll as
-  the reader's and stops moving the page for the reveal. While the promise is
-  pending, a wheel, touch, press or key from the reader cancels the focus, so a
-  reader who scrolls away as the row arrives is not pulled back to it. A row
-  drawn already is focused at once. `onRowAdded` hands each row to the caller
+- **Focus a row once the page has come to rest.** `reveal(index, offset, {
+  settle: true, signal })` returns a promise that settles when the row is
+  drawn and a frame finds it, and the page, where the frame before did. The
+  wait reads the page every frame, so only a caller that acts on it asks for
+  it; a plain `reveal` scrolls and returns nothing. The caller focuses then,
+  and the browser's own scroll places the field by its scroll margins; the
+  library takes that scroll as the reader's and stops moving the page for the
+  reveal. While the promise is pending, a wheel, touch, press or key from the
+  reader cancels the focus, so a reader who scrolls away as the row arrives is
+  not pulled back to it, and however the focus ends the editor aborts
+  `signal`, which ends the wait on the next frame. A row drawn already is
+  focused at once. `onRowAdded` hands each row to the caller
   as it enters the box, to restore what the browser dropped when it left, such
   as a table's sideways scroll.
 
