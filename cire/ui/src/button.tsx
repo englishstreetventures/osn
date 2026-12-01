@@ -1,5 +1,5 @@
 import type { SafeProps } from "@shared/ui/ui/props";
-import { children, type JSX, splitProps } from "solid-js";
+import { children, createSignal, type JSX, onCleanup, splitProps } from "solid-js";
 
 import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
 
@@ -84,6 +84,31 @@ export type ButtonVariant =
   | "bareDanger";
 export type ButtonSize = "sm" | "md" | "lg" | "form" | "swatch" | "icon";
 
+/**
+ * The press: while a pointer or a held Space presses the button (`:active`),
+ * or a held Enter does (`data-enter-press`, which {@link Button} sets, since
+ * Chromium gives Enter no `:active`), it scales to 0.97, and eases back
+ * when let go, both on `--dur-fast` and `--ease-out` ({@link MOTION},
+ * {@link CHOICE_MOTION}). Every variant presses.
+ *
+ * Not while it is `disabled`, nor while it says it is unavailable
+ * (`aria-disabled`) or busy (`aria-busy`): both keep keyboard focus, so Space
+ * still reaches `:active` on them. And not at all under
+ * `prefers-reduced-motion: reduce`: the apps' reduced-motion switch zeroes
+ * durations only, which would still let the scale land at once, so the rule
+ * sits behind `motion-safe:`.
+ *
+ * It sets `scale`, not `transform`, so a transform a call site sets is never
+ * overwritten: the two compose. The guards sit inside `base:`, so the whole
+ * selector has zero specificity and a caller's plain class still wins, as with
+ * every other default here. Not `data-pressed`: Kobalte's toggle button sets
+ * that while it is on, and a trigger dressed with {@link buttonClass} would
+ * stay pressed.
+ */
+const PRESS =
+  "motion-safe:active:not-disabled:not-aria-disabled:not-aria-busy:base:scale-97 " +
+  "motion-safe:data-enter-press:not-disabled:not-aria-disabled:not-aria-busy:base:scale-97";
+
 const BASE =
   "base:font-ui-body base:inline-flex base:items-center base:justify-center base:gap-2 " +
   "base:border base:whitespace-nowrap " +
@@ -101,19 +126,20 @@ const BASE =
   // and by a screen reader in forms mode, which hides the explanation from
   // exactly the person asking. How it looks while unavailable is the
   // variant's: see {@link LOCKED}.
-  "base:aria-disabled:cursor-not-allowed";
+  "base:aria-disabled:cursor-not-allowed " +
+  PRESS;
 
 /**
- * Only what a hover changes. Tailwind's `transition-colors` also fades
- * `outline-color`, which would bring the focus ring in over the hover's
+ * Only what a hover or a press changes. Tailwind's `transition-colors` also
+ * fades `outline-color`, which would bring the focus ring in over the hover's
  * duration rather than the moment focus lands. The duration is the app's
  * `--dur-fast`, so it follows the app's motion ladder; the fallback is for an
- * app that declares no ladder.
+ * app that declares no ladder. `scale` is {@link PRESS}'s, on the same clock.
  *
  * `choice` and `glass` run on two clocks instead ({@link CHOICE_MOTION}).
  */
 const MOTION =
-  "base:transition-[color,background-color,border-color,text-decoration-color] " +
+  "base:transition-[color,background-color,border-color,text-decoration-color,scale] " +
   "base:duration-(--dur-fast,100ms) base:ease-out";
 
 /**
@@ -125,12 +151,19 @@ const MOTION =
  * answer giving the mark up runs on the rest clock. `box-shadow` is listed
  * because the ring and the glass's edges are shadows; the outline still is
  * not, so the focus ring lands at once.
+ *
+ * The press ({@link PRESS}) stays on the fast clock and the arriving curve
+ * whether or not the option is chosen. A transition takes one list per
+ * longhand, matched by position, so the chosen states spell their durations
+ * and curves out, one per property, with `scale`'s last.
  */
 const CHOICE_MOTION =
-  "base:transition-[color,background-color,border-color,box-shadow] " +
+  "base:transition-[color,background-color,border-color,box-shadow,scale] " +
   "base:duration-(--dur-fast,100ms) base:ease-out " +
-  "base:aria-pressed:duration-(--dur-base,150ms) base:aria-pressed:ease-in-out " +
-  "base:aria-checked:duration-(--dur-base,150ms) base:aria-checked:ease-in-out";
+  "base:aria-pressed:[transition-duration:var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-fast,100ms)] " +
+  "base:aria-pressed:[transition-timing-function:var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-out)] " +
+  "base:aria-checked:[transition-duration:var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-base,150ms),var(--dur-fast,100ms)] " +
+  "base:aria-checked:[transition-timing-function:var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-in-out),var(--ease-out)]";
 
 /**
  * How an `aria-disabled` control looks: faded to 40%, for every variant but
@@ -674,10 +707,54 @@ export default function Button<
   V extends ButtonVariant = ButtonVariant,
   S extends ButtonSize = ButtonSize,
 >(props: ButtonProps<V, S>) {
-  const [own, rest] = splitProps(props, ["variant", "size", "class", "onClick", "children"]);
+  const [own, rest] = splitProps(props, [
+    "variant",
+    "size",
+    "class",
+    "onClick",
+    "onKeyDown",
+    "children",
+  ]);
   // Solid builds JSX children afresh on every read of the prop, so they are
   // resolved once and read from here: the name below and the content both.
   const content = children(() => own.children);
+
+  /**
+   * Enter's half of the press ({@link PRESS}). A held Space is `:active`, but
+   * Enter activates the button on the way down and Chromium sets no `:active`
+   * for it, so the button marks itself `data-enter-press` while Enter is held;
+   * an engine that did set one would land the same scale from both rules.
+   * Only when the key's default runs: a handler that takes Enter over, as a
+   * menu trigger does to open its menu, stops this press as it stops Space's.
+   *
+   * Never left pressed. Enter's activation can move focus, disable the button
+   * or remove it, so its keyup can land anywhere: it is heard on the whole
+   * document, and the button losing focus, the window losing it (the keyup
+   * then goes to another window) and the button leaving the page each let go
+   * as well.
+   */
+  const [enterHeld, setEnterHeld] = createSignal(false);
+  let letGo: (() => void) | undefined;
+  onCleanup(() => letGo?.());
+
+  function holdEnter(button: HTMLButtonElement) {
+    if (letGo) return;
+    const release = () => letGo?.();
+    const keyUp = (event: KeyboardEvent) => {
+      if (event.key === "Enter") release();
+    };
+    document.addEventListener("keyup", keyUp, true);
+    button.addEventListener("blur", release);
+    window.addEventListener("blur", release);
+    letGo = () => {
+      document.removeEventListener("keyup", keyUp, true);
+      button.removeEventListener("blur", release);
+      window.removeEventListener("blur", release);
+      letGo = undefined;
+      setEnterHeld(false);
+    };
+    setEnterHeld(true);
+  }
 
   /**
    * `aria-disabled` has to mean it.
@@ -718,6 +795,13 @@ export default function Button<
         // Solid's bound form: `onClick={[fn, data]}`.
         else if (Array.isArray(handler)) handler[0](handler[1], event);
       }}
+      onKeyDown={(event) => {
+        const handler = own.onKeyDown;
+        if (typeof handler === "function") handler(event);
+        else if (Array.isArray(handler)) handler[0](handler[1], event);
+        if (event.key === "Enter" && !event.defaultPrevented) holdEnter(event.currentTarget);
+      }}
+      data-enter-press={enterHeld() ? "" : undefined}
     >
       {own.variant === "glass" ? glassContent(content()) : content()}
     </button>

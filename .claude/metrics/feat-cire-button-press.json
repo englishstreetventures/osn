@@ -1,0 +1,189 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/cire-button-press",
+    "base_sha": "e889ec8feaf612660d30c975d69f6f519934e189",
+    "head_sha": "b45bb366db7ffb247286d74e3b03efe942b0ca61",
+    "generated_at": "2026-12-01T14:46:01.787Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2178,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:3"
+    ]
+  },
+  "complexity": {
+    "declared": 3,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-01T13:42:19.896Z",
+    "last_ts": "2026-12-01T14:45:05.183Z",
+    "span_seconds": 3765,
+    "active_seconds": 3765,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 39.724827999999995,
+    "tokens": {
+      "input": 704,
+      "output": 262315,
+      "thinking": 110260,
+      "cache_write_5m": 1243074,
+      "cache_write_1h": 0,
+      "cache_read": 70650855
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 704,
+          "output": 262315,
+          "thinking": 110260,
+          "cache_write_5m": 1243074,
+          "cache_write_1h": 0,
+          "cache_read": 70650855
+        },
+        "usd_equivalent": 39.724827999999995,
+        "messages": 335
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 704,
+          "output": 262315,
+          "thinking": 110260,
+          "cache_write_5m": 1243074,
+          "cache_write_1h": 0,
+          "cache_read": 70650855
+        },
+        "usd_equivalent": 39.724827999999995,
+        "messages": 335
+      }
+    },
+    "effort": {
+      "high": 71,
+      "xhigh": 264
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 5,
+      "docs": 5,
+      "config": 0,
+      "source": 3
+    },
+    "loc": {
+      "generated": {
+        "added": 12,
+        "deleted": 0
+      },
+      "test": {
+        "added": 668,
+        "deleted": 55
+      },
+      "docs": {
+        "added": 92,
+        "deleted": 12
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 441,
+        "deleted": 14
+      }
+    },
+    "packages": [
+      "cire/host",
+      "cire/invites",
+      "cire/ui",
+      "tools/lab"
+    ],
+    "touches_migration": false,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 225,
+      "Edit": 66,
+      "Read": 43,
+      "mcp__claude-in-chrome__computer": 15,
+      "Skill": 14,
+      "mcp__claude-in-chrome__javascript_tool": 11,
+      "Write": 8,
+      "mcp__claude-in-chrome__navigate": 7,
+      "ToolSearch": 5,
+      "mcp__claude-in-chrome__resize_window": 3,
+      "SubagentHandback": 3,
+      "mcp__claude-in-chrome__tabs_context_mcp": 2,
+      "mcp__claude-in-chrome__tabs_close_mcp": 2,
+      "TaskStop": 2,
+      "Monitor": 2,
+      "WebFetch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 9,
+      "max_edits_one_file": 13
+    },
+    "skills": {
+      "design-system": 1,
+      "new-feat": 2,
+      "write-wiki": 2,
+      "obsidian:obsidian-markdown": 2,
+      "find-animation-opportunities": 1,
+      "animation-vocabulary": 1,
+      "animate": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-security": 1,
+      "review-design": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 335,
+      "with_tools": 335,
+      "with_one_tool": 276,
+      "context_median": 191783,
+      "context_p90": 378880
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 7,
+    "located": 6,
+    "acted_on": 6,
+    "paired": 5,
+    "acted_on_paired": 5,
+    "control_changed": 0,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}

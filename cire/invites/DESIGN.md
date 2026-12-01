@@ -180,7 +180,7 @@ The portals' ladder, value for value, in `global.css`:
 
 | What                                                                           | Duration                                    | Easing                    |
 | ------------------------------------------------------------------------------ | ------------------------------------------- | ------------------------- |
-| A hover, a press, a focused control's colours                                  | `--dur-fast`                                | `--ease-out`              |
+| A hover, a press, a focused control's colours; a `Button` scaling to 0.97 while a pointer, Space or Enter holds it, chosen or not; whether a tap on iOS Safari shows it is unverified (`cire/host/DESIGN.md` §4, A press) | `--dur-fast`                                | `--ease-out`              |
 | A choice being made: the answer pair (`Button` `choice`), a ticked dietary pill | `--dur-base`; its halfway hover `--dur-fast` | `--ease-in-out`; the hover `--ease-out` |
 | The event sheet's panel switch: a fade and the last 1.5rem from its own side   | `--dur-base`                                | `--ease-out`              |
 | The sheet's badge words after a press (`transition-badge-settle`)              | `--dur-base`                                | `--ease-out`              |
@@ -278,11 +278,13 @@ inline style. So the tick is drawn, the scroll cue is there and still, and a
 Spinners are the exception: a still ring reads as a stalled page, so
 `.animate-spin` keeps turning, once every 1.5s.
 
-The clamp reaches no other pseudo-element and no script, so these carry their
-own gate:
+The clamp reaches no other pseudo-element and no script, and it shortens a
+transition rather than stopping the change, so these carry their own gate:
 
 - `Disclosure`'s fade on `::details-content` is declared only under
   `prefers-reduced-motion: no-preference`;
+- `Button`'s press scale is declared only under `motion-safe:`, since the
+  clamp would still land the scale at once;
 - `Modal` cuts its own transitions, `::backdrop` included, to 1ms;
 - the unlock reveal checks
   `matchMedia("(prefers-reduced-motion: reduce)")` and lands at once;
