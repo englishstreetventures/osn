@@ -2503,7 +2503,16 @@ the header's head strip, which follows the table's sideways scroll through one
 capture-phase listener for the whole editor. An event name too long for its
 8rem column is cut short with an ellipsis and becomes a button that opens the
 whole name, by touch or keyboard, in the editor's one popover. Narrow, the header holds the name alone, its
-label the field's own. Add household hands focus to the new card's name.
+label the field's own. Add household hands focus to the new card's name, on
+screen between the stack's foot and the save bar, however far down the list it
+lands. With an error on a card, the save bar's "Fix N errors" is a button —
+`NoticeAction`, underlined, in the line's own danger ink, "before saving." after
+it as words — that takes focus to the first error in list order: the household's
+name, or the guest's Email field when the address is all that is wrong,
+otherwise the guest's first field marked invalid. The field lands on screen
+below its card's header and above the bar, not the card's top, when the card
+is taller than the window. When every error is on an event, which the editor
+does not show, the line is words alone.
 
 **Moving within the stack.** A search, a reply filter, a sort or an event change
 made deep in a list brings the list's top back to the stack's foot, focus left
@@ -2547,8 +2556,9 @@ cell costs every scrolled frame.
 
 ### Long lists draw near the screen
 
-A list that can run to hundreds of rows — the households — draws only the rows
-near the screen: a box as tall as the whole list, with those rows drawn at their
+A list that can run to hundreds of rows — the households, and the guest
+editor's household cards — draws only the rows near the screen: a box as tall as
+the whole list, with those rows drawn at their
 places in it, and the rest drawn as the page reaches them (`lib/window-list.ts`,
 on `@tanstack/solid-virtual`). The page still scrolls the window, the scrollbar
 is the whole list's, and each row's own sticky bar still holds under the stuck
@@ -2562,20 +2572,27 @@ stack while its row is on screen. What it keeps:
   row to go to and a dialog gives focus back to a control still in the page. A
   row whose menu is open stays drawn too, until its menu has given focus back
   to its "⋯", and a control blurred as the rows around it are reordered gets
-  focus back.
+  focus back. A card whose event-name popover is open stays drawn, and Escape
+  gives focus back to its head.
+- **An edit does not move the page.** On Edit, a card on screen that gains or
+  loses a guest grows or shrinks at its foot, the page still; Undo, Discard or
+  "Reload and keep my edits" putting a household back far above leaves the card
+  at the stack's foot where it was; a card deleted from under the stack is
+  closed over by the next. A card drawn again keeps where its table was
+  scrolled sideways.
 - **The order is the list's.** Rows sit in the document in list order, placed
   with `top`, never a transform: Tab follows the screen, and a row is never a
   stacking context for the bar that sticks inside it.
 - **Print draws every row**, in the page's flow.
 - **A screen reader is told there is more.** A line before the list, read in
   place and not announced as the page scrolls, names the rows drawn and the
-  total: "Showing households 1–12 of 300; scroll or Tab for more". A search
-  says how many match, once.
+  total: "Showing households 1–12 of 300; scroll or Tab for more", the same
+  words on Edit. A search says how many match, once.
 
 The cost, the owner's choice on englishstreetventures/osn#2602 ("Virtualise the
-lists"): the browser's find in page no longer finds a row that is not drawn. The
-list's own search does. Today only the households are drawn this way; the guest
-editor's cards are next (englishstreetventures/osn#2602).
+lists"): the browser's find in page no longer finds a row that is not drawn. On
+Households the list's own search does. Edit has no search; "Fix N errors" takes
+the host to an error wherever its card is.
 
 ### A column head that sorts
 

@@ -658,8 +658,8 @@ browser tier, with and without `emulateMedia({ forcedColors: "active" })`
 
 ### A long list drawn near the screen keeps rows by key, and moves the page itself
 
-A list of hundreds of rows that each mount a table — the households in
-`cire/host` — draws only the rows near the screen, through
+A list of hundreds of rows that each mount a table — the households and the
+guest editor's cards in `cire/host` — draws only the rows near the screen, through
 [`createWindowList`](../../cire/host/src/lib/window-list.ts) on
 `@tanstack/solid-virtual` with the window as the scroller. The library hands
 back items by index and leaves the rest to the caller; each of these went
@@ -720,10 +720,45 @@ wrong once on the way to the households, and the helper handles it:
   `MutationObserver` on the box hands focus back when focus went nowhere and the
   control's row was among the rows moved.
 
+A list edited where it is read — the guest editor's cards — passes `inPlace`,
+and four more things hold:
+
+- **Key by an identity that survives a reload.** The draft gives every row a
+  fresh key on each load, so the cards key by the household's server id and fall
+  back to the draft key only for one not saved yet. Under the draft key a reload
+  would make every row new, and nothing could be held. The list compares items
+  by identity as well as by key, so a reload that hands back new objects under
+  the same keys draws the new objects.
+- **Hold the reader's row through an edit.** Undo, Discard or a reload can put a
+  row back far above the reader. Before the rows redraw (a `createComputed`,
+  which runs before Solid's render effects), read the row across the stack's foot
+  from the box's children, still the old list's; after, if it is still in the
+  list and moved, `reveal` it back to the same offset. A row that left the list
+  holds nothing, so a deleted row is closed over. Read the list before the
+  change from `on`'s second argument, and not with `defer: true`: a deferred `on`
+  records no input on its first run, and the first edit would find no list
+  before it.
+- **A row on screen that gains a part grows at its foot.** Its size key changes
+  with its part count, so the library sees a row never measured and, its top
+  above the stack's foot, moves the page by its whole estimate error. The list
+  records such a key as `regrown` and the adjust rule treats it as measured
+  again; the page stays still and the new part appears where the reader was
+  looking. The key is cleared once its size is cached, when its row goes, and on
+  a change of layout.
+- **Focus a row once the page has come to rest.** `reveal` returns a promise
+  that settles when the row is drawn and it and the page have held still for two
+  frames, the library's own rule for retiring a scroll. A focus made before that
+  is pulled back to the row's top as the library finishes; made after, the
+  browser's own scroll places the field by its scroll margins. A row drawn
+  already is focused at once. `onRowAdded` hands each row to the caller as it
+  enters the box, to restore what the browser dropped when it left, such as a
+  table's sideways scroll.
+
 `cire/host/tests/components/GuestsStack.browser.test.tsx` holds one case for
 each, on 300 households ([[browser-tests]]); `cire/host/DESIGN.md` §Long lists
 draw near the screen says what a host sees. The browser's find in page cannot
-find a row that is not drawn: the list's own search does, the cost the owner
+find a row that is not drawn: on Households the list's own search does, and on
+Edit "Fix N errors" goes to an error wherever its card is; the cost the owner
 accepted on englishstreetventures/osn#2602.
 
 ## Motion follows the input
