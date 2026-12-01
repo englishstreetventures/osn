@@ -53,9 +53,10 @@ import {
  *   layout changes, not the one after. The browser's
  *   own scroll anchoring is off for the box: the library corrects the scroll
  *   itself, and two corrections would move it twice.
- * - **Rows sit at `top`, not a transform,** so a row is never a stacking
- *   context or a containing block for what sticks inside it, and they are in
- *   the document in list order, which is the order Tab takes.
+ * - **Rows sit at `top`, or in flow between spacers, never a transform,** so
+ *   a row is never a stacking context or a containing block for what sticks
+ *   inside it, and they are in the document in list order, which is the order
+ *   Tab takes.
  * - **A list edited in place (`inPlace`) holds the reader's row through an
  *   edit.** A row added, removed or put back above the reader — an undo far
  *   up the list — leaves the row across the stack's foot where it was. A row
@@ -64,13 +65,18 @@ import {
  *   it is. If the reader's own row leaves the list, the rows after it close
  *   up.
  *
- * This owns no markup: `WindowedRows` (`windowed-rows.tsx`) draws the box and
- * the screen reader's range line. The box is `position: relative` at
- * `totalSize()` px with `overflow-anchor: none`; each row, drawn by the
- * caller, is `position: absolute` across it at `place(item).top`
- * (`WINDOW_ROW`), carrying `data-index` from `place(item).index`, its ref
- * passed to `row`. For print, the box is `height: auto` and the rows
- * `position: static`, so every row flows.
+ * This owns no markup: `windowed-rows.tsx` draws the box and the screen
+ * reader's range line, in one of two ways. In `WindowedRows` the box is
+ * `position: relative` at `totalSize()` px with `overflow-anchor: none`; each
+ * row, drawn by the caller, is `position: absolute` across it at
+ * `place(item).top` (`WINDOW_ROW`). A table's rows cannot leave its column
+ * layout, so there the rows stay in flow, and a spacer before a row and one
+ * after the last make up the rows not drawn (`flowSpacing`): the box is as
+ * tall as every row without a height of its own. Either way each row carries
+ * `data-index` from `place(item).index` and passes its ref to `row`. For
+ * print, every row is drawn in the page's flow: the absolute box is
+ * `height: auto` with its rows `position: static`, and the spacers are not
+ * drawn.
  */
 
 export interface WindowListOptions<T> {
@@ -84,6 +90,12 @@ export interface WindowListOptions<T> {
   layout: Accessor<string>;
   /** The px size of a row of `parts` parts in `layout`, until rows are measured. */
   guess: (layout: string) => { fixed: number; perPart: number };
+  /**
+   * The px size of an item that is not a row like the others — an editor
+   * opened in the list — until it is measured, or undefined for a row. Such
+   * an item never fits the estimate the rows share.
+   */
+  guessItem?: (item: T, layout: string) => number | undefined;
   /** Keys whose rows stay drawn wherever the page is. */
   pins: Accessor<readonly string[]>;
   /** The stuck stack above the rows, as a CSS length read in the box's scope. */
@@ -125,8 +137,8 @@ export interface WindowList<T> {
   totalSize: Accessor<number>;
   /** The items drawn now, in list order. */
   rows: Accessor<T[]>;
-  /** Where `item` is drawn: its index in the list and its top in the box. */
-  place: (item: T) => { index: number; top: number } | undefined;
+  /** Where `item` is drawn: its index in the list, and its top and foot in the box. */
+  place: (item: T) => { index: number; top: number; end: number } | undefined;
   /** Ref for `item`'s row: measured once drawn, and again when its index or parts change. */
   row: (el: HTMLElement, item: T) => void;
   /** Scroll so row `index` starts `offset` px below the foot of the stuck stack. */
@@ -159,7 +171,7 @@ export interface WindowList<T> {
 const AT_FOOT_PX = 2;
 
 /** A px length from CSS, measured with a probe in `scope`. */
-function cssPx(value: string, scope: Element): number {
+export function cssPx(value: string, scope: Element): number {
   const probe = document.createElement("div");
   probe.style.cssText = `position:absolute;visibility:hidden;height:${value}`;
   scope.append(probe);
@@ -211,6 +223,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // Plain values the library reads while it lays rows out: a signal read
   // there would make every measurement re-run its options.
   let partsByIndex: number[] = [];
+  let listNow: readonly T[] = [];
   let layoutNow = "";
   let pad = 0;
   const fits = new Map<string, { fixed: number; perPart: number }>();
@@ -227,6 +240,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       const parts = list.map(o.parts);
       const sizeKeys = keys.map((key, i) => `${key}:${parts[i]}`);
       partsByIndex = parts;
+      listNow = list;
       return {
         list,
         keys,
@@ -256,8 +270,17 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     if (key !== null && !indexed().byKey.has(key)) setActive(null);
   });
 
+  // The size keys of the pinned rows, read where the library decides whether
+  // a measurement moves the page.
+  let pinnedNow = new Set<string>();
   const rangeExtractor = createMemo(() => {
-    const { byKey } = indexed();
+    const { byKey, sizeKeys } = indexed();
+    pinnedNow = new Set(
+      o.pins().flatMap((key) => {
+        const index = byKey.get(key);
+        return index === undefined ? [] : [sizeKeys[index]!];
+      }),
+    );
     const all = printing();
     const extra: number[] = [];
     for (const key of o.pins()) {
@@ -280,6 +303,9 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   let reportOffset: ((offset: number, isScrolling: boolean) => void) | undefined;
 
   const estimate = (index: number) => {
+    const item = listNow[index];
+    const own = item === undefined ? undefined : o.guessItem?.(item, layoutNow);
+    if (own !== undefined) return own;
     const { fixed, perPart } = fits.get(layoutNow) ?? o.guess(layoutNow);
     return fixed + perPart * (partsByIndex[index] ?? 1);
   };
@@ -329,9 +355,13 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // So does a row on screen that gained or lost a part (`regrown`): its size
   // is cached under its new part count as if never measured, but it grows or
   // shrinks at its foot, where the host is working, like any row measured again.
+  // A pinned row first measured below the line was opened there by the host
+  // (an editor under its guest): it grows at its foot, whichever way the page
+  // was going.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
     const line = (instance.scrollOffset ?? 0) + footPx;
     if (!instance.itemSizeCache.has(item.key) && !regrown.has(String(item.key))) {
+      if (item.start >= line && pinnedNow.has(String(item.key))) return false;
       return item.start < line || instance.scrollDirection === "backward";
     }
     return item.end <= line + AT_FOOT_PX && instance.scrollDirection !== "backward";
@@ -340,7 +370,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   /** The box's top in the page, which the library counts rows from. */
   function readMargin() {
     if (!boxEl?.isConnected) return;
-    const top = boxEl.getBoundingClientRect().top + window.scrollY;
+    // Inside the box's border, where its first row starts.
+    const top = boxEl.getBoundingClientRect().top + boxEl.clientTop + window.scrollY;
     if (Math.abs(top - margin()) > 0.5) setMargin(top);
   }
 
@@ -376,15 +407,25 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   }
 
   // Every row drawn this turn, handed to the library once it is in the page:
-  // it watches each for size changes, and measures it at once unless the
-  // page is scrolling, when its observer reports before the frame is painted.
+  // it watches each for size changes, and is measured now. While the page
+  // scrolls the library leaves a new row to its observer, which reports
+  // after the frame's animation callbacks have read the page; measured here,
+  // in the turn that drew it, a row's size and any move of the page it makes
+  // land before anything reads the frame.
   function flush() {
     queued = false;
     const els = [...pending].filter((el) => el.isConnected);
     pending.clear();
     if (els.length === 0) return;
     batch(() => {
-      for (const el of els) virtualizer.measureElement(el);
+      for (const el of els) {
+        virtualizer.measureElement(el);
+        if (!virtualizer.isScrolling) continue;
+        const index = Number(el.getAttribute("data-index") ?? Number.NaN);
+        if (Number.isInteger(index) && index >= 0) {
+          virtualizer.resizeItem(index, el.getBoundingClientRect().height);
+        }
+      }
     });
     learn(els);
   }
@@ -393,14 +434,20 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // row is laid out again with it straight away. A row laid out with the
   // old estimate and left so would take the new one at whatever later
   // measurement next laid it out, and move the rows after it then, with
-  // nothing to say the page should move with them.
+  // nothing to say the page should move with them. A pinned row (an open
+  // editor, an open menu) or an item with a guess of its own is no typical
+  // row, and fits nothing.
   function learn(els: readonly HTMLElement[]) {
     if (fits.has(layoutNow)) return;
     const seen = samples.get(layoutNow) ?? [];
     const keyOf = getItemKey();
+    const pinned = new Set(o.pins());
     for (const el of els) {
       const index = Number(el.getAttribute("data-index") ?? Number.NaN);
       if (!Number.isInteger(index) || index < 0) continue;
+      const item = listNow[index];
+      if (item === undefined || pinned.has(o.key(item))) continue;
+      if (o.guessItem?.(item, layoutNow) !== undefined) continue;
       const size = virtualizer.itemSizeCache.get(keyOf(index));
       if (size !== undefined) seen.push([partsByIndex[index] ?? 1, size]);
     }
@@ -467,13 +514,13 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const { list, keys, byKey } = indexed();
     const top = margin();
     const rows: T[] = [];
-    const at = new Map<string, { index: number; top: number }>();
+    const at = new Map<string, { index: number; top: number; end: number }>();
     for (const item of virtualizer.getVirtualItems() as VirtualItem[]) {
       const sizeKey = String(item.key);
       const index = byKey.get(sizeKey.slice(0, sizeKey.lastIndexOf(":")));
       if (index === undefined || at.has(keys[index]!)) continue;
       rows.push(list[index]!);
-      at.set(keys[index]!, { index, top: item.start - top });
+      at.set(keys[index]!, { index, top: item.start - top, end: item.end - top });
     }
     return { rows, at };
   });
@@ -491,8 +538,15 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   });
 
   function scrollBy(delta: number) {
-    if (boxSeen()) virtualizer.scrollToOffset(window.scrollY + delta);
-    else window.scrollBy({ top: delta, behavior: "instant" });
+    if (!boxSeen()) {
+      window.scrollBy({ top: delta, behavior: "instant" });
+      return;
+    }
+    const target = window.scrollY + delta;
+    virtualizer.scrollToOffset(target);
+    // Told where the page is now, not at the scroll event a frame later: a
+    // row measured before then would be placed against the old scroll.
+    if (Math.abs(window.scrollY - target) < 1) reportOffset?.(window.scrollY, false);
   }
 
   let gone = false;

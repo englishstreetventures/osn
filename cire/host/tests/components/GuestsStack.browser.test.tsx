@@ -2667,7 +2667,7 @@ describe("the replies draw near the screen", () => {
   /** Scroll until guest `i` is drawn, then put its top `below` px under the stack's foot. */
   async function bringReply(i: number, below = 0): Promise<HTMLElement> {
     const row = await revealWhere((r) => r.getAttribute("data-row-key") === keyOf(i), ROW);
-    window.scrollTo(0, scrollY + rect(row).top - replyLine() + below);
+    window.scrollTo(0, scrollY + rect(row).top - replyLine() - below);
     await repliesStill();
     return reply(i)!;
   }
@@ -3406,7 +3406,16 @@ describe("the replies draw near the screen", () => {
     };
     const check = (label: string) => {
       const got = read();
-      const numbers = replies().map(indexOf);
+      // The run of guests drawn around the screen: a guest kept drawn far
+      // from it (the one the editor is open on, or holding focus) is not.
+      const drawnNow = new Set(replies().map(indexOf));
+      const foot = replyLine();
+      const onScreen = replies().find((r) => rect(r).bottom > foot + 1) ?? replies()[0]!;
+      let low = indexOf(onScreen);
+      let high = low;
+      while (drawnNow.has(low - 1)) low -= 1;
+      while (drawnNow.has(high + 1)) high += 1;
+      const numbers = [low, high];
       expectPass(
         `rsvps range ${label}: names the guests drawn, of all of them`,
         got !== null &&
@@ -3555,7 +3564,7 @@ describe("the replies draw near the screen", () => {
     );
     expectPass(
       "rsvps rows: the editor's row follows its guest's",
-      indexAttr(editorRow()!) === 102,
+      indexAttr(editorRow()!) === 103,
       `${indexAttr(editorRow()!)}`,
     );
     window.scrollTo(0, document.documentElement.scrollHeight);

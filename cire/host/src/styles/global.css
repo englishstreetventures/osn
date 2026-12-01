@@ -285,9 +285,9 @@
  * boot bar — and inherits from there; `:root` holds the narrow value for
  * anything outside one. `--bar-h` is measured: `ModuleShell` writes the view
  * bar's height on the shell and removes it with the bar, so every use carries a
- * `0px` fallback. The household bar, the editor's card header and the head
- * strip are fixed rows, so their heights are constants here, and a focused
- * control's scroll margin can sum them.
+ * `0px` fallback. The household bar, the editor's card header, the head
+ * strip and the RSVP table's head row are fixed rows, so their heights are
+ * constants here, and a focused control's scroll margin can sum them.
  */
 :root {
   --chrome-h: calc(3.5rem + 1px);
@@ -300,6 +300,8 @@
   --hh-bar-h: 2.75rem;
   --card-head-h: 2.75rem;
   --head-strip-h: 2.125rem;
+  /* The RSVP table's head row, its hairline counted in. */
+  --rsvp-head-h: 2.75rem;
 }
 
 :root[data-tab-bar] {
