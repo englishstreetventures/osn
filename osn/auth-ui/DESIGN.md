@@ -353,7 +353,8 @@ As built:
   size, so the step needs no held line under it and nothing moves as the
   word comes and goes. A refused copy's line sits between the key and Copy,
   12px from each, as `RecoveryCodesView`'s does between its well and its
-  buttons (§7). Both views' Copy leads its word with the copy glyph every
+  buttons (§7). "Download .txt" keeps its words alone: no shared part draws
+  a download glyph. Both views' Copy leads its word with the copy glyph every
   product's copy action draws, `@shared/ui`'s `CopyGlyph`: 14px, 8px before
   the word (Button's own gap), hidden from assistive technology, in Musubi's
   resting-icon ink (`tone="tertiary"`, the host's `--subtle`;

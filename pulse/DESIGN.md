@@ -318,7 +318,12 @@ widths in light and dark.
    words in the button's own ink, the shape every product's copy action
    draws (`wiki/shared/component-library.md` §`CopyGlyph`). The rest of the
    sheet's destinations carry no glyph: Instagram, TikTok and More… copy the
-   link only when they cannot share it, and are named for where they share
+   link only when they cannot share it, and are named for where they share.
+   The destinations are the sheet's own tiles, not `@shared/ui`'s `Button`,
+   which draws one centred line: two to a row, each a left-aligned word (and
+   Copy link's glyph) in a `bg-card` box with a 60% `border` edge and the
+   `rounded-md` corner, `hover:bg-accent`, the browser's own focus outline,
+   and no press
 
 ## Onboarding illustrations
 
