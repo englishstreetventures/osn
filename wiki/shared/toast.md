@@ -232,8 +232,13 @@ CSS sink.
   forced surface.
 - **The mark's slot is one line tall** (`height: 1lh`), so the mark sits
   centred on the message's first line however many lines it wraps to. The
-  close button draws Lucide's `x` at the text size, inside padding that makes
-  it 25.6px square, over the WCAG 2.5.8 24px minimum.
+  close button draws Lucide's `x` at the text size inside `0.375rem` of
+  padding, so its box is `1em + 0.75rem` square: 25.6px at the default
+  `--toast-font-size` (0.85rem), and at least the WCAG 2.5.8 24px minimum
+  while an app keeps that size at 0.75rem or more.
+
+  *Measured 2026-12-01 — `getBoundingClientRect()` of `.ui-toast__close` in
+  the lab's `shared/toast/Marks` story, Chromium, 16px root.*
 - **Errors interrupt, confirmations wait.** `role="alert"` +
   `aria-live="assertive"` for `error`; `role="status"` + `polite` otherwise. The
   thing the user just did did not happen — that is worth interrupting for; a
@@ -379,6 +384,11 @@ Each app's stylesheet test holds warning's mark: `--toast-mark-warn` at 3:1 on
 the toast's surface (WCAG 1.4.11, for a mark) and its "!" at 4.5:1 on the fill
 — `design-token-contract.test.ts` in `musubi/social` and `pulse/web`, and the
 `--warn-mark` pair in `cire/host`'s and `cire/vendor`'s `tokens.test.ts`.
+`cire/host/tests/styles/toast-warning-mark.browser.test.tsx` raises a real
+warning toast in both of the portal's themes and reads the triangle and its
+"!" from pixels, so a lost mapping line or selector fails there, and holds the
+close button to 24px. `shared/toast/tests/Toaster.test.tsx` checks that two
+toasts up at once cut their marks with masks of their own.
 `cire/invites` sets neither name: its warning mark is the organiser's gold ink
 with a hole for its "!", and no invite raises a warning toast.
 

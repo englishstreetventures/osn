@@ -238,7 +238,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 |---|---|---:|---:|
 | cire/invites | worker | 190660 B | 200900 B *(re-baselined, englishstreetventures/osn#1765 — see below)* |
 | cire/host | static | 465704 B | 477404 B *(re-baselined, englishstreetventures/osn#2602 — see below)* |
-| cire/vendor | static | 99379 B | 103718 B *(re-baselined, englishstreetventures/osn#1850 — see below)* |
+| cire/vendor | static | 104196 B | 108535 B *(re-baselined, englishstreetventures/osn#2644 — see below)* |
 | cire/landing | static | 40725 B | 52425 B *(re-baselined down when `three` left; see below)* |
 | musubi/landing | static | 15206 B | 26865 B |
 | pulse/landing | static | 16683 B | 28366 B |
@@ -660,6 +660,21 @@ reads a number that is not real), read the printed total, and edit **only**
 ~11.7 KB. Nothing else names a threshold — not the app's `package.json`, not
 `ci.yml`, `deploy.yml` or `production-release.yml` — so there is nowhere else to update. Mirror the new
 number into the table above so this page stays honest.
+
+### `cire/vendor` re-baselined for the toast's drawn marks
+
+The toast's tone marks became inline SVG, each cut with a mask of its own, and
+the stylesheet gained the mark's slot, the spinner on the SVG and a
+forced-colours rule (englishstreetventures/osn#2644). That adds **763 B** to the
+vendor build: `main` measured **103433 B**, 285 B under the 103718 B threshold,
+and the branch **104196 B**, across the same 16 files. No dependency is added.
+Vendor keeps its ~4.3 KB headroom: the threshold moves to **108535 B** (+4339).
+
+*Measured 2026-12-01 — `bun run --cwd cire/vendor build` on
+`feat/toast-svg-marks` at `aafe95b5d`, reading the total the guard prints;
+`main`'s figure is the same build with `shared/toast/src/Toast.tsx`,
+`shared/toast/src/toast.css` and `cire/vendor/src/styles/global.css` taken
+from `origin/main` `1857fe59e`.*
 
 ## `scripts/check-astro-test-routes.ts` — the `src/pages` check
 
