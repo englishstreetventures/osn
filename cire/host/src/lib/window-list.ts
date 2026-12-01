@@ -106,6 +106,17 @@ export interface WindowListOptions<T> {
   onRowAdded?: (el: HTMLElement) => void;
 }
 
+/**
+ * A `reveal` its caller waits on. The wait reads the row and the page on
+ * every frame until they hold still, so only a caller that acts once they do
+ * asks for it, and stops it once it no longer will.
+ */
+export interface RevealWait {
+  settle: true;
+  /** Ends the wait, with nothing, on the next frame. */
+  signal?: AbortSignal;
+}
+
 export interface WindowList<T> {
   /** Ref for the box the rows sit in. */
   box: (el: HTMLElement) => void;
@@ -117,13 +128,15 @@ export interface WindowList<T> {
   place: (item: T) => { index: number; top: number } | undefined;
   /** Ref for `item`'s row: measured once drawn, and again when its index or parts change. */
   row: (el: HTMLElement, item: T) => void;
+  /** Scroll so row `index` starts `offset` px below the foot of the stuck stack. */
+  reveal(index: number, offset?: number): void;
   /**
-   * Scroll so row `index` starts `offset` px below the foot of the stuck
-   * stack. Settles once the row is drawn and it and the page have held still
-   * from one frame to the next — the page has stopped moving to it — with its
-   * element, or with nothing if the row is not drawn by then.
+   * The same, and wait: settles once the row is drawn and it and the page
+   * have held still from one frame to the next — the page has stopped moving
+   * to it — with its element; with nothing if the row is not drawn by then,
+   * or on the first frame after `wait.signal` aborts.
    */
-  reveal: (index: number, offset?: number) => Promise<HTMLElement | undefined>;
+  reveal(index: number, offset: number, wait: RevealWait): Promise<HTMLElement | undefined>;
   /**
    * Move the page by `delta` px, through the list. A move the list did not
    * make is heard only at the next scroll event; a row measured before then
@@ -486,7 +499,17 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     gone = true;
   });
 
-  function reveal(index: number, offset = 0): Promise<HTMLElement | undefined> {
+  function reveal(index: number, offset?: number): void;
+  function reveal(
+    index: number,
+    offset: number,
+    wait: RevealWait,
+  ): Promise<HTMLElement | undefined>;
+  function reveal(
+    index: number,
+    offset = 0,
+    wait?: RevealWait,
+  ): Promise<HTMLElement | undefined> | undefined {
     // Aimed from where the rows are drawn. A size the library learns once
     // its scroll is written moves the rows but not the page, and the frame
     // is painted so. So the rows queued to measure are measured now, not in
@@ -516,16 +539,23 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     if (target !== undefined && Math.abs(window.scrollY - target) < 1) {
       reportOffset?.(window.scrollY, false);
     }
-    return settled(indexed().keys[index]);
+    return wait ? settled(indexed().keys[index], wait.signal) : undefined;
   }
 
   // Row `key`'s element once it is drawn and a frame finds it, and the page's
   // scroll, where the frame before did: the page has stopped moving to it.
-  // Gives up after two seconds' worth of frames.
-  function settled(key: string | undefined): Promise<HTMLElement | undefined> {
+  // Gives up after two seconds' worth of frames, or once `signal` aborts.
+  function settled(
+    key: string | undefined,
+    signal: AbortSignal | undefined,
+  ): Promise<HTMLElement | undefined> {
     return new Promise((resolve) => {
       let last = "";
       const step = (left: number) => {
+        if (signal?.aborted) {
+          resolve(undefined);
+          return;
+        }
         const el = key === undefined ? undefined : elements.get(key);
         const now = el?.isConnected ? `${window.scrollY}|${el.getBoundingClientRect().top}` : "";
         const still = now !== "" && now === last;
@@ -580,7 +610,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
         const held = anchor;
         anchor = null;
         const index = held ? indexed().byKey.get(held.key) : undefined;
-        if (held && index !== undefined) void reveal(index, held.offset);
+        if (held && index !== undefined) reveal(index, held.offset);
       },
       { defer: true },
     ),
@@ -626,7 +656,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
           if (!held || index === undefined) return;
           const item = virtualizer.measurementsCache[index];
           const top = item ? item.start - window.scrollY : Number.NaN;
-          if (Math.abs(top - (footPx + held.offset)) > 0.5) void reveal(index, held.offset);
+          if (Math.abs(top - (footPx + held.offset)) > 0.5) reveal(index, held.offset);
         },
         { defer: true },
       ),

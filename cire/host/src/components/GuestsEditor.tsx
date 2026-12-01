@@ -137,6 +137,12 @@ const cardKey = (family: DraftFamily) => family.id ?? family.key;
 
 /** Where to take focus in a card once it is drawn. */
 type FocusPick = (card: HTMLElement) => HTMLElement | null;
+/** A card waiting for focus, and what ends the list's wait for it. */
+interface PendingFocus {
+  key: string;
+  pick: FocusPick;
+  stop: AbortController;
+}
 interface PreviewResponse {
   changeId: string;
   plan: ChangePlan;
@@ -190,15 +196,14 @@ export default function GuestsEditor(props: {
   // has come to rest, so the browser's own scroll — which keeps a field
   // clear of the stack and the save bar — has the last word. The wait ends
   // when it is taken, when the host scrolls, presses or types meanwhile,
-  // when the card leaves the list, and on a reload.
-  const [pendingFocus, setPendingFocus] = createSignal<{ key: string; pick: FocusPick } | null>(
-    null,
-  );
+  // when the card leaves the list, and on a reload; however it ends, the
+  // list stops reading the page for it.
+  const [pendingFocus, setPendingFocus] = createSignal<PendingFocus | null>(null);
   /** The cards drawn near the screen, while they are. */
   let cards:
     | {
         drawn: (key: string) => HTMLElement | undefined;
-        reveal: (key: string) => Promise<HTMLElement | undefined>;
+        reveal: (key: string, signal: AbortSignal) => Promise<HTMLElement | undefined>;
       }
     | undefined;
 
@@ -209,20 +214,21 @@ export default function GuestsEditor(props: {
       pick(drawn)?.focus();
       return;
     }
-    const want = { key, pick };
+    const want = { key, pick, stop: new AbortController() };
     setPendingFocus(want);
     void takeUp(want);
   }
 
-  async function takeUp(want: { key: string; pick: FocusPick }) {
-    const card = await cards?.reveal(want.key);
+  async function takeUp(want: PendingFocus) {
+    const card = await cards?.reveal(want.key, want.stop.signal);
     if (pendingFocus() !== want) return;
     setPendingFocus(null);
     if (card?.isConnected) want.pick(card)?.focus();
   }
 
   createEffect(() => {
-    if (!pendingFocus()) return;
+    const want = pendingFocus();
+    if (!want) return;
     const drop = () => setPendingFocus(null);
     const kinds = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const kind of kinds) {
@@ -230,6 +236,7 @@ export default function GuestsEditor(props: {
     }
     onCleanup(() => {
       for (const kind of kinds) window.removeEventListener(kind, drop, { capture: true });
+      want.stop.abort();
     });
   });
   createComputed(() => {
@@ -621,9 +628,11 @@ export default function GuestsEditor(props: {
           (el): el is HTMLElement =>
             el instanceof HTMLElement && el.dataset.familyKey === key && el.isConnected,
         ),
-      reveal: (key: string) => {
+      reveal: (key: string, signal: AbortSignal) => {
         const index = store.draft.families.findIndex((f) => cardKey(f) === key);
-        return index === -1 ? Promise.resolve(undefined) : windowed.reveal(index);
+        return index === -1
+          ? Promise.resolve(undefined)
+          : windowed.reveal(index, 0, { settle: true, signal });
       },
     };
     cards = handle;
