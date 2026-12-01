@@ -313,6 +313,18 @@ describe("POST /internal/erase-cire-data — what it refuses before any write", 
     expect(everyRow(h.db)).toEqual(before);
   });
 
+  it("takes 101 answers and an action id of 128 characters", async () => {
+    const h = setup();
+    const choices = Object.fromEntries(
+      Array.from({ length: 101 }, (_, i) => [
+        i === 0 ? `cire:wedding:${"w".repeat(115)}` : `cire:wedding:w${i}`,
+        "delete",
+      ]),
+    );
+    expect(Object.keys(choices)[0]).toHaveLength(128);
+    expect((await post(h.app, { profileIds: [P], choices })).status).toBe(200);
+  });
+
   it("takes twenty profiles of one account, and counts a profile named twice once", async () => {
     const twenty = Array.from({ length: 20 }, (_, i) => `usr_holder_${i}`);
     const h = setup({ accounts: Object.fromEntries([P, ...twenty].map((id) => [id, ACCOUNT])) });
@@ -504,7 +516,12 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
       for (let i = 0; i < 4; i += 1) wedding(db, `w${i}`, [P]);
     });
     const body = { profileIds: [P], deleteEverything: true };
-    const { res: first, rose } = await counted("not_finished", () => post(h.app, body));
+    let call: Awaited<ReturnType<typeof counted>> | undefined;
+    const logs = await captureLogs(async () => {
+      call = await counted("not_finished", () => post(h.app, body));
+    });
+    const { res: first, rose } = call!;
+    expect(logs).toContain("operator erasure: not finished");
     expect(rose).toBe(1);
     expect(first.status).toBe(202);
     expect(await jsonBody(first)).toEqual({ status: "not_finished", profiles: 1 });
@@ -535,10 +552,17 @@ describe("POST /internal/erase-cire-data — the erasure", () => {
     const failing = failStatements(h.db, (statement) =>
       /^delete from "registry_stripe_oauth_states"/i.test(statement),
     );
-    const { res, rose } = await counted("error", () => post(h.app, { profileIds: [P] }));
+    let call: Awaited<ReturnType<typeof counted>> | undefined;
+    const logs = await captureLogs(async () => {
+      call = await counted("error", () => post(h.app, { profileIds: [P] }));
+    });
+    const { res, rose } = call!;
     failing.restore();
     expect(failing.failed()).toBeGreaterThan(0);
     expect(rose).toBe(1);
+    // The failure is logged by the error's tag alone.
+    expect(logs).toContain("operator erasure failed");
+    expect(logs).toContain("tag: AccountErasureError");
     expect(res.status).toBe(500);
     expect(await jsonBody(res)).toEqual({ error: "internal_error" });
     const [record, ...more] = h.store.records() as Extract<
