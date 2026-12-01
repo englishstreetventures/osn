@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@shared/ui/ui/card";
+import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import { For, type JSX } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
@@ -176,6 +177,35 @@ export const Cards = () => (
         A bare card. The parts are optional — this one is just the surface.
       </p>
     </Card>
+  </div>
+);
+
+/**
+ * The copy glyph: alone in each tone, then leading an outline `Button`'s
+ * words, as auth-ui's Copy buttons draw it (`tertiary`, Musubi's resting-icon
+ * ink) and as pulse and `@cire/ui` draw it (`current`, the label's own ink).
+ * 14px beside the words; the light · dark toggle shows both inks.
+ */
+export const CopyGlyphs = () => (
+  <div class="flex flex-col gap-4">
+    <div class="flex items-end gap-6">
+      <Caption name={<CopyGlyph />} value={<Mono>tone="current"</Mono>} />
+      <Caption name={<CopyGlyph tone="tertiary" />} value={<Mono>tone="tertiary"</Mono>} />
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <Button variant="outline">
+        <CopyGlyph tone="tertiary" />
+        Copy
+      </Button>
+      <Button variant="outline">
+        <CopyGlyph />
+        Copy link
+      </Button>
+      <Button variant="outline" disabled>
+        <CopyGlyph tone="tertiary" />
+        Copy
+      </Button>
+    </div>
   </div>
 );
 
