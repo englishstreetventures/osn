@@ -1,6 +1,7 @@
 import {
   createWindowVirtualizer,
   defaultRangeExtractor,
+  observeWindowOffset,
   type Range,
   type VirtualItem,
 } from "@tanstack/solid-virtual";
@@ -48,7 +49,8 @@ import {
  *   laid out — measured for the first time, or any row while the page
  *   scrolls up, or re-wrapped by a narrower panel — moves the page by the
  *   difference, before the frame is painted, so that row stays put. A change
- *   of layout puts it back as far from the stack's new foot. The browser's
+ *   of layout puts it back as far from the stack's new foot, in the frame the
+ *   layout changes, not the one after. The browser's
  *   own scroll anchoring is off for the box: the library corrects the scroll
  *   itself, and two corrections would move it twice.
  * - **Rows sit at `top`, not a transform,** so a row is never a stacking
@@ -259,6 +261,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     };
   });
 
+  // Where the library hears the page's scroll from: the callback its window
+  // observer reports each scroll event to. `reveal` reports through it too.
+  let reportOffset: ((offset: number, isScrolling: boolean) => void) | undefined;
+
   const estimate = (index: number) => {
     const { fixed, perPart } = fits.get(layoutNow) ?? o.guess(layoutNow);
     return fixed + perPart * (partsByIndex[index] ?? 1);
@@ -284,6 +290,14 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       return pad;
     },
     estimateSize: estimate,
+    observeElementOffset: (instance, report) => {
+      reportOffset = report;
+      const stop = observeWindowOffset(instance, report);
+      return () => {
+        if (reportOffset === report) reportOffset = undefined;
+        stop?.();
+      };
+    },
     overscan: o.overscan ?? 4,
     // The size as laid out, unrounded, so rows meet to the pixel.
     measureElement: (el, entry) =>
@@ -473,9 +487,35 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   });
 
   function reveal(index: number, offset = 0): Promise<HTMLElement | undefined> {
+    // Aimed from where the rows are drawn. A size the library learns once
+    // its scroll is written moves the rows but not the page, and the frame
+    // is painted so. So the rows queued to measure are measured now, not in
+    // the microtask their refs queued, and what the library lays rows out
+    // from — the box's top, which a change of layout can move, and the key
+    // function a layout's first fit renews — goes to it now, not once the
+    // update in hand is done and its options are read again.
+    flush();
+    readMargin();
     pad = stackFoot() + offset;
-    virtualizer.options.scrollPaddingStart = pad;
+    virtualizer.setOptions({
+      ...virtualizer.options,
+      scrollMargin: margin(),
+      getItemKey: getItemKey(),
+      scrollPaddingStart: pad,
+    });
     virtualizer.scrollToIndex(index, { align: "start" });
+    // The library reads where the page is from the scroll event, a frame
+    // later. Until then it draws the rows around where the page was — after
+    // a change of layout, rows far from the reader's — and measures them
+    // with its own scroll unread, so their errors move the reader's row.
+    // Told at once, it draws the rows where the page is, and a row first
+    // measured above the reader moves the page with it. Only when the page
+    // is where the write aimed it: the library can hold a write back while
+    // a touch fling runs on, and then the scroll event says where it went.
+    const target = virtualizer.getOffsetForIndex(index, "start")?.[0];
+    if (target !== undefined && Math.abs(window.scrollY - target) < 1) {
+      reportOffset?.(window.scrollY, false);
+    }
     return settled(indexed().keys[index]);
   }
 
