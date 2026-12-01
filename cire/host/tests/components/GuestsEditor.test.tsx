@@ -341,6 +341,85 @@ describe("GuestsEditor", () => {
     expect(screen.queryByRole("button", { name: /^Fix / })).toBeNull();
   });
 
+  /**
+   * "Fix N errors" takes focus to the first error on a card, wherever it is:
+   * the first card in list order holding one, and in it the household's name
+   * before any guest's field. Where the address is a guest's only error, the
+   * Email field is the target (`GuestsStack.browser.test.tsx`, which also
+   * checks where the field lands).
+   */
+  describe("Fix N errors", () => {
+    const OKAFOR = {
+      familyId: "fam_b",
+      publicId: "OKAFOR-KITE-88R3",
+      familyName: "Okafor",
+    };
+
+    /** Sharma (Ada) first, then Okafor (Chidi). */
+    function primeTwoHouseholds() {
+      authFetchMock.mockImplementation((url: string) => {
+        const u = String(url);
+        if (u.endsWith("/events")) return Promise.resolve(json(EVENTS));
+        if (u.endsWith("/guests")) {
+          return Promise.resolve(
+            json([...GUESTS, { ...GUESTS[0], ...OKAFOR, guestId: "g_3", firstName: "Chidi" }]),
+          );
+        }
+        if (u.endsWith("/households")) {
+          return Promise.resolve(json([...HOUSEHOLDS, { ...HOUSEHOLDS[0], ...OKAFOR }]));
+        }
+        return Promise.resolve(fallback(url));
+      });
+    }
+
+    it("takes focus to the first card in the list with an error, not the last made", async () => {
+      primeTwoHouseholds();
+      render(() => <GuestsEditor weddingId="wed_a" />);
+      await waitFor(() => expect(screen.getByDisplayValue("Chidi")).toBeTruthy());
+
+      fireEvent.input(screen.getByDisplayValue("Chidi"), { target: { value: "" } });
+      fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "" } });
+      const fix = await screen.findByRole("button", { name: "Fix 2 errors" });
+      fireEvent.click(fix);
+
+      await waitFor(() => {
+        const focused = document.activeElement;
+        expect(focused?.getAttribute("aria-label")).toBe("First name");
+        expect(focused?.closest("[data-family-key]")?.getAttribute("data-family-key")).toBe(
+          "fam_a",
+        );
+      });
+    });
+
+    it("takes focus to the household's name before its guests' fields", async () => {
+      primeLoad();
+      render(() => <GuestsEditor weddingId="wed_a" />);
+      await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
+
+      const name = screen.getByRole("textbox", { name: "Household name" });
+      fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "" } });
+      fireEvent.input(name, { target: { value: "" } });
+      fireEvent.click(await screen.findByRole("button", { name: "Fix 2 errors" }));
+
+      await waitFor(() => expect(document.activeElement).toBe(name));
+    });
+
+    it("offers the button when a card holds an error as well as an event", async () => {
+      primeLoadWithEvents([EVENTS[0], { ...EVENTS[0], id: "evt_2", slug: "ceremony-2" }]);
+      render(() => <GuestsEditor weddingId="wed_a" />);
+      await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
+
+      fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "" } });
+      // Two errors, the event's clash and the guest's blank name: the count
+      // names both, and the button goes to the one on the card.
+      fireEvent.click(await screen.findByRole("button", { name: "Fix 2 errors" }));
+
+      await waitFor(() =>
+        expect(document.activeElement?.getAttribute("aria-label")).toBe("First name"),
+      );
+    });
+  });
+
   it("runs the save flow: preview → shared modal → apply → toast", async () => {
     primeLoad();
     await ensureRsvpsLoaded("wed_a", async () => ({ events: [], withBadges: true }));
@@ -441,6 +520,25 @@ describe("GuestsEditor", () => {
       expect(names).toHaveLength(2);
       expect(document.activeElement).toBe(names[1]);
     });
+  });
+
+  it("takes focus to the new household's name from an empty list", async () => {
+    // The cards' list is drawn by the update that adds the first household,
+    // so it is there to hand the new card focus.
+    authFetchMock.mockImplementation((url: string) => {
+      const u = String(url);
+      if (u.endsWith("/events")) return Promise.resolve(json(EVENTS));
+      if (u.endsWith("/guests") || u.endsWith("/households")) return Promise.resolve(json([]));
+      return Promise.resolve(fallback(url));
+    });
+    render(() => <GuestsEditor weddingId="wed_a" />);
+    await screen.findByText("No households yet");
+
+    // The empty state's own button, after the bar's.
+    fireEvent.click(screen.getAllByRole("button", { name: "Add household" }).at(-1)!);
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("textbox", { name: "Household name" })),
+    );
   });
 
   /**
