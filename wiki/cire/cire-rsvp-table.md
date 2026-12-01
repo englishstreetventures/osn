@@ -107,7 +107,7 @@ hands back the same reply keeps its row, the same element: the view draws its
 own copy of each row, and redraws only those whose fields changed. Cancel and
 Save give focus back to the guest's reply button, at once when the guest is on
 screen and otherwise after one move that puts the guest at the stack's foot; a
-guest the reply filter no longer shows hands it to the guest now in its place,
+guest the reply filter hides once saved hands it to the guest now in its place,
 or to the search box when none is left. Scrolling, touching or typing before
 then cancels it.
 
