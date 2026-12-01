@@ -10,6 +10,7 @@ import {
   missingDeletionRecordStore,
   r2DeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
+import { sweepStopState } from "@shared/db-utils/deletion-replay";
 import type { EmailService } from "@shared/email";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import type { WorkersRateLimitBinding } from "@shared/rate-limit";
@@ -168,6 +169,9 @@ export interface Env {
   OSN_ARC_KID_SECRET?: string;
   // The operator's change-notice run (routes/change-notices.ts). Optional.
   OSN_CHANGE_NOTICE_SECRET?: string;
+  // The operator's replay of deletion records after a restore
+  // (routes/deletion-replay.ts). Optional, production only.
+  OSN_DELETION_REPLAY_SECRET?: string;
   // Turnstile bot-protection secret (KEY-OPTIONAL). When set, `/register/begin`
   // and `/login/passkey/begin` require a valid Turnstile token (fail-closed).
   // Unset ⇒ those gates are skipped. `wrangler secret put TURNSTILE_SECRET_KEY`.
@@ -260,6 +264,7 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
     deletionRecords: env.DELETION_RECORDS
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
+    deletionRecordBucket: env.DELETION_RECORDS ?? null,
   });
 
   const { appRuntime, deletionApps } = built.deps;
@@ -406,6 +411,26 @@ export const handler: OsnWorkerHandler = {
     setRuntimeTier(env.OSN_ENV);
     if (!env.DB) return;
     const dbLayer = makeDbD1Live(env.DB);
+    // The deletion sweeps wait while the operator's stop object is in the
+    // deletion-record bucket: put there before a database restore and lifted
+    // once the replay of the deletion records has held every job the restore
+    // brought back (`wiki/compliance/backup-dr.md`). A bucket that fails, or
+    // does not answer within 5 seconds, stops them too. Only those two sweeps
+    // wait on the answer; every other sweep starts at once.
+    const stopped: Promise<boolean> = runOsn(
+      sweepStopState(env.DELETION_RECORDS, Date.now()).pipe(
+        Effect.tap((stop) =>
+          !stop.stopped
+            ? Effect.void
+            : stop.ageDays === null
+              ? Effect.logError("deletion sweep stop unreadable; the deletion sweeps wait")
+              : stop.ageDays >= 1
+                ? Effect.logError("deletion sweeps stopped", { age_days: stop.ageDays })
+                : Effect.logWarning("deletion sweeps stopped", { age_days: stop.ageDays }),
+        ),
+        Effect.map((stop) => stop.stopped),
+      ),
+    );
     const maxJobsSetting = accountErasure.deletionSweepMaxJobs(env.OSN_DELETION_FANOUT_MAX_JOBS);
     const maxJobs =
       maxJobsSetting === "invalid"
@@ -429,21 +454,31 @@ export const handler: OsnWorkerHandler = {
         runOsn(effect.pipe(Effect.provide(dbLayer))),
       );
       if (publishing) ctx.waitUntil(publishing);
+    }
+
+    if (deletionApps !== null) {
+      const config = deletionApps;
       ctx.waitUntil(
-        runOsn(
-          Effect.gen(function* () {
-            if (maxJobsSetting === "invalid") {
-              yield* Effect.logWarning(
-                "OSN_DELETION_FANOUT_MAX_JOBS is not a whole number from 1 to 200; sweeping with the default",
-              );
-            }
-            return yield* accountErasure.runFanOutRetrySweep({ config, maxJobs });
-          }).pipe(
-            Effect.catch((err) =>
-              Effect.logError("scheduled fan-out retry sweep failed", { reason: String(err) }),
-            ),
-            Effect.provide(dbLayer),
-          ),
+        stopped.then((stop) =>
+          stop
+            ? undefined
+            : runOsn(
+                Effect.gen(function* () {
+                  if (maxJobsSetting === "invalid") {
+                    yield* Effect.logWarning(
+                      "OSN_DELETION_FANOUT_MAX_JOBS is not a whole number from 1 to 200; sweeping with the default",
+                    );
+                  }
+                  return yield* accountErasure.runFanOutRetrySweep({ config, maxJobs });
+                }).pipe(
+                  Effect.catch((err) =>
+                    Effect.logError("scheduled fan-out retry sweep failed", {
+                      reason: String(err),
+                    }),
+                  ),
+                  Effect.provide(dbLayer),
+                ),
+              ),
         ),
       );
     }
@@ -467,13 +502,17 @@ export const handler: OsnWorkerHandler = {
       instanceName: INSTANCE_NAME,
     };
     ctx.waitUntil(
-      runOsn(
-        accountErasure.runHardDeleteSweep({ batchSize: maxJobs, notices }).pipe(
-          Effect.catch((err) =>
-            Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
-          ),
-          Effect.provide(hardDeleteLayer),
-        ),
+      stopped.then((stop) =>
+        stop
+          ? undefined
+          : runOsn(
+              accountErasure.runHardDeleteSweep({ batchSize: maxJobs, notices }).pipe(
+                Effect.catch((err) =>
+                  Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
+                ),
+                Effect.provide(hardDeleteLayer),
+              ),
+            ),
       ),
     );
 
