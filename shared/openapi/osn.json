@@ -14172,9 +14172,6 @@
                     "sessions": {
                       "items": {
                         "properties": {
-                          "createdAt": {
-                            "type": "number"
-                          },
                           "expiresAt": {
                             "type": "number"
                           },
@@ -14190,6 +14187,9 @@
                               "null"
                             ]
                           },
+                          "signedInAt": {
+                            "type": "number"
+                          },
                           "uaLabel": {
                             "type": [
                               "string",
@@ -14200,7 +14200,7 @@
                         "required": [
                           "id",
                           "uaLabel",
-                          "createdAt",
+                          "signedInAt",
                           "lastUsedAt",
                           "expiresAt",
                           "isCurrent"

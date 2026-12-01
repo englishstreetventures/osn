@@ -82,7 +82,7 @@ export const publicProfile = t.Object({
 export const sessionSummary = t.Object({
   id: t.String(),
   uaLabel: t.Union([t.String(), t.Null()]),
-  createdAt: t.Number(),
+  signedInAt: t.Number(),
   lastUsedAt: t.Union([t.Number(), t.Null()]),
   expiresAt: t.Number(),
   isCurrent: t.Boolean(),

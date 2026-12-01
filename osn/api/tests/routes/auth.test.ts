@@ -2042,6 +2042,15 @@ describe("auth routes", () => {
       expect(json.sessions).toHaveLength(1);
       expect(json.sessions[0]!.isCurrent).toBe(true);
       expect(json.sessions[0]!.id).toMatch(/^[0-9a-f]{16}$/);
+      // The response schema carries the sign-in time through, and nothing else.
+      expect(Object.keys(json.sessions[0]!).toSorted()).toEqual([
+        "expiresAt",
+        "id",
+        "isCurrent",
+        "lastUsedAt",
+        "signedInAt",
+        "uaLabel",
+      ]);
     });
 
     // per-user session metadata, direct sibling of

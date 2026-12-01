@@ -740,7 +740,10 @@ export function createSessionsModule() {
             .select({
               id: sessions.id,
               uaLabel: sessions.uaLabel,
-              createdAt: sessions.createdAt,
+              // When the device signed in: `authenticated_at` survives every
+              // renewal, which rewrites `created_at`. A row written before the
+              // column existed holds none, and its `created_at` stands in.
+              signedInAt: sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`,
               lastUsedAt: sessions.lastUsedAt,
               expiresAt: sessions.expiresAt,
               isCurrent:
@@ -761,7 +764,7 @@ export function createSessionsModule() {
         sessions: rows.map((row) => ({
           id: sessionHandleFromHash(row.id),
           uaLabel: row.uaLabel,
-          createdAt: row.createdAt,
+          signedInAt: row.signedInAt,
           lastUsedAt: row.lastUsedAt,
           expiresAt: row.expiresAt,
           isCurrent: row.isCurrent,
