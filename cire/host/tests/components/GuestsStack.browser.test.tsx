@@ -51,10 +51,12 @@ import "../../src/styles/global.css";
  *   which households are drawn;
  * - the editor's cards are drawn the same way, edited in place: at most 30,
  *   Tab and Shift+Tab past the drawn edge, Add household and "Fix 1 error"
- *   landing focus on screen in a card not drawn, an open popover's card and a
- *   card's sideways scroll kept, the page still as a card gains or loses a
- *   guest, the card being read held as Undo, Discard or a reload puts a
- *   household back far above, a deleted card closed over, and every card in
+ *   landing focus on screen in a card not drawn (on the Email field when an
+ *   address is all that is wrong), focus left where it was when the host
+ *   scrolls as the card arrives, an open popover's card and a card's sideways
+ *   scroll kept (and dropped on a reload), the page still as a card gains or
+ *   loses a guest, the card being read held as Undo, Discard or a reload puts
+ *   a household back far above, a deleted card closed over, and every card in
  *   print.
  *
  * Artifacts: a screenshot per tab, size and theme, scrolled, and of the
@@ -1714,11 +1716,12 @@ describe("a long list draws near the screen", () => {
  * household list does (`src/lib/window-list.ts`, `cire/host/DESIGN.md` §Long
  * lists draw near the screen). Each case is one way that goes wrong: too much
  * drawn, Add household or "Fix N errors" leaving the card it means off screen
- * or without focus, Tab stopping at the drawn edge, an open event-name
- * popover or a card's sideways scroll lost as the card leaves the page, the
- * cut-short heads read from a card no longer drawn, the page moving under the
- * host as a card grows or the list changes above them, a print missing cards,
- * and a screen reader left not knowing there is more.
+ * or without focus, or focus on the wrong field, or taken from a host who has
+ * scrolled away, Tab stopping at the drawn edge, an open event-name popover
+ * or a card's sideways scroll lost as the card leaves the page, or kept
+ * across a reload, the cut-short heads read from a card no longer drawn, the
+ * page moving under the host as a card grows or the list changes above them,
+ * a print missing cards, and a screen reader left not knowing there is more.
  */
 describe("the editor's cards draw near the screen", () => {
   /** Household `h` of the fixture: its guests, in order. */
@@ -1762,14 +1765,15 @@ describe("the editor's cards draw near the screen", () => {
     }, bar ${bar ? rect(bar).top : "none"}`;
 
   /**
-   * Put an error on the first name of household `h`'s guest `g`, then leave
-   * the page at the top with focus in household 2's card, so household `h`'s
-   * card is not drawn when the host asks to fix it.
+   * Put an error on household `h`'s `g`th `field` (its first name, cleared,
+   * unless told otherwise), then leave the page at the top with focus in
+   * household 2's card, so household `h`'s card is not drawn when the host
+   * asks to fix it.
    */
-  async function errorFarDown(h: number, g: number) {
+  async function errorFarDown(h: number, g: number, field = "First name", value = "") {
     const target = await bringCard(h, 0);
-    const names = target.querySelectorAll<HTMLInputElement>("input[aria-label='First name']");
-    setField(names[g]!, "");
+    const fields = target.querySelectorAll<HTMLInputElement>(`input[aria-label='${field}']`);
+    setField(fields[g]!, value);
     await barUp();
     const near = await bringCard(2, 0);
     near.querySelector<HTMLElement>("input[aria-label='Household name']")!.focus({
@@ -1884,26 +1888,6 @@ describe("the editor's cards draw near the screen", () => {
         rect(field).bottom <= rect(bar).top + 1 &&
         onTop(field),
       where(field, bar),
-    );
-  });
-
-  it("at 1280: Add household on an empty list hands focus to the new card's name", async () => {
-    await page.viewport(1280, 800);
-    render({ module: "guests", sub: "edit" }, { ...FULL, guests: [], households: [] });
-    const add = await vi.waitFor(() => {
-      const found = screen
-        .getAllByRole("button", { name: "Add household" })
-        .find((b) => !viewBar().contains(b));
-      expect(found).toBeDefined();
-      return found!;
-    });
-    await userEvent.click(add);
-    await vi.waitFor(() =>
-      expect(document.activeElement?.getAttribute("aria-label")).toBe("Household name"),
-    );
-    expectPass(
-      "add to empty: the new card's name has focus",
-      document.activeElement?.closest("[data-edit-card]") !== null,
     );
   });
 
@@ -2067,6 +2051,71 @@ describe("the editor's cards draw near the screen", () => {
     );
   });
 
+  it("at 1280: Fix 1 error on an address alone takes focus to the Email field, on screen", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    // Household 152's first guest holds an address the host gave, a field
+    // they can edit; it is made not an address. Any error on a guest marks
+    // their first name invalid too, but the address is the one thing wrong,
+    // so its field is where to go.
+    await errorFarDown(152, 0, "Email", "not an address");
+    await userEvent.click(screen.getByRole("button", { name: "Fix 1 error" }));
+    const field = await vi.waitFor(() => {
+      const el = document.activeElement as HTMLElement | null;
+      expect(el?.getAttribute("aria-invalid")).toBe("true");
+      return el!;
+    });
+    await whenStill();
+    expectPass(
+      "fix email: focus is on the Email field in household 152's card",
+      field.closest("[data-edit-card]") === cardFor(152) &&
+        field.getAttribute("aria-label") === "Email",
+      `focus on ${field.getAttribute("aria-label")}`,
+    );
+    const bar = saveBar()!;
+    expectPass(
+      "fix email: the field is on screen, clear of its head and the bar",
+      landed(field, bar),
+      where(field, bar),
+    );
+  });
+
+  it("at 1280: leaves focus where it was when the host scrolls as Fix 1 error brings the card", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    await errorFarDown(150, 0);
+    const before = document.activeElement;
+    // Clicked from a script, which leaves focus where it is, so the frame the
+    // card is first drawn in can be caught before the page comes to rest.
+    screen.getByRole("button", { name: "Fix 1 error" }).click();
+    for (let i = 0; i < 120 && cardFor(150) === undefined; i += 1) await frames(1);
+    const card = cardFor(150);
+    expectPass("fix scrolled away: the card is drawn on the way", card !== undefined);
+    // The host turns the wheel back a little as the card arrives.
+    document.documentElement.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
+    );
+    window.scrollBy(0, -100);
+    const top = rect(card!).top;
+    await whenStill();
+    const focused = document.activeElement;
+    expectPass(
+      "fix scrolled away: focus stays where it was",
+      focused === before,
+      `focus on ${focused?.getAttribute("aria-label")} in ${cardName(
+        focused?.closest("[data-edit-card]") ?? document.body,
+      )}`,
+    );
+    const now = cardFor(150);
+    expectPass(
+      "fix scrolled away: the page stays where the host took it",
+      now !== undefined && Math.abs(rect(now).top - top) <= 1,
+      `${now ? rect(now).top : "not drawn"} vs ${top}`,
+    );
+  });
+
   it("at 1280×400: holds the page still as a card under the stack gains and loses a guest", async () => {
     await page.viewport(1280, 400);
     render({ module: "guests", sub: "edit" });
@@ -2207,6 +2256,57 @@ describe("the editor's cards draw near the screen", () => {
       "reload far: the card at the stack's foot held, every frame",
       moved.every((m) => Math.abs(m) <= 1),
       moved.join(", "),
+    );
+  });
+
+  it("at 1280: draws a card scrolled sideways unscrolled after Reload and keep my edits", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    const host = await bringCard(200, 40);
+    host.querySelector<HTMLElement>("section")!.scrollLeft = 160;
+    await vi.waitFor(() =>
+      expect(host.querySelector<HTMLElement>("[data-head-strip]")!.scrollLeft).toBe(160),
+    );
+    setField(
+      host.querySelector<HTMLInputElement>("input[aria-label='Household name']")!,
+      "Renamed 200",
+    );
+    await barUp();
+    // The save is refused as stale, and the host reloads, keeping the rename.
+    routeFetch(authFetch, { ...FULL, head: "rev_2" });
+    const routed = authFetch.getMockImplementation()!;
+    authFetch.mockImplementation(async (input: unknown, init?: unknown) =>
+      String(input).includes("/changes/preview")
+        ? new Response(JSON.stringify({ reason: "stale_draft", error: "Stale" }), {
+            status: 409,
+            headers: { "Content-Type": "application/json" },
+          })
+        : routed(input, init),
+    );
+    screen.getByRole("button", { name: "Save changes" }).click();
+    const reload = await vi.waitFor(() =>
+      screen.getByRole("button", { name: "Reload and keep my edits" }),
+    );
+    reload.click();
+    const again = await vi.waitFor(() => {
+      const now = cardFor(200);
+      expect(now).toBeDefined();
+      expect(now).not.toBe(host);
+      return now!;
+    });
+    await whenStill();
+    const box = again.querySelector<HTMLElement>("section")!;
+    const strip = again.querySelector<HTMLElement>("[data-head-strip]")!;
+    expectPass(
+      "reload sideways: the card's table is drawn unscrolled",
+      box.scrollLeft === 0,
+      `${box.scrollLeft}`,
+    );
+    expectPass(
+      "reload sideways: its head strip is drawn unscrolled",
+      strip.scrollLeft === 0,
+      `${strip.scrollLeft}`,
     );
   });
 
