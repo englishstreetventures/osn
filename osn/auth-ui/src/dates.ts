@@ -1,6 +1,8 @@
 /**
- * Dates as a Settings row shows them: the day, never the time. Internal to
- * this package.
+ * Dates as a Settings row shows them: the day, never the time, except on a
+ * session's row, where the time follows a day the words name (`daysAgoAt`):
+ * when a device was last used matters more than when a passkey was. Internal
+ * to this package.
  */
 
 const DAY_MS = 86_400_000;
@@ -27,18 +29,46 @@ const relativeCount = new Intl.RelativeTimeFormat("en", { numeric: "always" });
  * time after `now` (a clock behind the server's) is "today".
  */
 export function daysAgo(unixSeconds: number, now: Date = new Date()): string {
+  const days = calendarDaysAgo(unixSeconds, now);
+  if (days < 7) return relativeDays.format(-days, "day");
+  if (days < 30) return relativeCount.format(-Math.floor(days / 7), "week");
+  // Twelve 30-day months come before 365 days: from there it is a year.
+  const months = Math.floor(days / 30);
+  if (months < 12) return relativeCount.format(-months, "month");
+  return relativeCount.format(-Math.max(1, Math.floor(days / 365)), "year");
+}
+
+/**
+ * Calendar days from `unixSeconds` to `now` in the reader's time zone: 0 today,
+ * 1 yesterday. A time after `now` is 0.
+ */
+function calendarDaysAgo(unixSeconds: number, now: Date): number {
   const then = new Date(unixSeconds * 1000);
   const days = Math.round(
     (Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) -
       Date.UTC(then.getFullYear(), then.getMonth(), then.getDate())) /
       DAY_MS,
   );
-  if (days < 7) return relativeDays.format(-Math.max(0, days), "day");
-  if (days < 30) return relativeCount.format(-Math.floor(days / 7), "week");
-  // Twelve 30-day months come before 365 days: from there it is a year.
-  const months = Math.floor(days / 30);
-  if (months < 12) return relativeCount.format(-months, "month");
-  return relativeCount.format(-Math.max(1, Math.floor(days / 365)), "year");
+  return Math.max(0, days);
+}
+
+/** "3:04 PM", in the reader's own clock ("15:04" in en-GB); never seconds. */
+function timeOfDay(unixSeconds: number): string {
+  return new Date(unixSeconds * 1000).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+/**
+ * A session's when: `daysAgo`'s words, then the time while they name one day
+ * ("today at 3:04 PM", "yesterday at 9:12 AM", "6 days ago at 6:30 PM"), and
+ * the words alone from a week back ("2 weeks ago"), where a time would name no
+ * day.
+ */
+export function daysAgoAt(unixSeconds: number, now: Date = new Date()): string {
+  const words = daysAgo(unixSeconds, now);
+  return calendarDaysAgo(unixSeconds, now) < 7 ? `${words} at ${timeOfDay(unixSeconds)}` : words;
 }
 
 /** A row's "last used" line: how many days ago, never a time; "Never used" for none. */
