@@ -1,4 +1,4 @@
-import Button from "@cire/ui/button";
+import Button, { proseLinkClass } from "@cire/ui/button";
 import Skeleton from "@cire/ui/skeleton";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -7,7 +7,7 @@ import { Chip } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Input } from "@shared/ui/ui/input";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
-import { Notice, NoticeAction } from "@shared/ui/ui/notice";
+import { Notice } from "@shared/ui/ui/notice";
 import { Popover, PopoverContent } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { Table, Td, Th } from "@shared/ui/ui/table";
@@ -1004,10 +1004,14 @@ export default function GuestsEditor(props: {
                         </>
                       }
                     >
-                      <NoticeAction onClick={fixFirstError}>
+                      <button
+                        type="button"
+                        class={proseLinkClass({ tone: "danger" })}
+                        onClick={fixFirstError}
+                      >
                         Fix {store.errors().length}{" "}
                         {store.errors().length === 1 ? "error" : "errors"}
-                      </NoticeAction>{" "}
+                      </button>{" "}
                       before saving.
                     </Show>
                   </span>

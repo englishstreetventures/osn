@@ -593,20 +593,23 @@ export function buttonClass(options: { variant?: ButtonVariant; size?: ButtonSiz
   return `${BASE} ${motion} ${cornerFor(variant, size)} ${VARIANT[variant]} ${sizingFor(variant, size)}`;
 }
 
-export type ProseLinkTone = "accent" | "muted";
+export type ProseLinkTone = "accent" | "muted" | "danger";
 
 /**
  * A link's ink, by tone. `accent` is readable gold, for a link the sentence is
  * about. `muted` is the secondary ink, for a way round to somewhere else, and
- * brightens to the body ink under the pointer as `touchLink` does. An accent
- * link changes nothing on hover: its underline already says what it is.
+ * brightens to the body ink under the pointer as `touchLink` does. `danger` is
+ * the error ink, for the one action a line of error words ends with ("Fix 2
+ * errors before saving."), so it reads as part of them. An accent link changes
+ * nothing on hover: its underline already says what it is.
  *
- * Two tones and no third that inherits: a link inside a tinted notice keeps
+ * Three tones and none that inherits: a link inside a tinted notice keeps
  * the readable gold rather than taking the notice's own ink.
  */
 const PROSE_LINK_TONE = {
   accent: "base:text-ui-accent-ink",
   muted: "base:text-ui-ink-secondary base:hover:text-ui-ink",
+  danger: "base:text-ui-danger",
 } satisfies Readonly<Record<ProseLinkTone, string>>;
 
 /**
@@ -627,7 +630,8 @@ const PROSE_LINK_TONE = {
  * address, whose click handler may take over the plain click to do the
  * navigating (leaving a modifier or middle click to the browser). An action
  * that goes nowhere is not a link: it stays a `<button>`, outside the
- * sentence.
+ * sentence. The one `<button>` this dresses is the `danger` tone's: a short
+ * action ending a line of error words, which never needs to wrap.
  *
  * Its own focus ring, with `Button`'s values, since `@cire/landing` declares
  * no blanket `:focus-visible` rule. The corner is the `control` role, as on the

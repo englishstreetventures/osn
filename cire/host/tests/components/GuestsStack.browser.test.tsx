@@ -2035,6 +2035,43 @@ describe("the editor's cards draw near the screen", () => {
         document.documentElement.dataset.theme = theme;
         await frames();
         await screenshotWindow(`edit-fix-errors-${width}-${theme}`);
+        // The danger ink reads on the save bar's own ground.
+        const ground = backdrop(fix);
+        const ratio = contrastRatio(over(getComputedStyle(fix).color, ground), ground)!;
+        expectPass(
+          `fix ${width}: the danger ink reads on the save bar, ${theme}`,
+          ratio >= WCAG_TEXT_MIN,
+          `${ratio}`,
+        );
+        // Focused: the house ring (§4 Focus), a regular-weight word, and the
+        // underline 2px off the words.
+        // A key press first, so the browser draws the ring a keyboard reader sees.
+        await userEvent.keyboard("{Shift}");
+        fix.focus();
+        await frames();
+        const style = getComputedStyle(fix);
+        const probe = document.createElement("span");
+        probe.style.color = "var(--focus)";
+        document.body.append(probe);
+        const focusInk = getComputedStyle(probe).color;
+        probe.remove();
+        expectPass(
+          `fix ${width}: the focused button draws the 2px focus ring at a 2px offset, ${theme}`,
+          fix.matches(":focus-visible") &&
+            style.outlineStyle === "solid" &&
+            style.outlineWidth === "2px" &&
+            style.outlineOffset === "2px" &&
+            style.outlineColor === focusInk,
+          `${style.outlineWidth} ${style.outlineStyle} ${style.outlineColor} offset ${style.outlineOffset}; weight ${style.fontWeight}; underline offset ${style.textUnderlineOffset}`,
+        );
+        expectPass(
+          `fix ${width}: the button is regular weight like the words round it, ${theme}`,
+          style.fontWeight === "400",
+          style.fontWeight,
+        );
+        await screenshotWindow(`edit-fix-errors-focus-${width}-${theme}`);
+        fix.blur();
+        await frames();
       }
       delete document.documentElement.dataset.theme;
       await userEvent.click(fix);
