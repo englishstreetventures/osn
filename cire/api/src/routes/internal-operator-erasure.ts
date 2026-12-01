@@ -21,14 +21,14 @@ import type { OperatorErasureResult } from "../metrics";
 import { runCire } from "../observability";
 import {
   accountErasureService,
-  ACTION_ALL,
-  ACTION_PREFIX,
+  answeredDeletes,
   erasureProgress,
   moneyGiftsPageOf,
 } from "../services/account-erasure";
 import { linkOrigin } from "../services/account-export";
 import { accountRemovalService, MAX_LISTED_HOLDS } from "../services/account-removal";
 import type { OsnAccountResolution, OsnRemovalBridge } from "../services/osn-bridge";
+import type { WeddingSignals } from "../services/realtime";
 
 /**
  * An operator erases a person's Cire data at their written request, all but
@@ -66,7 +66,8 @@ import type { OsnAccountResolution, OsnRemovalBridge } from "../services/osn-bri
  * answers 202 `not_finished`, and the operator calls again with the same body.
  * Done, it names each wedding whose seat it kept, with its Money gifts page,
  * where the person hands money gifts to another owner or disconnects the
- * account. No owner is emailed, as for an account's erasure.
+ * account. No owner is emailed, as for an account's erasure; each wedding a
+ * seat went from re-reads its members, and the person's sockets there close.
  *
  * Logs and the metric carry counts and outcomes, never an id or a name.
  */
@@ -127,6 +128,8 @@ export interface OperatorErasureRouteOptions {
   readonly organiserOrigin: string;
   /** Where each erasure is recorded before it runs; absent, every call answers 503. */
   readonly deletionRecords?: DeletionRecordStore;
+  /** The realtime hub's signals, to close the person's sockets on each wedding they left. */
+  readonly signals?: WeddingSignals;
 }
 
 type SetStatus = { status?: number | string; headers: Record<string, string | number> };
@@ -136,22 +139,6 @@ const BEARER = "Bearer ";
 /** The token of an `Authorization: Bearer <token>` header, exactly as sent, or null. */
 const bearer = (header: string | null): string | null =>
   header?.startsWith(BEARER) ? header.slice(BEARER.length) : null;
-
-/**
- * The weddings the person agreed to delete: every one, or those answered by
- * id. The erasure deletes no other, so one left to the account alone since
- * the answers were read is kept and asked about on the next call.
- */
-const answeredDeletes = (body: {
-  readonly choices?: Readonly<Record<string, "delete">> | undefined;
-  readonly deleteEverything?: boolean | undefined;
-}): ReadonlySet<string> | "all" => {
-  const ids = Object.keys(body.choices ?? {});
-  if (body.deleteEverything === true || ids.includes(ACTION_ALL)) return "all";
-  return new Set(
-    ids.filter((id) => id.startsWith(ACTION_PREFIX)).map((id) => id.slice(ACTION_PREFIX.length)),
-  );
-};
 
 /** The one account every profile belongs to, or why there is none. */
 type Resolved =
@@ -165,11 +152,18 @@ async function accountOf(
   try {
     // A few at a time: a Worker holds six connections open, and each lookup's
     // own 5-second limit starts when it is called.
-    const answers: OsnAccountResolution[] = [];
-    for (let i = 0; i < profileIds.length; i += MAX_LOOKUPS_IN_FLIGHT) {
-      const batch = profileIds.slice(i, i + MAX_LOOKUPS_IN_FLIGHT);
-      answers.push(...(await Promise.all(batch.map((id) => bridge.resolveAccount(id)))));
-    }
+    const batches = Array.from(
+      { length: Math.ceil(profileIds.length / MAX_LOOKUPS_IN_FLIGHT) },
+      (_, i) => profileIds.slice(i * MAX_LOOKUPS_IN_FLIGHT, (i + 1) * MAX_LOOKUPS_IN_FLIGHT),
+    );
+    const answers = await batches.reduce<Promise<OsnAccountResolution[]>>(
+      (chain, batch) =>
+        chain.then(async (done) => [
+          ...done,
+          ...(await Promise.all(batch.map((id) => bridge.resolveAccount(id)))),
+        ]),
+      Promise.resolve([]),
+    );
     let accountId: string | null = null;
     for (const answer of answers) {
       if (!answer.ok) return { ok: false, result: "unknown_account" };
@@ -187,7 +181,14 @@ async function accountOf(
 
 export const createInternalOperatorErasureRoutes = (
   db: Db,
-  { secret, limiter, bridge, organiserOrigin, deletionRecords }: OperatorErasureRouteOptions,
+  {
+    secret,
+    limiter,
+    bridge,
+    organiserOrigin,
+    deletionRecords,
+    signals,
+  }: OperatorErasureRouteOptions,
 ) => {
   const records = instrumentDeletionRecords(deletionRecords ?? missingDeletionRecordStore());
   const origin = linkOrigin(organiserOrigin);
@@ -270,13 +271,13 @@ export const createInternalOperatorErasureRoutes = (
           }
 
           const progress = erasureProgress();
-          const { result } = yield* accountErasureService
+          const { result, owned, lowerSeatWeddings } = yield* accountErasureService
             .eraseWithOutcomes(
               {
                 accountId,
                 profileIds,
                 scope: "all_but_payout",
-                answeredDeletes: answeredDeletes(body),
+                answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
               },
               progress,
             )
@@ -295,6 +296,24 @@ export const createInternalOperatorErasureRoutes = (
             outcome: erasureOutcome(progress, result.status === "done"),
           });
 
+          // The weddings it kept an owner seat on, one more than the answer
+          // names, to tell there are more.
+          const held = yield* accountRemovalService.payoutHolds(profileIds, MAX_LISTED_HOLDS + 1);
+          // Each wedding a seat went from: its open tabs re-read their members,
+          // and the person's own sockets close, except where they still hold
+          // an owner seat.
+          if (signals) {
+            const kept = new Set(held.map((row) => row.weddingId));
+            const touched = new Set([...owned.map((o) => o.weddingId), ...lowerSeatWeddings]);
+            for (const weddingId of touched) {
+              yield* signals.membersChanged(
+                weddingId,
+                request,
+                kept.has(weddingId) ? [] : profileIds,
+              );
+            }
+          }
+
           if (result.status === "not_finished") {
             yield* Effect.logInfo("operator erasure: not finished");
             return answer(set, 202, "not_finished", {
@@ -302,8 +321,6 @@ export const createInternalOperatorErasureRoutes = (
               profiles: profileIds.length,
             });
           }
-          // One more than the answer names, to tell there are more.
-          const held = yield* accountRemovalService.payoutHolds(profileIds, MAX_LISTED_HOLDS + 1);
           const keptSeats = held.slice(0, MAX_LISTED_HOLDS).map(({ weddingId, name }) => ({
             weddingId,
             name,
