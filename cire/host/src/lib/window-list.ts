@@ -116,8 +116,8 @@ export interface WindowList<T> {
   /**
    * Scroll so row `index` starts `offset` px below the foot of the stuck
    * stack. Settles once the row is drawn and it and the page have held still
-   * for two frames — the library has finished moving the page for it — with
-   * its element, or with nothing if the row is not drawn by then.
+   * from one frame to the next — the page has stopped moving to it — with its
+   * element, or with nothing if the row is not drawn by then.
    */
   reveal: (index: number, offset?: number) => Promise<HTMLElement | undefined>;
   /**
@@ -474,20 +474,18 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     return settled(indexed().keys[index]);
   }
 
-  // Row `key`'s element once it is drawn and its top and the page's scroll
-  // have held for two frames running: the library moves the page again as
-  // the rows it passes are measured, and stops once two frames find it where
-  // it meant to be. Gives up after two seconds' worth of frames.
+  // Row `key`'s element once it is drawn and a frame finds it, and the page's
+  // scroll, where the frame before did: the page has stopped moving to it.
+  // Gives up after two seconds' worth of frames.
   function settled(key: string | undefined): Promise<HTMLElement | undefined> {
     return new Promise((resolve) => {
       let last = "";
-      let still = 0;
       const step = (left: number) => {
         const el = key === undefined ? undefined : elements.get(key);
         const now = el?.isConnected ? `${window.scrollY}|${el.getBoundingClientRect().top}` : "";
-        still = now !== "" && now === last ? still + 1 : 0;
+        const still = now !== "" && now === last;
         last = now;
-        if (still >= 2 || left <= 0 || gone) resolve(el?.isConnected ? el : undefined);
+        if (still || left <= 0 || gone) resolve(el?.isConnected ? el : undefined);
         else requestAnimationFrame(() => step(left - 1));
       };
       requestAnimationFrame(() => step(120));

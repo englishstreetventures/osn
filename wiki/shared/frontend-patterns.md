@@ -760,13 +760,15 @@ and four more things hold:
   move the page when it lands above the reader, or the list jumps as the page
   scrolls up.
 - **Focus a row once the page has come to rest.** `reveal` returns a promise
-  that settles when the row is drawn and it and the page have held still for two
-  frames, the library's own rule for retiring a scroll. A focus made before that
-  is pulled back to the row's top as the library finishes; made after, the
-  browser's own scroll places the field by its scroll margins. A row drawn
-  already is focused at once. `onRowAdded` hands each row to the caller as it
-  enters the box, to restore what the browser dropped when it left, such as a
-  table's sideways scroll.
+  that settles when the row is drawn and a frame finds it, and the page, where
+  the frame before did. The caller focuses then, and the browser's own scroll
+  places the field by its scroll margins; the library takes that scroll as
+  the reader's and stops moving the page for the reveal. While the promise is
+  pending, a wheel, touch, press or key from the reader cancels the focus, so a
+  reader who scrolls away as the row arrives is not pulled back to it. A row
+  drawn already is focused at once. `onRowAdded` hands each row to the caller
+  as it enters the box, to restore what the browser dropped when it left, such
+  as a table's sideways scroll.
 
 `cire/host/tests/components/GuestsStack.browser.test.tsx` holds one case for
 each, on 300 households ([[browser-tests]]); `cire/host/DESIGN.md` §Long lists
