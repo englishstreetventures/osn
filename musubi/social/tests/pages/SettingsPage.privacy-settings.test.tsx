@@ -117,6 +117,7 @@ function renderSettings(tab: Tab) {
   const auth = {
     session: resource(session),
     profiles: resource([]),
+    maxProfiles: () => 5,
     activeProfileId: () => null,
   };
   const history = createMemoryHistory();

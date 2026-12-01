@@ -132,7 +132,12 @@ function authValue() {
       refetch: () => {},
       mutate: () => {},
     });
-  return { session: resource(session), profiles: resource([]), activeProfileId: () => null };
+  return {
+    session: resource(session),
+    profiles: resource([]),
+    maxProfiles: () => 5,
+    activeProfileId: () => null,
+  };
 }
 
 function renderAt(path: string, route: string, component: Component) {

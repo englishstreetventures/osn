@@ -152,7 +152,12 @@ function authValue() {
       refetch: () => {},
       mutate: () => {},
     });
-  return { session: resource(session), profiles: resource([]), activeProfileId: () => null };
+  return {
+    session: resource(session),
+    profiles: resource([]),
+    maxProfiles: () => 5,
+    activeProfileId: () => null,
+  };
 }
 
 /** Settings → Security with the status `status`, drawn at `width` in `theme`. */

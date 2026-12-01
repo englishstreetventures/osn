@@ -162,7 +162,7 @@ function signIn(options: { loading?: boolean } = {}) {
     });
   return {
     profileId,
-    value: { session, profiles: ready([]), activeProfileId: () => profileId },
+    value: { session, profiles: ready([]), maxProfiles: () => 5, activeProfileId: () => profileId },
     land: () => setCurrent(held),
     end: () => setCurrent(null),
   };

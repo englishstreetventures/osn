@@ -813,10 +813,22 @@ its three motions that are not a colour or opacity change.
   that cannot be chosen (`DropdownMenuItem disabled`, the shared disabled
   look) says "You've reached this account's limit of 5 profiles." with the
   account's own number, and "profile" for a cap of one (the owner's choice
-  on #2595, 2026-12-01: "B Disabled row"). A screen reader's own cursor
-  reads it; arrow keys pass over it, as over every disabled row. An account
+  on #2595, 2026-12-01: "B Disabled row"). It stays in the accessibility
+  tree as a `menuitem` marked `aria-disabled`, but arrow keys and Tab pass
+  over it, as over every disabled row, so a screen reader moving through
+  the menu does not land on it; Settings' profiles say the same words as
+  plain text. Its words are the disabled look's half-strength ink: 3.03:1
+  on the light panel and 4.56:1 on the dark, so in light it falls below
+  the 4.5:1 that §Ink hierarchy's text a reader needs takes. WCAG 1.4.3
+  does not ask it of an inactive control's text, and the owner chose this
+  look from rendered options. An account
   past its cap reads the same. While the cap is unknown (no list yet, or an
   answer that names none) the row shows, and osn-api refuses past the cap.
+
+  *Computed 2026-12-01 — `--foreground` at 50% over `--popover` (`#292929`
+  on `#ffffff` light, `#f2f2f2` on `#242424` dark, `src/App.css`), WCAG
+  relative luminance.*
+
   "Add a profile" opens "Create a new profile", the app's sheet around
   `@osn/auth-ui`'s form (`CreateProfileSheet.tsx`), once the menu has closed
   (§Focus). The sheet is one for the page, drawn above the shell switch, and
@@ -824,7 +836,8 @@ its three motions that are not a colour or opacity change.
   waits for it, and a load that fails says "Musubi could not finish loading.
   Reload and try again." in the shell's line and opens nothing. It closes when the
   session ends. Settings' profiles and `@osn/auth-ui`'s add-a-profile card
-  (through its `onCreate`) open the same sheet. A profile made there is said
+  (through its `onCreate`) open the same sheet; at the account's cap
+  Settings draws neither (§Settings' profiles). A profile made there is said
   in a toast, "Profile @handle created", whose action "Switch to @handle"
   switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
   `aria-checked`, the hold and its end after a failure;
@@ -844,8 +857,12 @@ its three motions that are not a colour or opacity change.
   which opens the same sheet. An account at its cap (as the account menu
   reads it) has no button: in its place, 12px under the list, the
   section's own `text-body` line in the secondary ink says the menu's words,
-  "You've reached this account's limit of 5 profiles." with its own number
-  (`tests/App.profiles.browser.test.tsx`, at 390 and 1440px). The profile in use carries the outline tag
+  "You've reached this account's limit of 5 profiles." with its own number,
+  and the add-a-profile card above the tabs, which shows for an account of
+  one profile, is not drawn either. `tests/App.profiles.browser.test.tsx`
+  reads the line's ink, size, leading and weight against the section's
+  intro line and its 12px gap under the list, at 390 and 1440px in both
+  schemes, and the card's absence at a cap of one. The profile in use carries the outline tag
   "Active" and no Delete, as the current device's session row carries no
   Sign out (the owner's D20 A); with no way to tell which profile is in use
   (no active profile and no `sub` in the token), no row offers Delete. Every

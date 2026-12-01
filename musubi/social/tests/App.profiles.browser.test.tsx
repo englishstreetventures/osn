@@ -812,8 +812,11 @@ describe("an account at its profile cap", () => {
       // Where the add row was: after the profiles, before Sign out.
       const items = screen.getAllByRole("menuitem").map((item) => item.textContent?.trim());
       expect(items).toEqual([capLine(3), "Sign out"]);
-      await settle();
-      await page.screenshot({ path: `${SHOTS}/at-cap-menu-${width}.png` });
+      for (const theme of ["light", "dark"] as const) {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/at-cap-menu-${width}-${theme}.png` });
+      }
     },
   );
 
@@ -831,10 +834,26 @@ describe("an account at its profile cap", () => {
 
       expect(within(section).getAllByRole("listitem")).toHaveLength(3);
       expect(within(section).queryByRole("button", { name: "Add a profile" })).toBeNull();
-      expect(within(section).getByText(capLine(3)).tagName).toBe("P");
+      const line = within(section).getByText(capLine(3));
+      expect(line.tagName).toBe("P");
+      // The section's own intro line: its ink, size and leading, 12px under
+      // the list (DESIGN.md §Layout, Settings' profiles).
+      const intro = within(section).getByText(/^Each profile has its own handle/);
+      const look = (el: Element) => {
+        const style = getComputedStyle(el);
+        return [style.color, style.fontSize, style.lineHeight, style.fontWeight];
+      };
+      expect(look(line)).toEqual(look(intro));
+      expect(getComputedStyle(line).marginTop).toBe("12px");
+      const list = within(section).getByRole("list");
+      expect(line.getBoundingClientRect().top - list.getBoundingClientRect().bottom).toBe(12);
       await userEvent.hover(screen.getByRole("heading", { level: 1 }));
-      await settle();
-      await page.screenshot({ path: `${SHOTS}/at-cap-settings-${width}.png` });
+      for (const theme of ["light", "dark"] as const) {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        expect(look(line)).toEqual(look(intro));
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/at-cap-settings-${width}-${theme}.png` });
+      }
     },
   );
 
@@ -870,7 +889,9 @@ describe("an account at its profile cap", () => {
     expect(screen.getByRole("menuitem", { name: capLine(3) })).toBeTruthy();
   });
 
-  it("names one profile, not one profiles, for a cap of one", async () => {
+  // An account of one profile is offered the add-a-profile card above the
+  // tabs too; at a cap of one it would offer what the section refuses.
+  it("at a cap of one, names one profile and offers no add-a-profile card", async () => {
     signIn([ALICE], { max: 1 });
     await page.viewport(1440, 900);
     renderApp("/settings");
@@ -879,6 +900,8 @@ describe("an account at its profile cap", () => {
     expect(
       within(section).getByText("You've reached this account's limit of 1 profile."),
     ).toBeTruthy();
+    expect(screen.queryByText("Add another profile")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
   });
 
   // Settings stays open while the list changes under it: a create from the
