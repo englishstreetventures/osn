@@ -87,7 +87,8 @@ export interface SessionMeta {
 export interface SessionSummary {
   id: string;
   uaLabel: string | null;
-  createdAt: number;
+  /** When the device signed in, kept across every renewal. Unix seconds. */
+  signedInAt: number;
   lastUsedAt: number | null;
   expiresAt: number;
   isCurrent: boolean;

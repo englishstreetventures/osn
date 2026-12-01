@@ -40,7 +40,7 @@ const asClient = (s: ClientStub): SessionsClient => s as unknown as SessionsClie
 const row = (id: string, uaLabel: string | null, isCurrent: boolean): SessionSummary => ({
   id,
   uaLabel,
-  createdAt: 1_700_000_000,
+  signedInAt: 1_700_000_000,
   lastUsedAt: 1_700_000_100,
   expiresAt: 1_702_592_000,
   isCurrent,
@@ -337,6 +337,74 @@ describe("signing out one other device", () => {
     expect(alert.textContent).toContain(SERVER);
     expect(alertsText()).not.toContain("PLANTED");
     expect(host.ends[0]!.end).toBe("unknown");
+  });
+});
+
+describe("the dates on a row", () => {
+  // Noon, so a day either side never crosses midnight.
+  const NOW = new Date(2026, 10, 30, 12, 0, 0);
+  const at = (daysAgo: number, hour = 12, minute = 0) =>
+    Math.floor(new Date(2026, 10, 30 - daysAgo, hour, minute).getTime() / 1000);
+  /** The time as the row writes it: the reader's own clock, no seconds. */
+  const time = (unixSeconds: number) =>
+    new Date(unixSeconds * 1000).toLocaleTimeString(undefined, {
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  const dated = (
+    id: string,
+    uaLabel: string,
+    signedInAt: number,
+    lastUsedAt: number | null,
+  ): SessionSummary => ({ ...row(id, uaLabel, false), signedInAt, lastUsedAt });
+  /** A row's words, found by its Sign out, which carries the device's name. */
+  const wordsOf = (device: string) =>
+    screen.getByRole("button", { name: `Sign out ${device}` }).closest("li")!.textContent ?? "";
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("says when each device signed in and was last used, with the time while the days name one day", async () => {
+    await landed([
+      row("cafebabe12345678", "Firefox on macOS", true),
+      dated("0000000000000001", "Phone", at(3, 9, 12), at(0, 11, 4)),
+      dated("0000000000000002", "Laptop", at(6, 18, 30), at(1, 23, 59)),
+      dated("0000000000000003", "Tablet", at(20), at(7, 8, 0)),
+      dated("0000000000000004", "Desktop", at(0, 10, 0), null),
+    ]);
+
+    expect(wordsOf("Phone")).toContain(`Signed in 3 days ago at ${time(at(3, 9, 12))}`);
+    expect(wordsOf("Phone")).toContain(`Last used today at ${time(at(0, 11, 4))}`);
+    expect(wordsOf("Laptop")).toContain(`Signed in 6 days ago at ${time(at(6, 18, 30))}`);
+    expect(wordsOf("Laptop")).toContain(`Last used yesterday at ${time(at(1, 23, 59))}`);
+    // From a week back the days name no one day, so no time follows them.
+    expect(wordsOf("Tablet")).toContain("Signed in 2 weeks ago");
+    expect(wordsOf("Tablet")).toContain("Last used 1 week ago");
+    expect(wordsOf("Tablet")).not.toContain(" at ");
+    expect(wordsOf("Desktop")).toContain(`Signed in today at ${time(at(0, 10, 0))}`);
+    expect(wordsOf("Desktop")).toContain("Never used");
+
+    const list = screen.getByRole("list").textContent ?? "";
+    expect(list).not.toMatch(/Last used never/i);
+    expect(list).not.toContain("Created");
+    // A time of day, never its seconds.
+    expect(list).not.toMatch(/\d:\d{2}:\d{2}/);
+  });
+
+  // An osn-api older than the sign-in time sends none: the row says only what
+  // it knows.
+  it("draws only the last use when the list carries no sign-in time", async () => {
+    const { signedInAt: _, ...older } = dated("0000000000000005", "Phone", at(2), at(0, 9, 30));
+    await landed([row("cafebabe12345678", "Firefox on macOS", true), older as SessionSummary]);
+
+    expect(wordsOf("Phone")).toContain(`Last used today at ${time(at(0, 9, 30))}`);
+    expect(wordsOf("Phone")).not.toContain("Signed in");
+    expect(wordsOf("Phone")).not.toContain("Invalid");
   });
 });
 

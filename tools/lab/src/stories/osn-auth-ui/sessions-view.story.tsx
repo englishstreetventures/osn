@@ -3,7 +3,7 @@ import type { SessionsClient, SessionSummary } from "@osn/client";
 
 import type { Story } from "../../lab/types.ts";
 import { Gallery } from "../design-system/chrome.tsx";
-import { ADDED, never, SettingsCard } from "./settings-bench.tsx";
+import { never, SettingsCard } from "./settings-bench.tsx";
 
 /**
  * The session list in the card Settings → Security draws it in: this device
@@ -12,21 +12,26 @@ import { ADDED, never, SettingsCard } from "./settings-bench.tsx";
  */
 export const meta = { title: "osn/auth-ui/SessionsView", layout: "padded" as const };
 
+// Counted back from when the lab opened, so each row reads in days with its
+// time ("Last used today at …"), and one from a week back without.
+const now = Math.floor(Date.now() / 1000);
+const DAY = 86_400;
+
 const rows: SessionSummary[] = [
   {
     id: "ses_a",
     uaLabel: "Chrome on macOS",
-    createdAt: ADDED,
-    lastUsedAt: ADDED + 5_000,
-    expiresAt: ADDED + 2_592_000,
+    signedInAt: now - 3 * DAY,
+    lastUsedAt: now - 120,
+    expiresAt: now + 30 * DAY,
     isCurrent: true,
   },
   {
     id: "ses_b",
     uaLabel: "Safari on iPhone",
-    createdAt: ADDED + 100,
-    lastUsedAt: null,
-    expiresAt: ADDED + 2_592_100,
+    signedInAt: now - 9 * DAY,
+    lastUsedAt: now - DAY,
+    expiresAt: now + 29 * DAY,
     isCurrent: false,
   },
 ];

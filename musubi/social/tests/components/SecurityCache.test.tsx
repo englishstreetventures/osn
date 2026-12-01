@@ -193,7 +193,7 @@ const key = (id: string, label: string): PasskeySummary => ({
 const device = (id: string, uaLabel: string, isCurrent: boolean): SessionSummary => ({
   id,
   uaLabel,
-  createdAt: 1_700_000_000,
+  signedInAt: 1_700_000_000,
   lastUsedAt: 1_700_000_100,
   expiresAt: 1_702_592_000,
   isCurrent,

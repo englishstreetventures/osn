@@ -10,7 +10,8 @@ import { For, type JSX, Show } from "solid-js";
  * meta line is one line, so a row whose name fits on one is one height at
  * each width, and `RowPlaceholder` holds that height. A row given one meta
  * line (an authenticator with no added day, which the server never sends for
- * one set up) is a line shorter. Internal to this package.
+ * one set up, or a session from an osn-api that sends no sign-in time) is a
+ * line shorter. Internal to this package.
  */
 export function SettingsRow(props: {
   /** The name, in the row's name type. May hold a note such as "(synced)". */

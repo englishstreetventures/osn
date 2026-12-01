@@ -717,7 +717,7 @@ export function createSessionsModule() {
     }).pipe(Effect.withSpan("auth.session.invalidate_other"));
 
   /**
-   * The account's sessions for the Settings list. `isCurrent` marks the
+   * The account's unexpired sessions for the Settings list. `isCurrent` marks the
    * caller's device: every session in the family of the session
    * `currentSessionHash` names, live or rotated out within `ROTATION_GRACE_MS`
    * (see {@link familyOf}). So a cookie the device refreshed past a moment ago
@@ -740,7 +740,10 @@ export function createSessionsModule() {
             .select({
               id: sessions.id,
               uaLabel: sessions.uaLabel,
-              createdAt: sessions.createdAt,
+              // When the device signed in: `authenticated_at` survives every
+              // renewal, which rewrites `created_at`. A row written before the
+              // column existed holds none, and its `created_at` stands in.
+              signedInAt: sql<number>`coalesce(${sessions.authenticatedAt}, ${sessions.createdAt})`,
               lastUsedAt: sessions.lastUsedAt,
               expiresAt: sessions.expiresAt,
               isCurrent:
@@ -752,7 +755,14 @@ export function createSessionsModule() {
                     ).mapWith(Boolean),
             })
             .from(sessions)
-            .where(eq(sessions.accountId, accountId))
+            // Unexpired only: a lapsed row, or a cross-device reservation
+            // nobody claimed, signs nothing in until something deletes it.
+            .where(
+              and(
+                eq(sessions.accountId, accountId),
+                gt(sessions.expiresAt, Math.floor(Date.now() / 1000)),
+              ),
+            )
             .orderBy(desc(sessions.lastUsedAt))
             .limit(MAX_SESSIONS_PER_ACCOUNT),
         catch: (cause) => new DatabaseError({ cause }),
@@ -761,7 +771,7 @@ export function createSessionsModule() {
         sessions: rows.map((row) => ({
           id: sessionHandleFromHash(row.id),
           uaLabel: row.uaLabel,
-          createdAt: row.createdAt,
+          signedInAt: row.signedInAt,
           lastUsedAt: row.lastUsedAt,
           expiresAt: row.expiresAt,
           isCurrent: row.isCurrent,

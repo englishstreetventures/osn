@@ -30,7 +30,7 @@ describe("createSessionsClient", () => {
       {
         id: "0123456789abcdef",
         uaLabel: "Firefox on macOS",
-        createdAt: 1,
+        signedInAt: 1,
         lastUsedAt: 2,
         expiresAt: 3,
         isCurrent: true,

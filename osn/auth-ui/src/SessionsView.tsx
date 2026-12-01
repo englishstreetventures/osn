@@ -6,6 +6,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { createMemo, createSignal, createUniqueId, For, Index, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
+import { daysAgoAt } from "./dates";
 import { LoadFailed } from "./LoadFailed";
 import { RowPlaceholder } from "./RowPlaceholder";
 import { ownRead, writeEnd, type SettingsRead, type WriteEnd } from "./settings-read";
@@ -20,8 +21,11 @@ import { stepAction, ViewStep } from "./ViewParts";
  * ------------
  * - Never displays IP hashes or full session hashes. The revocation
  *   handle shown to users is the coarse UA label (e.g. "Firefox on
- *   macOS") plus created/last-used timestamps; the real `id` (16 hex
+ *   macOS") plus when it signed in and was last used; the real `id` (16 hex
  *   chars) is carried in the DELETE URL only.
+ * - Each date is in days with the time while the days name one day ("Signed
+ *   in 3 days ago at 9:12 AM", "Last used today at 3:04 PM"), the days alone
+ *   from a week back, and "Never used" for a device with no use.
  * - This device's rows come first, tagged "This device", with no Sign out
  *   (the owner's D20 A): a person would sign themselves out mid-settings, and
  *   the app's own Sign out does that. The tag is osn-api's `isCurrent`, which
@@ -60,9 +64,14 @@ export interface SessionsViewProps {
 /** The name a session's row and its Sign out carry. */
 const deviceName = (s: SessionSummary) => s.uaLabel ?? "Unknown device";
 
-function formatTs(ts: number | null): string {
-  if (ts === null) return "never";
-  return new Date(ts * 1000).toLocaleString();
+/**
+ * A row's two lines: when the device signed in, then when it was last used.
+ * An osn-api older than the sign-in time sends none, and the row draws its
+ * last use alone.
+ */
+function dateLines(s: SessionSummary): readonly [string] | readonly [string, string] {
+  const used = s.lastUsedAt === null ? "Never used" : `Last used ${daysAgoAt(s.lastUsedAt)}`;
+  return typeof s.signedInAt === "number" ? [`Signed in ${daysAgoAt(s.signedInAt)}`, used] : [used];
 }
 
 /** This device's rows first; the rest in the server's order (most recently used first). */
@@ -232,10 +241,7 @@ export function SessionsView(props: SessionsViewProps) {
                     <li>
                       <SettingsRow
                         name={deviceName(s())}
-                        meta={[
-                          `Created ${formatTs(s().createdAt)}`,
-                          `Last used ${formatTs(s().lastUsedAt)}`,
-                        ]}
+                        meta={dateLines(s())}
                         actions={
                           <Show
                             when={!s().isCurrent}

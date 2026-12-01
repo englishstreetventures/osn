@@ -30,9 +30,9 @@ export class SessionsError extends OsnApiError {
 export interface SessionSummary {
   id: string;
   uaLabel: string | null;
-  /** Unix seconds */
-  createdAt: number;
-  /** Unix seconds — null for sessions that haven't been touched since creation. */
+  /** When the device signed in, kept across every renewal. Unix seconds. */
+  signedInAt: number;
+  /** Unix seconds — null only on a row written before osn-api recorded it. */
   lastUsedAt: number | null;
   /** Unix seconds */
   expiresAt: number;
