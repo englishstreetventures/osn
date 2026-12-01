@@ -73,6 +73,7 @@ import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../lib/save-bar";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { createWindowList } from "../lib/window-list";
+import { WINDOW_ROW, WindowedRows } from "../lib/windowed-rows";
 import { IconButton } from "./ActionTip";
 import ChangePreview, {
   type ApplyChangeBody,
@@ -639,59 +640,45 @@ export default function GuestsEditor(props: {
     onCleanup(() => {
       if (cards === handle) cards = undefined;
     });
-    const rangeLine = () => {
-      const range = windowed.range();
-      if (!range) return "";
-      const whole = range.first === 0 && range.last === range.count - 1;
-      return `Showing households ${range.first + 1}–${range.last + 1} of ${range.count}${
-        whole ? "" : "; scroll or Tab for more"
-      }`;
-    };
     return (
-      <>
-        <p class="sr-only">{rangeLine()}</p>
-        <div
-          ref={(el) => {
-            box = el;
-            windowed.box(el);
-          }}
-          data-edit-rows
-          class="relative [overflow-anchor:none] print:h-auto!"
-          style={{ height: `${windowed.totalSize()}px` }}
-        >
-          <For each={windowed.rows()}>
-            {(family) => (
-              <div
-                ref={(el) => {
-                  windowed.row(el, family);
-                  // The strip the heads were read from may have left with its
-                  // card: read them from one in the page.
-                  queueMicrotask(() => {
-                    if (!firstStrip?.isConnected) measureHeads();
-                  });
-                }}
-                data-index={windowed.place(family)?.index}
-                data-family-key={cardKey(family)}
-                class={`absolute inset-x-0 print:static! print:top-auto!${
-                  windowed.place(family)?.index === store.draft.families.length - 1 ? "" : " pb-6"
-                }`}
-                style={{ top: `${windowed.place(family)?.top ?? 0}px` }}
-              >
-                <FamilyCard
-                  family={family}
-                  events={eventColumns()}
-                  errorsByKey={errorsByKey()}
-                  store={store}
-                  compact={compact}
-                  clipped={clipped}
-                  onHead={toggleHead}
-                  isOpenHead={isOpenHead}
-                />
-              </div>
-            )}
-          </For>
-        </div>
-      </>
+      <WindowedRows
+        list={windowed}
+        noun="households"
+        ref={(el) => {
+          box = el;
+        }}
+        data-edit-rows=""
+      >
+        {(family) => (
+          <div
+            ref={(el) => {
+              windowed.row(el, family);
+              // The strip the heads were read from may have left with its
+              // card: read them from one in the page.
+              queueMicrotask(() => {
+                if (!firstStrip?.isConnected) measureHeads();
+              });
+            }}
+            data-index={windowed.place(family)?.index}
+            data-family-key={cardKey(family)}
+            class={`${WINDOW_ROW}${
+              windowed.place(family)?.index === store.draft.families.length - 1 ? "" : " pb-6"
+            }`}
+            style={{ top: `${windowed.place(family)?.top ?? 0}px` }}
+          >
+            <FamilyCard
+              family={family}
+              events={eventColumns()}
+              errorsByKey={errorsByKey()}
+              store={store}
+              compact={compact}
+              clipped={clipped}
+              onHead={toggleHead}
+              isOpenHead={isOpenHead}
+            />
+          </div>
+        )}
+      </WindowedRows>
     );
   }
 

@@ -64,12 +64,13 @@ import {
  *   it is. If the reader's own row leaves the list, the rows after it close
  *   up.
  *
- * The caller draws the box and its rows; this owns no markup. The box is
- * `position: relative` at `totalSize()` px with `overflow-anchor: none`; each
- * row is `position: absolute` across it at `place(item).top`, carrying
- * `data-index` from `place(item).index`, its ref passed to `row`. For print,
- * the box is `height: auto` and the rows `position: static`, so every row
- * flows.
+ * This owns no markup: `WindowedRows` (`windowed-rows.tsx`) draws the box and
+ * the screen reader's range line. The box is `position: relative` at
+ * `totalSize()` px with `overflow-anchor: none`; each row, drawn by the
+ * caller, is `position: absolute` across it at `place(item).top`
+ * (`WINDOW_ROW`), carrying `data-index` from `place(item).index`, its ref
+ * passed to `row`. For print, the box is `height: auto` and the rows
+ * `position: static`, so every row flows.
  */
 
 export interface WindowListOptions<T> {
