@@ -142,6 +142,37 @@ describe("listAccountSessions", () => {
     }),
   );
 
+  // "Active sessions": a row past its `expires_at` (a lapsed sign-in, a
+  // cross-device reservation nobody claimed) signs nothing in, so it is not
+  // listed, however long it waits to be deleted.
+  it.effect("lists no session past its expiry", () =>
+    Effect.gen(function* () {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      return yield* Effect.gen(function* () {
+        const profile = yield* registerWithPasskey(auth, "list-expired@example.com", "listexp");
+        const open = (uaLabel: string) =>
+          auth.issueTokens(
+            profile.id,
+            profile.accountId,
+            profile.email,
+            profile.handle,
+            profile.displayName,
+            undefined,
+            { uaLabel },
+          );
+        const lapsed = (yield* open("Lapsed laptop")).refreshToken;
+        yield* open("Live phone");
+        sqlite
+          .query("UPDATE sessions SET expires_at = ? WHERE id = ?")
+          .run(Math.floor(Date.now() / 1000) - 1, auth.hashSessionToken(lapsed));
+
+        const { sessions } = yield* auth.listAccountSessions(profile.accountId, null);
+
+        expect(sessions.map((s) => s.uaLabel)).toEqual(["Live phone"]);
+      }).pipe(Effect.provide(layer));
+    }),
+  );
+
   it.effect("does not expose sessions from other accounts", () =>
     Effect.gen(function* () {
       const alice = yield* registerWithPasskey(auth, "list-a@example.com", "lista");
