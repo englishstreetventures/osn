@@ -56,8 +56,9 @@ import "../../src/styles/global.css";
  *   scrolls as the card arrives, an open popover's card and a card's sideways
  *   scroll kept (and dropped on a reload), the page still as a card gains or
  *   loses a guest, the card being read held as Undo, Discard or a reload puts
- *   a household back far above, a deleted card closed over, and every card in
- *   print.
+ *   a household back far above, as the household just above it is deleted and
+ *   put back, and on every frame as the panel crosses its narrow line either
+ *   way, a deleted card closed over, and every card in print.
  *
  * Artifacts: a screenshot per tab, size and theme, scrolled, and of the
  * editor's save bar offering "Fix 1 error", in `__screenshots__/` beside this
@@ -201,6 +202,31 @@ const frames = (n = 2) =>
       requestAnimationFrame(() => (left <= 1 ? resolve() : step(left - 1)));
     step(n);
   });
+
+/**
+ * Read `read()` once a frame, until the function returned is called, which
+ * hands back every reading, rounded to a tenth of a pixel. Started before a
+ * change, its callback is the first of each frame's, so each reading is of
+ * the frame before as it was painted — as long as the change itself is made
+ * inside a frame's callbacks (`await frames(1)` first), not between frames,
+ * where a reading would catch a page the frame's resize observers have not
+ * yet answered. The list's own correction, a frame late, runs after the
+ * reading, so a frame painted out of place is caught.
+ */
+function everyFrame(read: () => number): () => number[] {
+  const seen: number[] = [];
+  let on = true;
+  const step = () => {
+    if (!on) return;
+    seen.push(Math.round(read() * 10) / 10);
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+  return () => {
+    on = false;
+    return seen;
+  };
+}
 
 function render(opts: PageOptions, routes: PageRoutes = FULL) {
   routeFetch(authFetch, routes);
@@ -1655,8 +1681,19 @@ describe("a long list draws near the screen", () => {
         [47 * 16 - 1, "narrow"],
         [48 * 16 + 1, "wide"],
       ] as const) {
+        const stop = everyFrame(() => {
+          const now = household(120);
+          return now ? rect(now).top - rowLine(now) : Number.NaN;
+        });
+        await frames(1);
         await panelTo(target);
         await whenStill();
+        const moved = stop();
+        expectPass(
+          `place ${layout}, ${side}: household 120 is first under the stack on every frame`,
+          moved.every((m) => Math.abs(m) <= 1),
+          moved.join(", "),
+        );
         const group = household(120);
         expectPass(`place ${layout}, ${side}: household 120 is drawn`, group !== undefined);
         expectPass(
@@ -1720,8 +1757,8 @@ describe("a long list draws near the screen", () => {
  * scrolled away, Tab stopping at the drawn edge, an open event-name popover
  * or a card's sideways scroll lost as the card leaves the page, or kept
  * across a reload, the cut-short heads read from a card no longer drawn, the
- * page moving under the host as a card grows or the list changes above them,
- * a print missing cards, and a screen reader left not knowing there is more.
+ * page moving under the host as a card grows, the list changes above them or
+ * the panel crosses its narrow line, even for one frame, a print missing cards, and a screen reader left not knowing there is more.
  */
 describe("the editor's cards draw near the screen", () => {
   /** Household `h` of the fixture: its guests, in order. */
@@ -2187,6 +2224,51 @@ describe("the editor's cards draw near the screen", () => {
     });
   }
 
+  it("at 1280: holds the card at the stack's foot as the household just above it is deleted and put back", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    // The card just above the reader's is drawn, past the screen's top edge,
+    // so the one put back by Undo is drawn the moment it is back.
+    await bringCard(200, 40);
+    // Each edit made inside a frame's callbacks, after that frame's reading,
+    // and read on each frame from there until 12 after it.
+    const holds = async (step: string, act: () => void) => {
+      const top = rect(cardFor(200)!).top;
+      const stop = everyFrame(() => {
+        const reader = cardFor(200);
+        return reader ? rect(reader).top - top : Number.NaN;
+      });
+      await frames(1);
+      act();
+      await frames(13);
+      const moved = stop();
+      expectPass(
+        `next above, ${step}: the card at the stack's foot held, that frame and every frame after`,
+        moved.every((m) => Math.abs(m) <= 1),
+        moved.join(", "),
+      );
+    };
+    for (const round of ["one width", "narrowed between"] as const) {
+      const above = cardFor(199);
+      expectPass(`next above, ${round}: household 199 is drawn`, above !== undefined);
+      await holds(`${round}, delete`, () =>
+        within(above!).getByRole("button", { name: "Delete household" }).click(),
+      );
+      await barUp();
+      await whenStill();
+      // Narrowed while the household is out of the list, so no size is known
+      // for it in the narrow layout: Undo draws it for the first time there.
+      if (round === "narrowed between") {
+        await panelTo(36 * 16 - 1);
+        await whenStill();
+      }
+      await holds(`${round}, undo`, () => screen.getByRole("button", { name: "Undo" }).click());
+      expectPass(`next above, ${round}: household 199 is back`, cardFor(199) !== undefined);
+      await whenStill();
+    }
+  });
+
   it("at 1280: holds the card at the stack's foot when Reload and keep my edits puts in a household far above", async () => {
     await page.viewport(1280, 800);
     render({ module: "guests", sub: "edit" });
@@ -2395,6 +2477,44 @@ describe("the editor's cards draw near the screen", () => {
       moved.every((m) => Math.abs(m - 3 * innerHeight) <= 1),
       moved.join(", "),
     );
+  });
+
+  // The card across the stack's foot, 60px into it, as the panel narrows past
+  // the editor's narrow line (36rem) and widens back past it, read on every
+  // frame from the width's change until the page is still. The first crossing
+  // each way, so the narrow layout has no fitted estimate yet.
+  it("at 1280: keeps the card at the stack's foot on every frame as the panel crosses its narrow line, both ways", async () => {
+    await page.viewport(1280, 800);
+    render({ module: "guests", sub: "edit" });
+    await loaded("edit");
+    await bringCard(120, 60);
+    for (const [target, layout] of [
+      [36 * 16 - 1, "narrow"],
+      [37 * 16 + 1, "wide"],
+    ] as const) {
+      const card = cardFor(120);
+      expectPass(`edit place ${layout}: household 120 is drawn`, card !== undefined);
+      const offset = rect(card!).top - editLine(card!);
+      const stop = everyFrame(() => {
+        const now = cardFor(120);
+        return now ? rect(now).top - editLine(now) - offset : Number.NaN;
+      });
+      // The width changes inside a frame's callbacks, after this frame's
+      // reading, so every reading is of a frame as it was painted.
+      await frames(1);
+      await panelTo(target);
+      await whenStill();
+      const moved = stop();
+      expectPass(
+        `edit place ${layout}: the panel crossed the line`,
+        Math.abs(rect(document.querySelector(".\\@container\\/panel")!).width - target) < 1,
+      );
+      expectPass(
+        `edit place ${layout}: the card at the stack's foot held, every frame`,
+        moved.length > 0 && moved.every((m) => Math.abs(m) <= 1),
+        moved.join(", "),
+      );
+    }
   });
 
   it("at 1280: names the cards drawn and how many there are, for a screen reader", async () => {
