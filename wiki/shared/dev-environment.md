@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-02
 ---
 
 # Dev environment (cire + OSN identity)
@@ -495,7 +495,10 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      `OSN_PAIRWISE_SALT`, `OSN_SESSION_IP_PEPPER`, `OSN_TOTP_ENCRYPTION_KEY`,
      `RESEND_API_KEY`.
    - cire-api: `CIRE_API_ARC_KEY_ID` (a UUID), `CIRE_API_ARC_PRIVATE_KEY` (a
-     **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`, `STRIPE_SECRET_KEY` (a
+     **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
+     `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
+     -base64 32`, cire-api's alone; [[production-deploy#5.12 The owner-notice mark key 🔑]]),
+     `STRIPE_SECRET_KEY` (a
      test-mode key, starting `sk_test_` or `rk_test_`), `STRIPE_WEBHOOK_SECRET`,
      `STRIPE_PLATFORM_WEBHOOK_SECRET`. The musubi stack job's `cire_seed` step
      reads the first three too, to derive the OIDC client's hash and the ARC
@@ -524,8 +527,9 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
 
    The cire, musubi and zap stacks refuse to deploy while a value breaks its
    dev rule: a `STRIPE_SECRET_KEY` that is not a test-mode key, or a
-   `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`, `INTERNAL_SERVICE_SECRET`
-   or `OSN_ARC_KID_SECRET` shorter than 32 characters
+   `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
+   `CIRE_OWNER_NOTICE_MARK_SECRET`, `INTERNAL_SERVICE_SECRET` or
+   `OSN_ARC_KID_SECRET` shorter than 32 characters
    ([[infrastructure-as-code#GitHub Environment secrets]]).
 
    `secrets:check-github -- --tier dev` lists any missing Worker secret,

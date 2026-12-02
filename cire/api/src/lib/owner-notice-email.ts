@@ -39,7 +39,7 @@
  *    person held, each wedding needing a paid tier and a connected account of
  *    its own; no per-person cap bounds it, since none can be kept without
  *    naming the person. A mark per wedding and account in the deletion-record
- *    bucket, holding a salted digest of each owner told, keeps a database
+ *    bucket, holding a keyed digest of each owner told, keeps a database
  *    restore, which puts the seat back for the next call to take, from telling
  *    any owner twice while the mark lasts, 31 days
  *    (`lib/owner-notice-markers.ts`).
@@ -88,12 +88,7 @@ import type { RetireReason } from "../services/registry";
 import type { RefundNotice } from "../services/upgrades";
 import { getWaitUntil } from "./execution-ctx";
 import { formatMinor } from "./money";
-import {
-  newMarkerSalt,
-  OwnerNoticeMarkerError,
-  type OwnerNoticeMarkerStore,
-  ownerDigest,
-} from "./owner-notice-markers";
+import { OwnerNoticeMarkerError, type OwnerNoticeMarkerStore } from "./owner-notice-markers";
 
 /** Owner-notice emails one wedding, or one acting owner, may cause per UTC
  *  day. A real ownership change mails a handful of people; this is room for
@@ -650,15 +645,17 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
      *
      * Once per owner, wedding and account, across a database restore, while
      * the mark lasts (`lib/owner-notice-markers.ts`): the notice reads its mark
-     * in `markers` first, mails only the owners whose salted digest the mark
+     * in `markers` first, mails only the owners whose keyed digest the mark
      * does not hold, and adds a digest for each owner a copy went to. So an
      * owner a restore seats again, whom the first send never reached, is told
      * by the next call, and no owner told is told twice. A mark that cannot be
      * read is no reason to keep the owners from hearing, so every owner is
      * mailed; the mark is read once more before the write and added to when it
      * is there, and written afresh only when it still cannot be read. One that
-     * cannot be written costs at most one more copy each after a restore. Neither failure reaches the erasure,
-     * and no line or span here names an id.
+     * cannot be written costs at most one more copy each after a restore. With
+     * no key (`CIRE_OWNER_NOTICE_MARK_SECRET`) every owner is mailed and no
+     * mark is read or written. Neither failure reaches the erasure, and no line
+     * or span here names an id.
      */
     payoutHolderErased(input: {
       readonly weddingId: string;
@@ -699,19 +696,23 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
       );
       return Effect.gen(function* () {
         const first = yield* readMark;
-        const kept = first === "unread" ? null : first;
-        const salt = kept?.salt ?? newMarkerSalt();
-        const told = new Set(kept?.told ?? []);
-        // Each owner's digest under the mark's salt, worked out once.
-        const digests = new Map<string, string>();
+        const told = new Set(first === "unread" || first === null ? [] : first.told);
+        /** An owner's keyed digest, or null with no key: then nobody counts as told. */
+        const digestOf = (owner: string) =>
+          Effect.suspend(() => input.markers.digest(input.weddingId, owner)).pipe(
+            Effect.catchCause(() => Effect.succeed(null)),
+          );
         const delivery = yield* deliverTracked(kind, input.weddingId, "", new Date(), () =>
           Effect.gen(function* () {
             const wedding = yield* weddingOwners(input.weddingId);
             if (!wedding) return null;
             const erased = new Set(input.erasedProfileIds);
             const owners = wedding.owners.filter((id) => !erased.has(id));
-            for (const owner of owners) digests.set(owner, yield* ownerDigest(salt, owner));
-            const untold = owners.filter((owner) => !told.has(digests.get(owner)!));
+            const untold: string[] = [];
+            for (const owner of owners) {
+              const digest = yield* digestOf(owner);
+              if (digest === null || !told.has(digest)) untold.push(owner);
+            }
             if (owners.length > 0 && untold.length === 0) return "already_sent" as const;
             const recipients: Recipient<"owner">[] = untold.map((osnProfileId) => ({
               osnProfileId,
@@ -733,21 +734,16 @@ export function createOwnerNotices(deps: OwnerNoticeDeps) {
         );
         if (delivery.sentTo.length === 0) return;
         // A first read that failed may have hidden a mark: read once more and,
-        // if one is there, add to it under its own salt rather than write over
-        // the owners it holds.
+        // if one is there, add to it rather than write over the owners it holds.
         const again = first === "unread" ? yield* readMark : null;
-        const base = again !== null && again !== "unread" ? again : { salt, told: [...told] };
-        const next = new Set(base.told);
-        for (const owner of delivery.sentTo) next.add(yield* ownerDigest(base.salt, owner));
+        const next = new Set(again !== null && again !== "unread" ? again.told : told);
+        for (const owner of delivery.sentTo) {
+          const digest = yield* digestOf(owner);
+          if (digest !== null) next.add(digest);
+        }
         yield* markerCall(
           "write",
-          input.markers.mark({
-            v: 1,
-            ...markId,
-            at: Date.now(),
-            salt: base.salt,
-            told: [...next].toSorted(),
-          }),
+          input.markers.mark({ v: 1, ...markId, at: Date.now(), told: [...next].toSorted() }),
           undefined,
         );
       }).pipe(

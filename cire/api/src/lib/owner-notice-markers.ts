@@ -12,14 +12,17 @@
  * One mark per wedding and erased account, under
  * `owner-notices/payout-holder-erased/<SHA-256 of "<wedding>:<account>">.json`:
  * no id is in the key, so no listing and no trace of the R2 call names anyone.
- * The object holds the two ids, the time, a fixed kind, a random salt made at
- * its first write, and, for each owner a copy went to, the SHA-256 of
- * `<salt>:<profile id>`; anything else is refused before the bucket is asked.
- * The salt is the mark's own, so one owner's digest differs from mark to mark
- * and no table of digests serves two marks. The salt is not a secret, so the
- * digests are pseudonymous: the bucket must be held as close as cire's
- * database, whose `wedding_hosts` lists every owner. The bucket's lifecycle
- * rule deletes a mark 31 days after its last write, as it does a record.
+ * The object holds the two ids, the time, a fixed kind and, for each owner a
+ * copy went to, the HMAC-SHA-256 of `<wedding id>:<profile id>` under
+ * `CIRE_OWNER_NOTICE_MARK_SECRET`; anything else is refused before the bucket
+ * is asked. The key is a cire-api secret the bucket does not hold, so a reader
+ * of the bucket cannot tell which profiles a digest stands for; the wedding id
+ * in the input makes one owner's digest differ from wedding to wedding, so no
+ * two weddings' marks can be joined on an owner. The bucket's lifecycle rule
+ * deletes a mark 31 days after its last write, as it does a record.
+ *
+ * With no key, or one under 32 characters, the store reads, writes and
+ * digests nothing and answers `no_key`: no digest is ever written unkeyed.
  *
  * Workers-safe: no `node:*` import.
  */
@@ -28,10 +31,18 @@ import { Data, Effect, Schema } from "effect";
 /** Where the marks live in the bucket; the records are under `records/`. */
 export const OWNER_NOTICE_MARKER_PREFIX = "owner-notices/";
 
+/** The shortest `CIRE_OWNER_NOTICE_MARK_SECRET` the store takes. */
+export const MIN_MARK_SECRET_LENGTH = 32;
+
+/**
+ * The key the Bun dev server and the tests digest under. Never a deployed
+ * tier's: those hold `CIRE_OWNER_NOTICE_MARK_SECRET`, which the stacks require.
+ */
+export const LOCAL_OWNER_NOTICE_MARK_SECRET = "local-owner-notice-mark-secret-not-for-deploy";
+
 /** An id as the products mint them; the deletion records' own pattern. */
 const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/));
-const Hex = (length: number) =>
-  Schema.String.check(Schema.isPattern(new RegExp(`^[0-9a-f]{${length}}$`)));
+const Digest = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
 
 /**
  * Owners one mark can hold. `told` gathers every owner reached across the
@@ -51,10 +62,8 @@ const OwnerNoticeMarkerSchema = Schema.Struct({
   ),
   weddingId: Id,
   accountId: Id,
-  /** 16 random bytes, hex, made at the mark's first write and kept. */
-  salt: Hex(32),
-  /** SHA-256 hex of `<salt>:<profile id>`, one per owner a copy went to, sorted. */
-  told: Schema.Array(Hex(64)).check(Schema.isMaxLength(MAX_TOLD)),
+  /** HMAC-SHA-256 hex of `<wedding id>:<profile id>`, one per owner a copy went to, sorted. */
+  told: Schema.Array(Digest).check(Schema.isMaxLength(MAX_TOLD)),
 });
 export type OwnerNoticeMarker = typeof OwnerNoticeMarkerSchema.Type;
 
@@ -66,12 +75,12 @@ const decodeMarker = Schema.decodeUnknownEffect(OwnerNoticeMarkerSchema, {
 export type OwnerNoticeMarkerId = Pick<OwnerNoticeMarker, "kind" | "weddingId" | "accountId">;
 
 /**
- * The bucket failed or did not answer in time, no bucket is bound, the mark
- * held a value that is not an id or a digest, or the stored body is not a
- * mark. Carries no key and no id.
+ * The bucket failed or did not answer in time, no bucket is bound, no key is
+ * held, the mark held a value that is not an id or a digest, or the stored
+ * body is not a mark. Carries no key and no id.
  */
 export class OwnerNoticeMarkerError extends Data.TaggedError("OwnerNoticeMarkerError")<{
-  readonly reason: "failed" | "timeout" | "refused" | "unreadable" | "no_bucket";
+  readonly reason: "failed" | "timeout" | "refused" | "unreadable" | "no_bucket" | "no_key";
 }> {}
 
 export interface OwnerNoticeMarkerStore {
@@ -81,6 +90,11 @@ export interface OwnerNoticeMarkerStore {
   ) => Effect.Effect<OwnerNoticeMarker | null, OwnerNoticeMarkerError>;
   /** Writes the mark whole, over any kept before. */
   readonly mark: (marker: OwnerNoticeMarker) => Effect.Effect<void, OwnerNoticeMarkerError>;
+  /** The digest a mark keeps for an owner of this wedding: HMAC-SHA-256 hex of `<wedding>:<profile>`. */
+  readonly digest: (
+    weddingId: string,
+    osnProfileId: string,
+  ) => Effect.Effect<string, OwnerNoticeMarkerError>;
 }
 
 /** What the store needs of a bucket binding. */
@@ -110,13 +124,6 @@ const sha256Hex = (text: string): Effect.Effect<string> =>
     Effect.map((digest) => toHex(new Uint8Array(digest))),
   );
 
-/** A fresh salt for a mark's first write: 16 random bytes, hex. */
-export const newMarkerSalt = (): string => toHex(crypto.getRandomValues(new Uint8Array(16)));
-
-/** The digest a mark keeps for an owner told: SHA-256 hex of `<salt>:<profile id>`. */
-export const ownerDigest = (salt: string, osnProfileId: string): Effect.Effect<string> =>
-  sha256Hex(`${salt}:${osnProfileId}`);
-
 /** The ids, once each has passed its pattern. */
 const validId = (id: OwnerNoticeMarkerId) =>
   Schema.decodeUnknownEffect(Id)(id.weddingId).pipe(
@@ -132,16 +139,36 @@ const markerKey = (id: OwnerNoticeMarkerId): Effect.Effect<string, OwnerNoticeMa
     Effect.map((hex) => `${OWNER_NOTICE_MARKER_PREFIX}${id.kind.replaceAll("_", "-")}/${hex}.json`),
   );
 
+/** A store that touches nothing and answers `reason` to every call. */
+const refusing = (reason: "no_bucket" | "no_key"): OwnerNoticeMarkerStore => {
+  const none = Effect.fail(new OwnerNoticeMarkerError({ reason }));
+  return { read: () => none, mark: () => none, digest: () => none };
+};
+
 /**
- * The deletion-record bucket. A call that fails or does not answer in time is
- * an error; a put that lands after its timeout is left, since the email it
- * marks did go.
+ * The deletion-record bucket, digesting under `key`
+ * (`CIRE_OWNER_NOTICE_MARK_SECRET`). A call that fails or does not answer in
+ * time is an error; a put that lands after its timeout is left, since the
+ * email it marks did go. With no key, or one under
+ * {@link MIN_MARK_SECRET_LENGTH} characters, nothing is read or written.
  */
 export function r2OwnerNoticeMarkers(
   bucket: MarkerBucketLike,
-  options: { readonly timeoutMs?: number } = {},
+  options: { readonly key: string | undefined; readonly timeoutMs?: number },
 ): OwnerNoticeMarkerStore {
+  const secret = options.key;
+  if (secret === undefined || secret.length < MIN_MARK_SECRET_LENGTH) return refusing("no_key");
   const timeoutMs = options.timeoutMs ?? OWNER_NOTICE_MARKER_TIMEOUT_MS;
+  // Imported on the first digest and kept for the store's life.
+  let hmacKey: Promise<CryptoKey> | undefined;
+  const keyOnce = () =>
+    (hmacKey ??= crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    ));
   const call = <A>(run: () => Promise<A>) =>
     Effect.tryPromise({
       try: run,
@@ -176,25 +203,45 @@ export function r2OwnerNoticeMarkers(
           }),
         );
       }),
+    digest: (weddingId, osnProfileId) =>
+      Effect.promise(async () =>
+        toHex(
+          new Uint8Array(
+            await crypto.subtle.sign(
+              "HMAC",
+              await keyOnce(),
+              new TextEncoder().encode(`${weddingId}:${osnProfileId}`),
+            ),
+          ),
+        ),
+      ),
   };
 }
 
-/** Marks kept in this process: the Bun dev server, which has no bucket, and tests. */
-export function memoryOwnerNoticeMarkers(): OwnerNoticeMarkerStore & {
+/**
+ * Marks kept in this process, digested under `key`: the Bun dev server, which
+ * has no bucket, and tests.
+ */
+export function memoryOwnerNoticeMarkers(
+  key: string = LOCAL_OWNER_NOTICE_MARK_SECRET,
+): OwnerNoticeMarkerStore & {
   /** Every mark held, in the order first written. */
   readonly markers: () => OwnerNoticeMarker[];
 } {
   const objects = new Map<string, string>();
-  const store = r2OwnerNoticeMarkers({
-    get: async (key) => {
-      const body = objects.get(key);
-      return body === undefined ? null : { text: async () => body };
+  const store = r2OwnerNoticeMarkers(
+    {
+      get: async (objectKey) => {
+        const body = objects.get(objectKey);
+        return body === undefined ? null : { text: async () => body };
+      },
+      put: async (objectKey, value) => {
+        objects.set(objectKey, value);
+        return {};
+      },
     },
-    put: async (key, value) => {
-      objects.set(key, value);
-      return {};
-    },
-  });
+    { key },
+  );
   return {
     ...store,
     markers: () => [...objects.values()].map((body) => JSON.parse(body) as OwnerNoticeMarker),
@@ -207,6 +254,5 @@ export function memoryOwnerNoticeMarkers(): OwnerNoticeMarkerStore & {
  * far, since its erasure is refused when its record cannot be written.
  */
 export function missingOwnerNoticeMarkers(): OwnerNoticeMarkerStore {
-  const none = Effect.fail(new OwnerNoticeMarkerError({ reason: "no_bucket" }));
-  return { read: () => none, mark: () => none };
+  return refusing("no_bucket");
 }

@@ -160,12 +160,13 @@ owners, each with an `owner` seat. Two consequences:
 - **Owner-email marks are out of reach of a request, for 31 days at most.**
   When an account erasure takes a wedding's payout account holder, cire keeps
   in its deletion-record bucket a mark holding each remaining owner it told
-  only as a salted SHA-256 of their profile id ([[data-map]], the owner-email
+  only as an HMAC-SHA-256 of the wedding and their profile id, under a
+  cire-api key the bucket does not hold ([[data-map]], the owner-email
   marks row; [[backup-dr#Deletion records outside the databases]]). Neither an
   owner's account export nor their own later erasure reaches those digests:
   finding them would mean reading every mark and digesting the person's id
-  under each mark's salt, which no route does, and the marks hold nothing else
-  of theirs. The bucket's lifecycle rule deletes each mark 31 days after its
+  with each mark's wedding, which no route does, and the marks hold nothing
+  else of theirs. The bucket's lifecycle rule deletes each mark 31 days after its
   last write ([[retention]]).
 - **OSN account deletion reaches cire** over ARC
   (`cire/api/src/routes/internal-account-deletion.ts`,

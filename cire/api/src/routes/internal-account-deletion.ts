@@ -17,7 +17,7 @@
  * calls as each wedding's batch commits, and after the response where the
  * request has `waitUntil`. It goes once to each owner, per wedding and
  * account: a mark in the deletion-record bucket, read before the send and
- * written after it with a salted digest of each owner told, outlasts for its
+ * written after it with a keyed digest of each owner told, outlasts for its
  * 31 days a restore of this database that puts the seat back for the next call
  * (`lib/owner-notice-markers.ts`). A caller of the service that
  * passes no hook mails no one, which is how a replay of recorded erasures after

@@ -86,6 +86,11 @@ export interface Env {
   // told (lib/owner-notice-markers.ts). Absent ⇒ those routes answer 503, on
   // every tier.
   DELETION_RECORDS?: R2Bucket;
+  // Keys the HMAC each owner-notice mark keeps per owner told
+  // (lib/owner-notice-markers.ts). Required by the stacks on every deployed
+  // tier; absent or under 32 characters ⇒ the payout-holder email goes to every
+  // owner and no mark is read or written.
+  CIRE_OWNER_NOTICE_MARK_SECRET?: string;
   // Cloudflare Workers Images binding — transforms the R2 originals into
   // responsive, modern-format variants on the public serve path. Absent (local
   // `wrangler dev` / miniflare / unit tests, or an account without the Images
@@ -580,7 +585,9 @@ const handler: ExportedHandler<Env> = {
         // an erased account held the payout account, so a D1 restore cannot
         // tell any of them twice.
         ownerNoticeMarkers: env.DELETION_RECORDS
-          ? r2OwnerNoticeMarkers(env.DELETION_RECORDS)
+          ? r2OwnerNoticeMarkers(env.DELETION_RECORDS, {
+              key: env.CIRE_OWNER_NOTICE_MARK_SECRET,
+            })
           : missingOwnerNoticeMarkers(),
         // A deployed tier never serves a shop's bytes un-encoded: with no
         // Images binding the thumbnail route answers 503 instead.

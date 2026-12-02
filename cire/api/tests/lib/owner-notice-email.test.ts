@@ -14,7 +14,7 @@ import {
   memoryOwnerNoticeMarkers,
   OwnerNoticeMarkerError,
   type OwnerNoticeMarkerStore,
-  ownerDigest,
+  r2OwnerNoticeMarkers,
 } from "../../src/lib/owner-notice-markers";
 import { CIRE_METRICS } from "../../src/metrics";
 import { captureLogs } from "../test-helpers/capture-logs";
@@ -680,7 +680,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     ).toEqual(["wedding:wed_one"]);
   });
 
-  it("marks each owner told by a salted digest, and tells no marked owner again", async () => {
+  it("marks each owner told by a keyed digest, and tells no marked owner again", async () => {
     const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
     const markers = memoryOwnerNoticeMarkers();
     const attrs = { kind: "payout_holder_erased", result: "already_sent" } as const;
@@ -701,8 +701,8 @@ describe("createOwnerNotices — a payout account holder erased", () => {
       at: expect.any(Number),
       weddingId: "wed_one",
       accountId: "acc_erased",
-      salt: expect.stringMatching(/^[0-9a-f]{32}$/),
-      told: [await Effect.runPromise(ownerDigest(mark!.salt, "usr_b"))],
+      // HMAC-SHA-256 of `wed_one:usr_b` under the fixed local key.
+      told: ["4f24fe0d39324dc8d1d87920187426df756a9a8d038817df3d9143b252e1fcb6"],
     });
     expect(JSON.stringify(mark)).not.toContain("usr_b");
     const before = await counterValue(CIRE_METRICS.ownerNotice, attrs);
@@ -718,7 +718,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     ).toBe(reads + 1);
   });
 
-  it("tells an owner the mark does not hold, and only them, keeping the mark's salt", async () => {
+  it("tells an owner the mark does not hold, and only them, keeping the owners it holds", async () => {
     // An owner seated after the first send — or removed before it and seated
     // again by a restore — is not in the mark.
     const { notices, run, transport, db } = setup({}, ["usr_a", "usr_b"]);
@@ -729,21 +729,20 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
     expect(transport.batches.map(copiesOf)).toEqual([["b@example.test"], ["Shared@example.test"]]);
     const [second] = markers.markers();
-    expect(second?.salt).toBe(first?.salt);
+    expect(second?.told).toContain(first?.told[0]);
     expect(second?.told).toEqual(
       [
-        await Effect.runPromise(ownerDigest(first!.salt, "usr_b")),
-        await Effect.runPromise(ownerDigest(first!.salt, "usr_c")),
+        await Effect.runPromise(markers.digest("wed_one", "usr_b")),
+        await Effect.runPromise(markers.digest("wed_one", "usr_c")),
       ].toSorted(),
     );
   });
 
-  it("a read that fails over a kept mark mails every owner, then adds to that mark under its salt", async () => {
+  it("a read that fails over a kept mark mails every owner, then adds to that mark", async () => {
     const { notices, run, transport } = setup({}, ["usr_a", "usr_b", "usr_c"]);
     const memory = memoryOwnerNoticeMarkers();
     // A mark that holds usr_b, told by an earlier call.
-    const salt = "0123456789abcdef0123456789abcdef";
-    const toldB = await Effect.runPromise(ownerDigest(salt, "usr_b"));
+    const toldB = await Effect.runPromise(memory.digest("wed_one", "usr_b"));
     await Effect.runPromise(
       memory.mark({
         v: 1,
@@ -751,7 +750,6 @@ describe("createOwnerNotices — a payout account holder erased", () => {
         at: 1,
         weddingId: "wed_one",
         accountId: "acc_erased",
-        salt,
         told: [toldB],
       }),
     );
@@ -764,16 +762,71 @@ describe("createOwnerNotices — a payout account holder erased", () => {
             : memory.read(id),
         ),
       mark: memory.mark,
+      digest: memory.digest,
     };
     await run(holderErased(notices, "wed_one", ["usr_a"], flaky));
     // The first read failed, so every owner was mailed.
     expect(transport.batches.map(copiesOf)).toEqual([["b@example.test", "Shared@example.test"]]);
     expect(reads).toBe(2);
     const [mark] = memory.markers();
-    expect(mark?.salt).toBe(salt);
     expect(mark?.told).toEqual(
-      [toldB, await Effect.runPromise(ownerDigest(salt, "usr_c"))].toSorted(),
+      [toldB, await Effect.runPromise(memory.digest("wed_one", "usr_c"))].toSorted(),
     );
+  });
+
+  it("honours a mark only under the key it was written with", async () => {
+    // One bucket, two keys: the digests are keyed, so a mark written under one
+    // key holds no owner for a store holding another.
+    const objects = new Map<string, string>();
+    const bucket = {
+      get: async (key: string) => {
+        const body = objects.get(key);
+        return body === undefined ? null : { text: async () => body };
+      },
+      put: async (key: string, value: string) => {
+        objects.set(key, value);
+        return {};
+      },
+    };
+    const underA = r2OwnerNoticeMarkers(bucket, { key: "a".repeat(32) });
+    const underB = r2OwnerNoticeMarkers(bucket, { key: "b".repeat(32) });
+    const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
+    await run(holderErased(notices, "wed_one", ["usr_a"], underA));
+    await run(holderErased(notices, "wed_one", ["usr_a"], underA));
+    expect(transport.batches).toHaveLength(1);
+    await run(holderErased(notices, "wed_one", ["usr_a"], underB));
+    expect(transport.batches).toHaveLength(2);
+  });
+
+  it("with no key, tells every owner and keeps no mark", async () => {
+    const calls: string[] = [];
+    const noKey = r2OwnerNoticeMarkers(
+      {
+        get: async () => {
+          calls.push("get");
+          return null;
+        },
+        put: async () => {
+          calls.push("put");
+          return {};
+        },
+      },
+      { key: undefined },
+    );
+    const { notices, run, transport } = setup({}, ["usr_a", "usr_b"]);
+    const noKeyFailures = await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, {
+      op: "write",
+      result: "failed",
+    });
+    const logs = await captureLogs(() => run(holderErased(notices, "wed_one", ["usr_a"], noKey)));
+    await run(holderErased(notices, "wed_one", ["usr_a"], noKey));
+    // Sent each time, never guarded, never written.
+    expect(transport.batches.map(copiesOf)).toEqual([["b@example.test"], ["b@example.test"]]);
+    expect(calls).toEqual([]);
+    expect(logs).toContain('"reason":"no_key"');
+    expect(
+      await counterValue(CIRE_METRICS.ownerNoticeMarkerCalls, { op: "write", result: "failed" }),
+    ).toBe(noKeyFailures + 2);
   });
 
   it("marks every owner one shared address reached", async () => {
@@ -920,7 +973,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     const markers = memoryOwnerNoticeMarkers();
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
     const [mark] = markers.markers();
-    expect(mark?.told).toEqual([await Effect.runPromise(ownerDigest(mark!.salt, "usr_b"))]);
+    expect(mark?.told).toEqual([await Effect.runPromise(markers.digest("wed_one", "usr_b"))]);
     partial = false;
     await run(holderErased(notices, "wed_one", ["usr_a"], markers));
     expect(transport.batches.map(copiesOf)).toEqual([["b@example.test"], ["Shared@example.test"]]);
@@ -932,7 +985,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     await budget.run(holderErased(budget.notices, "wed_one", ["usr_a"], budgetMarkers));
     expect(budget.transport.batches.map(copiesOf)).toEqual([["b@example.test"]]);
     const [held] = budgetMarkers.markers();
-    expect(held?.told).toEqual([await Effect.runPromise(ownerDigest(held!.salt, "usr_b"))]);
+    expect(held?.told).toEqual([await Effect.runPromise(budgetMarkers.digest("wed_one", "usr_b"))]);
   });
 });
 

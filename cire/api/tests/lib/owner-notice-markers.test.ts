@@ -2,21 +2,17 @@ import { describe, expect, it } from "bun:test";
 
 import { Effect, Exit } from "effect";
 
-import {
-  newMarkerSalt,
-  type OwnerNoticeMarker,
-  ownerDigest,
-  r2OwnerNoticeMarkers,
-} from "../../src/lib/owner-notice-markers";
+import { type OwnerNoticeMarker, r2OwnerNoticeMarkers } from "../../src/lib/owner-notice-markers";
 
 /**
  * The mark that a wedding's remaining owners were told an erasure took their
  * payout account's holder. It lives in the deletion-record bucket, beside
- * erased people's records, so it holds ids, a salt and salted digests of the
- * owners told, and nothing else, and its key names no one.
+ * erased people's records, so it holds ids and keyed digests of the owners
+ * told, and nothing else; its key names no one; and with no key it keeps
+ * nothing.
  */
 
-const SALT = "0123456789abcdef0123456789abcdef";
+const KEY = "test-owner-notice-mark-secret-of-32+chars";
 const TOLD = "a".repeat(64);
 
 const MARKER: OwnerNoticeMarker = {
@@ -25,7 +21,6 @@ const MARKER: OwnerNoticeMarker = {
   at: 1_790_000_000_000,
   weddingId: "wed_one",
   accountId: "acc_erased",
-  salt: SALT,
   told: [TOLD],
 };
 
@@ -62,14 +57,13 @@ const failure = (exit: Exit.Exit<unknown, unknown>) =>
 describe("owner-notice markers", () => {
   it("refuses an address or a name in place of an id or a digest, and asks the bucket nothing", async () => {
     const bucket = recordingBucket();
-    const markers = r2OwnerNoticeMarkers(bucket);
+    const markers = r2OwnerNoticeMarkers(bucket, { key: KEY });
     for (const bad of [
       { ...MARKER, accountId: "person@example.test" },
       { ...MARKER, weddingId: "Ama and Jonah" },
       { ...MARKER, weddingId: "../records/x" },
       { ...MARKER, told: ["usr_other_owner"] },
       { ...MARKER, told: ["owner@example.test"] },
-      { ...MARKER, salt: "not a salt" },
       { ...MARKER, told: Array.from({ length: 501 }, () => TOLD) },
     ]) {
       const marked = await Effect.runPromiseExit(markers.mark(bad));
@@ -83,17 +77,19 @@ describe("owner-notice markers", () => {
       const read = await Effect.runPromiseExit(markers.read(bad));
       expect(failure(read)).toContain('"reason":"refused"');
     }
-    // A field the mark does not carry is refused too.
-    const extra = await Effect.runPromiseExit(
-      markers.mark({ ...MARKER, email: "person@example.test" } as OwnerNoticeMarker),
-    );
-    expect(failure(extra)).toContain('"reason":"refused"');
+    // A field the mark does not carry is refused too, a salt included.
+    for (const extra of [
+      { ...MARKER, email: "person@example.test" },
+      { ...MARKER, salt: "0123456789abcdef0123456789abcdef" },
+    ]) {
+      const exit = await Effect.runPromiseExit(markers.mark(extra as OwnerNoticeMarker));
+      expect(failure(exit)).toContain('"reason":"refused"');
+    }
     expect(bucket.calls).toEqual([]);
   });
 
   it("holds up to 500 owners told", async () => {
-    const bucket = recordingBucket();
-    const markers = r2OwnerNoticeMarkers(bucket);
+    const markers = r2OwnerNoticeMarkers(recordingBucket(), { key: KEY });
     const full = { ...MARKER, told: Array.from({ length: 500 }, () => TOLD) };
     await Effect.runPromise(markers.mark(full));
     expect(await Effect.runPromise(markers.read(full))).toEqual(full);
@@ -101,14 +97,14 @@ describe("owner-notice markers", () => {
 
   it("keys each wedding and account apart, under a key that names neither, and reads back what it wrote", async () => {
     const bucket = recordingBucket();
-    const markers = r2OwnerNoticeMarkers(bucket);
+    const markers = r2OwnerNoticeMarkers(bucket, { key: KEY });
     await Effect.runPromise(markers.mark(MARKER));
     const [key, ...rest] = [...bucket.objects.keys()];
     expect(rest).toEqual([]);
     expect(key).toMatch(/^owner-notices\/payout-holder-erased\/[0-9a-f]{64}\.json$/);
     expect(key).not.toContain("wed_one");
     expect(key).not.toContain("acc_erased");
-    // The body holds the ids, the salt and the digests, and nothing more, as JSON.
+    // The body holds the ids and the digests, and nothing more, as JSON.
     expect(JSON.parse(bucket.objects.get(key!)!)).toEqual(MARKER);
     expect(bucket.types).toEqual(["application/json"]);
 
@@ -128,7 +124,7 @@ describe("owner-notice markers", () => {
 
   it("reads a body that is not a mark as a failure, never as told", async () => {
     const bucket = recordingBucket();
-    const markers = r2OwnerNoticeMarkers(bucket);
+    const markers = r2OwnerNoticeMarkers(bucket, { key: KEY });
     await Effect.runPromise(markers.mark(MARKER));
     const [key] = [...bucket.objects.keys()];
     for (const body of [
@@ -143,17 +139,39 @@ describe("owner-notice markers", () => {
     }
   });
 
-  it("digests an owner's id under the mark's salt: another salt or another owner gives another digest", async () => {
-    const digest = await Effect.runPromise(ownerDigest(SALT, "usr_other_owner"));
-    // The formula the compliance pages state: SHA-256 of `<salt>:<profile id>`.
-    expect(digest).toBe("2c80e390017a111553927b5d2262f3cfaff6b6ac726cc23512cf5c925badd320");
-    expect(digest).not.toContain("usr_other_owner");
-    expect(await Effect.runPromise(ownerDigest(SALT, "usr_other_owner"))).toBe(digest);
-    expect(await Effect.runPromise(ownerDigest(SALT, "usr_third_owner"))).not.toBe(digest);
-    const salt = newMarkerSalt();
-    expect(salt).toMatch(/^[0-9a-f]{32}$/);
-    expect(newMarkerSalt()).not.toBe(salt);
-    expect(await Effect.runPromise(ownerDigest(salt, "usr_other_owner"))).not.toBe(digest);
+  it("digests an owner with HMAC-SHA-256 of `<wedding>:<profile>` under the key: another wedding or key gives another digest", async () => {
+    const markers = r2OwnerNoticeMarkers(recordingBucket(), { key: KEY });
+    const digest = await Effect.runPromise(markers.digest("wed_one", "usr_other_owner"));
+    // The formula the compliance pages state, under the test key.
+    expect(digest).toBe("b1cc9bd4ffc2ca11ddbe4984385f8016d9e143e5d5294540e22892968123027a");
+    expect(await Effect.runPromise(markers.digest("wed_one", "usr_other_owner"))).toBe(digest);
+    expect(await Effect.runPromise(markers.digest("wed_two", "usr_other_owner"))).not.toBe(digest);
+    expect(await Effect.runPromise(markers.digest("wed_one", "usr_third_owner"))).not.toBe(digest);
+    const otherKey = r2OwnerNoticeMarkers(recordingBucket(), { key: `${KEY}-rotated` });
+    expect(await Effect.runPromise(otherKey.digest("wed_one", "usr_other_owner"))).not.toBe(digest);
+  });
+
+  it("with no key, or one under 32 characters, reads, writes and digests nothing", async () => {
+    for (const key of [undefined, "", "k".repeat(31)]) {
+      const bucket = recordingBucket();
+      const markers = r2OwnerNoticeMarkers(bucket, { key });
+      for (const exit of [
+        await Effect.runPromiseExit(markers.read(MARKER)),
+        await Effect.runPromiseExit(markers.mark(MARKER)),
+        await Effect.runPromiseExit(markers.digest("wed_one", "usr_other_owner")),
+      ]) {
+        expect({ key, failure: failure(exit) }).toEqual({
+          key,
+          failure: expect.stringContaining('"reason":"no_key"'),
+        });
+      }
+      expect(bucket.calls).toEqual([]);
+    }
+    // 32 characters is a key.
+    const markers = r2OwnerNoticeMarkers(recordingBucket(), { key: "k".repeat(32) });
+    expect(await Effect.runPromise(markers.digest("wed_one", "usr_other_owner"))).toMatch(
+      /^[0-9a-f]{64}$/,
+    );
   });
 
   it("answers a bucket that fails or does not answer in time as a failure, never as told", async () => {
@@ -162,7 +180,7 @@ describe("owner-notice markers", () => {
         get: () => Promise.reject(new Error("r2 down")),
         put: () => new Promise(() => undefined),
       },
-      { timeoutMs: 20 },
+      { key: KEY, timeoutMs: 20 },
     );
     expect(failure(await Effect.runPromiseExit(markers.read(MARKER)))).toContain(
       '"reason":"failed"',
@@ -172,7 +190,7 @@ describe("owner-notice markers", () => {
     );
     const hung = r2OwnerNoticeMarkers(
       { get: () => new Promise(() => undefined), put: () => Promise.reject(new Error("no")) },
-      { timeoutMs: 20 },
+      { key: KEY, timeoutMs: 20 },
     );
     expect(failure(await Effect.runPromiseExit(hung.read(MARKER)))).toContain('"reason":"timeout"');
     expect(failure(await Effect.runPromiseExit(hung.mark(MARKER)))).toContain('"reason":"failed"');
@@ -182,7 +200,7 @@ describe("owner-notice markers", () => {
         get: async () => ({ text: () => new Promise<string>(() => undefined) }),
         put: async () => ({}),
       },
-      { timeoutMs: 20 },
+      { key: KEY, timeoutMs: 20 },
     );
     expect(failure(await Effect.runPromiseExit(slowBody.read(MARKER)))).toContain(
       '"reason":"timeout"',
