@@ -24,7 +24,7 @@ import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
-import { missingOwnerNoticeMarkers, r2OwnerNoticeMarkers } from "./lib/owner-notice-markers";
+import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
@@ -584,11 +584,10 @@ const handler: ExportedHandler<Env> = {
         // The same bucket keeps, per wedding, a mark of each co-owner told that
         // an erased account held the payout account, so a D1 restore cannot
         // tell any of them twice.
-        ownerNoticeMarkers: env.DELETION_RECORDS
-          ? r2OwnerNoticeMarkers(env.DELETION_RECORDS, {
-              key: env.CIRE_OWNER_NOTICE_MARK_SECRET,
-            })
-          : missingOwnerNoticeMarkers(),
+        ownerNoticeMarkers: ownerNoticeMarkersFor(
+          env.DELETION_RECORDS,
+          env.CIRE_OWNER_NOTICE_MARK_SECRET,
+        ),
         // A deployed tier never serves a shop's bytes un-encoded: with no
         // Images binding the thumbnail route answers 503 instead.
         registryThumbRequireTransform: isDeployedTier(env),

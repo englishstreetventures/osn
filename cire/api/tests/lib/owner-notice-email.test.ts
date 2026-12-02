@@ -743,6 +743,8 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     const memory = memoryOwnerNoticeMarkers();
     // A mark that holds usr_b, told by an earlier call.
     const toldB = await Effect.runPromise(memory.digest("wed_one", "usr_b"));
+    // An owner told before who has left the wedding since: kept, though not mailed.
+    const toldGone = await Effect.runPromise(memory.digest("wed_one", "usr_gone"));
     await Effect.runPromise(
       memory.mark({
         v: 1,
@@ -750,7 +752,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
         at: 1,
         weddingId: "wed_one",
         accountId: "acc_erased",
-        told: [toldB],
+        told: [toldB, toldGone],
       }),
     );
     let reads = 0;
@@ -770,7 +772,7 @@ describe("createOwnerNotices — a payout account holder erased", () => {
     expect(reads).toBe(2);
     const [mark] = memory.markers();
     expect(mark?.told).toEqual(
-      [toldB, await Effect.runPromise(memory.digest("wed_one", "usr_c"))].toSorted(),
+      [toldB, toldGone, await Effect.runPromise(memory.digest("wed_one", "usr_c"))].toSorted(),
     );
   });
 

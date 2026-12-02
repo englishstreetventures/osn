@@ -249,6 +249,18 @@ export function memoryOwnerNoticeMarkers(
 }
 
 /**
+ * The Worker's store: the deletion-record bucket keyed with
+ * `CIRE_OWNER_NOTICE_MARK_SECRET`, or, with no bucket bound, one that fails
+ * every call.
+ */
+export function ownerNoticeMarkersFor(
+  bucket: MarkerBucketLike | undefined,
+  key: string | undefined,
+): OwnerNoticeMarkerStore {
+  return bucket ? r2OwnerNoticeMarkers(bucket, { key }) : missingOwnerNoticeMarkers();
+}
+
+/**
  * No store given: every call fails, so a notice is sent unguarded and each
  * send logs the gap. A deployed Worker with no bucket bound never gets this
  * far, since its erasure is refused when its record cannot be written.

@@ -2,7 +2,11 @@ import { describe, expect, it } from "bun:test";
 
 import { Effect, Exit } from "effect";
 
-import { type OwnerNoticeMarker, r2OwnerNoticeMarkers } from "../../src/lib/owner-notice-markers";
+import {
+  type OwnerNoticeMarker,
+  ownerNoticeMarkersFor,
+  r2OwnerNoticeMarkers,
+} from "../../src/lib/owner-notice-markers";
 
 /**
  * The mark that a wedding's remaining owners were told an erasure took their
@@ -64,6 +68,8 @@ describe("owner-notice markers", () => {
       { ...MARKER, weddingId: "../records/x" },
       { ...MARKER, told: ["usr_other_owner"] },
       { ...MARKER, told: ["owner@example.test"] },
+      { ...MARKER, told: [`zz${TOLD}`] },
+      { ...MARKER, told: [`${TOLD}zz`] },
       { ...MARKER, told: Array.from({ length: 501 }, () => TOLD) },
     ]) {
       const marked = await Effect.runPromiseExit(markers.mark(bad));
@@ -172,6 +178,20 @@ describe("owner-notice markers", () => {
     expect(await Effect.runPromise(markers.digest("wed_one", "usr_other_owner"))).toMatch(
       /^[0-9a-f]{64}$/,
     );
+  });
+
+  it("the Worker's store keys the bound bucket with the secret, and refuses without either", async () => {
+    const bucket = recordingBucket();
+    await Effect.runPromise(ownerNoticeMarkersFor(bucket, KEY).mark(MARKER));
+    expect(bucket.objects.size).toBe(1);
+    const unkeyed = recordingBucket();
+    expect(
+      failure(await Effect.runPromiseExit(ownerNoticeMarkersFor(unkeyed, undefined).mark(MARKER))),
+    ).toContain('"reason":"no_key"');
+    expect(unkeyed.calls).toEqual([]);
+    expect(
+      failure(await Effect.runPromiseExit(ownerNoticeMarkersFor(undefined, KEY).read(MARKER))),
+    ).toContain('"reason":"no_bucket"');
   });
 
   it("answers a bucket that fails or does not answer in time as a failure, never as told", async () => {
