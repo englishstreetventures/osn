@@ -190,6 +190,14 @@ describe("secret inventory", () => {
     // email an owner twice; the stacks refuse a deploy without it.
     const name = "CIRE_OWNER_NOTICE_MARK_SECRET";
     expect(reads("cire/api/src", name)).toBe(true);
+    // The Worker entry hands its own binding of it to the mark store, in code,
+    // not only in a comment.
+    const entry = read("cire/api/src/index.ts")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(entry).toMatch(
+      /ownerNoticeMarkersFor\(\s*env\.DELETION_RECORDS,\s*env\.CIRE_OWNER_NOTICE_MARK_SECRET,?\s*\)/,
+    );
     for (const tier of TIERS) {
       expect({ tier, required: tierSecrets("cire-api", tier).secrets.includes(name) }).toEqual({
         tier,

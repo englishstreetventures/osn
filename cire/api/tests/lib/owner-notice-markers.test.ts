@@ -3,6 +3,7 @@ import { describe, expect, it } from "bun:test";
 import { Effect, Exit } from "effect";
 
 import {
+  LOCAL_OWNER_NOTICE_MARK_SECRET,
   type OwnerNoticeMarker,
   ownerNoticeMarkersFor,
   r2OwnerNoticeMarkers,
@@ -192,6 +193,17 @@ describe("owner-notice markers", () => {
     expect(
       failure(await Effect.runPromiseExit(ownerNoticeMarkersFor(undefined, KEY).read(MARKER))),
     ).toContain('"reason":"no_bucket"');
+    // The local key is public: a Worker given it keeps no mark.
+    const local = recordingBucket();
+    const store = ownerNoticeMarkersFor(local, LOCAL_OWNER_NOTICE_MARK_SECRET);
+    for (const exit of [
+      await Effect.runPromiseExit(store.read(MARKER)),
+      await Effect.runPromiseExit(store.mark(MARKER)),
+      await Effect.runPromiseExit(store.digest("wed_one", "usr_other_owner")),
+    ]) {
+      expect(failure(exit)).toContain('"reason":"no_key"');
+    }
+    expect(local.calls).toEqual([]);
   });
 
   it("answers a bucket that fails or does not answer in time as a failure, never as told", async () => {

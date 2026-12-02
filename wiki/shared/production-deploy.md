@@ -97,7 +97,7 @@ marked **TBD** blocks the deploy.
 | **The production account's plan: Workers Paid** | osn-api's coordination store (and every Worker, Durable Object and D1 database on the account) | **The owner switches it in the Cloudflare dashboard before the first release that ships the coordination store** — the deploy token has no billing scope. §1.4 |
 | `INTERNAL_SERVICE_SECRET` (bearer for the coordination probe and register-service) | osn-api + its smoke-check step | **required** — the release refuses to deploy osn-api while its Worker lacks it (§5.9), and the post-deploy smoke check sends it to `GET /health/coordination`. It also guards `POST /graph/internal/register-service`, which registers cire's ARC key, and `PUT /graph/internal/service-scopes/:serviceId`, which renews its scopes (§6.2). The `production` Environment secret of that name holds the Worker's value, for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2): it is the one Worker secret value that Environment keeps |
 | `CIRE_INTERNAL_REVOKE_SECRET` (one value, ≥32 characters) | osn-api + cire-api | **optional; set on both production Workers on 2026-11-19, by the owner** — without it on both Workers, sign out everywhere else, revoking cire's connection and an account deletion's soft delete leave cire organiser sessions alone, to end within their 7 days ([[sessions#Sign out everywhere else reaches cire]]). To set or replace it: `openssl rand -base64 32`, keep your copy, then `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` in `osn/api` and again in `cire/api`; no Environment copy (§5.9). On dev: set the `dev` Environment secret, then deploy both the musubi and cire stacks (each Worker gets it only from its own stack's deploy). Rotate the same way, both Workers together: with one side changed every revoke is refused with 401. |
-| `CIRE_OWNER_NOTICE_MARK_SECRET` (one value per tier, ≥32 characters) | cire-api | **required** — keys the HMAC each owner-notice mark in `cire-deletion-records` keeps per owner told. The release refuses to deploy cire-api while its Worker lacks it, and the dev stack refuses without the `dev` Environment secret. Create it as §5.12 says before the release that first requires it. |
+| `CIRE_OWNER_NOTICE_MARK_SECRET` (one value per tier, ≥32 characters) | cire-api | **required** — keys the HMAC each owner-notice mark in `cire-deletion-records` keeps per owner told. The release refuses to deploy cire-api while its Worker lacks it, and the dev stack refuses without the `dev` Environment secret. Create it as §5.12 says: on dev before the pull request that requires it merges, on production before the release that ships it. |
 | `OSN_ARC_KID_SECRET` (one value per tier, ≥32 characters) | osn-api + zap-api + cire-api | **optional** — keys a MAC on osn-api's outbound ARC key ids, held for that alone. With it on cire-api, a key id cire-api cannot verify is refused before it asks osn-api for the key. Set it in the order and with the checks in §5.11. |
 | `TRUSTED_PROXY_COUNT` (proxy hops in front of osn-api) | osn-api rate limits | optional — CF sets `cf-connecting-ip`, usually unneeded on Workers |
 | osn D1 `database_id` per env | osn-api wrangler.toml | **DONE** — dev `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5`, staging `eb71428e-8540-4a30-815f-fb9cd4ae97ea`, prod `767a9ac1-129b-4efa-9fcf-f68ed7a48c38` |
@@ -1979,43 +1979,6 @@ observability change, or a custom domain whose previews flag differs, is listed.
 first release that fails is fixed forward on `main`, and the next release offers the
 same stacks again; a short outage of the surface that failed is accepted.
 
-### 5.12 The owner-notice mark key 🔑
-
-`CIRE_OWNER_NOTICE_MARK_SECRET` keys the HMAC-SHA-256 each owner-notice mark in
-`cire-deletion-records` keeps for each owner told
-([[backup-dr#Deletion records outside the databases]]). One value per tier, held
-by cire-api alone, at least 32 characters, generated on its own. The inventory
-requires it on both tiers: the dev stack refuses to deploy without the `dev`
-Environment secret, and a release refuses to deploy cire-api while its Worker
-lacks it. Create it on each tier before the release that first requires it.
-Keep the production value in your password manager, since Cloudflare never
-returns it. A new value makes every kept mark's digests stand for no one, so a
-call within a mark's 31 days after a restore can mail its owners once more.
-
-**Dev.** In fish:
-
-```fish
-set -g mark_secret (openssl rand -base64 32)
-printf '%s' $mark_secret | gh secret set CIRE_OWNER_NOTICE_MARK_SECRET --env dev --repo englishstreetventures/osn
-set -e mark_secret
-```
-
-The next Deploy run uploads it to `cire-api-dev`.
-
-**Production.** A value of its own, never dev's. In fish, from a checkout of
-`main`:
-
-```fish
-set -gx CLOUDFLARE_ACCOUNT_ID <the production account id>
-set -g mark_secret (openssl rand -base64 32)
-# store $mark_secret in the password manager now
-cd cire/api
-printf '%s' $mark_secret | bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
-bunx wrangler secret list --env production | grep CIRE_OWNER_NOTICE_MARK_SECRET
-set -e mark_secret
-cd ../..
-```
-
 ### 5.11 The ARC key-id secret 🔑
 
 `OSN_ARC_KID_SECRET` keys a MAC on osn-api's outbound ARC key ids, apart from
@@ -2099,6 +2062,48 @@ Run each `secret put` once. A second run with a new value is a rotation: set
 osn-api first, then zap-api, then cire-api, which refuses osn-api's calls
 signed with keys minted under the old value until they expire, at most four
 hours.
+
+### 5.12 The owner-notice mark key 🔑
+
+`CIRE_OWNER_NOTICE_MARK_SECRET` keys the HMAC-SHA-256 each owner-notice mark in
+`cire-deletion-records` keeps for each owner told
+([[backup-dr#Deletion records outside the databases]]). One value per tier, held
+by cire-api alone, at least 32 characters, generated on its own. The inventory
+requires it on both tiers: the dev stack refuses to deploy without the `dev`
+Environment secret, and a release refuses to deploy cire-api while its Worker
+lacks it. Create it on dev before the pull request that requires it merges,
+since the merge deploys dev, and on production before the release that ships
+it. cire-api would serve without it, but would keep no mark, so a restore could
+email an erased holder's co-owners twice; the inventory requires it so no tier
+runs without that guard. Never use the fixed local key in the source
+(`LOCAL_OWNER_NOTICE_MARK_SECRET`): the Worker treats it as no key.
+Keep the production value in your password manager, since Cloudflare never
+returns it. A new value makes every kept mark's digests stand for no one, so a
+call within a mark's 31 days after a restore can mail its owners once more.
+
+**Dev.** In fish:
+
+```fish
+set -g mark_secret (openssl rand -base64 32)
+printf '%s' $mark_secret | gh secret set CIRE_OWNER_NOTICE_MARK_SECRET --env dev --repo englishstreetventures/osn
+set -e mark_secret
+```
+
+The next Deploy run uploads it to `cire-api-dev`.
+
+**Production.** A value of its own, never dev's. In fish, from a checkout of
+`main`:
+
+```fish
+set -gx CLOUDFLARE_ACCOUNT_ID <the production account id>
+set -g mark_secret (openssl rand -base64 32)
+# store $mark_secret in the password manager now
+cd cire/api
+printf '%s' $mark_secret | bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
+bunx wrangler secret list --env production | grep CIRE_OWNER_NOTICE_MARK_SECRET
+set -e mark_secret
+cd ../..
+```
 
 ## 6. Optional: guest account-linking bridge (cire → osn)
 

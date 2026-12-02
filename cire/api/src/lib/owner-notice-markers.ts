@@ -251,13 +251,17 @@ export function memoryOwnerNoticeMarkers(
 /**
  * The Worker's store: the deletion-record bucket keyed with
  * `CIRE_OWNER_NOTICE_MARK_SECRET`, or, with no bucket bound, one that fails
- * every call.
+ * every call. The fixed local key is in this source for all to read, so a
+ * Worker given it keeps no mark, as with no key at all.
  */
 export function ownerNoticeMarkersFor(
   bucket: MarkerBucketLike | undefined,
   key: string | undefined,
 ): OwnerNoticeMarkerStore {
-  return bucket ? r2OwnerNoticeMarkers(bucket, { key }) : missingOwnerNoticeMarkers();
+  if (!bucket) return missingOwnerNoticeMarkers();
+  return r2OwnerNoticeMarkers(bucket, {
+    key: key === LOCAL_OWNER_NOTICE_MARK_SECRET ? undefined : key,
+  });
 }
 
 /**
