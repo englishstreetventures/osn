@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-05
 ---
 
 # Cire development guide
@@ -649,7 +649,7 @@ events the API returned and never reaches a request path. A tab name from an old
 `#/weddings/<id>/<tab>` link picks a module only when it is one of the legacy
 alias table's own keys (`Object.hasOwn`); any other name, one every object
 inherits included, opens the wedding's default module. A query after the path
-(`#/remove-data?code=…`, where Musubi sends a host back after they confirm
+(`#/remove-data?code=…`, where Musubi sends a person back after they confirm
 removing their Cire data) is read before the path is split, by the
 `remove-data` view alone: a code that is not base64url is dropped, and
 `serializeRoute` leaves it out, so the canonical rewrite on load takes it out of

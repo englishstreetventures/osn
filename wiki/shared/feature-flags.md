@@ -4,7 +4,7 @@ tags: [systems, cire, feature-flags, growthbook]
 related:
   - "[[cire-organiser]]"
   - "[[cire-workerd]]"
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-05
 ---
 # Feature flags — GrowthBook
 
@@ -104,6 +104,13 @@ the ARC bridge configured, as `isAccountLinkingOn` reads it
   linked seat or not, with no call to osn-api.
 - **`PUT` / `DELETE /api/plus-one/:guestId`** read it only for a wedding listed
   in the exclusion, to record no actor on the change while it is off.
+
+Removing links does not read it. A guest's removal from the organiser portal
+(`POST /api/organiser/account/guest-removal/preview` and
+`DELETE /api/organiser/account/guest-links`, [[cire-auth#A guest removes their Cire data]])
+and an account deletion's erasure delete links made while the flag was on, and
+clear `submitted_via_link` on the replies those seats sent, whatever the flag
+says now.
 
 Turn the flag on in the GrowthBook dashboard (feature key `cire.account-linking`)
 to reveal it. Add further flags to the registry + the dashboard as features land.
