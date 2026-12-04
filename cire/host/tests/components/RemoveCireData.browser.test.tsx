@@ -479,9 +479,61 @@ describe("Remove my Cire data, painted", () => {
         await open({ code: "code_confirmed" });
         expect(await screen.findByText("Lake & Jun")).toBeTruthy();
         fireEvent.click(button("Remove my guest links"));
-        expect(await screen.findByText(/Your guest links are removed\./)).toBeTruthy();
+        const done = await screen.findByText(/Your guest links are removed\./);
+        // Announced: focus goes to the part's heading, which names no result.
+        expect(done.closest('[role="alert"]')).not.toBeNull();
         await waitFor(() => expect(button("Confirm on Musubi")).toBeTruthy());
         await shot("18-guest-done", viewport, theme);
+      });
+
+      it(`the host card waits for the guest list — ${at}`, async () => {
+        let answer: (res: Response) => void = () => {};
+        serve({
+          guestPreview: () =>
+            new Promise<Response>((resolve) => {
+              answer = resolve;
+            }),
+        });
+        await open();
+        expect(await screen.findByText("Checking your weddings…")).toBeTruthy();
+        await painted();
+        // The host list has answered and the guest list has not: no card is
+        // drawn yet for the guest part to push down.
+        expect(screen.queryByRole("heading", { name: /What happens/ })).toBeNull();
+        answer(json(GUEST));
+        expect(await screen.findByText("Lake & Jun")).toBeTruthy();
+        expect(
+          screen.getByRole("heading", { name: "Your guest invitations" }).getBoundingClientRect()
+            .top,
+        ).toBeLessThan(
+          screen.getByRole("heading", { name: "What happens as a host" }).getBoundingClientRect()
+            .top,
+        );
+      });
+
+      it(`a guest's confirmation refused — ${at}`, async () => {
+        serve({
+          preview: (body) => json(body.code ? CONFIRMED : SIGNED_IN),
+          guestPreview: (body) => json({ ...GUEST, confirmed: body.code !== undefined }),
+          guestRemove: () => json({ error: "confirmation_required" }, 403),
+        });
+        await open({ code: "code_confirmed" });
+        expect(await screen.findByText("Lake & Jun")).toBeTruthy();
+        fireEvent.click(button("Remove my guest links"));
+        expect(await screen.findByText(/Your confirmation from Musubi has run out/)).toBeTruthy();
+        await waitFor(() =>
+          expect(button("Confirm on Musubi to remove your guest links")).toBeTruthy(),
+        );
+        await shot("19-guest-confirmation-refused", viewport, theme);
+      });
+
+      it(`a guest going to Musubi — ${at}`, async () => {
+        serve({ guestPreview: () => json(GUEST) });
+        await open();
+        expect(await screen.findByText("Lake & Jun")).toBeTruthy();
+        fireEvent.click(button("Confirm on Musubi to remove your guest links"));
+        expect(await screen.findByRole("button", { name: "Going to Musubi…" })).toBeTruthy();
+        await shot("20-guest-going-to-musubi", viewport, theme);
       });
 
       it(`done, signed out — ${at}`, async () => {

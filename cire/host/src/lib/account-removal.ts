@@ -205,20 +205,14 @@ export async function loadGuestPlan(authFetch: AuthFetch, code?: string): Promis
   };
 }
 
-/** What a guest's removal did: how many links went, and how many replies lost the mark. */
-export interface GuestRemoval {
-  readonly removedLinks: number;
-  readonly clearedReplies: number;
-}
-
 /**
  * A guest's removal of their links, with the confirmation's code. Answered,
- * the confirmation is spent: cire/api clears its cookie.
+ * the confirmation is spent: cire/api clears its cookie. The screen shows no
+ * counts, so the answer's body is not read.
  */
-export async function removeGuestLinks(authFetch: AuthFetch, code: string): Promise<GuestRemoval> {
+export async function removeGuestLinks(authFetch: AuthFetch, code: string): Promise<void> {
   const res = await send(authFetch, "DELETE", "/api/organiser/account/guest-links", { code });
   if (!res.ok) throw new RemovalError(failureOf(res.status, await errorOf(res)));
-  return (await res.json()) as GuestRemoval;
 }
 
 /** What the screen says if a payout refusal came with no words of its own. */
