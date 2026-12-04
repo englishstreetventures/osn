@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_RSVP_SORT,
   filterRows,
   mergeRows,
   nextSort,
@@ -515,15 +516,39 @@ describe("sortRows", () => {
     expect(rows).toEqual(before);
   });
 
-  it("returns the API's order when nothing is sorted", () => {
-    const rows = rowsOf(invited("g1", "Ada", "Young"), invited("g2", "Zoe", "Adams"));
-    expect(ids(sortRows(rows, null))).toEqual(["g1", "g2"]);
+  it("sorts by reply: replies first in the API's order, or the guests still to answer first", () => {
+    const replied = (guestId: string, familyCode: string) => ({
+      ...invited(guestId, "Ada", "Young", "Young", familyCode),
+      status: "attending" as const,
+      dietary: "",
+      dietaryPresets: [],
+      consentSource: "organiser_attested" as const,
+    });
+    const rows = mergeRows({
+      guests: [replied("r1", "A-1"), replied("r2", "C-1")],
+      unresponded: [
+        invited("s1", "Zoe", "Adams", "Adams", "B-1"),
+        invited("s2", "Kai", "Park", "Park", "D-1"),
+      ],
+    });
+    expect(ids(sortRows(rows, { key: "status", direction: "ascending" }))).toEqual([
+      "r1",
+      "r2",
+      "s1",
+      "s2",
+    ]);
+    expect(ids(sortRows(rows, { key: "status", direction: "descending" }))).toEqual([
+      "s1",
+      "s2",
+      "r1",
+      "r2",
+    ]);
   });
 });
 
 describe("nextSort", () => {
   it("sorts a new column ascending, and reverses the column already sorted", () => {
-    expect(nextSort(null, "guest")).toEqual({ key: "guest", direction: "ascending" });
+    expect(nextSort(DEFAULT_RSVP_SORT, "guest")).toEqual({ key: "guest", direction: "ascending" });
     expect(nextSort({ key: "guest", direction: "ascending" }, "guest")).toEqual({
       key: "guest",
       direction: "descending",

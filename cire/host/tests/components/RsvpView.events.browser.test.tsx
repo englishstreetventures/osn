@@ -482,13 +482,31 @@ describe("the RSVP table's sort heads", () => {
     const sortedBy = (xs: (string | undefined)[], direction: 1 | -1) =>
       xs.every((x, i) => i === 0 || direction * collator.compare(xs[i - 1]!, x!) <= 0);
 
-    // Nothing sorted: the API's order, which the surname check below must
-    // fail, and no head claims an order. Both heads offer one.
+    // Opened replies first: the API's order, which the surname check below
+    // must fail, and the Status head says so. The other heads offer one.
     expect((await surnames(40)).every(Boolean)).toBe(true);
     expect(sortedBy(await surnames(40), 1)).toBe(false);
+    expect(head("Status").getAttribute("aria-sort")).toBe("ascending");
     expect(head("Guest").hasAttribute("aria-sort")).toBe(false);
     expect(head("Household").hasAttribute("aria-sort")).toBe(false);
     expect(head("Guest").querySelector("svg.lucide-chevrons-up-down")).not.toBeNull();
+    const replied = async () =>
+      firstRows(40, (row) =>
+        row.querySelector("[aria-label^='Record reply for']") ? "no" : "yes",
+      );
+    const before = await replied();
+    expect(before.indexOf("no") === -1 || before.lastIndexOf("yes") < before.indexOf("no")).toBe(
+      true,
+    );
+
+    // Status turned round: the guests still to answer come first.
+    await userEvent.click(within(head("Status")).getByRole("button", { name: "Status" }));
+    expect(head("Status").getAttribute("aria-sort")).toBe("descending");
+    const turned = await replied();
+    expect(turned[0]).toBe("no");
+    expect(turned.indexOf("yes") === -1 || turned.lastIndexOf("no") < turned.indexOf("yes")).toBe(
+      true,
+    );
 
     const guestButton = within(head("Guest")).getByRole("button", { name: "Guest" });
     // The label is in capitals like every head, though a button does not
@@ -643,7 +661,19 @@ describe("the RSVP page on a phone", () => {
     await page.viewport(390, 844);
     renderPage(THREE);
     await ready(rowsOf(THREE));
-    const select = within(viewBar()).getByRole("combobox", { name: "Sort guests" });
+    const select = within(viewBar()).getByRole<HTMLSelectElement>("combobox", {
+      name: "Sort guests",
+    });
+    // Opened replies first, and either reply order is a choice.
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      "Replied first",
+      "Not replied first",
+      "Guest A–Z",
+      "Guest Z–A",
+      "Household A–Z",
+      "Household Z–A",
+    ]);
+    expect(select.value).toBe("status:ascending");
     await userEvent.selectOptions(select, "household:descending");
     expect(rangeTotal()).toBe(rowsOf(THREE));
     await vi.waitFor(async () => {

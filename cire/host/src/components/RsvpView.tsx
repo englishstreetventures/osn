@@ -60,7 +60,9 @@ import {
   UNSEEN_ROWS_CAP,
 } from "../lib/rsvp-changes";
 import {
+  DEFAULT_RSVP_SORT,
   filterRows,
+  holdPlaces,
   mergeRows,
   nextSort,
   plusOneMarker,
@@ -188,6 +190,7 @@ const STATUS_META = {
 const SORT_LABEL = {
   guest: "Guest",
   household: "Household",
+  status: "Status",
 } satisfies Record<RsvpSortKey, string>;
 
 const SORT_ICON_CLASS = "size-3.5 shrink-0";
@@ -271,7 +274,16 @@ const REPLY_DOT = {
 
 /** What the sort select offers, in `RsvpSort` terms. */
 const SORT_CHOICES = [
-  { value: "", label: "As listed", sort: null },
+  {
+    value: "status:ascending",
+    label: "Replied first",
+    sort: { key: "status", direction: "ascending" },
+  },
+  {
+    value: "status:descending",
+    label: "Not replied first",
+    sort: { key: "status", direction: "descending" },
+  },
   { value: "guest:ascending", label: "Guest A–Z", sort: { key: "guest", direction: "ascending" } },
   {
     value: "guest:descending",
@@ -288,7 +300,7 @@ const SORT_CHOICES = [
     label: "Household Z–A",
     sort: { key: "household", direction: "descending" },
   },
-] as const satisfies readonly { value: string; label: string; sort: RsvpSort | null }[];
+] as const satisfies readonly { value: string; label: string; sort: RsvpSort }[];
 
 /** Where a stuck head row's bottom is, for a focused control's scroll margin:
  *  the top bar, the view bar, and the head row (`--rsvp-head-h`), with room
@@ -446,7 +458,10 @@ export default function RsvpView(props: RsvpViewProps) {
   // across a switch of event, as is the sort.
   const [query, setQuery] = createSignal("");
   const [filter, setFilter] = createSignal<RsvpFilterKey>("all");
-  const [sort, setSort] = createSignal<RsvpSort | null>(null);
+  const [sort, setSort] = createSignal<RsvpSort>(DEFAULT_RSVP_SORT);
+  // Bumped by every read of the replies but a save's own: the next order is
+  // drawn fresh, never held from rows a cache or an older read drew.
+  const [readsDone, setReadsDone] = createSignal(0);
 
   // The event the host chose, seeded from the address and following it on
   // Back/Forward. Written here on a click as well as reported up, so the view
@@ -499,8 +514,12 @@ export default function RsvpView(props: RsvpViewProps) {
    * the reply, not an answer sent before it), so the replies are read once
    * more: the reply has committed by then, and the table would otherwise keep
    * whatever it drew at mount for the rest of the visit.
+   *
+   * `forSave` marks the read a save makes when its answer cannot be folded
+   * in: the rows keep the places the host saw them in. Any other read draws
+   * the order afresh.
    */
-  const load = async (retried = false): Promise<RsvpChangeRows | null | false> => {
+  const load = async (retried = false, forSave = false): Promise<RsvpChangeRows | null | false> => {
     let feed: RsvpChangeRows | null = null;
     const savesBefore = saves;
     let refused = false;
@@ -523,9 +542,12 @@ export default function RsvpView(props: RsvpViewProps) {
         return { events: body.events, withBadges: rows !== null };
       });
       const read = peekCachedRsvps(props.weddingId);
-      if (!loaded && !retried && !gone && saves !== savesBefore) return await load(true);
+      if (!loaded && !retried && !gone && saves !== savesBefore) return await load(true, forSave);
       if (!loaded || !read) return false;
-      setState("events", reconcile(structuredClone(read.events), { key: "id" }));
+      batch(() => {
+        setState("events", reconcile(structuredClone(read.events), { key: "id" }));
+        if (!forSave) setReadsDone((n) => n + 1);
+      });
       return feed;
     } catch (err) {
       if (isAuthExpired(err)) {
@@ -635,12 +657,27 @@ export default function RsvpView(props: RsvpViewProps) {
   // when the rows or the sort change, never while the host types. Every event
   // is filtered, not only the one on screen, because each tab counts its own
   // matches.
+  //
+  // A saved reply keeps its guest's row: a first reply files a guest with the
+  // replies, which may be far from where the host saw them, so the order holds
+  // until the sort changes, a read other than a save's own lands, or the view
+  // is left (`holdPlaces`). The page and the guest's reply button stay put.
   const sections = createMemo(
     mapArray(
       () => state.events,
       (event) => {
         const rows = createMemo(() => mergeRows(event));
-        const sorted = createMemo(() => sortRows(rows(), sort()));
+        let sortedBy: RsvpSort | undefined;
+        let readsSeen = -1;
+        const sorted = createMemo<RsvpRow[]>((before) => {
+          const by = sort();
+          const reads = readsDone();
+          const next = sortRows(rows(), by);
+          const fresh = by !== sortedBy || reads !== readsSeen;
+          sortedBy = by;
+          readsSeen = reads;
+          return fresh ? next : holdPlaces(next, before);
+        });
         const visible = createMemo(() => filterRows(sorted(), query(), filter()));
         // Every row, whatever the filter: the mark says the event holds a
         // change the host has not seen, which a search does not undo.
@@ -877,7 +914,7 @@ export default function RsvpView(props: RsvpViewProps) {
   /** The sort a column head is showing, as `aria-sort` spells it. */
   const ariaSort = (key: RsvpSortKey) => {
     const current = sort();
-    return current?.key === key ? current.direction : undefined;
+    return current.key === key ? current.direction : undefined;
   };
 
   /** A sortable column head's control. A button inside the `<th>`, which
@@ -1013,7 +1050,7 @@ export default function RsvpView(props: RsvpViewProps) {
               kept.events.map((cachedEvent) => (cachedEvent.id === saved.id ? saved : cachedEvent)),
             );
           }
-        } else await load();
+        } else await load(false, true);
       });
     } catch (err) {
       claim.end();
@@ -1247,10 +1284,11 @@ export default function RsvpView(props: RsvpViewProps) {
           <FilterSelect
             class="max-w-28 min-w-0"
             aria-label="Sort guests"
-            value={sort() ? `${sort()!.key}:${sort()!.direction}` : ""}
-            onChange={(e) =>
-              setSort(SORT_CHOICES.find((c) => c.value === e.currentTarget.value)?.sort ?? null)
-            }
+            value={`${sort().key}:${sort().direction}`}
+            onChange={(e) => {
+              const choice = SORT_CHOICES.find((c) => c.value === e.currentTarget.value);
+              if (choice) setSort(choice.sort);
+            }}
           >
             <For each={SORT_CHOICES}>
               {(choice) => <option value={choice.value}>{choice.label}</option>}
@@ -1840,8 +1878,8 @@ export default function RsvpView(props: RsvpViewProps) {
             <Th aria-sort={ariaSort("household")} pin="top" class={HEAD_TOP}>
               {sortButton("household")}
             </Th>
-            <Th pin="top" class={HEAD_TOP}>
-              Status
+            <Th aria-sort={ariaSort("status")} pin="top" class={HEAD_TOP}>
+              {sortButton("status")}
             </Th>
             <Th pin="top" class={HEAD_TOP}>
               Dietary

@@ -108,7 +108,8 @@ vi.mock("@cire/invite-designs", () => ({
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
-import { filterRows, mergeRows, sortRows } from "../../src/lib/rsvp-filter";
+import { filterRows, mergeRows, type RsvpSort, sortRows } from "../../src/lib/rsvp-filter";
+import { applySavedReply } from "../../src/lib/rsvp-save";
 import { __resetRsvpsCache } from "../../src/lib/rsvps-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import {
@@ -3197,6 +3198,168 @@ describe("the replies draw near the screen", () => {
       neighbour.isConnected && reply(152) === neighbour,
     );
     expectPass("rsvps back: rows and spacers still meet", flowing(), flowEdges());
+  });
+
+  // ── A first reply keeps its row ──
+  // A first reply moves a guest from the guests still to answer into the
+  // replies, which can be thousands of pixels from where the host was. The
+  // guest keeps their row until the host changes the sort, so the page holds
+  // and focus goes back to their reply, under every order.
+  interface Order {
+    name: "replied first" | "household" | "not replied first" | "guest";
+    /** The phone's sort select value. */
+    select: string;
+    /** The table's heads to click, in turn, from the order the list is in. */
+    heads: readonly string[];
+  }
+  const ORDERS: readonly Order[] = [
+    { name: "replied first", select: "status:ascending", heads: [] },
+    { name: "household", select: "household:ascending", heads: ["Household"] },
+    { name: "not replied first", select: "status:descending", heads: ["Status", "Status"] },
+  ];
+  const BY_GUEST: Order = { name: "guest", select: "guest:ascending", heads: ["Guest"] };
+  const SORT_OF: Record<Order["name"], RsvpSort> = {
+    "replied first": { key: "status", direction: "ascending" },
+    household: { key: "household", direction: "ascending" },
+    "not replied first": { key: "status", direction: "descending" },
+    guest: { key: "guest", direction: "ascending" },
+  };
+
+  /** Put the list in `order`, from the head row at 1280 or the select at 390. */
+  async function orderBy(order: Order) {
+    if (compactNow()) {
+      const select = within(viewBar()).getByRole("combobox", { name: "Sort guests" });
+      await userEvent.selectOptions(select, order.select);
+    } else {
+      for (const head of order.heads) {
+        await userEvent.click(
+          within(document.querySelector("thead")!).getByRole("button", {
+            name: new RegExp(`^${head}`),
+          }),
+        );
+      }
+    }
+    await repliesStill();
+  }
+
+  /** A guest still to answer, deep in the list, whose first reply moves them in `order`. */
+  function movingGuest(order: Order) {
+    const listed = sortRows(ORDER, SORT_OF[order.name]);
+    const silent = listed.filter((r) => !r.responded);
+    if (order.name === "replied first") return silent[Math.floor(silent.length / 2)]!;
+    if (order.name === "not replied first") return silent[silent.length - 1]!;
+    // Under Household a reply files ahead of the household's guests still to
+    // answer, so a guest with one of those just above them moves.
+    return listed.find(
+      (r, i) =>
+        i > 100 &&
+        !r.responded &&
+        listed[i - 1]!.familyCode === r.familyCode &&
+        !listed[i - 1]!.responded,
+    )!;
+  }
+
+  for (const [width, height] of SIZES) {
+    for (const order of ORDERS) {
+      it(`at ${width}: records a first reply ${order.name}, the page still and focus on the guest`, async () => {
+        await openRsvps(width, height);
+        answerPuts();
+        await orderBy(order);
+        const guest = movingGuest(order);
+        const key = `${EVENT.id}/${guest.guestId}`;
+        const at = () => document.querySelector<HTMLElement>(`[data-row-key="${key}"]`);
+        const found = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+        window.scrollTo(0, scrollY + rect(found).top - replyLine() - 200);
+        await repliesStill();
+        const label = `rsvps first reply ${order.name} ${width}`;
+        expectPass(
+          `${label}: the guest is deep in the list`,
+          scrollY > 2 * innerHeight,
+          `${scrollY}`,
+        );
+        const name = nameIn(at()!);
+        await chooseStatus(at()!, "attending");
+        await frames(1);
+        const y = scrollY;
+        const scrolls = everyFrame(() => scrollY - y);
+        screen.getByRole("button", { name: "Save reply" }).click();
+        await vi.waitFor(() =>
+          expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull(),
+        );
+        await repliesStill();
+        const paged = scrolls();
+        expectPass(
+          `${label}: the page held on every frame of the save`,
+          paged.every((m) => Math.abs(m) <= 1),
+          [...new Set(paged)].join(", "),
+        );
+        const saved = at();
+        expectPass(
+          `${label}: focus is on the guest's reply, now Edit`,
+          saved !== null &&
+            document.activeElement === replyButton(saved) &&
+            replyButton(saved).getAttribute("aria-label") === `Edit reply for ${name}`,
+          `${document.activeElement?.getAttribute("aria-label")}`,
+        );
+        expectPass(
+          `${label}: the guest is on screen, below the stack`,
+          saved !== null && rect(saved).top >= replyLine() - 1 && rect(saved).bottom <= innerHeight,
+          saved ? `${rect(saved).top}–${rect(saved).bottom}` : "not drawn",
+        );
+
+        // Another sort and back: the guest files by their reply.
+        await orderBy(BY_GUEST);
+        await orderBy(order.name === "replied first" ? { ...order, heads: ["Status"] } : order);
+        const after = applySavedReply(EVENT, {
+          guestId: guest.guestId,
+          status: "attending",
+          dietary: "",
+          dietaryPresets: [],
+          consentSource: "organiser_attested",
+        })!;
+        const want = sortRows(mergeRows(after), SORT_OF[order.name]).findIndex(
+          (r) => r.guestId === guest.guestId,
+        );
+        const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+        const position = compactNow()
+          ? Number(placed.getAttribute("aria-posinset")) - 1
+          : Number(placed.getAttribute("aria-rowindex")) - 2;
+        expectPass(
+          `${label}: a sort made after the save files the guest by their reply`,
+          position === want,
+          `at ${position}, wanted ${want}`,
+        );
+      });
+    }
+  }
+
+  it("at 1280: files a guest by the reply a fresh read brings, never by the order the cache drew", async () => {
+    // The host comes back to rows the cache drew, with a guest still to
+    // answer; the read made on the return says they have replied since. That
+    // read is not a save's, so it draws the order afresh.
+    const guest = movingGuest(ORDERS[0]!);
+    const after = applySavedReply(EVENT, {
+      guestId: guest.guestId,
+      status: "declined",
+      dietary: "",
+      dietaryPresets: [],
+      consentSource: "guest",
+    })!;
+    const read = await viaHeldRead(1280, 800);
+    read.release({ events: [after, ...RSVPS_300.events.slice(1)] });
+    const key = `${EVENT.id}/${guest.guestId}`;
+    await vi.waitFor(async () => {
+      const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+      expect(placed.textContent).toContain("Declined");
+    });
+    const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+    const want = mergeRows(after).findIndex((r) => r.guestId === guest.guestId);
+    const position = Number(placed.getAttribute("aria-rowindex")) - 2;
+    expectPass(
+      "rsvps fresh read: the guest files with the replies",
+      position === want,
+      `at ${position}, wanted ${want}`,
+    );
   });
 
   // ── R11 off screen, R20 ──
