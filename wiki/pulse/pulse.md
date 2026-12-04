@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-04
 ---
 
 # Pulse
@@ -169,8 +169,9 @@ Exports:
 
 ```typescript
 getConnectionIds(profileId)                   // accepted connections set
-getProfileDisplays(profileIds[])              // batched profile metadata join
-OsnDbLayer                                    // Effect Layer for routes
+getProfileDisplays(profileIds[])              // handle, display name, avatar per profile
+getAccountIdForProfile(profileId)             // the owning account, for onboarding
+startKeyRotation()                            // the ARC key's registration (Bun server)
 ```
 
 Close-friend lookups are no longer routed through the bridge — they live in the Pulse-local table (see [[pulse-close-friends]]).
@@ -182,6 +183,14 @@ Benefits:
 - Bridge maps OSN errors onto `GraphBridgeError` so callers catch one tag
 
 See [[s2s-patterns]] for the full cross-service architecture.
+
+### Names from OSN
+
+A profile's handle and display name come from osn-api through `getProfileDisplays`, never from a token or a stored copy, wherever Pulse records them:
+
+- **Creating an event or series** records the creator's display name, else `@handle`, as osn-api has it at that moment (`creatorFor`, [`lib/creator.ts`](../../pulse/api/src/lib/creator.ts)). The lookup waits 1 s; past that, or on an error, the name falls back to the bearer token's own claim (five minutes old at most), then `@handle`, then the email's local part.
+- **The web session cookie** resolves to claims with no display name ([`lib/caller.ts`](../../pulse/api/src/lib/caller.ts)), so no route can record the session row's copy.
+- **The web session row** (`pulse_web_sessions`) keeps the handle, display name and avatar for the header, with `profile_checked_at`, when osn-api last gave them. `GET /api/auth/session` asks osn-api again once they are five minutes old (`webSessionService.refreshProfile`, [`services/webSession.ts`](../../pulse/api/src/services/webSession.ts)), so a rename on musubi shows on the next page load after that. When osn-api does not answer, the stored values are served and the next try is five minutes on. cire's organiser session works the same way ([[cire-auth#The profile columns]]).
 
 ### Account deletion
 
