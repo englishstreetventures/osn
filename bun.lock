@@ -393,7 +393,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.60.1",
+      "version": "3.60.2",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -464,7 +464,7 @@
     },
     "osn/db": {
       "name": "@osn/db",
-      "version": "0.31.4",
+      "version": "0.31.5",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -482,7 +482,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.11",
+      "version": "0.30.12",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -511,7 +511,7 @@
     },
     "pulse/db": {
       "name": "@pulse/db",
-      "version": "0.20.26",
+      "version": "0.20.27",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -567,7 +567,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.134",
+      "version": "0.24.135",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -604,7 +604,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.1.31",
+      "version": "0.1.32",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -640,7 +640,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.17.9",
+      "version": "0.17.10",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -656,7 +656,7 @@
     },
     "shared/db-utils": {
       "name": "@shared/db-utils",
-      "version": "0.11.1",
+      "version": "0.11.2",
       "dependencies": {
         "@effect/sql-d1": "4.1.7",
         "drizzle-orm": "1.0.0-rc.5",
@@ -771,7 +771,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.8.9",
+      "version": "0.8.10",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "jose": "6.2.18",
@@ -992,7 +992,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.12.5",
+      "version": "0.12.6",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -1019,7 +1019,7 @@
     },
     "zap/db": {
       "name": "@zap/db",
-      "version": "0.7.7",
+      "version": "0.7.8",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
