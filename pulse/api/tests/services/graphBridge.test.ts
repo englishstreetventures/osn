@@ -123,6 +123,20 @@ describe("getProfileDisplays", () => {
     const err = await Effect.runPromise(Effect.flip(getProfileDisplays(["usr_alice"])));
     expect(err._tag).toBe("GraphBridgeError");
   });
+
+  it("aborts the request when the lookup is interrupted", async () => {
+    let signal: AbortSignal | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    await Effect.runPromise(
+      getProfileDisplays(["usr_alice"]).pipe(
+        Effect.timeoutOrElse({ duration: "10 millis", orElse: () => Effect.succeed(new Map()) }),
+      ),
+    );
+    expect(signal?.aborted).toBe(true);
+  });
 });
 
 // ── getAccountIdForProfile ──────────────────────────────────────────────────

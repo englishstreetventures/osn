@@ -128,7 +128,7 @@ async function osGet<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-async function osPost<T>(path: string, body: unknown): Promise<T> {
+async function osPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   const res = await fetch(`${OSN_API_URL}${path}`, {
     method: "POST",
     headers: {
@@ -136,6 +136,7 @@ async function osPost<T>(path: string, body: unknown): Promise<T> {
       authorization: await arcAuthHeader(),
     },
     body: JSON.stringify(body),
+    signal,
   });
   if (!res.ok) throw new Error(`OSN API POST ${path} returned ${res.status}`);
   return res.json() as Promise<T>;
@@ -440,8 +441,12 @@ export const getAccountIdForProfile = (
 
 /**
  * Fetches display metadata for a batch of OSN profile IDs. Used by the RSVP
- * service to join names/avatars onto RSVP rows before returning to the client.
- * Names NEVER come from the JWT — always fresh from OSN.
+ * service to join names/avatars onto RSVP rows before returning to the client,
+ * by event and series creation for the creator's name, and by the web session
+ * to refresh its profile columns. Names NEVER come from the JWT — always fresh
+ * from OSN.
+ *
+ * Interrupting the effect (a timeout) aborts the request.
  *
  * Returns a Map keyed by profile ID for efficient lookup during join.
  */
@@ -451,10 +456,11 @@ export const getProfileDisplays = (
   profileIds.length === 0
     ? Effect.succeed(new Map())
     : Effect.tryPromise({
-        try: async () => {
+        try: async (signal) => {
           const data = await osPost<{ profiles: ProfileDisplay[] }>(
             "/graph/internal/profile-displays",
             { profileIds },
+            signal,
           );
           return new Map(data.profiles.map((p) => [p.id, p]));
         },

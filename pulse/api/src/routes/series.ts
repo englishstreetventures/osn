@@ -5,6 +5,7 @@ import { Effect, Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
 
 import { makeCallerResolver } from "../lib/caller";
+import { creatorFor } from "../lib/creator";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { checkWriteRateLimit, createDefaultWriteRateLimiter } from "../lib/rate-limit";
 import { canViewEvent } from "../services/eventAccess";
@@ -127,16 +128,9 @@ export const createSeriesRoutes = (
             set.status = 429;
             return { error: "Too many requests" } as const;
           }
-          const creator = {
-            createdByProfileId: claims.profileId,
-            createdByName:
-              claims.displayName ??
-              (claims.handle ? `@${claims.handle}` : null) ??
-              (claims.email ? (claims.email.split("@")[0] ?? null) : null),
-            createdByAvatar: null,
-          };
           const result = await runtime.runPromise(
-            createSeries(body, creator).pipe(
+            creatorFor(claims).pipe(
+              Effect.flatMap((creator) => createSeries(body, creator)),
               Effect.catchTag("ValidationError", (e) =>
                 Effect.sync(() => {
                   set.status = 422;

@@ -6,7 +6,7 @@ import { DbService, dbQuery, driverErrorText } from "../db";
 import type { AccountLinkMatchResult } from "../metrics";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
-import type { OsnAccountResolver } from "./osn-bridge";
+import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
 
 /**
  * How long a restore or an RSVP waits for the ARC call that decides whether
@@ -88,6 +88,11 @@ interface MemberOptions {
   resolveAccountId?: OsnAccountResolver;
   /** Hosts a profile picture may load from; any other is dropped. */
   avatarOrigins?: readonly string[];
+  /**
+   * Refreshes the sign-in's handle, name and photo from OSN once they are five
+   * minutes old, before the box shows them. Uncached; absent ⇒ shown as stored.
+   */
+  resolveProfileDisplays?: OsnProfileDisplayResolver | undefined;
 }
 
 /** How this browser's sign-in compares with a member's link. */
@@ -403,7 +408,7 @@ export function readLinkFacts(
 export function linkStateFor(
   { links, session }: LinkFacts,
   member?: MemberOptions,
-): Effect.Effect<HouseholdLinkState & { match?: AccountLinkMatchResult }> {
+): Effect.Effect<HouseholdLinkState & { match?: AccountLinkMatchResult }, never, DbService> {
   return Effect.gen(function* () {
     const state: HouseholdLinkState & { match?: AccountLinkMatchResult } = {
       enabled: true as const,
@@ -413,13 +418,24 @@ export function linkStateFor(
     const memberId = member?.guestId ?? null;
     if (memberId === null) return state;
     const link = links.find((l) => l.guestId === memberId) ?? null;
-    const result = yield* compareSignIn(link, session, member?.resolveAccountId);
+    // The profile refresh runs beside the match, each bounded at one second,
+    // so the box's account is OSN's current one without the invite waiting
+    // longer than the match alone could make it.
+    const [result, shown] = yield* Effect.all(
+      [
+        compareSignIn(link, session, member?.resolveAccountId),
+        session === null
+          ? Effect.succeed(null)
+          : organiserSessionService.refreshProfile(session, member?.resolveProfileDisplays),
+      ],
+      { concurrency: "unbounded" },
+    );
     state.match = result;
-    if (session !== null && (result === "unlinked" || result === "match")) {
+    if (shown !== null && (result === "unlinked" || result === "match")) {
       state.account = {
-        displayName: session.displayName,
-        handle: session.handle,
-        avatarUrl: allowedAvatar(session.avatarUrl, member?.avatarOrigins ?? []),
+        displayName: shown.displayName,
+        handle: shown.handle,
+        avatarUrl: allowedAvatar(shown.avatarUrl, member?.avatarOrigins ?? []),
         matchesMember: result === "match",
       };
     }

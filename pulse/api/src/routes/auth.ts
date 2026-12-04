@@ -356,10 +356,12 @@ export const createAuthRoutes = (
     // -----------------------------------------------------------------------
     // GET /api/auth/session — who is signed in.
     //
-    // 200 with the profile snapshot, or 200 with `{ signedIn: false }`. NOT a
+    // 200 with the session's profile, or 200 with `{ signedIn: false }`. NOT a
     // 401: this is the probe every page runs on load to decide whether to show
     // the sign-in button, and a signed-out visitor is the expected case, not an
-    // error.
+    // error. The profile is asked of OSN again once it is five minutes old
+    // (`webSessionService.refreshProfile`), so a rename shows on the next page
+    // load after that.
     // -----------------------------------------------------------------------
     .get(
       "/session",
@@ -372,9 +374,10 @@ export const createAuthRoutes = (
         const token = parseWebSessionToken(request.headers.get("cookie"));
         if (!token) return { signedIn: false as const };
         const session = await runtime.runPromise(
-          webSessionService
-            .validate(token)
-            .pipe(Effect.catchTag("WebSessionInvalid", () => Effect.succeed(null))),
+          webSessionService.validate(token).pipe(
+            Effect.flatMap((live) => webSessionService.refreshProfile(live)),
+            Effect.catchTag("WebSessionInvalid", () => Effect.succeed(null)),
+          ),
         );
         if (!session) return { signedIn: false as const };
         return {
@@ -399,9 +402,9 @@ export const createAuthRoutes = (
                 properties: {
                   signedIn: { type: "boolean" },
                   osnProfileId: { type: "string" },
-                  email: { type: "string" },
-                  handle: { type: "string" },
-                  displayName: { type: "string" },
+                  email: { type: ["string", "null"] },
+                  handle: { type: ["string", "null"] },
+                  displayName: { type: ["string", "null"] },
                   avatarUrl: { type: ["string", "null"] },
                   expiresAt: { type: "string", format: "date-time" },
                 },

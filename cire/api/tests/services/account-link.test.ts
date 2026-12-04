@@ -367,4 +367,27 @@ describe("accountLinkService.householdState", () => {
     const expired = await run(db, accountLinkService.householdState("fam_a", token));
     expect(expired.signedIn).toBe(false);
   });
+
+  it("shows the signed-in account as OSN has it once the session's profile is five minutes old", async () => {
+    const db = fixture();
+    const token = await seedOrganiserSession(db, "usr_guest");
+    db.update(organiserSessions)
+      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .run();
+    const asked: (readonly string[])[] = [];
+    const state = await run(
+      db,
+      accountLinkService.householdState("fam_a", token, {
+        guestId: "gst_a1",
+        resolveProfileDisplays: async (ids) => {
+          asked.push(ids);
+          return new Map([
+            ["usr_guest", { handle: "guest", displayName: "Guest Renamed", avatarUrl: null }],
+          ]);
+        },
+      }),
+    );
+    expect(asked).toEqual([["usr_guest"]]);
+    expect(state.account).toMatchObject({ displayName: "Guest Renamed", handle: "guest" });
+  });
 });

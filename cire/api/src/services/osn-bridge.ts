@@ -431,13 +431,15 @@ function originsOf(url: string | undefined): string[] {
  */
 export type OsnProfileDisplayResolver = (
   profileIds: readonly string[],
+  options?: { signal?: AbortSignal },
 ) => Promise<Map<string, OsnProfileDisplay>>;
 
 /**
  * Builds an {@link OsnProfileDisplayResolver} backed by a real ARC-authenticated
  * call to `POST /graph/internal/profile-displays`. Same key + `graph:read` scope
  * as the handle/account resolvers, so a deployment that has the ARC key
- * registered automatically gets host-handle display too.
+ * registered automatically gets host-handle display too. The call is aborted
+ * by the caller's `signal`, or once `OSN_LOOKUP_TIMEOUT_MS` passes without one.
  */
 export function createArcProfileDisplayResolver(
   config: ArcResolverConfig & {
@@ -447,7 +449,7 @@ export function createArcProfileDisplayResolver(
 ): OsnProfileDisplayResolver {
   const base = config.osnApiUrl.replace(/\/+$/, "");
 
-  return async (profileIds) => {
+  return async (profileIds, options) => {
     const empty = new Map<string, OsnProfileDisplay>();
     if (profileIds.length === 0) return empty;
 
@@ -463,6 +465,7 @@ export function createArcProfileDisplayResolver(
         method: "POST",
         headers: { authorization: `ARC ${token}`, "content-type": "application/json" },
         body: JSON.stringify({ profileIds: [...profileIds] }),
+        signal: options?.signal ?? AbortSignal.timeout(OSN_LOOKUP_TIMEOUT_MS),
       });
 
       if (!res.ok) return empty;

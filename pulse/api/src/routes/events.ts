@@ -12,6 +12,7 @@ import { Elysia, t } from "elysia";
 
 import { validateBbox } from "../lib/bbox";
 import { makeCallerResolver } from "../lib/caller";
+import { creatorFor } from "../lib/creator";
 import { MAX_PRICE_MAJOR } from "../lib/currency";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { MAX_EVENT_GUESTS } from "../lib/limits";
@@ -611,16 +612,9 @@ export const createEventsRoutes = (
             set.status = 429;
             return { error: "Too many requests" } as const;
           }
-          const creator = {
-            createdByProfileId: claims.profileId,
-            createdByName:
-              claims.displayName ??
-              (claims.handle ? `@${claims.handle}` : null) ??
-              (claims.email ? (claims.email.split("@")[0] ?? null) : null),
-            createdByAvatar: null,
-          };
           const result = await runtime.runPromise(
-            createEvent(body, creator).pipe(
+            creatorFor(claims).pipe(
+              Effect.flatMap((creator) => createEvent(body, creator)),
               Effect.catchTag("ValidationError", (e) =>
                 Effect.sync(() => {
                   set.status = 422;

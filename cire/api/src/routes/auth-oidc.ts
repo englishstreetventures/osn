@@ -18,6 +18,7 @@ import { metricOidcLogin } from "../metrics";
 import { rateLimitMiddleware } from "../middleware/rate-limit";
 import { runCire } from "../observability";
 import { organiserSessionService } from "../services/organiser-session";
+import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 
 const PREFIX = "/api/auth";
 
@@ -135,6 +136,13 @@ export interface AuthOidcRouteOptions {
    * than the redirect legs.
    */
   sessionLimiter: RateLimiterBackend;
+  /**
+   * Asks osn-api for a profile's handle, name and photo, for the probe to
+   * refresh a session's once they are five minutes old. Uncached: a cache in
+   * front would add its own life to the five minutes. Absent ⇒ the stored
+   * columns are served as they are.
+   */
+  resolveProfileDisplays?: OsnProfileDisplayResolver | undefined;
 }
 
 /**
@@ -165,6 +173,7 @@ export const createAuthOidcRoutes = (
     portalOrigins,
     startLimiter,
     sessionLimiter,
+    resolveProfileDisplays,
   }: AuthOidcRouteOptions,
 ) => {
   // Two sibling instances under the same prefix, each carrying its own scoped
@@ -309,16 +318,21 @@ export const createAuthOidcRoutes = (
     // ---------------------------------------------------------------------
     // GET /api/auth/session — who is signed in.
     //
-    // 200 with the profile snapshot, or 200 with `{ signedIn: false }`. NOT a
+    // 200 with the session's profile, or 200 with `{ signedIn: false }`. NOT a
     // 401: this is the probe every organiser page runs on load to decide
     // whether to show the sign-in button, and a signed-out visitor is the
-    // expected case, not an error.
+    // expected case, not an error. The profile is asked of OSN again once it
+    // is five minutes old (`organiserSessionService.refreshProfile`), so a
+    // rename shows on the next page load after that.
     // ---------------------------------------------------------------------
     .get("/session", async ({ request }) => {
       const token = parseOrganiserSessionToken(request.headers.get("cookie"));
       if (!token) return { signedIn: false as const };
       const session = await runCire(
         organiserSessionService.validate(token).pipe(
+          Effect.flatMap((live) =>
+            organiserSessionService.refreshProfile(live, resolveProfileDisplays),
+          ),
           Effect.provideService(DbService, db),
           Effect.catchTag("OrganiserSessionInvalid", () => Effect.succeed(null)),
         ),

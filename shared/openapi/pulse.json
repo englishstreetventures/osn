@@ -1001,17 +1001,26 @@
                       ]
                     },
                     "displayName": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "email": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "expiresAt": {
                       "format": "date-time",
                       "type": "string"
                     },
                     "handle": {
-                      "type": "string"
+                      "type": [
+                        "string",
+                        "null"
+                      ]
                     },
                     "osnProfileId": {
                       "type": "string"

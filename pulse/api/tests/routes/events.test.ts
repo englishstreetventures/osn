@@ -1,8 +1,15 @@
 import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/testing";
 import { Effect } from "effect";
-import { describe, it, expect, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, beforeEach, beforeAll, vi } from "vitest";
+
+vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
+  getProfileDisplays: vi.fn(),
+}));
 
 import { createEventsRoutes } from "../../src/routes/events";
+import * as bridge from "../../src/services/graphBridge";
+import { webSessionService } from "../../src/services/webSession";
 import { createTestLayer, seedEvent } from "../helpers/db";
 import { TEST_VERIFICATION } from "../helpers/verification";
 
@@ -65,6 +72,10 @@ describe("events routes", () => {
   let aliceToken: string;
 
   beforeEach(async () => {
+    // OSN knows nobody unless a test says otherwise, so a create falls back
+    // to the claims' own name and no test reaches the network.
+    vi.mocked(bridge.getProfileDisplays).mockReset();
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(Effect.succeed(new Map()));
     layer = createTestLayer();
     app = createEventsRoutes(layer, TEST_VERIFICATION, testPublicKey);
     aliceToken = await makeToken("usr_alice");
@@ -414,6 +425,62 @@ describe("events routes", () => {
     };
     expect(body.event.createdByProfileId).toBe("usr_alice");
     expect(body.event.createdByName).toBe("alice");
+  });
+
+  // A web session's row holds the name OSN gave at sign-in, up to seven days
+  // ago. The event records the name OSN has now.
+  const signInByCookie = async (displayName: string) => {
+    const { token } = await Effect.runPromise(
+      webSessionService
+        .create({
+          osnProfileId: "usr_alice",
+          osnSub: "pw_alice",
+          email: "alice@example.com",
+          handle: "alice",
+          displayName,
+          avatarUrl: null,
+        })
+        .pipe(Effect.provide(layer)),
+    );
+    return `pulse_web_session=${token}`;
+  };
+  const postWithCookie = (path: string, body: unknown, cookie: string) =>
+    app.handle(
+      new Request(`http://localhost${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie },
+        body: json(body),
+      }),
+    );
+
+  it("POST /events through a web session records OSN's current name, not the session's", async () => {
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(
+      Effect.succeed(
+        new Map([
+          [
+            "usr_alice",
+            { id: "usr_alice", handle: "alice", displayName: "Alice Renamed", avatarUrl: null },
+          ],
+        ]),
+      ),
+    );
+    const cookie = await signInByCookie("Alice Old");
+    const res = await postWithCookie("/events", { title: "Picnic", startTime: FUTURE }, cookie);
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { event: { createdByName: string } };
+    expect(body.event.createdByName).toBe("Alice Renamed");
+    expect(bridge.getProfileDisplays).toHaveBeenCalledWith(["usr_alice"]);
+  });
+
+  it("POST /events through a web session records @handle when OSN does not answer", async () => {
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(
+      Effect.fail(new bridge.GraphBridgeError({ cause: "down" })),
+    );
+    const cookie = await signInByCookie("Alice Old");
+    const res = await postWithCookie("/events", { title: "Picnic", startTime: FUTURE }, cookie);
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { event: { createdByName: string } };
+    expect(body.event.createdByName).toBe("@alice");
   });
 
   it("DELETE /events/:id returns 403 when requester does not own the event", async () => {

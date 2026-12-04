@@ -191,3 +191,39 @@ describe("createProfileDisplayResolverFromEnv", () => {
     }
   });
 });
+
+describe("createArcProfileDisplayResolver's deadline", () => {
+  /** A fetch that never answers, and fails once its signal aborts. */
+  const hangingFetch = (onSignal: (signal: AbortSignal | undefined) => void) =>
+    mockFetch(
+      (_url, init) =>
+        new Promise<Response>((_, reject) => {
+          const signal = init?.signal ?? undefined;
+          onSignal(signal);
+          if (signal?.aborted) reject(signal.reason);
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+
+  it("aborts the call with the caller's signal and answers an empty map", async () => {
+    let sent: AbortSignal | undefined;
+    globalThis.fetch = hangingFetch((signal) => (sent = signal));
+    const controller = new AbortController();
+    const pending = (await resolver())(["usr_a"], { signal: controller.signal });
+    controller.abort();
+    expect((await pending).size).toBe(0);
+    expect(sent?.aborted).toBe(true);
+  });
+
+  it("bounds the call with a timeout of its own when the caller sends no signal", async () => {
+    let sent: AbortSignal | undefined;
+    globalThis.fetch = mockFetch(async (_url, init) => {
+      sent = init?.signal ?? undefined;
+      return answer([]);
+    });
+    await (
+      await resolver()
+    )(["usr_a"]);
+    expect(sent).toBeInstanceOf(AbortSignal);
+  });
+});

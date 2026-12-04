@@ -98,6 +98,7 @@ export const PULSE_METRICS = {
   // Browser sign-in: the OSN OIDC redirect flow and the session cookie it mints
   webSessionCreated: "pulse.web_session.created",
   webSessionSwept: "pulse.web_session.swept",
+  webSessionProfileRefreshed: "pulse.web_session.profile_refreshed",
   oidcLogin: "pulse.oidc.login",
   // Which credential authenticated a request — bearer (native app) or cookie (web)
   callerAuth: "pulse.caller.auth",
@@ -1059,6 +1060,12 @@ export const metricWriteRateLimited = (endpoint: PulseWriteEndpoint): void =>
 
 type WebSessionCreatedAttrs = { result: "ok" | "error" };
 type WebSessionSweptAttrs = { result: "ok" | "error" };
+/**
+ * A web session's profile columns asked of OSN again. `ok` — OSN answered and
+ * the row took it; `unavailable` — it did not (an error, the wait running out,
+ * an unknown profile) and the stored columns stand.
+ */
+type WebSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 
 /**
  * Which leg of the OIDC redirect flow ended, and how. Closed set — never carry
@@ -1097,6 +1104,12 @@ const webSessionSwept = createCounter<WebSessionSweptAttrs>({
   unit: "{session}",
 });
 
+const webSessionProfileRefreshed = createCounter<WebSessionProfileRefreshedAttrs>({
+  name: PULSE_METRICS.webSessionProfileRefreshed,
+  description: "Pulse web session profile refreshes from OSN, by outcome",
+  unit: "{refresh}",
+});
+
 const oidcLogin = createCounter<OidcLoginAttrs>({
   name: PULSE_METRICS.oidcLogin,
   description: "OSN OIDC sign-in legs, by outcome",
@@ -1110,6 +1123,9 @@ export const metricWebSessionCreated = (result: "ok" | "error"): void =>
  *  tracks reclaimed sessions. A failed sweep records a single `error`. */
 export const metricWebSessionSwept = (result: "ok" | "error", count = 1): void =>
   webSessionSwept.add(count, { result });
+
+export const metricWebSessionProfileRefreshed = (result: "ok" | "unavailable"): void =>
+  webSessionProfileRefreshed.inc({ result });
 
 /** Record one leg of an OIDC sign-in. See `OidcLoginOutcome` for the values. */
 export const metricOidcLogin = (outcome: OidcLoginOutcome): void => oidcLogin.inc({ outcome });
