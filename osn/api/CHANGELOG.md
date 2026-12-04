@@ -1,5 +1,15 @@
 # @osn/osn
 
+## 3.60.2
+
+### Patch Changes
+
+- 164012f: A local bun:sqlite write now waits up to five seconds (`LOCAL_SQLITE_BUSY_TIMEOUT_MS`) for another process's read lock instead of failing at once with `database is locked`, which made osn-api answer pulse-api's key registration with a 500 during E2E boot. Every 500 from osn-api's `/graph/internal/*` routes now writes one error line, `graph internal route failed`, naming the route's pattern and the failure's classes and code, never the request or the error's text; the scopes renewal's line takes the same message and adds `service_id`. `register-service` answers 409 `kid_revoked` when the key it registers is revoked while the registration runs.
+- Updated dependencies [164012f]
+  - @shared/db-utils@0.11.2
+  - @osn/db@0.31.5
+  - @shared/crypto@0.17.10
+
 ## 3.60.1
 
 ### Patch Changes
