@@ -302,18 +302,22 @@ function untouched(db: TestDb) {
 }
 
 describe("a host's removal of their Cire data: refusals", () => {
-  it("C1: no organiser session is refused on all three routes", async () => {
-    const h = await setup();
+  it("C1, F37: no organiser session is refused on all five routes", async () => {
+    const h = await guestSetup();
     for (const [method, path] of [
       ["POST", "/account/removal/preview"],
       ["POST", "/account/removal/confirmation"],
       ["DELETE", "/account"],
+      ["POST", "/account/guest-removal/preview"],
+      ["DELETE", "/account/guest-links"],
     ] as const) {
       const res = await call(h, method, path, { session: null, body: {} });
       expect({ method, path, status: res.status }).toEqual({ method, path, status: 401 });
     }
     expect(h.log.begun).toEqual([]);
+    expect(h.log.verified).toEqual([]);
     untouched(h.db);
+    guestUntouched(h.db);
   });
 
   it("C2: no confirmation cookie, or one that is not this browser's shape, is refused before osn-api is asked", async () => {
@@ -342,7 +346,7 @@ describe("a host's removal of their Cire data: refusals", () => {
     untouched(h.db);
   });
 
-  it("C2b: a body outside the removal's or the preview's shape is refused 400 before osn-api is asked", async () => {
+  it("C2b, F37: a body outside the removal's or a preview's shape is refused 400 before osn-api is asked", async () => {
     const h = await setup();
     const cookie = await confirmation(h);
     for (const body of [
@@ -361,6 +365,15 @@ describe("a host's removal of their Cire data: refusals", () => {
     expect(h.log.verified).toEqual([]);
     for (const body of [{ code: 5 }, { code: "x".repeat(65) }]) {
       const res = await call(h, "POST", "/account/removal/preview", { removal: cookie, body });
+      expect({ body, status: res.status, answer: await jsonBody(res) }).toEqual({
+        body,
+        status: 400,
+        answer: { error: "invalid_body" },
+      });
+    }
+    expect(h.log.verified).toEqual([]);
+    for (const body of [{ code: 5 }, { code: "x".repeat(65) }]) {
+      const res = await guestPreview(h, cookie, body);
       expect({ body, status: res.status, answer: await jsonBody(res) }).toEqual({
         body,
         status: 400,
@@ -1414,7 +1427,7 @@ function household(db: TestDb, weddingId: string, familyId: string, seats: Guest
  * The person's guest seats: on "Theirs", beside a seat someone else linked
  * and one never linked; on "Theirs, edited", from their second profile; on
  * "Shared", from their second profile under an account id that no longer
- * matches.
+ * matches; and on "Gone", under the account but a profile it no longer lists.
  */
 async function guestSetup(overrides: Parameters<typeof setup>[0] = {}) {
   const h = await setup(overrides);
@@ -1428,6 +1441,16 @@ async function guestSetup(overrides: Parameters<typeof setup>[0] = {}) {
   ]);
   household(h.db, "w_shared", "fam_g3", [
     { guestId: "gst_p2_stale", link: { accountId: "acc_stale", profileId: P2 } },
+  ]);
+  insertWedding(h.db, {
+    id: "w_gone",
+    slug: "slug-w_gone",
+    displayName: "Gone",
+    owners: [O],
+    createdAt: new Date(Date.now() - 2 * 86_400_000),
+  });
+  household(h.db, "w_gone", "fam_g6", [
+    { guestId: "gst_gone", link: { accountId: ACCOUNT, profileId: "usr_gone" } },
   ]);
   return h;
 }
@@ -1463,7 +1486,7 @@ const replies = (db: TestDb) =>
 
 /** Nothing of a guest removal happened: every link and every mark in place. */
 function guestUntouched(db: TestDb) {
-  expect(linksLeft(db)).toEqual(["gst_o", "gst_p", "gst_p2", "gst_p2_stale"]);
+  expect(linksLeft(db)).toEqual(["gst_gone", "gst_o", "gst_p", "gst_p2", "gst_p2_stale"]);
   for (const reply of Object.values(replies(db))) expect(reply.viaLink).toBe(true);
 }
 
@@ -1513,11 +1536,15 @@ describe("a guest's removal of their Cire data: refusals", () => {
 
   it("F15: answers 503 and removes nothing when the deletion record cannot be written", async () => {
     const h = await guestSetup({ deletionRecords: missingDeletionRecordStore() });
+    const before = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "error" });
     const res = await removeGuestLinks(h, await confirmation(h));
     expect({ status: res.status, body: await jsonBody(res) }).toEqual({
       status: 503,
       body: { error: "deletion_not_recorded" },
     });
+    expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "error" })).toBe(
+      before + 1,
+    );
     // The confirmation stays for a retry.
     expect(res.headers.get("set-cookie")).toBeNull();
     guestUntouched(h.db);
@@ -1532,6 +1559,7 @@ describe("a guest's removal of their Cire data: refusals", () => {
       },
     });
     const removal = await confirmation(h);
+    const before = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "unavailable" });
     for (const res of [
       await removeGuestLinks(h, removal),
       await guestPreview(h, removal, { code: CODE }),
@@ -1541,12 +1569,16 @@ describe("a guest's removal of their Cire data: refusals", () => {
         body: { error: "unavailable" },
       });
     }
+    // The removal counts its refusal; the preview, which counts nothing, adds none.
+    expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "unavailable" })).toBe(
+      before + 1,
+    );
     guestUntouched(h.db);
   });
 });
 
 describe("a guest's removal of their Cire data: what it removes", () => {
-  it("F13, F14: removes every link of the account and its seats' marks, keeps the bystander's, and records ids only", async () => {
+  it("F13, F14, F36: removes every link of the account and its seats' marks, keeps the bystander's, and records ids only", async () => {
     const store = memoryDeletionRecordStore();
     const h = await guestSetup({ deletionRecords: store });
     const before = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "done" });
@@ -1556,7 +1588,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
 
     expect({ status: res.status, body: await jsonBody(res) }).toEqual({
       status: 200,
-      body: { removedLinks: 3, clearedReplies: 3 },
+      body: { removedLinks: 4, clearedReplies: 4 },
     });
     // The confirmation is spent here: the host removal asks for its own.
     expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
@@ -1572,6 +1604,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
       gst_p: false,
       gst_p2: false,
       gst_p2_stale: false,
+      gst_gone: false,
       gst_o: true,
       gst_never: true,
     });
@@ -1624,7 +1657,7 @@ describe("a guest's removal of their Cire data: what it removes", () => {
 });
 
 describe("a guest's removal of their Cire data: the preview", () => {
-  it("F19: before confirming, lists the weddings of the signed-in profile's links only", async () => {
+  it("F19, F36: before confirming, lists the weddings of the signed-in profile's links only", async () => {
     const h = await guestSetup();
     const res = await guestPreview(h, null);
     expect({ status: res.status, body: await jsonBody(res) }).toEqual({
@@ -1638,7 +1671,7 @@ describe("a guest's removal of their Cire data: the preview", () => {
     expect(h.log.verified).toEqual([]);
   });
 
-  it("F20: once confirmed, lists every profile's links by wedding name and seat count, and no one else's", async () => {
+  it("F20, F36: once confirmed, lists every profile's links and the account's own by wedding name and seat count, and no one else's", async () => {
     const h = await guestSetup();
     household(h.db, "w_theirs", "fam_g4", [
       { guestId: "gst_p_again", link: { accountId: ACCOUNT, profileId: P2 } },
@@ -1651,6 +1684,7 @@ describe("a guest's removal of their Cire data: the preview", () => {
       status: 200,
       body: {
         weddings: [
+          { weddingId: "w_gone", name: "Gone", seats: 1 },
           { weddingId: "w_shared", name: "Shared", seats: 1 },
           { weddingId: "w_theirs", name: "Theirs", seats: 2 },
           { weddingId: "w_theirs_edit", name: "Theirs, edited", seats: 1 },
@@ -1659,8 +1693,148 @@ describe("a guest's removal of their Cire data: the preview", () => {
         confirmed: true,
       },
     });
+    // "Gone" is listed by the account alone: its link names a profile the
+    // account no longer lists, so the signed-in profile's list leaves it out.
     // A code this browser cannot use falls back to the signed-in profile's list.
     const refused = await guestPreview(h, null, { code: CODE });
     expect(((await jsonBody(refused)) as { confirmed?: boolean }).confirmed).toBe(false);
+  });
+});
+
+describe("a guest's removal of their Cire data: the routes' shared refusals", () => {
+  const PREVIEW = "/api/organiser/account/guest-removal/preview";
+
+  const withBearer = async (h: Setup, authorization: string) =>
+    appRequest(h.app, PREVIEW, {
+      method: "POST",
+      headers: { authorization, "content-type": "application/json" },
+      body: "{}",
+    });
+
+  it("F37: a dead organiser session is refused on both guest routes, and nothing is removed", async () => {
+    const h = await guestSetup();
+    for (const [method, path] of [
+      ["POST", "/account/guest-removal/preview"],
+      ["DELETE", "/account/guest-links"],
+    ] as const) {
+      const res = await call(h, method, path, { session: "oss_not_a_live_session", body: {} });
+      expect({ method, path, status: res.status }).toEqual({ method, path, status: 401 });
+    }
+    expect(h.log.verified).toEqual([]);
+    guestUntouched(h.db);
+  });
+
+  it("F37: a bearer token alone reaches the preview; a malformed one is refused", async () => {
+    const h = await guestSetup();
+    const ok = await withBearer(h, `Bearer ${await auth.sign(P)}`);
+    expect({ status: ok.status, body: await jsonBody(ok) }).toEqual({
+      status: 200,
+      body: {
+        weddings: [{ weddingId: "w_theirs", name: "Theirs", seats: 1 }],
+        more: 0,
+        confirmed: false,
+      },
+    });
+    expect((await withBearer(h, "Bearer not-a-jwt")).status).toBe(401);
+    guestUntouched(h.db);
+  });
+
+  it("F37: a confirmation cookie that is not this browser's shape is refused 403 on the guest removal, before osn-api is asked", async () => {
+    const h = await guestSetup();
+    for (const removal of [
+      "cire_removal=not-a-pair",
+      "cire_removal=a.b.c",
+      `cire_removal=${REQUEST}.${"s".repeat(43)}.${"x".repeat(20)}`,
+      `cire_removal=${REQUEST}.${"s".repeat(20)} ${"s".repeat(20)}`,
+    ]) {
+      const res = await removeGuestLinks(h, removal);
+      expect({ removal, status: res.status, body: await jsonBody(res) }).toEqual({
+        removal,
+        status: 403,
+        body: { error: "confirmation_required" },
+      });
+    }
+    expect(h.log.verified).toEqual([]);
+    guestUntouched(h.db);
+  });
+
+  it("F37: a confirmation of an account that is not the signed-in profile's is refused on the removal and lists nothing account-wide on the preview", async () => {
+    const h = await guestSetup({
+      bridgeOverrides: { resolveAccount: async () => ({ ok: true, accountId: OTHER_ACCOUNT }) },
+    });
+    const cookie = await confirmation(h);
+    const res = await removeGuestLinks(h, cookie);
+    expect(res.status).toBe(403);
+    guestUntouched(h.db);
+    const preview = await guestPreview(h, cookie, { code: CODE });
+    expect({ status: preview.status, body: await jsonBody(preview) }).toEqual({
+      status: 200,
+      body: {
+        weddings: [{ weddingId: "w_theirs", name: "Theirs", seats: 1 }],
+        more: 0,
+        confirmed: false,
+      },
+    });
+    guestUntouched(h.db);
+  });
+
+  it("F37: the guest routes share the host routes' per-person limit, and a refused call asks osn-api nothing", async () => {
+    const limited = () =>
+      guestSetup({
+        accountRemovalLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
+      });
+
+    const first = await limited();
+    expect((await guestPreview(first, null)).status).toBe(200);
+    const spent = await removeGuestLinks(first, `cire_removal=${REQUEST}.${CODE}`);
+    expect(spent.status).toBe(429);
+    expect(first.log.verified).toEqual([]);
+    guestUntouched(first.db);
+
+    const second = await limited();
+    expect((await call(second, "POST", "/account/removal/preview", { body: {} })).status).toBe(200);
+    expect((await guestPreview(second, null)).status).toBe(429);
+    expect(second.log.verified).toEqual([]);
+  });
+
+  it("F37: a database fault answers 500 on the guest removal and keeps the confirmation; a fault on the preview answers 500", async () => {
+    const h = await guestSetup();
+    const cookie = await confirmation(h);
+    const before = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "error" });
+    h.db.run(sql`DROP TABLE rsvps`);
+    const res = await removeGuestLinks(h, cookie);
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 500,
+      body: { error: "Internal error" },
+    });
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "error" })).toBe(
+      before + 1,
+    );
+    expect(linksLeft(h.db)).toEqual(["gst_gone", "gst_o", "gst_p", "gst_p2", "gst_p2_stale"]);
+
+    h.db.run(sql`DROP TABLE guest_account_links`);
+    const preview = await guestPreview(h, null);
+    expect({ status: preview.status, body: await jsonBody(preview) }).toEqual({
+      status: 500,
+      body: { error: "Internal error" },
+    });
+  });
+
+  it("F38: on an https tier the guest removal clears __Host-cire_removal", async () => {
+    const origin = "https://cireweddings.test";
+    const h = await guestSetup({ webOrigin: origin });
+    // The origin guard allows the web origin only, so each write names it.
+    const begun = await call(h, "POST", "/account/removal/confirmation", { origin });
+    expect(begun.status).toBe(200);
+    const cookie = (begun.headers.get("set-cookie") ?? "").split(";")[0]!;
+    expect(cookie).toMatch(/^__Host-cire_removal=/);
+    const res = await call(h, "DELETE", "/account/guest-links", {
+      removal: cookie,
+      body: { code: CODE },
+      origin,
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("set-cookie")).toMatch(/^__Host-cire_removal=;.*Max-Age=0/);
   });
 });

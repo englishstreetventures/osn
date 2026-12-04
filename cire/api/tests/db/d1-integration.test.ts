@@ -1048,6 +1048,57 @@ describe("cire/api over real D1 (Miniflare)", () => {
     expect(await state()).toEqual({ viaLink: false, links: 0 });
   });
 
+  it("F39: unlinking a seat clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
+    const now = new Date();
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_unlink",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_unlink",
+      osnProfileId: "usr_d1_unlink",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    await db.insert(rsvps).values({
+      id: "rsvp_d1_unlink",
+      guestId: GUEST_1,
+      eventId: EVENT_A,
+      status: "attending",
+      submittedByGuestId: GUEST_1,
+      submittedViaLink: true,
+      createdAt: now,
+    });
+    const state = async () => ({
+      viaLink: (
+        await db
+          .select({ viaLink: rsvps.submittedViaLink })
+          .from(rsvps)
+          .where(eq(rsvps.id, "rsvp_d1_unlink"))
+      )[0]?.viaLink,
+      links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+    });
+    const unlink = accountLinkService.unlink({ familyId: FAMILY_ID, guestId: GUEST_1 });
+
+    // The mark's clear runs first; failing the link delete must take it down too.
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      const exit = await run(Effect.exit(unlink));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(await state()).toEqual({ viaLink: true, links: 1 });
+    } finally {
+      // beforeEach clears rows, not triggers.
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
+    }
+
+    await run(unlink);
+    expect(await state()).toEqual({ viaLink: false, links: 0 });
+  });
+
   it(
     "guest email save is atomic — a failed opt-out delete keeps the old address and records no correction",
     async () => {
