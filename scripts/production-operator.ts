@@ -1280,9 +1280,9 @@ export const DISPLAY_NAME_COUNTS: readonly (readonly [string, string])[] = [
 const DISPLAY_NAME_COUNT_KEYS = new Set(DISPLAY_NAME_COUNTS.map(([key]) => key));
 const DISPLAY_NAME_FLAGS = new Set(["ok", "dryRun", "finished"]);
 const DISPLAY_NAME_ERRORS = new Set(["no_run", "busy", "internal"]);
-/** The later runs, and why each is needed: each catches a name stored before the rule coming back. */
+/** The later runs an applied run needs. */
 const DISPLAY_NAME_AGAIN =
-  "Run it again at least 7 days after the first applied run finished, and see that run finish too: a deletion begun before the first run reached a profile can be cancelled for 7 days, and the cancel puts back the name stored before the rule. Run it again after any restore of osn-db-prod as well.";
+  "Run it again at least 7 days after the first applied run finished, and after any restore of osn-db-prod.";
 
 type DisplayNameAnswer =
   | {

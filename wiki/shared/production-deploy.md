@@ -806,12 +806,7 @@ Read the dry run's counts in the run summary, then dispatch again with `-f dry_r
 Then run the applied action twice more:
 
 1. **At least 7 days after the first applied run finished**, by the time its run
-   summary shows, and see this run finish too. A cancelled account deletion puts back,
-   unchecked, the names its profiles held when the deletion began, and a deletion can be
-   cancelled for 7 days. A deletion that began before the first run reached a profile,
-   during that run included, can so bring back a name stored before the rule until 7
-   days after the run finished; the second run, started after that, reads every such
-   name.
+   summary shows, and see this run finish too.
 2. **After any restore of `osn-db-prod`**, which can bring back names stored before the
    rule.
 
