@@ -1,5 +1,5 @@
 /**
- * Safe route-level error message extraction (S-M17).
+ * Safe route-level error message extraction.
  *
  * Route handlers execute service effects through `makeAppRunner`'s `run`
  * (`lib/route-runtime.ts`), which rejects with the effect's TYPED failure — the

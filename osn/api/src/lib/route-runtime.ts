@@ -29,7 +29,7 @@ export type AppRuntime = ManagedRuntime.ManagedRuntime<AppServices, never>;
 
 /**
  * What a defect — as opposed to a typed failure — is rejected as by
- * {@link makeAppRunner}'s `run` (S-M17).
+ * {@link makeAppRunner}'s `run`.
  *
  * The point of this class is what it deliberately does NOT carry: a `_tag`.
  * `Data.TaggedError` is the repo's whole error vocabulary and it produces real
