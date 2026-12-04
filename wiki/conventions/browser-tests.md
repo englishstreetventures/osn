@@ -412,6 +412,15 @@ back), asserts against that, and also asserts the computed `scrollbar-gutter`,
 the only evidence left where the gutter takes no width. `rootGutter` in
 `AnimatedModal.browser.test.tsx` is the worked example.
 
+**Nothing paints in the root's gutter.** A `position: fixed` box, a
+`showModal()` dialog and its `::backdrop`, and the root's own background all
+stop at it: Chromium draws the reserved gutter as an empty scrollbar track.
+A plan that would colour the gutter, or stretch a veil or a panel across it,
+is measured under the wrapper below, with an element screenshot of a box
+sized `right: calc(100% - 100vw)`, before it is offered as an option.
+
+*Measured 2026-12-04 — throwaway test in `cire/host` under the classic-scrollbar wrapper below, 600×400, `chromium_headless_shell-1248`: the fixed box and the dialog laid out to 600px and painted to 585px; with `html { background: lime }` the gutter stayed white; `::backdrop` 585px*
+
 *Verified 2026-10-21 — CI run 39613801944 on `main` at `da153aff3` (ubuntu, `chromium_headless_shell-1234`): its Browser tests step passed while `AnimatedModal.browser.test.tsx` asserted that the open page was narrower than before*
 
 *Measured 2026-10-22 — a throwaway test in `cire/invites`, `bunx --bun vitest run --project browser`, at 414×896, macOS 27.0.1 on Apple silicon with `AppleShowScrollBars` unset (the default), `chromium_headless_shell-1234` (HeadlessChrome 151.0.7922.34): the root given `overflow: hidden; scrollbar-gutter: stable` left `<body>` at 414px with no scrollbar rule and with each of `::-webkit-scrollbar`, `html::-webkit-scrollbar`, `body::-webkit-scrollbar` and `:root::-webkit-scrollbar` set to `{ width: 15px }`; a `<div>` 200px wide with the same two properties had a `clientWidth` of 200 with no rule and 185 under `::-webkit-scrollbar { width: 15px }`. Through the wrapper below, with no rule, `<body>` went to 399px and the `<div>` to 185*
