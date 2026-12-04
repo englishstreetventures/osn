@@ -1,0 +1,187 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/profile-cap-create-error",
+    "base_sha": "3c2bd9b4496d85759715b5cd6e4293441678adb0",
+    "head_sha": "4356cc67bd12a49b7b6f35822d36849e67f5bfd8",
+    "generated_at": "2026-12-04T08:08:16.644Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2645,
+    "type": null,
+    "labels": [
+      "product:osn-core",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-04T07:21:50.611Z",
+    "last_ts": "2026-12-04T08:08:09.756Z",
+    "span_seconds": 2779,
+    "active_seconds": 2779,
+    "compactions": 1
+  },
+  "spend": {
+    "usd_equivalent": 39.168509000000014,
+    "tokens": {
+      "input": 934,
+      "output": 266192,
+      "thinking": 103606,
+      "cache_write_5m": 1588065,
+      "cache_write_1h": 0,
+      "cache_read": 64751520
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 934,
+          "output": 266192,
+          "thinking": 103606,
+          "cache_write_5m": 1588065,
+          "cache_write_1h": 0,
+          "cache_read": 64751520
+        },
+        "usd_equivalent": 39.168509000000014,
+        "messages": 451
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 934,
+          "output": 266192,
+          "thinking": 103606,
+          "cache_write_5m": 1588065,
+          "cache_write_1h": 0,
+          "cache_read": 64751520
+        },
+        "usd_equivalent": 39.168509000000014,
+        "messages": 451
+      }
+    },
+    "effort": {
+      "xhigh": 277,
+      "high": 174
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 6,
+      "docs": 5,
+      "config": 0,
+      "source": 5
+    },
+    "loc": {
+      "generated": {
+        "added": 13,
+        "deleted": 0
+      },
+      "test": {
+        "added": 128,
+        "deleted": 17
+      },
+      "docs": {
+        "added": 21,
+        "deleted": 9
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 67,
+        "deleted": 44
+      }
+    },
+    "packages": [
+      "musubi/social",
+      "osn/api",
+      "osn/auth-ui",
+      "osn/client",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 6
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 400,
+      "Read": 27,
+      "Edit": 20,
+      "Skill": 13,
+      "Agent": 5,
+      "SubagentHandback": 5,
+      "Write": 3,
+      "ToolSearch": 2
+    },
+    "edit_churn": {
+      "files_edited_3plus": 2,
+      "max_edits_one_file": 5
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-performance": 1,
+      "review-design": 1,
+      "review-security": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 451,
+      "with_tools": 445,
+      "with_one_tool": 417,
+      "context_median": 115448,
+      "context_p90": 293860
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 4,
+    "located": 4,
+    "acted_on": 4,
+    "paired": 4,
+    "acted_on_paired": 4,
+    "control_changed": 0,
+    "acted_on_by_test": 1,
+    "acted_on_paired_by_test": 1
+  }
+}
