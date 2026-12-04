@@ -1,8 +1,8 @@
+import { DISPLAY_NAME_MAX_LENGTH } from "@osn/db/display-name";
 import { Elysia, t } from "elysia";
 
 import { EMAIL_LINK_SECRET_PATTERN, emailLinkIdPattern } from "../../services/auth/email-link";
 import { EMAIL_VERIFICATION_TOKEN_MAX } from "../../services/auth/email-verification-token";
-import { DISPLAY_NAME_MAX_LENGTH } from "../../services/display-name";
 import type { AuthRouteContext } from "./context";
 import { toTokenResponseCookieOnly } from "./context";
 import { errorResponse, tokenResponse } from "./response-schemas";

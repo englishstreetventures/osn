@@ -16,6 +16,7 @@ import { createArcJwksRoutes } from "./routes/arc-jwks";
 import { createAuthRoutes } from "./routes/auth";
 import type { DevLoginConfig } from "./routes/auth/dev-login";
 import { createChangeNoticeRoutes } from "./routes/change-notices";
+import { createDisplayNameSweepRoutes } from "./routes/display-name-sweep";
 import { createGraphRoutes } from "./routes/graph";
 import { createInternalGraphRoutes } from "./routes/graph-internal";
 import { createCoordinationHealthRoutes } from "./routes/health-coordination";
@@ -146,11 +147,12 @@ export interface AppDeps {
    */
   internalServiceSecret: string | undefined;
   /**
-   * `OSN_CHANGE_NOTICE_SECRET`, the bearer of `POST
-   * /internal/change-notices/:noticeId/send`, the operator's run that mails a
-   * change notice to every account. Its own secret, not the shared one above:
-   * only this Worker and the production Environment hold it. `undefined`, or
-   * under 32 characters ⇒ the route answers 501.
+   * `OSN_CHANGE_NOTICE_SECRET`, the bearer of the operator's runs: `POST
+   * /internal/change-notices/:noticeId/send`, which mails a change notice to
+   * every account, and `POST /internal/display-names/normalise`, which applies
+   * the display-name rule to names stored before it. Its own secret, not the
+   * shared one above: only this Worker and the production Environment hold
+   * it. `undefined`, or under 32 characters ⇒ both routes answer 501.
    */
   changeNoticeSecret: string | undefined;
   /** The parsed change-notice registry file (`services/change-notices.json`). */
@@ -454,6 +456,14 @@ export function createApp(deps: AppDeps) {
           instanceName: sharedAuthConfig.instanceName,
         },
         dbAndEmailLayer,
+        observabilityLayer,
+        appRuntime,
+      ),
+    )
+    .use(
+      createDisplayNameSweepRoutes(
+        { secret: changeNoticeSecret },
+        DbLive,
         observabilityLayer,
         appRuntime,
       ),

@@ -1185,3 +1185,29 @@ export const changeNoticeRuns = sqliteTable(
 
 export type ChangeNoticeRun = typeof changeNoticeRuns.$inferSelect;
 export type NewChangeNoticeRun = typeof changeNoticeRuns.$inferInsert;
+
+// ---------------------------------------------------------------------------
+// Display-name runs
+//
+// One row per run of the operator's display-name normalisation (`POST
+// /internal/display-names/normalise`), which walks `users` in id order and
+// applies the rule of `../display-name.ts` to names stored before it. A run
+// starts by deleting every row, which ends every earlier run; `cursor` is the
+// last profile a call covered, `''` before the first, and NULL once the run
+// has passed every profile. No name is stored. See [[identity-model]].
+// ---------------------------------------------------------------------------
+
+export const displayNameSweeps = sqliteTable(
+  "display_name_sweeps",
+  {
+    /** A random UUID osn-api makes when the run starts; it names no one. */
+    runId: text("run_id").primaryKey(),
+    /** A dry run counts and writes no name. */
+    dryRun: integer("dry_run", { mode: "boolean" }).notNull(),
+    /** The highest `users.id` a call of this run covered; `''` before the first, NULL once finished. */
+    cursor: text("cursor"),
+  },
+  () => [check("display_name_sweeps_dry_run_ck", sql`dry_run IN (0, 1)`)],
+);
+
+export type DisplayNameSweep = typeof displayNameSweeps.$inferSelect;

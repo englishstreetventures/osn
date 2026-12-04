@@ -3,6 +3,7 @@ import { Database } from "bun:sqlite";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 import { describe, it, expect } from "vitest";
 
+import { seedDisplayName } from "../src/display-name";
 import * as schema from "../src/schema";
 import {
   buildSeedAccounts,
@@ -66,6 +67,36 @@ describe("seedProfileRows", () => {
       usr_seed_multi_alt: false,
       usr_seed_multi_work: false,
     });
+  });
+});
+
+// A seed writes its rows directly, past osn-api's checks, so each seeded
+// display name goes through the rule itself, and a name the rule would refuse
+// or change stops the seed.
+describe("seedDisplayName", () => {
+  it.each([
+    ["a right-to-left override", "\u202Enimda", "hidden"],
+    ["a name over 100 characters", "a".repeat(101), "too_long"],
+    ["an unassigned code point", "Ada\u2065", "unassigned"],
+    ["eight marks on one letter", `a${"\u0301".repeat(8)}`, "marks"],
+    ["a lone zero-width joiner", "\u200D", "invisible"],
+    ["a name of spaces", "   ", "blank"],
+    ["a name the rule would trim", " Grace ", "trimmed"],
+  ])("refuses %s, naming why and never the name", (_, name, reason) => {
+    let message = "";
+    try {
+      seedDisplayName(name);
+    } catch (error) {
+      message = String(error);
+    }
+    expect(message).toContain(reason);
+    expect({ quoted: name.trim() !== "" && message.includes(name.trim()) }).toEqual({
+      quoted: false,
+    });
+  });
+
+  it("returns a name the rule stores as it is", () => {
+    expect(seedDisplayName("Kai Sørensen")).toBe("Kai Sørensen");
   });
 });
 

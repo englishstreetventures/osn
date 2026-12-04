@@ -33,6 +33,14 @@
  *                           most MAX_SENDS addresses this run, or with DRY_RUN
  *                           only counts them. osn-api holds the addresses; the
  *                           runner sees counts.
+ *   plan-display-names      DRY_RUN. No secret, no request. Says what the
+ *                           display-name run will do.
+ *   normalise-display-names OSN_CHANGE_NOTICE_SECRET, DRY_RUN. Applies the
+ *                           display-name rule to every profile's stored name
+ *                           through production osn-api, call after call until
+ *                           the run finishes, or with DRY_RUN only counts what
+ *                           it would change. osn-api reads the names; the
+ *                           runner sees counts.
  *   plan-cire-manage-data-link
  *                           No secret, no request. Shows the database, the
  *                           client id and the address that
@@ -1247,6 +1255,218 @@ async function sendChangeNotice(deps: Deps): Promise<void> {
   throw new Refusal("The run made more calls than max_sends allows for; dispatch again.");
 }
 
+// ── display names ───────────────────────────────────────────────────────────
+
+/** osn-api's display-name run (osn/api/src/routes/display-name-sweep.ts). */
+export const DISPLAY_NAME_PATH = "/internal/display-names/normalise";
+/** The most calls one run makes: 200 profiles a call at the most, 25 changed. */
+const DISPLAY_NAME_CALL_CEILING = 100_000;
+/** Waits after a call that did not answer with counts, before giving up. */
+const DISPLAY_NAME_RETRY_WAITS_MS: readonly number[] = [5_000, 10_000, 20_000];
+/** Each count a call's 200 holds, as the route names it, and what it means here. */
+export const DISPLAY_NAME_COUNTS: readonly (readonly [string, string])[] = [
+  ["scanned", "profiles read"],
+  ["kept", "kept as they are"],
+  ["trimmed", "trimmed of spaces at either end"],
+  ["blanked", "only spaces, stored as none"],
+  ["tooLong", "refused, too long, stored as none"],
+  ["unassigned", "refused, a character Unicode has not assigned, stored as none"],
+  ["hidden", "refused, a hidden or control character, stored as none"],
+  ["marks", "refused, too many marks on one letter, stored as none"],
+  ["invisible", "refused, nothing that shows, stored as none"],
+  ["notText", "refused, not stored as text, stored as none"],
+  ["written", "written"],
+];
+const DISPLAY_NAME_COUNT_KEYS = new Set(DISPLAY_NAME_COUNTS.map(([key]) => key));
+const DISPLAY_NAME_FLAGS = new Set(["ok", "dryRun", "finished"]);
+const DISPLAY_NAME_ERRORS = new Set(["no_run", "busy", "internal"]);
+/** The later runs an applied run needs. */
+const DISPLAY_NAME_AGAIN =
+  "Run it again at least 7 days after the first applied run finished, and after any restore of osn-db-prod.";
+
+type DisplayNameAnswer =
+  | {
+      readonly status: number;
+      /** Every count and flag a 200 held, each checked; undefined for any other status or shape. */
+      readonly counts: ReadonlyMap<string, number | boolean> | undefined;
+      /** The run's id, when a 200 held one of osn-api's form. */
+      readonly runId: string | undefined;
+      /** The refusal token, when the body held one this script knows. */
+      readonly error: string | undefined;
+      readonly mitigated: string | null;
+    }
+  | { readonly failed: string };
+
+/** One call of the route. Keeps only checked counts, flags, a run id and a known token. */
+async function displayNameCall(
+  deps: Deps,
+  bearer: string,
+  body: { readonly dryRun: boolean; readonly runId?: string },
+): Promise<DisplayNameAnswer> {
+  try {
+    const response = await deps.fetch(`${OSN_API_ORIGIN}${DISPLAY_NAME_PATH}`, {
+      method: "POST",
+      headers: osnApiHeaders(bearer, body),
+      body: JSON.stringify(body),
+      redirect: "manual",
+      signal: AbortSignal.timeout(OSN_TIMEOUT_MS),
+    });
+    const answer: unknown = await response.json().catch(() => undefined);
+    let counts: Map<string, number | boolean> | undefined;
+    let runId: string | undefined;
+    if (response.status === 200 && isRecord(answer) && answer.ok === true) {
+      counts = new Map();
+      for (const [key, value] of Object.entries(answer)) {
+        if (DISPLAY_NAME_FLAGS.has(key) && typeof value === "boolean") counts.set(key, value);
+        else if (DISPLAY_NAME_COUNT_KEYS.has(key) && isCount(value)) counts.set(key, value);
+        else if (key === "runId" && typeof value === "string" && UUID.test(value)) runId = value;
+        else {
+          counts = undefined;
+          break;
+        }
+      }
+      if (counts !== undefined && counts.size !== DISPLAY_NAME_COUNTS.length + 3) {
+        counts = undefined;
+      }
+    }
+    const error = isRecord(answer) ? answer.error : undefined;
+    return {
+      status: response.status,
+      counts,
+      runId: counts === undefined ? undefined : runId,
+      error: typeof error === "string" && DISPLAY_NAME_ERRORS.has(error) ? error : undefined,
+      mitigated: mitigation(response.headers.get("cf-mitigated")),
+    };
+  } catch (error) {
+    return { failed: error instanceof Error ? error.name : "unknown error" };
+  }
+}
+
+/** Why a refusal of the route stopped the run, by status and token. */
+function displayNameRefusal(
+  answer: Exclude<DisplayNameAnswer, { readonly failed: string }>,
+): string {
+  if (answer.mitigated !== null) {
+    return `Cloudflare answered in osn-api's place (${answer.mitigated === "" ? "cf-mitigated" : `cf-mitigated: ${answer.mitigated}`}); the request never reached osn-api.`;
+  }
+  if (answer.error === "no_run") {
+    return "osn-api answered 409 no_run: another dispatch started a run of its own, which ended this one. Only the newest run goes on.";
+  }
+  if (answer.status === 404) {
+    return "osn-api answered 404: production osn-api has no display-name run yet. Release osn-api first.";
+  }
+  if (answer.status === 501) {
+    return "osn-api answered 501: it holds no OSN_CHANGE_NOTICE_SECRET of at least 32 characters. Set it once, as wiki/osn/change-notices.md says.";
+  }
+  if (answer.status === 401) {
+    return "osn-api answered 401: the production Environment's OSN_CHANGE_NOTICE_SECRET is not the value osn-api holds.";
+  }
+  if (answer.status >= 300 && answer.status < 400) {
+    return `osn-api answered ${answer.status}, a redirect, which this script never follows with the bearer.`;
+  }
+  if (answer.status === 200) {
+    return "osn-api answered in a form this script does not read; nothing from it is printed.";
+  }
+  return `osn-api answered ${answer.status}. Nothing from the answer is printed.`;
+}
+
+function planDisplayNames(deps: Deps): void {
+  const dryRun = flag(deps.env, "DRY_RUN");
+  const lines = [
+    dryRun
+      ? "Approving reads every profile's display name at production osn-api and counts, by reason, those the display-name rule would change. It changes nothing."
+      : "Approving applies the display-name rule to every profile's display name at production osn-api: it trims spaces at either end, and stores none, so apps show the handle, for a name of spaces or one the rule refuses.",
+    "osn-api reads the names; this job sees counts alone.",
+    ...(dryRun ? [] : [DISPLAY_NAME_AGAIN]),
+  ];
+  for (const line of lines) deps.out(line);
+  summary(deps, lines);
+}
+
+async function normaliseDisplayNames(deps: Deps): Promise<void> {
+  const bearer = required(deps.env, "OSN_CHANGE_NOTICE_SECRET");
+  const dryRun = flag(deps.env, "DRY_RUN");
+  const totals = new Map(DISPLAY_NAME_COUNTS.map(([key]) => [key, 0]));
+  let runId: string | undefined;
+  let lost = 0;
+  let retryTries = 0;
+  let calls = 0;
+  const report = (finished: boolean) => {
+    const lines = [
+      `${dryRun ? "Dry run" : "Applied run"} of the display-name rule${finished ? ", finished" : ", not finished"}${dryRun ? ": nothing was changed." : "."}`,
+      ...DISPLAY_NAME_COUNTS.filter(([key]) => !(dryRun && key === "written")).map(
+        ([key, label]) => `  ${label}: ${totals.get(key) ?? 0}`,
+      ),
+      ...(lost > 0
+        ? [
+            `  calls whose answer was lost: ${lost}. Their counts are not above, and any name they changed stays changed.`,
+          ]
+        : []),
+      ...(finished ? [] : ["Dispatch again: a new run starts from the first profile."]),
+      ...(finished && !dryRun ? [DISPLAY_NAME_AGAIN] : []),
+    ];
+    for (const line of lines) deps.out(line);
+    summary(deps, lines);
+  };
+
+  while (calls < DISPLAY_NAME_CALL_CEILING) {
+    calls += 1;
+    // oxlint-disable-next-line no-await-in-loop -- each call goes on from the cursor the last one moved
+    const answer = await displayNameCall(
+      deps,
+      bearer,
+      runId === undefined ? { dryRun } : { dryRun, runId },
+    );
+    // 501 is the route switched off, which waiting does not change.
+    const failed = "failed" in answer || (answer.status >= 500 && answer.status !== 501);
+    if (failed || answer.error === "busy") {
+      // A busy answer changed nothing. Any other may have changed names and
+      // moved the cursor before its answer was lost.
+      if (failed) lost += 1;
+      const wait = DISPLAY_NAME_RETRY_WAITS_MS[retryTries];
+      if (wait === undefined) {
+        report(false);
+        throw new Refusal(
+          `osn-api did not answer with counts ${retryTries + 1} times in a row (${"failed" in answer ? answer.failed : answer.error === undefined ? `status ${answer.status}` : answer.error}).`,
+        );
+      }
+      retryTries += 1;
+      // oxlint-disable-next-line no-await-in-loop -- a retry waits for the try before it
+      await deps.sleep(wait);
+      continue;
+    }
+    const c = answer.counts;
+    if (
+      answer.status !== 200 ||
+      c === undefined ||
+      answer.runId === undefined ||
+      c.get("dryRun") !== dryRun ||
+      (runId !== undefined && answer.runId !== runId)
+    ) {
+      if (runId !== undefined || lost > 0) report(false);
+      throw new Refusal(displayNameRefusal(answer));
+    }
+    retryTries = 0;
+    runId = answer.runId;
+    for (const [key] of DISPLAY_NAME_COUNTS) {
+      totals.set(key, (totals.get(key) ?? 0) + countOf(c, key));
+    }
+    const refused = ["tooLong", "unassigned", "hidden", "marks", "invisible", "notText"].reduce(
+      (sum, key) => sum + countOf(c, key),
+      0,
+    );
+    deps.out(
+      `Call ${calls}: ${countOf(c, "scanned")} read, ${countOf(c, "trimmed")} trimmed, ${countOf(c, "blanked")} blank, ${refused} refused${dryRun ? "" : `, ${countOf(c, "written")} written`}.`,
+    );
+    if (c.get("finished") === true) {
+      report(true);
+      return;
+    }
+  }
+  report(false);
+  throw new Refusal(`The run made ${DISPLAY_NAME_CALL_CEILING} calls without finishing.`);
+}
+
 // ── running ─────────────────────────────────────────────────────────────────
 
 function summary(deps: Deps, lines: readonly string[]): void {
@@ -1267,6 +1487,8 @@ const ACTIONS = new Map<string, (deps: Deps) => Promise<void> | void>([
   ["count-deletion-fanouts", countDeletionFanouts],
   ["check-notice", checkNotice],
   ["send-change-notice", sendChangeNotice],
+  ["plan-display-names", planDisplayNames],
+  ["normalise-display-names", normaliseDisplayNames],
   ["plan-cire-manage-data-link", planCireManageDataLink],
   ["set-cire-manage-data-link", setCireManageDataLink],
 ]);

@@ -14,6 +14,7 @@ import { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 
+import { seedDisplayName } from "@osn/db/display-name";
 import {
   accounts,
   appEnrollments,
@@ -170,7 +171,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           id: member.profileId,
           accountId: member.accountId,
           handle: member.handle,
-          displayName: member.name,
+          displayName: seedDisplayName(member.name),
           isDefault: true,
           createdAt: at,
           updatedAt: at,
@@ -211,7 +212,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
             id: recover.profileId,
             accountId: recover.accountId,
             handle: recover.handle,
-            displayName: recover.name,
+            displayName: seedDisplayName(recover.name),
             isDefault: true,
             createdAt: at,
             updatedAt: at,
@@ -264,7 +265,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           id: leaver.profileId,
           accountId: leaver.accountId,
           handle: leaver.handle,
-          displayName: leaver.name,
+          displayName: seedDisplayName(leaver.name),
           isDefault: true,
           createdAt: at,
           updatedAt: at,
@@ -296,7 +297,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
             id: other.profileId,
             accountId: other.accountId,
             handle: other.handle,
-            displayName: other.name,
+            displayName: seedDisplayName(other.name),
             isDefault: true,
             createdAt: at,
             updatedAt: at,
@@ -348,7 +349,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
             id: person.profileId,
             accountId: person.accountId,
             handle: person.handle,
-            displayName: person.name,
+            displayName: seedDisplayName(person.name),
             isDefault: true,
             createdAt: at,
             updatedAt: at,

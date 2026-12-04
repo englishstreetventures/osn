@@ -8,6 +8,9 @@
 #   |---------------------------|----------------------------|------------------------------------------|
 #   | count-deletion-fanouts    | the production Cloudflare  | nothing; prints two counts from          |
 #   |                           | account pair               | zap-db-prod's zap_account_purges         |
+#   | normalise-display-names   | OSN_CHANGE_NOTICE_SECRET   | every stored display name the rule would |
+#   |                           |                            | change, through production osn-api; with |
+#   |                           |                            | dry_run, nothing: counts                 |
 #   | register-cire-arc         | INTERNAL_SERVICE_SECRET    | cire-api's scopes at production osn-api; |
 #   |                           |                            | while osn-api there predates the scope   |
 #   |                           |                            | renewal, one expired, revoked throwaway  |
@@ -58,6 +61,17 @@
 # one batch osn-api could not confirm, and some in it may get the notice twice.
 # wiki/osn/change-notices.md is the runbook.
 #
+# normalise-display-names applies osn-api's display-name rule
+# (osn/db/src/display-name.ts) to every profile's stored name: it trims spaces
+# at either end, and stores none for a name of spaces or one the rule refuses.
+# osn-api reads and writes the names and keeps the run's place in its database;
+# the runner sends calls and sees counts only. Every write is conditional on
+# the value osn-api read, so a run is safe to dispatch again, and each dispatch
+# starts from the first profile. Run it with dry_run first; then applied; then
+# again at least 7 days after the first applied run finished, and after any
+# restore of osn-db-prod.
+# wiki/shared/production-deploy.md §3.6 is the runbook.
+#
 # count-deletion-fanouts' window defaults to the one the account-deletion
 # follow-up asked about: from the production release of 2026-11-16T02:17:49Z to
 # the one of 2026-11-17T00:59:22Z. Both ends are included.
@@ -86,6 +100,7 @@ on:
         type: choice
         options:
           - count-deletion-fanouts
+          - normalise-display-names
           - register-cire-arc
           - send-change-notice
           - set-cire-manage-data-link
@@ -104,7 +119,7 @@ on:
         required: false
         type: string
       dry_run:
-        description: "send-change-notice: count the accounts it would reach, and send nothing."
+        description: "send-change-notice: count the accounts it would reach, and send nothing. normalise-display-names: count the names it would change, and change nothing."
         required: false
         type: boolean
         default: true
@@ -186,6 +201,12 @@ jobs:
           MAX_SENDS: ${{ inputs.max_sends }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun --no-install scripts/production-operator.ts check-notice
+
+      - name: Say what the display-name run will do
+        if: inputs.action == 'normalise-display-names'
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bun --no-install scripts/production-operator.ts plan-display-names
 
       - name: Show the link the action will write
         if: inputs.action == 'set-cire-manage-data-link'
@@ -289,6 +310,35 @@ jobs:
           EXPECTED_NOTICE_DIGEST: ${{ needs.check.outputs.notice_digest }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun --no-install scripts/production-operator.ts send-change-notice
+
+  normalise-display-names:
+    name: Apply the display-name rule to stored names through production osn-api
+    needs: check
+    if: inputs.action == 'normalise-display-names'
+    runs-on: ubuntu-latest
+    # A call reads at most 200 profiles; a run of 100,000 profiles is about
+    # 500 calls.
+    timeout-minutes: 60
+    environment: production
+    # One run at a time: a second dispatch starts a run of its own, which ends
+    # the first.
+    concurrency:
+      group: production-operator-normalise-display-names
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Normalise
+        env:
+          OSN_CHANGE_NOTICE_SECRET: ${{ secrets.OSN_CHANGE_NOTICE_SECRET }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: bun --no-install scripts/production-operator.ts normalise-display-names
 
   set-cire-manage-data-link:
     name: Set cire's manage-your-data link in osn-db-prod

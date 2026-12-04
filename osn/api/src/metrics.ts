@@ -93,6 +93,7 @@ export const OSN_METRICS = {
   retentionCycleDuration: "osn.retention.cycle.duration",
   changeNoticeBatches: "osn.change_notice.batches",
   changeNoticeEmails: "osn.change_notice.emails",
+  displayNameSweepNames: "osn.display_name.sweep.names",
   authSessionSecurityInvalidation: "osn.auth.session.security_invalidation",
   authSessionStaleRefused: "osn.auth.session.stale_refused",
   authSessionPasskeylessRefused: "osn.auth.session.passkeyless_refused",
@@ -1685,4 +1686,37 @@ export const metricChangeNoticeBatch = (result: ChangeNoticeBatchResult): void =
 export const metricChangeNoticeEmails = (accepted: number, refused: number): void => {
   if (accepted > 0) changeNoticeEmails.add(accepted, { outcome: "accepted" });
   if (refused > 0) changeNoticeEmails.add(refused, { outcome: "refused" });
+};
+
+// ---------------------------------------------------------------------------
+// Display-name runs
+// ---------------------------------------------------------------------------
+
+/** What a display-name run decided for a stored name it changes, or would change. */
+export type DisplayNameSweepOutcome =
+  | "trimmed"
+  | "blanked"
+  | "too_long"
+  | "unassigned"
+  | "hidden"
+  | "marks"
+  | "invisible"
+  | "not_text";
+
+const displayNameSweepNames = createCounter<{
+  outcome: DisplayNameSweepOutcome;
+  mode: "dry_run" | "apply";
+}>({
+  name: OSN_METRICS.displayNameSweepNames,
+  description:
+    "Stored display names a display-name run changes (or, in a dry run, would change), by why",
+  unit: "{name}",
+});
+
+export const metricDisplayNameSweepNames = (
+  outcome: DisplayNameSweepOutcome,
+  mode: "dry_run" | "apply",
+  count: number,
+): void => {
+  if (count > 0) displayNameSweepNames.add(count, { outcome, mode });
 };

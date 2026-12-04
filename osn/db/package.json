@@ -11,6 +11,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./display-name": "./src/display-name.ts",
     "./schema": "./src/schema/index.ts",
     "./service": "./src/service.ts",
     "./testing": "./src/testing.ts"

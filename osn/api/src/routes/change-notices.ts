@@ -26,7 +26,11 @@ export const CHANGE_NOTICE_SECRET_MIN_LENGTH = 32;
 const BATCH_TIMEOUT: Duration.Input = "20 seconds";
 
 export interface ChangeNoticeRouteConfig {
-  /** `OSN_CHANGE_NOTICE_SECRET`. Unset or under 32 characters, every call answers 501. */
+  /**
+   * `OSN_CHANGE_NOTICE_SECRET`, which also gates the display-name run
+   * (`routes/display-name-sweep.ts`). Unset or under 32 characters, every call
+   * answers 501.
+   */
   readonly secret: string | undefined;
   /** The parsed JSON of the registry file (`services/change-notices.json`). */
   readonly registry: unknown;
