@@ -67,23 +67,29 @@ describe("the portal's scrollbar gutter", () => {
   });
 
   it("cancels the lock's padding only where the browser has a gutter", () => {
-    const guarded = (list: CSSRuleList): boolean =>
-      Array.from(list).some((rule) => {
-        if (
-          rule instanceof CSSSupportsRule &&
-          /scrollbar-gutter:\s*stable/.test(rule.conditionText)
-        ) {
-          return Array.from(rule.cssRules).some(
-            (inner) =>
-              inner instanceof CSSStyleRule &&
-              inner.selectorText === "html" &&
-              inner.style.getPropertyValue("padding-right") === "0px" &&
-              inner.style.getPropertyPriority("padding-right") === "important",
-          );
+    /** Every `html` rule with an important `padding-right`, and whether a
+     * `@supports (scrollbar-gutter: stable)` holds it. */
+    const found: boolean[] = [];
+    const walk = (list: CSSRuleList, guarded: boolean) => {
+      for (const rule of Array.from(list)) {
+        if (rule instanceof CSSStyleRule) {
+          if (
+            rule.selectorText === "html" &&
+            rule.style.getPropertyPriority("padding-right") === "important"
+          ) {
+            found.push(guarded && rule.style.getPropertyValue("padding-right") === "0px");
+          }
+        } else if ("cssRules" in rule) {
+          const inside =
+            rule instanceof CSSSupportsRule &&
+            /scrollbar-gutter:\s*stable/.test(rule.conditionText);
+          walk((rule as CSSGroupingRule).cssRules, guarded || inside);
         }
-        return "cssRules" in rule && guarded((rule as CSSGroupingRule).cssRules);
-      });
-    expect(Array.from(document.styleSheets).some((sheet) => guarded(sheet.cssRules))).toBe(true);
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules, false);
+    expect(found.length).toBeGreaterThan(0);
+    expect(found.every(Boolean)).toBe(true);
   });
 });
 
