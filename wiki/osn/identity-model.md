@@ -11,7 +11,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-04
 ---
 # Identity Model
 
@@ -85,7 +85,7 @@ The `users` table is the **public-facing identity**. This is what other profiles
 | `id` | `text PK` | `usr_` prefix + 12 hex chars |
 | `accountId` | `text FK → accounts.id` | The owning login entity (never exposed) |
 | `handle` | `text UNIQUE` | `@handle` — immutable social identity |
-| `displayName` | `text` | Nullable display name |
+| `displayName` | `text` | Nullable display name: trimmed, at most 100 characters (`DISPLAY_NAME_MAX_LENGTH` in `osn/api/src/services/display-name.ts`), and null for none or a name of spaces, so apps show the handle. Set at sign-up and at profile create; its owner changes it with `PATCH /profiles/:profileId`, which answers a profile of another account, one that does not exist and one whose account's deletion is pending with the same `400 invalid_request` |
 | `avatarUrl` | `text` | Nullable avatar URL |
 | `isDefault` | `boolean` | Exactly one per account; auto-selected on login. A partial unique index (`users_one_default_per_account`) refuses a second; a profile delete keeps one even when another delete or default change lands at once |
 | `createdAt` | `timestamp` | |
