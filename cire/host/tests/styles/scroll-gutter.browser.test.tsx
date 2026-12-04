@@ -10,10 +10,11 @@
  * difference is the gutter itself, still there under `overflow: hidden`, so
  * the stylesheet cancels the padding wherever the browser has a gutter.
  *
- * This Chromium runs with `--hide-scrollbars`: `innerWidth` equals the root's
- * `clientWidth` whatever the page holds, so the lock would never pad here. The
- * stub is that one reading, a window 15px wider than its root as a classic
- * scrollbar's gutter makes it, set before the overlay opens because the lock
+ * This Chromium runs with `--hide-scrollbars`, and its root gutter is 15px
+ * where scrollbars are classic (Linux, as in CI) and 0px where they overlay
+ * the page (macOS by default), so the lock pads in one and not the other. The
+ * stub fixes that one reading on both: a window 15px wider than its root, as a
+ * classic scrollbar's gutter makes it, set before the overlay opens because the lock
  * reads it once as it engages. The trigger sits in flow at the right edge of a
  * full-width row, so padding on the root moves it; a fixed box would not.
  */

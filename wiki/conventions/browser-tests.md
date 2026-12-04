@@ -13,7 +13,7 @@ packages:
   - "@musubi/social"
   - "@pulse/web"
   - "@shared/ui"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-04
 ---
 
 # Browser Tests
@@ -1036,6 +1036,7 @@ Locally, `bun run test:browser` still runs every package, one after another.
 | `@cire/ui`       | `tests/outline.browser.test.tsx` | `Button variant="outline"` against cire's two ramps, on the page, a card of each fill (`wash`, `well`, `opaque`) and the raised surface: its word clears 4.5:1 at rest and under the pointer; under the pointer its background does not change, and its edge paints the full `--ui-accent`. Verified against the bug: with the old `hover:bg-ui-accent-soft` wash the two no-wash cases fail and four light-ramp word cases fail — 3.90:1 on the page, 3.98 on a wash card, 3.65 on a well card, 4.25 on an opaque card |
 | `@cire/ui`       | `tests/file-input.browser.test.tsx` | `FileInput` in both ramps: the button's computed paint read from `::file-selector-button` differs from the input's (so the reads are the button's); the input 34px tall, the button with 20px sides, a 1px edge, no fill, a pill corner and the input's type size; under the pointer the edge changes and the cursor is a pointer, while a disabled picker keeps its edge, shows `not-allowed` and is at 40%; keyboard focus draws a 2px outline 2px off on the input; the button's word and the file name at 4.5:1 or more on the page and the three card fills, light and dark. Verified against the bug: with `FILE_BUTTON` off the input, 3 fail; with the hover and cursor ungated by `enabled:`, the disabled case fails |
 | `@cire/host`     | `tests/components/LinkPill.browser.test.tsx` | `LinkPill` with the portal's stylesheet: in a 40rem row each pill is 28px tall with a corner of at least 14px, word and mark side by side; in a 12rem row Website and Instagram are 28px circles whose word is hidden and whose names stay whole, "(opens in a new tab)" included, while the unmarked "Link" keeps its word and is named "Link to the shop page for Napkins (opens in a new tab)"; under the pointer its gold word clears 4.5:1 on the page and on a card in both themes. Verified against the bug: with `outline`'s gold wash on hover the two light cases fail, at 3.90:1 on the page and 3.98:1 on a card |
+| `@cire/host`     | `tests/styles/scroll-gutter.browser.test.tsx` | The root's scrollbar gutter under `src/styles/global.css` ([[cire-host-portal-layout]] §The root's scrollbar gutter): `<html>` computes `scrollbar-gutter: stable`; every `html` rule with an important `padding-right` sits inside `@supports (scrollbar-gutter: stable)`; and with `innerWidth` stubbed 15px over the root's `clientWidth`, opening and closing a modal `DropdownMenu` and a `@shared/ui` `Dialog` leaves the body's width and an in-flow right-aligned trigger where they were, while the lock still sets `overflow: hidden` |
 | `@cire/vendor`   | `tests/components/notice-link.browser.test.tsx` | The claim page's link inside its `warn` `Notice`, with the portal's stylesheet: in the readable gold (`proseLinkClass`), its words clear 4.5:1 on the warning's tint in light and dark |
 
 Six of these were verified against the bug rather than merely written green.
