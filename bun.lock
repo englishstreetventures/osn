@@ -322,6 +322,25 @@
         "solid-js": ">=1.9",
       },
     },
+    "musubi/billing-api": {
+      "name": "@musubi/billing-api",
+      "version": "0.0.0",
+      "dependencies": {
+        "@shared/billing": "workspace:*",
+        "@shared/db-utils": "workspace:*",
+        "@shared/observability": "workspace:*",
+        "drizzle-orm": "1.0.0-rc.5",
+        "effect": "4.1.7",
+        "elysia": "^1.4.30",
+      },
+      "devDependencies": {
+        "@cloudflare/workers-types": "5.20261128.1",
+        "@shared/typescript-config": "workspace:*",
+        "drizzle-kit": "1.0.0-rc.5",
+        "miniflare": "^4.20260730.0",
+        "vitest": "5.1.0",
+      },
+    },
     "musubi/infra": {
       "name": "@musubi/infra",
       "version": "0.8.2",
@@ -1575,6 +1594,8 @@
     "@manypkg/get-packages": ["@manypkg/get-packages@3.1.0", "", { "dependencies": { "@manypkg/find-root": "^3.1.0", "@manypkg/tools": "^2.1.0" } }, "sha512-0TbBVyvPrP7xGYBI/cP8UP+yl/z+HtbTttAD7FMAJgn/kXOTwh5/60TsqP9ZYY710forNfyV0N8P/IE/ujGZJg=="],
 
     "@manypkg/tools": ["@manypkg/tools@2.1.2", "", { "dependencies": { "jju": "^1.4.0", "tinyglobby": "^0.2.13", "yaml": "^2.9.0" } }, "sha512-6QEf6yqFbETdwGITKq57aYoPfX/3K8XFNwsAlx0C1M7o8cb79sv1M3w+tWuWvIcSbNqrLF7OD7YpZMVVz335hQ=="],
+
+    "@musubi/billing-api": ["@musubi/billing-api@workspace:musubi/billing-api"],
 
     "@musubi/infra": ["@musubi/infra@workspace:musubi/infra"],
 
