@@ -1768,9 +1768,11 @@ export const sessions = sqliteTable(
 // matching. Like the other OSN references it is an opaque cross-database id,
 // deliberately not a foreign key.
 //
-// The four profile columns are a login-time snapshot of the ID token's claims
-// so the portal chrome has a name to render; they expire with the row and are
-// re-taken on every sign-in. See `[[wiki/cire/cire-auth]]`.
+// The four profile columns start as the ID token's claims so the portal chrome
+// has a name to render. `profileCheckedAt` is when they were last taken from
+// OSN — sign-in, or `organiserSessionService.refreshProfile`, which asks again
+// once they are five minutes old; NULL reads as never. See
+// `[[wiki/cire/cire-auth]]`.
 export const organiserSessions = sqliteTable(
   "organiser_sessions",
   {
@@ -1782,6 +1784,7 @@ export const organiserSessions = sqliteTable(
     handle: text("handle"),
     displayName: text("display_name"),
     avatarUrl: text("avatar_url"),
+    profileCheckedAt: integer("profile_checked_at", { mode: "timestamp" }),
     expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   },

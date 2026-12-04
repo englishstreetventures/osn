@@ -262,6 +262,7 @@ CREATE TABLE IF NOT EXISTS organiser_sessions (
   handle TEXT,
   display_name TEXT,
   avatar_url TEXT,
+  profile_checked_at INTEGER,
   expires_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL
 );
