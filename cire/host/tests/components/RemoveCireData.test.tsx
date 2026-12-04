@@ -501,6 +501,11 @@ describe("RemoveCireData's guest part", () => {
       expect(screen.getByRole("button", { name: "Confirm on Musubi" })).toBeTruthy(),
     );
     expect(screen.queryByText(LAKE.name)).toBeNull();
+    // The host part no longer speaks of guest links: none are left.
+    expect(
+      screen.getByText("Your Musubi account stays, and so does any vendor listing you claimed."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/guest invitations linked to it/)).toBeNull();
   });
 
   it("F31: a failed guest removal shows its words and keeps the list", async () => {
