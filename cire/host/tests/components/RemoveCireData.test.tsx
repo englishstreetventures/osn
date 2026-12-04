@@ -20,17 +20,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    `unavailable`, osn-api out of reach, still says so.
  */
 
-const { authFetch, haptic, navigateTo } = vi.hoisted(() => ({
+const { authFetch, haptic, navigateTo, isAuthExpired, redirectToLogin } = vi.hoisted(() => ({
   authFetch: vi.fn(),
   haptic: vi.fn(),
   navigateTo: vi.fn(),
+  isAuthExpired: vi.fn(() => false),
+  redirectToLogin: vi.fn(),
 }));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/api")>()),
   apiUrl: (path: string) => `https://api.test${path}`,
-  isAuthExpired: () => false,
-  redirectToLogin: () => {},
+  isAuthExpired,
+  redirectToLogin,
   navigateTo,
 }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
@@ -124,6 +126,8 @@ beforeEach(() => {
   authFetch.mockReset();
   haptic.mockReset();
   navigateTo.mockReset();
+  isAuthExpired.mockReset().mockReturnValue(false);
+  redirectToLogin.mockReset();
 });
 
 afterEach(() => {
@@ -405,20 +409,37 @@ describe("RemoveCireData's guest part", () => {
     guestPreview?: Response;
     /** Answers the confirmation call instead of a request id. */
     confirmation?: Response;
+    /** Answers each confirmation call in turn, then a request id. */
+    confirmations?: Promise<Response>[];
+    /** Answers each host preview in turn, then `host`. */
+    hostPreviews?: Promise<Response>[];
+    /** Answers the host removal; it never answers when absent. */
+    hostRemoval?: Promise<Response>;
   }) {
     const calls: Call[] = [];
     let removals = 0;
+    let confirmations = 0;
+    let hostPreviews = 0;
     authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
       const path = String(input).replace("https://api.test", "");
       const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
       calls.push({ method: init?.method ?? "GET", path, body });
       const code = (body as { code?: string } | undefined)?.code;
-      if (path === "/api/organiser/account/removal/preview") return json(opts.host);
+      if (path === "/api/organiser/account/removal/preview") {
+        const next = opts.hostPreviews?.[hostPreviews];
+        hostPreviews += 1;
+        return next ?? json(opts.host);
+      }
       if (path === "/api/organiser/account/guest-removal/preview") {
         return opts.guestPreview ?? json(guestPlan(opts.guest, code !== undefined));
       }
       if (path === "/api/organiser/account/removal/confirmation") {
-        return opts.confirmation ?? json({ requestId: "req_0123456789abcdef" });
+        const next = opts.confirmations?.[confirmations];
+        confirmations += 1;
+        return next ?? opts.confirmation ?? json({ requestId: "req_0123456789abcdef" });
+      }
+      if (path === "/api/organiser/account" && init?.method === "DELETE") {
+        return opts.hostRemoval ?? new Promise<Response>(() => {});
       }
       if (path === "/api/organiser/account/guest-links") {
         const next = opts.removal?.[removals];
@@ -441,6 +462,17 @@ describe("RemoveCireData's guest part", () => {
   const UNAVAILABLE = "Cire can't reach Musubi right now. Try again in a few minutes.";
   const BOTH_FIRST =
     "Keep your Musubi account and remove your Cire data as a guest, as a host, or both. Each part says what goes. Confirm on Musubi before either removes anything.";
+  const BOTH_CONFIRMED =
+    "Confirmed on Musubi, so both lists cover every profile of your account. Remove your data as a guest, as a host, or both, within 5 minutes of confirming.";
+  const HOST_FIRST =
+    "Leave Cire as a host and keep your Musubi account. Check what happens to each wedding, answer for any that only you own, then confirm on Musubi.";
+  const HINT_FIRST =
+    "The invitations linked to the profile you're signed in with. Once you confirm on Musubi, this lists every profile of your account.";
+  const HINT_CONFIRMED = "Every invitation linked to a profile of your Musubi account.";
+  const GUEST_CONFIRM = "Confirm on Musubi to remove your guest links";
+  const disabled = (name: string) =>
+    screen.getByRole("button", { name }).getAttribute("aria-disabled");
+  const never = () => new Promise<Response>(() => {});
 
   it("F26: hides the guest part for a person with no guest links", async () => {
     route({ host: plan([], false), guest: [] });
@@ -448,6 +480,14 @@ describe("RemoveCireData's guest part", () => {
     expect(await screen.findByText(MIA.name)).toBeTruthy();
     expect(guestHeading()).toBeNull();
     expect(screen.queryByRole("button", { name: /remove your guest links/ })).toBeNull();
+    // The screen speaks of the host part alone.
+    expect(screen.getByText(HOST_FIRST)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What happens" })).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Your Musubi account stays. So do the guest invitations linked to it and any vendor listing you claimed.",
+      ),
+    ).toBeTruthy();
   });
 
   it("F27: lists the invitations linked to the account by wedding name, with their seats", async () => {
@@ -463,9 +503,54 @@ describe("RemoveCireData's guest part", () => {
     ).toBeTruthy();
     // The host part says its removal keeps them, and where to remove them.
     expect(screen.getByText(/remove those links under Your guest invitations/)).toBeTruthy();
+    expect(
+      screen.getByText(
+        (_, el) => el?.tagName === "P" && el.textContent === "Linked to 1 guest here",
+      ),
+    ).toBeTruthy();
     // The heading line speaks of both parts, and nothing is left unlisted.
     expect(screen.getByText(BOTH_FIRST)).toBeTruthy();
     expect(screen.queryByText(/more invitations/)).toBeNull();
+    // The part is a named region whose heading takes focus from code alone,
+    // says whose links it lists, and shows its Confirm's own words.
+    expect(screen.getByRole("region", { name: "Your guest invitations" })).toBeTruthy();
+    expect(guestHeading()!.tabIndex).toBe(-1);
+    expect(screen.getByText(HINT_FIRST)).toBeTruthy();
+    expect(screen.getByRole("button", { name: GUEST_CONFIRM }).textContent).toBe(
+      "Confirm on Musubi",
+    );
+    expect(screen.getByRole("region", { name: "What happens as a host" })).toBeTruthy();
+  });
+
+  it("F27: offers the guest removal only once the guest list itself is confirmed", async () => {
+    keepCode("code_ok");
+    route({
+      host: plan([], true),
+      guest: [LAKE],
+      guestPreview: json(guestPlan([LAKE], false)),
+    });
+    show({ code: "code_ok" });
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    expect(screen.getByRole("button", { name: GUEST_CONFIRM })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove my guest links" })).toBeNull();
+  });
+
+  it("F27: a guest list in another shape lists nothing and is not confirmed", async () => {
+    keepCode("code_ok");
+    route({
+      host: plan([], true),
+      guest: [],
+      guestPreview: json({ weddings: "Lake & Jun", more: "3", confirmed: "yes" }),
+    });
+    show({ code: "code_ok" });
+    expect(await screen.findByText(MIA.name)).toBeTruthy();
+    expect(guestHeading()).toBeNull();
+    // Confirmed, with the host part alone.
+    expect(
+      screen.getByText(
+        "Leave Cire as a host and keep your Musubi account. Check the list once more, now that it covers every profile of your account, then remove your data.",
+      ),
+    ).toBeTruthy();
   });
 
   it("F29: goes to Musubi from the guest part without the host's answers", async () => {
@@ -531,6 +616,8 @@ describe("RemoveCireData's guest part", () => {
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     // A host who is also a guest: each part has its own Remove.
     expect(screen.getByRole("button", { name: "Remove my Cire data" })).toBeTruthy();
+    expect(screen.getByText(BOTH_CONFIRMED)).toBeTruthy();
+    expect(screen.getByText(HINT_CONFIRMED)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
 
@@ -558,6 +645,9 @@ describe("RemoveCireData's guest part", () => {
       screen.getByText("Your Musubi account stays, and so does any vendor listing you claimed."),
     ).toBeTruthy();
     expect(screen.queryByText(/guest invitations linked to it/)).toBeNull();
+    // Back at the first step, the lines speak of the host part alone.
+    expect(screen.getByText(HOST_FIRST)).toBeTruthy();
+    expect(screen.queryByText(HINT_CONFIRMED)).toBeNull();
     // The host part reads its plan again; the guest list, just emptied,
     // is not asked for again.
     expect(sent(calls, "POST", "/api/organiser/account/removal/preview")).toHaveLength(2);
@@ -565,7 +655,7 @@ describe("RemoveCireData's guest part", () => {
   });
 
   it("F31: a failed guest removal shows its words and keeps the list", async () => {
-    route({
+    const calls = route({
       host: plan([], true),
       guest: [LAKE],
       removal: [json({ error: "Internal error" }, 500)],
@@ -575,9 +665,33 @@ describe("RemoveCireData's guest part", () => {
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
     expect(await screen.findByText("Cire couldn't finish this. Try again.")).toBeTruthy();
+    expect(guestAlert()?.textContent).toMatch(/^Error: /);
     expect(screen.getByText(LAKE.name)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove my guest links" })).toBeTruthy();
     expect(keptCode()).toBe("code_ok");
+    // The confirmation still holds, so neither list is read again.
+    expect(sent(calls, "POST", "/api/organiser/account/removal/preview")).toHaveLength(1);
+    expect(sent(calls, "POST", "/api/organiser/account/guest-removal/preview")).toHaveLength(1);
+    // Pressed again, the old line goes while the removal runs.
+    fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
+    expect(await screen.findByRole("button", { name: "Removing…" })).toBeTruthy();
+    expect(guestAlert()).toBeNull();
+  });
+
+  it("F34: a confirmation refused for a lapsed sign-in goes to sign-in, with no line", async () => {
+    isAuthExpired.mockReturnValue(true);
+    route({
+      host: plan([], false),
+      guest: [LAKE],
+      confirmations: [Promise.resolve(json({ error: "Unauthorized" }, 401))],
+    });
+    show();
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    isAuthExpired.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: GUEST_CONFIRM }));
+    await waitFor(() => expect(redirectToLogin).toHaveBeenCalledTimes(1));
+    expect(guestAlert()).toBeNull();
+    expect(navigateTo).not.toHaveBeenCalled();
   });
 
   it("F32: a confirmation the guest removal no longer takes is dropped, back to the first step", async () => {
@@ -591,6 +705,7 @@ describe("RemoveCireData's guest part", () => {
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
     expect(await screen.findByText(/Your confirmation from Musubi has run out/)).toBeTruthy();
+    expect(guestAlert()?.textContent).toMatch(/^Warning: /);
     expect(keptCode()).toBeNull();
     expect(
       await screen.findByRole("button", { name: "Confirm on Musubi to remove your guest links" }),
@@ -614,6 +729,7 @@ describe("RemoveCireData's guest part", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(MIA.name)).toBeNull();
+    expect(guestHeading()).toBeNull();
   });
 
   it("F34: a refused confirmation from the guest part stays on the screen, in the guest part alone", async () => {
@@ -628,7 +744,7 @@ describe("RemoveCireData's guest part", () => {
       screen.getByRole("button", { name: "Confirm on Musubi to remove your guest links" }),
     );
     expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
-    expect(guestAlert()?.textContent).toContain(UNAVAILABLE);
+    expect(guestAlert()?.textContent).toBe(`Error: ${UNAVAILABLE}`);
     expect(hostAlert()).toBeNull();
     expect(navigateTo).not.toHaveBeenCalled();
     // Nothing is left busy: both parts' Confirm buttons take a press.
@@ -652,7 +768,7 @@ describe("RemoveCireData's guest part", () => {
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Confirm on Musubi" }));
     expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
-    expect(hostAlert()?.textContent).toContain(UNAVAILABLE);
+    expect(hostAlert()?.textContent).toBe(`Error: ${UNAVAILABLE}`);
     expect(guestAlert()).toBeNull();
     expect(navigateTo).not.toHaveBeenCalled();
     expect(
@@ -678,5 +794,99 @@ describe("RemoveCireData's guest part", () => {
     expect(sent(calls, "DELETE", "/api/organiser/account")).toEqual([]);
     expect(sent(calls, "DELETE", "/api/organiser/account/guest-links")).toHaveLength(1);
     expect(hostRemove.getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("F35: while either part is on its way to Musubi, the other part's Confirm takes no press", async () => {
+    route({ host: plan([], false), guest: [LAKE], confirmations: [never(), never()] });
+    show();
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: GUEST_CONFIRM }));
+    expect(await screen.findByRole("button", { name: "Going to Musubi…" })).toBeTruthy();
+    expect(disabled("Confirm on Musubi")).toBe("true");
+    cleanup();
+
+    route({ host: plan([], false), guest: [LAKE], confirmations: [never()] });
+    show();
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm on Musubi" }));
+    await waitFor(() => expect(disabled(GUEST_CONFIRM)).toBe("true"));
+  });
+
+  it("F35: while the host removal is pending, the guest Remove takes no press", async () => {
+    keepCode("code_ok");
+    route({ host: plan([], true), guest: [LAKE], hostRemoval: never() });
+    show({ code: "code_ok" });
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    expect(disabled("Remove my guest links")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
+    await waitFor(() => expect(disabled("Remove my guest links")).toBe("true"));
+  });
+
+  it("F35: while the lists load again after a host refusal, the guest Remove takes no press", async () => {
+    keepCode("code_ok");
+    route({
+      host: plan([], true),
+      guest: [LAKE],
+      hostRemoval: Promise.resolve(
+        json(
+          { error: "holds_payout_account", message: "Hand over the payout account.", weddings: [] },
+          409,
+        ),
+      ),
+      // The first load answers; the one after the refusal does not.
+      hostPreviews: [Promise.resolve(json(plan([], true))), never()],
+    });
+    show({ code: "code_ok" });
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
+    expect(await screen.findByText(/Hand over the payout account\./)).toBeTruthy();
+    // The host removal has stopped, so only the reload holds the guest Remove.
+    expect(screen.getByRole("button", { name: "Remove my Cire data" })).toBeTruthy();
+    expect(disabled("Remove my guest links")).toBe("true");
+  });
+
+  it("F35: while the lists load again, the guest part's Confirm takes no press", async () => {
+    keepCode("code_ok");
+    route({
+      host: plan([], true),
+      guest: [LAKE],
+      removal: [json({ error: "confirmation_required" }, 403)],
+      // The first load answers; the one after the refusal does not.
+      hostPreviews: [Promise.resolve(json(plan([], true))), never()],
+    });
+    show({ code: "code_ok" });
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
+    expect(await screen.findByRole("button", { name: GUEST_CONFIRM })).toBeTruthy();
+    expect(disabled(GUEST_CONFIRM)).toBe("true");
+    // The card stays while the lists load again.
+    expect(screen.getByRole("heading", { name: "What happens as a host" })).toBeTruthy();
+  });
+
+  it("F34: after a refused confirmation, a second press asks again and the old line goes", async () => {
+    for (const [press, alert] of [
+      [GUEST_CONFIRM, guestAlert],
+      ["Confirm on Musubi", hostAlert],
+    ] as const) {
+      navigateTo.mockReset();
+      const calls = route({
+        host: plan([], false),
+        guest: [LAKE],
+        confirmations: [Promise.resolve(json({ error: "unavailable" }, 503))],
+      });
+      show();
+      expect(await screen.findByText(LAKE.name)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: press }));
+      expect(await screen.findByText(UNAVAILABLE)).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: press }));
+
+      await waitFor(() => expect(navigateTo).toHaveBeenCalledTimes(1));
+      expect(sent(calls, "POST", "/api/organiser/account/removal/confirmation")).toHaveLength(2);
+      expect(alert()).toBeNull();
+      // Gone to Musubi: the pressed button stays busy, with no line under it.
+      expect(screen.getByRole("button", { name: "Going to Musubi…" })).toBeTruthy();
+      cleanup();
+    }
   });
 });
