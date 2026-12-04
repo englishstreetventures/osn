@@ -317,12 +317,21 @@ describe("accountLinkService.unlink", () => {
       }),
     );
     // Wrong family can't remove it.
-    await run(db, accountLinkService.unlink({ familyId: "fam_b", guestId: "gst_a1" }));
+    await run(
+      db,
+      accountLinkService.unlink({ familyId: "fam_b", guestId: "gst_a1", osnAccountId: "acc_1" }),
+    );
     expect(await linkedIds(db, "fam_a")).toEqual(["gst_a1"]);
 
     // Correct family removes it; a second removal still succeeds.
-    await run(db, accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1" }));
-    await run(db, accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1" }));
+    await run(
+      db,
+      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
+    );
+    await run(
+      db,
+      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
+    );
     expect(await linkedIds(db, "fam_a")).toEqual([]);
   });
 
@@ -332,7 +341,9 @@ describe("accountLinkService.unlink", () => {
     db.run(sql`DROP TABLE guest_account_links`);
     const err = await run(
       db,
-      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1" }).pipe(Effect.flip),
+      accountLinkService
+        .unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" })
+        .pipe(Effect.flip),
     );
     expect(err._tag).toBe("AccountLinkWriteError");
     expect((err as { op: string }).op).toBe("delete");
@@ -495,7 +506,14 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
       ),
     );
 
-    await run(db, accountLinkService.unlink({ familyId: "fam_wed_a", guestId: "gst_wed_a" }));
+    await run(
+      db,
+      accountLinkService.unlink({
+        familyId: "fam_wed_a",
+        guestId: "gst_wed_a",
+        osnAccountId: "acc_1",
+      }),
+    );
 
     expect(viaLink(db, "rsvp_wed_a")).toBe(false);
     expect(viaLink(db, "rsvp_gst_a_other")).toBe(true);

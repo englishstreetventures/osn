@@ -1078,7 +1078,11 @@ describe("cire/api over real D1 (Miniflare)", () => {
       )[0]?.viaLink,
       links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
     });
-    const unlink = accountLinkService.unlink({ familyId: FAMILY_ID, guestId: GUEST_1 });
+    const unlink = accountLinkService.unlink({
+      familyId: FAMILY_ID,
+      guestId: GUEST_1,
+      osnAccountId: "acc_d1_unlink",
+    });
 
     // The mark's clear runs first; failing the link delete must take it down too.
     await d1
