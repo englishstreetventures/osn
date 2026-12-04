@@ -491,8 +491,10 @@ retry. The host removal leaves links alone and says where to remove them.
 
 Every path that deletes a link clears the mark first, in the same batch: this
 removal, the unlink on the invite (below) and an account deletion's erasure
-([[dsar#Cire (wedding-invite) data]]). A reply whose seat is no longer linked
-never claims it was sent signed in. Metric
+([[dsar#Cire (wedding-invite) data]]), so none of the three leaves a reply
+marked once its seat's link is gone. Marks left by link deletes before these
+cleared them, by a host deleting the guest who sent a reply, and by a reply
+racing a link delete still stay: englishstreetventures/osn#2689. Metric
 `cire.guest_removal.requests{result: done | none | confirmation_required | unavailable | error}`;
 spans `cire.guest_removal.preview`, `cire.guest_removal.remove`,
 `cire.account_removal.guest_plan` and `cire.accountLink.removeForAccount`.

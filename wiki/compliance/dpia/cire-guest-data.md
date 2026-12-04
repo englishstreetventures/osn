@@ -60,8 +60,8 @@ final sign-off now turns only on the residual retention gaps below.
   "Answered by {first name}", and a "linked musubi" mark where
   `submitted_via_link` is set. Ids only, kept as long as the row they sit on.
   The mark goes when the seat's account link goes (the guest's unlink, their
-  removal from "Remove my Cire data", or an account deletion's erasure), so a
-  reply never claims a link that no longer exists.
+  removal from "Remove my Cire data", or an account deletion's erasure); the
+  cases where a mark outlives its link are englishstreetventures/osn#2689.
   Deleting a member nulls the id on `rsvps` and `sessions`; on `rsvp_changes`
   it stays, with no foreign key, until the row ages out at 90 days
   ([[retention]]). Basis Art. 6(1)(f), wedding administration, as
