@@ -994,6 +994,60 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  it("a guest's link removal clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
+    const now = new Date();
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_rm",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_rm",
+      osnProfileId: "usr_d1_rm",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    await db.insert(rsvps).values({
+      id: "rsvp_d1_rm",
+      guestId: GUEST_1,
+      eventId: EVENT_A,
+      status: "attending",
+      submittedByGuestId: GUEST_1,
+      submittedViaLink: true,
+      createdAt: now,
+    });
+    const state = async () => ({
+      viaLink: (
+        await db
+          .select({ viaLink: rsvps.submittedViaLink })
+          .from(rsvps)
+          .where(eq(rsvps.id, "rsvp_d1_rm"))
+      )[0]?.viaLink,
+      links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+    });
+    const removal = accountLinkService.removeForAccount({
+      accountId: "acc_d1_rm",
+      profileIds: ["usr_d1_rm"],
+    });
+
+    // The mark's clear runs first; failing the link delete must take it down too.
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      const exit = await run(Effect.exit(removal));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(await state()).toEqual({ viaLink: true, links: 1 });
+    } finally {
+      // beforeEach clears rows, not triggers.
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
+    }
+
+    expect(await run(removal)).toEqual({ removedLinks: 1, clearedReplies: 1 });
+    expect(await state()).toEqual({ viaLink: false, links: 0 });
+  });
+
   it(
     "guest email save is atomic — a failed opt-out delete keeps the old address and records no correction",
     async () => {
