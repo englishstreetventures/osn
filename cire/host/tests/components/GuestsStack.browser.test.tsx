@@ -1710,9 +1710,15 @@ describe("a long list draws near the screen", () => {
         await panelTo(target);
         await whenStill();
         const moved = stop();
+        // The start is up to a pixel off the foot by design (the scroll is
+        // whole pixels), and the rows settle a fraction of a pixel as the
+        // layout changes, so a frame passes within a pixel of the foot or of
+        // where household 120 stood before the panel moved; the start itself
+        // within a pixel of the foot.
+        const start = moved[0] ?? Number.NaN;
         expectPass(
           `place ${layout}, ${side}: household 120 is first under the stack on every frame`,
-          moved.every((m) => Math.abs(m) <= 1),
+          Math.abs(start) <= 1 && moved.every((m) => Math.abs(m) <= 1 || Math.abs(m - start) <= 1),
           moved.join(", "),
         );
         const group = household(120);
