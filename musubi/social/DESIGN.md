@@ -858,8 +858,9 @@ its three motions that are not a colour or opacity change.
   `tests/App.profile-sheet-load-failure.browser.test.tsx` the failed load.
 - **Settings' profile head** (`ProfileHead.tsx`), the first row of Settings →
   Profile's card: the profile in use's 64px avatar, its name at
-  `text-title` and 500 (breaking inside a word, so a 100-character name stays
-  in the card) and its handle under it in `text-meta`, and at the row's end
+  `text-title` and 500 and its handle under it in `text-meta`, each breaking
+  anywhere (`wrap-anywhere`, §Typography) so a 100-character name and a
+  30-character handle stay in the card, and at the row's end
   "Edit name" (`outline`, `sm`, `max-md:h-10`, named "Edit display name"),
   which changes the display name where it is shown, as a passkey's rename
   does on the Security tab. The owner chose this ("A In place") over a
@@ -886,10 +887,14 @@ its three motions that are not a colour or opacity change.
   switch to another profile closes the field, and a change that answers after
   one says nothing here. The copy is the owner's ("Keep all", #2624). No hint
   line: an empty name clears it, and the head then shows the handle.
-  `tests/App.profiles.browser.test.tsx` holds the change, Cancel and Escape
-  and the switch's hold at 390 and 1440px and shoots the field and the saved
-  name in both schemes; `tests/components/ProfileHead.test.tsx` the
-  refusals; `musubi-passkey` the change on the real stack.
+  `tests/App.profiles.browser.test.tsx` holds the longest name and handle
+  inside the card, the field's 40px buttons below `md` and the refusal's line
+  8px under the field (from `md`, under the row it shares with Save and
+  Cancel) at 320, 390 and 1440px, and shoots the field and the
+  saved name in both schemes; `tests/components/ProfileHead.test.tsx` the
+  refusals, the field's focus and selection, the busy Save, Cancel and
+  Escape, and the hold during a switch; `musubi-passkey` the change on the
+  real stack.
 - **Settings' profiles** (`ProfilesSection.tsx`), in Settings → Profile's card
   under the handle, as a section of its own (a hairline above, 16px, a
   `text-title` heading at 500, a `text-body` line in the secondary ink): every
@@ -1397,7 +1402,8 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
     organisation forms read the map's sentence for a form of details
     ("Check the details you entered and try again.");
   - a change made in place (Settings' profile head's name) under its field,
-    8px down and tied to it, the field kept open with what was typed, as
+    8px down (from `md`, under the row the field shares with Save and
+    Cancel) and tied to it, the field kept open with what was typed, as
     `@osn/auth-ui`'s passkey rename does (`osn/auth-ui/DESIGN.md` §7); it
     reads the map's sentence for a form of details;
   - Decline's in its card, above the button, and Download my data's and

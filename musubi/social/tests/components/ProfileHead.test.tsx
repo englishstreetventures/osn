@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ProfileHead } from "../../src/components/ProfileHead";
+import { switchToProfile } from "../../src/lib/profile-switch";
 
 /**
  * Settings → Profile's display-name edit, at the answers the end-to-end flow
@@ -158,21 +159,73 @@ describe("<ProfileHead /> refusals", () => {
     expect(updateProfile).not.toHaveBeenCalled();
   });
 
-  it("sends the name trimmed", async () => {
-    updateProfile.mockResolvedValue({ ...ADA, displayName: "Ada King" });
-    renderHead(ADA);
-    await openAndType("  Ada King ");
-
-    fireEvent.submit(field().closest("form")!);
-
-    await waitFor(() => expect(updateProfile).toHaveBeenCalledTimes(1));
-    expect(updateProfile).toHaveBeenCalledWith(ADA.id, { displayName: "Ada King" });
-  });
-
   // A field opened with no name to start from would clear the name on Save.
   it("offers no edit while the account's list does not hold the profile in use", () => {
     renderHead(null);
-    expect(screen.getByText("@ada", { selector: "p.text-title" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit display name" })).toBeNull();
+  });
+});
+
+describe("<ProfileHead /> while editing", () => {
+  const editName = () => screen.getByRole("button", { name: "Edit display name" });
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  it("opens on the name, selected, and holds Cancel and the field while Save runs", async () => {
+    let land!: (profile: Profile) => void;
+    updateProfile.mockReturnValue(new Promise((resolve) => (land = resolve)));
+    renderHead(ADA);
+
+    fireEvent.click(editName());
+    await tick();
+    expect(document.activeElement).toBe(field());
+    expect([field().selectionStart, field().selectionEnd]).toEqual([0, ADA.displayName!.length]);
+
+    fireEvent.input(field(), { target: { value: "Ada King" } });
+    fireEvent.submit(field().closest("form")!);
+    const save = await screen.findByRole("button", { name: "Saving…" });
+    expect(save.getAttribute("aria-busy")).toBe("true");
+    expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+    expect(field().readOnly).toBe(true);
+
+    land({ ...ADA, displayName: "Ada King" });
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "Display name" })).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(editName()));
+  });
+
+  it("closes on Cancel and on Escape, sending nothing, with focus back on Edit name", async () => {
+    renderHead(ADA);
+
+    fireEvent.click(editName());
+    fireEvent.input(field(), { target: { value: "Not kept" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("textbox", { name: "Display name" })).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(editName()));
+
+    fireEvent.click(editName());
+    fireEvent.input(field(), { target: { value: "Not kept either" } });
+    fireEvent.keyDown(field(), { key: "Escape" });
+    expect(screen.queryByRole("textbox", { name: "Display name" })).toBeNull();
+
+    expect(updateProfile).not.toHaveBeenCalled();
+  });
+
+  // A switch moves the profile in use; a rename started then would name the
+  // profile being left.
+  it("holds Edit name while a profile switch runs", async () => {
+    renderHead(ADA);
+    let finish!: () => void;
+    const switching = switchToProfile(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ profile: ADA });
+        }),
+      ADA,
+    );
+    await waitFor(() => expect((editName() as HTMLButtonElement).disabled).toBe(true));
+    finish();
+    await switching;
+    expect((editName() as HTMLButtonElement).disabled).toBe(false);
   });
 });

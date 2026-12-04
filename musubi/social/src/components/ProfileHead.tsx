@@ -31,7 +31,7 @@ const TOO_LONG = `Use ${DISPLAY_NAME_MAX_LENGTH} characters or fewer.`;
  * "Display name updated" and the new name here, in the account menu and in
  * every list of the account's profiles, which the provider rewrites from
  * osn-api's answer. A refusal keeps the field and what was typed, and says why
- * under it; a 400 (the profile gone, or the account's deletion pending) also
+ * under it; a 400 (the profile gone, or a name osn-api refuses) also
  * lists the profiles again. Cancel and Escape close the field. Focus goes to
  * the field as it opens and back to "Edit name" as it closes.
  *
@@ -131,10 +131,10 @@ export function ProfileHead(props: {
         fallback={
           <>
             <div class="min-w-0 flex-1">
-              <p class="text-foreground text-title font-medium wrap-break-word">
+              <p class="text-foreground text-title font-medium wrap-anywhere">
                 {props.profile?.displayName || `@${handle() ?? "…"}`}
               </p>
-              <p class="text-muted-foreground text-meta">@{handle() ?? "…"}</p>
+              <p class="text-muted-foreground text-meta wrap-anywhere">@{handle() ?? "…"}</p>
             </div>
             <Show when={props.profile}>
               <Button
@@ -175,6 +175,7 @@ export function ProfileHead(props: {
             onKeyDown={(e) => {
               if (e.key !== "Escape" || e.isComposing || saving()) return;
               e.preventDefault();
+              e.stopPropagation();
               close();
             }}
           />
@@ -212,7 +213,7 @@ export function ProfileHead(props: {
               </Notice>
             )}
           </Show>
-          <p class="text-muted-foreground text-meta order-3 md:order-4 md:basis-full">
+          <p class="text-muted-foreground text-meta order-3 wrap-anywhere md:order-4 md:basis-full">
             @{handle()}
           </p>
         </form>

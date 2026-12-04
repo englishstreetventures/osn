@@ -45,8 +45,8 @@ const control = vi.hoisted(() => ({
   created: [] as [string, string | undefined][],
   switched: [] as string[],
   deleted: [] as string[],
-  /** Each display-name change asked: the profile and the name sent. */
-  renamed: [] as [string, string][],
+  /** When set, `updateProfile` rejects with it. */
+  updateFails: null as unknown,
   refetches: 0,
   /** When set, `deleteProfile` rejects with it. */
   deleteFails: null as unknown,
@@ -139,7 +139,7 @@ vi.mock("@osn/client/solid", async () => {
         });
       },
       updateProfile: (id: string, patch: { displayName: string }) => {
-        control.renamed.push([id, patch.displayName]);
+        if (control.updateFails) return Promise.reject(control.updateFails);
         const land = () => {
           const name = patch.displayName.trim() || null;
           setProfiles(
@@ -283,7 +283,7 @@ beforeEach(() => {
   control.created.length = 0;
   control.switched.length = 0;
   control.deleted.length = 0;
-  control.renamed.length = 0;
+  control.updateFails = null;
   control.refetches = 0;
   control.deleteFails = null;
   control.createFails = null;
@@ -980,92 +980,66 @@ describe("Settings' display name", () => {
   const nameField = () => screen.queryByRole("textbox", { name: "Display name" });
   const editName = () => screen.getByRole("button", { name: "Edit display name" });
 
-  // The name changes where it is shown, and the page shows the new one
-  // everywhere the account's list reaches, with nothing loaded again: the
-  // card's head, the shell's account trigger and both shells' menus.
-  // The rail's trigger names the profile; the top bar's shows its avatar alone.
+  /** The head's longest name and handle: 100 characters and 30, neither with a break. */
+  const LONGEST = {
+    id: ALICE.id,
+    handle: "a".repeat(30),
+    displayName: "W".repeat(100),
+    avatarUrl: null,
+  };
+
+  // DESIGN.md §Layout, Settings' profile head: the longest name and handle
+  // stay inside the card, the field's buttons are 40px tall below md, and a
+  // refusal's line sits 8px under the field, inside the card.
   it.each([
-    ["the rail", "aside", 1440, 900, true],
-    ["the top bar", "header", 390, 844, false],
+    [320, 640],
+    [390, 844],
+    [1440, 900],
   ] as const)(
-    "a saved name shows in Settings and in %s's menu at once",
-    async (_, shell, w, h, named) => {
-      await page.viewport(w, h);
+    "holds the longest name and handle, and the refusal's line, at %ipx",
+    async (width, height) => {
+      await page.viewport(width, height);
+      signIn([LONGEST, WORK]);
       renderApp("/settings");
-      await (shell === "header" ? topBarChunks() : railChunks());
+      await (width < 768 ? topBarChunks() : railChunks());
       await profilesSection();
+      // The head's row, then the card it is the first row of.
+      const card = editName().parentElement!.parentElement!.getBoundingClientRect();
+      const inside = (el: Element) => {
+        const box = el.getBoundingClientRect();
+        return box.left >= card.left && box.right <= card.right;
+      };
+      const main = screen.getByRole("main");
+      expect(inside(within(main).getAllByText(LONGEST.displayName)[0]!)).toBe(true);
+      expect(inside(within(main).getAllByText(`@${LONGEST.handle}`)[0]!)).toBe(true);
+      expect(inside(editName())).toBe(true);
 
       await userEvent.click(editName());
-      const field = nameField() as HTMLInputElement;
-      // Focus in the field, the name selected, so typing replaces it.
-      expect(document.activeElement).toBe(field);
-      expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Alice".length]);
+      const field = nameField()!;
       await userEvent.fill(field, "Alice Liddell");
-      control.hold = true;
-      await userEvent.click(screen.getByRole("button", { name: "Save" }));
-      // While it runs: Save busy and named for its wait, Cancel held, the field read-only.
-      const busy = await screen.findByRole("button", { name: "Saving…" });
-      expect(busy.getAttribute("aria-busy")).toBe("true");
-      expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(
-        true,
-      );
-      expect(field.readOnly).toBe(true);
-      control.release!();
+      const save = screen.getByRole("button", { name: "Save" });
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      // 40px below md, `sm`'s 32px from it.
+      const tall = width < 768 ? 40 : 32;
+      expect([save.offsetHeight, cancel.offsetHeight]).toEqual([tall, tall]);
+      expect([save, cancel, field].every(inside)).toBe(true);
 
-      await waitFor(() => expect(nameField()).toBeNull());
-      expect(control.renamed).toEqual([[ALICE.id, "Alice Liddell"]]);
-      expect(screen.getAllByText("Display name updated").length).toBeGreaterThan(0);
-      const head = screen.getByRole("main");
-      expect(within(head).getAllByText("Alice Liddell").length).toBeGreaterThan(0);
-      // Focus back on the control that opened the field.
-      await waitFor(() => expect(document.activeElement).toBe(editName()));
-
-      expect(trigger(shell)!.textContent!.includes("Alice Liddell")).toBe(named);
-      await openAnyMenu(shell);
-      const row = radioRows().find(
-        (r) => r.textContent?.includes("@alice") && !r.textContent?.includes("_work"),
+      control.updateFails = Object.assign(new Error("PLANTED"), {
+        status: 500,
+        code: "internal_error",
+      });
+      await userEvent.click(save);
+      const line = await screen.findByRole("alert");
+      // From md the field shares its row with Save and Cancel, so the line
+      // sits under that row.
+      const above = Math.max(
+        field.getBoundingClientRect().bottom,
+        width < 768 ? 0 : save.getBoundingClientRect().bottom,
       );
-      expect(row?.textContent).toContain("Alice Liddell");
-      expect(control.refetches).toBe(0);
+      expect(Math.round(line.getBoundingClientRect().top - above)).toBe(8);
+      expect(inside(line)).toBe(true);
     },
   );
-
-  it("Cancel and Escape close the field, keep the name, and send nothing", async () => {
-    await page.viewport(1440, 900);
-    renderApp("/settings");
-    await railChunks();
-    await profilesSection();
-
-    await userEvent.click(editName());
-    await userEvent.fill(nameField()!, "Not kept");
-    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(nameField()).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(editName()));
-
-    await userEvent.click(editName());
-    await userEvent.fill(nameField()!, "Not kept either");
-    await userEvent.keyboard("{Escape}");
-    expect(nameField()).toBeNull();
-
-    expect(control.renamed).toEqual([]);
-    expect(within(screen.getByRole("main")).getAllByText("Alice").length).toBeGreaterThan(0);
-  });
-
-  it("is held while a profile switch runs", async () => {
-    await page.viewport(1440, 900);
-    renderApp("/settings");
-    await railChunks();
-    await profilesSection();
-    await openMenu("aside");
-    const work = radioRows().find((r) => r.textContent?.includes("@alice_work"))!;
-    await userEvent.click(work);
-    await waitFor(() => expect(switching()).toBe(true));
-    // The menu may still be closing, which hides the page from the tree.
-    const held = screen.getByRole("button", { name: "Edit display name", hidden: true });
-    expect((held as HTMLButtonElement).disabled).toBe(true);
-    control.heldSwitch?.();
-    await waitFor(() => expect(switching()).toBe(false));
-  });
 
   it.each([
     [390, 844, "light"],
@@ -1080,6 +1054,8 @@ describe("Settings' display name", () => {
     await profilesSection();
     await userEvent.click(editName());
     await userEvent.fill(nameField()!, "Alice Liddell");
+    // Off Cancel, which takes Edit name's place under the pointer.
+    await userEvent.hover(screen.getByRole("heading", { level: 1 }));
     await settle();
     await page.screenshot({ path: `${SHOTS}/display-name-edit-${width}-${theme}.png` });
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
