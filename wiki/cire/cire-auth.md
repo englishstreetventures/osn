@@ -482,8 +482,8 @@ can be removed after it goes off.
 
 | Route | What |
 |---|---|
-| `POST /api/organiser/account/guest-removal/preview` | Body `{ code? }`. Each wedding where a link names the person, by name, with the number of its seats linked, ordered by name; at most 200 seats listed and the rest counted (`more`). Without a code, links naming the signed-in profile; with the code and the cookie, every link naming the account or one of its profiles (`confirmed: true`). A code osn-api refuses reads as no code; 503 when osn-api cannot be reached |
-| `DELETE /api/organiser/account/guest-links` | Body `{ code }`, with the cookie. osn-api verifies the request as for the host removal (403 `confirmation_required`; 503 when it cannot be reached). With no link naming the account or one of its profiles: 200 with zero counts, nothing written. Otherwise a `guest_links_removed` deletion record first, ids only ([[backup-dr#Deletion records outside the databases]]; 503 `deletion_not_recorded` with nothing removed when the store refuses), then one batch clears the mark on the replies the linked seats sent and deletes the links. Answers 200 `{ removedLinks, clearedReplies }` and clears the removal cookie |
+| `POST /api/organiser/account/guest-removal/preview` | Body `{ code? }`. Each wedding where a link names the person, by name, with the number of its seats linked, ordered by name, and no wedding id: the person holds no seat there; at most 200 seats listed and the rest counted (`more`). Without a code, links naming the signed-in profile; with the code and the cookie, every link naming the account or one of its profiles (`confirmed: true`). A code osn-api refuses reads as no code; 503 when osn-api cannot be reached |
+| `DELETE /api/organiser/account/guest-links` | Body `{ code }`, with the cookie. osn-api verifies the request as for the host removal (403 `confirmation_required`; 503 when it cannot be reached). With no link naming the account or one of its profiles: 200 with zero counts, nothing written. Otherwise a `guest_links_removed` deletion record first, ids only ([[backup-dr#Deletion records outside the databases]]; 503 `deletion_not_recorded` with nothing removed when the store refuses), then one batch clears the mark on the replies the linked seats sent and deletes the links. Answers 200 `{ removedLinks, clearedReplies }` and clears the removal cookie. When another request removed the links between the count and the batch, the batch deletes nothing: the record is deleted again and the answer is the zero counts, as for no link |
 
 One confirmation arms both parts. The guest removal spends it, so the host
 part asks for a fresh one afterwards; a refusal or a failure keeps it for a
@@ -496,9 +496,17 @@ never claims it was sent signed in. Metric
 `cire.guest_removal.requests{result: done | none | confirmation_required | unavailable | error}`;
 spans `cire.guest_removal.preview`, `cire.guest_removal.remove`,
 `cire.account_removal.guest_plan` and `cire.accountLink.removeForAccount`.
+
+Both routes, and the erasure, find an account's links by `osn_account_id` or
+`osn_profile_id`. Each column has an index
+(`guest_account_links_account_idx`, `guest_account_links_profile_idx`), so
+SQLite reads the account's links through both rather than the whole table:
+an `OR` uses an index only when every branch has one.
+
 Tests: `cire/api/tests/routes/organiser-account.test.ts`,
 `cire/api/tests/services/account-link.test.ts`, the D1 batch in
-`cire/api/tests/db/d1-integration.test.ts`,
+`cire/api/tests/db/d1-integration.test.ts`, the query plans in
+`cire/api/tests/db/guest-account-links-index.test.ts`,
 `cire/host/tests/components/RemoveCireData.test.tsx`; end to end,
 `tools/e2e/tests/flows/cire-guest-remove-data.flow.ts`.
 
@@ -555,7 +563,7 @@ Organisers see the same stamp: `GET /api/organiser/weddings/:id/rsvps` gives eac
 
 3. **Every sign-in from the box sends `prompt=select_account`** (`startSignIn(..., { prompt: "select_account" })`). `GET /api/auth/oidc/start` forwards only `create` and `select_account`; musubi's authorize page then always shows the signed-in account with "Use another account", so a shared browser never re-grants silently as its last user.
 4. **"Not you?" ends both sign-ins.** It sends `DELETE /api/claim/member` and `POST /api/auth/signout` together and returns the panel to "Who are you?" only when both answer 2xx. If either fails the panel keeps the member and asks the guest to try again, since a reload would otherwise restore the last person. The guest box and the organiser portal share one cire musubi sign-in per browser, so this signs an organiser out of the portal on that browser too; they sign in again with a passkey.
-5. A 409 from the link POST is treated as linked; 409 `member_required` sends the panel back to "Who are you?". **Only the linked account can unlink a seat**: `DELETE /api/account/link/:guestId` needs the seat to be the session's member (else 403 `not_your_seat`) and, when a link exists, this browser's sign-in to match it (else 403 `not_linked_account`) — otherwise anyone holding the household code could unlink a member and relink the seat to their own account, and `submitted_via_link` would vouch for the wrong person. Signed out, the box offers "Sign in to manage". The unlink clears `submitted_via_link` on the replies that seat sent, in the same batch as the link's delete. Idempotent: a seat with no link answers 200. While linking is off for the household (the enforcing flag read, as the link POST makes) the household can neither see nor manage its links: every unlink but the linked account's own, signed in with the profile it linked, answers 403 `not_your_seat`, whether the seat is linked or not, and osn-api is never asked.
+5. A 409 from the link POST is treated as linked; 409 `member_required` sends the panel back to "Who are you?". **Only the linked account can unlink a seat**: `DELETE /api/account/link/:guestId` needs the seat to be the session's member (else 403 `not_your_seat`) and, when a link exists, this browser's sign-in to match it (else 403 `not_linked_account`) — otherwise anyone holding the household code could unlink a member and relink the seat to their own account, and `submitted_via_link` would vouch for the wrong person. Signed out, the box offers "Sign in to manage". The unlink clears `submitted_via_link` on the replies that seat sent, in the same batch as the link's delete. Both statements name the account of the link the check matched, so a link another account writes after the check stays, with its marks. Idempotent: a seat with no link answers 200 and writes nothing. While linking is off for the household (the enforcing flag read, as the link POST makes) the household can neither see nor manage its links: every unlink but the linked account's own, signed in with the profile it linked, answers 403 `not_your_seat`, whether the seat is linked or not, and osn-api is never asked.
 6. Household sign-out ("Not the {name} family? Sign out") ends this sign-in too, except in host preview, where the same session is the organiser's portal sign-in.
 7. The picture URL reaches the page only when it is on musubi's own identity host (the OIDC issuer origin, `avatarOrigins` in `createApp`); cire-api drops any other, because the guest site's CSP is report-only and the viewer's browser would fetch from a host the profile chose. With none, or a failed load, the box shows the account's initial. A dedicated avatar host, and its CSP entry, is englishstreetventures/osn#1207.
 

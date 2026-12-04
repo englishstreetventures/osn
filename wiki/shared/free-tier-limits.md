@@ -347,9 +347,9 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 
 *Read from the code on 2026-11-25 (`cire/api/src/routes/organiser-account.ts`, `services/account-erasure.ts`, `lib/owner-notice-email.ts`); counted 41 and 50 statements in `cire/api/tests/routes/organiser-account.test.ts` (C13, C13b) on bun:sqlite; not measured on D1.*
 
-**A guest's removal of their links is one small invocation.** `DELETE /api/organiser/account/guest-links` makes the organiser session's read, one count of the account's links and, when there are any, one 2-statement batch (the "signed in" mark's clear, then the links' delete), with one R2 write for its deletion record and the same two outbound calls as the host removal. Its preview makes the session's read and one read of the links.
+**A guest's removal of their links is one small invocation.** `DELETE /api/organiser/account/guest-links` makes the organiser session's read, one count of the account's links and, when there are any, one 2-statement batch (the "signed in" mark's clear, then the links' delete), with one R2 write for its deletion record and the same two outbound calls as the host removal; a second R2 write deletes the record when another request removed the links first. Its preview makes the session's read and one read of the links. Every one of these statements, and the erasure's, reaches the links through the indexes on `osn_account_id` and `osn_profile_id`, so the rows read grow with the person's links, not with every guest's.
 
-*Read from the code on 2026-12-05 (`cire/api/src/routes/organiser-account.ts`, `services/account-link.ts`, `services/account-removal.ts`); not measured on D1.*
+*Read from the code on 2026-12-05 (`cire/api/src/routes/organiser-account.ts`, `services/account-link.ts`, `services/account-removal.ts`); the index use checked on 2026-12-05 by `cire/api/tests/db/guest-account-links-index.test.ts`, which reads SQLite's query plan for each statement on bun:sqlite; not measured on D1.*
 
 *Unverified — the reconciliation's figures counted from the code on 2026-11-06, a batch as one call, with the refund record and the owners' mail. Earlier figures estimated from reading the code on 2026-10-01, plus both R2 reconcilers on 2026-10-02, counting a batch as one call, as D1 does; neither reconciler's CPU time has been measured.*
 
