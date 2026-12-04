@@ -205,7 +205,8 @@ owners, each with an `owner` seat. Two consequences:
     seats below owner, at most 200 a call (a call that leaves more answers not
     finished, and the next call goes on), and the notice rows left; guest
     account links (by the account or a
-    profile); `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
+    profile), first clearing `submitted_via_link` on the replies their seats
+    sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
     the `actor:` rows of `owner_notice_budget`; an enquiry the person opened
     that never reached a chat; and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
@@ -253,6 +254,15 @@ owners, each with an `owner` seat. Two consequences:
     its deleter, counts nothing and answers no kept item, since the removal
     screen says this before the person confirms. They can sign in
     to cire again later and start with no weddings.
+  - *A guest removing their Cire data* and keeping the account
+    ([[cire-auth#A guest removes their Cire data]]): after the same
+    confirmation on Musubi, every guest account link naming the account or
+    one of its profiles goes, and the replies those seats sent lose
+    `submitted_via_link`, in one batch, recorded first as
+    `guest_links_removed` ([[backup-dr#Deletion records outside the databases]]).
+    Nothing else changes: the replies, the household's names and notes, any
+    wedding they host and their organiser sessions stay. The guest data is
+    the wedding's, so a guest who wants it changed asks the couple.
   - A host who cannot sign in to the organiser portal can still ask by email.
     An operator handles that request by hand, as an erasure request from an
     organiser, by the sole-owner rules of the removal above, which the hosts'
