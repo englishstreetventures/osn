@@ -57,6 +57,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import { renderOrganiserPage, routeFetch, topBar } from "../test-support/organiser-page";
+import { rangeTotal, revealWhere } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 import { resetViewCaches } from "../test-support/view-caches";
 
@@ -106,14 +107,66 @@ function renderPage(
   });
 }
 
-/** A guest row: a table row on a wide panel, a block on a narrow one. */
-const ROWS = 'tbody > tr, ul[aria-label^="Replies"] > li';
+/** A guest row: a table row on a wide panel, a block on a narrow one. The
+ *  list draws only the replies near the screen, between spacers that are no
+ *  guest's, and an open editor is a table row of its own. */
+const ROWS =
+  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
 
+/** Wait until the list holds `rows` guests (its screen-reader line names how
+ *  many), has drawn the first of them, and is no longer reading. */
 async function ready(rows: number) {
-  await vi.waitFor(() => expect(document.querySelectorAll(ROWS)).toHaveLength(rows), {
-    timeout: 5_000,
-  });
+  await vi.waitFor(
+    () => {
+      expect(rangeTotal()).toBe(rows);
+      expect(document.querySelectorAll(ROWS).length).toBeGreaterThan(2);
+      expect(document.querySelector("[aria-busy=true]")).toBeNull();
+    },
+    { timeout: 5_000 },
+  );
   await document.fonts.ready;
+}
+
+/** Wait `n` animation frames. */
+function frames(n = 2): Promise<void> {
+  return new Promise((resolve) => {
+    const step = (left: number) =>
+      requestAnimationFrame(() => (left <= 1 ? resolve() : step(left - 1)));
+    step(n);
+  });
+}
+
+/**
+ * What `read` finds in each of the list's first `count` rows, top down. The
+ * list draws only the rows near the screen, so this scrolls down from the top
+ * until it has seen that many, then goes back to the top.
+ */
+async function firstRows<T>(count: number, read: (row: HTMLElement) => T): Promise<T[]> {
+  const seen = new Map<number, T>();
+  window.scrollTo(0, 0);
+  await frames();
+  for (;;) {
+    for (const row of document.querySelectorAll<HTMLElement>(ROWS)) {
+      const index = Number(row.dataset.index);
+      if (index < count && !seen.has(index)) seen.set(index, read(row));
+    }
+    const end = scrollY + innerHeight >= document.documentElement.scrollHeight - 1;
+    if (seen.size >= count || end) break;
+    window.scrollBy(0, Math.floor(innerHeight / 2));
+    await frames();
+  }
+  window.scrollTo(0, 0);
+  await frames();
+  expect(seen.size).toBe(count);
+  return [...seen].toSorted(([a], [b]) => a - b).map(([, value]) => value);
+}
+
+/** A guest still to answer's reply button, its row scrolled into the drawn
+ *  part of the list. */
+const RECORD = '[data-reply][aria-label^="Record reply for "]';
+async function recordButton(): Promise<HTMLElement> {
+  const row = await revealWhere((r) => r.querySelector(RECORD) !== null, ROWS);
+  return row.querySelector<HTMLElement>(RECORD)!;
 }
 
 const eventTabs = () => within(screen.getByRole("tablist", { name: "Events" })).getAllByRole("tab");
@@ -134,9 +187,9 @@ const head = (name: string) =>
 /** The surnames of the first `count` rows. The Guest cell draws
  *  `{firstName} {lastName}` as three text nodes, then its badges. */
 const surnames = (count: number) =>
-  [...document.querySelectorAll("tbody > tr > td:first-child [data-name]")]
-    .slice(0, count)
-    .map((name) => name.childNodes[2]?.textContent?.trim());
+  firstRows(count, (row) =>
+    row.querySelector("td:first-child [data-name]")?.childNodes[2]?.textContent?.trim(),
+  );
 
 /** What a utility class paints, read off a throwaway element. */
 function probe(className: string, property: "color" | "backgroundColor"): string {
@@ -297,7 +350,7 @@ describe("the RSVP page's event tabs", () => {
     expect(document.activeElement).toBe(ceremony);
     // Passing over a tab chose nothing and drew nothing new.
     expect(chosen).toEqual([]);
-    expect(document.querySelectorAll("tbody > tr")).toHaveLength(rowsOf(THREE, 0));
+    expect(rangeTotal()).toBe(rowsOf(THREE, 0));
 
     await userEvent.keyboard("{ArrowRight}{Enter}");
     expect(reception!.getAttribute("aria-selected")).toBe("true");
@@ -309,9 +362,7 @@ describe("the RSVP page's event tabs", () => {
     expect(getComputedStyle(reception!).fontWeight).toBe("500");
     expect(getComputedStyle(ceremony!).color).toBe(probe("text-text-muted", "color"));
     expect(getComputedStyle(ceremony!).fontWeight).toBe("400");
-    await vi.waitFor(() =>
-      expect(document.querySelectorAll("tbody > tr")).toHaveLength(rowsOf(THREE, 1)),
-    );
+    await vi.waitFor(() => expect(rangeTotal()).toBe(rowsOf(THREE, 1)));
     expect(eventPanel().getAttribute("aria-labelledby")).toBe(reception!.id);
 
     await userEvent.keyboard("{ArrowRight}");
@@ -433,8 +484,8 @@ describe("the RSVP table's sort heads", () => {
 
     // Nothing sorted: the API's order, which the surname check below must
     // fail, and no head claims an order. Both heads offer one.
-    expect(surnames(40).every(Boolean)).toBe(true);
-    expect(sortedBy(surnames(40), 1)).toBe(false);
+    expect((await surnames(40)).every(Boolean)).toBe(true);
+    expect(sortedBy(await surnames(40), 1)).toBe(false);
     expect(head("Guest").hasAttribute("aria-sort")).toBe(false);
     expect(head("Household").hasAttribute("aria-sort")).toBe(false);
     expect(head("Guest").querySelector("svg.lucide-chevrons-up-down")).not.toBeNull();
@@ -446,13 +497,13 @@ describe("the RSVP table's sort heads", () => {
 
     await userEvent.click(guestButton);
     expect(head("Guest").getAttribute("aria-sort")).toBe("ascending");
-    expect(sortedBy(surnames(40), 1)).toBe(true);
+    expect(sortedBy(await surnames(40), 1)).toBe(true);
     expect(head("Guest").querySelector("svg.lucide-arrow-up")).not.toBeNull();
     expect(head("Household").querySelector("svg.lucide-chevrons-up-down")).not.toBeNull();
 
     await userEvent.click(guestButton);
     expect(head("Guest").getAttribute("aria-sort")).toBe("descending");
-    expect(sortedBy(surnames(40), -1)).toBe(true);
+    expect(sortedBy(await surnames(40), -1)).toBe(true);
     expect(head("Guest").querySelector("svg.lucide-arrow-down")).not.toBeNull();
 
     // The keyboard sorts the other head; only one head says it is sorted.
@@ -461,16 +512,14 @@ describe("the RSVP table's sort heads", () => {
     await userEvent.keyboard("{Enter}");
     expect(head("Household").getAttribute("aria-sort")).toBe("ascending");
     expect(head("Guest").hasAttribute("aria-sort")).toBe(false);
-    const households = [...document.querySelectorAll("tbody > tr > td:nth-child(2)")]
-      .slice(0, 40)
-      .map((td) => td.textContent?.trim());
+    const households = await firstRows(40, (row) =>
+      row.querySelector("td:nth-child(2)")?.textContent?.trim(),
+    );
     expect(sortedBy(households, 1)).toBe(true);
 
     // The sort stays when the event changes.
     await userEvent.click(eventTab("Reception"));
-    await vi.waitFor(() =>
-      expect(document.querySelectorAll("tbody > tr")).toHaveLength(rowsOf(THREE, 1)),
-    );
+    await vi.waitFor(() => expect(rangeTotal()).toBe(rowsOf(THREE, 1)));
     expect(head("Household").getAttribute("aria-sort")).toBe("ascending");
   });
 });
@@ -480,7 +529,7 @@ describe("the RSVP table's stuck head row", () => {
     await page.viewport(1280, 800);
     renderPage(THREE);
     await ready(rowsOf(THREE));
-    const firstRow = document.querySelector("tbody > tr")!.getBoundingClientRect();
+    const firstRow = document.querySelector(ROWS)!.getBoundingClientRect();
     expect(firstRow.bottom).toBeLessThan(innerHeight);
   });
 
@@ -506,7 +555,9 @@ describe("the RSVP table's stuck head row", () => {
     const box = document.querySelector("table")!.parentElement!;
     expect(getComputedStyle(box).overflowX).toBe("clip");
     expect(box.scrollWidth).toBe(box.clientWidth);
-    expect(getComputedStyle(document.querySelector("tbody td")!).position).toBe("static");
+    expect(getComputedStyle(document.querySelector("tr[data-row-key] td")!).position).toBe(
+      "static",
+    );
   });
 
   it("draws stacked rows on a phone, with nothing to scroll sideways", async () => {
@@ -565,11 +616,28 @@ describe("the RSVP table's stuck head row", () => {
 });
 
 describe("the RSVP page on a phone", () => {
-  /** Each stacked row's household, top to bottom. */
-  const households = () =>
-    [...document.querySelectorAll('ul[aria-label^="Replies"] > li [data-name] + span')].map(
-      (el) => el.textContent?.trim() ?? "",
-    );
+  /** A stacked row's household. */
+  const householdOf = (row: Element) =>
+    row.querySelector("[data-name] + span")?.textContent?.trim() ?? "";
+
+  /** The households of the list's first and last stacked rows. The list draws
+   *  only the rows near the screen, so the last is read at the page's end. */
+  async function ends(): Promise<[string, string]> {
+    const at = (index: number) =>
+      document.querySelector(`ul[aria-label^="Replies"] > li[data-index="${index}"]`);
+    window.scrollTo(0, 0);
+    await frames();
+    const first = householdOf(at(0)!);
+    const last = await vi.waitFor(() => {
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      const row = at(rangeTotal() - 1);
+      expect(row).not.toBeNull();
+      return householdOf(row!);
+    });
+    window.scrollTo(0, 0);
+    await frames();
+    return [first, last];
+  }
 
   it("sorts the stacked rows from the bar's select", async () => {
     await page.viewport(390, 844);
@@ -577,15 +645,15 @@ describe("the RSVP page on a phone", () => {
     await ready(rowsOf(THREE));
     const select = within(viewBar()).getByRole("combobox", { name: "Sort guests" });
     await userEvent.selectOptions(select, "household:descending");
-    await vi.waitFor(() => {
-      const names = households();
-      expect(names.length).toBe(rowsOf(THREE));
-      expect(names[0]!.localeCompare(names.at(-1)!)).toBeGreaterThan(0);
+    expect(rangeTotal()).toBe(rowsOf(THREE));
+    await vi.waitFor(async () => {
+      const [first, last] = await ends();
+      expect(first.localeCompare(last)).toBeGreaterThan(0);
     });
     await userEvent.selectOptions(select, "household:ascending");
-    await vi.waitFor(() => {
-      const names = households();
-      expect(names[0]!.localeCompare(names.at(-1)!)).toBeLessThan(0);
+    await vi.waitFor(async () => {
+      const [first, last] = await ends();
+      expect(first.localeCompare(last)).toBeLessThan(0);
     });
   });
 
@@ -593,7 +661,7 @@ describe("the RSVP page on a phone", () => {
     await page.viewport(390, 844);
     renderPage(THREE);
     await ready(rowsOf(THREE));
-    const record = screen.getAllByRole("button", { name: /^Record reply for / })[0]!;
+    const record = await recordButton();
     const guest = record.getAttribute("aria-label")!.replace("Record reply for ", "");
     const row = record.closest("li")!;
     await userEvent.click(record);
@@ -637,7 +705,7 @@ describe("the RSVP page on a phone", () => {
     await page.viewport(1280, 800);
     renderPage(THREE);
     await ready(rowsOf(THREE));
-    const record = screen.getAllByRole("button", { name: /^Record reply for / })[0]!;
+    const record = await recordButton();
     const guest = record.getAttribute("aria-label")!.replace("Record reply for ", "");
     await userEvent.click(record);
     // The trigger holds the value where a narrow panel draws the pills.

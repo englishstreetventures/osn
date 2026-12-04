@@ -15,7 +15,7 @@ import { VENDOR_PORTAL_ORIGIN } from "../src/stack";
 describe("CLOCK_T0", () => {
   const load = (start: string | undefined) => {
     const env: Record<string, string> = { PATH: process.env["PATH"] ?? "" };
-    if (start !== undefined) env["E2E_STRIPE_CLOCK_T0"] = start;
+    if (start !== undefined) env["E2E_REAL_CLOCK_T0"] = start;
     const config = join(import.meta.dirname, "..", "src", "config.ts");
     const script = `const c = await import(${JSON.stringify(config)}); process.stdout.write(JSON.stringify([c.CLOCK_T0, c.CLOCK_T0_ISO]));`;
     return spawnSync("bun", ["-e", script], { env, encoding: "utf8" });
@@ -38,7 +38,7 @@ describe("CLOCK_T0", () => {
     for (const bad of ["", "soon", "1.5", "-3"]) {
       const out = load(bad);
       expect(out.status, bad).not.toBe(0);
-      expect(out.stderr, bad).toContain("E2E_STRIPE_CLOCK_T0");
+      expect(out.stderr, bad).toContain("E2E_REAL_CLOCK_T0");
     }
   });
 });

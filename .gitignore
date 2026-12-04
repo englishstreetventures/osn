@@ -120,6 +120,8 @@ out
 
 .nuxt
 dist
+# The guests-speed timing run's build of the organiser portal (tools/e2e/src/perf-launcher.ts)
+dist-perf
 
 # Gatsby files
 

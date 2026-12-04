@@ -87,6 +87,8 @@ bun run test:e2e:repro       # it, twice, failing unless results.json matches by
                              # (a daily CI job runs it, not pull requests)
 bun run test:e2e:stripe      # one gift flow against a Stripe sandbox (a nightly CI job;
                              # needs STRIPE_TEST_SECRET_KEY and STRIPE_TEST_CONNECTED_ACCOUNT)
+bun run test:e2e:perf        # times the Guests views from a trace on a production build
+                             # (a nightly CI job, record only; gates when run locally)
 bun run test:scripts         # bun tests under scripts/
 bun run --cwd tools/bend check   # Bend: prove every law set, check each model.mjs
 bun run --cwd cire/<pkg> test:mutation --changed  # Stryker on changed lines, cire only

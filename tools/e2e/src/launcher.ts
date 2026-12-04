@@ -17,7 +17,9 @@
  *
  * `launch` is also the run against Stripe's test mode
  * (`src/stripe-test-mode-launcher.ts`), which boots fewer apps, starts
- * `stripe listen` before them and gives cire-api its Stripe settings.
+ * `stripe listen` before them and gives cire-api its Stripe settings, and the
+ * guests-speed timing run (`src/perf-launcher.ts`), which boots fewer apps
+ * and serves the organiser portal from a production build.
  */
 
 import { Database } from "bun:sqlite";
@@ -51,7 +53,14 @@ import {
   type Started,
 } from "./processes";
 import { generateCireArcKey, seedOsn, seedPulse } from "./seed";
-import { API_COMMAND, appDir, appSpecs, baseEnv, type StripeTestModeSettings } from "./stack";
+import {
+  API_COMMAND,
+  appDir,
+  appSpecs,
+  type AppSpec,
+  baseEnv,
+  type StripeTestModeSettings,
+} from "./stack";
 import { startStripeServer, type StripeServer } from "./stripe";
 
 const PACKAGE_DIR = resolve(import.meta.dirname, "..");
@@ -161,12 +170,30 @@ export interface LaunchOptions {
    * `stripe listen` here.
    */
   readonly beforeApps?: (procs: Started[]) => Promise<StripeTestModeSettings>;
+  /**
+   * Rewrites the stack's specs before `apps` picks from them: how an app is
+   * built, started or told its settings. The guests-speed run serves the
+   * organiser portal from a production build here.
+   */
+  readonly specs?: (specs: AppSpec[]) => AppSpec[];
+}
+
+/** The specs one run boots: the stack's, through `options.specs`, then the apps it asks for. */
+export function stackSpecs(
+  cireArc: Parameters<typeof appSpecs>[0],
+  stripeTestMode: StripeTestModeSettings | undefined,
+  options: Pick<LaunchOptions, "apps" | "specs">,
+): AppSpec[] {
+  const all = appSpecs(cireArc, stripeTestMode);
+  return (options.specs ? options.specs(all) : all).filter(
+    (spec) => options.apps === undefined || options.apps.has(spec.name),
+  );
 }
 
 async function bootStack(
   realStart: number,
   procs: Started[],
-  options: Pick<LaunchOptions, "apps" | "beforeApps">,
+  options: Pick<LaunchOptions, "apps" | "beforeApps" | "specs">,
 ): Promise<void> {
   const env = baseEnv(process.env, realStart);
 
@@ -179,9 +206,7 @@ async function bootStack(
   seedPulse(DB_FILES.pulse);
 
   const stripeTestMode = options.beforeApps ? await options.beforeApps(procs) : undefined;
-  const specs = appSpecs(cireArc, stripeTestMode).filter(
-    (spec) => options.apps === undefined || options.apps.has(spec.name),
-  );
+  const specs = stackSpecs(cireArc, stripeTestMode, options);
   const start = (spec: (typeof specs)[number]): Started => {
     say(`starting ${spec.name}`);
     const proc = startProcess({

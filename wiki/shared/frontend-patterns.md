@@ -658,8 +658,8 @@ browser tier, with and without `emulateMedia({ forcedColors: "active" })`
 
 ### A long list drawn near the screen keeps rows by key, and moves the page itself
 
-A list of hundreds of rows that each mount a table — the households and the
-guest editor's cards in `cire/host` — draws only the rows near the screen, through
+A list of hundreds of rows — the households, the guest editor's cards and the
+RSVP replies in `cire/host` — draws only the rows near the screen, through
 [`createWindowList`](../../cire/host/src/lib/window-list.ts) on
 `@tanstack/solid-virtual` with the window as the scroller. The library hands
 back items by index and leaves the rest to the caller; each of these went
@@ -742,6 +742,32 @@ wrong once on the way to the households, and the helper handles it:
   [`WindowedRows`](../../cire/host/src/lib/windowed-rows.tsx) draws the box and
   the screen reader's range line for both lists, so they say and print the
   same; each row draws its own element, placed by `WINDOW_ROW`.
+- **A table's rows flow between spacers.** A `<tr>` placed `absolute` leaves
+  the table's column layout, so the RSVP table draws its rows in flow inside
+  the `<tbody>`, the list's box, with a spacer row before each drawn row as tall
+  as the rows not drawn above it and one after the last
+  ([`flowSpacing`](../../cire/host/src/lib/windowed-rows.tsx); `place` returns
+  each row's `end` for it). A spacer under half a pixel is not drawn: the
+  browser lays boxes out in 1/64px steps. Pass the spacer's height as an
+  accessor: a `<Show>` child that reads it once draws its first height for
+  good. The stacked list uses the same flow, so both work alike, and the box's
+  border is read through `clientTop`, so rows start inside it.
+- **An editor opened in the list is no typical row.** It takes its own guess
+  (`guessItem`), never fits the shared estimate, and neither does any pinned
+  row; first measured below the stack's foot, a pinned row grows at its foot
+  and never moves the page, whichever way the page was going.
+- **Draw copies of store rows.** A store written by `reconcile` keyed by a field
+  the rows lack writes them in place by position; a row object kept to draw
+  would then show another row's arrays. Copy each row, compare the copies'
+  text, and keep the old object (and its element) when nothing changed.
+- **A view whose own controls move the page holds the reader itself.** Without
+  `inPlace`, a change that is not a search, filter, sort or switch of list — an
+  editor opening, closing or moving, a save, a read that drops a row — reads
+  the row across the stack's foot before the rows redraw and moves the page by
+  however far it went (`WindowedReplies` in `RsvpView.tsx`). A second change in
+  the same flush (the read, then the editor it closes) keeps the first place.
+  Batch the writes that open an editor, so the old editor never redraws with
+  the new fields before it closes.
 - **Measure nothing for print.** Print reads no place from the library, and
   each row measured makes the library place every row after it again: 300 rows
   measured one at a time is 300 passes over the list before the print dialog

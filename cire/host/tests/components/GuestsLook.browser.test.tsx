@@ -55,7 +55,7 @@ import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
-import { revealWhere } from "../test-support/reveal";
+import { rangeTotal, revealWhere } from "../test-support/reveal";
 
 const DIR = "__screenshots__/GuestsLook.browser.test.tsx";
 const SIZES = [
@@ -87,6 +87,14 @@ const frames = (n = 2) =>
     step(n);
   });
 
+/** A guest row: a table row on a wide panel, a block on a narrow one. The
+ *  list draws only the replies near the screen, between spacers that are no
+ *  guest's, and an open editor is a table row of its own. */
+const REPLY =
+  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
+/** How many guests the first event, the one the page opens on, lists. */
+const FIRST_EVENT = RSVPS_300.events[0]!.guests.length + RSVPS_300.events[0]!.unresponded.length;
+
 async function open(sub: string, width: number, height: number, theme: string) {
   document.documentElement.dataset.theme = theme;
   await page.viewport(width, height);
@@ -98,20 +106,16 @@ async function open(sub: string, width: number, height: number, theme: string) {
   });
   renderOrganiserPage({ module: "guests", sub });
   const marker =
-    sub === "list"
-      ? "[data-household-bar]"
-      : sub === "edit"
-        ? "[data-card-head]"
-        : 'tbody > tr, ul[aria-label^="Replies"] > li';
-  // The household list and the editor's cards draw only those near the
-  // screen: each is in once a few are drawn and the page is as long as all
-  // 300.
+    sub === "list" ? "[data-household-bar]" : sub === "edit" ? "[data-card-head]" : REPLY;
+  // Each list draws only the rows near the screen: it is in once a few are
+  // drawn, the read is done, and it holds them all — the page as long as all
+  // 300 households, or the replies' screen-reader line naming every guest.
   const drawn = () =>
-    sub === "list" || sub === "edit"
-      ? document.querySelectorAll(marker).length > 2 &&
-        document.querySelector("[aria-busy=true]") === null &&
-        document.documentElement.scrollHeight > 10 * innerHeight
-      : document.querySelectorAll(marker).length >= 20;
+    document.querySelectorAll(marker).length > 2 &&
+    document.querySelector("[aria-busy=true]") === null &&
+    (sub === "list" || sub === "edit"
+      ? document.documentElement.scrollHeight > 10 * innerHeight
+      : rangeTotal() === FIRST_EVENT);
   await vi.waitFor(
     () => {
       if (!drawn()) throw new Error("not drawn");
@@ -164,16 +168,16 @@ describe.runIf(import.meta.env.VITE_GUESTS_LOOK === "1")("the Guests views, draw
         });
 
         // A row with the longest names: a plus-one brought by a guest with
-        // the 35-letter surname, as the RSVP page draws it.
-        const rows = [
-          ...document.querySelectorAll<HTMLElement>('tbody > tr, ul[aria-label^="Replies"] > li'),
-        ];
-        const long =
-          rows.find(
-            (row) =>
-              row.textContent?.includes("Maximilian-Alexander") &&
-              row.textContent.includes("Wolfeschlegel"),
-          ) ?? rows.find((row) => row.textContent?.includes("Wolfeschlegel"))!;
+        // the 35-letter surname, as the RSVP page draws it. The list draws
+        // only the replies near the screen: scroll to it.
+        const long = await revealWhere(
+          (row) =>
+            row.textContent?.includes("Maximilian-Alexander") === true &&
+            row.textContent.includes("Wolfeschlegel"),
+          REPLY,
+        ).catch(() =>
+          revealWhere((row) => row.textContent?.includes("Wolfeschlegel") === true, REPLY),
+        );
         await bringUnderStack(long);
         const r = long.getBoundingClientRect();
         await shot(`crop-longname-rsvp-${width}-${theme}`, {
@@ -185,10 +189,12 @@ describe.runIf(import.meta.env.VITE_GUESTS_LOOK === "1")("the Guests views, draw
 
         // A plus-one brought by a guest with the longest surname: the row that
         // has to say whose plus-one they are.
-        const plusOne = rows.find(
+        const plusOne = await revealWhere(
           (row) =>
-            row.textContent?.includes("Plus-one of") && row.textContent.includes("Wolfeschlegel"),
-        )!;
+            row.textContent?.includes("Plus-one of") === true &&
+            row.textContent.includes("Wolfeschlegel"),
+          REPLY,
+        );
         await bringUnderStack(plusOne);
         const p = plusOne.getBoundingClientRect();
         await shot(`crop-plusone-rsvp-${width}-${theme}`, {
@@ -199,10 +205,13 @@ describe.runIf(import.meta.env.VITE_GUESTS_LOOK === "1")("the Guests views, draw
         });
 
         // The status column: six rows of replies, as they read down the page.
-        const first = rows[12]!;
+        const first = await revealWhere(12, REPLY);
         await bringUnderStack(first);
         const top = first.getBoundingClientRect().top;
-        const bottom = rows[18]!.getBoundingClientRect().bottom;
+        const last = [...document.querySelectorAll<HTMLElement>(REPLY)].find(
+          (row) => row.dataset.index === "18",
+        )!;
+        const bottom = last.getBoundingClientRect().bottom;
         const head = [...document.querySelectorAll("thead th")].find((th) =>
           th.textContent?.trim().toLowerCase().startsWith("status"),
         );

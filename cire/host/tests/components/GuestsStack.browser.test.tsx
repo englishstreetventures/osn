@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, screen, within } from "@solidjs/testing-library";
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -68,7 +68,13 @@ import "../../src/styles/global.css";
  * drew at each width. All are gitignored.
  */
 
-const { authFetch } = vi.hoisted(() => ({ authFetch: vi.fn() }));
+const { authFetch, changeRows } = vi.hoisted(() => ({
+  authFetch: vi.fn(),
+  /** What the RSVP table's read of the rows a guest changed answers; null by default. */
+  changeRows: {
+    value: null as null | { markSeq: number; rows: { guestId: string; eventId: string | null }[] },
+  },
+}));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("@shared/toast", () => ({
   toast: { success: () => {}, error: () => {}, info: () => {} },
@@ -86,7 +92,7 @@ vi.mock("../../src/lib/api", async (importOriginal) => ({
 }));
 vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/rsvp-changes")>()),
-  fetchRsvpChangeRows: async () => null,
+  fetchRsvpChangeRows: async () => changeRows.value,
   markRsvpChangesSeen: async () => {},
 }));
 vi.mock("../../src/lib/osn", () => ({
@@ -102,6 +108,8 @@ vi.mock("@cire/invite-designs", () => ({
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache } from "../../src/lib/guests-store";
 import { __resetHouseholdsCache } from "../../src/lib/households-store";
+import { filterRows, mergeRows, sortRows } from "../../src/lib/rsvp-filter";
+import { __resetRsvpsCache } from "../../src/lib/rsvps-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import {
   type PageOptions,
@@ -111,7 +119,7 @@ import {
   topBar,
 } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
-import { revealWhere } from "../test-support/reveal";
+import { everyDrawn, rangeTotal, revealWhere } from "../test-support/reveal";
 
 const SIZES = [
   [1280, 800],
@@ -234,9 +242,9 @@ function render(opts: PageOptions, routes: PageRoutes = FULL) {
 }
 
 /**
- * Wait until the tab on screen has drawn its list. The household list and the
- * editor's cards draw only those near the screen, so each is in once a few
- * are drawn, the read is no longer busy, and the page is as long as all 300.
+ * Wait until the tab on screen has drawn its list. Each list draws only the
+ * rows near the screen, so each is in once a few are drawn, the read is no
+ * longer busy, and the page is as long as the whole list.
  */
 async function loaded(sub: string) {
   const selector =
@@ -244,13 +252,11 @@ async function loaded(sub: string) {
       ? "[data-household-bar]"
       : sub === "edit"
         ? "[data-card-head]"
-        : 'tbody > tr, ul[aria-label^="Replies"] > li';
+        : "[data-row-key]";
   const drawnEnough = () =>
-    sub === "list" || sub === "edit"
-      ? document.querySelectorAll(selector).length > 2 &&
-        document.querySelector("[aria-busy=true]") === null &&
-        document.documentElement.scrollHeight > 10 * innerHeight
-      : document.querySelectorAll(selector).length > 20;
+    document.querySelectorAll(selector).length > 2 &&
+    document.querySelector("[aria-busy=true]") === null &&
+    document.documentElement.scrollHeight > 10 * innerHeight;
   await vi.waitFor(() => expect(drawnEnough()).toBe(true), { timeout: 10_000 });
   await document.fonts.ready;
   await frames();
@@ -808,6 +814,9 @@ describe("the Guests views' bar icon buttons", () => {
 
 describe("moving within the stack", () => {
   const searchbox = () => within(viewBar()).getByRole("searchbox");
+  /** The guests' rows the table has drawn: it draws only those near the
+   *  screen, between spacer rows that are no guest's. */
+  const guestRows = () => document.querySelectorAll("tbody > tr[data-row-key]");
 
   it("brings a long search result back to the foot of the stack, focus kept", async () => {
     await page.viewport(1280, 800);
@@ -820,8 +829,13 @@ describe("moving within the stack", () => {
     // A surname a twelfth of the list carries: far more than a screen of rows.
     await userEvent.fill(box, "Sharma");
     await frames();
-    const rows = document.querySelectorAll("tbody > tr");
-    expectPass("search deep: more than a screen of rows is left", rows.length > 20);
+    const rows = guestRows();
+    // The table body stands for every row left, drawn or not.
+    expectPass(
+      "search deep: more than a screen of rows is left",
+      rect(document.querySelector("tbody")!).height > innerHeight,
+      `${rangeTotal()} rows`,
+    );
     const headFoot = rect(document.querySelector("thead th")!).bottom;
     expectPass(
       "search deep: the first row sits at the stack's foot",
@@ -849,8 +863,12 @@ describe("moving within the stack", () => {
     // One household's code: a row or two, far shorter than the page was.
     await userEvent.fill(searchbox(), GUESTS_300[200]!.publicId);
     await frames();
-    const rows = document.querySelectorAll("tbody > tr");
-    expectPass("search short: a few rows are left", rows.length > 0 && rows.length < 6);
+    const rows = guestRows();
+    expectPass(
+      "search short: a few rows are left",
+      rows.length > 0 && rangeTotal() < 6,
+      `${rangeTotal()} rows`,
+    );
     expectPass(
       "search short: the first row is not under the stack",
       rect(rows[0]!).top >= rect(document.querySelector("thead th")!).bottom - 1,
@@ -880,15 +898,18 @@ describe("moving within the stack", () => {
       const target = control();
       await userEvent.click(target);
       await frames();
-      const rows = document.querySelectorAll("tbody > tr");
+      const rows = guestRows();
       const headFoot = rect(document.querySelector("thead th")!).bottom;
       const first = rect(rows[0]!).top;
       expectPass(`${what}: the first row is not under the stack`, first >= headFoot - 1);
       // Where more than a screen of rows is left, the first sits at the foot.
+      // How many are left is what the table's screen-reader line names: it
+      // draws only the rows near the screen.
+      const left = rangeTotal();
       expectPass(
         `${what}: the first row sits at the stack's foot`,
-        rows.length <= 20 || Math.abs(first - headFoot) <= 1,
-        `${first} vs ${headFoot}, ${rows.length} rows`,
+        left <= 20 || Math.abs(first - headFoot) <= 1,
+        `${first} vs ${headFoot}, ${left} rows`,
       );
       expectPass(`${what}: focus stays on the control pressed`, document.activeElement === target);
     });
@@ -1689,13 +1710,16 @@ describe("a long list draws near the screen", () => {
         await panelTo(target);
         await whenStill();
         const moved = stop();
-        // Measured from where the household sat before the width changed,
-        // which is up to a pixel to one side of the foot by construction: a
-        // fraction of a pixel of re-wrap on top of that is no jump.
-        const from = moved[0] ?? 0;
+        // The start is up to a pixel off the foot by design (the scroll is
+        // whole pixels), and the rows settle a fraction of a pixel as the
+        // layout changes, so a frame passes within a pixel of the foot or of
+        // where household 120 stood before the panel moved; the start itself
+        // within a pixel of the foot.
+        const before = moved[0] ?? Number.NaN;
         expectPass(
           `place ${layout}, ${side}: household 120 is first under the stack on every frame`,
-          moved.every((m) => Math.abs(m - from) <= 1),
+          Math.abs(before) <= 1 &&
+            moved.every((m) => Math.abs(m) <= 1 || Math.abs(m - before) <= 1),
           moved.join(", "),
         );
         const group = household(120);
@@ -2597,11 +2621,1341 @@ describe("the editor's cards draw near the screen", () => {
   });
 });
 
+// ── The replies draw near the screen ─────────────────────────────────────────
+/**
+ * The RSVP table, and the stacked replies on a phone, draw only the guests
+ * near the screen, as the households and the editor's cards do
+ * (`src/lib/window-list.ts`, `cire/host/DESIGN.md` §Long lists draw near the
+ * screen) — but in the page's flow, between spacer rows, since a table row
+ * cannot be placed with `top`. Each case is one way that goes wrong: too much
+ * drawn; a gap, an overlap or a spacer the wrong size; the end out of reach;
+ * columns that move; a page that changes length as rows are measured; focus
+ * dropped or stopped at the drawn edge; the reply editor jumping, lost with
+ * what was typed, or out of the Tab order; focus not back on the reply after
+ * Save or Cancel, or taken from a host who has moved on; a search landing on
+ * the wrong row; another event's sizes reused; a jump scrolling up; "New"
+ * lost on a row not drawn; a print missing guests; a screen reader left not
+ * knowing there is more, or told the wrong row numbers.
+ */
+describe("the replies draw near the screen", () => {
+  const EVENT = RSVPS_300.events[0]!;
+  const OTHER = RSVPS_300.events[1]!;
+  /** Event 0's replies in the order the view lists them. */
+  const ORDER = mergeRows(EVENT);
+  const keyOf = (i: number, event = EVENT, order = ORDER) =>
+    `${event.id}/${order[i]?.guestId ?? "none"}`;
+  const ROW = "[data-row-key]:not([data-row-key$='/editor'])";
+  /** The guests drawn, in page order. */
+  const replies = () => [...document.querySelectorAll<HTMLElement>(ROW)];
+  /** Guest `i` of event 0, if it is drawn. */
+  const reply = (i: number) => document.querySelector<HTMLElement>(`[data-row-key="${keyOf(i)}"]`);
+  /** Where a drawn guest is in event 0's list. */
+  const indexOf = (row: Element) =>
+    ORDER.findIndex((r) => `${EVENT.id}/${r.guestId}` === row.getAttribute("data-row-key"));
+  const editorRow = () => document.querySelector<HTMLElement>("[data-row-key$='/editor']");
+  /** The box the replies are drawn in: the table's body, or the stacked list. */
+  const box = () =>
+    document.querySelector<HTMLElement>("tbody") ??
+    document.querySelector<HTMLElement>("ul[aria-label^='Replies']")!;
+  const spacers = () => [...box().querySelectorAll<HTMLElement>(":scope > [data-spacer]")];
+  const replyButton = (row: Element) =>
+    row.querySelector<HTMLElement>("[aria-label*=' reply for ']")!;
+  const compactNow = () => document.querySelector("tbody") === null;
+  /** The line the replies stick under: the top bar, the view bar and, in the table, its head row. */
+  const replyLine = () =>
+    cssPx(
+      compactNow()
+        ? "calc(var(--chrome-h) + var(--bar-h, 0px))"
+        : "calc(var(--chrome-h) + var(--bar-h, 0px) + var(--rsvp-head-h, 0px))",
+      box().closest("[role=tabpanel]")!,
+    );
+  const nameIn = (row: Element) => row.querySelector("[data-name]")?.textContent?.trim() ?? "";
+  const searchbox = () => within(viewBar()).getByRole("searchbox");
+
+  /** Wait until the page and the guests drawn hold still for 12 frames. */
+  async function repliesStill() {
+    let last = "";
+    let same = 0;
+    for (let i = 0; i < 120 && same < 12; i += 1) {
+      await frames(1);
+      const now = `${scrollY}|${[...box().children]
+        .map((r) => `${r.getAttribute("data-row-key") ?? "s"}@${rect(r).top}`)
+        .join()}`;
+      same = now === last ? same + 1 : 0;
+      last = now;
+    }
+  }
+
+  /** Scroll until guest `i` is drawn, then put its top `below` px under the stack's foot. */
+  async function bringReply(i: number, below = 0): Promise<HTMLElement> {
+    const row = await revealWhere((r) => r.getAttribute("data-row-key") === keyOf(i), ROW);
+    window.scrollTo(0, scrollY + rect(row).top - replyLine() - below);
+    await repliesStill();
+    return reply(i)!;
+  }
+
+  /** Whether each child of the box, rows and spacers, starts where the one before ends. */
+  const flowing = () => {
+    const kids = [...box().children];
+    return kids.slice(1).every((r, i) => Math.abs(rect(r).top - rect(kids[i]!).bottom) <= 1);
+  };
+  const flowEdges = () =>
+    [...box().children]
+      .map((r) => `${r.getAttribute("data-row-key") ?? "spacer"}: ${rect(r).top}–${rect(r).bottom}`)
+      .join(", ");
+
+  async function openRsvps(width: number, height: number, canEdit = true) {
+    await page.viewport(width, height);
+    render({ module: "guests", sub: "rsvps", canEdit });
+    await loaded("rsvps");
+  }
+
+  /**
+   * The replies drawn, the host away on Households and back: the view reads
+   * the replies again on its return, and that read is held until `release`,
+   * which answers with `body` or, without one, with the fixture. `before`
+   * runs while the host is away.
+   */
+  async function viaHeldRead(width: number, height: number, before?: () => void) {
+    await page.viewport(width, height);
+    routeFetch(authFetch, FULL);
+    const routed = authFetch.getMockImplementation()!;
+    let reads = 0;
+    let release: (body?: unknown) => void = () => {};
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const path = String(input).split("?")[0]!;
+      if (path.endsWith("/rsvps") && (init?.method ?? "GET") === "GET") {
+        reads += 1;
+        if (reads === 2) {
+          const body = await new Promise<unknown>((done) => (release = done));
+          if (body !== undefined) return new Response(JSON.stringify(body), { status: 200 });
+        }
+      }
+      return routed(input, init);
+    });
+    const shell = renderOrganiserPage({ module: "guests", sub: "rsvps" });
+    await loaded("rsvps");
+    shell.setSub("list");
+    await loaded("list");
+    before?.();
+    shell.setSub("rsvps");
+    await loaded("rsvps");
+    await vi.waitFor(() => expect(reads).toBe(2));
+    return { release: (body?: unknown) => release(body), reads: () => reads };
+  }
+
+  /**
+   * Answer a reply's PUT with the stored row, as the API does; `holdNext`
+   * holds the next one, and `nextPut` settles once the next one is sent.
+   * With `"nothing"`, a PUT is answered `{}`, which the view cannot patch a
+   * row from, so it reads the replies again.
+   */
+  function answerPuts(answer: "row" | "nothing" = "row") {
+    const routed = authFetch.getMockImplementation()!;
+    const puts: string[] = [];
+    let gets = 0;
+    let held: Promise<void> | null = null;
+    let sent: (() => void) | null = null;
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const path = String(input).split("?")[0]!;
+      if (init?.method === "PUT") {
+        puts.push(path);
+        sent?.();
+        sent = null;
+        const pending = held;
+        held = null;
+        if (pending) await pending;
+        if (answer === "nothing") return new Response("{}", { status: 200 });
+        const body = JSON.parse(String(init.body)) as { status: string };
+        const guestId = decodeURIComponent(/\/guests\/([^/]+)\/rsvps\//.exec(path)![1]!);
+        return new Response(
+          JSON.stringify({
+            rsvp: {
+              guestId,
+              status: body.status,
+              dietary: "",
+              dietaryPresets: [],
+              consentSource: "organiser_attested",
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (path.endsWith("/rsvps")) gets += 1;
+      return routed(input, init);
+    });
+    return {
+      puts,
+      gets: () => gets,
+      nextPut: () => new Promise<void>((done) => (sent = done)),
+      holdNext: () => {
+        let release: () => void = () => {};
+        held = new Promise<void>((done) => (release = done));
+        return release;
+      },
+    };
+  }
+
+  /** Open guest `row`'s editor, pick `status`, and wait for the form. */
+  async function chooseStatus(row: Element, status: string) {
+    replyButton(row).click();
+    const select = await vi.waitFor(() => screen.getByRole("combobox", { name: "Status" }));
+    await userEvent.selectOptions(select, status);
+  }
+
+  beforeEach(() => {
+    __resetRsvpsCache();
+    changeRows.value = null;
+  });
+  afterEach(() => {
+    __resetRsvpsCache();
+  });
+
+  // ── R1 ──
+  for (const [label, width, height, canEdit] of [
+    ["1280, editor", 1280, 800, true],
+    ["1280, viewer", 1280, 800, false],
+    ["390", 390, 844, true],
+  ] as const) {
+    it(`at ${label}: draws a screen's worth of the replies, with the editor open too`, async () => {
+      await openRsvps(width, height, canEdit);
+      const elements = () => box().querySelectorAll("*").length;
+      virtual[`rsvps ${label}`] = { households: replies().length, nodes: elements() };
+      expectPass(
+        `rsvps near ${label}: the page is as long as the whole list`,
+        document.documentElement.scrollHeight > 10 * innerHeight,
+      );
+      const check = (when: string) => {
+        expectPass(
+          `rsvps near ${label} ${when}: at most 40 guests are drawn`,
+          replies().length > 2 && replies().length <= 40,
+          `${replies().length}`,
+        );
+        expectPass(
+          `rsvps near ${label} ${when}: fewer than 1,200 elements are drawn`,
+          elements() < 1200,
+          `${elements()}`,
+        );
+      };
+      check("at first");
+      if (!canEdit) return;
+      replyButton(replies()[2]!).click();
+      await vi.waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save reply" })).toBeTruthy(),
+      );
+      await repliesStill();
+      check("with the editor open");
+    });
+  }
+
+  // ── R2, R3, R5 ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: lays the replies edge to edge, each spacer the size of the rows it stands for`, async () => {
+      await openRsvps(width, height);
+      // Every guest drawn once, so each one's height is known and the list
+      // has measured them all.
+      const heights = new Map<string, number>();
+      await everyDrawn((row) => {
+        heights.set(row.getAttribute("data-row-key")!, rect(row).height);
+      }, ROW);
+      expectPass(
+        `rsvps flow ${width}: every guest was drawn on the way down`,
+        heights.size === ORDER.length,
+        `${heights.size} of ${ORDER.length}`,
+      );
+      const before = (i: number) =>
+        ORDER.slice(0, i).reduce((sum, _, j) => sum + (heights.get(keyOf(j)) ?? Number.NaN), 0);
+      const total = before(ORDER.length);
+      // Where the rows start and end in the box: its first child's top (a
+      // spacer or a row) and its last child's foot, inside any border it has.
+      const start = () => rect(box().firstElementChild!).top;
+      const end = () => rect(box().lastElementChild!).bottom;
+      for (const [where, y] of [
+        ["top", 0],
+        ["half", document.documentElement.scrollHeight / 2],
+        ["end", document.documentElement.scrollHeight],
+      ] as const) {
+        window.scrollTo(0, y);
+        await repliesStill();
+        expectPass(`rsvps flow ${width} ${where}: rows and spacers meet`, flowing(), flowEdges());
+        const foot = replyLine();
+        const covered = spacers().every(
+          (s) =>
+            rect(s).bottom <= Math.max(foot, rect(box()).top) + 1 || rect(s).top >= innerHeight - 1,
+        );
+        expectPass(
+          `rsvps flow ${width} ${where}: no spacer shows in the window`,
+          covered,
+          flowEdges(),
+        );
+        const first = replies()[0]!;
+        const i = indexOf(first);
+        expectPass(
+          `rsvps flow ${width} ${where}: the first guest drawn sits as far down as the guests before it are tall`,
+          Math.abs(rect(first).top - start() - before(i)) <= 1,
+          `${rect(first).top - start()} vs ${before(i)} (guest ${i})`,
+        );
+        expectPass(
+          `rsvps flow ${width} ${where}: the box is as tall as every guest`,
+          Math.abs(end() - start() - total) <= 1,
+          `${end() - start()} vs ${total}`,
+        );
+      }
+    });
+
+    it(`at ${width}: draws the last guest on screen at the end, nothing after it`, async () => {
+      await openRsvps(width, height);
+      window.scrollTo(0, document.documentElement.scrollHeight);
+      await repliesStill();
+      const last = reply(ORDER.length - 1);
+      expectPass(`rsvps end ${width}: the last guest is drawn`, last !== null);
+      expectPass(
+        `rsvps end ${width}: the last guest is on screen`,
+        last !== null && rect(last).bottom <= innerHeight + 1 && rect(last).top >= replyLine() - 1,
+      );
+      expectPass(
+        `rsvps end ${width}: nothing is drawn after the last guest`,
+        last?.nextElementSibling === null,
+        `${last?.nextElementSibling?.outerHTML.slice(0, 80)}`,
+      );
+      if (width !== 1280) return;
+      const th = document.querySelector<HTMLElement>("thead th")!;
+      expectPass(
+        "rsvps end 1280: the head row holds at the view bar's foot, painted",
+        Math.abs(rect(th).top - rect(viewBar()).bottom) <= 1 && onTop(th),
+      );
+      const head = rect(document.querySelector("thead tr")!).height;
+      const token = cssPx("var(--rsvp-head-h)");
+      expectPass(
+        "rsvps end 1280: the head row is --rsvp-head-h tall",
+        token > 0 && Math.abs(head - token) <= 0.5,
+        `${head} vs ${token}`,
+      );
+    });
+
+    it(`at ${width}: is as long before its guests are measured as after`, async () => {
+      await openRsvps(width, height);
+      const laidOut = document.documentElement.scrollHeight;
+      await everyDrawn(() => {}, ROW);
+      const after = document.documentElement.scrollHeight;
+      expectPass(
+        `rsvps length ${width}: within 2% of the length once every guest is measured`,
+        Math.abs(after - laidOut) / after < 0.02,
+        `${laidOut} vs ${after}`,
+      );
+    });
+  }
+
+  // ── R4 ──
+  it("at 1280: keeps each column its share of the table, top to end and after a search", async () => {
+    await openRsvps(1280, 800);
+    const shares = () => {
+      const table = rect(document.querySelector("table")!).width;
+      return [...document.querySelectorAll("thead th")]
+        .map((th) => (rect(th).width / table).toFixed(3))
+        .join();
+    };
+    const top = shares();
+    for (const y of [
+      document.documentElement.scrollHeight / 2,
+      document.documentElement.scrollHeight,
+    ]) {
+      window.scrollTo(0, y);
+      await repliesStill();
+      expectPass(
+        "rsvps columns: hold as the page scrolls",
+        shares() === top,
+        `${shares()} vs ${top}`,
+      );
+    }
+    await userEvent.fill(searchbox(), "Wolfeschlegelsteinhausenbergerdorff");
+    await repliesStill();
+    expectPass("rsvps columns: hold after a search", shares() === top, `${shares()} vs ${top}`);
+  });
+
+  // ── R6 ──
+  it("at 1280: keeps focus on a reply button whose guest scrolls away", async () => {
+    await openRsvps(1280, 800);
+    const row = await bringReply(150, 200);
+    const button = replyButton(row);
+    button.focus({ preventScroll: true });
+    window.scrollBy(0, 4 * innerHeight);
+    await repliesStill();
+    expectPass(
+      "rsvps focus: the reply button keeps focus four screens away",
+      document.activeElement === button && button.isConnected,
+    );
+  });
+
+  // ── R7 ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: Tab and Shift+Tab walk on past the guests drawn`, async () => {
+      await openRsvps(width, height);
+      await bringReply(150);
+      const drawnNow = replies().map(indexOf);
+      const lastIndex = Math.max(...drawnNow);
+      replyButton(reply(lastIndex)!).focus({ preventScroll: true });
+      await frames();
+      expectPass(`rsvps tab ${width}: focus draws the next guest`, reply(lastIndex + 1) !== null);
+      await userEvent.keyboard("{Tab}");
+      await frames();
+      expectPass(
+        `rsvps tab ${width}: Tab lands on the next guest's reply`,
+        document.activeElement === (reply(lastIndex + 1) && replyButton(reply(lastIndex + 1)!)),
+        `${document.activeElement?.getAttribute("aria-label")}`,
+      );
+      await bringReply(300);
+      const firstIndex = Math.min(...replies().map(indexOf));
+      replyButton(reply(firstIndex)!).focus({ preventScroll: true });
+      await frames();
+      expectPass(
+        `rsvps shift-tab ${width}: focus draws the guest before`,
+        reply(firstIndex - 1) !== null,
+      );
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await frames();
+      expectPass(
+        `rsvps shift-tab ${width}: Shift+Tab lands on the guest before's reply`,
+        document.activeElement === (reply(firstIndex - 1) && replyButton(reply(firstIndex - 1)!)),
+        `${document.activeElement?.getAttribute("aria-label")}`,
+      );
+      // From a guest at the stack's foot, Shift+Tab reaches one under the
+      // stuck stack, which the page brings out with its focus ring (2px at a
+      // 2px offset) clear of the stack.
+      await bringReply(150);
+      replyButton(reply(150)!).focus({ preventScroll: true });
+      await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+      await frames(2);
+      const ring = rect(document.activeElement!).top - 4;
+      expectPass(
+        `rsvps shift-tab ${width}: the focused reply's ring is below the stuck stack`,
+        ring >= replyLine() - 0.5,
+        `${ring} vs ${replyLine()}`,
+      );
+    });
+  }
+
+  // ── R8 ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: opens the reply editor under its guest, the page still`, async () => {
+      await openRsvps(width, height);
+      const row = await bringReply(100, 120);
+      await frames(1);
+      const top = rect(row).top;
+      const y = scrollY;
+      const tops = everyFrame(() => rect(row).top - top);
+      const scrolls = everyFrame(() => scrollY - y);
+      replyButton(row).click();
+      await frames(13);
+      const moved = tops();
+      const paged = scrolls();
+      expectPass(
+        `rsvps open ${width}: the guest and the page hold on every frame`,
+        moved.every((m) => Math.abs(m) <= 1) && paged.every((m) => Math.abs(m) <= 1),
+        `${moved.join(", ")} / ${paged.join(", ")}`,
+      );
+      const form = screen.getByRole("button", { name: "Save reply" }).closest("form")!;
+      const next = reply(101)!;
+      if (compactNow()) {
+        expectPass(`rsvps open ${width}: the editor is in the guest's block`, row.contains(form));
+        expectPass(
+          `rsvps open ${width}: the next guest starts at the block's foot`,
+          Math.abs(rect(next).top - rect(row).bottom) <= 1,
+        );
+      } else {
+        const editor = editorRow()!;
+        expectPass(
+          `rsvps open ${width}: the editor's row is directly under the guest`,
+          editor !== null &&
+            editor.contains(form) &&
+            Math.abs(rect(editor).top - rect(row).bottom) <= 1,
+        );
+        expectPass(
+          `rsvps open ${width}: the next guest starts at the editor's foot`,
+          editor !== null && Math.abs(rect(next).top - rect(editor).bottom) <= 1,
+        );
+      }
+    });
+  }
+
+  // ── R9 ──
+  it("at 1280: keeps the open editor, and what was typed, wherever the page goes", async () => {
+    await openRsvps(1280, 800);
+    const row = await bringReply(120, 100);
+    replyButton(row).click();
+    const notes = await vi.waitFor(() => screen.getByRole("textbox", { name: "Anything else" }));
+    await userEvent.type(notes, "No onions");
+    const form = notes.closest("form")!;
+    searchbox().focus({ preventScroll: true });
+    window.scrollBy(0, 10 * innerHeight);
+    await repliesStill();
+    window.scrollBy(0, -10 * innerHeight);
+    await repliesStill();
+    expectPass(
+      "rsvps editor kept: the same form, with what was typed",
+      form.isConnected &&
+        screen
+          .getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else" })
+          .value.endsWith("No onions"),
+    );
+  });
+
+  it("at 1280: keeps focus and what was typed in the editor through a read the replies make", async () => {
+    const read = await viaHeldRead(1280, 800);
+    const row = await bringReply(40, 100);
+    replyButton(row).click();
+    const notes = await vi.waitFor(() => screen.getByRole("textbox", { name: "Anything else" }));
+    await userEvent.type(notes, "No onions");
+    read.release();
+    await repliesStill();
+    const now = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Anything else" });
+    expectPass(
+      "rsvps editor through a read: focus stays in the field, with what was typed",
+      document.activeElement === now && now.value.endsWith("No onions"),
+      `${document.activeElement?.tagName} ${now.value}`,
+    );
+  });
+
+  // ── R10 ──
+  it("at 1280: walks Tab into the editor and out to the next guest, also from the last guest drawn", async () => {
+    await openRsvps(1280, 800);
+    for (const which of ["mid-list", "last drawn"] as const) {
+      await bringReply(60, 100);
+      const i = which === "mid-list" ? 60 : Math.max(...replies().map(indexOf));
+      replyButton(reply(i)!).focus({ preventScroll: true });
+      await userEvent.keyboard("{Enter}");
+      const status = await vi.waitFor(() => screen.getByRole("combobox", { name: "Status" }));
+      replyButton(reply(i)!).focus({ preventScroll: true });
+      await userEvent.keyboard("{Tab}");
+      expectPass(
+        `rsvps editor tab ${which}: Tab from the reply goes to Status`,
+        document.activeElement === status,
+        `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+      );
+      screen.getByRole("button", { name: "Cancel" }).focus();
+      await userEvent.keyboard("{Tab}");
+      await frames();
+      const next = reply(i + 1);
+      expectPass(
+        `rsvps editor tab ${which}: Tab from Cancel goes to the next guest's reply`,
+        next !== null && document.activeElement === replyButton(next),
+        `${document.activeElement?.getAttribute("aria-label")}`,
+      );
+      screen.getByRole("button", { name: "Cancel" }).click();
+      await repliesStill();
+    }
+  });
+
+  // ── R11 ──
+  it("at 1280: gives focus back to the guest's reply after Cancel and Save, the page still", async () => {
+    await openRsvps(1280, 800);
+    const net = answerPuts();
+    const row = await bringReply(150, 200);
+    const name = nameIn(row);
+    replyButton(row).click();
+    await vi.waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy());
+    screen.getByRole("button", { name: "Cancel" }).click();
+    await repliesStill();
+    expectPass(
+      "rsvps back: Cancel gives focus to the guest's reply",
+      document.activeElement === replyButton(reply(150)!),
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    await chooseStatus(reply(150)!, "declined");
+    const neighbour = reply(152)!;
+    const getsBefore = net.gets();
+    await frames(1);
+    const y = scrollY;
+    const scrolls = everyFrame(() => scrollY - y);
+    screen.getByRole("button", { name: "Save reply" }).click();
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull());
+    await repliesStill();
+    const paged = scrolls();
+    const saved = reply(150)!;
+    expectPass(
+      "rsvps back: Save gives focus to the guest's reply, now Edit",
+      document.activeElement === replyButton(saved) &&
+        replyButton(saved).getAttribute("aria-label") === `Edit reply for ${name}`,
+      `${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    expectPass(
+      "rsvps back: the saved guest shows the new status",
+      saved.textContent?.includes("Declined") === true,
+    );
+    expectPass(
+      "rsvps back: the page held on every frame of the save",
+      paged.every((m) => Math.abs(m) <= 1),
+      paged.join(", "),
+    );
+    expectPass(
+      "rsvps back: one PUT and no read of the replies",
+      net.puts.length === 1 && net.gets() === getsBefore,
+      `${net.puts.length} PUT, ${net.gets() - getsBefore} GET`,
+    );
+    expectPass(
+      "rsvps back: a guest the save did not touch is the same element",
+      neighbour.isConnected && reply(152) === neighbour,
+    );
+    expectPass("rsvps back: rows and spacers still meet", flowing(), flowEdges());
+  });
+
+  // ── R11 off screen, R20 ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: brings a guest scrolled away back to the stack's foot in one move when its editor closes`, async () => {
+      await openRsvps(width, height);
+      const net = answerPuts();
+      for (const how of ["Cancel", "Save reply"] as const) {
+        const i = how === "Cancel" ? 80 : 90;
+        const row = await bringReply(i, 100);
+        replyButton(row).click();
+        const button = await vi.waitFor(() => screen.getByRole("button", { name: how }));
+        // Off screen, by keyboard: the editor's own button keeps focus, and
+        // the page is three screens on.
+        button.focus({ preventScroll: true });
+        window.scrollBy(0, 3 * innerHeight);
+        await repliesStill();
+        await frames(1);
+        const trail = everyFrame(() => scrollY);
+        await userEvent.keyboard("{Enter}");
+        await vi.waitFor(() => expect(screen.queryByRole("button", { name: how })).toBeNull());
+        await repliesStill();
+        const ys = trail();
+        const moves = ys.slice(1).map((y, k) => y - ys[k]!);
+        const oneWay = moves.every((m) => m <= 0.5) || moves.every((m) => m >= -0.5);
+        expectPass(`rsvps ${how} away ${width}: the page makes one move`, oneWay, ys.join(", "));
+        const back = reply(i)!;
+        expectPass(
+          `rsvps ${how} away ${width}: the guest ends at the stack's foot`,
+          back !== null && Math.abs(rect(back).top - replyLine()) <= 1,
+          `${back ? rect(back).top : "not drawn"} vs ${replyLine()}`,
+        );
+        expectPass(
+          `rsvps ${how} away ${width}: focus is on the guest's reply`,
+          back !== null && document.activeElement === replyButton(back),
+          `${document.activeElement?.getAttribute("aria-label")}`,
+        );
+      }
+      void net;
+    });
+  }
+
+  // ── R12 ──
+  for (const [what, act, expected] of [
+    [
+      "a search",
+      async () => userEvent.fill(searchbox(), "Haddad"),
+      filterRows(ORDER, "Haddad", "all"),
+    ],
+    [
+      "a reply filter",
+      async () => userEvent.click(within(viewBar()).getByRole("radio", { name: /^Declined/ })),
+      filterRows(ORDER, "", "declined"),
+    ],
+    [
+      "a sort",
+      async () =>
+        userEvent.click(
+          within(document.querySelector("thead")!).getByRole("button", { name: /^Guest/ }),
+        ),
+      sortRows(ORDER, { key: "guest", direction: "ascending" }),
+    ],
+  ] as const) {
+    it(`at 1280: lands ${what} made deep at the stack's foot, first match first`, async () => {
+      await openRsvps(1280, 800);
+      await bringReply(300, 40);
+      await act();
+      await repliesStill();
+      const rows = replies();
+      const allowed = new Set(expected.map((r) => `${EVENT.id}/${r.guestId}`));
+      expectPass(
+        `rsvps deep ${what}: every guest drawn matches`,
+        rows.length > 0 && rows.every((r) => allowed.has(r.getAttribute("data-row-key")!)),
+      );
+      expectPass(
+        `rsvps deep ${what}: the first guest drawn is the first match, at the stack's foot`,
+        rows[0] !== undefined &&
+          rows[0].getAttribute("data-row-key") === `${EVENT.id}/${expected[0]!.guestId}` &&
+          Math.abs(rect(rows[0]).top - replyLine()) <= 1,
+        `${rows[0]?.getAttribute("data-row-key")} at ${rows[0] ? rect(rows[0]).top : "-"} vs ${expected[0]!.guestId} at ${replyLine()}`,
+      );
+      expectPass(`rsvps deep ${what}: rows and spacers meet`, flowing(), flowEdges());
+    });
+  }
+
+  it("at 1280: lands another event chosen deep at the stack's foot", async () => {
+    await openRsvps(1280, 800);
+    await bringReply(300, 40);
+    await userEvent.click(
+      within(viewBar()).getByRole("tab", { name: new RegExp(`^${OTHER.name}`) }),
+    );
+    await repliesStill();
+    const first = replies()[0]!;
+    const other = mergeRows(OTHER);
+    expectPass(
+      "rsvps deep event: the other event's first guest is drawn first, at the stack's foot",
+      first.getAttribute("data-row-key") === `${OTHER.id}/${other[0]!.guestId}` &&
+        Math.abs(rect(first).top - replyLine()) <= 1,
+      `${first.getAttribute("data-row-key")} at ${rect(first).top}`,
+    );
+  });
+
+  /**
+   * The guest across the stack's foot, and how far it has moved on each of 20
+   * frames once the page scrolls up `screens` windows. With focus held in it
+   * when it would otherwise leave the drawn rows.
+   */
+  async function scrollRepliesUp(screens = 1): Promise<number[]> {
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await repliesStill();
+    const line = replyLine();
+    const row = replies().find((r) => rect(r).top <= line + 1 && rect(r).bottom > line + 1);
+    if (!row) return [];
+    if (screens > 1) replyButton(row).focus({ preventScroll: true });
+    await frames();
+    const top = rect(row).top;
+    window.scrollBy(0, -screens * innerHeight);
+    const moved: number[] = [];
+    for (let i = 0; i < 20; i += 1) {
+      await frames(1);
+      moved.push(row.isConnected ? Math.round((rect(row).top - top) * 10) / 10 : Number.NaN);
+    }
+    return moved;
+  }
+  const steadyBy = (moved: number[], screens: number) =>
+    moved.length > 0 && moved.every((m) => Math.abs(m - screens * innerHeight) <= 1);
+
+  // ── R13 ──
+  it("at 1280: measures another event's guests afresh, so nothing jumps there", async () => {
+    await openRsvps(1280, 800);
+    await everyDrawn(() => {}, ROW);
+    window.scrollTo(0, 0);
+    await repliesStill();
+    await userEvent.click(
+      within(viewBar()).getByRole("tab", { name: new RegExp(`^${OTHER.name}`) }),
+    );
+    await repliesStill();
+    const moved = await scrollRepliesUp();
+    expectPass(
+      "rsvps other event: the guest at the stack's foot moved by the window's height, every frame",
+      steadyBy(moved, 1),
+      moved.join(", "),
+    );
+  });
+
+  // ── R14 ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: does not jump as the page scrolls up three windows from the end, focus held, searched too`, async () => {
+      await openRsvps(width, height);
+      await everyDrawn(() => {}, ROW);
+      const far = await scrollRepliesUp(3);
+      expectPass(
+        `rsvps scroll up ${width}: the focused guest moved by three windows' height, every frame`,
+        steadyBy(far, 3),
+        far.join(", "),
+      );
+      window.scrollTo(0, 0);
+      await repliesStill();
+      // A search that keeps about half the guests, each measured before it.
+      await userEvent.fill(searchbox(), "o");
+      await repliesStill();
+      const searched = await scrollRepliesUp(3);
+      expectPass(
+        `rsvps scroll up ${width}, searched: the focused guest moved by three windows' height, every frame`,
+        steadyBy(searched, 3),
+        searched.join(", "),
+      );
+    });
+  }
+
+  // ── R15, R15b ──
+  it("at 1280: marks a guest far down New, and scrolls up past guests marked after they were measured, without a jump", async () => {
+    // The change rows name a guest ~400 down and five a window or two above
+    // the end. They arrive with the read made on the host's return, held
+    // until every guest has been measured unmarked.
+    const far = ORDER[400]!;
+    const nearEnd = ORDER.slice(ORDER.length - 30, ORDER.length - 25);
+    const read = await viaHeldRead(1280, 800, () => {
+      changeRows.value = {
+        markSeq: 3,
+        rows: [far, ...nearEnd].map((r) => ({ guestId: r.guestId, eventId: EVENT.id })),
+      };
+    });
+    await everyDrawn(() => {}, ROW);
+    window.scrollTo(0, 0);
+    await repliesStill();
+    read.release();
+    await vi.waitFor(() =>
+      expect(
+        within(viewBar()).getByRole("tab", { name: /changed since you last looked/ }),
+      ).toBeTruthy(),
+    );
+    expectPass("rsvps new: the event's tab says it holds changes", true);
+    const row = await revealWhere(
+      (r) => r.getAttribute("data-row-key") === `${EVENT.id}/${far.guestId}`,
+      ROW,
+    );
+    expectPass(
+      "rsvps new: the far guest's meta line reads New",
+      row.querySelector("[data-meta]")?.textContent?.includes("New") === true,
+    );
+    const moved = await scrollRepliesUp(3);
+    expectPass(
+      "rsvps new: scrolling up past guests marked New moves the focused guest by three windows, every frame",
+      steadyBy(moved, 3),
+      moved.join(", "),
+    );
+  });
+
+  // ── R16 ──
+  it("at 1280: draws every guest for print, in the page's flow, none over another", async () => {
+    await openRsvps(1280, 800);
+    await commands.emulateMedia({ media: "print" });
+    try {
+      window.dispatchEvent(new Event("beforeprint"));
+      await frames();
+      const rows = replies();
+      expectPass(
+        "rsvps print: every guest is drawn",
+        rows.length === ORDER.length,
+        `${rows.length}`,
+      );
+      expectPass(
+        "rsvps print: no spacer is drawn",
+        spacers().every((s) => rect(s).height === 0 || getComputedStyle(s).display === "none"),
+      );
+      expectPass(
+        "rsvps print: each guest starts where the one before ends",
+        rows.slice(1).every((r, i) => Math.abs(rect(r).top - rect(rows[i]!).bottom) <= 1),
+      );
+    } finally {
+      window.dispatchEvent(new Event("afterprint"));
+      await commands.emulateMedia({ media: null });
+    }
+    await repliesStill();
+    expectPass(
+      "rsvps print: a screen's worth again after",
+      replies().length <= 40,
+      `${replies().length}`,
+    );
+  });
+
+  // ── R17 ──
+  it("at 1280: names the guests drawn and how many there are, the editor not counted", async () => {
+    await openRsvps(1280, 800);
+    const line = () => screen.getByText(/^Showing guests /);
+    const read = () => {
+      const m = /^Showing guests (\d+)–(\d+) of (\d+); scroll or Tab for more$/.exec(
+        line().textContent?.trim() ?? "",
+      );
+      return m ? { first: Number(m[1]), last: Number(m[2]), of: Number(m[3]) } : null;
+    };
+    const check = (label: string) => {
+      const got = read();
+      // The run of guests drawn around the screen: a guest kept drawn far
+      // from it (the one the editor is open on, or holding focus) is not.
+      const drawnNow = new Set(replies().map(indexOf));
+      const foot = replyLine();
+      const onScreen = replies().find((r) => rect(r).bottom > foot + 1) ?? replies()[0]!;
+      let low = indexOf(onScreen);
+      let high = low;
+      while (drawnNow.has(low - 1)) low -= 1;
+      while (drawnNow.has(high + 1)) high += 1;
+      const numbers = [low, high];
+      expectPass(
+        `rsvps range ${label}: names the guests drawn, of all of them`,
+        got !== null &&
+          got.of === ORDER.length &&
+          got.first === Math.min(...numbers) + 1 &&
+          got.last === Math.max(...numbers) + 1,
+        `${line().textContent} for ${Math.min(...numbers)}–${Math.max(...numbers)}`,
+      );
+      return got;
+    };
+    const top = check("at the top");
+    expectPass(
+      "rsvps range: is read in place, not announced",
+      line().closest("[aria-live], [role=status], [role=alert]") === null,
+    );
+    const row = await bringReply(10, 60);
+    replyButton(row).click();
+    await vi.waitFor(() =>
+      expect(editorRow() ?? screen.queryByRole("button", { name: "Save reply" })).toBeTruthy(),
+    );
+    check("with the editor open");
+    await bringReply(40, 0);
+    const later = check("past the open editor");
+    expectPass("rsvps range: changes as the page scrolls", later?.first !== top?.first);
+  });
+
+  // ── R18 ──
+  it("at 1280: keeps the open editor and what was typed as the panel goes narrow", async () => {
+    await openRsvps(1280, 800);
+    const row = await bringReply(120, 100);
+    replyButton(row).click();
+    const notes = await vi.waitFor(() => screen.getByRole("textbox", { name: "Anything else" }));
+    await userEvent.type(notes, "No onions");
+    await panelTo(44 * 16);
+    await repliesStill();
+    const laidOut = document.documentElement.scrollHeight;
+    expectPass(
+      "rsvps narrow editor: the stacked replies are drawn",
+      document.querySelector("tbody") === null,
+    );
+    const now = screen.queryByRole<HTMLTextAreaElement>("textbox", { name: "Anything else" });
+    expectPass(
+      "rsvps narrow editor: the editor is open in its guest's block, with what was typed",
+      now !== null && now.value.endsWith("No onions") && now.closest(ROW) !== null,
+    );
+    await everyDrawn(() => {}, ROW);
+    const after = document.documentElement.scrollHeight;
+    expectPass(
+      "rsvps narrow editor: within 2% of the length once every guest is measured",
+      Math.abs(after - laidOut) / after < 0.02,
+      `${laidOut} vs ${after}`,
+    );
+  });
+
+  // ── R19 ──
+  it("at 1280: holds the page as a reply editor opens just after a wheel up", async () => {
+    await openRsvps(1280, 800);
+    const row = await bringReply(200, 300);
+    window.scrollBy(0, -innerHeight / 2);
+    await frames(2);
+    const target = reply(200) ?? row;
+    await frames(1);
+    const top = rect(target).top;
+    const moved = everyFrame(() => rect(target).top - top);
+    replyButton(target).click();
+    await frames(13);
+    const trail = moved();
+    expectPass(
+      "rsvps open after wheel: the guest holds within 2px on every frame",
+      trail.every((m) => Math.abs(m) <= 2),
+      trail.join(", "),
+    );
+  });
+
+  // ── R21, R21b ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: holds the reader's guest when an editor far above moves or a read closes it`, async () => {
+      const read = await viaHeldRead(width, height);
+      // An editor open on guest 20, the host reading guest 60, who opens
+      // their own: the editor moves from above the reader to under them.
+      const above = await bringReply(20, 100);
+      replyButton(above).click();
+      await vi.waitFor(() =>
+        expect(screen.getByRole("button", { name: "Save reply" })).toBeTruthy(),
+      );
+      const reader = await bringReply(60, 100);
+      await frames(1);
+      const top = rect(reader).top;
+      const held = everyFrame(() => rect(reader).top - top);
+      replyButton(reader).click();
+      await frames(13);
+      const trail = held();
+      expectPass(
+        `rsvps editor moves ${width}: the reader's guest holds on every frame as the editor moves to it`,
+        trail.every((m) => Math.abs(m) <= 1),
+        trail.join(", "),
+      );
+      // The editor now on guest 60, the host reading guest 100: the held
+      // read lands without guest 60, which closes its editor.
+      const later = await bringReply(100, 100);
+      await frames(1);
+      const top2 = rect(later).top;
+      const held2 = everyFrame(() => rect(later).top - top2);
+      const gone = ORDER[60]!.guestId;
+      const without = structuredClone(RSVPS_300);
+      const changed = without.events[0]!;
+      changed.guests = changed.guests.filter((g) => g.guestId !== gone);
+      changed.unresponded = changed.unresponded.filter((g) => g.guestId !== gone);
+      read.release(without);
+      await vi.waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull(),
+      );
+      await frames(13);
+      const trail2 = held2();
+      expectPass(
+        `rsvps editor closed by a read ${width}: the reader's guest holds on every frame`,
+        trail2.every((m) => Math.abs(m) <= 1),
+        trail2.join(", "),
+      );
+    });
+  }
+
+  // ── R22 ──
+  it("at 1280: numbers each guest's row for a screen reader, the editor's row counted", async () => {
+    await openRsvps(1280, 800);
+    const table = document.querySelector("table")!;
+    const count = () => Number(table.getAttribute("aria-rowcount"));
+    const indexAttr = (row: Element) => Number(row.getAttribute("aria-rowindex"));
+    expectPass(
+      "rsvps rows: the table counts the head row and every guest",
+      count() === ORDER.length + 1,
+      `${count()}`,
+    );
+    const mid = await bringReply(150, 100);
+    expectPass(
+      "rsvps rows: a guest's row is its number plus the head row",
+      indexAttr(mid) === 152,
+      `${indexAttr(mid)}`,
+    );
+    replyButton(reply(100) ?? (await bringReply(100, 100))).click();
+    await vi.waitFor(() => expect(editorRow()).not.toBeNull());
+    expectPass(
+      "rsvps rows: an open editor's row is counted",
+      count() === ORDER.length + 2,
+      `${count()}`,
+    );
+    expectPass(
+      "rsvps rows: the editor's row follows its guest's",
+      indexAttr(editorRow()!) === 103,
+      `${indexAttr(editorRow()!)}`,
+    );
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await repliesStill();
+    const last = reply(ORDER.length - 1)!;
+    expectPass(
+      "rsvps rows: the last guest's row is the last row, the editor above it counted",
+      indexAttr(last) === count(),
+      `${indexAttr(last)} of ${count()}`,
+    );
+  });
+
+  it("at 390: numbers each guest's block in the set", async () => {
+    await openRsvps(390, 844);
+    const list = document.querySelector("ul[aria-label^='Replies']")!;
+    expectPass("rsvps blocks: the list keeps its list role", list.getAttribute("role") === "list");
+    const mid = await bringReply(150, 100);
+    expectPass(
+      "rsvps blocks: a guest's block says where it is in the set",
+      mid.getAttribute("aria-posinset") === "151" &&
+        mid.getAttribute("aria-setsize") === String(ORDER.length),
+      `${mid.getAttribute("aria-posinset")} of ${mid.getAttribute("aria-setsize")}`,
+    );
+  });
+
+  // ── R23 ──
+  it("at 1280: under No reply, gives focus to the next guest's reply after a save, and none after a wheel", async () => {
+    await openRsvps(1280, 800);
+    const net = answerPuts();
+    await userEvent.click(within(viewBar()).getByRole("radio", { name: /^No reply/ }));
+    await repliesStill();
+    const none = ORDER.filter((r) => r.status === "none");
+    const noReply = (n: number) =>
+      document.querySelector<HTMLElement>(`[data-row-key="${EVENT.id}/${none[n]!.guestId}"]`);
+    const row = await revealWhere(
+      (r) => r.getAttribute("data-row-key") === `${EVENT.id}/${none[30]!.guestId}`,
+      ROW,
+    );
+    window.scrollTo(0, scrollY + rect(row).top - replyLine() - 100);
+    await repliesStill();
+    const reader = noReply(28)!;
+    await chooseStatus(noReply(30)!, "declined");
+    await frames(1);
+    const top = rect(reader).top;
+    const held = everyFrame(() => rect(reader).top - top);
+    screen.getByRole("button", { name: "Save reply" }).click();
+    await vi.waitFor(() => expect(noReply(30)).toBeNull());
+    await repliesStill();
+    const trail = held();
+    expectPass(
+      "rsvps no reply: focus goes to the next guest's reply",
+      noReply(31) !== null && document.activeElement === replyButton(noReply(31)!),
+      `${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    expectPass(
+      "rsvps no reply: the page holds on every frame",
+      trail.every((m) => Math.abs(m) <= 1),
+      trail.join(", "),
+    );
+    // The next save is held, and the host wheels the page before it lands:
+    // focus is theirs, and stays where they left it.
+    await chooseStatus(noReply(31)!, "declined");
+    const release = net.holdNext();
+    screen.getByRole("button", { name: "Save reply" }).click();
+    window.dispatchEvent(new WheelEvent("wheel", { deltaY: 40, bubbles: true }));
+    release();
+    await vi.waitFor(() => expect(noReply(31)).toBeNull());
+    await repliesStill();
+    expectPass(
+      "rsvps no reply: a wheel before the save lands leaves focus off every reply",
+      document.activeElement?.matches("[aria-label*=' reply for ']") !== true,
+      `${document.activeElement?.getAttribute("aria-label")}`,
+    );
+  });
+
+  // ── R24 ──
+  it("at 1280: under No reply, gives focus to the guest now last after the last one is saved", async () => {
+    await openRsvps(1280, 800);
+    answerPuts();
+    await userEvent.click(within(viewBar()).getByRole("radio", { name: /^No reply/ }));
+    await repliesStill();
+    const none = ORDER.filter((r) => r.status === "none");
+    const noReply = (n: number) =>
+      document.querySelector<HTMLElement>(`[data-row-key="${EVENT.id}/${none[n]!.guestId}"]`);
+    const last = none.length - 1;
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await repliesStill();
+    await chooseStatus(noReply(last)!, "declined");
+    screen.getByRole("button", { name: "Save reply" }).click();
+    await vi.waitFor(() => expect(noReply(last)).toBeNull());
+    await repliesStill();
+    expectPass(
+      "rsvps no reply, last saved: focus goes to the reply of the guest now last",
+      noReply(last - 1) !== null && document.activeElement === replyButton(noReply(last - 1)!),
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+  });
+
+  it("at 1280: under No reply, gives focus to the search box when the save leaves no guest", async () => {
+    await openRsvps(1280, 800);
+    answerPuts();
+    // A guest still to reply, found alone by their whole name and household
+    // code: a whole name alone is shared in this list.
+    const words = (r: (typeof ORDER)[number]) => `${r.firstName} ${r.lastName} ${r.familyCode}`;
+    const only = ORDER.find(
+      (r) => r.status === "none" && filterRows(ORDER, words(r), "all").length === 1,
+    )!;
+    await userEvent.fill(searchbox(), words(only));
+    await userEvent.click(within(viewBar()).getByRole("radio", { name: /^No reply/ }));
+    await vi.waitFor(() => expect(replies().map(indexOf)).toEqual([ORDER.indexOf(only)]));
+    await chooseStatus(replies()[0]!, "declined");
+    screen.getByRole("button", { name: "Save reply" }).click();
+    await vi.waitFor(() => expect(screen.getByText("No guests match this filter.")).toBeTruthy());
+    await frames();
+    expectPass(
+      "rsvps no reply, none left: focus goes to the search box",
+      document.activeElement === searchbox(),
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+  });
+
+  // ── R25 ──
+  /** Open guest `i`'s editor, focus `button` in it, and take the page three screens on. */
+  async function editorAway(i: number, button: string) {
+    const row = await bringReply(i, 100);
+    replyButton(row).click();
+    const own = await vi.waitFor(() => screen.getByRole("button", { name: button }));
+    own.focus({ preventScroll: true });
+    window.scrollBy(0, 3 * innerHeight);
+    await repliesStill();
+    return own;
+  }
+
+  it("at 1280: leaves focus in the search box, and the page still, when the host types there before a save made away lands", async () => {
+    await openRsvps(1280, 800);
+    const net = answerPuts();
+    await editorAway(90, "Save reply");
+    const release = net.holdNext();
+    const sentPut = net.nextPut();
+    await userEvent.keyboard("{Enter}");
+    await sentPut;
+    // The host goes to the search box and presses a key while the PUT is out.
+    searchbox().focus({ preventScroll: true });
+    await userEvent.keyboard("{ArrowRight}");
+    await frames(1);
+    const line = replyLine();
+    const reader = replies().find((r) => rect(r).bottom > line + 1)!;
+    const top = rect(reader).top;
+    const held = everyFrame(() => rect(reader).top - top);
+    release();
+    await vi.waitFor(() => expect(editorRow()).toBeNull());
+    await repliesStill();
+    const trail = held();
+    expectPass(
+      "rsvps typed before the save landed: focus stays in the search box",
+      document.activeElement === searchbox(),
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    expectPass(
+      "rsvps typed before the save landed: the guest the host reads holds on every frame",
+      trail.length >= 12 && trail.every((m) => Math.abs(m) <= 1),
+      trail.join(", "),
+    );
+  });
+
+  it("at 1280: leaves focus and the page where the host took them when they wheel as a save brings its guest back", async () => {
+    await openRsvps(1280, 800);
+    answerPuts();
+    const save = await editorAway(90, "Save reply");
+    // Clicked from a script, which sends no pointerdown, so the frame the
+    // guest is brought back in can be caught before the return settles.
+    save.click();
+    const back = () => {
+      const row = reply(90);
+      return row !== null && rect(row).top >= replyLine() - 1 && rect(row).bottom <= innerHeight;
+    };
+    for (let i = 0; i < 120 && !back(); i += 1) await frames(1);
+    expectPass("rsvps wheel on the return: the guest is brought back on screen", back());
+    // The host turns the wheel back a little as the guest arrives.
+    document.documentElement.dispatchEvent(
+      new WheelEvent("wheel", { deltaY: -100, bubbles: true }),
+    );
+    window.scrollBy(0, -100);
+    const row = reply(90)!;
+    const top = rect(row).top;
+    await repliesStill();
+    expectPass(
+      "rsvps wheel on the return: focus goes to no reply",
+      document.activeElement?.matches("[aria-label*=' reply for ']") !== true,
+      `${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    const now = reply(90);
+    expectPass(
+      "rsvps wheel on the return: the page stays where the host took it",
+      now !== null && Math.abs(rect(now).top - top) <= 1,
+      `${now ? rect(now).top : "not drawn"} vs ${top}`,
+    );
+  });
+
+  // ── R26 ──
+  it("at 1280: gives focus back to the guest's reply after a save the replies are read again for, the page still", async () => {
+    await openRsvps(1280, 800);
+    const i = 150;
+    const was = ORDER[i]!;
+    const status = was.status === "declined" ? "attending" : "declined";
+    // What the API holds once the save lands: the guest's new reply.
+    const stored = structuredClone(RSVPS_300);
+    const event = stored.events[0]!;
+    const replied = event.guests.find((g) => g.guestId === was.guestId);
+    if (replied) replied.status = status;
+    else {
+      const silent = event.unresponded.find((g) => g.guestId === was.guestId)!;
+      event.unresponded = event.unresponded.filter((g) => g !== silent);
+      event.guests.push({
+        ...silent,
+        status,
+        dietary: "",
+        dietaryPresets: [],
+        consentSource: "organiser_attested",
+      });
+    }
+    const routed = authFetch.getMockImplementation()!;
+    let landed = false;
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const path = String(input).split("?")[0]!;
+      if (landed && path.endsWith("/rsvps") && (init?.method ?? "GET") === "GET") {
+        return new Response(JSON.stringify(stored), { status: 200 });
+      }
+      return routed(input, init);
+    });
+    const net = answerPuts("nothing");
+    const row = await bringReply(i, 200);
+    const name = nameIn(row);
+    await chooseStatus(row, status);
+    const getsBefore = net.gets();
+    landed = true;
+    await frames(1);
+    const y = scrollY;
+    const scrolls = everyFrame(() => scrollY - y);
+    screen.getByRole("button", { name: "Save reply" }).click();
+    // Only the read that follows the save can show the new reply.
+    const word = status === "declined" ? "Declined" : "Attending";
+    await vi.waitFor(() => expect(reply(i)?.textContent).toContain(word));
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull());
+    await repliesStill();
+    const paged = scrolls();
+    const saved = reply(i)!;
+    expectPass(
+      "rsvps read again: Save gives focus to the guest's reply",
+      document.activeElement === replyButton(saved) &&
+        replyButton(saved).getAttribute("aria-label") === `Edit reply for ${name}`,
+      `${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label")}`,
+    );
+    expectPass(
+      "rsvps read again: the saved guest shows the reply read back",
+      saved.textContent?.includes(word) === true,
+    );
+    expectPass(
+      "rsvps read again: the page held on every frame of the save",
+      paged.every((m) => Math.abs(m) <= 1),
+      paged.join(", "),
+    );
+    expectPass(
+      "rsvps read again: one PUT and one read of the replies",
+      net.puts.length === 1 && net.gets() === getsBefore + 1,
+      `${net.puts.length} PUT, ${net.gets() - getsBefore} GET`,
+    );
+  });
+
+  // ── R27 ──
+  for (const [width, height] of SIZES) {
+    it(`at ${width}: holds the reader's guest when a read puts in a guest far above`, async () => {
+      const read = await viaHeldRead(width, height);
+      const reader = await bringReply(100);
+      await frames(1);
+      const top = rect(reader).top;
+      const held = everyFrame(() => rect(reader).top - top);
+      const added = structuredClone(RSVPS_300);
+      const event = added.events[0]!;
+      event.guests.splice(5, 0, { ...event.guests[5]!, guestId: "g_read_in", firstName: "Read" });
+      expectPass(
+        `rsvps read adds ${width}: the new guest is fifth from the top`,
+        mergeRows(event)[5]?.guestId === "g_read_in",
+      );
+      read.release(added);
+      await vi.waitFor(() => expect(rangeTotal()).toBe(ORDER.length + 1));
+      await frames(13);
+      const trail = held();
+      expectPass(
+        `rsvps read adds ${width}: the reader's guest holds on every frame`,
+        trail.length >= 13 && trail.every((m) => Math.abs(m) <= 1),
+        trail.join(", "),
+      );
+    });
+  }
+
+  // ── R28 ──
+  it("at 1280: shows a screen reader the head row and each guest drawn, and no spacer", async () => {
+    await openRsvps(1280, 800);
+    await bringReply(150, 200);
+    expectPass("rsvps ax: both spacers are drawn mid-list", spacers().length === 2);
+    const nodes = await accessibilityTree();
+    const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+    const tables = nodes.filter((n) => !n.ignored && n.role?.value === "table");
+    expectPass("rsvps ax: one table", tables.length === 1, `${tables.length}`);
+    const rows: AXNode[] = [];
+    const walk = (n: AXNode) => {
+      if (!n.ignored && n.role?.value === "row") rows.push(n);
+      for (const id of n.childIds ?? []) {
+        const child = byId.get(id);
+        if (child) walk(child);
+      }
+    };
+    walk(tables[0]!);
+    expectPass(
+      "rsvps ax: a row for the head and each guest drawn, none for a spacer",
+      rows.length === replies().length + 1,
+      `${rows.length} rows for ${replies().length} guests`,
+    );
+    // Chrome names no row; a row's words are in what it holds.
+    const words = (n: AXNode): string =>
+      [
+        n.ignored ? "" : (n.name?.value ?? "").trim(),
+        ...(n.childIds ?? []).map((id) => {
+          const child = byId.get(id);
+          return child ? words(child) : "";
+        }),
+      ]
+        .filter(Boolean)
+        .join(" ");
+    const empty = rows.filter((r) => words(r) === "");
+    expectPass(
+      "rsvps ax: every row holds words",
+      empty.length === 0,
+      `${empty.length} of ${rows.length} rows hold none`,
+    );
+  });
+});
+
 // ── Headers for assistive technology ─────────────────────────────────────────
 interface AXNode {
+  nodeId: string;
   ignored: boolean;
   role?: { value: string };
   name?: { value: string };
+  childIds?: string[];
 }
 interface Frame {
   frame: { id: string; url: string };
