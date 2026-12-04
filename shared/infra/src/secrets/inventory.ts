@@ -25,7 +25,7 @@ import type { Tier } from "../stage";
  * <tier>` compares either tier with what is live and reports any forbidden
  * name a Worker still holds.
  */
-export type WorkerKey = "osn-api" | "cire-api" | "zap-api" | "cire-invites";
+export type WorkerKey = "osn-api" | "billing-api" | "cire-api" | "zap-api" | "cire-invites";
 
 /**
  * Where a tier's Worker secrets come from: the GitHub Environment, which the
@@ -129,6 +129,31 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
         forbidden: ["DEV_LOGIN_SECRET", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
+      },
+    },
+  },
+  {
+    worker: "billing-api",
+    sourceDir: "musubi/billing-api/src",
+    tiers: {
+      dev: {
+        scriptName: "billing-api-dev",
+        source: "environment",
+        // Billing's own Stripe key, test-mode on dev, and the signing secret
+        // of the Stripe endpoint for its webhook. The key may be a restricted
+        // one (subscriptions, Checkout, the portal, prices, products, tax).
+        secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
+        optional: [],
+        // cire-api's Connect platform key: the billing Worker reads none.
+        forbidden: ["STRIPE_SECRET_KEY"],
+      },
+      // No production Worker: the owner creates it (wiki/musubi/billing-api.md).
+      production: {
+        scriptName: null,
+        source: "worker",
+        secrets: [],
+        optional: [],
+        forbidden: [],
       },
     },
   },

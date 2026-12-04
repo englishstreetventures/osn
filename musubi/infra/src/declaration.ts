@@ -42,13 +42,16 @@ export type BindingDescription =
       readonly period: 10 | 60;
     };
 
-/** osn-api's Worker input apart from the values only the stack holds: resources and secrets. */
-interface OsnApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
+/** An API Worker's input apart from the values only the stack holds: resources and secrets. */
+interface ApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
   readonly bindings: Readonly<Record<string, BindingDescription>>;
 }
 
 /** osn/db's migrations on every stage but production: the chain alone. */
 export const OSN_DB_MIGRATIONS: MigrationSources = { source: "../../osn/db/drizzle" };
+
+/** The billing Worker's database migrations, which `@musubi/billing-api` owns. */
+export const BILLING_DB_MIGRATIONS: MigrationSources = { source: "../billing-api/migrations" };
 
 /** osn/db's migrations on production: the chain, and the freeze that stops Wrangler writing the ledger Alchemy took over. */
 export const OSN_DB_PRODUCTION_MIGRATIONS: MigrationSources = {
@@ -57,8 +60,11 @@ export const OSN_DB_PRODUCTION_MIGRATIONS: MigrationSources = {
 };
 
 interface MusubiDeclaration {
-  readonly osnApi: OsnApiDeclaration;
+  readonly osnApi: ApiDeclaration;
   readonly osnDb: RetainedD1Input;
+  /** The billing Worker: Stripe subscriptions for every product, reached over service bindings. */
+  readonly billingApi: ApiDeclaration;
+  readonly billingDb: RetainedD1Input;
   /** Where osn-api records each erasure request it accepts, outside `osn-db`. */
   readonly osnDeletionRecords: RetainedBucketInput;
   readonly musubiSocial: SiteWorkerInput;
@@ -251,7 +257,7 @@ const PRODUCTION_RATE_LIMITS: typeof RATE_LIMITS = RATE_LIMITS.map((limit) => ({
 
 /** osn-api and its database on production. */
 interface MusubiProductionApis {
-  readonly osnApi: OsnApiDeclaration;
+  readonly osnApi: ApiDeclaration;
   readonly osnDb: RetainedD1Input;
   readonly osnDeletionRecords: RetainedBucketInput;
 }
@@ -424,7 +430,8 @@ interface EmailVerificationTrialVars {
 
 /**
  * Every name, var, binding, domain and setting the musubi stack declares at
- * `stage`: osn-api and its database, musubi social and musubi landing. Pure;
+ * `stage`: osn-api and its database, the billing Worker and its database,
+ * musubi social and musubi landing. Pure;
  * every host comes from `hosts`. The production tier is refused:
  * `musubiProductionSites` declares it.
  */
@@ -535,6 +542,60 @@ export function musubiDeclaration(input: {
       importFiles: [osnSeed],
     },
     osnDeletionRecords: deletionRecordsBucket("osn-deletion-records", stage),
+    billingApi: {
+      worker: "billing-api",
+      name: physicalName(
+        { base: "billing-api", dev: "billing-api-dev", production: "billing-api-production" },
+        stage,
+      ),
+      stage,
+      // Exports the handler and `BillingService`, the entrypoint products bind.
+      main: "../billing-api/src/entry.ts",
+      bundle: true,
+      assets: null,
+      compatibility: {
+        date: "2025-03-01",
+        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+      },
+      // Stripe's webhook endpoint for this tier: `<domain>/webhook`.
+      domain: hosts.billingApi,
+      // Reconcile, sweep, prune (musubi/billing-api/src/cron.ts): one of the
+      // dev account's five cron triggers.
+      crons: ["*/15 * * * *"],
+      workersDev: false,
+      // Off until per-pull-request previews (englishstreetventures/osn#1578):
+      // each version's preview URL is a public workers.dev host that no
+      // Access application covers.
+      previewUrls: false,
+      vars: {
+        OSN_ENV: "dev",
+        // Off until the launch checklist turns it on (englishstreetventures/osn#1177).
+        BILLING_CHECKOUT_ENABLED: "false",
+        // Where Checkout and the portal may send a buyer back: Cire's vendor portal.
+        BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
+      },
+      bindings: { DB: { kind: "d1" } },
+      observability: {
+        logs: true,
+        headSamplingRate: 1,
+        redactQueryString: true,
+        traces: { enabled: true, headSamplingRate: 1 },
+        invocationLogs: true,
+        issues: true,
+      },
+    },
+    billingDb: {
+      name: physicalName(
+        { base: "billing-db", dev: "billing-db-dev", production: "billing-db-prod" },
+        stage,
+      ),
+      stage,
+      readReplication: "disabled",
+      jurisdiction: "default",
+      locationHint: "oc",
+      migrations: join(generatedDir, "migrations", "billing-db"),
+      importFiles: [],
+    },
     musubiSocial: socialSite(stage, hosts.musubiSocial),
     musubiLanding: landingSite(stage, hosts.musubiLanding),
     seeds: { osn: osnSeed },

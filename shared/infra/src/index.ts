@@ -10,6 +10,7 @@ export * from "./production-sites";
 export * from "./removal";
 export * from "./secrets/inventory";
 export * from "./secrets/require";
+export * from "./service-binding";
 export * from "./sites";
 export * from "./stack";
 export * from "./stacks";

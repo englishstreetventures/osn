@@ -77,6 +77,7 @@ const DEV_KEYS = [
   "cire_vendor",
   "cire_landing",
   "osn_api",
+  "billing_api",
   "osn_social",
   "musubi_landing",
   "zap_api",

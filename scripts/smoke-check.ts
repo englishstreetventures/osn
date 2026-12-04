@@ -122,8 +122,12 @@ import type { SurfaceKey } from "./deploy-surfaces";
 // ── what each Worker answers ────────────────────────────────────────────────
 
 export type Expectation =
-  /** 200, a JSON body whose top-level fields equal these. */
-  | { readonly kind: "json"; readonly fields: Readonly<Record<string, string | boolean>> }
+  /** `status` (200 when unset), a JSON body whose top-level fields equal these. */
+  | {
+      readonly kind: "json";
+      readonly fields: Readonly<Record<string, string | boolean>>;
+      readonly status?: number;
+    }
   /** 200, a JWK set holding an ES256 key on P-256. */
   | { readonly kind: "jwks" }
   /** A 3xx whose Location is on this origin. */
@@ -145,6 +149,8 @@ export type Expectation =
 
 export interface Probe {
   readonly url: string;
+  /** A JSON body to POST; the probe is a GET when unset. */
+  readonly post?: string;
   readonly expects: Expectation;
   /**
    * The environment variable whose value this probe, and only this probe,
@@ -232,6 +238,15 @@ const guestSite = (origin: string, marketing: string): readonly Probe[] => [
   { url: `${origin}/smoke-check-no-such-wedding`, expects: { kind: "page" } },
 ];
 
+// The billing Worker's one route, Stripe's webhook, sent a body with no
+// signature: it answers 400 `invalid_signature` once it holds its secrets and
+// database binding (503 with neither), without reading D1 or calling Stripe.
+const unsignedWebhook = (origin: string): Probe => ({
+  url: `${origin}/webhook`,
+  post: "{}",
+  expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
+});
+
 /** A page a site Worker serves from its assets. */
 const sitePage = (origin: string, path: string): Probe => ({
   url: `${origin}${path}`,
@@ -315,6 +330,15 @@ export const SMOKE_TARGETS = {
       worker: "osn-api-dev",
       access: false,
       probes: ({ origin }) => [health(origin), jwks(origin), coordination(origin)],
+      needsMarketing: false,
+    },
+  },
+  // No production target: no production stack declares the billing Worker.
+  billing_api: {
+    dev: {
+      worker: "billing-api-dev",
+      access: false,
+      probes: ({ origin }) => [unsignedWebhook(origin)],
       needsMarketing: false,
     },
   },
@@ -585,8 +609,9 @@ export function judge(probe: Probe, response: Response, body: string, access: bo
   });
   switch (expects.kind) {
     case "json": {
-      const want = `200 with ${JSON.stringify(expects.fields)}`;
-      if (status !== 200) return wrong(want);
+      const expected = expects.status ?? 200;
+      const want = `${expected} with ${JSON.stringify(expects.fields)}`;
+      if (status !== expected) return wrong(want);
       const fields = scalarFields(body);
       return Object.entries(expects.fields).every(([field, value]) => fields.get(field) === value)
         ? PASS
@@ -663,9 +688,15 @@ export async function probeOnce(
   },
 ): Promise<Outcome> {
   try {
+    const headers = new Headers({ "user-agent": CI_USER_AGENT, ...options.headers });
+    if (probe.post !== undefined && !headers.has("content-type")) {
+      headers.set("content-type", "application/json");
+    }
     const response = await options.fetch(probe.url, {
+      method: probe.post === undefined ? "GET" : "POST",
       redirect: "manual",
-      headers: { "user-agent": CI_USER_AGENT, ...options.headers },
+      headers,
+      body: probe.post,
       signal: AbortSignal.timeout(options.timeoutMs),
     });
     return judge(probe, response, await response.text(), options.access);
