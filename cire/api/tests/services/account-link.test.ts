@@ -503,10 +503,12 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
   });
 
   it("removeForAccount deletes links by account id or profile id and returns counts", async () => {
-    const db = linkedWeddings("wed_a", "wed_b", "wed_c");
+    const db = linkedWeddings("wed_a", "wed_b", "wed_c", "wed_d");
     // Linked by the account; linked by a profile of the account under an
-    // account id that no longer matches; someone else's.
+    // account id that no longer matches; linked by the account alone, under a
+    // profile it no longer lists; someone else's.
     relink(db, "gal_wed_a", "acc_x", "usr_x1");
+    relink(db, "gal_wed_d", "acc_x", "usr_gone");
     relink(db, "gal_wed_b", "acc_stale", "usr_x2");
     relink(db, "gal_wed_c", "acc_y", "usr_y");
     // A seat never linked, whose reply still carries the mark: not this
@@ -524,9 +526,10 @@ describe("accountLinkService: the signed-in mark goes with the link", () => {
       accountLinkService.removeForAccount({ accountId: "acc_x", profileIds: ["usr_x1", "usr_x2"] }),
     );
 
-    expect(removed).toEqual({ removedLinks: 2, clearedReplies: 2 });
+    expect(removed).toEqual({ removedLinks: 3, clearedReplies: 3 });
     expect(linkIds(db)).toEqual(["gal_wed_c"]);
     expect(viaLink(db, "rsvp_wed_a")).toBe(false);
+    expect(viaLink(db, "rsvp_wed_d")).toBe(false);
     expect(viaLink(db, "rsvp_wed_b")).toBe(false);
     expect(viaLink(db, "rsvp_gst_b_member")).toBe(false);
     expect(viaLink(db, "rsvp_gst_never_linked")).toBe(true);
