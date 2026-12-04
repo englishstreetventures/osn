@@ -1268,6 +1268,14 @@ given, so a 600px-wide panel behaves like a phone even on a 2560px monitor.
   the utility: **no `col-span-*` on a child**, and **the track minimum must stay a
   fixed length**.
 
+**The page's width never moves.** The root keeps a classic scrollbar's width
+whether or not the page scrolls (`scrollbar-gutter: stable`), so a short view and
+a long one are the same width and nothing in the bar shifts between them, and an
+open menu or dialog does not narrow the page (the scroll lock's padding is
+cancelled wherever the gutter holds). Nothing paints in that gutter: on a short
+view a veil or a right-edge drawer stops at an empty scrollbar track, as it does
+beside the scrollbar of a long page. See [cire-host-portal-layout](../../wiki/cire/cire-host-portal-layout.md) §The root's scrollbar gutter.
+
 `tests/styles/layout-utilities.test.ts` guards both utility names and every custom
 property they read. Tailwind ignores an unknown class and CSS ignores a custom
 property nobody reads, so the failure mode is 17 grids quietly collapsing to one
@@ -1355,8 +1363,8 @@ Each choice, and what it was weighed against:
   back on the row. No tooltip shows while any card is open.
 - **Motion.** On a press, the rail's `width` transitions over `--dur-base` with
   `--ease-in-out`, something moving between two places. Only on a press: the
-  expanded width also steps at `@5xl/shell` (a resize, zoom, a scrollbar
-  arriving), and that lands at once, as everything else in the shell does, so
+  expanded width also steps at `@5xl/shell` (a resize, zoom), and that lands
+  at once, as everything else in the shell does, so
   the transition is on the rail only while a press's slide runs. The labels
   fade back in as it widens (`rail-label`, held for the first 40% by keyframe
   percentage), and a tooltip arrives with a `--dur-fast` fade and a 4px slide
