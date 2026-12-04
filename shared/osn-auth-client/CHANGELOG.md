@@ -1,5 +1,11 @@
 # @shared/osn-auth-client
 
+## 0.8.11
+
+### Patch Changes
+
+- @shared/crypto@0.17.11
+
 ## 0.8.10
 
 ### Patch Changes

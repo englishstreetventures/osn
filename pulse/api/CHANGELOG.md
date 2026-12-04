@@ -1,5 +1,12 @@
 # @osn/api
 
+## 0.30.13
+
+### Patch Changes
+
+- @shared/crypto@0.17.11
+  - @shared/osn-auth-client@0.8.11
+
 ## 0.30.12
 
 ### Patch Changes
