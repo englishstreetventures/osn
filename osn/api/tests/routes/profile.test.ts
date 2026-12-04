@@ -351,6 +351,7 @@ describe("profile routes", () => {
       ["a lone zero-width joiner", "\u200D"],
       ["a lone combining grapheme joiner", "\u034F"],
       ["eight marks stacked on one letter", `a${"\u0301".repeat(8)}`],
+      ["marks stacked past joiners", `a${("\u0301".repeat(7) + "\u200C").repeat(2)}`],
     ])("refuses a name holding %s with 400 and leaves the name alone", async (_, name) => {
       const a = await owner("puhidden@test.com", "puhidden", "Ada");
       const res = await patch(a.profile.id, { display_name: name }, a.token);

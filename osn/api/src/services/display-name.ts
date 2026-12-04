@@ -31,9 +31,11 @@ const VISIBLE = /[^\p{M}\p{Default_Ignorable_Code_Point}\p{White_Space}]/u;
 /**
  * Combining marks stacked on one character. Real writing stacks a few
  * (Vietnamese two, pointed Hebrew with cantillation three, a Tibetan
- * consonant stack three); eight or more draw over the lines around them.
+ * consonant stack three); eight or more draw over the lines around them. The
+ * format characters a name may hold do not break a run, since they start no
+ * new character.
  */
-const MARK_STACK = /\p{M}{8,}/u;
+const MARK_STACK = /(?:\p{M}(?:\u200C|\u200D|\u180E)*){8,}/u;
 
 /** Why a name is refused, or undefined for one that may be stored. */
 const refusal = (name: string): string | undefined => {

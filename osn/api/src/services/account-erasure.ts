@@ -537,11 +537,11 @@ const otherProfile = alias(users, "other_profile");
 const otherEnrolment = alias(appEnrollments, "other_enrolment");
 
 /**
- * Cancels the account's pending deletion: removes the deletion job, clears
- * `accounts.deleted_at`, records the cancel, and puts back what the soft
- * delete took from the job's `restore` record — each profile's handle,
- * display name and avatar, the app enrolments it closed — and releases the
- * account's handle holds. The route admits a caller holding a live session
+ * Cancels the account's pending deletion: removes the deletion job, puts back
+ * what the soft delete took from the job's `restore` record — each profile's
+ * handle, display name and avatar, the app enrolments it closed — and
+ * releases the account's handle holds, then clears `accounts.deleted_at` and
+ * records the cancel. The route admits a caller holding a live session
  * of the account and a step-up token for `account_restore`; nothing here
  * checks either again.
  * Idempotent: returns `{ cancelled: false }` when no job exists.
