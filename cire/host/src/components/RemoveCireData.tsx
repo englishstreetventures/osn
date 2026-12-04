@@ -370,17 +370,22 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     setCode(null);
   }
 
-  async function load(restore: KeptAnswers | null) {
+  /**
+   * Reads the host plan, and the guest list unless `withGuest` is false: after
+   * a guest removal the list is known to be empty, and the done note shows
+   * instead of it.
+   */
+  async function load(restore: KeptAnswers | null, withGuest = true) {
     setPhase({ kind: "loading" });
     const asked = code();
     try {
       const [next, nextGuest] = await Promise.all([
         loadRemovalPlan(authFetch, asked ?? undefined),
-        loadGuestPlan(authFetch, asked ?? undefined),
+        withGuest ? loadGuestPlan(authFetch, asked ?? undefined) : null,
       ]);
       if (disposed) return;
       batch(() => {
-        setGuest(nextGuest);
+        if (nextGuest !== null) setGuest(nextGuest);
         if (asked !== null && !next.confirmed) {
           dropCode();
           if (line() === null) {
@@ -486,7 +491,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
       dropCode();
     });
     queueMicrotask(() => guestHeading?.focus());
-    void load(keptAnswers());
+    void load(keptAnswers(), false);
   }
 
   /** Waits out the limiter between two rounds; false if the screen went meanwhile. */

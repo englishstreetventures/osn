@@ -110,8 +110,8 @@ const never = () => new Promise<Response>(() => {});
 /** Invitations the person's account is linked to, as the guest part lists them. */
 const GUEST = {
   weddings: [
-    { weddingId: "wed_lake", name: "Lake & Jun", seats: 1 },
-    { weddingId: LONG.weddingId, name: LONG.name, seats: 2 },
+    { name: "Lake & Jun", seats: 1 },
+    { name: LONG.name, seats: 2 },
   ],
   more: 3,
   confirmed: false,
