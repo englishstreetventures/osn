@@ -1642,6 +1642,36 @@ describe("a guest's removal of their Cire data: what it removes", () => {
     expect(replies(h.db)["gst_o"]?.viaLink).toBe(true);
   });
 
+  it("F42: links another request removes between the count and the batch leave no record, and the answer is none", async () => {
+    const store = memoryDeletionRecordStore();
+    const h = await guestSetup({ deletionRecords: store });
+    const removal = await confirmation(h);
+    // Another tab's removal, or an unlink of each seat, lands after this
+    // request counted the links and wrote its record, before its batch.
+    beforeStatement(h.db, /^update "rsvps" set "submitted_via_link"/i, () => {
+      h.db
+        .delete(guestAccountLinks)
+        .where(inArray(guestAccountLinks.guestId, ["gst_p", "gst_p2", "gst_p2_stale", "gst_gone"]))
+        .run();
+    });
+    const none = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "none" });
+    const done = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "done" });
+
+    const res = await removeGuestLinks(h, removal);
+
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 200,
+      body: { removedLinks: 0, clearedReplies: 0 },
+    });
+    expect(res.headers.get("set-cookie")).toMatch(/^cire_removal=;.*Max-Age=0/);
+    expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "none" })).toBe(
+      none + 1,
+    );
+    expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "done" })).toBe(done);
+    expect(store.records()).toEqual([]);
+    expect(linksLeft(h.db)).toEqual(["gst_o"]);
+  });
+
   it("F18: a host who is also a guest keeps their organiser session, every seat and every wedding", async () => {
     const h = await guestSetup();
     const res = await removeGuestLinks(h, await confirmation(h));
@@ -1663,7 +1693,7 @@ describe("a guest's removal of their Cire data: the preview", () => {
     expect({ status: res.status, body: await jsonBody(res) }).toEqual({
       status: 200,
       body: {
-        weddings: [{ weddingId: "w_theirs", name: "Theirs", seats: 1 }],
+        weddings: [{ name: "Theirs", seats: 1 }],
         more: 0,
         confirmed: false,
       },
@@ -1684,10 +1714,10 @@ describe("a guest's removal of their Cire data: the preview", () => {
       status: 200,
       body: {
         weddings: [
-          { weddingId: "w_gone", name: "Gone", seats: 1 },
-          { weddingId: "w_shared", name: "Shared", seats: 1 },
-          { weddingId: "w_theirs", name: "Theirs", seats: 2 },
-          { weddingId: "w_theirs_edit", name: "Theirs, edited", seats: 1 },
+          { name: "Gone", seats: 1 },
+          { name: "Shared", seats: 1 },
+          { name: "Theirs", seats: 2 },
+          { name: "Theirs, edited", seats: 1 },
         ],
         more: 0,
         confirmed: true,
@@ -1730,7 +1760,7 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
     expect({ status: ok.status, body: await jsonBody(ok) }).toEqual({
       status: 200,
       body: {
-        weddings: [{ weddingId: "w_theirs", name: "Theirs", seats: 1 }],
+        weddings: [{ name: "Theirs", seats: 1 }],
         more: 0,
         confirmed: false,
       },
@@ -1770,7 +1800,7 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
     expect({ status: preview.status, body: await jsonBody(preview) }).toEqual({
       status: 200,
       body: {
-        weddings: [{ weddingId: "w_theirs", name: "Theirs", seats: 1 }],
+        weddings: [{ name: "Theirs", seats: 1 }],
         more: 0,
         confirmed: false,
       },

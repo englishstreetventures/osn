@@ -172,7 +172,6 @@ export type RemovalOutcome =
 
 /** A wedding where the account holds guest seats, as the guest part lists it. */
 export interface GuestWedding {
-  readonly weddingId: string;
   readonly name: string;
   /** The seats on it linked to the account. */
   readonly seats: number;

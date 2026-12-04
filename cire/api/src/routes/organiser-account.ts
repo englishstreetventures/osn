@@ -571,7 +571,13 @@ export const createOrganiserAccountRoutes = (
         return runCire(
           accountRemovalService.guestPlan(accountId, profileIds).pipe(
             Effect.provideService(DbService, db),
-            Effect.map(({ weddings, more }) => ({ weddings, more, confirmed })),
+            // Names and counts only: a guest holds no seat on these weddings,
+            // so their ids are of no use to the screen.
+            Effect.map(({ weddings, more }) => ({
+              weddings: weddings.map(({ name, seats }) => ({ name, seats })),
+              more,
+              confirmed,
+            })),
             Effect.withSpan("cire.guest_removal.preview"),
             Effect.catchDefect(() =>
               Effect.sync(() => {
@@ -633,6 +639,12 @@ export const createOrganiserAccountRoutes = (
               return guestCounted("error", { error: "deletion_not_recorded" });
             }
             const removed = yield* accountLinkService.removeForAccount({ accountId, profileIds });
+            // Another request removed the links after the count: this one
+            // removed nothing, so its record goes and it answers as a retry.
+            if (removed.removedLinks === 0) {
+              yield* settleDeletionRecord(records, recorded, null);
+              return spent("none", removed);
+            }
             return spent("done", removed);
           }).pipe(
             Effect.provideService(DbService, db),
