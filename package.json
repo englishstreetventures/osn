@@ -45,6 +45,7 @@
     "test:e2e": "bun run --cwd tools/e2e e2e",
     "test:e2e:repro": "bun run --cwd tools/e2e e2e:repro",
     "test:e2e:stripe": "bun run --cwd tools/e2e e2e:stripe",
+    "test:e2e:perf": "bun run --cwd tools/e2e e2e:perf",
     "test:scripts": "bun test ./scripts/",
     "test:scripts:wrangler": "bun test ./scripts/tests/guest-route-parity-wrangler.e2e.ts",
     "test:scripts:relay-idle": "bun test ./scripts/tests/guest-route-parity-relay-idle.slow.ts",
@@ -99,7 +100,7 @@
     "smol-toml": "^1.7.1",
     "source-map-js": "^1.2.2",
     "undici": "^8.12.2",
-    "ws": "^8.21.0",
+    "ws": "^8.23.0",
     "yaml": "^2.9.0",
     "zod": "^4.6.6"
   },

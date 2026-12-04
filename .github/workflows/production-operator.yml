@@ -4,17 +4,19 @@
 # reviewer, and the Environment admits `main` alone. The logic is in
 # scripts/production-operator.ts; its header says what each action sends.
 #
-#   | Action                 | Holds                      | Writes                                   |
-#   |------------------------|----------------------------|------------------------------------------|
-#   | count-deletion-fanouts | the production Cloudflare  | nothing; prints two counts from          |
-#   |                        | account pair               | zap-db-prod's zap_account_purges         |
-#   | register-cire-arc      | INTERNAL_SERVICE_SECRET    | cire-api's scopes at production osn-api; |
-#   |                        |                            | while osn-api there predates the scope   |
-#   |                        |                            | renewal, one expired, revoked throwaway  |
-#   |                        |                            | key too (englishstreetventures/osn#2432) |
-#   | send-change-notice     | OSN_CHANGE_NOTICE_SECRET   | a change notice to every account, sent   |
-#   |                        |                            | by production osn-api, at most max_sends |
-#   |                        |                            | this run; with dry_run, nothing: counts  |
+#   | Action                    | Holds                      | Writes                                   |
+#   |---------------------------|----------------------------|------------------------------------------|
+#   | count-deletion-fanouts    | the production Cloudflare  | nothing; prints two counts from          |
+#   |                           | account pair               | zap-db-prod's zap_account_purges         |
+#   | register-cire-arc         | INTERNAL_SERVICE_SECRET    | cire-api's scopes at production osn-api; |
+#   |                           |                            | while osn-api there predates the scope   |
+#   |                           |                            | renewal, one expired, revoked throwaway  |
+#   |                           |                            | key too (englishstreetventures/osn#2432) |
+#   | send-change-notice        | OSN_CHANGE_NOTICE_SECRET   | a change notice to every account, sent   |
+#   |                           |                            | by production osn-api, at most max_sends |
+#   |                           |                            | this run; with dry_run, nothing: counts  |
+#   | set-cire-manage-data-link | the production Cloudflare  | manage_data_url on cid_cire's row in     |
+#   |                           | account pair               | osn-db-prod; prints the rows changed     |
 #
 # Rules every action keeps:
 #   - The job that holds a secret runs under `environment: production`, after
@@ -60,6 +62,15 @@
 # follow-up asked about: from the production release of 2026-11-16T02:17:49Z to
 # the one of 2026-11-17T00:59:22Z. Both ends are included.
 #
+# set-cire-manage-data-link sets cire's manage-your-data link on its OIDC
+# client row in osn-db-prod: the organiser portal's removal screen, an address
+# the script builds from PRODUCTION_HOSTS.cireHost by the dev seed's rule,
+# never one typed at dispatch. The check job shows the database, the client id
+# and the address; the approved job, at the same commit, sends one UPDATE with
+# both values as bound parameters and prints `1 row changed`. It sets one fixed
+# value, so a second run changes nothing and says the same.
+# wiki/shared/production-deploy.md §3.5 is the runbook.
+#
 # ADDING AN ACTION. Add an option to `action`, a job of the same id with the
 # same shape, and an action to the script with its tests in
 # scripts/tests/production-operator.test.ts, which holds the rules above. A
@@ -77,6 +88,7 @@ on:
           - count-deletion-fanouts
           - register-cire-arc
           - send-change-notice
+          - set-cire-manage-data-link
       window_start:
         description: "count-deletion-fanouts: the window's start, YYYY-MM-DDTHH:MM:SSZ, included. The default is the 2026-11-16 release."
         required: false
@@ -174,6 +186,10 @@ jobs:
           MAX_SENDS: ${{ inputs.max_sends }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun --no-install scripts/production-operator.ts check-notice
+
+      - name: Show the link the action will write
+        if: inputs.action == 'set-cire-manage-data-link'
+        run: bun --no-install scripts/production-operator.ts plan-cire-manage-data-link
 
   register-cire-arc:
     name: Renew cire-api's ARC scopes at production osn-api
@@ -273,3 +289,25 @@ jobs:
           EXPECTED_NOTICE_DIGEST: ${{ needs.check.outputs.notice_digest }}
           GITHUB_TOKEN: ${{ github.token }}
         run: bun --no-install scripts/production-operator.ts send-change-notice
+
+  set-cire-manage-data-link:
+    name: Set cire's manage-your-data link in osn-db-prod
+    needs: check
+    if: inputs.action == 'set-cire-manage-data-link'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: .bun-version
+
+      - name: Set the link
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bun --no-install scripts/production-operator.ts set-cire-manage-data-link

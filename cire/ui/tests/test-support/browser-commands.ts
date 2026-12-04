@@ -31,3 +31,45 @@ export const emulateMedia = defineBrowserCommand<
 >(async (ctx, options) => {
   await ctx.page.emulateMedia(options);
 });
+
+/*
+ * The press commands below are twins of `shared/ui`'s, copied for the same
+ * reason as `emulateMedia`.
+ */
+
+/**
+ * Move the real pointer to the centre of an element and hold its button down,
+ * until `releasePointer`. A press is `:active` only while the browser holds a
+ * real button down on the element: a dispatched `pointerdown` or `mousedown`
+ * sets no `:active`, so a claim about how a pressed control looks needs real
+ * input. The box is read through the test's frame, so a scaled or offset
+ * iframe still lands on the element.
+ */
+export const pressPointer = defineBrowserCommand<[{ selector: string }]>(
+  async (ctx, { selector }) => {
+    const box = await ctx.iframe.locator(selector).first().boundingBox();
+    if (!box) throw new Error(`nothing to press: ${selector}`);
+    await ctx.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await ctx.page.mouse.down();
+  },
+);
+
+/** Let go of the button `pressPointer` holds down, where the pointer is now. */
+export const releasePointer = defineBrowserCommand<[]>(async (ctx) => {
+  await ctx.page.mouse.up();
+});
+
+/**
+ * Hold a key down until `releaseKey` lets it go, through the browser's own
+ * input: `"Space"` is `:active` on a focused button while held, and `"Enter"`
+ * activates it on the way down. Keys go to whatever has focus, so focus the
+ * element first.
+ */
+export const holdKey = defineBrowserCommand<[string]>(async (ctx, key) => {
+  await ctx.page.keyboard.down(key);
+});
+
+/** Let go of a key `holdKey` holds down. */
+export const releaseKey = defineBrowserCommand<[string]>(async (ctx, key) => {
+  await ctx.page.keyboard.up(key);
+});

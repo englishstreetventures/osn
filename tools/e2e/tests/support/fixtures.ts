@@ -74,7 +74,7 @@ const CIRE_REALTIME_SOCKETS = `${ORIGINS.cireApi.replace(/^http/, "ws")}${CIRE_R
  * signal is ever sent. `seen` collects each socket's topic as it arrives, and
  * counts the pings the stand-in receives.
  */
-async function standInForCireHub(ctx: BrowserContext, seen: HubStandInLog): Promise<void> {
+export async function standInForCireHub(ctx: BrowserContext, seen: HubStandInLog): Promise<void> {
   await ctx.routeWebSocket(CIRE_REALTIME_SOCKETS, (ws) => {
     const { pathname } = new URL(ws.url());
     seen.topics.push(decodeURIComponent(pathname.slice(CIRE_REALTIME_PATH.length)));
@@ -179,7 +179,7 @@ interface TurnstileLog {
 }
 
 /** What the hub stand-in has seen in one flow, across its contexts. */
-interface HubStandInLog {
+export interface HubStandInLog {
   /** Each socket's topic, in the order the sockets arrived. */
   readonly topics: string[];
   /** Pings received from the pages' sockets. */

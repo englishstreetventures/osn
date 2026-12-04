@@ -11,13 +11,15 @@ const FORBIDDEN = [/waitForTimeout\(/, /\bsetTimeout\(/, /networkidle/, /\.only\
 
 const dirs = [join(import.meta.dirname, "flows"), join(import.meta.dirname, "support")];
 
-// The run against Stripe's test mode runs its one flow alone, so its sign-in
-// and claim spend no window the suite's flows share and are not counted below;
-// it still waits on state.
+// The run against Stripe's test mode and the guests-speed timing run each run
+// their one flow alone, on a stack of their own, so their sign-ins and claims
+// spend no window the suite's flows share and are not counted below; they
+// still wait on state.
 const testModeDir = join(import.meta.dirname, "stripe-test-mode");
+const perfDir = join(import.meta.dirname, "perf");
 
 describe("flow sources", () => {
-  for (const dir of [...dirs, testModeDir]) {
+  for (const dir of [...dirs, testModeDir, perfDir]) {
     for (const file of readdirSync(dir).filter((f) => f.endsWith(".ts"))) {
       test(`${file} waits on state, not time`, () => {
         const source = readFileSync(join(dir, file), "utf8");

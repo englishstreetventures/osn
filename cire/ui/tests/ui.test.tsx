@@ -345,7 +345,7 @@ describe("Button — the variants that carry state or fill", () => {
 });
 
 /** The variants that mark one of several as chosen, on the two-clock motion. */
-const CHOOSERS: readonly ButtonVariant[] = ["choice", "glass"];
+const CHOOSERS: ReadonlySet<ButtonVariant> = new Set(["choice", "glass"]);
 
 /** Every variant, as a record so a variant added to the type and not here fails to compile. */
 const EVERY_VARIANT = Object.keys({
@@ -419,60 +419,35 @@ describe("Button — bar", () => {
 });
 
 describe("Button — motion", () => {
-  it("fades only what a hover changes, so the focus ring shows at once", () => {
+  it("fades only what a hover or a press changes, so the focus ring shows at once", () => {
     // Tailwind's `transition-colors` includes `outline-color`, which would fade
     // the focus ring in over the hover's duration. The ring must show the
-    // moment focus lands, so the transition names its properties instead.
-    // `choice` names its own list, with the ring's `box-shadow` (below).
-    const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.includes(variant)).filter(
-      (variant) => {
-        const cls = buttonClass({ variant }).split(/\s+/);
-        return (
-          cls.includes("base:transition-colors") ||
-          !cls.includes(
-            "base:transition-[color,background-color,border-color,text-decoration-color]",
-          )
-        );
-      },
-    );
+    // moment focus lands, so the transition names its properties instead:
+    // the colours a hover moves and the press's `scale`. `choice` and `glass`
+    // name their own list, with the ring's `box-shadow`, on two clocks
+    // (`portal-pills.browser.test.tsx`, "the clock each change runs on").
+    const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.has(variant)).filter((variant) => {
+      const cls = buttonClass({ variant }).split(/\s+/);
+      return (
+        cls.includes("base:transition-colors") ||
+        !cls.includes(
+          "base:transition-[color,background-color,border-color,text-decoration-color,scale]",
+        )
+      );
+    });
     expect(wrong).toEqual([]);
   });
 
   it("takes its hover duration from the app's motion token", () => {
     // A literal duration ignores the app's ladder, which is shorter under a
     // fine pointer. The fallback is for an app that declares no ladder.
-    const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.includes(variant)).filter(
-      (variant) => {
-        const durations = buttonClass({ variant })
-          .split(/\s+/)
-          .filter((c) => c.includes("duration-"));
-        return durations.length !== 1 || durations[0] !== "base:duration-(--dur-fast,100ms)";
-      },
-    );
+    const wrong = EVERY_VARIANT.filter((variant) => !CHOOSERS.has(variant)).filter((variant) => {
+      const durations = buttonClass({ variant })
+        .split(/\s+/)
+        .filter((c) => c.includes("duration-"));
+      return durations.length !== 1 || durations[0] !== "base:duration-(--dur-fast,100ms)";
+    });
     expect(wrong).toEqual([]);
-  });
-
-  it("moves a choice's hover on the fast step and its choosing on the base step", () => {
-    // The one motion rule (cire/host DESIGN.md §4): a hover comes and goes on
-    // --dur-fast with the arriving curve; a choice being made, marked by
-    // `aria-pressed` or `aria-checked`, arrives on --dur-base with in-out.
-    for (const variant of CHOOSERS) {
-      const cls = buttonClass({ variant }).split(/\s+/);
-      expect(cls.filter((c) => c.includes("transition"))).toEqual([
-        "base:transition-[color,background-color,border-color,box-shadow]",
-      ]);
-      const timing = cls.filter((c) => c.includes("duration-") || /:ease-/.test(c));
-      const expected = [
-        "base:duration-(--dur-fast,100ms)",
-        "base:ease-out",
-        "base:aria-pressed:duration-(--dur-base,150ms)",
-        "base:aria-pressed:ease-in-out",
-        "base:aria-checked:duration-(--dur-base,150ms)",
-        "base:aria-checked:ease-in-out",
-      ];
-      expect(timing).toHaveLength(expected.length);
-      expect(timing).toEqual(expect.arrayContaining(expected));
-    }
   });
 });
 

@@ -366,6 +366,12 @@ component was previously reading a container it did not live in.
     lines, the button — the sort a select and the reply filter a row of its
     own: a page-scrolling table is clipped, never scrolled, so it is never drawn
     narrower than its columns.
+  - Only the replies near the screen are drawn (`WindowedReplies` on
+    `lib/window-list.ts`), in flow between two spacer rows in the table and two
+    spacer items in the stacked list. The head row is a fixed
+    `--rsvp-head-h` (2.75rem, its hairline counted in), so the table's stuck
+    stack is `--chrome-h + --bar-h + --rsvp-head-h`, which the rows' scroll
+    margin and the list's foot both read.
 - **Households** (`GuestTable`) — one group and one table per household under
   one head strip, each household's bar held while it is on screen; below a
   47rem panel the rows stack and the household's actions go behind a "⋯". One

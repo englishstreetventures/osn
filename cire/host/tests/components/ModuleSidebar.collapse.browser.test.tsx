@@ -60,6 +60,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 import ModuleShell from "../../src/components/ModuleShell";
 import { RAIL_PREFERENCE_KEY } from "../../src/lib/rail-preference";
 import type { Tier } from "../../src/lib/tiers";
+import { rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 
 /** The rail's two widths: 14rem at this shell width, and the row's own padding
@@ -122,13 +123,23 @@ function renderPage(guests = 12, tier: Tier = "gold") {
   return rows;
 }
 
-/** The rows the RSVP view draws: a table on a wide panel, a list of blocks
- *  on a phone's. */
+/** Wait until the RSVP view holds `rows` guests — a table on a wide panel, a
+ *  list of blocks on a phone's. It draws only those near the screen, so its
+ *  screen-reader line names how many it holds; it is in once that line names
+ *  them all, the first are drawn, and the read is done. */
 async function ready(rows: number) {
-  const drawn = () => document.querySelectorAll('tbody > tr, ul[aria-label^="Replies"] > li');
-  await vi.waitFor(() => expect(drawn()).toHaveLength(rows), {
-    timeout: 5_000,
-  });
+  const drawn = () =>
+    document.querySelectorAll(
+      'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]',
+    );
+  await vi.waitFor(
+    () => {
+      expect(rangeTotal()).toBe(rows);
+      expect(drawn().length).toBeGreaterThan(2);
+      expect(document.querySelector("[aria-busy=true]")).toBeNull();
+    },
+    { timeout: 5_000 },
+  );
   await document.fonts.ready;
 }
 
@@ -585,7 +596,12 @@ describe.runIf(import.meta.env.VITE_RAIL_SLIDE_BENCH === "1")("rail slide cost",
     const collapse = await record(COLLAPSED);
     await userEvent.hover(heading());
     const expand = await record(EXPANDED);
-    await annotate(`${summary("collapse", collapse)}; ${summary("expand", expand)}`);
+    // How many guests the table holds, as its screen-reader line names them,
+    // and how many rows it drew: it draws only those near the screen.
+    const drawnRows = document.querySelectorAll("tbody > tr[data-row-key]").length;
+    await annotate(
+      `${rangeTotal()} guests, ${drawnRows} rows drawn. ${summary("collapse", collapse)}; ${summary("expand", expand)}`,
+    );
 
     // The figures mean something only if both runs slid and landed.
     for (const run of [collapse, expand]) {

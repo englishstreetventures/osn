@@ -33,6 +33,16 @@
  *                           most MAX_SENDS addresses this run, or with DRY_RUN
  *                           only counts them. osn-api holds the addresses; the
  *                           runner sees counts.
+ *   plan-cire-manage-data-link
+ *                           No secret, no request. Shows the database, the
+ *                           client id and the address that
+ *                           set-cire-manage-data-link writes.
+ *   set-cire-manage-data-link
+ *                           CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN. Sets
+ *                           `manage_data_url` on cire's client row in
+ *                           production osn-db-prod, with one UPDATE whose two
+ *                           values are bound parameters, and prints how many
+ *                           rows changed.
  *
  * Run logs on this repository are public. No path prints a token, a bearer,
  * an account id, a row or any response body: a refusal prints the HTTP status,
@@ -66,11 +76,19 @@
  * unless cire-api's commit and the method are still the ones the check job
  * showed the approver.
  *
- * Everything it loads, smoke-check.ts (for CI_USER_AGENT) and release-plan.ts
- * with what they import, imports only Bun, Node built-ins and other
- * repository files, so `--no-install` holds: a package import fails rather
- * than being fetched beside a production secret. Test R14 walks that import
- * graph. Top-level code in any of those files runs beside the secret too.
+ * set-cire-manage-data-link writes an address built here, never one typed at
+ * dispatch: cire's removal screen on the organiser portal's production host,
+ * by the rule the musubi stack's dev seed uses
+ * (musubi/infra/src/manage-data-links.ts). The check job shows it to the
+ * approver, and both jobs build it from the run's one commit. Setting one
+ * fixed value, the update is safe to send again.
+ *
+ * Everything it loads, smoke-check.ts (for CI_USER_AGENT),
+ * manage-data-links.ts, and release-plan.ts with what they import, imports
+ * only Bun, Node built-ins and other repository files, so `--no-install`
+ * holds: a package import fails rather than being fetched beside a
+ * production secret. Test R14 walks that import graph. Top-level code in any
+ * of those files runs beside the secret too.
  * release-plan.ts is loaded only by the two actions that read deployment
  * records.
  *
@@ -81,6 +99,7 @@
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { cireManageDataUrl } from "../musubi/infra/src/manage-data-links";
 import {
   type ChangeNotice,
   NOTICE_ID_PATTERN,
@@ -93,6 +112,21 @@ import { CI_USER_AGENT } from "./smoke-check";
 
 /** The production D1 database zap-api's erasures are recorded in (zap/api/wrangler.toml, `[[env.production.d1_databases]]`). */
 export const ZAP_DATABASE = "zap-db-prod";
+/** The production D1 database osn-api reads (osn/api/wrangler.toml, `[[env.production.d1_databases]]`). */
+export const OSN_DATABASE = "osn-db-prod";
+/** cire's OIDC client at production osn-api (osn/api/wrangler.toml, `CIRE_OIDC_CLIENT_ID`). */
+export const CIRE_CLIENT_ID = "cid_cire";
+/** cire's manage-your-data link in production: the organiser portal's removal screen. */
+export const CIRE_MANAGE_DATA_URL = cireManageDataUrl(`https://${PRODUCTION_HOSTS.cireHost}`);
+/**
+ * The one write set-cire-manage-data-link sends: the address, then the client
+ * id, both bound. `client_id` is unique, so it returns at most one row, and
+ * the rows it returns are what the action counts.
+ */
+export const SET_MANAGE_DATA_SQL =
+  "UPDATE oauth_clients SET manage_data_url = ? WHERE client_id = ? RETURNING client_id";
+/** The migration that adds `oauth_clients.manage_data_url` (osn/db/drizzle). */
+const MANAGE_DATA_MIGRATION = "20261119150713_oauth_clients_manage_data_url";
 export const SERVICE_ID = "cire-api";
 export const OSN_BRIDGE = "cire/api/src/services/osn-bridge.ts";
 export const GRAPH_INTERNAL = "osn/api/src/routes/graph-internal.ts";
@@ -107,7 +141,7 @@ const ROOT = join(import.meta.dir, "..");
 const EXPIRED_BY = 60;
 const OSN_TIMEOUT_MS = 30_000;
 const CLOUDFLARE_TIMEOUT_MS = 15_000;
-/** Waits between tries of one Cloudflare read after a network error, a 429 or a 5xx. */
+/** Waits between tries of one Cloudflare request after a network error, a 429 or a 5xx. */
 const RETRY_DELAYS_MS: readonly number[] = [1_000, 2_000];
 
 export interface Deps {
@@ -227,11 +261,13 @@ function osnApiHeaders(bearer: string, body: unknown): Headers {
 }
 
 /**
- * One read of the v4 API, tried again after a network error, a 429 or a 5xx.
- * `label` names the read in every message; the URL, which holds the account
- * id, is never printed.
+ * One request to the v4 API, tried again after a network error, a 429 or a
+ * 5xx. Each request this script sends is a read, or the one UPDATE that sets a
+ * fixed value, so a second try changes nothing the first did not. `label`
+ * names the request in every message; the URL, which holds the account id, is
+ * never printed.
  */
-async function cloudflareRead(
+async function cloudflareRequest(
   deps: Deps,
   label: string,
   method: "GET" | "POST",
@@ -291,26 +327,25 @@ async function cloudflareRead(
   throw new Refusal(`${label} failed after ${RETRY_DELAYS_MS.length + 1} tries; the last ${last}.`);
 }
 
-async function zapDatabaseId(deps: Deps): Promise<string> {
-  const listing = await cloudflareRead(
+/** The id of the one D1 database in the account named exactly `name`. */
+async function databaseId(deps: Deps, name: string): Promise<string> {
+  const listing = await cloudflareRequest(
     deps,
-    `Listing the D1 databases named ${ZAP_DATABASE}`,
+    `Listing the D1 databases named ${name}`,
     "GET",
-    `/d1/database?name=${encodeURIComponent(ZAP_DATABASE)}&per_page=100`,
+    `/d1/database?name=${encodeURIComponent(name)}&per_page=100`,
   );
   const databases = Array.isArray(listing.result) ? listing.result : [];
-  const exact = databases.filter(
-    (database) => isRecord(database) && database.name === ZAP_DATABASE,
-  );
+  const exact = databases.filter((database) => isRecord(database) && database.name === name);
   if (exact.length !== 1) {
     throw new Refusal(
-      `Found ${exact.length} D1 databases named exactly ${ZAP_DATABASE} in the account; expected one.`,
+      `Found ${exact.length} D1 databases named exactly ${name} in the account; expected one.`,
     );
   }
   const [database] = exact;
   const uuid = isRecord(database) ? database.uuid : undefined;
   if (typeof uuid !== "string" || !UUID.test(uuid)) {
-    throw new Refusal(`The listing's ${ZAP_DATABASE} has no database id of the expected form.`);
+    throw new Refusal(`The listing's ${name} has no database id of the expected form.`);
   }
   return uuid;
 }
@@ -347,8 +382,8 @@ async function countDeletionFanouts(deps: Deps): Promise<void> {
   const window = parseWindow(deps.env);
   required(deps.env, "CLOUDFLARE_ACCOUNT_ID");
   required(deps.env, "CLOUDFLARE_API_TOKEN");
-  const uuid = await zapDatabaseId(deps);
-  const answer = await cloudflareRead(
+  const uuid = await databaseId(deps, ZAP_DATABASE);
+  const answer = await cloudflareRequest(
     deps,
     "The count query",
     "POST",
@@ -365,6 +400,81 @@ async function countDeletionFanouts(deps: Deps): Promise<void> {
   ];
   for (const line of lines) deps.out(line);
   summary(deps, lines);
+}
+
+// ── cire's manage-your-data link ────────────────────────────────────────────
+
+/** Ends every refusal of the update: the one step the operator may take next. */
+const SEND_AGAIN = "Dispatching again is safe: the action sets one fixed value.";
+
+/**
+ * How many rows the update returned, or a refusal that prints nothing from the
+ * answer. Each row must be exactly cire's client id, as `RETURNING client_id`
+ * sends it.
+ */
+function readReturned(result: unknown): number {
+  const unreadable = new Refusal(
+    `The update answered in a form this script does not read; it may have changed the row. Nothing from the answer is printed. ${SEND_AGAIN}`,
+  );
+  if (!Array.isArray(result) || result.length !== 1) throw unreadable;
+  const [statement] = result;
+  if (!isRecord(statement) || statement.success !== true || !Array.isArray(statement.results)) {
+    throw unreadable;
+  }
+  for (const row of statement.results) {
+    if (
+      !isRecord(row) ||
+      Object.keys(row).join(",") !== "client_id" ||
+      row.client_id !== CIRE_CLIENT_ID
+    ) {
+      throw unreadable;
+    }
+  }
+  return statement.results.length;
+}
+
+function planCireManageDataLink(deps: Deps): void {
+  const lines = [
+    `Database: ${OSN_DATABASE}, table oauth_clients.`,
+    `Client id: ${CIRE_CLIENT_ID}`,
+    `Address: ${CIRE_MANAGE_DATA_URL}`,
+    "Approving set-cire-manage-data-link sets that client's manage_data_url to that address and prints how many rows changed.",
+  ];
+  for (const line of lines) deps.out(line);
+  summary(deps, lines);
+}
+
+async function setCireManageDataLink(deps: Deps): Promise<void> {
+  required(deps.env, "CLOUDFLARE_ACCOUNT_ID");
+  required(deps.env, "CLOUDFLARE_API_TOKEN");
+  const setting = `Setting manage_data_url of client ${CIRE_CLIENT_ID} in ${OSN_DATABASE} to ${CIRE_MANAGE_DATA_URL}.`;
+  deps.out(setting);
+  const uuid = await databaseId(deps, OSN_DATABASE);
+  let answer: Envelope;
+  try {
+    answer = await cloudflareRequest(deps, "The update", "POST", `/d1/database/${uuid}/query`, {
+      sql: SET_MANAGE_DATA_SQL,
+      params: [CIRE_MANAGE_DATA_URL, CIRE_CLIENT_ID],
+    });
+  } catch (error) {
+    if (!(error instanceof Refusal)) throw error;
+    throw new Refusal(
+      `${error.message} ${SEND_AGAIN} If ${OSN_DATABASE} has no manage_data_url column yet, D1 refuses the statement and writes nothing: run the action after the release that ships migration ${MANAGE_DATA_MIGRATION}.`,
+    );
+  }
+  const rows = readReturned(answer.result);
+  if (rows === 0) {
+    throw new Refusal(
+      `No row of oauth_clients in ${OSN_DATABASE} has client_id ${CIRE_CLIENT_ID}, so nothing changed. Register cire's client first (wiki/shared/production-deploy.md §3.5).`,
+    );
+  }
+  if (rows !== 1) {
+    throw new Refusal(
+      `The update returned ${rows} rows, not 1, though client_id is unique. Nothing from them is printed.`,
+    );
+  }
+  deps.out("1 row changed");
+  summary(deps, [setting, "1 row changed"]);
 }
 
 // ── the scopes production cire-api signs with ───────────────────────────────
@@ -1157,6 +1267,8 @@ const ACTIONS = new Map<string, (deps: Deps) => Promise<void> | void>([
   ["count-deletion-fanouts", countDeletionFanouts],
   ["check-notice", checkNotice],
   ["send-change-notice", sendChangeNotice],
+  ["plan-cire-manage-data-link", planCireManageDataLink],
+  ["set-cire-manage-data-link", setCireManageDataLink],
 ]);
 
 /** Runs one action; the exit code. Prints nothing an error carries but a message written here. */

@@ -16,6 +16,10 @@ export default defineConfig({
   // Astro 6 behaviour so the upgrade does not change rendered markup.
   compressHTML: true,
   output: "static",
+  // `dist` unless the guests-speed timing run (`tools/e2e/src/perf-launcher.ts`)
+  // builds and previews its own copy beside it; `astro preview` has no flag
+  // for the directory it serves.
+  outDir: process.env.CIRE_HOST_OUT_DIR ?? "./dist",
   // Points the CSP in `dist/_headers` at this build's cire-api (and its CSP
   // report collector) — see `src/lib/tier-headers.ts`.
   integrations: [solidJs(), tierHeaders()],

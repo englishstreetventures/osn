@@ -49,3 +49,48 @@ export async function revealWhere(
   if (hit) return hit;
   throw new Error(`no row in ${rows} matched after scrolling to the end`);
 }
+
+/**
+ * Scroll the page from the top to the end, half a window at a time, and hand
+ * `visit` each row in `rows` once, the first time it is drawn: a check that
+ * must see every row of a list that draws only those near the screen. Rows
+ * are told apart by `data-row-key`. Resolves to how many rows it visited.
+ * Leaves the page at the end.
+ */
+export async function everyDrawn(
+  visit: (row: HTMLElement) => void,
+  rows = "[data-row-key]",
+): Promise<number> {
+  const seen = new Set<string>();
+  const take = () => {
+    for (const row of document.querySelectorAll<HTMLElement>(rows)) {
+      const key = row.getAttribute("data-row-key") ?? "";
+      if (seen.has(key)) continue;
+      seen.add(key);
+      visit(row);
+    }
+  };
+  window.scrollTo(0, 0);
+  await frames(2);
+  const step = Math.max(1, Math.floor(innerHeight / 2));
+  for (let i = 0; i <= Math.ceil(document.documentElement.scrollHeight / step) + 1; i += 1) {
+    take();
+    if (scrollY + innerHeight >= document.documentElement.scrollHeight - 1) break;
+    window.scrollBy(0, step);
+    await frames(2);
+  }
+  take();
+  return seen.size;
+}
+
+/**
+ * The total a list's screen-reader line names ("Showing guests 1–24 of 600;
+ * …"), or NaN when no such line is in the page.
+ */
+export function rangeTotal(noun = "guests"): number {
+  const line = [...document.querySelectorAll(".sr-only")].find((el) =>
+    el.textContent?.startsWith(`Showing ${noun} `),
+  );
+  const match = / of (\d+)/.exec(line?.textContent ?? "");
+  return match ? Number(match[1]) : Number.NaN;
+}

@@ -1,5 +1,11 @@
 # @osn/osn
 
+## 3.59.1
+
+### Patch Changes
+
+- 0ca7310: A comment in `client-links.ts` names the production operator's `set-cire-manage-data-link` action as the writer of a client's manage-your-data link. No behaviour changes.
+
 ## 3.59.0
 
 ### Minor Changes

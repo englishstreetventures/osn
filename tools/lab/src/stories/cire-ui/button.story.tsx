@@ -1,5 +1,5 @@
 import Button, { type ButtonSize, type ButtonVariant } from "@cire/ui/button";
-import { createEffect, createSignal, For, type JSX } from "solid-js";
+import { createEffect, createSignal, For, type JSX, onCleanup, onMount } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import {
@@ -90,6 +90,7 @@ function Specimen(props: {
   label?: string;
   disabled?: boolean;
   ariaDisabled?: boolean;
+  ariaBusy?: boolean;
   class?: string;
   ref?: (el: HTMLButtonElement) => void;
   /** The group semantics a call site adds: a toggle's `aria-pressed`, a radio's role and `aria-checked`. */
@@ -103,6 +104,7 @@ function Specimen(props: {
       size={props.size}
       disabled={props.disabled}
       aria-disabled={props.ariaDisabled ? "true" : undefined}
+      aria-busy={props.ariaBusy ? "true" : undefined}
       // Named whatever it holds: a word names itself, so the label only changes
       // what is heard for a glyph, and a `round` button's type requires one.
       aria-label={label()}
@@ -410,6 +412,339 @@ export const States: Story<ThemeArgs> = {
       </Panels>
     </Gallery>
   ),
+};
+
+const LADDERS = ["desk", "touch"] as const;
+type Ladder = (typeof LADDERS)[number];
+
+/**
+ * The apps' motion steps a press reads (`cire/host/src/styles/global.css`):
+ * the touch ladder, and the shorter desk ladder a fine pointer gets. The lab
+ * declares neither, and `cire/vendor`'s `tests/styles/tokens.test.ts` holds
+ * these copies to the host's.
+ */
+const LADDER = {
+  desk: {
+    "--dur-fast": "90ms",
+    "--dur-base": "150ms",
+    "--ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
+    "--ease-in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
+  },
+  touch: {
+    "--dur-fast": "120ms",
+    "--dur-base": "200ms",
+    "--ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
+    "--ease-in-out": "cubic-bezier(0.65, 0, 0.35, 1)",
+  },
+} satisfies Readonly<Record<Ladder, JSX.CSSProperties>>;
+
+interface PressArgs extends StoryArgs {
+  cireTheme: ThemeChoice;
+  ladder: Ladder;
+}
+
+const pressArgs: PressArgs = { cireTheme: "both", ladder: "desk" };
+const pressControls = {
+  ...themeControl,
+  ladder: { kind: "select" as const, options: LADDERS },
+};
+
+/**
+ * A button's computed `scale`, read again whenever a press starts, ends or
+ * settles on it, so the caption says what the browser drew while you hold it.
+ */
+function ScaleReadout(props: { of: () => HTMLElement | undefined }) {
+  const [revision, setRevision] = createSignal(0);
+  const EVENTS = [
+    "pointerdown",
+    "pointerup",
+    "pointercancel",
+    "keydown",
+    "keyup",
+    "blur",
+    "transitionend",
+    "transitioncancel",
+  ] as const;
+  onMount(() => {
+    const el = props.of();
+    if (!el) return;
+    const bump = () => setRevision((n) => n + 1);
+    for (const name of EVENTS) el.addEventListener(name, bump);
+    onCleanup(() => {
+      for (const name of EVENTS) el.removeEventListener(name, bump);
+    });
+  });
+  return <Readout of={props.of} property="scale" revision={revision} />;
+}
+
+/** One live specimen, captioned with its `scale` as you press it. */
+function PressSpecimen(props: {
+  variant: ButtonVariant;
+  label?: string;
+  disabled?: boolean;
+  ariaDisabled?: boolean;
+  ariaBusy?: boolean;
+  held?: boolean;
+  extra?: { role?: "radio"; "aria-pressed"?: "true" | "false"; "aria-checked"?: "true" | "false" };
+}) {
+  let el: HTMLButtonElement | undefined;
+  return (
+    <div class="flex flex-col items-start gap-1.5">
+      <Specimen
+        variant={props.variant}
+        size="md"
+        label={props.label}
+        disabled={props.disabled}
+        ariaDisabled={props.ariaDisabled}
+        ariaBusy={props.ariaBusy}
+        // The pressed look itself, drawn without a pointer: the same value
+        // the press rule sets, as a plain class, which a caller's wins over.
+        class={props.held ? "scale-97" : undefined}
+        extra={props.extra}
+        ref={(node) => {
+          el = node;
+        }}
+      />
+      <Caption
+        name={<Mono muted>{props.variant}</Mono>}
+        value={
+          <>
+            scale <ScaleReadout of={() => el} />
+          </>
+        }
+      />
+    </div>
+  );
+}
+
+function PressPanels(props: { args: PressArgs; children: () => JSX.Element }) {
+  return (
+    <Panels theme={props.args.cireTheme}>
+      {() => (
+        <div class="flex flex-col gap-5" style={LADDER[props.args.ladder]}>
+          {props.children()}
+        </div>
+      )}
+    </Panels>
+  );
+}
+
+/** Every variant at rest, live: press each by mouse, Space or Enter. */
+export const Press: Story<PressArgs> = {
+  name: "Press — at rest",
+  args: pressArgs,
+  controls: pressControls,
+  render: (args) => (
+    <Gallery
+      title="cire/ui Button — press"
+      intro={
+        <>
+          Hold the mouse down on a button, or Tab to one and hold Space or Enter: it scales to 0.97
+          on <Mono>--dur-fast</Mono> and <Mono>--ease-out</Mono>, and eases back the same way when
+          let go. <Mono>ladder</Mono> picks the desk step (90ms, a fine pointer) or the touch step
+          (120ms). Each caption reads the button's computed <Mono>scale</Mono> as you press it.
+        </>
+      }
+    >
+      <PressPanels args={args}>
+        {() => (
+          <For each={GROUPS}>
+            {(group) => (
+              <div class="flex flex-col gap-2">
+                <h2 class="text-ui-sm text-ui-ink font-semibold">{group.name}</h2>
+                <div class="flex flex-wrap items-start gap-4">
+                  <For each={group.variants}>
+                    {(variant) => <PressSpecimen variant={variant} />}
+                  </For>
+                </div>
+              </div>
+            )}
+          </For>
+        )}
+      </PressPanels>
+    </Gallery>
+  ),
+};
+
+/** Every variant held, beside itself at rest, so the end state can be judged without a pointer. */
+export const Pressed: Story<PressArgs> = {
+  name: "Press — held",
+  args: pressArgs,
+  controls: pressControls,
+  render: (args) => (
+    <Gallery
+      title="cire/ui Button — held"
+      intro={
+        <>
+          Each variant at rest, then held at the press's 0.97, drawn without a pointer. A chosen{" "}
+          <Mono>choice</Mono> and <Mono>glass</Mono> press the same, on the fast step, while their
+          colours keep the choosing step. A wide <Mono>tile</Mono> comes in by about 1.5% a side.
+        </>
+      }
+    >
+      <PressPanels args={args}>
+        {() => (
+          <div class="flex flex-wrap items-start gap-x-10 gap-y-5">
+            <For each={VARIANTS}>
+              {(variant) => (
+                <div class="flex items-start gap-3">
+                  <PressSpecimen variant={variant} />
+                  <PressSpecimen variant={variant} held />
+                </div>
+              )}
+            </For>
+            <For each={["choice", "glass"] as const}>
+              {(variant) => (
+                <div class="flex items-start gap-3">
+                  <PressSpecimen
+                    variant={variant}
+                    label="Chosen"
+                    extra={{ "aria-pressed": "true" }}
+                  />
+                  <PressSpecimen
+                    variant={variant}
+                    label="Chosen"
+                    extra={{ "aria-pressed": "true" }}
+                    held
+                  />
+                </div>
+              )}
+            </For>
+          </div>
+        )}
+      </PressPanels>
+    </Gallery>
+  ),
+};
+
+/** A row of the common variants in one unavailable state, live: pressing any changes nothing. */
+function NoPress(props: {
+  args: PressArgs;
+  title: string;
+  intro: JSX.Element;
+  state: "disabled" | "ariaDisabled" | "ariaBusy";
+}) {
+  return (
+    <Gallery title={props.title} intro={props.intro}>
+      <PressPanels args={props.args}>
+        {() => (
+          <div class="flex flex-wrap items-start gap-4">
+            <For each={["primary", "outline", "quiet", "danger", "tile", "link"] as const}>
+              {(variant) => (
+                <PressSpecimen
+                  variant={variant}
+                  disabled={props.state === "disabled"}
+                  ariaDisabled={props.state === "ariaDisabled"}
+                  ariaBusy={props.state === "ariaBusy"}
+                />
+              )}
+            </For>
+          </div>
+        )}
+      </PressPanels>
+    </Gallery>
+  );
+}
+
+/** `disabled`: no pointer, no focus, no press. */
+export const PressDisabled: Story<PressArgs> = {
+  name: "Press — disabled",
+  args: pressArgs,
+  controls: pressControls,
+  render: (args) => (
+    <NoPress
+      args={args}
+      state="disabled"
+      title="cire/ui Button — disabled does not press"
+      intro={
+        <>
+          A <Mono>disabled</Mono> button takes no pointer and leaves the tab order, so nothing
+          reaches it; the press rule refuses it as well, for a caller that lets the pointer through.
+          Each caption stays at <Mono>none</Mono>.
+        </>
+      }
+    />
+  ),
+};
+
+/** `aria-disabled`: keeps its tab stop, swallows the click, and does not press. */
+export const PressAriaDisabled: Story<PressArgs> = {
+  name: "Press — aria-disabled",
+  args: pressArgs,
+  controls: pressControls,
+  render: (args) => (
+    <NoPress
+      args={args}
+      state="ariaDisabled"
+      title="cire/ui Button — aria-disabled does not press"
+      intro={
+        <>
+          An <Mono>aria-disabled</Mono> button keeps its tab stop and swallows the click. Hold the
+          mouse, or Tab to it and hold Space or Enter: it does not scale, and each caption stays at{" "}
+          <Mono>none</Mono>.
+        </>
+      }
+    />
+  ),
+};
+
+/** `aria-busy`: something it started is under way, so it does not press. */
+export const PressBusy: Story<PressArgs> = {
+  name: "Press — busy",
+  args: pressArgs,
+  controls: pressControls,
+  render: (args) => (
+    <NoPress
+      args={args}
+      state="ariaBusy"
+      title="cire/ui Button — busy does not press"
+      intro={
+        <>
+          A call site marks a button busy with <Mono>aria-busy</Mono> while what it started is under
+          way. It keeps focus, so Space still reaches it; it does not scale by mouse, Space or
+          Enter, and each caption stays at <Mono>none</Mono>.
+        </>
+      }
+    />
+  ),
+};
+
+/** Under `prefers-reduced-motion: reduce` nothing presses; the caption says which the browser reports. */
+export const PressReducedMotion: Story<PressArgs> = {
+  name: "Press — reduced motion",
+  args: pressArgs,
+  controls: pressControls,
+  render: (args) => {
+    const query = matchMedia("(prefers-reduced-motion: reduce)");
+    const [reduced, setReduced] = createSignal(query.matches);
+    const update = () => setReduced(query.matches);
+    query.addEventListener("change", update);
+    onCleanup(() => query.removeEventListener("change", update));
+    return (
+      <Gallery
+        title="cire/ui Button — reduced motion"
+        intro={
+          <>
+            With the system's reduce-motion setting on, or Chrome DevTools' Rendering panel
+            emulating <Mono>prefers-reduced-motion: reduce</Mono>, no button scales: the press sits
+            behind <Mono>motion-safe:</Mono>, since the apps' reduced-motion switch zeroes durations
+            and would still let the scale land at once. The colours still change. This browser
+            reports <Mono>{reduced() ? "reduce" : "no-preference"}</Mono>.
+          </>
+        }
+      >
+        <PressPanels args={args}>
+          {() => (
+            <div class="flex flex-wrap items-start gap-4">
+              <For each={["primary", "outline", "quiet", "tile", "link"] as const}>
+                {(variant) => <PressSpecimen variant={variant} />}
+              </For>
+            </div>
+          )}
+        </PressPanels>
+      </Gallery>
+    );
+  },
 };
 
 /** One round button, captioned with its painted box and fill. */

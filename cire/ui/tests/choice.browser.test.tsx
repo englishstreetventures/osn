@@ -311,16 +311,15 @@ describe('Button variant="choice"', () => {
     }
   });
 
-  it("moves its hover on the fast step and its choosing on the base step, never the focus ring", () => {
-    // Values apart from the fallbacks, so the tokens are what is read.
+  it("moves its hover on the fast step, never the focus ring", () => {
+    // Values apart from the fallbacks, so the tokens are what is read. The
+    // chosen states' clocks, one per property, are held by
+    // `portal-pills.browser.test.tsx` "the clock each change runs on".
     render(() => (
       <div style={{ "--dur-fast": "70ms", "--dur-base": "170ms" }}>
         <Ramp>
           <Button variant="choice" aria-pressed="false">
             Desktop
-          </Button>
-          <Button variant="choice" aria-pressed="true">
-            Phone
           </Button>
         </Ramp>
       </div>
@@ -331,9 +330,6 @@ describe('Button variant="choice"', () => {
     );
     expect(idle.transitionProperty).not.toMatch(/outline|all/);
     expect(idle.transitionDuration).toBe("0.07s");
-    expect(getComputedStyle(screen.getByRole("button", { name: "Phone" })).transitionDuration).toBe(
-      "0.17s",
-    );
   });
 
   it("lets a caller's plain hover class win over its own", async () => {

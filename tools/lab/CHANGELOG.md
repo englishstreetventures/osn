@@ -1,5 +1,11 @@
 # @tools/lab
 
+## 0.3.118
+
+### Patch Changes
+
+- 4ece96a: `cire/ui/Button` gains a story per press state, each button captioned with its computed `scale` as you press it, on the desk or touch step: at rest (every variant, live), held (every variant beside itself at 0.97), disabled, aria-disabled, busy and reduced motion.
+
 ## 0.3.117
 
 ### Patch Changes

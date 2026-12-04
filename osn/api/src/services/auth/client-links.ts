@@ -5,7 +5,8 @@
  * The link (`oauth_clients.manage_data_url`) is where a person removes their
  * data from one app; Musubi's Connected apps shows it as "Remove my data from
  * <name>". Only an operator writes it: the musubi stack's dev seed, the E2E
- * seed, or the owner's statement in production. No route takes it. The rule
+ * seed, or the production operator's `set-cire-manage-data-link` action. No
+ * route takes it. The rule
  * below is checked on every read, so a value that fails it is absent, never
  * shown, whoever wrote it.
  *

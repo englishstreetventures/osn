@@ -21,21 +21,23 @@ export const STATE_DIR = resolve(ARTIFACT_DIR, "state");
 
 /**
  * Where the suite's clock starts: a fixed instant, so seeded deadlines and
- * "must be in the future" checks resolve the same way on every run. The run
- * against Stripe's test mode (`src/stripe-test-mode-launcher.ts`) sets
- * `E2E_STRIPE_CLOCK_T0` to its real start before it loads this file: Stripe
+ * "must be in the future" checks resolve the same way on every run. Two runs
+ * set `E2E_REAL_CLOCK_T0` to their real start before they load this file. The
+ * run against Stripe's test mode (`src/stripe-test-mode-launcher.ts`): Stripe
  * refuses a Checkout session that closes before real now plus 30 minutes, and
  * cire-api refuses an event Stripe signed more than five minutes from its own
- * now. Read once, here; anything set later is not seen.
+ * now. The guests-speed timing run (`src/perf-launcher.ts`): its page keeps
+ * the real clock, since a faked one would change what is timed, so the
+ * servers must agree with it. Read once, here; anything set later is not seen.
  */
 function clockStart(value: string | undefined): number {
   if (value === undefined) return Date.parse("2026-10-01T00:00:00.000Z");
   if (!/^[0-9]+$/.test(value)) {
-    throw new Error("E2E_STRIPE_CLOCK_T0 must be a whole number of epoch milliseconds");
+    throw new Error("E2E_REAL_CLOCK_T0 must be a whole number of epoch milliseconds");
   }
   return Number(value);
 }
-export const CLOCK_T0 = clockStart(process.env["E2E_STRIPE_CLOCK_T0"]);
+export const CLOCK_T0 = clockStart(process.env["E2E_REAL_CLOCK_T0"]);
 export const CLOCK_T0_ISO = new Date(CLOCK_T0).toISOString();
 
 /**
@@ -270,7 +272,7 @@ export const CIRE_OIDC = {
   /**
    * Where Musubi's Connected apps links to remove one's cire data: the
    * organiser portal's removal screen, as the musubi stack's dev seed builds
-   * it (`cireManageDataUrl`, musubi/infra/src/seeds.ts). osn-api answers it
+   * it (`cireManageDataUrl`, musubi/infra/src/manage-data-links.ts). osn-api answers it
    * because the stack gives its osn-api `CIRE_ORGANISER_ORIGIN`, the portal.
    */
   manageDataUrl: `${ORIGINS.cireHost}/#/remove-data`,

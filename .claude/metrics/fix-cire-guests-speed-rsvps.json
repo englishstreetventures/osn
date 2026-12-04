@@ -1,0 +1,184 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/cire-guests-speed-rsvps",
+    "base_sha": "1857fe59ec468330cbc3dda4410b805b20eb1398",
+    "head_sha": "2cc5dca4580b1a223018dba07b3cff0e2727a29d",
+    "generated_at": "2026-12-01T08:39:49.501Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2602,
+    "type": null,
+    "labels": [
+      "product:cire",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 2,
+    "first_ts": "2026-12-01T03:58:28.074Z",
+    "last_ts": "2026-12-01T08:39:43.547Z",
+    "span_seconds": 16875,
+    "active_seconds": 12866,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 100.52068160000009,
+    "tokens": {
+      "input": 1743,
+      "output": 848710,
+      "thinking": 447852,
+      "cache_write_5m": 2204614,
+      "cache_write_1h": 484573,
+      "cache_read": 171599639
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1743,
+          "output": 848710,
+          "thinking": 447852,
+          "cache_write_5m": 2204614,
+          "cache_write_1h": 484573,
+          "cache_read": 171599639
+        },
+        "usd_equivalent": 100.52068160000009,
+        "messages": 873
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 373,
+          "output": 190124,
+          "thinking": 75603,
+          "cache_write_5m": 0,
+          "cache_write_1h": 484573,
+          "cache_read": 64505445
+        },
+        "usd_equivalent": 33.482734,
+        "messages": 193
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1370,
+          "output": 658586,
+          "thinking": 372249,
+          "cache_write_5m": 2204614,
+          "cache_write_1h": 0,
+          "cache_read": 107094194
+        },
+        "usd_equivalent": 67.0379476,
+        "messages": 680
+      }
+    },
+    "effort": {
+      "medium": 243,
+      "xhigh": 354,
+      "high": 276
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 17,
+      "docs": 9,
+      "config": 5,
+      "source": 11
+    },
+    "loc": {
+      "generated": {
+        "added": 10,
+        "deleted": 0
+      },
+      "test": {
+        "added": 2765,
+        "deleted": 299
+      },
+      "docs": {
+        "added": 151,
+        "deleted": 55
+      },
+      "config": {
+        "added": 73,
+        "deleted": 4
+      },
+      "source": {
+        "added": 939,
+        "deleted": 180
+      }
+    },
+    "packages": [
+      "cire/host",
+      "tools/e2e"
+    ],
+    "touches_migration": false,
+    "commits": 55
+  },
+  "interaction": {
+    "user_turns": 1,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": 2194526,
+    "sessions_with_observed_edit": 1,
+    "tool_calls": {
+      "Bash": 810,
+      "Read": 47,
+      "Skill": 14,
+      "SubagentHandback": 10,
+      "Write": 10,
+      "Agent": 7,
+      "Edit": 6,
+      "ToolSearch": 1,
+      "Monitor": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 1,
+      "max_edits_one_file": 3
+    },
+    "skills": {
+      "new-feat": 2,
+      "design-system": 2,
+      "write-wiki": 2,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-performance": 1,
+      "review-security": 1,
+      "review-design": 1,
+      "obsidian:obsidian-markdown": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "reviewer": 5,
+      "implementer": 2
+    },
+    "requests": {
+      "main": 193,
+      "subagent": 680,
+      "with_tools": 865,
+      "with_one_tool": 830,
+      "context_median": 165467,
+      "context_p90": 397028
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 7,
+    "located": 3,
+    "acted_on": 2,
+    "paired": 3,
+    "acted_on_paired": 2,
+    "control_changed": 1,
+    "acted_on_by_test": 1,
+    "acted_on_paired_by_test": 1
+  }
+}

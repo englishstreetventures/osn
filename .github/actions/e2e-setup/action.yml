@@ -3,7 +3,8 @@ description: >-
   Node and Bun, the dependencies except the infra packages, and the Chromium
   build tools/e2e's pinned @playwright/test wants, with its system libraries.
   Shared by the E2E job in ci.yml, the E2E determinism job in
-  e2e-repro.yml and the E2E Stripe test mode job, so they install alike.
+  e2e-repro.yml, the E2E Stripe test mode job and the E2E perf job, so they
+  install alike.
   Runs after actions/checkout.
 
 inputs:
@@ -74,8 +75,8 @@ runs:
     # job that uses this runs on a merge-queue group, and the save says so
     # again. CI's E2E job runs on pull requests only, so it saves into its own
     # pull request's scope; main's cache, which every branch and queue group
-    # can read, is written by the scheduled determinism run and, on a push to
-    # main, by the first browser leg in ci.yml.
+    # can read, is written by the scheduled determinism and perf runs and, on
+    # a push to main, by the first browser leg in ci.yml.
     - name: Key Chromium's system packages
       id: chromium-apt-key
       if: inputs.cache != 'false'

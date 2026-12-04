@@ -214,7 +214,6 @@ describe("the top bar's actions", () => {
       const bar = container.querySelector("header")!;
       const palette = screen.getByRole("button", { name: "Search and jump to" });
       await userEvent.hover(palette);
-      await vi.waitFor(() => expect(palette.getAnimations()).toEqual([]));
       // The bar's hover, as the portal paints it, read off a probe.
       const probe = document.createElement("div");
       probe.style.cssText =
@@ -222,11 +221,16 @@ describe("the top bar's actions", () => {
       document.body.append(probe);
       const want = getComputedStyle(probe);
       const style = getComputedStyle(palette);
-      expect([style.borderTopColor, style.backgroundColor, style.color]).toEqual([
-        want.borderTopColor,
-        want.backgroundColor,
-        want.color,
-      ]);
+      // Read once the hover has landed and its transition has run: before the
+      // transition starts there are no animations either.
+      await vi.waitFor(() => {
+        expect(palette.getAnimations()).toEqual([]);
+        expect([style.borderTopColor, style.backgroundColor, style.color]).toEqual([
+          want.borderTopColor,
+          want.backgroundColor,
+          want.color,
+        ]);
+      });
       probe.remove();
       for (const [content, colour] of Object.entries(CONTENT)) {
         const words = readings(bar, colour).filter((r) => r.line.startsWith("⌘K"));

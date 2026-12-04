@@ -23,8 +23,6 @@ import "../../src/styles/global.css";
  * The view is drawn alone, so which layout it draws is its `compact` prop: the
  * module shell decides it from the panel's width.
  *
- * The measurement that justified the change is at the bottom, opt-in.
- *
  * One event is drawn at a time, so these measure the event on screen: the
  * first, a 900-row list. The sticky head and Guest column are measured in
  * `RsvpView.events.browser.test.tsx`.
@@ -47,6 +45,7 @@ vi.mock("../../src/lib/rsvp-changes", async (importOriginal) => ({
 }));
 
 import RsvpView from "../../src/components/RsvpView";
+import { everyDrawn, rangeTotal } from "../test-support/reveal";
 import { eventPayload, guestList } from "../test-support/rsvp-guests";
 
 // Three events. The first, the one on screen, is a 900-guest list; the other
@@ -66,6 +65,11 @@ const PAYLOAD = {
 };
 const FIRST_EVENT = PAYLOAD.events[0]!;
 const ROWS = FIRST_EVENT.guests.length + FIRST_EVENT.unresponded.length;
+/** A guest row: a table row on a wide panel, a block on a narrow one. The
+ *  list draws only the replies near the screen, between spacers that are no
+ *  guest's, and an open editor is a table row of its own. */
+const ROW =
+  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
 
 async function renderList(canEdit = true, compact = false) {
   authFetch.mockResolvedValue(
@@ -75,11 +79,15 @@ async function renderList(canEdit = true, compact = false) {
     }),
   );
   const view = render(() => <RsvpView weddingId="wed_1" canEdit={canEdit} compact={compact} />);
+  // The list draws only the replies near the screen: it is in once its
+  // screen-reader line names every guest, the first are drawn, and the read
+  // is done.
   await vi.waitFor(
-    () =>
-      expect(document.querySelectorAll('tbody > tr, ul[aria-label^="Replies"] > li')).toHaveLength(
-        ROWS,
-      ),
+    () => {
+      expect(rangeTotal()).toBe(ROWS);
+      expect(document.querySelectorAll(ROW).length).toBeGreaterThan(2);
+      expect(document.querySelector("[aria-busy=true]")).toBeNull();
+    },
     { timeout: 5_000 },
   );
   await document.fonts.ready;
@@ -98,7 +106,6 @@ function search(value: string) {
 afterEach(() => {
   cleanup();
   authFetch.mockReset();
-  document.querySelector("style[data-layout-arm]")?.remove();
 });
 
 const tables = () => [...document.querySelectorAll("table")];
@@ -119,8 +126,13 @@ function inside(inner: Element, outer: Element): boolean {
   return a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
 }
 
-/** Every head, badge, button and cell of a table that spills out of its column. */
-function spills(table: HTMLTableElement): string[] {
+/**
+ * Every head, badge, button and cell of a table that spills out of its column.
+ * The table draws only the rows near the screen, so this scrolls it from top
+ * to end and checks each guest row as it is drawn; it leaves the page at the
+ * end.
+ */
+async function spills(table: HTMLTableElement): Promise<string[]> {
   const out: string[] = [];
   for (const th of table.querySelectorAll("thead th")) {
     if (th.scrollWidth > th.clientWidth) out.push(`head "${th.textContent?.trim()}"`);
@@ -129,12 +141,15 @@ function spills(table: HTMLTableElement): string[] {
       if (!inside(button, th)) out.push(`"${button.textContent?.trim()}" in its head`);
     }
   }
-  for (const td of table.querySelectorAll<HTMLTableCellElement>("tbody td")) {
-    if (td.scrollWidth > td.clientWidth) out.push(`cell "${td.textContent?.trim()}"`);
-    for (const piece of td.querySelectorAll("[data-provenance], [data-status], button")) {
-      if (!inside(piece, td)) out.push(`"${piece.textContent?.trim()}" in its cell`);
+  const rows = await everyDrawn((row) => {
+    for (const td of row.querySelectorAll<HTMLTableCellElement>("td")) {
+      if (td.scrollWidth > td.clientWidth) out.push(`cell "${td.textContent?.trim()}"`);
+      for (const piece of td.querySelectorAll("[data-provenance], [data-status], button")) {
+        if (!inside(piece, td)) out.push(`"${piece.textContent?.trim()}" in its cell`);
+      }
     }
-  }
+  }, "tbody > tr[data-row-key]");
+  expect(rows).toBe(ROWS);
   return out;
 }
 
@@ -142,17 +157,23 @@ describe("the replies table's layout", () => {
   it("carries plus-ones with the longest inviter names, so the checks below see them", async () => {
     await page.viewport(1280, 900);
     await renderList();
-    const markers = [...document.querySelectorAll("tbody td span")]
-      .map((span) => span.textContent?.trim() ?? "")
-      .filter((text) => text.startsWith("Plus-one of"));
+    // The table draws only the rows near the screen: every row is read as it
+    // is drawn.
+    const markers: string[] = [];
+    let householdEntered = false;
+    await everyDrawn((row) => {
+      for (const span of row.querySelectorAll("td span")) {
+        const text = span.textContent?.trim() ?? "";
+        if (text.startsWith("Plus-one of")) markers.push(text);
+      }
+      // The icon's name: the badge also holds its hidden explanation.
+      for (const badge of row.querySelectorAll("[data-provenance]")) {
+        if (badge.textContent?.trim() === "Household-entered") householdEntered = true;
+      }
+    }, ROW);
     expect(markers.length).toBeGreaterThan(30);
     expect(markers.some((text) => text.includes("Wolfeschlegelsteinhausenbergerdorff"))).toBe(true);
-    expect(
-      [...document.querySelectorAll("tbody [data-provenance]")].some(
-        // The icon's name: the badge also holds its hidden explanation.
-        (badge) => badge.textContent?.trim() === "Household-entered",
-      ),
-    ).toBe(true);
+    expect(householdEntered).toBe(true);
   });
 
   it("is laid out fixed, from its own column widths rather than its rows", async () => {
@@ -172,7 +193,9 @@ describe("the replies table's layout", () => {
     // sized again from what is left, and every one of them would move.
     search("rao");
     expect(ceremony.isConnected).toBe(true);
-    expect(ceremony.querySelectorAll("tbody > tr").length).toBeLessThan(40);
+    // How many the table holds, as its screen-reader line names them: it
+    // draws only the rows near the screen.
+    expect(rangeTotal()).toBeLessThan(40);
     expect(columnShares(ceremony)).toEqual(before);
   });
 
@@ -185,7 +208,7 @@ describe("the replies table's layout", () => {
       it(`fits every head, badge, button and word inside its column for ${who} at ${width}px`, async () => {
         await page.viewport(width, height);
         await renderList(canEdit);
-        for (const table of tables()) expect(spills(table)).toEqual([]);
+        for (const table of tables()) expect(await spills(table)).toEqual([]);
       });
     }
 
@@ -193,15 +216,16 @@ describe("the replies table's layout", () => {
       await page.viewport(414, 896);
       await renderList(canEdit, true);
       expect(tables()).toHaveLength(0);
+      // The list draws only the blocks near the screen: each is checked as it
+      // is drawn.
       const out: string[] = [];
-      for (const block of document.querySelectorAll<HTMLElement>(
-        'ul[aria-label^="Replies"] > li',
-      )) {
+      const blocks = await everyDrawn((block) => {
         if (block.scrollWidth > block.clientWidth) out.push(`block "${block.textContent?.trim()}"`);
         for (const piece of block.querySelectorAll("p, span.inline-block, button")) {
           if (!inside(piece, block)) out.push(`"${piece.textContent?.trim()}" in its block`);
         }
-      }
+      }, ROW);
+      expect(blocks).toBe(ROWS);
       expect(out).toEqual([]);
     });
 
@@ -212,128 +236,14 @@ describe("the replies table's layout", () => {
       expect(list.scrollWidth).toBeLessThanOrEqual(list.clientWidth);
       expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(innerWidth);
       // The block keeps everything a row held: the button that records a
-      // reply is there for an editor, and for a viewer it is not.
-      expect(list.querySelectorAll("li button[aria-label*=' reply for ']").length).toBe(
-        canEdit ? ROWS : 0,
-      );
+      // reply is there for an editor, and for a viewer it is not. The list
+      // draws only the blocks near the screen, so each is read as it is drawn.
+      let buttons = 0;
+      const blocks = await everyDrawn((block) => {
+        buttons += block.querySelectorAll("button[aria-label*=' reply for ']").length;
+      }, ROW);
+      expect(blocks).toBe(ROWS);
+      expect(buttons).toBe(canEdit ? ROWS : 0);
     });
   }
-});
-
-// ── The measurement ──────────────────────────────────────────────────────────
-// Opt-in, and the verbose reporter is what prints the result:
-//
-//   VITE_RSVP_LAYOUT_BENCH=1 bun run --cwd cire/host test:browser \
-//     --reporter=verbose tests/components/RsvpView.layout.browser.test.tsx
-//
-// It times layout, which varies by machine, so it asserts nothing about the
-// numbers and stays out of CI; what CI keeps is the deterministic half above.
-// Each arm is a stylesheet rule rather than an inline style, because a search
-// that empties an event unmounts its table and the next one mounts a fresh
-// element an inline style never reached. Three arms: auto layout, fixed layout
-// as shipped, and fixed layout with the sticky head and Guest column turned
-// off — the last pair is what the sticky cells cost. The figures are for this
-// component alone, on Solid's development build — a ratio between the arms,
-// not what a keystroke costs in the portal.
-
-const NARROWING = [
-  ["s", "sh", "sha", "shar"],
-  ["n", "ng", "ngu"],
-  ["m", "ma", "mac"],
-  ["o", "ok", "oko"],
-  ["p", "pa", "pap"],
-] as const;
-
-function median(xs: number[]): number {
-  const sorted = xs.toSorted((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2;
-}
-
-type Arm = "auto" | "fixed" | "unstuck";
-const ARMS: readonly Arm[] = ["auto", "fixed", "unstuck"];
-
-function useArm(arm: Arm) {
-  let style = document.querySelector<HTMLStyleElement>("style[data-layout-arm]");
-  if (!style) {
-    style = document.createElement("style");
-    style.dataset.layoutArm = "";
-    document.head.append(style);
-  }
-  style.textContent =
-    arm === "unstuck"
-      ? "table { table-layout: fixed !important; } th, td { position: static !important; }"
-      : `table { table-layout: ${arm} !important; }`;
-  void document.documentElement.offsetHeight;
-}
-
-interface Samples {
-  /** Forced layout after a step that only removes rows. */
-  narrowing: number[];
-  /** Forced layout after clearing the box, which puts every row back. */
-  widening: number[];
-  /** Whole narrowing steps — Solid's update and the layout together. */
-  narrowingStep: number[];
-  /** Rows left in the document after each narrowing step. */
-  rowsLeft: number[];
-}
-
-/**
- * One pass of the typing sequence. Solid applies a search to the DOM before
- * `dispatchEvent` returns, so the time from there to a forced layout is the
- * layout alone; the time from before the dispatch is the whole step.
- */
-function pass(into: Samples) {
-  const step = (value: string, layout: number[], whole?: number[]) => {
-    const start = performance.now();
-    search(value);
-    const applied = performance.now();
-    void document.documentElement.offsetHeight;
-    const end = performance.now();
-    layout.push(end - applied);
-    whole?.push(end - start);
-  };
-  for (const steps of NARROWING) {
-    for (const value of steps) {
-      step(value, into.narrowing, into.narrowingStep);
-      into.rowsLeft.push(document.querySelectorAll("tbody > tr").length);
-    }
-    step("", into.widening);
-  }
-}
-
-describe.runIf(import.meta.env.VITE_RSVP_LAYOUT_BENCH === "1")("RSVP table layout cost", () => {
-  it("times the forced layout after each search step, by arm", async ({ annotate }) => {
-    await page.viewport(1280, 900);
-    await renderList();
-    const empty = (): Samples => ({
-      narrowing: [],
-      widening: [],
-      narrowingStep: [],
-      rowsLeft: [],
-    });
-    const samples: Record<Arm, Samples> = { auto: empty(), fixed: empty(), unstuck: empty() };
-    // Warm-up, then rotate which arm goes first so none always runs cold.
-    useArm("auto");
-    pass(empty());
-    for (let round = 0; round < 9; round += 1) {
-      const order = ARMS.map((_, i) => ARMS[(i + round) % ARMS.length]!);
-      for (const arm of order) {
-        useArm(arm);
-        pass(samples[arm]);
-      }
-    }
-    const ms = (xs: number[]) => `${median(xs).toFixed(2)}ms`;
-    const summary = (arm: Arm) =>
-      `${arm}: narrowing layout ${ms(samples[arm].narrowing)} of a ` +
-      `${ms(samples[arm].narrowingStep)} step (n=${samples[arm].narrowing.length}), ` +
-      `widening layout ${ms(samples[arm].widening)} (n=${samples[arm].widening.length})`;
-    await annotate(`${ROWS} rows, medians. ${ARMS.map(summary).join("; ")}`);
-    // The numbers mean something only if every timed step really removed rows,
-    // and every arm walked the same list.
-    for (const arm of ARMS) {
-      expect(samples[arm].rowsLeft.every((left) => left < ROWS)).toBe(true);
-      expect(samples[arm].rowsLeft).toEqual(samples.auto.rowsLeft);
-    }
-  });
 });

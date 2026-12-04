@@ -30,7 +30,9 @@ import UserRoundPen from "lucide-solid/icons/user-round-pen";
 import UsersRound from "lucide-solid/icons/users-round";
 import Utensils from "lucide-solid/icons/utensils";
 import {
+  type Accessor,
   batch,
+  createComputed,
   createEffect,
   createMemo,
   createSignal,
@@ -84,12 +86,14 @@ import {
   type RsvpEvent,
   setCachedRsvpEvents,
 } from "../lib/rsvps-store";
-import { chromeFoot, scrollToResults } from "../lib/scroll-to-results";
+import { chromeFoot, scrollDelta, scrollToResults } from "../lib/scroll-to-results";
 import { haptic } from "../lib/touch-feedback";
+import { createWindowList, type WindowList } from "../lib/window-list";
+import { flowSpacing, RangeLine } from "../lib/windowed-rows";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch, FilterSelect } from "./FilterField";
 import { type MarkTone, StatusDot, StatusMark } from "./StatusMark";
-import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
+import { createCompact, holdUntilReady, useViewBar, ViewBar } from "./ViewBar";
 
 interface RsvpViewProps {
   weddingId: string;
@@ -287,12 +291,92 @@ const SORT_CHOICES = [
 ] as const satisfies readonly { value: string; label: string; sort: RsvpSort | null }[];
 
 /** Where a stuck head row's bottom is, for a focused control's scroll margin:
- *  the top bar, the view bar, and the head row with a little to spare. */
+ *  the top bar, the view bar, and the head row (`--rsvp-head-h`), with room
+ *  for the focus ring above the control. */
 const ROW_SCROLL_MARGIN =
-  "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+3rem)]";
+  "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+var(--rsvp-head-h)+0.5rem)]";
+
+/** The stuck stack the table's rows pass under: the top bar, the view bar
+ *  and the head row. */
+const TABLE_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px) + var(--rsvp-head-h))";
+/** The stacked replies have no head row. */
+const BLOCK_STACK = "calc(var(--chrome-h) + var(--bar-h, 0px))";
+
+/**
+ * A guest's row before it is measured, per layout: a fixed height plus one
+ * line per part (`replyParts`). Measured from `RSVPS_300` in the browser
+ * tests (the table at 1280px, the stacked replies at 390px) and fitted over
+ * again from the first rows drawn, so only the first screen ever uses these.
+ */
+const REPLY_GUESS = {
+  table: { fixed: 39, perPart: 14 },
+  blocks: { fixed: 18, perPart: 24 },
+} as const;
+/** How many characters of a dietary answer one line of a stacked reply holds
+ *  across a panel `width` px wide: what the mark, the button and the padding
+ *  leave, at the small type's average character. A longer answer wraps, and
+ *  its row is a line taller per this many. */
+const blockDietaryChars = (width: number) => Math.max(20, (width - 150) / 6.5);
+/** The table's editor row before it is measured, measured as `REPLY_GUESS`. */
+const EDITOR_GUESS = 395;
+
+/**
+ * One item of the replies drawn near the screen: a guest's row, or, in the
+ * table, the editor's own row under its guest. Keyed by event and guest, so a
+ * size learnt for one event is never another's.
+ */
+interface ReplyItem {
+  kind: "guest" | "editor";
+  key: string;
+  /** The reply as it was when drawn, its own copy. */
+  row: RsvpRow;
+  /** The row this was copied from, and the copy's every field as text. */
+  from: RsvpRow;
+  text: string;
+}
+
+/**
+ * A plain copy of a reply row. A row from `mergeRows` holds the store's own
+ * arrays and objects, and a read of the replies writes the store in place by
+ * position: a row kept to draw would show another guest's answer.
+ */
+function copyReply(row: RsvpRow): RsvpRow {
+  return {
+    ...row,
+    dietaryPresets: [...row.dietaryPresets],
+    submittedBy: row.submittedBy ? { ...row.submittedBy } : null,
+  };
+}
+
+/**
+ * What takes focus away from a pending return to a reply's button: the host
+ * scrolling, touching or typing. From then on focus is where they put it.
+ */
+const FOCUS_TAKERS = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
+
+/** A focus move waiting on a save or a scroll, dropped once the host acts. */
+interface FocusClaim {
+  signal: AbortSignal;
+  end: () => void;
+}
+
+function claimFocus(): FocusClaim {
+  const dropped = new AbortController();
+  const listening = new AbortController();
+  const drop = () => {
+    dropped.abort();
+    listening.abort();
+  };
+  for (const type of FOCUS_TAKERS) {
+    window.addEventListener(type, drop, { capture: true, passive: true, signal: listening.signal });
+  }
+  return { signal: dropped.signal, end: () => listening.abort() };
+}
 /** Likewise for the stacked rows on a phone, which have no head row. */
 const BLOCK_SCROLL_MARGIN =
   "[&_:is(button,input,select,textarea,a)]:scroll-mt-[calc(var(--chrome-h)+var(--bar-h,0px)+0.5rem)]";
+/** The stacked replies' frame, loaded or as their outline. */
+const BLOCK_FRAME = `border-border flex flex-col rounded-sm border ${BLOCK_SCROLL_MARGIN}`;
 
 /** Identifies the row being edited (event + guest) so only one form is open. */
 interface EditTarget {
@@ -389,6 +473,22 @@ export default function RsvpView(props: RsvpViewProps) {
   /** Replies this view has recorded, so a read that a save dropped is known. */
   let saves = 0;
 
+  // The guest whose reply button takes focus once their editor has closed:
+  // kept drawn until it has.
+  const [returnTo, setReturnTo] = createSignal<string | null>(null);
+  /** The replies drawn near the screen, while a list of them is mounted. */
+  let replies:
+    | {
+        list: WindowList<ReplyItem>;
+        items: Accessor<readonly ReplyItem[]>;
+        box: () => HTMLElement | undefined;
+        /** The stuck stack's foot, in px from the window's top. */
+        foot: () => number;
+      }
+    | undefined;
+  /** The search box, for focus when a save leaves no guest to give it to. */
+  let searchField: HTMLInputElement | undefined;
+
   /**
    * Reads the RSVPs and, beside them, the rows a guest changed since this
    * organiser last looked, and caches the RSVPs as read with their badges.
@@ -453,6 +553,7 @@ export default function RsvpView(props: RsvpViewProps) {
 
   // The narrow layout, from the width the module panel has (or, drawn alone,
   // from the `compact` prop). One variant is drawn, never both.
+  const viewBar = useViewBar();
   const layout = createCompact(
     () => (props.canEdit ? TABLE_MIN_REM.editor : TABLE_MIN_REM.viewer),
     () => props.compact ?? false,
@@ -582,21 +683,25 @@ export default function RsvpView(props: RsvpViewProps) {
     guest: { guestId: string; firstName: string; lastName: string; plusOneOf: string | null },
     existing?: { status: RsvpStatus; dietary: string; dietaryPresets: readonly string[] },
   ) => {
-    setFormError(null);
-    setFormStatus(existing?.status ?? "attending");
-    setFormDietary(existing?.dietary ?? "");
-    setFormPresets(existing?.dietaryPresets ?? []);
-    // Never ticked on opening: a box that opens ticked is no attestation, and
-    // a save that leaves the dietary answer alone needs none.
-    setFormConsent(false);
-    setEdit({
-      eventId,
-      guestId: guest.guestId,
-      guestName: `${guest.firstName} ${guest.lastName}`,
-      status: existing?.status ?? "attending",
-      dietary: existing?.dietary ?? "",
-      dietaryPresets: existing?.dietaryPresets ?? [],
-      plusOne: guest.plusOneOf !== null,
+    // One change: an editor open on another guest closes with the fields it
+    // showed, never redrawn first with these, so the list sees one move.
+    batch(() => {
+      setFormError(null);
+      setFormStatus(existing?.status ?? "attending");
+      setFormDietary(existing?.dietary ?? "");
+      setFormPresets(existing?.dietaryPresets ?? []);
+      // Never ticked on opening: a box that opens ticked is no attestation,
+      // and a save that leaves the dietary answer alone needs none.
+      setFormConsent(false);
+      setEdit({
+        eventId,
+        guestId: guest.guestId,
+        guestName: `${guest.firstName} ${guest.lastName}`,
+        status: existing?.status ?? "attending",
+        dietary: existing?.dietary ?? "",
+        dietaryPresets: existing?.dietaryPresets ?? [],
+        plusOne: guest.plusOneOf !== null,
+      });
     });
   };
 
@@ -627,6 +732,76 @@ export default function RsvpView(props: RsvpViewProps) {
     setEdit(null);
     setSaving(false);
     setFormError(null);
+  };
+
+  /**
+   * Closes the editor and gives focus back to its guest's reply button, as a
+   * dialog does to what opened it: at once when the guest is on screen, the
+   * page still; otherwise once the page has moved, in one move, to put the
+   * guest at the stack's foot. A guest the list no longer holds (saved out of
+   * the reply filter) hands focus to the guest now at its place, or to the
+   * search box when no guest is left. Dropped the moment the host scrolls,
+   * touches or types: focus is theirs.
+   */
+  const closeAndReturn = async (
+    target: EditTarget,
+    claim: FocusClaim,
+    settle?: () => Promise<void>,
+  ) => {
+    const key = `${target.eventId}/${target.guestId}`;
+    const position =
+      selected()
+        ?.visible()
+        .findIndex((row) => row.guestId === target.guestId) ?? -1;
+    batch(() => {
+      setReturnTo(key);
+      closeEditor();
+    });
+    try {
+      await settle?.();
+      if (claim.signal.aborted || position < 0) return;
+      await giveFocusTo(key, position, claim);
+    } finally {
+      claim.end();
+      if (returnTo() === key) setReturnTo(null);
+    }
+  };
+
+  async function giveFocusTo(key: string, position: number, claim: FocusClaim) {
+    const list = replies;
+    if (!list) {
+      searchField?.focus({ preventScroll: true });
+      return;
+    }
+    const items = list.items();
+    let index = items.findIndex((item) => item.key === key);
+    if (index < 0) {
+      const guests = items.filter((item) => item.kind === "guest");
+      const now = guests[Math.min(position, guests.length - 1)];
+      if (!now) {
+        searchField?.focus({ preventScroll: true });
+        return;
+      }
+      index = items.indexOf(now);
+    }
+    const at = items[index]!.key;
+    const button = (row: Element | null | undefined) =>
+      row?.querySelector<HTMLElement>("[data-reply]") ?? null;
+    const drawn = list.box()?.querySelector(`[data-row-key="${CSS.escape(at)}"]`);
+    if (drawn) {
+      const box = drawn.getBoundingClientRect();
+      if (box.top >= list.foot() - 1 && box.bottom <= window.innerHeight + 1) {
+        button(drawn)?.focus({ preventScroll: true });
+        return;
+      }
+    }
+    const shown = await list.list.reveal(index, 0, { settle: true, signal: claim.signal });
+    if (!claim.signal.aborted) button(shown)?.focus({ preventScroll: true });
+  }
+
+  const cancelEditor = () => {
+    const target = edit();
+    if (target) void closeAndReturn(target, claimFocus());
   };
 
   const isEditing = (eventId: string, guestId: string) => {
@@ -682,6 +857,17 @@ export default function RsvpView(props: RsvpViewProps) {
     on(
       [query, filter, sort, () => selected()?.event.id],
       () => {
+        // The replies drawn near the screen move the page through their list,
+        // which draws the rows where it lands and keeps the first one there
+        // as it measures them (another event's rows are new to it); their
+        // first row, not the table's top, comes to the foot of the stack,
+        // head row and all.
+        const box = replies?.box();
+        if (replies && box?.isConnected) {
+          const move = scrollDelta(box.getBoundingClientRect().top + box.clientTop, replies.foot());
+          if (move !== 0) replies.list.reveal(0);
+          return;
+        }
         if (results?.isConnected) scrollToResults(results, chromeFoot(results));
       },
       { defer: true },
@@ -749,6 +935,7 @@ export default function RsvpView(props: RsvpViewProps) {
     }
     setSaving(true);
     setFormError(null);
+    const claim = claimFocus();
     try {
       const res = await authFetch(
         apiUrl(
@@ -779,14 +966,19 @@ export default function RsvpView(props: RsvpViewProps) {
           ),
         },
       );
-      if (res.status === 401) return redirectToLogin();
+      if (res.status === 401) {
+        claim.end();
+        return redirectToLogin();
+      }
       if (res.status === 403) {
+        claim.end();
         haptic("reject");
         setFormError("You don't have permission to record RSVPs.");
         setSaving(false);
         return;
       }
       if (!res.ok) {
+        claim.end();
         haptic("reject");
         const body = (await res.json().catch(() => null)) as { error?: unknown } | null;
         setFormError(
@@ -802,26 +994,29 @@ export default function RsvpView(props: RsvpViewProps) {
       // the API (the guest in neither list) reloads. The buzz is what tells
       // the host the save landed, not the redraw.
       haptic("commit");
-      closeEditor();
       saves += 1;
-      const body = (await res.json().catch(() => null)) as { rsvp?: unknown } | null;
-      const at = state.events.findIndex((event) => event.id === target.eventId);
-      const event = at >= 0 ? state.events[at] : undefined;
-      const next = event && isSavedReply(body?.rsvp) ? applySavedReply(event, body.rsvp) : null;
-      if (next) {
-        setState("events", at, reconcile(next, { key: "guestId" }));
-        // The Overview's tallies and the next visit read the reply from here:
-        // a copy of the one event it changed, never the store's own objects.
-        const kept = peekCachedRsvps(props.weddingId);
-        if (kept) {
-          const saved = structuredClone(unwrap(state.events[at]!));
-          setCachedRsvpEvents(
-            props.weddingId,
-            kept.events.map((cachedEvent) => (cachedEvent.id === saved.id ? saved : cachedEvent)),
-          );
-        }
-      } else await load();
+      // Focus goes back to the guest's reply once the row is redrawn with it.
+      await closeAndReturn(target, claim, async () => {
+        const body = (await res.json().catch(() => null)) as { rsvp?: unknown } | null;
+        const at = state.events.findIndex((event) => event.id === target.eventId);
+        const event = at >= 0 ? state.events[at] : undefined;
+        const next = event && isSavedReply(body?.rsvp) ? applySavedReply(event, body.rsvp) : null;
+        if (next) {
+          setState("events", at, reconcile(next, { key: "guestId" }));
+          // The Overview's tallies and the next visit read the reply from here:
+          // a copy of the one event it changed, never the store's own objects.
+          const kept = peekCachedRsvps(props.weddingId);
+          if (kept) {
+            const saved = structuredClone(unwrap(state.events[at]!));
+            setCachedRsvpEvents(
+              props.weddingId,
+              kept.events.map((cachedEvent) => (cachedEvent.id === saved.id ? saved : cachedEvent)),
+            );
+          }
+        } else await load();
+      });
     } catch (err) {
+      claim.end();
       if (isAuthExpired(err)) return redirectToLogin();
       haptic("reject");
       setFormError("Could not save this RSVP. Please try again.");
@@ -945,6 +1140,7 @@ export default function RsvpView(props: RsvpViewProps) {
       {(field) => (
         <FilterSearch
           {...field}
+          ref={(el: HTMLInputElement) => (searchField = el)}
           type="search"
           aria-controls={panelId}
           value={query()}
@@ -1157,6 +1353,7 @@ export default function RsvpView(props: RsvpViewProps) {
       variant="quiet"
       size="sm"
       type="button"
+      data-reply
       aria-label={`${row.responded ? "Edit" : "Record"} reply for ${row.firstName} ${row.lastName}`}
       onClick={() => openRow(eventId, row)}
     >
@@ -1165,7 +1362,9 @@ export default function RsvpView(props: RsvpViewProps) {
   );
 
   /** The head row's offset: under the top bar and the view bar. */
-  const HEAD_TOP = "top-[calc(var(--chrome-h)+var(--bar-h,0px))]";
+  // A fixed height, so the stack a row passes under is a sum of tokens, never
+  // a guess (DESIGN.md §The stuck stack): the hairline under it counted in.
+  const HEAD_TOP = "top-[calc(var(--chrome-h)+var(--bar-h,0px))] h-(--rsvp-head-h)";
 
   return (
     <div class="flex flex-col gap-8">
@@ -1279,8 +1478,11 @@ export default function RsvpView(props: RsvpViewProps) {
                         </p>
                       }
                     >
-                      <Show when={compact()} fallback={renderTable(section)}>
-                        {renderBlocks(section)}
+                      <Show
+                        when={compact()}
+                        fallback={<WindowedReplies section={section} layout="table" />}
+                      >
+                        <WindowedReplies section={section} layout="blocks" />
                       </Show>
                     </Show>
                   </Show>
@@ -1339,8 +1541,263 @@ export default function RsvpView(props: RsvpViewProps) {
   }
 
   /**
+   * The replies drawn near the screen (`lib/window-list.ts`, DESIGN.md §Long
+   * lists draw near the screen), as the table or as the stacked list. A
+   * table's rows cannot be placed out of its flow, so the rows not drawn are
+   * made up by a spacer before a drawn row and one after the last
+   * (`flowSpacing`); the stacked list draws the same way, so both work alike.
+   * The table's editor is an item of its own under its guest's row; the
+   * stacked editor opens inside its guest's block. An open editor and its
+   * guest stay drawn wherever the page goes, and so does a guest whose
+   * reply button is about to take focus back. A line for a screen reader
+   * says which guests are drawn and how many there are, and the rows carry
+   * their numbers (`aria-rowindex`, `aria-posinset`).
+   *
+   * A change that is not a search, a filter, a sort or another event — an
+   * editor opening or closing, a save, a read that drops a guest — holds the
+   * guest across the stack's foot where it was; those four move the page
+   * themselves, to the list's first row.
+   */
+  function WindowedReplies(p: {
+    section: () => NonNullable<ReturnType<typeof selected>>;
+    layout: "table" | "blocks";
+  }) {
+    const table = p.layout === "table";
+    // Read once: a panel that changes width without crossing the line keeps
+    // these keys, and its rows are measured again where they are drawn.
+    const panel = untrack(() => viewBar?.panelWidth()) ?? window.innerWidth;
+    const dietaryChars = blockDietaryChars(panel);
+    // One object per key while its reply is unchanged, so a read or a save
+    // that hands back every row redraws only the rows it changed.
+    let kept = new Map<string, ReplyItem>();
+    const items = createMemo((): readonly ReplyItem[] => {
+      const eventId = p.section().event.id;
+      const target = edit();
+      const next = new Map<string, ReplyItem>();
+      const out: ReplyItem[] = [];
+      for (const row of p.section().visible()) {
+        const key = `${eventId}/${row.guestId}`;
+        const was = kept.get(key);
+        let item: ReplyItem;
+        if (was?.from === row) item = was;
+        else {
+          const copy = copyReply(row);
+          const text = JSON.stringify(copy);
+          // The same reply, read again: drawn as it was, by the same object.
+          if (was?.text === text) {
+            was.from = row;
+            item = was;
+          } else item = { kind: "guest", key, row: copy, from: row, text };
+        }
+        next.set(key, item);
+        out.push(item);
+        if (table && target?.eventId === eventId && target.guestId === row.guestId) {
+          const editorKey = `${key}/editor`;
+          const editor = kept.get(editorKey) ?? { ...item, kind: "editor", key: editorKey };
+          next.set(editorKey, editor);
+          out.push(editor);
+        }
+      }
+      kept = next;
+      return out;
+    });
+    const guests = () => p.section().visible().length;
+    const editorAt = () => items().findIndex((item) => item.kind === "editor");
+
+    const list = createWindowList<ReplyItem>({
+      items,
+      key: (item) => item.key,
+      parts: (item) =>
+        item.kind === "editor" ? 0 : replyParts(item.row, table ? null : dietaryChars),
+      layout: () => p.layout,
+      guess: (name) => (name === "blocks" ? REPLY_GUESS.blocks : REPLY_GUESS.table),
+      guessItem: (item) => (item.kind === "editor" ? EDITOR_GUESS : undefined),
+      pins: () => {
+        const keys: string[] = [];
+        const target = edit();
+        if (target && target.eventId === p.section().event.id) {
+          const key = `${target.eventId}/${target.guestId}`;
+          keys.push(key);
+          if (table) keys.push(`${key}/editor`);
+        }
+        const back = returnTo();
+        if (back) keys.push(back);
+        return keys;
+      },
+      stack: table ? TABLE_STACK : BLOCK_STACK,
+      // A dietary answer can wrap a row taller than its parts say: fitted
+      // from a screen of rows, not the first few.
+      fitFrom: 12,
+    });
+    const spacing = flowSpacing(list, (item) => item.key);
+
+    let boxEl: HTMLElement | undefined;
+    const foot = list.foot;
+    const handle = { list, items, box: () => boxEl, foot };
+    replies = handle;
+    onCleanup(() => {
+      if (replies === handle) replies = undefined;
+    });
+
+    // The guest across the stack's foot, held where it was through any change
+    // that is not one of the four that move the page themselves. Read before
+    // the rows redraw, from the rows still where the reader saw them; put
+    // back after, once the rows have.
+    let criteria = "";
+    let hold: { key: string; top: number } | null = null;
+    createComputed(
+      on(items, (_now, before) => {
+        const now = `${query()}\n${filter()}\n${JSON.stringify(sort())}\n${p.section().event.id}`;
+        const moving = now !== criteria;
+        criteria = now;
+        // A change made while one is still to be put back (a read that drops
+        // a guest, then the editor on them closing) keeps the first place.
+        if (hold || moving || !before || !boxEl?.isConnected) return;
+        const line = foot();
+        if (boxEl.getBoundingClientRect().top >= line) return;
+        for (const child of boxEl.children) {
+          const key = child.getAttribute("data-row-key");
+          if (key === null || key.endsWith("/editor")) continue;
+          const { top, bottom } = child.getBoundingClientRect();
+          if (bottom > line + 0.5) {
+            hold = { key, top };
+            return;
+          }
+        }
+      }),
+    );
+    createEffect(
+      on(
+        items,
+        () => {
+          const held = hold;
+          hold = null;
+          if (!held || !boxEl) return;
+          const el = boxEl.querySelector(`[data-row-key="${CSS.escape(held.key)}"]`);
+          if (!el) return;
+          const moved = el.getBoundingClientRect().top - held.top;
+          if (Math.abs(moved) > 0.5) list.scrollBy(moved);
+        },
+        { defer: true },
+      ),
+    );
+
+    // The table's row count for a screen reader: the head row, every guest,
+    // and the editor's row while it is open. `Table` takes no attributes for
+    // its `<table>`, so it is set on it here.
+    if (table) {
+      createEffect(() => {
+        boxEl?.closest("table")?.setAttribute("aria-rowcount", String(items().length + 1));
+      });
+      onCleanup(() => boxEl?.closest("table")?.removeAttribute("aria-rowcount"));
+    }
+
+    const toGuest = (index: number) => {
+      const editor = editorAt();
+      return editor >= 0 && index >= editor ? index - 1 : index;
+    };
+    const line = <RangeLine range={list.range} noun="guests" toRow={toGuest} count={guests} />;
+
+    const ref = (el: HTMLElement) => {
+      boxEl = el;
+      list.box(el);
+    };
+    const at = (item: ReplyItem) => ({
+      key: item.key,
+      index: () => list.place(item)?.index,
+      ref: (el: HTMLElement) => list.row(el, item),
+    });
+
+    if (table) {
+      const cols = props.canEdit ? 5 : 4;
+      const spacer = (px: Accessor<number>) => (
+        <tr data-spacer aria-hidden="true" class="print:hidden">
+          <td
+            colSpan={cols}
+            aria-hidden="true"
+            class="border-0 p-0"
+            style={{ height: `${px()}px` }}
+          />
+        </tr>
+      );
+      return (
+        <>
+          {line}
+          {renderTable(p.section, () => (
+            <tbody ref={ref} class="[overflow-anchor:none]">
+              <For each={list.rows()}>
+                {(item) => (
+                  <>
+                    <Show when={spacing.before(item)}>{(px) => spacer(px)}</Show>
+                    {item.kind === "editor"
+                      ? renderEditorRow(at(item))
+                      : guestRow(p.section().event.id, item.row, at(item))}
+                  </>
+                )}
+              </For>
+              <Show when={spacing.after()}>{(px) => spacer(px)}</Show>
+            </tbody>
+          ))}
+        </>
+      );
+    }
+    const spacer = (px: Accessor<number>) => (
+      <li data-spacer aria-hidden="true" class="print:hidden" style={{ height: `${px()}px` }} />
+    );
+    return (
+      <>
+        {line}
+        <ul
+          ref={ref}
+          // WebKit drops the role of a list styled without markers.
+          // oxlint-disable-next-line jsx-a11y/no-redundant-roles
+          role="list"
+          aria-label={`Replies for ${p.section().event.name}`}
+          class={`${BLOCK_FRAME} [overflow-anchor:none]`}
+        >
+          <For each={list.rows()}>
+            {(item) => (
+              <>
+                <Show when={spacing.before(item)}>{(px) => spacer(px)}</Show>
+                {guestBlock(p.section().event.id, item.row, { ...at(item), setSize: guests })}
+              </>
+            )}
+          </For>
+          <Show when={spacing.after()}>{(px) => spacer(px)}</Show>
+        </ul>
+      </>
+    );
+  }
+
+  /**
+   * How many lines a guest's row draws beyond its name, for the size it is
+   * cached under: the meta line when there is one (never for "New" alone,
+   * which a badge read can add to a row already measured), and in the stacked
+   * list (`dietaryChars` to a line) the household line and the lines the
+   * dietary answer wraps to.
+   */
+  function replyParts(row: RsvpRow, dietaryChars: number | null): number {
+    const meta =
+      row.plusOneOf !== null ||
+      row.consentSource === "organiser_attested" ||
+      row.consentSource === "inviter_attested" ||
+      row.statusRecordedByHost ||
+      row.submittedBy !== null;
+    if (dietaryChars === null) return 1 + (meta ? 1 : 0);
+    const dietary = formatDietaryCell(row.dietaryPresets, row.dietary);
+    return 2 + (meta ? 1 : 0) + Math.ceil(dietary.length / dietaryChars);
+  }
+
+  /** Where a row drawn near the screen sits in its list, and its ref. */
+  interface RowAt {
+    key: string;
+    index: () => number | undefined;
+    ref: (el: HTMLElement) => void;
+  }
+
+  /**
    * The wide layout: one table that scrolls with the page, its head row stuck
-   * under the view bar.
+   * under the view bar at a fixed height (`--rsvp-head-h`).
    *
    * Fixed layout, so a search that removes rows never makes the browser measure
    * every remaining cell to size the columns again — auto layout does exactly
@@ -1353,11 +1810,18 @@ export default function RsvpView(props: RsvpViewProps) {
    * The head row sticks to the page, so the pinned heads paint the page's
    * ground and the rows passing under them never show through. A focused
    * control's scroll margin is the stuck stack's height, so the browser never
-   * leaves focus under it.
+   * leaves focus under it. `body` draws the rows; without it, every row is
+   * drawn in flow, as the outline drawn while the replies load is.
    */
-  function renderTable(section: () => NonNullable<ReturnType<typeof selected>>) {
+  function renderTable(
+    section: () => NonNullable<ReturnType<typeof selected>>,
+    body?: () => JSX.Element,
+  ) {
     return (
-      <Table scroll="page" class={`[&>table]:table-fixed ${ROW_SCROLL_MARGIN}`}>
+      <Table
+        scroll="page"
+        class={`[&>table]:table-fixed ${body ? "[overflow-anchor:none]" : ""} ${ROW_SCROLL_MARGIN}`}
+      >
         <caption class="sr-only">RSVPs for {section().event.name}</caption>
         <colgroup>
           <col class="w-48" />
@@ -1369,7 +1833,7 @@ export default function RsvpView(props: RsvpViewProps) {
           </Show>
         </colgroup>
         <thead>
-          <tr>
+          <tr aria-rowindex={body ? 1 : undefined}>
             <Th aria-sort={ariaSort("guest")} pin="top" class={HEAD_TOP}>
               {sortButton("guest")}
             </Th>
@@ -1389,39 +1853,47 @@ export default function RsvpView(props: RsvpViewProps) {
             </Show>
           </tr>
         </thead>
-        <tbody>
-          <For each={section().visible()}>
-            {(row) => (
-              <>
-                <tr class="hover:[&>td]:bg-surface">
-                  {/* A name holds its line and ends in an ellipsis: under
-                      fixed layout it can no longer widen its column. The
-                      household and the dietary answer may wrap, at words. */}
-                  <Td valign="middle">
-                    {nameLine(row)}
-                    {metaLine(row, section().event.id)}
-                  </Td>
-                  <Td tone="muted" valign="middle">
-                    <span class="block truncate">{row.familyName}</span>
-                  </Td>
-                  <Td valign="middle">{statusMark(row)}</Td>
-                  <Td tone="muted" valign="middle" class="wrap-break-word">
-                    {dietaryCell(row)}
-                  </Td>
-                  <Show when={props.canEdit}>
-                    <Td align="end" valign="middle">
-                      {replyButton(section().event.id, row)}
-                    </Td>
-                  </Show>
-                </tr>
-                <Show when={props.canEdit && isEditing(section().event.id, row.guestId)}>
-                  {renderEditorRow()}
-                </Show>
-              </>
-            )}
-          </For>
-        </tbody>
+        {body ? (
+          body()
+        ) : (
+          <tbody>
+            <For each={section().visible()}>{(row) => guestRow(section().event.id, row)}</For>
+          </tbody>
+        )}
       </Table>
+    );
+  }
+
+  /** A guest's row of the table; `at` places it in the list drawn near the screen. */
+  function guestRow(eventId: string, row: RsvpRow, at?: RowAt) {
+    return (
+      <tr
+        ref={at?.ref}
+        data-index={at?.index()}
+        data-row-key={at?.key}
+        aria-rowindex={at ? (at.index() ?? 0) + 2 : undefined}
+        class="hover:[&>td]:bg-surface"
+      >
+        {/* A name holds its line and ends in an ellipsis: under fixed layout it
+            can no longer widen its column. The household and the dietary
+            answer may wrap, at words. */}
+        <Td valign="middle">
+          {nameLine(row)}
+          {metaLine(row, eventId)}
+        </Td>
+        <Td tone="muted" valign="middle">
+          <span class="block truncate">{row.familyName}</span>
+        </Td>
+        <Td valign="middle">{statusMark(row)}</Td>
+        <Td tone="muted" valign="middle" class="wrap-break-word">
+          {dietaryCell(row)}
+        </Td>
+        <Show when={props.canEdit}>
+          <Td align="end" valign="middle">
+            {replyButton(eventId, row)}
+          </Td>
+        </Show>
+      </tr>
     );
   }
 
@@ -1431,50 +1903,57 @@ export default function RsvpView(props: RsvpViewProps) {
    * with the household, whose plus-one and how they answered on a muted line
    * under it and the dietary answer under that; the button at the end — so
    * nothing scrolls sideways on a phone and a column of marks reads down the
-   * list. The editor opens as a block under the guest it edits.
+   * list. The editor opens as a block under the guest it edits. Every row is
+   * drawn: this is the outline drawn while the replies load, and
+   * `WindowedReplies` draws the loaded list.
    */
   function renderBlocks(section: () => NonNullable<ReturnType<typeof selected>>) {
     return (
-      <ul
-        aria-label={`Replies for ${section().event.name}`}
-        class={`border-border flex flex-col rounded-sm border ${BLOCK_SCROLL_MARGIN}`}
-      >
-        <For each={section().visible()}>
-          {(row) => (
-            <li class="border-border/40 flex flex-col gap-2 border-b px-3 py-3 last:border-b-0">
-              <div class="flex items-start gap-3">
-                <div class="flex w-17 shrink-0 justify-center pt-0.5">{statusMark(row, true)}</div>
-                <div class="font-body text-ui-base min-w-0 flex-1">
-                  {nameLine(row)}
-                  <span class="font-body text-text-muted text-ui-xs mt-0.5 block truncate">
-                    {row.familyName}
-                  </span>
-                  {metaLine(row, section().event.id)}
-                  <Show when={formatDietaryCell(row.dietaryPresets, row.dietary)}>
-                    {(cell) => (
-                      <span class="font-body text-text-muted text-ui-sm mt-1 flex items-start gap-1.5">
-                        <Utensils
-                          aria-hidden="true"
-                          strokeWidth={1.75}
-                          class="mt-0.5 size-3.5 shrink-0"
-                        />
-                        <span class="sr-only">Dietary: </span>
-                        <span class="min-w-0 wrap-break-word">{cell()}</span>
-                      </span>
-                    )}
-                  </Show>
-                </div>
-                <Show when={props.canEdit}>
-                  <div class="-my-1 shrink-0">{replyButton(section().event.id, row)}</div>
-                </Show>
-              </div>
-              <Show when={props.canEdit && isEditing(section().event.id, row.guestId)}>
-                {renderEditorBlock()}
-              </Show>
-            </li>
-          )}
-        </For>
+      <ul aria-label={`Replies for ${section().event.name}`} class={BLOCK_FRAME}>
+        <For each={section().visible()}>{(row) => guestBlock(section().event.id, row)}</For>
       </ul>
+    );
+  }
+
+  /** A guest's block of the stacked list, its editor inside it while open. */
+  function guestBlock(eventId: string, row: RsvpRow, at?: RowAt & { setSize: () => number }) {
+    return (
+      <li
+        ref={at?.ref}
+        data-index={at?.index()}
+        data-row-key={at?.key}
+        aria-setsize={at?.setSize()}
+        aria-posinset={at ? (at.index() ?? 0) + 1 : undefined}
+        class="border-border/40 flex flex-col gap-2 border-b px-3 py-3 last:border-b-0"
+      >
+        <div class="flex items-start gap-3">
+          <div class="flex w-17 shrink-0 justify-center pt-0.5">{statusMark(row, true)}</div>
+          <div class="font-body text-ui-base min-w-0 flex-1">
+            {nameLine(row)}
+            <span class="font-body text-text-muted text-ui-xs mt-0.5 block truncate">
+              {row.familyName}
+            </span>
+            {metaLine(row, eventId)}
+            <Show when={formatDietaryCell(row.dietaryPresets, row.dietary)}>
+              {(cell) => (
+                <span class="font-body text-text-muted text-ui-sm mt-1 flex items-start gap-1.5">
+                  <Utensils
+                    aria-hidden="true"
+                    strokeWidth={1.75}
+                    class="mt-0.5 size-3.5 shrink-0"
+                  />
+                  <span class="sr-only">Dietary: </span>
+                  <span class="min-w-0 wrap-break-word">{cell()}</span>
+                </span>
+              )}
+            </Show>
+          </div>
+          <Show when={props.canEdit}>
+            <div class="-my-1 shrink-0">{replyButton(eventId, row)}</div>
+          </Show>
+        </div>
+        <Show when={props.canEdit && isEditing(eventId, row.guestId)}>{renderEditorBlock()}</Show>
+      </li>
     );
   }
 
@@ -1635,7 +2114,7 @@ export default function RsvpView(props: RsvpViewProps) {
           >
             {saving() ? "Saving…" : "Save reply"}
           </Button>
-          <Button variant="quiet" type="button" onClick={closeEditor} disabled={saving()}>
+          <Button variant="quiet" type="button" onClick={cancelEditor} disabled={saving()}>
             Cancel
           </Button>
         </div>
@@ -1644,12 +2123,17 @@ export default function RsvpView(props: RsvpViewProps) {
   }
 
   /** The editor form wrapped in a full-width row, opened under the row it edits. */
-  function renderEditorRow() {
+  function renderEditorRow(at: RowAt) {
     const target = edit();
     if (!target) return null;
     const [firstName, ...rest] = target.guestName.split(" ");
     return (
-      <tr>
+      <tr
+        ref={at.ref}
+        data-index={at.index()}
+        data-row-key={at.key}
+        aria-rowindex={(at.index() ?? 0) + 2}
+      >
         <td colSpan={props.canEdit ? 5 : 4} class="border-border border-b px-4 py-3">
           {renderEditorForm({ firstName: firstName ?? "", lastName: rest.join(" ") }, target)}
         </td>

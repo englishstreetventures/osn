@@ -1,5 +1,5 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, within } from "@solidjs/testing-library";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -69,7 +69,7 @@ import { __resetHouseholdsCache } from "../../src/lib/households-store";
 import { EVENTS_300, GUESTS_300, HOUSEHOLDS_300, RSVPS_300 } from "../test-support/guests-300";
 import { renderOrganiserPage, routeFetch } from "../test-support/organiser-page";
 import { backdrop, over } from "../test-support/painted";
-import { revealWhere } from "../test-support/reveal";
+import { everyDrawn, rangeTotal, revealWhere } from "../test-support/reveal";
 import { resetViewCaches } from "../test-support/view-caches";
 
 const ROUTES = {
@@ -78,7 +78,13 @@ const ROUTES = {
   events: EVENTS_300,
   households: HOUSEHOLDS_300,
 };
-const ROWS = 'tbody > tr, ul[aria-label^="Replies"] > li';
+/** A guest row: a table row on a wide panel, a block on a narrow one. The
+ *  list draws only the replies near the screen, between spacers that are no
+ *  guest's, and an open editor is a table row of its own. */
+const ROWS =
+  'tbody > tr[data-row-key]:not([data-row-key$="/editor"]), ul[aria-label^="Replies"] > li[data-row-key]';
+/** How many guests the first event, the one the page opens on, lists. */
+const FIRST_EVENT = RSVPS_300.events[0]!.guests.length + RSVPS_300.events[0]!.unresponded.length;
 const THEMES = ["light", "dark"] as const;
 
 beforeAll(() => {
@@ -99,13 +105,27 @@ afterEach(() => {
   delete document.documentElement.dataset.theme;
 });
 
+/**
+ * Wait until the RSVP list holds the first event's guests (its screen-reader
+ * line names how many), has drawn the first of them, and is no longer
+ * reading: it draws only the replies near the screen.
+ */
+async function repliesIn() {
+  await vi.waitFor(
+    () => {
+      expect(rangeTotal()).toBe(FIRST_EVENT);
+      expect(document.querySelectorAll(ROWS).length).toBeGreaterThan(2);
+      expect(document.querySelector("[aria-busy=true]")).toBeNull();
+    },
+    { timeout: 10_000 },
+  );
+  await document.fonts.ready;
+}
+
 async function rsvps(compact: boolean) {
   routeFetch(authFetch, ROUTES);
   render(() => <RsvpView weddingId="wed_1" canEdit compact={compact} />);
-  await vi.waitFor(() => expect(document.querySelectorAll(ROWS).length).toBeGreaterThan(20), {
-    timeout: 10_000,
-  });
-  await document.fonts.ready;
+  await repliesIn();
 }
 
 async function households(compact: boolean) {
@@ -169,7 +189,11 @@ describe("a reply's status", () => {
         await page.viewport(compact ? 390 : 1280, 844);
         await rsvps(compact);
         for (const status of ["attending", "declined", "maybe", "none"]) {
-          const mark = document.querySelector(`[data-status="${status}"]`)!;
+          // The list draws only the replies near the screen: the first guest
+          // with this reply is scrolled to.
+          const selector = `[data-status="${status}"]`;
+          const row = await revealWhere((r) => r.querySelector(selector) !== null, ROWS);
+          const mark = row.querySelector(selector)!;
           expect([status, mark !== null]).toEqual([status, true]);
           const dot = mark.querySelector("[data-status-dot]")!;
           const word = mark.querySelector("[data-status-label]")!;
@@ -216,13 +240,13 @@ describe("a guest's name", () => {
     it(`holds one line and ends in an ellipsis at ${width}`, async () => {
       await page.viewport(width, 844);
       await rsvps(compact);
-      const rows = [...document.querySelectorAll<HTMLElement>(ROWS)];
       // The longest surname, on a plus-one, so the row has a meta line too.
-      const long = rows.find(
+      const long = await revealWhere(
         (row) =>
-          row.querySelector("[data-name]")?.textContent?.includes("Wolfeschlegel") &&
+          row.querySelector("[data-name]")?.textContent?.includes("Wolfeschlegel") === true &&
           row.querySelector("[data-meta]") !== null,
-      )!;
+        ROWS,
+      );
       const name = long.querySelector<HTMLElement>("[data-name]")!;
       const style = getComputedStyle(name);
       expect(style.whiteSpace).toBe("nowrap");
@@ -270,7 +294,10 @@ describe("a plus-one", () => {
     for (const compact of [false, true]) {
       await page.viewport(compact ? 390 : 1280, 844);
       await rsvps(compact);
-      const rsvpText = [...document.querySelectorAll(ROWS)].map(visibleText).join(" ");
+      const texts: string[] = [];
+      await everyDrawn((row) => texts.push(visibleText(row)), ROWS);
+      expect([compact, texts.length]).toEqual([compact, FIRST_EVENT]);
+      const rsvpText = texts.join(" ");
       expect([compact, /plus-one/i.test(rsvpText)]).toEqual([compact, false]);
       expect([compact, /\+1 · \S+/.test(rsvpText)]).toEqual([compact, true]);
       cleanup();
@@ -295,7 +322,11 @@ describe("a plus-one", () => {
   it("is still named in full for a screen reader", async () => {
     await page.viewport(1280, 844);
     await rsvps(false);
-    expect(screen.getAllByText(/^Plus-one of /).length).toBeGreaterThan(10);
+    let named = 0;
+    await everyDrawn((row) => {
+      named += within(row).queryAllByText(/^Plus-one of /).length;
+    }, ROWS);
+    expect(named).toBeGreaterThan(10);
   });
 });
 
@@ -304,7 +335,8 @@ describe("a provenance badge", () => {
     await page.viewport(1280, 844);
     await rsvps(false);
     for (const name of ["Host-entered", "Household-entered"]) {
-      const hidden = screen.getAllByText(name)[0]!;
+      const row = await revealWhere((r) => within(r).queryAllByText(name).length > 0, ROWS);
+      const hidden = within(row).getAllByText(name)[0]!;
       const trigger = hidden.closest("[data-provenance]")!;
       expect([name, trigger !== null]).toEqual([name, true]);
       expect([name, visibleText(trigger)]).toEqual([name, ""]);
@@ -330,9 +362,7 @@ describe("the RSVP page's bar", () => {
         changes.value = { markSeq: 1, rows: [{ guestId: "g1", eventId: null }] };
         routeFetch(authFetch, ROUTES);
         renderOrganiserPage({ module: "guests", sub: "rsvps" });
-        await vi.waitFor(() => expect(document.querySelectorAll(ROWS).length).toBeGreaterThan(20), {
-          timeout: 10_000,
-        });
+        await repliesIn();
         const sections = within(bar()).getByRole("tablist", { name: "Views" });
         const events = within(bar()).getByRole("tablist", { name: "Events" });
         // Two groups, a divider between them, each its own glass strip.
@@ -383,9 +413,7 @@ describe("the RSVP page's bar", () => {
       await page.viewport(390, 844);
       routeFetch(authFetch, ROUTES);
       renderOrganiserPage({ module: "guests", sub: "rsvps" });
-      await vi.waitFor(() => expect(document.querySelectorAll(ROWS).length).toBeGreaterThan(20), {
-        timeout: 10_000,
-      });
+      await repliesIn();
       const strip = within(bar()).getByRole("radiogroup", { name: /by reply$/ });
       const radios = within(strip).getAllByRole("radio");
       expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual([
@@ -428,15 +456,17 @@ describe("the RSVP page's bar", () => {
       const onGlass = over(getComputedStyle(glass).backgroundColor, backdrop(declined));
       const ratio = contrastRatio(over(getComputedStyle(count(declined)).color, onGlass), onGlass)!;
       expect([theme, ratio >= WCAG_TEXT_MIN]).toEqual([theme, true]);
-      const before = document.querySelectorAll(ROWS).length;
+      // How many guests the list holds, as its screen-reader line names
+      // them: it draws only those near the screen.
+      const before = rangeTotal();
       expect(before).toBeLessThan(400);
       // A second press keeps the reply; All clears it.
       await userEvent.click(declined);
       expect(declined.getAttribute("aria-checked")).toBe("true");
-      expect(document.querySelectorAll(ROWS).length).toBe(before);
+      expect(rangeTotal()).toBe(before);
       await userEvent.click(all);
       expect(all.getAttribute("aria-checked")).toBe("true");
-      expect(document.querySelectorAll(ROWS).length).toBeGreaterThan(before);
+      expect(rangeTotal()).toBeGreaterThan(before);
     });
   }
 
@@ -444,9 +474,7 @@ describe("the RSVP page's bar", () => {
     await page.viewport(1280, 800);
     routeFetch(authFetch, ROUTES);
     renderOrganiserPage({ module: "guests", sub: "rsvps" });
-    await vi.waitFor(() => expect(document.querySelectorAll(ROWS).length).toBeGreaterThan(20), {
-      timeout: 10_000,
-    });
+    await repliesIn();
     const strip = within(bar()).getByRole("radiogroup", { name: /by reply$/ });
     for (const radio of within(strip).getAllByRole("radio")) {
       expect(radio.querySelector("[data-label]")!.className).not.toContain("sr-only");
