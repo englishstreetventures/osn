@@ -27,6 +27,8 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
+import type { Page } from "@playwright/test";
+
 import {
   CIRE_GUEST_REMOVAL_ADDRESS,
   CIRE_GUEST_REMOVAL_PERSON as P,
@@ -162,6 +164,16 @@ const replyOf = (seat: string) =>
     seat,
   );
 
+/** The whole page, without the dev toolbar the E2E stack's Astro draws over it. */
+async function shot(page: Page, name: string): Promise<void> {
+  await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
+  await page.screenshot({
+    path: resolve(SCREENSHOT_DIR, "cire-guest-remove-data", name),
+    animations: "disabled",
+    fullPage: true,
+  });
+}
+
 test("cire-guest-remove-data", async ({ page, context, flow }) => {
   // A step-up and the removal.
   test.slow();
@@ -203,11 +215,7 @@ test("cire-guest-remove-data", async ({ page, context, flow }) => {
       page.getByRole("heading", { level: 3, name: "Your guest invitations" }),
     ).toBeVisible();
     await expect(guestPart.getByText(P.invited.name, { exact: true })).toBeVisible();
-    await page.screenshot({
-      path: resolve(SCREENSHOT_DIR, "cire-guest-remove-data", "before.png"),
-      animations: "disabled",
-      fullPage: true,
-    });
+    await shot(page, "before.png");
     // Headings in page order: the guest part comes before the host part.
     return page.getByRole("heading", { level: 3 }).allTextContents();
   });
@@ -252,11 +260,7 @@ test("cire-guest-remove-data", async ({ page, context, flow }) => {
   await flow.step("remove their guest links", async () => {
     await page.getByRole("button", { name: "Remove my guest links" }).click();
     await expect(page.getByText("Your guest links are removed.")).toBeVisible();
-    await page.screenshot({
-      path: resolve(SCREENSHOT_DIR, "cire-guest-remove-data", "after.png"),
-      animations: "disabled",
-      fullPage: true,
-    });
+    await shot(page, "after.png");
   });
 
   flow.check("their link is gone", 0, linksOf(P.accountId));
