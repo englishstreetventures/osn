@@ -1,4 +1,5 @@
-import type { Db } from "@pulse/db/service";
+import { pulseWebSessions } from "@pulse/db/schema";
+import { Db } from "@pulse/db/service";
 import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
 import {
   makeOidcTestIssuer,
@@ -10,10 +11,16 @@ import {
   type TokenEndpointCall,
 } from "@shared/osn-auth-client/testing/oidc-issuer";
 import type { RateLimiterBackend } from "@shared/rate-limit";
-import { Layer, ManagedRuntime } from "effect";
-import { beforeAll, describe, expect, it } from "vitest";
+import { Effect, Layer, ManagedRuntime } from "effect";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
+  getProfileDisplays: vi.fn(),
+}));
 
 import { createAuthRoutes } from "../../src/routes/auth";
+import * as bridge from "../../src/services/graphBridge";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 import { createTestLayer } from "../helpers/db";
 
@@ -340,6 +347,35 @@ describe("GET /api/auth/session", () => {
     expect(new Date(String(body["expiresAt"])).getTime()).toBeGreaterThan(Date.now());
     // The opaque token is never handed back to the page.
     expect(JSON.stringify(body)).not.toContain(created.token);
+  });
+
+  it("answers OSN's current name for a session whose profile is over five minutes old", async () => {
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(
+      Effect.succeed(
+        new Map([
+          [
+            "usr_alice",
+            { id: "usr_alice", handle: "alice", displayName: "Alice Renamed", avatarUrl: null },
+          ],
+        ]),
+      ),
+    );
+    const { app, runtime } = harness();
+    const created = await runtime.runPromise(webSessionService.create(identity));
+    await runtime.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.update(pulseWebSessions).set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) }),
+        );
+      }),
+    );
+
+    const res = await get(app, "/api/auth/session", {
+      cookie: `pulse_web_session=${created.token}`,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ signedIn: true, displayName: "Alice Renamed" });
   });
 
   it("answers `signedIn: false` for an unknown or expired cookie", async () => {

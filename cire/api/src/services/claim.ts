@@ -39,7 +39,7 @@ import { type LinkFacts, linkStateFor, readLinkFacts } from "./account-link";
 import { bindsSeat } from "./email-suppression";
 import { eventImagePath, versionFromKey } from "./event-image";
 import { inviteFaqService } from "./invite-faq";
-import type { OsnAccountResolver } from "./osn-bridge";
+import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
 import { isDietaryConsentCurrent, withoutSubmitter } from "./rsvp";
 import { runOfShowColumn, runOfShowFrom } from "./run-of-show";
 
@@ -181,6 +181,8 @@ export interface AccountLinkGate {
   resolveAccountId?: OsnAccountResolver;
   /** Hosts a profile picture may load from. */
   avatarOrigins?: readonly string[];
+  /** Refreshes the sign-in's profile from OSN before the box shows it; uncached. */
+  resolveProfileDisplays?: OsnProfileDisplayResolver | undefined;
   /** Weddings whose member step rides the linking flag (`memberStepOn`). */
   memberStepExcludedWeddings?: ReadonlySet<string>;
 }
@@ -229,6 +231,7 @@ function accountLinkState(
                 guestId: gate.memberGuestId ?? null,
                 resolveAccountId: gate.resolveAccountId,
                 avatarOrigins: gate.avatarOrigins,
+                resolveProfileDisplays: gate.resolveProfileDisplays,
               }).pipe(Effect.map((state) => ({ state, facts }))),
             ),
           )
@@ -306,6 +309,7 @@ function buildClaimResponse(
               guestId: member,
               resolveAccountId: gate?.resolveAccountId,
               avatarOrigins: gate?.avatarOrigins,
+              resolveProfileDisplays: gate?.resolveProfileDisplays,
             });
           }
         }

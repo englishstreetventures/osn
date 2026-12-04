@@ -69,7 +69,13 @@ describe("makeCallerResolver", () => {
     expect(claims?.profileId).not.toBe(identity.osnSub);
     expect(claims?.email).toBe("alice@example.com");
     expect(claims?.handle).toBe("alice");
-    expect(claims?.displayName).toBe("Alice");
+  });
+
+  it("carries no display name from the session row, so no route can record it", async () => {
+    const cookie = await mintCookieSession();
+    const claims = await resolveCaller({ cookie });
+    expect(identity.displayName).toBe("Alice");
+    expect(claims?.displayName).toBeNull();
   });
 
   it("returns null with no credential at all", async () => {

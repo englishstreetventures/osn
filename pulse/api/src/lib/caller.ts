@@ -71,12 +71,15 @@ export function makeCallerResolver({
     if (!session) return null;
 
     // `osn_profile_id`, not the pairwise `sub` — the graph is keyed on the
-    // profile, and the two are deliberately different values.
+    // profile, and the two are deliberately different values. No display
+    // name: the row's is what OSN said when it was last asked, which can be up
+    // to the session's whole life ago, so a route that records a name reads
+    // it from OSN at the write (`creatorFor`).
     return {
       profileId: session.osnProfileId,
       email: session.email,
       handle: session.handle,
-      displayName: session.displayName,
+      displayName: null,
     };
   };
 }

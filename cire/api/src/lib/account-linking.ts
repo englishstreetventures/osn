@@ -1,6 +1,6 @@
 import type { FeatureFlags, ForRequestOptions } from "@shared/feature-flags";
 
-import type { OsnAccountResolver } from "../services/osn-bridge";
+import type { OsnAccountResolver, OsnProfileDisplayResolver } from "../services/osn-bridge";
 
 /**
  * Feature flag gating the whole OSN ("Pulse") account-linking surface. Off ⇒
@@ -38,6 +38,12 @@ export interface AccountLinking {
    * other avatar URL is dropped, and the box shows the account's initial.
    */
   avatarOrigins?: readonly string[];
+  /**
+   * Asks osn-api for a profile's handle, name and photo, so the box shows the
+   * signed-in account as OSN has it now rather than as it was at sign-in.
+   * Uncached: the session row is the five-minute cache.
+   */
+  resolveProfileDisplays?: OsnProfileDisplayResolver | undefined;
   /**
    * Weddings whose households get the member step only while
    * `cire.account-linking` is on for them, from the

@@ -54,6 +54,9 @@ export const CIRE_METRICS = {
   organiserSessionCreated: "cire.organiser_session.created",
   // Scheduled expired-organiser-session sweep (cron).
   organiserSessionSwept: "cire.organiser_session.swept",
+  // An organiser session's profile columns asked of OSN again once five
+  // minutes old: `ok` OSN answered, `unavailable` it did not.
+  organiserSessionProfileRefreshed: "cire.organiser_session.profile_refreshed",
   // Back-channel revocation of an organiser's sessions (OSN-side revoke /
   // account-delete calling the internal endpoint).
   organiserSessionRevoked: "cire.organiser_session.revoked",
@@ -542,6 +545,12 @@ type VendorClaimReviewAttrs = { event: VendorClaimReviewEvent };
 type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 type OrganiserSessionCreatedAttrs = { result: "ok" | "error" };
 type OrganiserSessionSweptAttrs = { result: "ok" | "error" };
+/**
+ * `ok` — OSN answered; `unavailable` — it did not (an error, the wait running
+ * out, an unknown profile) and the stored columns stand. A write that fails
+ * afterwards is its own error log line, not an outcome here.
+ */
+type OrganiserSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 /** Back-channel revocation (OSN-side revoke / account-delete) outcome. */
 type OrganiserSessionRevokedAttrs = { result: "ok" | "error" | "unauthorised" | "disabled" };
 /**
@@ -952,6 +961,12 @@ const organiserSessionCreated = createCounter<OrganiserSessionCreatedAttrs>({
   name: CIRE_METRICS.organiserSessionCreated,
   description: "Organiser session-cookie creations after an OSN OIDC sign-in, by outcome",
   unit: "{session}",
+});
+
+const organiserSessionProfileRefreshed = createCounter<OrganiserSessionProfileRefreshedAttrs>({
+  name: CIRE_METRICS.organiserSessionProfileRefreshed,
+  description: "Organiser session profile refreshes from OSN, by outcome",
+  unit: "{refresh}",
 });
 
 const organiserSessionSwept = createCounter<OrganiserSessionSweptAttrs>({
@@ -1545,6 +1560,9 @@ export const metricOrganiserSessionCreated = (result: "ok" | "error"): void =>
 /** Same shape as `metricSessionSwept`, for the organiser table. */
 export const metricOrganiserSessionSwept = (result: "ok" | "error", count = 1): void =>
   organiserSessionSwept.add(count, { result });
+
+export const metricOrganiserSessionProfileRefreshed = (result: "ok" | "unavailable"): void =>
+  organiserSessionProfileRefreshed.inc({ result });
 
 /** Record a back-channel revocation attempt on the internal endpoint. */
 export const metricOrganiserSessionRevoked = (

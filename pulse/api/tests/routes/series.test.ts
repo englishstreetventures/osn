@@ -1,8 +1,15 @@
 import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/testing";
 import { Effect } from "effect";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
+  getProfileDisplays: vi.fn(),
+}));
 
 import { createSeriesRoutes } from "../../src/routes/series";
+import * as bridge from "../../src/services/graphBridge";
+import { webSessionService } from "../../src/services/webSession";
 import { createTestLayer, seedEvent } from "../helpers/db";
 import { TEST_VERIFICATION } from "../helpers/verification";
 
@@ -58,10 +65,52 @@ describe("series routes", () => {
   let bobToken: string;
 
   beforeEach(async () => {
+    // OSN knows nobody unless a test says otherwise; no test reaches the network.
+    vi.mocked(bridge.getProfileDisplays).mockReset();
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(Effect.succeed(new Map()));
     layer = createTestLayer();
     app = createSeriesRoutes(layer, TEST_VERIFICATION, testPublicKey);
     aliceToken = await makeToken("usr_alice");
     bobToken = await makeToken("usr_bob");
+  });
+
+  it("POST /series through a web session records OSN's current name, not the session's", async () => {
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(
+      Effect.succeed(
+        new Map([
+          [
+            "usr_alice",
+            { id: "usr_alice", handle: "alice", displayName: "Alice Renamed", avatarUrl: null },
+          ],
+        ]),
+      ),
+    );
+    const { token } = await Effect.runPromise(
+      webSessionService
+        .create({
+          osnProfileId: "usr_alice",
+          osnSub: "pw_alice",
+          email: "alice@example.com",
+          handle: "alice",
+          displayName: "Alice Old",
+          avatarUrl: null,
+        })
+        .pipe(Effect.provide(layer)),
+    );
+    const res = await app.handle(
+      new Request("http://localhost/series", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", cookie: `pulse_web_session=${token}` },
+        body: JSON.stringify({ title: "W", rrule: "FREQ=WEEKLY;COUNT=2", dtstart: futureIso(5) }),
+      }),
+    );
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      series: { createdByName: string };
+      instances: { createdByName: string }[];
+    };
+    expect(body.series.createdByName).toBe("Alice Renamed");
+    expect(body.instances.map((i) => i.createdByName)).toEqual(["Alice Renamed", "Alice Renamed"]);
   });
 
   it("POST /series returns 401 without a token", async () => {

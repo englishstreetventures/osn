@@ -18,9 +18,11 @@ import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
  * pairwise subject for audit and connection-revocation matching. Both are
  * opaque cross-database ids, deliberately not foreign keys.
  *
- * The four profile columns are a login-time snapshot of the ID token's claims
- * so the web chrome has a name to render without a round trip to OSN; they
- * expire with the row and are re-taken on every sign-in.
+ * The four profile columns start as the ID token's claims so the web chrome
+ * has a name to render without a round trip to OSN. `profileCheckedAt` is when
+ * they were last taken from OSN — sign-in, or `webSessionService.refreshProfile`,
+ * which asks again once they are five minutes old; NULL reads as never. No
+ * route records a name from them.
  */
 export const pulseWebSessions = sqliteTable(
   "pulse_web_sessions",
@@ -33,6 +35,7 @@ export const pulseWebSessions = sqliteTable(
     handle: text("handle"),
     displayName: text("display_name"),
     avatarUrl: text("avatar_url"),
+    profileCheckedAt: integer("profile_checked_at", { mode: "timestamp" }),
     expiresAt: integer("expires_at", { mode: "timestamp" }).notNull(),
     createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
   },

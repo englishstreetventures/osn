@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { afterEach, describe, expect, it, spyOn } from "bun:test";
 
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 
 import {
   createArcProfileDisplayResolver,
   createProfileDisplayResolverFromEnv,
+  OSN_LOOKUP_TIMEOUT_MS,
 } from "../../src/services/osn-bridge";
 import { mockFetch } from "../test-helpers";
 
@@ -188,6 +189,46 @@ describe("createProfileDisplayResolverFromEnv", () => {
         answer([{ id: "usr_a", handle: "a", avatarUrl: `${PHOTO_ORIGIN}/a.png` }]),
       );
       expect((await resolve!(["usr_a"])).get("usr_a")?.avatarUrl, String(osnIssuerUrl)).toBeNull();
+    }
+  });
+});
+
+describe("createArcProfileDisplayResolver's deadline", () => {
+  /** A fetch that never answers, and fails once its signal aborts. */
+  const hangingFetch = (onSignal: (signal: AbortSignal | undefined) => void) =>
+    mockFetch(
+      (_url, init) =>
+        new Promise<Response>((_, reject) => {
+          const signal = init?.signal ?? undefined;
+          onSignal(signal);
+          if (signal?.aborted) reject(signal.reason);
+          signal?.addEventListener("abort", () => reject(signal.reason));
+        }),
+    );
+
+  it("aborts the call with the caller's signal and answers an empty map", async () => {
+    let sent: AbortSignal | undefined;
+    globalThis.fetch = hangingFetch((signal) => (sent = signal));
+    const controller = new AbortController();
+    const pending = (await resolver())(["usr_a"], { signal: controller.signal });
+    controller.abort();
+    expect((await pending).size).toBe(0);
+    expect(sent).toBe(controller.signal);
+  });
+
+  it("bounds the call with a timeout of its own when the caller sends no signal", async () => {
+    const own = new AbortController();
+    const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(own.signal);
+    try {
+      let sent: AbortSignal | undefined;
+      globalThis.fetch = hangingFetch((signal) => (sent = signal));
+      const pending = (await resolver())(["usr_a"]);
+      own.abort();
+      expect((await pending).size).toBe(0);
+      expect(timeout).toHaveBeenCalledWith(OSN_LOOKUP_TIMEOUT_MS);
+      expect(sent).toBe(own.signal);
+    } finally {
+      timeout.mockRestore();
     }
   });
 });

@@ -6,6 +6,7 @@ import {
   guestAccountLinks,
   guestEvents,
   guests,
+  organiserSessions,
   rsvpChanges,
   rsvps,
   sessions,
@@ -23,7 +24,7 @@ import { parseSessionToken } from "../../src/lib/cookie";
 import { setExecutionCtx } from "../../src/lib/execution-ctx";
 import { CIRE_METRICS } from "../../src/metrics";
 import { organiserSessionService } from "../../src/services/organiser-session";
-import type { OsnAccountResolver } from "../../src/services/osn-bridge";
+import type { OsnAccountResolver, OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { rsvpService } from "../../src/services/rsvp";
 import { jsonBody } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -48,6 +49,7 @@ function buildApp(
   flagOn = true,
   resolver: OsnAccountResolver = ownAccount,
   memberStepExcludedWeddings?: ReadonlySet<string>,
+  resolveOsnProfileDisplays?: OsnProfileDisplayResolver,
 ) {
   const db = createDb(":memory:");
   seedDb(db);
@@ -62,6 +64,7 @@ function buildApp(
     osnIssuerUrl: "https://id.musubi.test",
     flags: createStaticFlags({ "cire.account-linking": flagOn }),
     memberStepExcludedWeddings,
+    resolveOsnProfileDisplays,
   });
   return { db, app };
 }
@@ -411,6 +414,54 @@ describe("return visit: the account the box may show", () => {
       .where(eq(sessions.familyId, familyOf(db, guestId(db, "Ada"))))
       .run();
     expect((await linkState(app, `${one.cookie}; ${org}`)).account).toEqual(alice);
+  });
+
+  it("shows the account as OSN has it once the sign-in's profile is five minutes old, on every path", async () => {
+    const renamed = {
+      displayName: "Alice Renamed",
+      handle: "alice",
+      avatarUrl: "https://id.musubi.test/avatars/alice2.png",
+      matchesMember: false,
+    };
+    const { db, app } = buildApp(true, ownAccount, undefined, async (ids) => {
+      return new Map(
+        ids.map((id) => [
+          id,
+          {
+            displayName: renamed.displayName,
+            handle: renamed.handle,
+            avatarUrl: renamed.avatarUrl,
+          },
+        ]),
+      );
+    });
+    const org = await signIn(db, "usr_alice");
+    const age = () =>
+      db
+        .update(organiserSessions)
+        .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+        .run();
+
+    // The answer to a member choice.
+    const several = await claim(app, SAMPLETON);
+    age();
+    const chosen = await call(app, "POST", "/api/claim/member", `${several.cookie}; ${org}`, {
+      guestId: guestId(db, "Bo"),
+    });
+    expect(((await jsonBody(chosen)) as { accountLink: Link }).accountLink.account).toEqual(
+      renamed,
+    );
+    // A restore whose session already chose a member.
+    age();
+    expect((await linkState(app, `${several.cookie}; ${org}`)).account).toEqual(renamed);
+    // A restore that chooses a household of one's member after the link read.
+    const one = await claim(app, TESTFAMILY);
+    db.update(sessions)
+      .set({ memberGuestId: null })
+      .where(eq(sessions.familyId, familyOf(db, guestId(db, "Ada"))))
+      .run();
+    age();
+    expect((await linkState(app, `${one.cookie}; ${org}`)).account).toEqual(renamed);
   });
 
   it("drops a picture from any host but musubi's own", async () => {

@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 
+import { organiserSessions } from "@cire/db";
 import { beginLogin } from "@shared/osn-auth-client/oidc-rp";
 import type { OidcConfig } from "@shared/osn-auth-client/oidc-rp";
 import { createRateLimiter } from "@shared/rate-limit";
@@ -557,6 +558,29 @@ describe("GET /api/auth/session", () => {
     expect(typeof body["expiresAt"]).toBe("string");
     // The pairwise subject is an internal join key, not something to hand out.
     expect(body["osnSub"]).toBeUndefined();
+  });
+
+  it("answers OSN's current name once the session's profile is five minutes old", async () => {
+    const db = freshDb();
+    const token = await signIn(db);
+    db.update(organiserSessions)
+      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .run();
+    const app = mkApp(db, {
+      oidc: issuer.config(),
+      resolveOsnProfileDisplays: async (ids) =>
+        new Map(
+          ids.map((id) => [
+            id,
+            { handle: "person", displayName: "Person Renamed", avatarUrl: null },
+          ]),
+        ),
+    });
+    const res = await appRequest(app, "/api/auth/session", {
+      headers: { cookie: `${ORGANISER_COOKIE_NAME}=${token}` },
+    });
+    expect(res.status).toBe(200);
+    expect(await jsonBody(res)).toMatchObject({ signedIn: true, displayName: "Person Renamed" });
   });
 
   it("ignores a guest cookie — the two session systems do not cross", async () => {

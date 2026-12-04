@@ -1111,6 +1111,9 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     // musubi serves profile pictures from its own identity host, the OIDC
     // issuer; no other avatar host is shown on the guest site.
     avatarOrigins: originOf(osnIssuerUrl),
+    // Uncached: the session row is the cache, five minutes long, and a second
+    // one in front would add its own life to that.
+    resolveProfileDisplays: resolveOsnProfileDisplays,
     memberStepExcludedWeddings: options.memberStepExcludedWeddings,
   };
 
@@ -1268,6 +1271,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           portalOrigins: [new URL(organiserOrigin).origin, new URL(vendorPortalOrigin).origin],
           startLimiter: oidcStartLimiter,
           sessionLimiter: oidcSessionLimiter,
+          // Uncached, as for account linking above.
+          resolveProfileDisplays: resolveOsnProfileDisplays,
         }),
       )
       .use(

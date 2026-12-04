@@ -84,6 +84,7 @@ function accountLinkGate(
     memberGuestId,
     resolveAccountId: linking.resolveAccountId,
     avatarOrigins: linking.avatarOrigins,
+    resolveProfileDisplays: linking.resolveProfileDisplays,
     memberStepExcludedWeddings: linking.memberStepExcludedWeddings,
   };
 }
@@ -566,6 +567,7 @@ export const createClaimMemberRoutes = (
                           guestId,
                           resolveAccountId: accountLinking.resolveAccountId,
                           avatarOrigins: accountLinking.avatarOrigins,
+                          resolveProfileDisplays: accountLinking.resolveProfileDisplays,
                         },
                       )
                       .pipe(Effect.map(({ match: _match, ...state }) => state))
