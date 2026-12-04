@@ -473,6 +473,11 @@ describe("RemoveCireData's guest part", () => {
   const disabled = (name: string) =>
     screen.getByRole("button", { name }).getAttribute("aria-disabled");
   const never = () => new Promise<Response>(() => {});
+  /** Lets a press's request go out, if the press sends one, before a test says none went. */
+  const flush = async () => {
+    for (let i = 0; i < 5; i += 1) await new Promise<void>((resolve) => setTimeout(resolve, 0));
+  };
+  const CONFIRMATION = "/api/organiser/account/removal/confirmation";
 
   it("F26: hides the guest part for a person with no guest links", async () => {
     route({ host: plan([], false), guest: [] });
@@ -777,19 +782,22 @@ describe("RemoveCireData's guest part", () => {
   });
 
   it("F35: while the guest removal is pending, a second press on either part sends nothing", async () => {
-    keepAnswers({ answered: ["cire:wedding:wed_rosa"], deleteEverything: false });
     keepCode("code_ok");
-    // The guest removal never answers.
-    const calls = route({ host: plan([ROSA], true), guest: [LAKE] });
+    // The guest removal never answers, and the host list asks for no answer,
+    // so nothing but the screen's own state stands between a press and a request.
+    const calls = route({ host: plan([], true), guest: [LAKE] });
     show({ code: "code_ok" });
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
-    const hostRemove = await screen.findByRole("button", { name: "Remove my Cire data" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Removing…" })).toBeTruthy());
+    await waitFor(() =>
+      expect(sent(calls, "DELETE", "/api/organiser/account/guest-links")).toHaveLength(1),
+    );
+    const hostRemove = screen.getByRole("button", { name: "Remove my Cire data" });
     fireEvent.click(hostRemove);
     // The pressed button now reads "Removing…".
     fireEvent.click(screen.getByRole("button", { name: "Removing…" }));
+    await flush();
 
     expect(sent(calls, "DELETE", "/api/organiser/account")).toEqual([]);
     expect(sent(calls, "DELETE", "/api/organiser/account/guest-links")).toHaveLength(1);
@@ -797,34 +805,51 @@ describe("RemoveCireData's guest part", () => {
   });
 
   it("F35: while either part is on its way to Musubi, the other part's Confirm takes no press", async () => {
-    route({ host: plan([], false), guest: [LAKE], confirmations: [never(), never()] });
+    const first = route({
+      host: plan([], false),
+      guest: [LAKE],
+      confirmations: [never(), never()],
+    });
     show();
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: GUEST_CONFIRM }));
     expect(await screen.findByRole("button", { name: "Going to Musubi…" })).toBeTruthy();
     expect(disabled("Confirm on Musubi")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Confirm on Musubi" }));
+    await flush();
+    expect(sent(first, "POST", CONFIRMATION)).toHaveLength(1);
     cleanup();
 
-    route({ host: plan([], false), guest: [LAKE], confirmations: [never()] });
+    const second = route({
+      host: plan([], false),
+      guest: [LAKE],
+      confirmations: [never(), never()],
+    });
     show();
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Confirm on Musubi" }));
     await waitFor(() => expect(disabled(GUEST_CONFIRM)).toBe("true"));
+    fireEvent.click(screen.getByRole("button", { name: GUEST_CONFIRM }));
+    await flush();
+    expect(sent(second, "POST", CONFIRMATION)).toHaveLength(1);
   });
 
   it("F35: while the host removal is pending, the guest Remove takes no press", async () => {
     keepCode("code_ok");
-    route({ host: plan([], true), guest: [LAKE], hostRemoval: never() });
+    const calls = route({ host: plan([], true), guest: [LAKE], hostRemoval: never() });
     show({ code: "code_ok" });
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     expect(disabled("Remove my guest links")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
     await waitFor(() => expect(disabled("Remove my guest links")).toBe("true"));
+    fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
+    await flush();
+    expect(sent(calls, "DELETE", "/api/organiser/account/guest-links")).toEqual([]);
   });
 
-  it("F35: while the lists load again after a host refusal, the guest Remove takes no press", async () => {
+  it("F35: while the lists load again after a host refusal, neither Remove takes a press", async () => {
     keepCode("code_ok");
-    route({
+    const calls = route({
       host: plan([], true),
       guest: [LAKE],
       hostRemoval: Promise.resolve(
@@ -840,14 +865,19 @@ describe("RemoveCireData's guest part", () => {
     expect(await screen.findByText(LAKE.name)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
     expect(await screen.findByText(/Hand over the payout account\./)).toBeTruthy();
-    // The host removal has stopped, so only the reload holds the guest Remove.
-    expect(screen.getByRole("button", { name: "Remove my Cire data" })).toBeTruthy();
+    // The host removal has stopped, so only the reload holds either Remove.
+    expect(disabled("Remove my Cire data")).toBe("true");
     expect(disabled("Remove my guest links")).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove my Cire data" }));
+    await flush();
+    expect(sent(calls, "DELETE", "/api/organiser/account/guest-links")).toEqual([]);
+    expect(sent(calls, "DELETE", "/api/organiser/account")).toHaveLength(1);
   });
 
-  it("F35: while the lists load again, the guest part's Confirm takes no press", async () => {
+  it("F35: while the lists load again, neither part's Confirm takes a press", async () => {
     keepCode("code_ok");
-    route({
+    const calls = route({
       host: plan([], true),
       guest: [LAKE],
       removal: [json({ error: "confirmation_required" }, 403)],
@@ -859,8 +889,13 @@ describe("RemoveCireData's guest part", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
     expect(await screen.findByRole("button", { name: GUEST_CONFIRM })).toBeTruthy();
     expect(disabled(GUEST_CONFIRM)).toBe("true");
+    expect(disabled("Confirm on Musubi")).toBe("true");
     // The card stays while the lists load again.
     expect(screen.getByRole("heading", { name: "What happens as a host" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: GUEST_CONFIRM }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm on Musubi" }));
+    await flush();
+    expect(sent(calls, "POST", CONFIRMATION)).toEqual([]);
   });
 
   it("F34: after a refused confirmation, a second press asks again and the old line goes", async () => {
