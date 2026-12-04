@@ -12,7 +12,7 @@ import { Effect, Fiber, Layer } from "effect";
 import { beforeAll } from "vitest";
 
 import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
-import { requestErasure } from "../../src/services/account-erasure";
+import { cancelErasure, requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import { createGraphService } from "../../src/services/graph";
 import { createOrganisationService } from "../../src/services/organisation";
@@ -598,15 +598,61 @@ describe("updateProfile", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
-  it.effect("refuses another account's profile, and writes nothing", () =>
+  // A soft delete writes its job before its tombstone; on bun:sqlite a write
+  // can land between the two. Red on a guard that reads the tombstone alone.
+  it.effect("refuses a rename, and a new profile, while the account's deletion job stands", () =>
     Effect.gen(function* () {
-      const { accountId: mine } = yield* setupAccount("upmine@test.com", "upmine", "Me");
-      const { profile: theirs } = yield* setupAccount("uptheirs@test.com", "uptheirs", "Them");
-      const error = yield* Effect.flip(profile.updateProfile(mine, theirs.id, "Taken over"));
-      expect(error._tag).toBe("AuthError");
-      expect(error.message).toBe("Profile not found");
-      expect(yield* storedName(theirs.id)).toBe("Them");
+      const { profile: p, accountId } = yield* setupAccount("upjob@test.com", "upjob", "Ada");
+      yield* requestErasure({ accountId, cancel: null, heldHandleDigest: auth.heldHandleDigest });
+      const { db } = yield* Db;
+      // The job stands; the tombstone has not landed yet.
+      yield* Effect.promise(() =>
+        db.update(accounts).set({ deletedAt: null }).where(eq(accounts.id, accountId)),
+      );
+      const before = yield* storedName(p.id);
+
+      expect((yield* Effect.flip(profile.updateProfile(accountId, p.id, "Ada King")))._tag).toBe(
+        "AuthError",
+      );
+      expect((yield* Effect.flip(profile.createProfile(accountId, "upjob_alt")))._tag).toBe(
+        "AuthError",
+      );
+      expect(yield* storedName(p.id)).toBe(before);
     }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  // On bun:sqlite the write and the read of what it wrote are two statements.
+  // A cancel landing between them makes the read match a row the write never
+  // touched. Red on deciding from the read alone, which answers the old name.
+  it.live(
+    "a rename refused by a deletion stays refused when the cancel lands before its read",
+    () => {
+      const { db, email } = createTestLayerWithSqlite();
+      const queries = holdQueries(db);
+      const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);
+      return Effect.gen(function* () {
+        const { profile: p, accountId } = yield* setupAccount(
+          "upcancel@test.com",
+          "upcancel",
+          "Ada",
+        );
+        yield* requestErasure({ accountId, cancel: null, heldHandleDigest: auth.heldHandleDigest });
+
+        const read = queries.hold(/^select .* from "users" inner join "accounts"/);
+        const rename = yield* Effect.forkChild(
+          Effect.result(profile.updateProfile(accountId, p.id, "Ada King")),
+        );
+        yield* Effect.promise(() => read.reached);
+        yield* cancelErasure(accountId);
+        read.release();
+
+        expect(yield* Fiber.join(rename)).toMatchObject({
+          _tag: "Failure",
+          failure: { _tag: "AuthError" },
+        });
+        expect(yield* storedName(p.id)).toBe("Ada");
+      }).pipe(Effect.provide(layer));
+    },
   );
 
   // TypeBox refuses a long name at the route; the service holds the same
@@ -617,7 +663,9 @@ describe("updateProfile", () => {
       const long = "Z".repeat(101);
       const error = yield* Effect.flip(profile.updateProfile(accountId, p.id, long));
       expect(error._tag).toBe("ValidationError");
-      expect(String(error.message)).not.toContain(long.slice(0, 20));
+      // The schema's text rides in `cause`, which the failure log reads.
+      expect(String(error.cause)).not.toContain(long.slice(0, 20));
+      expect(JSON.stringify(error)).not.toContain(long.slice(0, 20));
       expect(yield* storedName(p.id)).toBe("Ada");
     }).pipe(Effect.provide(createTestLayer())),
   );

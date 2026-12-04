@@ -254,6 +254,25 @@ describe("auth routes", () => {
       expect(res.status).toBe(422);
       expect(capture.recorded()).toEqual([]);
     });
+
+    it("stores the display name trimmed, and none for a name of spaces", async () => {
+      const capture = buildEmailCapture(layer);
+      const signUpApp = createAuthRoutes(config, capture.layer);
+      const auth = createAuthService(config);
+      const nameOf = async (email: string, handle: string, displayName: string) => {
+        const res = await registeredResponse(signUpApp, capture.recorded, email, handle, {
+          displayName,
+        });
+        expect(res.status).toBe(201);
+        const { profileId } = (await res.json()) as { profileId: string };
+        const profile = await Effect.runPromise(
+          auth.findProfileById(profileId).pipe(Effect.provide(capture.layer)),
+        );
+        return profile?.displayName;
+      };
+      expect(await nameOf("padded@example.com", "paddedname", "  Ada  ")).toBe("Ada");
+      expect(await nameOf("blank@example.com", "blankname", "   ")).toBeNull();
+    });
   });
 
   // -------------------------------------------------------------------------

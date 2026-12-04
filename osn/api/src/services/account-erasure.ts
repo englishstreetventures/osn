@@ -653,7 +653,9 @@ export const cancelErasure = <E = never>(
           .update(users)
           .set({
             handle,
-            displayName: restoredField(record, "displayName"),
+            // The redaction cleared the name; one set since is kept. Only a
+            // rename between this batch's statements, on bun:sqlite, sets one.
+            displayName: sql`coalesce(${users.displayName}, ${restoredField(record, "displayName")})`,
             avatarUrl: restoredField(record, "avatarUrl"),
             updatedAt: new Date(now * 1_000),
           })

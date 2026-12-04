@@ -2,11 +2,12 @@ import {
   accounts,
   blocks,
   connections,
+  deletionJobs,
   organisations,
   organisationMembers,
   users,
 } from "@osn/db/schema";
-import { Db } from "@osn/db/service";
+import { Db, type DbService } from "@osn/db/service";
 import { commitBatch, driverErrorText, rowsChanged } from "@shared/db-utils";
 import { and, asc, desc, eq, exists, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
 import { alias, unionAll } from "drizzle-orm/sqlite-core";
@@ -84,6 +85,25 @@ const RESERVED_HANDLES = new Set([
   // be squatted before provisioning runs.
   "dev_bootstrap_org",
 ]);
+
+/**
+ * The account row while its deletion is not pending: no tombstone, and no
+ * deletion job. A soft delete writes its job before its tombstone, and a
+ * cancel removes the job before it clears the tombstone, so on bun:sqlite,
+ * which runs each of those batches a statement at a time, a write guarded by
+ * this lands wholly before the deletion or wholly after its cancel.
+ */
+const liveAccount = (db: DbService["db"], accountId: string) =>
+  and(
+    eq(accounts.id, accountId),
+    isNull(accounts.deletedAt),
+    notExists(
+      db
+        .select({ one: sql`1` })
+        .from(deletionJobs)
+        .where(eq(deletionJobs.accountId, accountId)),
+    ),
+  );
 
 // ---------------------------------------------------------------------------
 // Profile service factory
@@ -182,7 +202,7 @@ export function createProfileService(authService: AuthService) {
                 updatedAt: bound(ts, users.updatedAt),
               })
               .from(accounts)
-              .where(and(eq(accounts.id, accountId), isNull(accounts.deletedAt))),
+              .where(liveAccount(db, accountId)),
           ),
         catch: (cause) => {
           // UNIQUE constraint is the final safety net against a handle race.
@@ -510,11 +530,13 @@ export function createProfileService(authService: AuthService) {
         Effect.mapError((cause) => new ValidationError({ cause })),
       );
       const { db } = yield* Db;
-      const live = and(eq(accounts.id, accountId), isNull(accounts.deletedAt));
+      const live = liveAccount(db, accountId);
       const owned = and(eq(users.id, targetProfileId), eq(users.accountId, accountId));
 
       // The write, then a read of the profile as it now stands under the same
-      // conditions. Atomic batch on D1; sequential on bun:sqlite.
+      // conditions. Atomic batch on D1; sequential on bun:sqlite, where the
+      // write's own count decides: a read that matches only because a cancel
+      // landed between the two answers nothing it wrote.
       const write = db
         .update(users)
         .set({ displayName: dn, updatedAt: now() })
@@ -531,16 +553,16 @@ export function createProfileService(authService: AuthService) {
         .innerJoin(accounts, eq(users.accountId, accounts.id))
         .where(and(owned, live))
         .limit(1);
-      const after = yield* Effect.tryPromise({
+      const [written, after] = yield* Effect.tryPromise({
         try: async () => {
-          if (canBatch(db)) return (await db.batch([write, outcome]))[1];
-          await write;
-          return await outcome;
+          if (canBatch(db)) return await db.batch([write, outcome]);
+          const ran = await write;
+          return [ran, await outcome] as const;
         },
         catch: (cause) => new DatabaseError({ cause }),
       });
       const row = after[0];
-      if (!row) {
+      if (rowsChanged(written) === 0 || !row) {
         return yield* Effect.fail(new AuthError({ message: "Profile not found" }));
       }
       return row;

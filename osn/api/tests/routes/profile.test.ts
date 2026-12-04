@@ -94,6 +94,22 @@ describe("profile routes", () => {
       expect(made).toBeNull();
     });
 
+    it("refuses a display name holding a right-to-left override with 400 and makes no profile", async () => {
+      const at = await getAccessToken("pchidden@test.com", "pchidden");
+      const res = await profileApp.handle(
+        new Request("http://localhost/profiles/create", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${at}` },
+          body: JSON.stringify({ handle: "pchidden_alt", display_name: "\u202Enimda" }),
+        }),
+      );
+      expect(res.status).toBe(400);
+      const made = await Effect.runPromise(
+        auth.findProfileByHandle("pchidden_alt").pipe(Effect.provide(layer)),
+      );
+      expect(made).toBeNull();
+    });
+
     it("trims the display name, and stores none for a name of spaces", async () => {
       const at = await getAccessToken("pctrim@test.com", "pctrim");
       const create = (handle: string, display_name: string) =>
@@ -317,6 +333,36 @@ describe("profile routes", () => {
       const res = await patch(a.profile.id, { display_name: "c".repeat(101) }, a.token);
       expect(res.status).toBe(422);
       expect(await a.nameNow()).toBe("Ada");
+    });
+
+    // Names other people read: one that shows as nothing, or reads as other
+    // text than it holds, is refused at every writer.
+    it.each([
+      ["a control character", "Ada\u0007"],
+      ["a zero-width space", "\u200B"],
+      ["a right-to-left override", "\u202Enimda"],
+      ["a bidirectional isolate", "Ada\u2066x"],
+      ["the byte order mark", "\uFEFFAda"],
+      ["a tag character", "Ada\u{E0041}"],
+      ["a line separator", "Ada\u2028Lovelace"],
+      ["a Hangul filler", "\u3164"],
+      ["the blank Braille pattern", "\u2800"],
+    ])("refuses a name holding %s with 400 and leaves the name alone", async (_, name) => {
+      const a = await owner("puhidden@test.com", "puhidden", "Ada");
+      const res = await patch(a.profile.id, { display_name: name }, a.token);
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toBe("invalid_request");
+      expect(await a.nameNow()).toBe("Ada");
+    });
+
+    it("takes the joiners emoji sequences and some scripts need", async () => {
+      const a = await owner("pujoin@test.com", "pujoin", "Ada");
+      const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+      const persian = "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645";
+      expect((await patch(a.profile.id, { display_name: family }, a.token)).status).toBe(200);
+      expect(await a.nameNow()).toBe(family);
+      expect((await patch(a.profile.id, { display_name: persian }, a.token)).status).toBe(200);
+      expect(await a.nameNow()).toBe(persian);
     });
 
     it("refuses a name that is not a string, and a body with no name, with 422", async () => {

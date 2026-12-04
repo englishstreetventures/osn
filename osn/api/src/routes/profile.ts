@@ -330,10 +330,13 @@ export function createProfileRoutes(
           // The profile as it now stands, so a client writes it into its list
           // without reading the list again.
           200: t.Object({ profile: publicProfile }),
-          // No such profile, a profile of another account, and an account
-          // whose deletion is pending all read `invalid_request`: telling
-          // "not yours" from "does not exist" would confirm a stranger's id.
+          // No such profile, a profile of another account, one whose
+          // account's deletion begins while the request runs, and a name the
+          // service refuses (a hidden or control character) all read
+          // `invalid_request`: telling "not yours" from "does not exist"
+          // would confirm a stranger's id.
           400: errorResponse,
+          // No token, or one of an account whose deletion is already pending.
           401: errorResponse,
           429: errorResponse,
           500: errorResponse,

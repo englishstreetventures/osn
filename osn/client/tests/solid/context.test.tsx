@@ -766,6 +766,31 @@ describe("updateProfile", () => {
     dispose();
   });
 
+  it("a list that left before a rename and then fails keeps the rename", async () => {
+    const stale = gate<ReturnType<typeof listed>>();
+    const { runtime } = listingRuntime(
+      [
+        () => Effect.succeed(listed(alice, bob)),
+        () => Effect.flatMap(stale.wait, () => Effect.fail(serverFailure())),
+      ],
+      { update: () => Effect.succeed(renamed) },
+    );
+    const { auth, dispose } = mount(runtime);
+    await settle();
+
+    const relist = auth().refetchProfiles();
+    await settle();
+    await auth().updateProfile(alice.id, { displayName: "Ada" });
+
+    stale.open(listed(alice, bob));
+    await relist;
+    await settle();
+
+    expect(auth().profiles()).toEqual([renamed, bob]);
+    expect(auth().profilesError()).toBeInstanceOf(ProfileManagementError);
+    dispose();
+  });
+
   it("lists again when the rename got no answer or a server error, and not for a refusal", async () => {
     const failures = [
       new ProfileManagementError({ cause: "PLANTED", status: 0 }),

@@ -8,6 +8,7 @@ import {
   createSignal,
   on,
   onCleanup,
+  untrack,
   useContext,
   type Accessor,
   type ParentProps,
@@ -189,18 +190,18 @@ export function AuthProvider(props: AuthProviderProps) {
   // that was out when one landed may carry the old name, so it is read again
   // rather than shown over the rename.
   let listGeneration = 0;
-  const listFresh = async (epoch: number): Promise<ProfileList> => {
+  const listFresh = async (): Promise<ProfileList> => {
     const generation = listGeneration;
     const answer = await run(Effect.flatMap(OsnAuth, (auth) => auth.listProfiles()));
-    return generation === listGeneration || epoch !== profilesEpoch ? answer : listFresh(epoch);
+    return generation === listGeneration ? answer : listFresh();
   };
   const [profiles, { mutate: mutateProfiles, refetch: refetchProfileList }] = createResource<
     PublicProfile[] | null,
     true
-  >(listable, async (_, info) => {
+  >(listable, async (): Promise<PublicProfile[] | null> => {
     const epoch = profilesEpoch;
     try {
-      const { profiles: list, maxProfiles } = await listFresh(epoch);
+      const { profiles: list, maxProfiles } = await listFresh();
       if (epoch !== profilesEpoch) return null;
       setProfilesError(undefined);
       if (maxProfiles !== null) capOf.set(list, maxProfiles);
@@ -208,7 +209,9 @@ export function AuthProvider(props: AuthProviderProps) {
     } catch (err) {
       if (epoch !== profilesEpoch || isAuthExpiredError(err)) return null;
       setProfilesError(err);
-      return info.value ?? null;
+      // The list as it stands now, not as it stood when this one left: a
+      // rename may have written into it meanwhile.
+      return untrack(() => profiles.latest) ?? null;
     }
   });
 
