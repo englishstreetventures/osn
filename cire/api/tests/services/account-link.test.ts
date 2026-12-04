@@ -1,7 +1,7 @@
 import { describe, it, expect } from "bun:test";
 
-import { families, guestAccountLinks, guests, organiserSessions } from "@cire/db";
-import { sql } from "drizzle-orm";
+import { families, guestAccountLinks, guests, organiserSessions, rsvps } from "@cire/db";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
@@ -9,6 +9,7 @@ import { DbService, driverErrorText, type Db } from "../../src/db";
 import { createDb, type TestDb } from "../../src/db/setup";
 import { accountLinkService, conflictReason } from "../../src/services/account-link";
 import { failLikeD1 } from "../test-helpers";
+import { fullWeddingStatements } from "../test-helpers/full-wedding";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -316,12 +317,21 @@ describe("accountLinkService.unlink", () => {
       }),
     );
     // Wrong family can't remove it.
-    await run(db, accountLinkService.unlink({ familyId: "fam_b", guestId: "gst_a1" }));
+    await run(
+      db,
+      accountLinkService.unlink({ familyId: "fam_b", guestId: "gst_a1", osnAccountId: "acc_1" }),
+    );
     expect(await linkedIds(db, "fam_a")).toEqual(["gst_a1"]);
 
     // Correct family removes it; a second removal still succeeds.
-    await run(db, accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1" }));
-    await run(db, accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1" }));
+    await run(
+      db,
+      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
+    );
+    await run(
+      db,
+      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" }),
+    );
     expect(await linkedIds(db, "fam_a")).toEqual([]);
   });
 
@@ -331,7 +341,9 @@ describe("accountLinkService.unlink", () => {
     db.run(sql`DROP TABLE guest_account_links`);
     const err = await run(
       db,
-      accountLinkService.unlink({ familyId: "fam_a", guestId: "gst_a1" }).pipe(Effect.flip),
+      accountLinkService
+        .unlink({ familyId: "fam_a", guestId: "gst_a1", osnAccountId: "acc_1" })
+        .pipe(Effect.flip),
     );
     expect(err._tag).toBe("AccountLinkWriteError");
     expect((err as { op: string }).op).toBe("delete");
@@ -418,5 +430,138 @@ describe("accountLinkService.householdState", () => {
     );
     expect(asked).toEqual([["usr_guest"]]);
     expect(state.account).toMatchObject({ displayName: "Guest Renamed", handle: "guest" });
+  });
+});
+
+// Removing a link also clears the "signed in" mark on the replies its seat
+// sent: once the link is gone, `rsvps.submitted_via_link` would claim a
+// sign-in nothing backs. Each case seeds a second account whose link and
+// marks must come through untouched.
+describe("accountLinkService: the signed-in mark goes with the link", () => {
+  /** Weddings from the full fixture: each has one household, one seat, one reply and one link. */
+  function linkedWeddings(...ids: string[]): TestDb {
+    const db = createDb(":memory:");
+    for (const id of ids) {
+      for (const statement of fullWeddingStatements(id, { owner: "usr_owner", now })) {
+        db.run(statement);
+      }
+      // The seat sent its own reply, signed in.
+      db.run(
+        sql.raw(
+          `UPDATE rsvps SET submitted_by_guest_id = 'gst_${id}', submitted_via_link = 1 WHERE id = 'rsvp_${id}'`,
+        ),
+      );
+    }
+    return db;
+  }
+
+  /** A second seat in `weddingId`'s household, with a reply to its event. */
+  function seatWithReply(
+    db: TestDb,
+    weddingId: string,
+    guestId: string,
+    reply: { submittedBy: string | null; viaLink: boolean },
+  ) {
+    const s = Math.floor(now.getTime() / 1000);
+    db.run(
+      sql.raw(
+        `INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('${guestId}', 'fam_${weddingId}', 'Bo', ${s}, ${s})`,
+      ),
+    );
+    db.run(
+      sql.raw(
+        `INSERT INTO rsvps (id, guest_id, event_id, status, created_at, submitted_by_guest_id, submitted_via_link) VALUES ('rsvp_${guestId}', '${guestId}', 'evt_${weddingId}', 'attending', ${s}, ${reply.submittedBy === null ? "NULL" : `'${reply.submittedBy}'`}, ${reply.viaLink ? 1 : 0})`,
+      ),
+    );
+  }
+
+  function relink(db: TestDb, linkId: string, accountId: string, profileId: string) {
+    db.run(
+      sql.raw(
+        `UPDATE guest_account_links SET osn_account_id = '${accountId}', osn_profile_id = '${profileId}' WHERE id = '${linkId}'`,
+      ),
+    );
+  }
+
+  const viaLink = (db: TestDb, rsvpId: string) =>
+    db.select({ viaLink: rsvps.submittedViaLink }).from(rsvps).where(eq(rsvps.id, rsvpId)).get()
+      ?.viaLink;
+
+  const linkIds = (db: TestDb) =>
+    db
+      .select({ id: guestAccountLinks.id })
+      .from(guestAccountLinks)
+      .all()
+      .map((row) => row.id)
+      .toSorted();
+
+  it("unlink clears submitted_via_link on the unlinked seat's replies only", async () => {
+    const db = linkedWeddings("wed_a");
+    // A second member of the same household, linked to another account, who
+    // sent their own reply signed in.
+    seatWithReply(db, "wed_a", "gst_a_other", { submittedBy: "gst_a_other", viaLink: true });
+    db.run(
+      sql.raw(
+        `INSERT INTO guest_account_links (id, guest_id, family_id, wedding_id, osn_account_id, osn_profile_id, linked_at, updated_at) VALUES ('gal_other', 'gst_a_other', 'fam_wed_a', 'wed_a', 'acc_other', 'usr_other', 0, 0)`,
+      ),
+    );
+
+    await run(
+      db,
+      accountLinkService.unlink({
+        familyId: "fam_wed_a",
+        guestId: "gst_wed_a",
+        osnAccountId: "acc_1",
+      }),
+    );
+
+    expect(viaLink(db, "rsvp_wed_a")).toBe(false);
+    expect(viaLink(db, "rsvp_gst_a_other")).toBe(true);
+    expect(linkIds(db)).toEqual(["gal_other"]);
+  });
+
+  it("removeForAccount deletes links by account id or profile id and returns counts", async () => {
+    const db = linkedWeddings("wed_a", "wed_b", "wed_c", "wed_d");
+    // Linked by the account; linked by a profile of the account under an
+    // account id that no longer matches; linked by the account alone, under a
+    // profile it no longer lists; someone else's.
+    relink(db, "gal_wed_a", "acc_x", "usr_x1");
+    relink(db, "gal_wed_d", "acc_x", "usr_gone");
+    relink(db, "gal_wed_b", "acc_stale", "usr_x2");
+    relink(db, "gal_wed_c", "acc_y", "usr_y");
+    // A seat never linked, whose reply still carries the mark: not this
+    // removal's to clear.
+    seatWithReply(db, "wed_a", "gst_never_linked", {
+      submittedBy: "gst_never_linked",
+      viaLink: true,
+    });
+    // A reply the linked seat sent for someone else without the mark: not
+    // counted as cleared.
+    seatWithReply(db, "wed_b", "gst_b_member", { submittedBy: "gst_wed_b", viaLink: false });
+
+    const removed = await run(
+      db,
+      accountLinkService.removeForAccount({ accountId: "acc_x", profileIds: ["usr_x1", "usr_x2"] }),
+    );
+
+    expect(removed).toEqual({ removedLinks: 3, clearedReplies: 3 });
+    expect(linkIds(db)).toEqual(["gal_wed_c"]);
+    expect(viaLink(db, "rsvp_wed_a")).toBe(false);
+    expect(viaLink(db, "rsvp_wed_d")).toBe(false);
+    expect(viaLink(db, "rsvp_wed_b")).toBe(false);
+    expect(viaLink(db, "rsvp_gst_b_member")).toBe(false);
+    expect(viaLink(db, "rsvp_gst_never_linked")).toBe(true);
+    expect(viaLink(db, "rsvp_wed_c")).toBe(true);
+  });
+
+  it("removeForAccount with no links returns zeros", async () => {
+    const db = linkedWeddings("wed_a");
+    const removed = await run(
+      db,
+      accountLinkService.removeForAccount({ accountId: "acc_none", profileIds: ["usr_none"] }),
+    );
+    expect(removed).toEqual({ removedLinks: 0, clearedReplies: 0 });
+    expect(linkIds(db)).toEqual(["gal_wed_a"]);
+    expect(viaLink(db, "rsvp_wed_a")).toBe(true);
   });
 });

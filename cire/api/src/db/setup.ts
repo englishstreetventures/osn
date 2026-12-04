@@ -285,6 +285,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS guest_account_links_family_account_uniq ON gue
 CREATE INDEX IF NOT EXISTS guest_account_links_account_idx ON guest_account_links(osn_account_id);
 CREATE INDEX IF NOT EXISTS guest_account_links_family_idx ON guest_account_links(family_id);
 CREATE INDEX IF NOT EXISTS guest_account_links_wedding_idx ON guest_account_links(wedding_id);
+CREATE INDEX IF NOT EXISTS guest_account_links_profile_idx ON guest_account_links(osn_profile_id);
 
 CREATE TABLE IF NOT EXISTS wedding_invite_customisations (
   wedding_id TEXT PRIMARY KEY REFERENCES weddings(id) ON DELETE CASCADE,

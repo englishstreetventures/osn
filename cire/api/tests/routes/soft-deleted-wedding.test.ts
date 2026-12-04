@@ -502,6 +502,10 @@ const NOT_WEDDING_SCOPED: Record<string, string> = {
     "asks osn-api for a step-up request; names no wedding",
   "DELETE /api/organiser/account":
     "removes the caller's own seats on every wedding, a deleted one's included by design; tests/routes/organiser-account.test.ts",
+  "POST /api/organiser/account/guest-removal/preview":
+    "the caller's own guest links, a deleted wedding's included by design: they belong to the person; tests/routes/organiser-account.test.ts",
+  "DELETE /api/organiser/account/guest-links":
+    "removes the caller's own guest links on every wedding, a deleted one's included by design; tests/routes/organiser-account.test.ts",
   "POST /api/organiser/weddings/:weddingId/restore":
     "the one organiser route that must reach a deleted wedding; tests/routes/wedding-lifecycle.test.ts",
 };

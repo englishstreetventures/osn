@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll } from "bun:test";
 
-import { BOOTSTRAP_WEDDING_ID, families, guestAccountLinks, guests } from "@cire/db";
+import { BOOTSTRAP_WEDDING_ID, events, families, guestAccountLinks, guests, rsvps } from "@cire/db";
 import { createStaticFlags } from "@shared/feature-flags";
 import { createRateLimiter } from "@shared/rate-limit";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { createApp } from "../../src/app";
@@ -14,7 +14,7 @@ import { parseSessionToken } from "../../src/lib/cookie";
 import { hostCodeService } from "../../src/services/host-code";
 import { organiserSessionService } from "../../src/services/organiser-session";
 import type { OsnAccountResolver } from "../../src/services/osn-bridge";
-import { failLikeD1, jsonBody } from "../test-helpers";
+import { beforeStatement, failLikeD1, jsonBody, recordStatements } from "../test-helpers";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -526,6 +526,71 @@ describe("DELETE /api/account/link/:guestId", () => {
     expect(res.status).toBe(403);
     expect(await jsonBody(res)).toEqual({ error: "not_your_seat" });
     expect(db.select().from(guestAccountLinks).all()).toHaveLength(1);
+  });
+
+  it("F43: a link another account writes between the check and the removal stays, with its mark", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const bo = guestIdByName(db, "Bo");
+    const linked = await postLink(app, {
+      cookie,
+      bearer: await auth.sign("usr_alice"),
+      guestId: bo,
+    });
+    const both = `${rotatedCookie(linked, cookie)}; ${await orgCookie(db, "usr_alice")}`;
+    // A reply Bo sent signed in. The seat is then released and linked again by
+    // another account after this request matched Alice's link, before its batch.
+    const event = db.select({ id: events.id }).from(events).get()!.id;
+    db.run(
+      sql`INSERT INTO rsvps (id, guest_id, event_id, status, created_at, submitted_by_guest_id, submitted_via_link) VALUES ('rsvp_bo', ${bo}, ${event}, 'attending', 0, ${bo}, 1)`,
+    );
+    beforeStatement(db, /^update "rsvps" set "submitted_via_link"/i, () => {
+      db.update(guestAccountLinks)
+        .set({ osnAccountId: "acc_bob", osnProfileId: "usr_bob" })
+        .where(eq(guestAccountLinks.guestId, bo))
+        .run();
+    });
+
+    expect((await del(app, both, bo)).status).toBe(200);
+
+    expect(
+      db
+        .select({
+          account: guestAccountLinks.osnAccountId,
+          profile: guestAccountLinks.osnProfileId,
+        })
+        .from(guestAccountLinks)
+        .all(),
+    ).toEqual([{ account: "acc_bob", profile: "usr_bob" }]);
+    expect(
+      db
+        .select({ viaLink: rsvps.submittedViaLink })
+        .from(rsvps)
+        .where(eq(rsvps.id, "rsvp_bo"))
+        .get(),
+    ).toEqual({ viaLink: true });
+  });
+
+  it("F43: a seat with no link answers 200 and writes nothing", async () => {
+    const { db, app } = buildApp();
+    const cookie = await claimCookie(app, SAMPLETON);
+    const bo = guestIdByName(db, "Bo");
+    const chosen = await chooseMember(app, cookie, bo);
+    expect(chosen.status).toBe(200);
+    const both = `${rotatedCookie(chosen, cookie)}; ${await orgCookie(db, "usr_alice")}`;
+    const statements = recordStatements(db);
+
+    const res = await del(app, both, bo);
+
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 200,
+      body: { linked: false, guestId: bo },
+    });
+    expect(
+      statements
+        .map(({ sql: text }) => text)
+        .filter((text) => /^(delete from "guest_account_links"|update "rsvps")/i.test(text)),
+    ).toEqual([]);
   });
 
   it("returns 401 without a guest session", async () => {

@@ -123,6 +123,19 @@ const OrganiserDataRemoved = Schema.Struct({
   outcome: Schema.optionalKey(ErasureOutcome),
 });
 
+/**
+ * cire-api: a guest removed the links between their account and Cire's guest
+ * seats. A replay deletes the links naming `accountId` or one of
+ * `profileIds`, clearing first the "signed in" mark on the replies those
+ * seats sent; nothing else. No names, no counts.
+ */
+const GuestLinksRemoved = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("guest_links_removed"),
+  accountId: Id,
+  profileIds: ProfileIds,
+});
+
 /** cire-api: an owner deleted a wedding. */
 const WeddingDeleted = Schema.Struct({
   ...head,
@@ -165,6 +178,7 @@ export const DeletionRecord = Schema.Union([
   AccountDeletionWithdrawn,
   ProfileDeleted,
   OrganiserDataRemoved,
+  GuestLinksRemoved,
   WeddingDeleted,
   WeddingRestored,
   GuestEmailRemoved,

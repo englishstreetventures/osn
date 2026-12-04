@@ -1955,7 +1955,28 @@ two steps and a trip to Musubi between them; the decisions:
   eyebrow carries what the heading does not).
 - **What happens, first and on both steps.** An `lg` card, "What happens", in
   body ink at the prose measure: every promise the removal makes, so the person
-  reads them again on the step that removes.
+  reads them again on the step that removes. It is drawn once both lists have
+  answered, so the guest part never lands above it; until then the loader
+  stands alone under the header.
+- **A guest's part comes first**, only when the account is linked to guest
+  seats (or has just removed them): "Your guest invitations", a display `h3`
+  with one muted line saying whose links the list holds, the promises as a
+  plain list in body ink (the link goes, so Musubi no longer shows the
+  invitation; replies lose the "signed in" note; the household's replies,
+  names and notes stay with the wedding, ask the couple; you stay signed in
+  and keep what you host), then one `sm` card per wedding, its name in the
+  display face and "Linked to N guests here" under it, and a muted line for
+  any past 200. Its own buttons sit under it: step 1's `primary` "Confirm on
+  Musubi" (named "…to remove your guest links", since the host's has the same
+  words), which asks no host answer, and step 2's `danger` "Remove my guest
+  links". Done, a `success` `Notice` takes the list's place, read out as an
+  alert, and focus goes to the part's heading; the person stays on the screen, signed in, back at step
+  1 for the host part, since the removal spent the confirmation. A hairline
+  under the part divides it from the host's, whose card then reads "What
+  happens as a host" and whose last promise points at the guest part. With a
+  guest part, the muted line under the heading speaks for both parts. The
+  host part never hides: a person with no seat can still remove the rest of
+  their host data.
 - **Weddings grouped by what happens to them**, each group under a muted
   `Eyebrow` with its count: "Deleted with your data" (the weddings they alone
   own), "You leave these" (another owner, or a lower seat), "Already deleted".
@@ -2031,8 +2052,9 @@ two steps and a trip to Musubi between them; the decisions:
 and 1280px in both ramps and fails if anything runs past the page or the
 column, a 90-letter wedding name with no space included.
 `tests/components/RemoveCireData.test.tsx` holds the removal's rounds (a 429
-between them waited out, a failure after one), the dropped answer and the
-payout account refusals;
+between them waited out, a failure after one), the dropped answer, the
+payout account refusals and the guest part (shown only with links, its own
+confirmation and removal, the spent code);
 `tests/components/OrganiserApp.removal-code.test.tsx` holds the code out of a
 sign-in bounce.
 

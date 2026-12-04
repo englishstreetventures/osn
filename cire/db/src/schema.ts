@@ -1841,6 +1841,11 @@ export const guestAccountLinks = sqliteTable(
     // The `ON DELETE cascade` from `weddings`: a purge searches this table on
     // `wedding_id`, which without an index is a scan of every wedding's links.
     index("guest_account_links_wedding_idx").on(t.weddingId),
+    // A guest's links are found by account id OR profile id (the guest
+    // removal, its preview, the account erasure). SQLite uses an index for an
+    // OR only when each side has one, so without this the account's index goes
+    // unused too and each lookup reads every link.
+    index("guest_account_links_profile_idx").on(t.osnProfileId),
   ],
 );
 
