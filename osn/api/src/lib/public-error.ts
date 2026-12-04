@@ -96,6 +96,11 @@ export function publicError(
       return { status: 400, body: { error: "invalid_request" } };
     case "AuthError":
       return { status: 400, body: { error: "invalid_request" } };
+    // A profile past the account's own cap (`services/profile.ts`). The answer
+    // turns on the caller's account alone, so it has a code of its own and the
+    // person is told the limit rather than to check what they typed.
+    case "ProfileLimitError":
+      return { status: 400, body: { error: "profile_limit_reached" } };
     case "DatabaseError":
       return { status: 500, body: { error: "internal_error" } };
     // The coordination store could not answer. Nothing about the request was

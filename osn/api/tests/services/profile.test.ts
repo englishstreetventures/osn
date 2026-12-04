@@ -146,8 +146,7 @@ describe("createProfile", () => {
       yield* profile.createProfile(accountId, "max_alt5");
       // 6th should fail
       const error = yield* Effect.flip(profile.createProfile(accountId, "max_alt6"));
-      expect(error._tag).toBe("AuthError");
-      expect(error.message).toContain("Maximum profiles reached");
+      expect(error._tag).toBe("ProfileLimitError");
     }).pipe(Effect.provide(createTestLayer())),
   );
 

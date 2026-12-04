@@ -37,6 +37,14 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
   readonly cause: unknown;
 }> {}
 
+/**
+ * The account already holds as many profiles as its cap (`accounts.maxProfiles`)
+ * allows. Its own tag, not an {@link AuthError}, so the route answers it with
+ * its own code (`profile_limit_reached`) while every other refusal stays
+ * `invalid_request`.
+ */
+class ProfileLimitError extends Data.TaggedError("ProfileLimitError")<{}> {}
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -119,7 +127,11 @@ export function createProfileService(authService: AuthService) {
     accountId: string,
     handle: string,
     displayName?: string,
-  ): Effect.Effect<PublicProfile, AuthError | ValidationError | DatabaseError, Db> =>
+  ): Effect.Effect<
+    PublicProfile,
+    AuthError | ProfileLimitError | ValidationError | DatabaseError,
+    Db
+  > =>
     Effect.gen(function* () {
       yield* Schema.decodeUnknownEffect(HandleSchema)(handle).pipe(
         Effect.mapError((cause) => new ValidationError({ cause })),
@@ -178,8 +190,10 @@ export function createProfileService(authService: AuthService) {
         catch: (cause) => new DatabaseError({ cause }),
       });
 
+      // The cap before the handle: at the cap a person told the handle is
+      // taken would change it and be refused again.
       if (profileCount[0]!.count >= account.maxProfiles) {
-        return yield* Effect.fail(new AuthError({ message: "Maximum profiles reached" }));
+        return yield* Effect.fail(new ProfileLimitError());
       }
       if (spokenFor.length > 0) {
         return yield* Effect.fail(new AuthError({ message: "Handle already taken" }));
