@@ -62,7 +62,7 @@ The `accounts` table is the **authentication principal** — the entity that log
 | `id` | `text PK` | `acc_` prefix + 12 hex chars |
 | `email` | `text UNIQUE` | Login credential — the only place email lives. Written lower case; the database refuses a capital: see below |
 | `passkeyUserId` | `text NOT NULL UNIQUE` | Random UUID used as WebAuthn `user.id` — opaque, non-correlating |
-| `maxProfiles` | `integer` | Default 5; enforced by `createProfile`, and sent with the account's own profile list (`GET /profiles/list`) so a client stops offering to add one at the cap |
+| `maxProfiles` | `integer` | Default 5; enforced by `createProfile`, and sent with the account's own profile list (`GET /profiles/list`) so a client stops offering to add one at the cap. A create past it answers `400 { error: "profile_limit_reached" }`, its own code, for any well-formed, unreserved handle, since the cap is checked before whether the handle is taken; every other refusal of the route stays `invalid_request`. `@osn/client` says "You've reached this account's limit of profiles." for it |
 | `createdAt` | `timestamp` | |
 | `updatedAt` | `timestamp` | |
 

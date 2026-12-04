@@ -933,7 +933,9 @@ since each flow's differs.
 
 **`CreateProfileForm`** — Handle (`UsernameInput`, with `Register`'s standing hint and its
 "Use 30 characters or fewer." past 30, both from `src/handle-copy.ts`), "Display name (optional)",
-"Create profile" ("Creating…"), Cancel when the host gives `onCancel`.
+"Create profile" ("Creating…"), Cancel when the host gives `onCancel`. A refusal reads the map's
+sentence for a form of details, except a create past the account's cap, which reads "You've
+reached this account's limit of profiles." with the handle not marked invalid.
 
 **`ProfileOnboarding`** — shows only with a session, exactly one profile and
 no earlier dismissal: the card "Add another profile", "Create profile", which
@@ -1024,8 +1026,9 @@ typed.
   field names it in `aria-describedby`, whatever the cause, so the field reads
   the same words for every one. The field is `aria-invalid` only when the
   input was the problem — a check this side ran, or a `400` or `422` refusal
-  other than the verification check — never for a rate limit, an outage, a
-  closed passkey prompt or an unfinished challenge (`src/error-lines.ts`). A
+  other than the verification check and the account's profile cap — never for
+  a rate limit, an outage, a closed passkey prompt, an unfinished challenge or
+  an account at its cap (`src/error-lines.ts`). A
   field with a hint names both (`Register`'s date of birth: the hint, then the
   under-13 line). Fields tied this way: `SignIn`'s identifier; `Register`'s
   email, handle (the handle-taken line) and date of birth; `RecoveryLoginForm`'s handle or email and recovery

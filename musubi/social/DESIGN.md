@@ -845,7 +845,14 @@ its three motions that are not a colour or opacity change.
   Reload and try again." in the shell's line and opens nothing. It closes when the
   session ends. Settings' profiles and `@osn/auth-ui`'s add-a-profile card
   (through its `onCreate`) open the same sheet; at the account's cap
-  Settings draws neither (§Settings' profiles). A profile made there is said
+  Settings draws neither (§Settings' profiles). A page whose list was read
+  before the account reached its cap, in another tab or on another device,
+  still offers the sheet; osn-api refuses the create, and the sheet keeps
+  what was typed and says the copy map's "You've reached this account's
+  limit of profiles." above its buttons, the handle not marked invalid. The
+  refusal does not read the list again, so the menu's row and Settings'
+  button stay until the page next lists the profiles (englishstreetventures/osn#2670).
+  A profile made there is said
   in a toast, "Profile @handle created", whose action "Switch to @handle"
   switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
   `aria-checked`, the hold and its end after a failure;
