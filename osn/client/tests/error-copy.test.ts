@@ -16,6 +16,7 @@ const SERVER_ANSWERS: ReadonlyArray<readonly [status: number, code: string | und
   [400, "turnstile_failed"], // osn/api/src/routes/auth/context.ts:213
   [400, "handle_mismatch"], // osn/api/src/routes/account-erasure.ts:151
   [400, "login_required"], // osn/api/src/routes/auth/oidc.ts:562
+  [400, "profile_limit_reached"], // osn/api/src/lib/public-error.ts, `ProfileLimitError`
   [401, "unauthorized"], // every bearer-gated route
   [401, "invalid_client"], // osn/api/src/routes/auth/oidc.ts:562
   [403, "step_up_required"], // e.g. osn/api/src/routes/auth/passkey-management.ts
@@ -204,6 +205,7 @@ describe("describeAuthError", () => {
     [400, "turnstile_failed"],
     [400, "handle_mismatch"],
     [400, "login_required"],
+    [400, "profile_limit_reached"],
     [401, "invalid_client"],
     [403, "step_up_required"],
     [404, "invalid_request"],

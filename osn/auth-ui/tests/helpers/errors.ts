@@ -34,6 +34,8 @@ export const RECOVERY =
   "That didn't work. Check your handle or email and the code, then try again. If it keeps failing, wait a while first.";
 /** The map's sentence for a refused form of details. */
 export const DETAILS = "Check the details you entered and try again.";
+/** The map's sentence for a profile the account's cap refused (`profile_limit_reached`). */
+export const PROFILE_LIMIT = "You've reached this account's limit of profiles.";
 /** The map's sentence for a failed verification check (`turnstile_failed`). */
 export const CHECK_FAILED =
   "The verification check didn't pass. Complete it once more and try again.";

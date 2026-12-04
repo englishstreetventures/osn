@@ -21,7 +21,7 @@ vi.mock("@shared/toast", () => ({
 import { toast } from "@shared/toast";
 
 import { CreateProfileForm } from "../src/CreateProfileForm";
-import { DETAILS, WAIT, alertsText, apiError } from "./helpers/errors";
+import { DETAILS, PROFILE_LIMIT, WAIT, alertsText, apiError } from "./helpers/errors";
 
 describe("CreateProfileForm", () => {
   beforeEach(() => {
@@ -173,6 +173,13 @@ describe("CreateProfileForm", () => {
 
   it.each([
     ["a refusal", apiError("PLANTED Handle taken"), DETAILS, "true"],
+    // Not about the handle: the account had reached its cap in another tab.
+    [
+      "a create past the account's cap",
+      apiError("PLANTED Maximum profiles reached", 400, "profile_limit_reached"),
+      PROFILE_LIMIT,
+      null,
+    ],
     ["a 429", apiError("PLANTED-429", 429, "rate_limited"), WAIT, null],
   ])(
     "shows %s inline, tied to the handle, and raises no error toast",
