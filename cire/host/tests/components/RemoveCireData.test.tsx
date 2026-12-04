@@ -20,20 +20,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    `unavailable`, osn-api out of reach, still says so.
  */
 
-const { authFetch, haptic } = vi.hoisted(() => ({ authFetch: vi.fn(), haptic: vi.fn() }));
+const { authFetch, haptic, navigateTo } = vi.hoisted(() => ({
+  authFetch: vi.fn(),
+  haptic: vi.fn(),
+  navigateTo: vi.fn(),
+}));
 vi.mock("@shared/rp-auth/solid", () => ({ useAuth: () => ({ authFetch }) }));
 vi.mock("../../src/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/api")>()),
   apiUrl: (path: string) => `https://api.test${path}`,
   isAuthExpired: () => false,
   redirectToLogin: () => {},
-  navigateTo: () => {},
+  navigateTo,
 }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
 import RemoveCireData from "../../src/components/RemoveCireData";
 import type { RemovalPlan, RemovalWedding } from "../../src/lib/account-removal";
-import { forgetRemoval, keepAnswers, keptAnswers } from "../../src/lib/account-removal";
+import {
+  forgetRemoval,
+  keepAnswers,
+  keepCode,
+  keptAnswers,
+  keptCode,
+} from "../../src/lib/account-removal";
 
 const sole = (weddingId: string, name: string): RemovalWedding => ({
   weddingId,
@@ -113,6 +123,7 @@ beforeEach(() => {
   forgetRemoval();
   authFetch.mockReset();
   haptic.mockReset();
+  navigateTo.mockReset();
 });
 
 afterEach(() => {
@@ -360,5 +371,168 @@ describe("RemoveCireData's answers", () => {
     expect(boxOf(ROSA).checked).toBe(false);
     expect(boxOf(ROSA).disabled).toBe(false);
     expect(keptAnswers()?.deleteEverything).toBe(false);
+  });
+});
+
+// A guest's part of the screen: the links between their Musubi account and
+// the invitations they replied to signed in. Each case names the failure it
+// guards in NEW-FEAT.md (F26…F32).
+describe("RemoveCireData's guest part", () => {
+  const LAKE = { weddingId: "wed_lake", name: "Lake & Jun", seats: 1 };
+  const SKY = { weddingId: "wed_sky", name: "Sky & Ola", seats: 2 };
+  const guestPlan = (weddings: (typeof LAKE)[], confirmed: boolean) => ({
+    weddings,
+    more: 0,
+    confirmed,
+  });
+
+  interface Call {
+    readonly method: string;
+    readonly path: string;
+    readonly body: unknown;
+  }
+
+  /**
+   * Answers by path: the host preview from `host`, the guest preview from
+   * `guest` (confirmed when asked with a code), the confirmation with a
+   * request id, and the guest removal from `removal` in turn.
+   */
+  function route(opts: { host: RemovalPlan; guest: (typeof LAKE)[]; removal?: Response[] }) {
+    const calls: Call[] = [];
+    let removals = 0;
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const path = String(input).replace("https://api.test", "");
+      const body: unknown = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method: init?.method ?? "GET", path, body });
+      const code = (body as { code?: string } | undefined)?.code;
+      if (path === "/api/organiser/account/removal/preview") return json(opts.host);
+      if (path === "/api/organiser/account/guest-removal/preview") {
+        return json(guestPlan(opts.guest, code !== undefined));
+      }
+      if (path === "/api/organiser/account/removal/confirmation") {
+        return json({ requestId: "req_0123456789abcdef" });
+      }
+      if (path === "/api/organiser/account/guest-links") {
+        const next = opts.removal?.[removals];
+        removals += 1;
+        return next ?? new Promise<Response>(() => {});
+      }
+      return json({ error: "not this test's" }, 500);
+    });
+    return calls;
+  }
+
+  const guestHeading = () => screen.queryByRole("heading", { name: "Your guest invitations" });
+  const sent = (calls: Call[], method: string, path: string) =>
+    calls.filter((c) => c.method === method && c.path === path);
+
+  it("F26: hides the guest part for a person with no guest links", async () => {
+    route({ host: plan([], false), guest: [] });
+    show();
+    expect(await screen.findByText(MIA.name)).toBeTruthy();
+    expect(guestHeading()).toBeNull();
+    expect(screen.queryByRole("button", { name: /remove your guest links/ })).toBeNull();
+  });
+
+  it("F27: lists the invitations linked to the account by wedding name, with their seats", async () => {
+    route({ host: plan([], false), guest: [LAKE, SKY] });
+    show();
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    expect(guestHeading()).toBeTruthy();
+    expect(screen.getByText(SKY.name)).toBeTruthy();
+    expect(
+      screen.getByText(
+        (_, el) => el?.tagName === "P" && el.textContent === "Linked to 2 guests here",
+      ),
+    ).toBeTruthy();
+    // The host part says its removal keeps them, and where to remove them.
+    expect(screen.getByText(/remove those links under Your guest invitations/)).toBeTruthy();
+  });
+
+  it("F29: goes to Musubi from the guest part without the host's answers", async () => {
+    // Four weddings only the person owns, none answered: the host's Confirm
+    // would stop on them.
+    const calls = route({ host: plan(FOUR, false), guest: [LAKE] });
+    show();
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Confirm on Musubi to remove your guest links" }),
+    );
+    await waitFor(() =>
+      expect(navigateTo).toHaveBeenCalledWith(
+        expect.stringMatching(/\/confirm\/req_0123456789abcdef$/),
+      ),
+    );
+    expect(sent(calls, "POST", "/api/organiser/account/removal/confirmation")).toHaveLength(1);
+    expect(screen.queryByText("Answer for each wedding marked above.")).toBeNull();
+  });
+
+  it("F28, F30: back from Musubi, the guest Remove sends the guest removal alone, then forgets the code and stays", async () => {
+    const onDone = vi.fn();
+    keepAnswers({ answered: ["cire:wedding:wed_rosa"], deleteEverything: false });
+    // Kept as the portal keeps it on arrival (`lib/removal-code.ts`).
+    keepCode("code_ok");
+    const calls = route({
+      host: plan([ROSA], true),
+      guest: [LAKE],
+      removal: [json({ removedLinks: 1, clearedReplies: 1 })],
+    });
+    show({ code: "code_ok", onDone });
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    // A host who is also a guest: each part has its own Remove.
+    expect(screen.getByRole("button", { name: "Remove my Cire data" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
+
+    expect(await screen.findByText(/Your guest links are removed\./)).toBeTruthy();
+    expect(sent(calls, "DELETE", "/api/organiser/account/guest-links")).toEqual([
+      {
+        method: "DELETE",
+        path: "/api/organiser/account/guest-links",
+        body: { code: "code_ok" },
+      },
+    ]);
+    expect(sent(calls, "DELETE", "/api/organiser/account")).toEqual([]);
+    expect(onDone).not.toHaveBeenCalled();
+    expect(keptCode()).toBeNull();
+    // The host's answers wait for its own confirmation.
+    expect(keptAnswers()?.answered).toEqual(["cire:wedding:wed_rosa"]);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Confirm on Musubi" })).toBeTruthy(),
+    );
+    expect(screen.queryByText(LAKE.name)).toBeNull();
+  });
+
+  it("F31: a failed guest removal shows its words and keeps the list", async () => {
+    route({
+      host: plan([], true),
+      guest: [LAKE],
+      removal: [json({ error: "Internal error" }, 500)],
+    });
+    keepCode("code_ok");
+    show({ code: "code_ok" });
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
+    expect(await screen.findByText("Cire couldn't finish this. Try again.")).toBeTruthy();
+    expect(screen.getByText(LAKE.name)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove my guest links" })).toBeTruthy();
+    expect(keptCode()).toBe("code_ok");
+  });
+
+  it("F32: a confirmation the guest removal no longer takes is dropped, back to the first step", async () => {
+    route({
+      host: plan([], true),
+      guest: [LAKE],
+      removal: [json({ error: "confirmation_required" }, 403)],
+    });
+    keepCode("code_ok");
+    show({ code: "code_ok" });
+    expect(await screen.findByText(LAKE.name)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove my guest links" }));
+    expect(await screen.findByText(/Your confirmation from Musubi has run out/)).toBeTruthy();
+    expect(keptCode()).toBeNull();
+    expect(
+      await screen.findByRole("button", { name: "Confirm on Musubi to remove your guest links" }),
+    ).toBeTruthy();
   });
 });

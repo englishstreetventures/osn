@@ -1,7 +1,9 @@
-// A host removing their Cire data and keeping their Musubi account: the three
+// A person removing their Cire data and keeping their Musubi account: the
 // calls the "Remove my Cire data" screen makes to cire/api
-// (`cire/api/src/routes/organiser-account.ts`), and what the screen keeps in
-// `sessionStorage` while the person is on Musubi confirming.
+// (`cire/api/src/routes/organiser-account.ts`) — a host's preview, the
+// confirmation both parts share, a host's removal, and a guest's preview and
+// removal of their links — and what the screen keeps in `sessionStorage`
+// while the person is on Musubi confirming.
 //
 // The screen sends the person to Musubi in the same tab, so it keeps their
 // answers first, and Musubi sends them back with a code in the address
@@ -167,6 +169,58 @@ export type RemovalOutcome =
       readonly message: string;
       readonly weddings: readonly HeldPayoutWedding[];
     };
+
+/** A wedding where the account holds guest seats, as the guest part lists it. */
+export interface GuestWedding {
+  readonly weddingId: string;
+  readonly name: string;
+  /** The seats on it linked to the account. */
+  readonly seats: number;
+}
+
+export interface GuestPlan {
+  readonly weddings: readonly GuestWedding[];
+  /** Weddings past the first 200, not listed. */
+  readonly more: number;
+  /** The list covers every profile of the account: the person has confirmed on Musubi. */
+  readonly confirmed: boolean;
+}
+
+/**
+ * What a guest's removal would remove: the signed-in profile's links, or with
+ * `code`, every profile's. A body missing a field reads as nothing linked.
+ */
+export async function loadGuestPlan(authFetch: AuthFetch, code?: string): Promise<GuestPlan> {
+  const res = await send(
+    authFetch,
+    "POST",
+    "/api/organiser/account/guest-removal/preview",
+    code === undefined ? {} : { code },
+  );
+  if (!res.ok) throw new RemovalError(failureOf(res.status, await errorOf(res)));
+  const body = (await res.json()) as Partial<GuestPlan>;
+  return {
+    weddings: Array.isArray(body.weddings) ? body.weddings : [],
+    more: typeof body.more === "number" ? body.more : 0,
+    confirmed: body.confirmed === true,
+  };
+}
+
+/** What a guest's removal did: how many links went, and how many replies lost the mark. */
+export interface GuestRemoval {
+  readonly removedLinks: number;
+  readonly clearedReplies: number;
+}
+
+/**
+ * A guest's removal of their links, with the confirmation's code. Answered,
+ * the confirmation is spent: cire/api clears its cookie.
+ */
+export async function removeGuestLinks(authFetch: AuthFetch, code: string): Promise<GuestRemoval> {
+  const res = await send(authFetch, "DELETE", "/api/organiser/account/guest-links", { code });
+  if (!res.ok) throw new RemovalError(failureOf(res.status, await errorOf(res)));
+  return (await res.json()) as GuestRemoval;
+}
 
 /** What the screen says if a payout refusal came with no words of its own. */
 const HOLDS_PAYOUT_ACCOUNT_FALLBACK =

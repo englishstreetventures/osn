@@ -107,13 +107,25 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 const never = () => new Promise<Response>(() => {});
 
+/** Invitations the person's account is linked to, as the guest part lists them. */
+const GUEST = {
+  weddings: [
+    { weddingId: "wed_lake", name: "Lake & Jun", seats: 1 },
+    { weddingId: LONG.weddingId, name: LONG.name, seats: 2 },
+  ],
+  more: 3,
+  confirmed: false,
+};
+
 interface Answers {
   preview?: (body: { code?: string }) => Response | Promise<Response>;
   confirmation?: () => Response | Promise<Response>;
   remove?: () => Response | Promise<Response>;
+  guestPreview?: (body: { code?: string }) => Response | Promise<Response>;
+  guestRemove?: () => Response | Promise<Response>;
 }
 
-/** Answer the three calls by path. */
+/** Answer each call by path; the guest preview lists nothing unless asked to. */
 function serve(answers: Answers) {
   authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
     const path = String(input).replace("https://api.test", "");
@@ -125,6 +137,12 @@ function serve(answers: Answers) {
       return (answers.confirmation ?? never)();
     }
     if (path === "/api/organiser/account") return (answers.remove ?? never)();
+    if (path === "/api/organiser/account/guest-removal/preview") {
+      return (answers.guestPreview ?? (() => json({ weddings: [], more: 0, confirmed: false })))(
+        body,
+      );
+    }
+    if (path === "/api/organiser/account/guest-links") return (answers.guestRemove ?? never)();
     return json({});
   });
 }
@@ -408,6 +426,62 @@ describe("Remove my Cire data, painted", () => {
         expect(await screen.findByText(/Your confirmation from Musubi has run out/)).toBeTruthy();
         expect(button("Confirm on Musubi")).toBeTruthy();
         await shot("13-confirmation-expired", viewport, theme);
+      });
+
+      it(`a guest who also hosts, first step — ${at}`, async () => {
+        serve({ guestPreview: () => json(GUEST) });
+        await open();
+        expect(await screen.findByText("Lake & Jun")).toBeTruthy();
+        expect(screen.getByText(/more invitations not listed here/)).toBeTruthy();
+        expect(button("Confirm on Musubi to remove your guest links")).toBeTruthy();
+        await shot("15-guest-first", viewport, theme);
+      });
+
+      it(`a guest only, first step — ${at}`, async () => {
+        serve({
+          preview: () => json({ weddings: [], more: 0, openActions: [], confirmed: false }),
+          guestPreview: () => json({ ...GUEST, more: 0 }),
+        });
+        await open();
+        expect(await screen.findByText("Lake & Jun")).toBeTruthy();
+        expect(screen.getByText("No weddings")).toBeTruthy();
+        await shot("16-guest-only", viewport, theme);
+      });
+
+      it(`a guest who also hosts, confirmed — ${at}`, async () => {
+        serve({
+          preview: (body) => json(body.code ? CONFIRMED : SIGNED_IN),
+          guestPreview: (body) => json({ ...GUEST, confirmed: body.code !== undefined }),
+          guestRemove: never,
+        });
+        await open({ code: "code_confirmed" });
+        expect(await screen.findByText("Lake & Jun")).toBeTruthy();
+        fireEvent.click(button("Remove my guest links"));
+        expect(await screen.findByRole("button", { name: "Removing…" })).toBeTruthy();
+        await shot("17-guest-removing", viewport, theme);
+      });
+
+      it(`a guest's links removed — ${at}`, async () => {
+        let removed = false;
+        serve({
+          preview: (body) => json(body.code ? CONFIRMED : SIGNED_IN),
+          guestPreview: (body) =>
+            json(
+              removed
+                ? { weddings: [], more: 0, confirmed: false }
+                : { ...GUEST, confirmed: body.code !== undefined },
+            ),
+          guestRemove: () => {
+            removed = true;
+            return json({ removedLinks: 5, clearedReplies: 2 });
+          },
+        });
+        await open({ code: "code_confirmed" });
+        expect(await screen.findByText("Lake & Jun")).toBeTruthy();
+        fireEvent.click(button("Remove my guest links"));
+        expect(await screen.findByText(/Your guest links are removed\./)).toBeTruthy();
+        await waitFor(() => expect(button("Confirm on Musubi")).toBeTruthy());
+        await shot("18-guest-done", viewport, theme);
       });
 
       it(`done, signed out — ${at}`, async () => {
