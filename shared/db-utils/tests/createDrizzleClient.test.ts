@@ -4,13 +4,14 @@
  * goes through it — they open `:memory:` databases themselves — so these are
  * its only tests.
  *
- * What they pin: the handle writes to the file it was given, and foreign keys
- * are enforced on it. SQLite leaves `foreign_keys` off by default while D1
- * enforces it, and a handle that silently skips it lets an orphaning write pass
- * locally and fail on deploy.
+ * What they pin: the handle writes to the file it was given, foreign keys are
+ * enforced on it, and a write waits out another process's read lock. SQLite
+ * leaves `foreign_keys` off by default while D1 enforces it, and a handle that
+ * silently skips it lets an orphaning write pass locally and fail on deploy.
  */
 
 import { Database } from "bun:sqlite";
+import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -87,7 +88,62 @@ describe("createDrizzleClient", () => {
 
     expect(rows).toEqual([{ id: "p1" }]);
   });
+
+  // The stack's databases use the rollback journal, so a reader's lock refuses
+  // a commit. Another process holds a read transaction for a second; a write
+  // sent inside that second must wait for it rather than fail with `database is
+  // locked`. A write sent after the second passes either way, so a slow machine
+  // can only make this test weaker for one run, never red.
+  it("waits out another process's read lock instead of failing at once", async () => {
+    const db = await createDrizzleClient(dbPath);
+    const lock = await holdReadLock(dbPath, 1_000);
+
+    await db.insert(parents).values({ id: "p1" }).run();
+    await lock.released;
+
+    const reader = new Database(dbPath, { readonly: true });
+    const rows = reader.query("SELECT id FROM parents").all();
+    reader.close();
+    expect(rows).toEqual([{ id: "p1" }]);
+  });
 });
+
+/**
+ * Starts a second process that opens `path`, begins a read transaction and
+ * holds its lock for `holdMs`. Resolves once the lock is held; `released`
+ * settles when the process has let it go and exited. The promise sits inside an
+ * object because an async function that returns a promise waits for it.
+ */
+async function holdReadLock(
+  path: string,
+  holdMs: number,
+): Promise<{ readonly released: Promise<void> }> {
+  const script = [
+    'const { Database } = require("bun:sqlite");',
+    "const db = new Database(process.argv[1], { readonly: true });",
+    'db.run("BEGIN");',
+    'db.query("SELECT count(*) FROM parents").get();',
+    'process.stdout.write("locked\\n");',
+    `Bun.sleepSync(${holdMs});`,
+    'db.run("COMMIT");',
+    "db.close();",
+  ].join(" ");
+  const child = spawn(process.execPath, ["-e", script, path], {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  const exited = new Promise<void>((done, fail) => {
+    child.once("exit", (code) =>
+      code === 0 ? done() : fail(new Error(`lock holder exited ${code}`)),
+    );
+  });
+  await new Promise<void>((locked, fail) => {
+    child.stdout.on("data", (chunk: Buffer) => {
+      if (chunk.toString().includes("locked")) locked();
+    });
+    exited.then(() => fail(new Error("lock holder exited before it held the lock")), fail);
+  });
+  return { released: exited };
+}
 
 describe("makeDbLive", () => {
   class TestDb extends Context.Service<TestDb, { readonly db: Db }>()("db-utils/tests/TestDb") {}

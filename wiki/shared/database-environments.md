@@ -18,7 +18,7 @@ related:
   - "[[d1-read-replication]]"
   - "[[cire-development]]"
   - "[[infrastructure-as-code]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-04
 ---
 
 # Database Environments
@@ -48,7 +48,7 @@ A single broadened Drizzle type lets the *same* query code run on both drivers:
 
 ```ts
 // drizzle handle broadened over bun:sqlite (sync) AND D1 (async) result kinds
-export type Db<S> = BaseSQLiteDatabase<"sync" | "async", unknown, S>;
+export type Db = SQLiteAsyncDatabase<"sync" | "async", unknown>;
 ```
 
 Because the result kind is `"sync" | "async"`, every `.all()` / `.get()` /
@@ -58,9 +58,15 @@ bun:sqlite result is a harmless no-op; D1 returns a real Promise.
 
 `@shared/db-utils` exports:
 
-- `makeDbLive(tag, path, schema)` — bun:sqlite layer (the `local` env).
-- `createD1Db(binding, schema)` / `makeD1DbLive(tag, binding, schema)` — D1
-  layer, built per-isolate from `env.DB` inside the Workers entry.
+- `createDrizzleClient(path)` / `makeDbLive(tag, path)` — bun:sqlite handle
+  and layer (the `local` env), with foreign keys on and a busy timeout of
+  `LOCAL_SQLITE_BUSY_TIMEOUT_MS` (5 s). Local files use the rollback journal,
+  so a commit that meets another process's read lock (the E2E launcher, a
+  fixture, a seed) waits for it rather than failing at once with `database is
+  locked`; bun:sqlite is synchronous, so the wait blocks the server's event
+  loop while it lasts. cire-api's `createDb` sets the same timeout.
+- `createD1Db(binding)` / `makeD1DbLive(tag, binding)` — D1 layer, built
+  per-isolate from `env.DB` inside the Workers entry.
 - `dbQuery(() => …)` — normalises a sync-or-Promise Drizzle result into an
   `Effect` (use `Effect.tryPromise` instead when you need a typed error).
 - `rowsChanged(result)` — how many rows a write touched. The drivers disagree
@@ -247,4 +253,5 @@ bun run --cwd zap/api test:d1     # bun test tests/d1/d1-integration.test.ts
 `@shared/db-utils` has direct unit tests for the `commitBatch` driver split
 (empty no-op / D1 `batch` / sequential bun:sqlite fallback), and for
 `createDrizzleClient` and `makeDbLive` (foreign keys on, writes land in the file
-at the given path) — no test layer goes through those two.
+at the given path, a write waits out another process's read lock) — no test
+layer goes through those two.

@@ -21,6 +21,7 @@ import { Elysia, t } from "elysia";
 
 import { requireArc } from "../lib/arc-middleware";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { errorClasses } from "../lib/error-classes";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { makeSafeError } from "../lib/safe-error";
 import { createGraphService } from "../services/graph";
@@ -243,6 +244,28 @@ export function createInternalGraphRoutes(
 
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
 
+  /**
+   * Answers a request whose handler failed: 500 with the generic body, and one
+   * error line naming the route's pattern and the failure's classes and code
+   * (`errorClasses`), never its message or anything from the request. The
+   * status is set before the line is written and the write cannot reject, so a
+   * runtime that will not build still answers this 500.
+   */
+  const failed = async (
+    e: unknown,
+    set: { status?: number | string },
+    route: string,
+    annotations: Record<string, string> = {},
+  ): Promise<{ error: string }> => {
+    set.status = 500;
+    await run(
+      Effect.logError("graph internal route failed").pipe(
+        Effect.annotateLogs({ route, ...errorClasses(e), ...annotations }),
+      ),
+    ).catch(() => undefined);
+    return { error: safeError(e) };
+  };
+
   return (
     new Elysia({ prefix: "/graph/internal" })
       // -----------------------------------------------------------------------
@@ -252,7 +275,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/either-blocked",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -266,8 +289,7 @@ export function createInternalGraphRoutes(
             const blocked = await run(graph.eitherBlocked(query.profileA, query.profileB));
             return { blocked };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -282,7 +304,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/connection-status",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -296,8 +318,7 @@ export function createInternalGraphRoutes(
             const status = await run(graph.getConnectionStatus(query.viewerId, query.targetId));
             return { status };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -312,7 +333,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/connections",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -332,8 +353,7 @@ export function createInternalGraphRoutes(
             );
             return { connectionIds: list.map((c) => c.profile.id) };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -363,7 +383,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .post(
         "/register-service",
-        async ({ body, headers, set }) => {
+        async ({ body, headers, set, route }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -477,8 +497,7 @@ export function createInternalGraphRoutes(
             );
             return { ok: true };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -502,7 +521,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .delete(
         "/service-keys/:keyId",
-        async ({ params, headers, set }) => {
+        async ({ params, headers, set, route }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -554,8 +573,7 @@ export function createInternalGraphRoutes(
               ? { ok: true, alreadyRevoked: true }
               : { ok: true };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -583,7 +601,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .put(
         "/service-scopes/:serviceId",
-        async ({ params, body, headers, set }) => {
+        async ({ params, body, headers, set, route }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -611,13 +629,7 @@ export function createInternalGraphRoutes(
               staleForUpToSeconds: PUBLIC_KEY_CACHE_TTL_SECONDS,
             };
           } catch (e) {
-            await run(
-              Effect.logError("ARC service scopes renewal failed").pipe(
-                Effect.annotateLogs({ service_id: params.serviceId }),
-              ),
-            );
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route, { service_id: params.serviceId });
           }
         },
         {
@@ -653,7 +665,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/profile-account",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -691,8 +703,7 @@ export function createInternalGraphRoutes(
             }
             return { accountId: row.accountId };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -723,7 +734,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/profile-by-handle",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -766,8 +777,7 @@ export function createInternalGraphRoutes(
             }
             return { profileId: row.id, handle: row.handle, displayName: row.displayName };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -810,7 +820,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/profile-search",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -897,8 +907,7 @@ export function createInternalGraphRoutes(
             );
             return { profiles: rows };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -960,7 +969,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/connection-search",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -1055,8 +1064,7 @@ export function createInternalGraphRoutes(
             );
             return { profiles: rows };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -1083,7 +1091,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .post(
         "/profile-displays",
-        async ({ body, headers, set }) => {
+        async ({ body, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -1117,8 +1125,7 @@ export function createInternalGraphRoutes(
 
             return { profiles: rows };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {

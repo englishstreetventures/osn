@@ -277,6 +277,9 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await page.getByRole("button", { name: "Delete my account" }).click();
     await page.getByRole("button", { name: "Use passkey" }).click();
     await expect(page.getByRole("heading", { level: 1, name: WINDOW_HEADING })).toBeVisible();
+    // The screen's loading frame draws the heading with placeholders where
+    // the buttons go, so the heading alone does not mean the buttons are in.
+    await expect(page.getByRole("button", { name: "Keep my account" })).toBeVisible();
   });
   flow.check(
     "the window screen offers to keep the account",
@@ -407,6 +410,8 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await page.goto(ORIGINS.pulseWeb);
     await page.getByRole("button", { name: "Continue with musubi" }).click();
     await expect(page.getByRole("heading", { name: WINDOW_HEADING })).toBeVisible();
+    // /authorize draws the same loading frame: heading first, buttons after.
+    await expect(page.getByRole("button", { name: "Keep my account" })).toBeVisible();
   });
   flow.check(
     "Pulse's sign-in lands on Musubi's /authorize",

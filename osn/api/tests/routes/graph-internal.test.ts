@@ -8,7 +8,7 @@ import {
   clearPublicKeyCache,
 } from "@shared/crypto";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Layer, Logger } from "effect";
 import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from "vitest";
 
 import { osnLoggerLayer } from "../../src/observability";
@@ -27,6 +27,16 @@ let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 beforeAll(async () => {
   config = await makeTestAuthConfig();
 });
+
+/** One structured log line, as `Logger.formatStructured` writes it. */
+type LogLine = { level: string; message: unknown; annotations: Record<string, unknown> };
+
+/** A logger layer that keeps every line in `lines`. */
+const keepLines = (lines: LogLine[]): Layer.Layer<never> =>
+  Logger.layer([Logger.map(Logger.formatStructured, (line) => void lines.push(line))]);
+
+/** The error lines the routes wrote. */
+const errorLines = (lines: LogLine[]): LogLine[] => lines.filter((line) => line.level === "ERROR");
 
 describe("internal graph routes (ARC-protected)", () => {
   let layer: ReturnType<typeof createTestLayer>;
@@ -296,6 +306,46 @@ describe("internal graph routes (ARC-protected)", () => {
       );
 
       expect(res.status).toBe(401);
+    });
+  });
+
+  // A handler's failure line goes through the same runtime as its query. When
+  // that runtime will not build, the line cannot be written either; the route
+  // must still answer its own 500, not let the rejection reach Elysia's
+  // default handler.
+  describe("a runtime that will not build", () => {
+    const SECRET = "test-internal-secret";
+    const unbuildable = Layer.effect(Db, Effect.die(new Error("no database")));
+
+    const send = (method: string, path: string, body: unknown) =>
+      createInternalGraphRoutes(unbuildable, undefined, SECRET).handle(
+        new Request(`http://localhost${path}`, {
+          method,
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${SECRET}` },
+          body: JSON.stringify(body),
+        }),
+      );
+
+    it("register-service answers 500 with the generic body", async () => {
+      const kp = await generateArcKeyPair();
+      const res = await send("POST", "/graph/internal/register-service", {
+        serviceId: "zap-api",
+        keyId: "key-unbuilt",
+        publicKeyJwk: await exportKeyToJwk(kp.publicKey),
+        allowedScopes: "graph:read",
+      });
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Request failed" });
+    });
+
+    it("service-scopes answers 500 with the generic body", async () => {
+      const res = await send("PUT", "/graph/internal/service-scopes/zap-api", {
+        scopes: ["graph:read"],
+      });
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Request failed" });
     });
   });
 
@@ -1532,6 +1582,34 @@ describe("internal graph routes (ARC-protected)", () => {
         }),
       );
 
+    it("logs the failure's classes and code, never the request or the database's text, when the key write fails", async () => {
+      const withSqlite = createTestLayerWithSqlite();
+      layer = withSqlite.layer;
+      const lines: LogLine[] = [];
+      app = createInternalGraphRoutes(layer, undefined, SECRET, keepLines(lines));
+      withSqlite.sqlite.run(
+        "CREATE TRIGGER refuse_key_insert BEFORE INSERT ON service_account_keys BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
+      );
+
+      const res = await register(validBody);
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Request failed" });
+      const errors = errorLines(lines);
+      expect(errors).toHaveLength(1);
+      expect(errors[0]?.message).toBe("graph internal route failed");
+      expect(errors[0]?.annotations).toEqual({
+        route: "/graph/internal/register-service",
+        error_class: "Error > DrizzleQueryError > SQLiteError",
+        error_code: "SQLITE_CONSTRAINT_TRIGGER",
+      });
+      const logged = JSON.stringify(lines);
+      const jwk = JSON.parse(validBody.publicKeyJwk) as { x: string };
+      for (const value of [validBody.serviceId, validBody.keyId, jwk.x, "refused by test"]) {
+        expect(logged).not.toContain(value);
+      }
+    });
+
     it("returns 501 when INTERNAL_SERVICE_SECRET is unset", async () => {
       // Build with the secret undefined — the endpoint must answer 501.
       const unconfigured = createInternalGraphRoutes(layer, undefined, undefined);
@@ -1884,7 +1962,8 @@ describe("internal graph routes (ARC-protected)", () => {
     it("answers 500 without the database's text when the revoke write fails", async () => {
       const withSqlite = createTestLayerWithSqlite();
       layer = withSqlite.layer;
-      app = createInternalGraphRoutes(layer, undefined, SECRET);
+      const lines: LogLine[] = [];
+      app = createInternalGraphRoutes(layer, undefined, SECRET, keepLines(lines));
       const { keyId } = await setupArcService("revoke-fails-svc", "graph:read");
       withSqlite.sqlite.run(
         "CREATE TRIGGER refuse_key_revoke BEFORE UPDATE ON service_account_keys BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
@@ -1898,6 +1977,15 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(res.status).toBe(500);
       expect(await res.text()).not.toContain("refused by test");
       expect(await revokedAtOf(keyId)).toBeNull();
+      // The route is the pattern, not the path, so the key id stays out of it.
+      expect(errorLines(lines).map((line) => line.annotations)).toEqual([
+        {
+          route: "/graph/internal/service-keys/:keyId",
+          error_class: expect.stringMatching(/SQLiteError$/),
+          error_code: "SQLITE_CONSTRAINT_TRIGGER",
+        },
+      ]);
+      expect(JSON.stringify(lines)).not.toContain(keyId);
     });
 
     it("answers 404 for a key id that matches no key", async () => {
@@ -2328,7 +2416,8 @@ describe("internal graph routes (ARC-protected)", () => {
     it("answers 500 without the database's text when the write fails, and leaves the scopes as they were", async () => {
       const withSqlite = createTestLayerWithSqlite();
       layer = withSqlite.layer;
-      app = createInternalGraphRoutes(layer, undefined, SECRET);
+      const lines: LogLine[] = [];
+      app = createInternalGraphRoutes(layer, undefined, SECRET, keepLines(lines));
       await seedService("scopes-fail-svc", "graph:read", [{ expiresAt: null, revokedAt: null }]);
       withSqlite.sqlite.run(
         "CREATE TRIGGER refuse_scopes BEFORE UPDATE ON service_accounts BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
@@ -2337,6 +2426,14 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(res.status).toBe(500);
       expect(await res.text()).not.toContain("refused by test");
       await expectUntouched("scopes-fail-svc", "graph:read");
+      expect(errorLines(lines).map((line) => line.annotations)).toEqual([
+        {
+          route: "/graph/internal/service-scopes/:serviceId",
+          error_class: expect.stringMatching(/SQLiteError$/),
+          error_code: "SQLITE_CONSTRAINT_TRIGGER",
+          service_id: "scopes-fail-svc",
+        },
+      ]);
     });
   });
 });

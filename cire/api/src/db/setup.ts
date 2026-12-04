@@ -12,6 +12,7 @@ import type { EnvelopeId } from "@cire/envelope";
 import { GUEST_EMAIL_CONSENT, ORGANISER_EMAIL_ATTESTATION } from "@cire/guest-email";
 import type { DesignId } from "@cire/invite-designs";
 import { hashRecoveryCode } from "@shared/crypto/recovery";
+import { LOCAL_SQLITE_BUSY_TIMEOUT_MS } from "@shared/db-utils";
 import { and, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/bun-sqlite";
 
@@ -875,6 +876,10 @@ END;
 
 export function createDb(path: string = ":memory:") {
   const sqlite = new Database(path);
+  // On a file, another process reading it (an E2E fixture, a seed) holds a
+  // shared lock, and a commit that meets it fails at once unless a busy
+  // timeout is set. In memory nothing else can hold a lock.
+  sqlite.exec(`PRAGMA busy_timeout = ${LOCAL_SQLITE_BUSY_TIMEOUT_MS};`);
   // bun:sqlite does not enforce foreign keys by default — without this the
   // REFERENCES clauses above are inert and tests would pass on FK-violating
   // data that D1 (FKs always on) would reject.

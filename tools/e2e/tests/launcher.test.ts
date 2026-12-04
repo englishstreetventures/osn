@@ -1,10 +1,13 @@
+import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
-import { clockReaches, prepareRun, stackSpecs } from "../src/launcher";
+import { applySchema } from "@osn/db/testing";
+
+import { clockReaches, prepareRun, pulseKeysRegistered, stackSpecs } from "../src/launcher";
 import { appSpecs, baseEnv } from "../src/stack";
 
 // The clock reaching both runtimes is what keeps the seeded RSVP deadline open
@@ -32,6 +35,35 @@ describe("clockReaches", () => {
     expect(nodeFailures.some((f) => f.startsWith("node: new Date() is"))).toBe(true);
     expect(nodeFailures.some((f) => f.startsWith("node: Date() is"))).toBe(true);
     expect(nodeFailures.some((f) => f.startsWith("node: Date.now() is"))).toBe(false);
+  });
+});
+
+// pulse-api registers two keys with osn-api at boot, and a flow that needs the
+// second (leave-app) fails if the run starts after only the first is in.
+describe("pulseKeysRegistered", () => {
+  test("is false with one of pulse-api's keys in osn-api's database and true with both", () => {
+    const dir = mkdtempSync(join(tmpdir(), "e2e-pulse-keys-"));
+    const dbPath = join(dir, "osn.db");
+    const sqlite = new Database(dbPath);
+    try {
+      applySchema(sqlite);
+      sqlite.run(
+        "INSERT INTO service_accounts (service_id, allowed_scopes, created_at, updated_at) VALUES ('pulse-api', 'graph:read', 0, 0)",
+      );
+      const addKey = (keyId: string) =>
+        sqlite.run(
+          "INSERT INTO service_account_keys (key_id, service_id, public_key_jwk, registered_at) VALUES (?, 'pulse-api', '{}', 0)",
+          [keyId],
+        );
+
+      addKey("graph-bridge");
+      expect(pulseKeysRegistered(dbPath)).toBe(false);
+      addKey("leave-app");
+      expect(pulseKeysRegistered(dbPath)).toBe(true);
+    } finally {
+      sqlite.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

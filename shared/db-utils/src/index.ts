@@ -26,6 +26,15 @@ import { Effect, Layer, type Context } from "effect";
 export type Db = SQLiteAsyncDatabase<"sync" | "async", unknown>;
 
 /**
+ * How long a local bun:sqlite write waits for another connection's lock before
+ * it fails with `database is locked`. Local databases use the rollback journal,
+ * so a reader's lock refuses a commit; without a wait the refusal is immediate.
+ * Readers here hold their lock for microseconds. bun:sqlite is synchronous, so
+ * the wait blocks the event loop while it lasts.
+ */
+export const LOCAL_SQLITE_BUSY_TIMEOUT_MS = 5000;
+
+/**
  * Construct a bun:sqlite-backed Drizzle client. Used by the `local` environment
  * only (dev servers and seeds, through `makeDbLive`). The concrete {@link SQLiteBunDatabase} is
  * assignable to the broadened {@link Db}, so call sites stay portable to D1.
@@ -54,6 +63,10 @@ export async function createDrizzleClient(dbPath: string): Promise<SQLiteBunData
   const bunSqliteDriver = "drizzle-orm/bun-sqlite";
   const { drizzle } = (await import(bunSqliteDriver)) as typeof import("drizzle-orm/bun-sqlite");
   const db = drizzle(dbPath);
+  // Another process reading the file (the E2E launcher, a fixture, a seed)
+  // holds a shared lock, and a commit that meets it fails at once unless a
+  // busy timeout is set.
+  db.$client.run(`PRAGMA busy_timeout = ${LOCAL_SQLITE_BUSY_TIMEOUT_MS}`);
   // SQLite defaults `foreign_keys` to OFF, so every reference declared in the
   // schema is unenforced on Bun while D1 enforces them. That makes the cheap,
   // fast environment the permissive one: a statement that orphans a row, or

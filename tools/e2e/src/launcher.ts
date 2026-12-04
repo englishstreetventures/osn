@@ -143,15 +143,52 @@ export async function prepareRun(
   return [];
 }
 
-function pulseKeyRegistered(): boolean {
-  const sqlite = new Database(DB_FILES.osn, { readonly: true });
+/**
+ * The keys pulse-api registers with osn-api at boot: its graph-bridge key
+ * (`startKeyRotation`) and its leave-app key (`registerLeaveAppKeyWithOsnApi`),
+ * both in `pulse/api/src/local.ts`. Rotation adds a row and revocation never
+ * deletes one, so the count only grows.
+ */
+const PULSE_API_KEYS = 2;
+
+/** How many `pulse-api` key rows osn-api's database at `dbPath` holds. */
+function pulseKeyCount(dbPath: string): number {
+  const sqlite = new Database(dbPath, { readonly: true });
   try {
     const row = sqlite
       .query("SELECT count(*) AS n FROM service_account_keys WHERE service_id = 'pulse-api'")
       .get() as { n: number };
-    return row.n > 0;
+    return row.n;
   } finally {
     sqlite.close();
+  }
+}
+
+/** True once both of pulse-api's boot keys are in osn-api's database at `dbPath`. */
+export function pulseKeysRegistered(dbPath: string): boolean {
+  return pulseKeyCount(dbPath) >= PULSE_API_KEYS;
+}
+
+/**
+ * Waits for pulse-api's keys. A failed wait names how many arrived, because
+ * pulse-api swallows a failed leave-app registration and keeps running, and
+ * the wait would otherwise end with no reason.
+ */
+async function pulseKeysReady(proc: Started): Promise<void> {
+  try {
+    await waitUntilReady(proc, async () => pulseKeysRegistered(DB_FILES.osn), READY_TIMEOUT_MS);
+  } catch (error) {
+    let count: string;
+    try {
+      count = String(pulseKeyCount(DB_FILES.osn));
+    } catch {
+      count = "an unknown number";
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(
+      `${reason} (${count} of ${PULSE_API_KEYS} pulse-api keys in osn-api's database)`,
+      { cause: error },
+    );
   }
 }
 
@@ -240,9 +277,10 @@ async function bootStack(
     }
   };
 
-  // One ordering matters: pulse-api registers its service key with osn-api
-  // once, at boot, so it starts after osn-api answers and counts as ready only
-  // once its key is in osn-api's database. Everything else boots alongside.
+  // One ordering matters: pulse-api registers its two service keys with
+  // osn-api once, at boot, so it starts after osn-api answers and counts as
+  // ready only once both keys are in osn-api's database. Everything else boots
+  // alongside.
   // A run that boots no pulse-api waits on osn-api alone.
   const [osn, pulse] = [
     specs.find((s) => s.name === "osnApi"),
@@ -254,7 +292,7 @@ async function bootStack(
     if (!pulse) return;
     const pulseProc = start(pulse);
     await ready(pulse, pulseProc);
-    await waitUntilReady(pulseProc, async () => pulseKeyRegistered(), READY_TIMEOUT_MS);
+    await pulseKeysReady(pulseProc);
   };
   // A frontend's readiness probe fetches its root page, so the dev server is up
   // and has compiled its client entry; a route the root redirects away from
