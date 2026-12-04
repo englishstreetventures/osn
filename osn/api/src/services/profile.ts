@@ -146,14 +146,36 @@ export function createProfileService(authService: AuthService) {
 
       const { db } = yield* Db;
 
-      // Pre-check: account exists + get email/maxProfiles (needed outside txn for return value)
-      const accountRows = yield* Effect.tryPromise({
-        try: () =>
-          db
-            .select({ maxProfiles: accounts.maxProfiles, email: accounts.email })
-            .from(accounts)
-            .where(eq(accounts.id, accountId))
-            .limit(1),
+      // Check-and-insert. D1 has no interactive transaction, so the pre-checks
+      // run as one trip — the account row with its cap and profile count, and
+      // the handle's lookup, side by side — and the create as one write. The
+      // UNIQUE constraint on users.handle (mirrored against organisations.handle)
+      // is the authoritative, race-safe guard — a concurrent create racing the
+      // same handle hits the constraint and is mapped to "Handle already taken"
+      // below. The maxProfiles count check is best-effort: a rare simultaneous
+      // double-create could exceed the cap by one, which is not
+      // security-sensitive. A handle a deleted account holds answers as a taken
+      // one.
+      const [accountRows, spokenFor] = yield* Effect.tryPromise({
+        try: () => {
+          const [profile, organisation, hold] = handleArms(
+            db,
+            authService.heldHandleDigest,
+            handle,
+          );
+          return Promise.all([
+            db
+              .select({
+                maxProfiles: accounts.maxProfiles,
+                email: accounts.email,
+                profileCount: sql<number>`(SELECT COUNT(*) FROM ${users} WHERE ${users.accountId} = ${accounts.id})`,
+              })
+              .from(accounts)
+              .where(eq(accounts.id, accountId))
+              .limit(1),
+            unionAll(profile, organisation, hold),
+          ]);
+        },
         catch: (cause) => new DatabaseError({ cause }),
       });
       const account = accountRows[0];
@@ -164,35 +186,9 @@ export function createProfileService(authService: AuthService) {
       const id = genId("usr_");
       const ts = now();
 
-      // Check-and-insert. D1 has no interactive transaction, so the pre-checks
-      // run as one read and the create as one write. The UNIQUE constraint on
-      // users.handle (mirrored against organisations.handle) is the authoritative,
-      // race-safe guard — a concurrent create racing the same handle
-      // hits the constraint and is mapped to "Handle already taken" below. The
-      // maxProfiles count check is best-effort: a rare simultaneous double-create
-      // could exceed the cap by one, which is not security-sensitive. A handle
-      // a deleted account holds answers as a taken one.
-      const [profileCount, spokenFor] = yield* Effect.tryPromise({
-        try: () => {
-          const [profile, organisation, hold] = handleArms(
-            db,
-            authService.heldHandleDigest,
-            handle,
-          );
-          return Promise.all([
-            db
-              .select({ count: sql<number>`COUNT(*)` })
-              .from(users)
-              .where(eq(users.accountId, accountId)),
-            unionAll(profile, organisation, hold),
-          ]);
-        },
-        catch: (cause) => new DatabaseError({ cause }),
-      });
-
       // The cap before the handle: at the cap a person told the handle is
       // taken would change it and be refused again.
-      if (profileCount[0]!.count >= account.maxProfiles) {
+      if (account.profileCount >= account.maxProfiles) {
         return yield* Effect.fail(new ProfileLimitError());
       }
       if (spokenFor.length > 0) {

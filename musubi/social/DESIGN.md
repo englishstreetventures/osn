@@ -849,8 +849,9 @@ its three motions that are not a colour or opacity change.
   before the account reached its cap, in another tab or on another device,
   still offers the sheet; osn-api refuses the create, and the sheet keeps
   what was typed and says the copy map's "You've reached this account's
-  limit of profiles." above its buttons, the handle not marked invalid. The
-  refusal does not read the list again, so the menu's row and Settings'
+  limit of profiles." above its buttons, the handle not marked invalid. Its
+  "@handle is available" line stays: the handle is fine, the account is
+  full. The refusal does not read the list again, so the menu's row and Settings'
   button stay until the page next lists the profiles (englishstreetventures/osn#2670).
   A profile made there is said
   in a toast, "Profile @handle created", whose action "Switch to @handle"
@@ -861,7 +862,8 @@ its three motions that are not a colour or opacity change.
   in both shells at a cap of 3, "Add a profile" below it (4 of 5, 5 of 8)
   and, in Settings, with it unknown or at a cap of 1, one over, and the add
   that reaches it;
-  `musubi-passkey` reaches a cap of two on the real stack;
+  `musubi-passkey` refuses a create past a cap of one from a stale page,
+  then reaches a cap of two, on the real stack;
   `tests/App.profile-sheet-load-failure.browser.test.tsx` the failed load.
 - **Settings' profile head** (`ProfileHead.tsx`), the first row of Settings →
   Profile's card: the profile in use's 64px avatar, its name at
