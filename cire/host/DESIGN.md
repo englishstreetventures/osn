@@ -2331,7 +2331,7 @@ shows as its dot and count, its word hidden text, its name and its `data-tip`;
 All keeps its word.
 
 **Grouping.** The RSVP list is not grouped under status headings (Apple
-Invites). The host sorts it by guest or household and searches it; a heading
+Invites). The host sorts it by reply, guest or household and searches it; a heading
 per status would split a household's replies across the page and fight the
 sort, and would be one more stuck layer. The reply filter already answers "who
 still owes a reply" in one tap, with the count on the choice, and the column of

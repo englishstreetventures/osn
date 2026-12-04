@@ -268,8 +268,8 @@ export function statusCounts(rows: readonly RsvpRow[]) {
   return counts;
 }
 
-/** The columns a host can sort by. */
-export type RsvpSortKey = "guest" | "household";
+/** The columns a host can sort by: Status sorts by whether a guest has replied. */
+export type RsvpSortKey = "guest" | "household" | "status";
 /** Spelled as `aria-sort` spells it, so the head can carry it as it is. */
 export type RsvpSortDirection = "ascending" | "descending";
 export interface RsvpSort {
@@ -277,12 +277,15 @@ export interface RsvpSort {
   direction: RsvpSortDirection;
 }
 
+/** The order the list opens in: replies first, as `mergeRows` builds it. */
+export const DEFAULT_RSVP_SORT: RsvpSort = { key: "status", direction: "ascending" };
+
 /**
  * The next sort after a click on a column head: a new column sorts ascending,
  * and the column already sorted turns round.
  */
-export function nextSort(current: RsvpSort | null, key: RsvpSortKey): RsvpSort {
-  if (current?.key === key) {
+export function nextSort(current: RsvpSort, key: RsvpSortKey): RsvpSort {
+  if (current.key === key) {
     return { key, direction: current.direction === "ascending" ? "descending" : "ascending" };
   }
   return { key, direction: "ascending" };
@@ -300,10 +303,14 @@ function blankLast(a: string, b: string): number {
 }
 
 /**
- * Rows in the order a column head asks for, as a new array; `null` hands the
- * rows back as `mergeRows` built them: replies, then the guests still to
- * answer, each in the API's order.
+ * Rows in the order a column head asks for, as a new array. The rows come in
+ * as `mergeRows` built them: replies, then the guests still to answer, each in
+ * the API's order.
  *
+ * - **Status** sorts by whether a guest has replied: ascending puts the
+ *   replies first, the order the rows came in; descending puts the guests
+ *   still to answer first. Inside each group the rows keep the API's order
+ *   either way.
  * - **Guest** sorts by surname, then first name. A guest with no surname — the
  *   column defaults to empty — comes after every guest with one, in both
  *   directions, ordered among themselves by first name. A plus-one with a
@@ -318,20 +325,34 @@ function blankLast(a: string, b: string): number {
  *
  * The sort is stable, so rows that tie keep the order they came in.
  */
-export function sortRows(rows: RsvpRow[], sort: RsvpSort | null): RsvpRow[] {
-  if (sort === null) return rows;
+export function sortRows(rows: RsvpRow[], sort: RsvpSort): RsvpRow[] {
   const sign = sort.direction === "ascending" ? 1 : -1;
   const compare =
-    sort.key === "guest"
-      ? (a: RsvpRow, b: RsvpRow) =>
-          blankLast(a.sortSurname, b.sortSurname) ||
-          sign *
-            (collator.compare(a.sortSurname, b.sortSurname) ||
-              collator.compare(a.firstName, b.firstName))
-      : (a: RsvpRow, b: RsvpRow) =>
-          blankLast(a.sortHousehold, b.sortHousehold) ||
-          sign *
-            (collator.compare(a.sortHousehold, b.sortHousehold) ||
-              collator.compare(a.familyCode, b.familyCode));
+    sort.key === "status"
+      ? (a: RsvpRow, b: RsvpRow) => sign * (Number(b.responded) - Number(a.responded))
+      : sort.key === "guest"
+        ? (a: RsvpRow, b: RsvpRow) =>
+            blankLast(a.sortSurname, b.sortSurname) ||
+            sign *
+              (collator.compare(a.sortSurname, b.sortSurname) ||
+                collator.compare(a.firstName, b.firstName))
+        : (a: RsvpRow, b: RsvpRow) =>
+            blankLast(a.sortHousehold, b.sortHousehold) ||
+            sign *
+              (collator.compare(a.sortHousehold, b.sortHousehold) ||
+                collator.compare(a.familyCode, b.familyCode));
   return rows.toSorted(compare);
+}
+
+/**
+ * `next` in the order `before` showed, when both hold the same guests;
+ * otherwise `next` as it is. A saved reply changes a guest's row, never who
+ * is in the list, so a guest whose first reply would file them elsewhere
+ * keeps the row the host saw them in.
+ */
+export function holdPlaces(next: RsvpRow[], before: readonly RsvpRow[] | undefined): RsvpRow[] {
+  if (!before || before.length !== next.length) return next;
+  const place = new Map(before.map((row, i) => [row.guestId, i]));
+  if (next.some((row) => !place.has(row.guestId))) return next;
+  return next.toSorted((a, b) => place.get(a.guestId)! - place.get(b.guestId)!);
 }

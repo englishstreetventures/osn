@@ -205,6 +205,31 @@ describe("the RSVP page's corners", () => {
       });
     }
   }
+
+  it("shows every sort choice whole in the phone's sort select", async () => {
+    const phone = VIEWPORTS.find((viewport) => viewport.compact)!;
+    await page.viewport(phone.width, phone.height);
+    await renderRsvps(true);
+    const select = screen.getByRole<HTMLSelectElement>("combobox", { name: "Sort guests" });
+    // The room the chosen label has: the select's box less its padding, which
+    // holds the chevron. A label wider than that is cut mid-word.
+    const style = getComputedStyle(select);
+    const room =
+      select.clientWidth -
+      Number.parseFloat(style.paddingLeft) -
+      Number.parseFloat(style.paddingRight);
+    const probe = document.createElement("span");
+    probe.style.cssText = `position:absolute;visibility:hidden;white-space:nowrap;font:${style.font};letter-spacing:${style.letterSpacing};text-transform:${style.textTransform}`;
+    document.body.append(probe);
+    const cut = [...select.options].flatMap((option) => {
+      probe.textContent = option.textContent;
+      const width = probe.getBoundingClientRect().width;
+      return width > room ? [`${option.textContent}: ${width.toFixed(1)}px in ${room}px`] : [];
+    });
+    probe.remove();
+    expect(select.options.length).toBe(6);
+    expect(cut).toEqual([]);
+  });
 });
 
 const BUDGET = {

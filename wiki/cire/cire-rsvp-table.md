@@ -7,7 +7,7 @@ related:
   - "[[cire-rsvp-changes]]"
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-05
 ---
 # The RSVP table
 
@@ -149,13 +149,20 @@ on screen gets shown.
 
 ## Sorting
 
-The Guest and Household heads each hold a button; a click sorts ascending, a
-second click reverses, and the `th` carries `aria-sort` while its column is the
-one sorted (`sortRows` and `nextSort` in `cire/host/src/lib/rsvp-filter.ts`).
-The sort is the view's, not the address's.
+The Guest, Household and Status heads each hold a button; a click on a head
+not sorted sorts ascending, a click on the sorted head reverses it, and the
+`th` carries `aria-sort` while its column is the one sorted (`sortRows` and
+`nextSort` in `cire/host/src/lib/rsvp-filter.ts`). The list opens sorted by
+Status, replies first (`DEFAULT_RSVP_SORT`), so the Status head shows its
+arrow from the start and its first click puts the guests still to answer
+first.
+On a phone the sort select offers the same six orders: Replied first, Not
+replied first, Guest A–Z and Z–A, Household A–Z and Z–A. The sort is the
+view's, not the address's.
 
 | Head | Order | Ties and blanks |
 |---|---|---|
+| Status | Ascending: the replies, then the guests still to answer. Descending: the guests still to answer first | Each group keeps the API's order (household code, then the household's own order) in both directions: descending swaps the groups, it does not reverse them |
 | Guest | Surname, then first name, in the host's locale with case and accents ignored ("de Vries" beside "De Vries", "Ó Súilleabháin" among the Os) | A blank surname (`guests.last_name` defaults to `''`) comes after every surname, in both directions; ties keep their order |
 | Household | Household name, then household code, so two households with one name never interleave | Inside a household the rows keep the order they came in: replies, then the guests still to answer, each in the API's order. A blank household name comes last |
 
@@ -163,6 +170,16 @@ Sorted by Guest, a plus-one files under their own surname, and the line under
 their name still says who brought them ([[cire-plus-ones#The RSVP table]]).
 Rows are sorted when the rows or the sort change and filtered on each
 keystroke, so typing never sorts.
+
+**A saved reply keeps its row.** A first reply files a guest with the replies,
+which under Replied first or Not replied first can be thousands of pixels from
+where the host was, and a step up their household under Household. So a save
+leaves every guest where the host saw them (`holdPlaces`): the page holds, and
+focus goes back to the guest's reply button. The order is drawn afresh when the
+sort changes, when a read of the replies lands that is not a save's own (the
+reads made as the view opens: the first one, or the one a change a guest made
+since the host last looked sends), and when the host leaves the view. A save whose answer the view cannot fold in reads the replies
+again, and that read keeps the rows where they were too.
 
 ## Tests
 
@@ -172,4 +189,6 @@ rules; `RsvpView.test.tsx` and `RsvpView.changes.test.tsx` the panel, the
 counts and the New marks in happy-dom; `RsvpView.events.browser.test.tsx` the
 tab list, keys, sorting and stuck head row in real Chromium inside the real
 `ModuleShell` ([[browser-tests]]); `GuestsStack.browser.test.tsx` the stuck
-stack, the search moves and the narrow line.
+stack, the search moves, the narrow line, and a first reply recorded deep in
+the list under each reply order and Household, at 1280 and 390, with the page
+held on every frame and the guest filed by their reply once the sort changes.
