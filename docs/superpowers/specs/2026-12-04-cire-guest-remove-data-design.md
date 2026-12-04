@@ -58,7 +58,7 @@ Option (b) over (a), (c): the issue asked for links; the flag is the one other t
 
 **Portal** (`cire/host/src/components/RemoveCireData.tsx`): the screen calls both previews. Sections that apply show; one that does not is hidden. A person with only guest links sees only "Remove my data as a guest". Copy says what goes (your link between each invitation and your Musubi account, so Pulse no longer shows the invitation, and the note on replies that you were signed in) and what stays (your household's replies, names and notes, which belong to the wedding; to change those, ask the couple). The host section keeps its words and gains one line: it keeps your guest links, with a pointer to the guest section.
 
-**Musubi**: the link's destination is unchanged. No change in `musubi/social`.
+**Musubi**: the link's destination is unchanged. One sentence changes in `musubi/social`: the confirm page's `cire_app_delete` copy (`ConfirmRequestPage.tsx`) described the host removal alone, so it now names both removals.
 
 **Wiki**: `wiki/osn/account-deletion.md` §Leaving one app (replace the sentence that says the screen is for hosts and keeps a guest's link), `wiki/cire/cire-auth.md` (a section "A guest removes their Cire data" next to the host one), `wiki/cire/` data map entry if one lists the link table.
 
