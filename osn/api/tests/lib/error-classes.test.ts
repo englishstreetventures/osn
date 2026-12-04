@@ -71,6 +71,21 @@ describe("errorClasses", () => {
     expect(errorClasses(outer)).toEqual({ error_class: "Error > TypeError" });
   });
 
+  it("writes `?` for a name and skips a code that could carry text, and names a thrown value by its type", () => {
+    const outer = Object.assign(new Error("outer"), { code: "refused by test" });
+    outer.name = "refused for user@example.com";
+    const middle = Object.assign(new Error("middle"), { code: 42 });
+    const inner = Object.assign(new Error("inner"), { code: "SQLITE_BUSY" });
+    outer.cause = middle;
+    middle.cause = inner;
+
+    const named = errorClasses(outer);
+
+    expect(named).toEqual({ error_class: "? > Error > Error", error_code: "SQLITE_BUSY" });
+    expect(JSON.stringify(named)).not.toMatch(/refused|example\.com/);
+    expect(errorClasses("refused by test")).toEqual({ error_class: "string" });
+  });
+
   it("names a defect's classes through the request runner's opaque wrapper", async () => {
     const driverError = await refusedWriteError();
     const { run } = makeAppRunner(undefined, Layer.empty);

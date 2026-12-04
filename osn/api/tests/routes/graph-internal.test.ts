@@ -9,6 +9,7 @@ import {
 } from "@shared/crypto";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger } from "effect";
+import { Elysia } from "elysia";
 import { describe, it, expect, beforeEach, afterEach, beforeAll, vi } from "vitest";
 
 import { osnLoggerLayer } from "../../src/observability";
@@ -339,6 +340,39 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(await res.json()).toEqual({ error: "Request failed" });
     });
 
+    // The failure line is built from the error's chain. An error whose chain
+    // cannot be read still leaves the route answering its own generic 500.
+    it("register-service answers 500 with the generic body when the error's chain cannot be read", async () => {
+      const unreadable = {
+        get cause(): unknown {
+          throw new Error("unreadable chain text");
+        },
+      };
+      const throwing = Layer.succeed(Db, {
+        db: {
+          select() {
+            throw unreadable;
+          },
+        },
+      } as never);
+      const kp = await generateArcKeyPair();
+      const res = await createInternalGraphRoutes(throwing, undefined, SECRET).handle(
+        new Request("http://localhost/graph/internal/register-service", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${SECRET}` },
+          body: JSON.stringify({
+            serviceId: "zap-api",
+            keyId: "key-unreadable",
+            publicKeyJwk: await exportKeyToJwk(kp.publicKey),
+            allowedScopes: "graph:read",
+          }),
+        }),
+      );
+
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Request failed" });
+    });
+
     it("service-scopes answers 500 with the generic body", async () => {
       const res = await send("PUT", "/graph/internal/service-scopes/zap-api", {
         scopes: ["graph:read"],
@@ -347,6 +381,91 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(res.status).toBe(500);
       expect(await res.json()).toEqual({ error: "Request failed" });
     });
+  });
+
+  // Each ARC route answers its own 500 when its read fails, and writes one line
+  // naming its route's pattern: never an id the caller sent in the query or
+  // the body. The tables these routes read are dropped; the key tables the ARC
+  // check reads stay, so every request reaches its handler's query.
+  describe("an ARC route whose read fails", () => {
+    const ids = {
+      a: "usr_leakcheck_a",
+      b: "usr_leakcheck_b",
+      handle: "leakcheckhandle",
+    };
+    const requests: ReadonlyArray<
+      readonly [string, string, string, Record<string, unknown> | undefined]
+    > = [
+      ["/graph/internal/either-blocked", "GET", `?profileA=${ids.a}&profileB=${ids.b}`, undefined],
+      [
+        "/graph/internal/connection-status",
+        "GET",
+        `?viewerId=${ids.a}&targetId=${ids.b}`,
+        undefined,
+      ],
+      ["/graph/internal/connections", "GET", `?profileId=${ids.a}`, undefined],
+      ["/graph/internal/profile-account", "GET", `?profileId=${ids.a}`, undefined],
+      ["/graph/internal/profile-by-handle", "GET", `?handle=${ids.handle}`, undefined],
+      [
+        "/graph/internal/profile-search",
+        "GET",
+        `?prefix=${ids.handle}&requesterId=${ids.a}`,
+        undefined,
+      ],
+      [
+        "/graph/internal/connection-search",
+        "GET",
+        `?profileId=${ids.a}&q=${ids.handle}`,
+        undefined,
+      ],
+      ["/graph/internal/profile-displays", "POST", "", { profileIds: [ids.a, ids.b] }],
+    ];
+
+    it.each(requests)(
+      "%s answers 500 and logs its pattern, not the ids",
+      async (route, method, query, body) => {
+        const withSqlite = createTestLayerWithSqlite();
+        layer = withSqlite.layer;
+        const { token } = await setupArcService(
+          "read-fails-svc",
+          "graph:read,graph:resolve-account",
+        );
+        withSqlite.sqlite.run("PRAGMA foreign_keys = OFF");
+        for (const table of ["users", "blocks", "connections"]) {
+          withSqlite.sqlite.run(`DROP TABLE ${table}`);
+        }
+        const lines: LogLine[] = [];
+        const routes = createInternalGraphRoutes(layer, undefined, undefined, keepLines(lines));
+
+        const res = await routes.handle(
+          new Request(`http://localhost${route}${query}`, {
+            method,
+            headers: {
+              Authorization: `ARC ${token}`,
+              ...(body ? { "Content-Type": "application/json" } : {}),
+            },
+            ...(body ? { body: JSON.stringify(body) } : {}),
+          }),
+        );
+
+        expect(res.status).toBe(500);
+        const answer = (await res.json()) as { error: string };
+        expect(answer).toEqual({ error: expect.any(String) });
+        expect(answer.error).not.toMatch(/no such table/);
+        const failures = errorLines(lines).filter(
+          (line) => line.message === "graph internal route failed",
+        );
+        expect(failures.map((line) => line.annotations)).toEqual([
+          {
+            route,
+            error_class: expect.stringMatching(/SQLiteError$/),
+            error_code: expect.stringMatching(/^SQLITE_/),
+          },
+        ]);
+        const logged = JSON.stringify(lines);
+        for (const id of Object.values(ids)) expect(logged).not.toContain(id);
+      },
+    );
   });
 
   // -------------------------------------------------------------------------
@@ -1988,6 +2107,34 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(JSON.stringify(lines)).not.toContain(keyId);
     });
 
+    // Workers serve these routes without ahead-of-time compilation, where
+    // Elysia fills `route` on another path; the line still names the pattern.
+    it("names the route's pattern on its failure line when served without compilation", async () => {
+      const withSqlite = createTestLayerWithSqlite();
+      layer = withSqlite.layer;
+      const lines: LogLine[] = [];
+      const dynamic = new Elysia({ aot: false }).use(
+        createInternalGraphRoutes(layer, undefined, SECRET, keepLines(lines)),
+      );
+      const { keyId } = await setupArcService("revoke-dynamic-svc", "graph:read");
+      withSqlite.sqlite.run(
+        "CREATE TRIGGER refuse_key_revoke BEFORE UPDATE ON service_account_keys BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
+      );
+
+      const res = await dynamic.handle(
+        new Request(`http://localhost/graph/internal/service-keys/${keyId}`, {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${SECRET}` },
+        }),
+      );
+
+      expect(res.status).toBe(500);
+      expect(errorLines(lines).map((line) => line.annotations["route"])).toEqual([
+        "/graph/internal/service-keys/:keyId",
+      ]);
+      expect(JSON.stringify(lines)).not.toContain(keyId);
+    });
+
     it("answers 404 for a key id that matches no key", async () => {
       const res = await app.handle(
         new Request("http://localhost/graph/internal/service-keys/no-such-key", {
@@ -2044,6 +2191,39 @@ describe("internal graph routes (ARC-protected)", () => {
       expect(again.status).toBe(409);
       expect(await again.json()).toEqual({ error: "kid_revoked" });
       expect(await revokedAtOf("key-reregister-1")).toBe(firstRevokedAt);
+    });
+
+    // A revoke that commits between register-service's read of the key and
+    // its upsert: the trigger revokes the key as the service row is written,
+    // which lands after the read and before the key upsert.
+    it("refuses a key id revoked while its registration runs, and keeps it revoked", async () => {
+      const withSqlite = createTestLayerWithSqlite();
+      layer = withSqlite.layer;
+      app = createInternalGraphRoutes(layer, undefined, SECRET);
+      const publicKeyJwk = await exportKeyToJwk((await generateArcKeyPair()).publicKey);
+      const register = () =>
+        app.handle(
+          new Request("http://localhost/graph/internal/register-service", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${SECRET}` },
+            body: JSON.stringify({
+              serviceId: "race-revoke-svc",
+              keyId: "key-race-revoke-1",
+              publicKeyJwk,
+              allowedScopes: "graph:read",
+            }),
+          }),
+        );
+      expect((await register()).status).toBe(200);
+      withSqlite.sqlite.run(
+        "CREATE TRIGGER revoke_mid_registration AFTER UPDATE ON service_accounts WHEN NEW.service_id = 'race-revoke-svc' BEGIN UPDATE service_account_keys SET revoked_at = 1 WHERE key_id = 'key-race-revoke-1'; END;",
+      );
+
+      const again = await register();
+
+      expect(again.status).toBe(409);
+      expect(await again.json()).toEqual({ error: "kid_revoked" });
+      expect(await revokedAtOf("key-race-revoke-1")).toBe(1);
     });
 
     it("a second revoke keeps the time the key was first revoked", async () => {
