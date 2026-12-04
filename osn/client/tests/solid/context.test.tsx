@@ -11,6 +11,7 @@ import {
 import type { OsnAuthRuntime, SessionChange } from "../../src/runtime";
 import { OsnAuth, type OsnAuthService } from "../../src/service";
 import { AuthProvider, useAuth } from "../../src/solid/context";
+import type { PublicProfile } from "../../src/tokens";
 
 const DEFAULT = "usr_default00001";
 const OTHER = "usr_other0000001";
@@ -166,7 +167,11 @@ const bob = {
  */
 function listingRuntime(
   steps: Array<(emit: (change: SessionChange) => void) => Effect.Effect<unknown, unknown>>,
-  options: { failFirstLoad?: boolean } = {},
+  options: {
+    failFirstLoad?: boolean;
+    /** What `updateProfile` answers; never, when not given. */
+    update?: (profileId: string, patch: { displayName: string }) => Effect.Effect<unknown, unknown>;
+  } = {},
 ) {
   const listeners = new Set<(change: SessionChange) => void>();
   let signedIn = true;
@@ -201,6 +206,8 @@ function listingRuntime(
         signedIn = false;
       }),
     listProfiles,
+    updateProfile: (profileId: string, patch: { displayName: string }) =>
+      options.update ? options.update(profileId, patch) : Effect.never,
     getActiveProfile: () => Effect.succeed(alice.id),
   } as unknown as OsnAuthService;
   const runtime: OsnAuthRuntime = {
@@ -219,7 +226,7 @@ function listingRuntime(
 }
 
 /** A list answer: these profiles, under the sign-up cap of five. */
-const listed = (...profiles: (typeof alice)[]) => ({ profiles, maxProfiles: 5 });
+const listed = (...profiles: PublicProfile[]) => ({ profiles, maxProfiles: 5 });
 
 const serverFailure = () =>
   new ProfileManagementError({ cause: "PLANTED", status: 500, code: "internal_error" });
@@ -677,6 +684,126 @@ describe("renewSession", () => {
     await settle();
     expect(auth().pendingDeletion()).toBe(true);
     expect(listProfiles).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+});
+
+describe("updateProfile", () => {
+  /** A promise the test settles, and an effect that waits on it. */
+  function gate<T>() {
+    let open!: (value: T) => void;
+    const opened = new Promise<T>((resolve) => {
+      open = resolve;
+    });
+    return { open, wait: Effect.promise(() => opened) };
+  }
+
+  const renamed = { ...alice, displayName: "Ada" };
+
+  it("writes the answer into the list in place and keeps the list's cap", async () => {
+    const { runtime, listProfiles } = listingRuntime(
+      [() => Effect.succeed({ profiles: [alice, bob], maxProfiles: 2 })],
+      { update: () => Effect.succeed(renamed) },
+    );
+    const { auth, dispose } = mount(runtime);
+    await settle();
+    expect(auth().maxProfiles()).toBe(2);
+
+    const answer = await auth().updateProfile(alice.id, { displayName: "Ada" });
+
+    expect(answer).toEqual(renamed);
+    expect(auth().profiles()).toEqual([renamed, bob]);
+    expect(auth().maxProfiles()).toBe(2);
+    // The answer is the profile as it stands: nothing is listed again.
+    expect(listProfiles).toHaveBeenCalledTimes(1);
+    dispose();
+  });
+
+  it("a rename that answers after the session ended writes nothing", async () => {
+    const answer = gate<typeof renamed>();
+    const { runtime, emit } = listingRuntime([() => Effect.succeed(listed(alice, bob))], {
+      update: () => answer.wait,
+    });
+    const { auth, dispose } = mount(runtime);
+    await settle();
+
+    const pending = auth().updateProfile(alice.id, { displayName: "Ada" });
+    emit({ kind: "ended" });
+    await settle();
+    answer.open(renamed);
+    await pending;
+    await settle();
+
+    expect(auth().profiles()).toBeNull();
+    dispose();
+  });
+
+  it("a list that left before a rename landed is listed again, never shown over it", async () => {
+    const stale = gate<ReturnType<typeof listed>>();
+    const { runtime, listProfiles } = listingRuntime(
+      [
+        () => Effect.succeed(listed(alice, bob)),
+        // Out before the rename committed: it still carries the old name.
+        () => stale.wait,
+        () => Effect.succeed(listed(renamed, bob)),
+      ],
+      { update: () => Effect.succeed(renamed) },
+    );
+    const { auth, dispose } = mount(runtime);
+    await settle();
+
+    const relist = auth().refetchProfiles();
+    await settle();
+    await auth().updateProfile(alice.id, { displayName: "Ada" });
+    expect(auth().profiles()).toEqual([renamed, bob]);
+
+    stale.open(listed(alice, bob));
+    await relist;
+    await settle();
+
+    expect(listProfiles).toHaveBeenCalledTimes(3);
+    expect(auth().profiles()).toEqual([renamed, bob]);
+    dispose();
+  });
+
+  it("lists again when the rename got no answer or a server error, and not for a refusal", async () => {
+    const failures = [
+      new ProfileManagementError({ cause: "PLANTED", status: 0 }),
+      serverFailure(),
+      new ProfileManagementError({ cause: "PLANTED", status: 400, code: "invalid_request" }),
+    ];
+    const { runtime, listProfiles } = listingRuntime(
+      [
+        () => Effect.succeed(listed(alice, bob)),
+        () => Effect.succeed(listed(renamed, bob)),
+        () => Effect.succeed(listed(renamed, bob)),
+      ],
+      { update: () => Effect.fail(failures.shift()) },
+    );
+    const { auth, dispose } = mount(runtime);
+    await settle();
+
+    // No answer: the write may have landed, so the list is read again.
+    await expect(auth().updateProfile(alice.id, { displayName: "Ada" })).rejects.toMatchObject({
+      status: 0,
+    });
+    await settle();
+    expect(listProfiles).toHaveBeenCalledTimes(2);
+    expect(auth().profiles()).toEqual([renamed, bob]);
+
+    // A server error: the same.
+    await expect(auth().updateProfile(alice.id, { displayName: "Ada" })).rejects.toMatchObject({
+      status: 500,
+    });
+    await settle();
+    expect(listProfiles).toHaveBeenCalledTimes(3);
+
+    // A refusal wrote nothing: nothing is listed.
+    await expect(auth().updateProfile(alice.id, { displayName: "Ada" })).rejects.toMatchObject({
+      status: 400,
+    });
+    await settle();
+    expect(listProfiles).toHaveBeenCalledTimes(3);
     dispose();
   });
 });

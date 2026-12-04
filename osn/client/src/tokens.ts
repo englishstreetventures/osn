@@ -164,6 +164,9 @@ const CreateProfileResponseSchema = Schema.Struct({
 
 export const decodeCreateProfileResponse = Schema.decodeUnknownSync(CreateProfileResponseSchema);
 
+/** `PATCH /profiles/:profileId` answers the profile as it now stands, as create does. */
+export const decodeUpdateProfileResponse = decodeCreateProfileResponse;
+
 const DeleteProfileResponseSchema = Schema.Struct({
   default_profile_id: Schema.NonEmptyString,
 });

@@ -90,6 +90,7 @@ function signedOut(): AuthValue {
     refreshHeldSession: () => never(),
     switchProfile: () => never(),
     createProfile: () => never(),
+    updateProfile: () => never(),
     deleteProfile: () => never(),
     authFetch: () => never(),
   };

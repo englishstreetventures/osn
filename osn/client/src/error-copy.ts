@@ -16,7 +16,7 @@ import { isAuthExpiredError } from "./errors";
  * - `passkey`: a passkey the server refused when signing in or confirming it
  *   is you.
  * - `new-passkey`: a passkey being added that the server refused.
- * - `details`: a form of email, handle or date of birth.
+ * - `details`: a form of email, handle, display name or date of birth.
  */
 export type AuthErrorContext = "code" | "recovery" | "passkey" | "new-passkey" | "details";
 
