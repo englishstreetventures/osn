@@ -100,7 +100,7 @@ export interface StripeRequestOptions {
 }
 
 export type StripeRequest = (
-  method: "GET" | "POST",
+  method: "GET" | "POST" | "DELETE",
   path: string,
   params?: StripeFormParams,
   options?: StripeRequestOptions,
@@ -110,7 +110,8 @@ export type StripeRequest = (
  * One `fetch` per call, no retries: Stripe's idempotency makes a retry the
  * caller's decision rather than a hidden one.
  *
- * GET parameters go in the query string; POST parameters in a form body.
+ * GET and DELETE parameters go in the query string; POST parameters in a form
+ * body.
  */
 export function createStripeRequest(config: StripeRequestConfig): StripeRequest {
   const base = config.apiBase ?? STRIPE_API_BASE;
@@ -121,7 +122,7 @@ export function createStripeRequest(config: StripeRequestConfig): StripeRequest 
     Effect.gen(function* () {
       const encoded = encodeStripeForm(params);
       const url =
-        method === "GET" && encoded !== "" ? `${base}${path}?${encoded}` : `${base}${path}`;
+        method !== "POST" && encoded !== "" ? `${base}${path}?${encoded}` : `${base}${path}`;
       const headers = new Headers({
         authorization: `Bearer ${config.secretKey}`,
         "stripe-version": STRIPE_API_VERSION,

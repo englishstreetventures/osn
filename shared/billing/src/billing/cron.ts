@@ -5,9 +5,10 @@
  * Costs per item, for sizing `limit` against a Worker's per-invocation budget
  * (Free plan: 50 D1 queries, 50 external subrequests):
  *  - reconcile: one selection query per run, then per row 1–2 Stripe calls (the
- *    subscription; its latest invoice when the period is unconfirmed) and about
- *    10 queries, plus the hook's own; a busy lease adds about 6 reads.
- *  - sweepAccess: about 4 queries, plus the hook's own; it never waits on a lease.
+ *    subscription; its latest invoice when the period is unconfirmed) and at
+ *    most 9 queries, plus the hook's own; a busy lease adds the refused lease
+ *    and at most 7 polls, and a write landing mid-decision 5 more.
+ *  - sweepAccess: 4 queries, plus the hook's own; it never waits on a lease.
  *  - pruneWebhookEvents: 1 query, writing up to 3 rows per claim deleted.
  */
 

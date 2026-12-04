@@ -539,10 +539,18 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
 
     forgetCustomer: (input) =>
       Effect.gen(function* () {
-        const held = and(eq(c.customerRef, input.customerRef), eq(c.accessLockUntil, input.token));
-        const row = yield* findCustomerWhere("find_customer", held);
-        if (row === null) return null;
-        // Every delete holds only while the lease does, so a lost lease deletes nothing.
+        // The row as the caller left it at the provider: under its lease, and
+        // holding the provider customer it deleted (a checkout may have
+        // recorded another since the caller read the row).
+        const held = and(
+          eq(c.customerRef, input.customerRef),
+          eq(c.accessLockUntil, input.token),
+          input.providerCustomerId === null
+            ? isNull(c.providerCustomerId)
+            : eq(c.providerCustomerId, input.providerCustomerId),
+        );
+        // Every delete holds only while the row does, so a lost lease or a
+        // new provider customer deletes nothing.
         const stillHeld = sql`EXISTS (SELECT 1 FROM ${c} WHERE ${held})`;
         yield* q("forget_customer", () =>
           commitBatch(db, [
@@ -551,12 +559,12 @@ export function createSqliteBillingStorage(config: SqliteBillingStorageConfig): 
             db.delete(c).where(held),
           ]),
         );
-        // Done only when no row is left for the ref: a lost lease deleted nothing.
+        // Done only when no row is left for the ref.
         const left = yield* findCustomerWhere(
           "find_customer",
           eq(c.customerRef, input.customerRef),
         );
-        return left === null ? { providerCustomerId: row.providerCustomerId } : null;
+        return left === null;
       }),
   };
 }
