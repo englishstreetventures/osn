@@ -103,6 +103,8 @@ interface MemberMatch {
   result: AccountLinkMatchResult;
   /** The live sign-in on this request, or null. */
   session: ValidatedOrganiserSession | null;
+  /** The account the member's link names, or null when the seat has no link. */
+  linkedAccountId: string | null;
 }
 
 /**
@@ -342,24 +344,28 @@ export const accountLinkService = {
         },
         { concurrency: "unbounded" },
       );
-      const result = yield* compareSignIn(links[0] ?? null, session, resolveAccountId);
-      return { result, session };
+      const link = links[0] ?? null;
+      const result = yield* compareSignIn(link, session, resolveAccountId);
+      return { result, session, linkedAccountId: link?.osnAccountId ?? null };
     }).pipe(Effect.withSpan("cire.accountLink.memberMatch"));
   },
 
   /**
    * Removes an invitee's account link, and the "signed in" mark on the
    * replies that seat sent, in one batch. Scoped to `(familyId, guestId)` so
-   * a session can only unlink invitees in its own household. Idempotent:
-   * removing a link that isn't there succeeds and clears nothing.
+   * a session can only unlink invitees in its own household, and to
+   * `osnAccountId`, the account the caller checked, so a link another account
+   * writes after that check matches nothing. Idempotent: removing a link that
+   * isn't there succeeds and clears nothing.
    */
   unlink(input: {
     familyId: string;
     guestId: string;
+    osnAccountId: string;
   }): Effect.Effect<void, AccountLinkWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)})`;
+      const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)} AND ${eq(guestAccountLinks.osnAccountId, input.osnAccountId)})`;
       yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
