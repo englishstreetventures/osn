@@ -319,6 +319,7 @@ export function createDurableCoordination(
       profileCreate: named(OSN_RATE_LIMITS.profileCreate),
       profileDelete: named(OSN_RATE_LIMITS.profileDelete),
       profileSetDefault: named(OSN_RATE_LIMITS.profileSetDefault),
+      profileUpdate: named(OSN_RATE_LIMITS.profileUpdate),
     },
     recommendationRateLimiters: {
       suggest: named(OSN_RATE_LIMITS.recommendationSuggest),

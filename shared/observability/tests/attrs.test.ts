@@ -72,6 +72,7 @@ describe("AuthRateLimitedEndpoint", () => {
       profile_create: true,
       profile_delete: true,
       profile_set_default: true,
+      profile_update: true,
       recovery_generate: true,
       recovery_status: true,
       recovery_complete: true,
@@ -138,7 +139,7 @@ describe("AuthRateLimitedEndpoint", () => {
     // `satisfies` rejects a key missing from this object and a key the union
     // lacks, so the two cannot drift apart. The count catches what it cannot:
     // an endpoint removed from the union and this object together.
-    expect(Object.keys(members)).toHaveLength(65);
+    expect(Object.keys(members)).toHaveLength(66);
     // Negative: primary-login OTP/magic-link endpoints must not reappear. An
     // emailed link that verifies an address is not one: it signs nobody in.
     expect(Object.keys(members)).not.toContain("otp_begin");

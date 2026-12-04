@@ -12,7 +12,7 @@ import { createEffect, createMemo, createSignal, lazy, Show, Suspense } from "so
 
 import { AccountDataActions } from "../components/AccountDataActions";
 import { AppRowsLoading } from "../components/AppRowsLoading";
-import { ProfileAvatar } from "../components/Avatars";
+import { ProfileHead } from "../components/ProfileHead";
 import { ProfilesSection } from "../components/ProfilesSection";
 import { ResponsiveSkeleton } from "../components/ResponsiveSkeleton";
 import { SectionTabs } from "../components/SectionTabs";
@@ -162,15 +162,7 @@ export function SettingsPage() {
         {/* Profile section */}
         <Show when={section() === "profile"}>
           <Card padding="section" class="flex flex-col gap-5">
-            <div class="flex items-center gap-4">
-              <ProfileAvatar profile={activeProfile()} class="size-16" size="lg" decorative />
-              <div>
-                <p class="text-foreground text-title font-medium">
-                  {activeProfile()?.displayName || `@${claims().handle ?? "…"}`}
-                </p>
-                <p class="text-muted-foreground text-meta">@{claims().handle ?? "…"}</p>
-              </div>
-            </div>
+            <ProfileHead profile={activeProfile()} handle={claims().handle} />
 
             <div class="flex flex-col gap-1.5">
               <Label tone="muted" size="sm" for="settings-handle">

@@ -3,6 +3,7 @@ export * from "./app-step-up";
 export * from "./api-error";
 export * from "./authorize";
 export * from "./connections";
+export * from "./display-name";
 export * from "./error-copy";
 export * from "./errors";
 export * from "./graph";

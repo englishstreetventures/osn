@@ -18,6 +18,7 @@ import {
   decodeListProfilesResponse,
   decodeStoredAccount,
   decodeSwitchProfileResponse,
+  decodeUpdateProfileResponse,
   extractJwtLifetimeMs,
   extractJwtSub,
   isPendingDeletionToken,
@@ -299,6 +300,17 @@ export interface OsnAuthService {
   readonly createProfile: (
     handle: string,
     displayName?: string,
+  ) => Effect.Effect<PublicProfile, ProfileManagementError | AuthExpiredError | StorageError>;
+
+  /**
+   * Changes a profile's display name, answering the profile as it now stands.
+   * osn-api trims the name and clears it for a name of spaces; a name longer
+   * than `DISPLAY_NAME_MAX_LENGTH` is refused with `422`, and a profile that
+   * is not the account's with `400 invalid_request`.
+   */
+  readonly updateProfile: (
+    profileId: string,
+    patch: { readonly displayName: string },
   ) => Effect.Effect<PublicProfile, ProfileManagementError | AuthExpiredError | StorageError>;
 
   /**
@@ -1430,7 +1442,7 @@ export function createOsnAuthLive(
        */
       const profileRequest = <T>(
         path: string,
-        init: { method: "GET" | "POST"; body?: string },
+        init: { method: "GET" | "POST" | "PATCH"; body?: string },
         decode: (raw: unknown) => T,
       ) =>
         Effect.gen(function* () {
@@ -1553,6 +1565,16 @@ export function createOsnAuthLive(
           (res) => res.profile as PublicProfile,
         );
 
+      const updateProfile = (profileId: string, patch: { readonly displayName: string }) =>
+        Effect.map(
+          profileRequest(
+            `/profiles/${encodeURIComponent(profileId)}`,
+            { method: "PATCH", body: JSON.stringify({ display_name: patch.displayName }) },
+            decodeUpdateProfileResponse,
+          ),
+          (res) => res.profile as PublicProfile,
+        );
+
       const deleteProfile = (profileId: string) =>
         Effect.gen(function* () {
           const mark = yield* markNow();
@@ -1600,6 +1622,7 @@ export function createOsnAuthLive(
         listProfiles,
         switchProfile,
         createProfile,
+        updateProfile,
         deleteProfile,
         getActiveProfile,
         checkStoredAccount,

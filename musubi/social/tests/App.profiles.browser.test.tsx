@@ -45,12 +45,14 @@ const control = vi.hoisted(() => ({
   created: [] as [string, string | undefined][],
   switched: [] as string[],
   deleted: [] as string[],
+  /** When set, `updateProfile` rejects with it. */
+  updateFails: null as unknown,
   refetches: 0,
   /** When set, `deleteProfile` rejects with it. */
   deleteFails: null as unknown,
   /** When set, `createProfile` rejects with it. */
   createFails: null as unknown,
-  /** When true, `createProfile` and `deleteProfile` wait on `release`. */
+  /** When true, `createProfile`, `updateProfile` and `deleteProfile` wait on `release`. */
   hold: false,
   release: null as null | (() => void),
   /** When set, `switchProfile` waits on it. */
@@ -130,6 +132,24 @@ vi.mock("@osn/client/solid", async () => {
         const land = () => {
           setProfiles([...profiles(), made]);
           return made;
+        };
+        if (!control.hold) return Promise.resolve(land());
+        return new Promise((resolve) => {
+          control.release = () => resolve(land());
+        });
+      },
+      updateProfile: (id: string, patch: { displayName: string }) => {
+        if (control.updateFails) return Promise.reject(control.updateFails);
+        const land = () => {
+          const name = patch.displayName.trim() || null;
+          setProfiles(
+            profiles().map((p) =>
+              p.id === id
+                ? { id: p.id, handle: p.handle, displayName: name, avatarUrl: p.avatarUrl }
+                : p,
+            ),
+          );
+          return profiles().find((p) => p.id === id);
         };
         if (!control.hold) return Promise.resolve(land());
         return new Promise((resolve) => {
@@ -263,6 +283,7 @@ beforeEach(() => {
   control.created.length = 0;
   control.switched.length = 0;
   control.deleted.length = 0;
+  control.updateFails = null;
   control.refetches = 0;
   control.deleteFails = null;
   control.createFails = null;
@@ -952,6 +973,96 @@ describe("an account at its profile cap", () => {
     expect(radioRows()).toHaveLength(3);
     expect(addRow()).toBeNull();
     expect(screen.getByRole("menuitem", { name: capLine(3) })).toBeTruthy();
+  });
+});
+
+describe("Settings' display name", () => {
+  const nameField = () => screen.queryByRole("textbox", { name: "Display name" });
+  const editName = () => screen.getByRole("button", { name: "Edit name" });
+
+  /** The head's longest name and handle: 100 characters and 30, neither with a break. */
+  const LONGEST = {
+    id: ALICE.id,
+    handle: "a".repeat(30),
+    displayName: "W".repeat(100),
+    avatarUrl: null,
+  };
+
+  // DESIGN.md §Layout, Settings' profile head: the longest name and handle
+  // stay inside the card, the field's buttons are 40px tall below md, and a
+  // refusal's line sits 8px under the field, inside the card.
+  it.each([
+    [320, 640],
+    [390, 844],
+    [1440, 900],
+  ] as const)(
+    "holds the longest name and handle, and the refusal's line, at %ipx",
+    async (width, height) => {
+      await page.viewport(width, height);
+      signIn([LONGEST, WORK]);
+      renderApp("/settings");
+      await (width < 768 ? topBarChunks() : railChunks());
+      await profilesSection();
+      // The head's row, then the card it is the first row of.
+      const card = editName().parentElement!.parentElement!.getBoundingClientRect();
+      const inside = (el: Element) => {
+        const box = el.getBoundingClientRect();
+        return box.left >= card.left && box.right <= card.right;
+      };
+      const main = screen.getByRole("main");
+      expect(inside(within(main).getAllByText(LONGEST.displayName)[0]!)).toBe(true);
+      expect(inside(within(main).getAllByText(`@${LONGEST.handle}`)[0]!)).toBe(true);
+      expect(inside(editName())).toBe(true);
+
+      await userEvent.click(editName());
+      const field = nameField()!;
+      await userEvent.fill(field, "Alice Liddell");
+      const save = screen.getByRole("button", { name: "Save" });
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      // 40px below md, `sm`'s 32px from it.
+      const tall = width < 768 ? 40 : 32;
+      expect([save.offsetHeight, cancel.offsetHeight]).toEqual([tall, tall]);
+      expect([save, cancel, field].every(inside)).toBe(true);
+
+      control.updateFails = Object.assign(new Error("PLANTED"), {
+        status: 500,
+        code: "internal_error",
+      });
+      await userEvent.click(save);
+      const line = await screen.findByRole("alert");
+      // From md the field shares its row with Save and Cancel, so the line
+      // sits under that row.
+      const above = Math.max(
+        field.getBoundingClientRect().bottom,
+        width < 768 ? 0 : save.getBoundingClientRect().bottom,
+      );
+      expect(Math.round(line.getBoundingClientRect().top - above)).toBe(8);
+      expect(inside(line)).toBe(true);
+    },
+  );
+
+  it.each([
+    [390, 844, "light"],
+    [390, 844, "dark"],
+    [1440, 900, "light"],
+    [1440, 900, "dark"],
+  ] as const)("shoots the field and the saved name at %ipx, %s", async (width, height, theme) => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    await page.viewport(width, height);
+    renderApp("/settings");
+    await (width < 768 ? topBarChunks() : railChunks());
+    await profilesSection();
+    await userEvent.click(editName());
+    await userEvent.fill(nameField()!, "Alice Liddell");
+    // Off Cancel, which takes Edit name's place under the pointer.
+    await userEvent.hover(screen.getByRole("heading", { level: 1 }));
+    await settle();
+    await page.screenshot({ path: `${SHOTS}/display-name-edit-${width}-${theme}.png` });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(nameField()).toBeNull());
+    await userEvent.hover(screen.getByRole("heading", { level: 1 }));
+    await settle();
+    await page.screenshot({ path: `${SHOTS}/display-name-saved-${width}-${theme}.png` });
   });
 });
 

@@ -8,6 +8,7 @@ import {
   createSignal,
   on,
   onCleanup,
+  untrack,
   useContext,
   type Accessor,
   type ParentProps,
@@ -20,6 +21,7 @@ import { OsnAuth } from "../service";
 import {
   isPendingDeletionToken,
   type HeldSession,
+  type ProfileList,
   type PublicProfile,
   type Session,
 } from "../tokens";
@@ -94,6 +96,18 @@ interface AuthContextValue {
   refreshHeldSession: () => Promise<HeldSession>;
   switchProfile: (profileId: string) => Promise<{ session: Session; profile: PublicProfile }>;
   createProfile: (handle: string, displayName?: string) => Promise<PublicProfile>;
+  /**
+   * Changes a profile's display name and writes osn-api's answer into
+   * `profiles` in place, the cap kept, so every view of the list shows the new
+   * name with nothing listed again; a list that holds no such profile (the
+   * session gone, another account's) is left alone. A rename that gets no
+   * answer or a server error lists the profiles again before it rejects, since
+   * the write may have landed; a refusal changes nothing.
+   */
+  updateProfile: (
+    profileId: string,
+    patch: { readonly displayName: string },
+  ) => Promise<PublicProfile>;
   deleteProfile: (profileId: string) => Promise<void>;
   /**
    * The runtime's `authFetch`: sends the active profile's access token and
@@ -172,15 +186,22 @@ export function AuthProvider(props: AuthProviderProps) {
   // shows — the newest, the one kept after a failure, or none — the cap read
   // is the one it came with.
   const capOf = new WeakMap<PublicProfile[], number>();
+  // Moves on with every rename this provider writes into the list. A list
+  // that was out when one landed may carry the old name, so it is read again
+  // rather than shown over the rename.
+  let listGeneration = 0;
+  const listFresh = async (): Promise<ProfileList> => {
+    const generation = listGeneration;
+    const answer = await run(Effect.flatMap(OsnAuth, (auth) => auth.listProfiles()));
+    return generation === listGeneration ? answer : listFresh();
+  };
   const [profiles, { mutate: mutateProfiles, refetch: refetchProfileList }] = createResource<
     PublicProfile[] | null,
     true
-  >(listable, async (_, info) => {
+  >(listable, async (): Promise<PublicProfile[] | null> => {
     const epoch = profilesEpoch;
     try {
-      const { profiles: list, maxProfiles } = await run(
-        Effect.flatMap(OsnAuth, (auth) => auth.listProfiles()),
-      );
+      const { profiles: list, maxProfiles } = await listFresh();
       if (epoch !== profilesEpoch) return null;
       setProfilesError(undefined);
       if (maxProfiles !== null) capOf.set(list, maxProfiles);
@@ -188,7 +209,9 @@ export function AuthProvider(props: AuthProviderProps) {
     } catch (err) {
       if (epoch !== profilesEpoch || isAuthExpiredError(err)) return null;
       setProfilesError(err);
-      return info.value ?? null;
+      // The list as it stands now, not as it stood when this one left: a
+      // rename may have written into it meanwhile.
+      return untrack(() => profiles.latest) ?? null;
     }
   });
 
@@ -335,6 +358,28 @@ export function AuthProvider(props: AuthProviderProps) {
     return profile;
   };
 
+  const updateProfile = async (profileId: string, patch: { readonly displayName: string }) => {
+    let profile: PublicProfile;
+    try {
+      profile = await run(Effect.flatMap(OsnAuth, (auth) => auth.updateProfile(profileId, patch)));
+    } catch (err) {
+      const status = (err as { status?: unknown } | null)?.status;
+      if (typeof status === "number" && (status === 0 || status >= 500)) await refetchProfiles();
+      throw err;
+    }
+    listGeneration += 1;
+    // Only into a list that holds the profile: once the session has gone, or
+    // another account's list has replaced this one, there is none to write.
+    const list = profiles.latest;
+    if (list?.some((p) => p.id === profile.id)) {
+      const next = list.map((p) => (p.id === profile.id ? profile : p));
+      const cap = capOf.get(list);
+      if (cap !== undefined) capOf.set(next, cap);
+      mutateProfiles(next);
+    }
+    return profile;
+  };
+
   const deleteProfile = async (profileId: string) => {
     await run(Effect.flatMap(OsnAuth, (auth) => auth.deleteProfile(profileId)));
     await refetchSession();
@@ -359,6 +404,7 @@ export function AuthProvider(props: AuthProviderProps) {
         refreshHeldSession,
         switchProfile,
         createProfile,
+        updateProfile,
         deleteProfile,
         authFetch,
       }}

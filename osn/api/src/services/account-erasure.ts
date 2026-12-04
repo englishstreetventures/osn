@@ -537,11 +537,11 @@ const otherProfile = alias(users, "other_profile");
 const otherEnrolment = alias(appEnrollments, "other_enrolment");
 
 /**
- * Cancels the account's pending deletion: removes the deletion job, clears
- * `accounts.deleted_at`, records the cancel, and puts back what the soft
- * delete took from the job's `restore` record — each profile's handle,
- * display name and avatar, the app enrolments it closed — and releases the
- * account's handle holds. The route admits a caller holding a live session
+ * Cancels the account's pending deletion: removes the deletion job, puts back
+ * what the soft delete took from the job's `restore` record — each profile's
+ * handle, display name and avatar, the app enrolments it closed — and
+ * releases the account's handle holds, then clears `accounts.deleted_at` and
+ * records the cancel. The route admits a caller holding a live session
  * of the account and a step-up token for `account_restore`; nothing here
  * checks either again.
  * Idempotent: returns `{ cancelled: false }` when no job exists.
@@ -713,9 +713,12 @@ export const cancelErasure = <E = never>(
     const released = yield* Effect.tryPromise({
       // One batch on D1; one statement at a time on bun:sqlite.
       try: async () => {
+        // The names and handles go back before the tombstone clears, so a
+        // write that waits for a live account (a rename, a new profile) never
+        // lands between the two on bun:sqlite and is never written over.
         const [result] = canBatch(db)
-          ? await db.batch([release, restore, audit, ...putBack])
-          : await inOrder([release, restore, audit, ...putBack]);
+          ? await db.batch([release, ...putBack, restore, audit])
+          : await inOrder([release, ...putBack, restore, audit]);
         return rowsChanged(result);
       },
       catch: (cause) => new AccountErasureDbError({ cause }),

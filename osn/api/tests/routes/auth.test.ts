@@ -234,6 +234,65 @@ describe("auth routes", () => {
       // Format failure is a ValidationError → 400, distinct from the under-13 422.
       expect(res.status).toBe(400);
     });
+
+    it("refuses a display name over 100 characters with 422 and mails nothing", async () => {
+      const capture = buildEmailCapture(layer);
+      const gatedApp = createAuthRoutes(config, capture.layer);
+      const res = await settledHandle(
+        gatedApp,
+        new Request("http://localhost/register/begin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "longname@example.com",
+            handle: "longname",
+            birthdate: "1990-01-01",
+            displayName: "n".repeat(101),
+          }),
+        }),
+      );
+      expect(res.status).toBe(422);
+      expect(capture.recorded()).toEqual([]);
+    });
+
+    it("refuses a display name holding a right-to-left override with 400 and mails nothing", async () => {
+      const capture = buildEmailCapture(layer);
+      const gatedApp = createAuthRoutes(config, capture.layer);
+      const res = await settledHandle(
+        gatedApp,
+        new Request("http://localhost/register/begin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "override@example.com",
+            handle: "overridename",
+            birthdate: "1990-01-01",
+            displayName: "\u202Enimda",
+          }),
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(capture.recorded()).toEqual([]);
+    });
+
+    it("stores the display name trimmed, and none for a name of spaces", async () => {
+      const capture = buildEmailCapture(layer);
+      const signUpApp = createAuthRoutes(config, capture.layer);
+      const auth = createAuthService(config);
+      const nameOf = async (email: string, handle: string, displayName: string) => {
+        const res = await registeredResponse(signUpApp, capture.recorded, email, handle, {
+          displayName,
+        });
+        expect(res.status).toBe(201);
+        const { profileId } = (await res.json()) as { profileId: string };
+        const profile = await Effect.runPromise(
+          auth.findProfileById(profileId).pipe(Effect.provide(capture.layer)),
+        );
+        return profile?.displayName;
+      };
+      expect(await nameOf("padded@example.com", "paddedname", "  Ada  ")).toBe("Ada");
+      expect(await nameOf("blank@example.com", "blankname", "   ")).toBeNull();
+    });
   });
 
   // -------------------------------------------------------------------------

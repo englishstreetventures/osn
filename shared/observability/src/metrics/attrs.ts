@@ -95,7 +95,7 @@ export type OrgMemberAction = "add" | "remove" | "update_role";
 export type ProfileSwitchAction = "switch" | "list";
 
 /** Profile CRUD actions (P3 multi-account). */
-export type ProfileCrudAction = "create" | "delete" | "set_default";
+export type ProfileCrudAction = "create" | "delete" | "set_default" | "update";
 
 /** Tables affected by cascade profile delete (P3). */
 export type ProfileDeleteCascadeTable = "connections" | "blocks" | "org_members";
@@ -500,6 +500,7 @@ export type AuthRateLimitedEndpoint =
   | "profile_create"
   | "profile_delete"
   | "profile_set_default"
+  | "profile_update"
   | "recovery_generate"
   | "recovery_status"
   | "recovery_complete"

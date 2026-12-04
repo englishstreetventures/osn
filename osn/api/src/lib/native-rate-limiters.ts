@@ -206,6 +206,7 @@ type OsnMinuteBudget =
   | "profileCreate"
   | "profileDelete"
   | "profileSetDefault"
+  | "profileUpdate"
   | "healthCoordination"
   | "accountExportIp"
   | "accountDeletionStatus"
@@ -214,10 +215,10 @@ type OsnMinuteBudget =
 /**
  * Which tier each one-minute non-auth limiter runs on. Per-user keys (graph,
  * organisation, recommendations) take an `RL_USER_*` tier; profile create,
- * delete and set-default, `GET /health/coordination`, the account export's
- * IP guard, `GET /account/deletion-status` and the minute budget of
- * `GET /.well-known/arc-jwks.json` are keyed per IP, so they share
- * the `RL_AUTH_IP_*` tiers under their own key prefix. The limit in each
+ * delete, set-default and display-name change, `GET /health/coordination`,
+ * the account export's IP guard, `GET /account/deletion-status` and the
+ * minute budget of `GET /.well-known/arc-jwks.json` are keyed per IP, so they
+ * share the `RL_AUTH_IP_*` tiers under their own key prefix. The limit in each
  * tier's name is the budget's `maxRequests`; a test holds the two together.
  */
 export const NATIVE_BINDING_FOR_OSN_LIMITER = {
@@ -228,6 +229,7 @@ export const NATIVE_BINDING_FOR_OSN_LIMITER = {
   profileCreate: "RL_AUTH_IP_5_60",
   profileDelete: "RL_AUTH_IP_5_60",
   profileSetDefault: "RL_AUTH_IP_10_60",
+  profileUpdate: "RL_AUTH_IP_10_60",
   healthCoordination: "RL_AUTH_IP_10_60",
   accountExportIp: "RL_AUTH_IP_30_60",
   accountDeletionStatus: "RL_AUTH_IP_30_60",
@@ -266,6 +268,7 @@ export function selectOsnLimiters(
       profileCreate: pick("profileCreate", fallback.profileRateLimiters.profileCreate),
       profileDelete: pick("profileDelete", fallback.profileRateLimiters.profileDelete),
       profileSetDefault: pick("profileSetDefault", fallback.profileRateLimiters.profileSetDefault),
+      profileUpdate: pick("profileUpdate", fallback.profileRateLimiters.profileUpdate),
     },
     recommendationRateLimiters: {
       suggest: pick("recommendationSuggest", fallback.recommendationRateLimiters.suggest),

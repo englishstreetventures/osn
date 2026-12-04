@@ -19,6 +19,7 @@ import { bound } from "../../lib/bound";
 import { handleArms, heldHandleRow } from "../../lib/handle-hold";
 import { UNIQUE_CONSTRAINT_ERROR } from "../../lib/unique-constraint";
 import { metricAuthHandleCheck, metricEmailLinkSend, withAuthRegister } from "../../metrics";
+import { normaliseDisplayName } from "../display-name";
 import { spendEntry } from "./attempts";
 import { isReservedHandle, MIN_AGE_YEARS } from "./constants";
 import type { AuthContext } from "./context";
@@ -134,6 +135,9 @@ export function createRegistrationModule(
       yield* Schema.decodeUnknownEffect(HandleSchema)(handle).pipe(
         Effect.mapError((cause) => new ValidationError({ cause })),
       );
+      const dn = yield* normaliseDisplayName(displayName).pipe(
+        Effect.mapError((cause) => new ValidationError({ cause })),
+      );
 
       if (isReservedHandle(handle)) {
         return yield* Effect.fail(new AuthError({ message: "Handle is reserved" }));
@@ -155,7 +159,6 @@ export function createRegistrationModule(
       const accountId = genId("acc_");
       const id = genId("usr_");
       const ts = now();
-      const dn = displayName ?? null;
 
       yield* Effect.tryPromise({
         // Account + default profile inserted atomically (batch on D1, sequential
@@ -376,6 +379,9 @@ export function createRegistrationModule(
       yield* Schema.decodeUnknownEffect(BirthdateSchema)(birthdate).pipe(
         Effect.mapError((cause) => new ValidationError({ cause })),
       );
+      const dn = yield* normaliseDisplayName(displayName).pipe(
+        Effect.mapError((cause) => new ValidationError({ cause })),
+      );
 
       // COPPA: hard-reject under-13 BEFORE any personal information is
       // collected — before the link is sent and before we even probe for
@@ -424,7 +430,7 @@ export function createRegistrationModule(
       const ttlMs = otpTtl * 1000;
       const signUp: PendingSignUp = taken
         ? DECOY_SIGN_UP
-        : { email: normalisedEmail, handle, displayName: displayName ?? null };
+        : { email: normalisedEmail, handle, displayName: dn };
       // The request carries the sign-up too, so a begin that finds the
       // address held can park it on a Resend once the address is free.
       const opened = yield* links.openRetirable("registration", key, ttlMs, { signUp });

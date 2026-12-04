@@ -47,6 +47,7 @@ const OSN_LIMITERS: Record<keyof typeof OSN_RATE_LIMITS, (b: CoordinationStores)
     profileCreate: (b) => (k) => b.profileRateLimiters.profileCreate.check(k),
     profileDelete: (b) => (k) => b.profileRateLimiters.profileDelete.check(k),
     profileSetDefault: (b) => (k) => b.profileRateLimiters.profileSetDefault.check(k),
+    profileUpdate: (b) => (k) => b.profileRateLimiters.profileUpdate.check(k),
     healthCoordination: (b) => (k) => b.healthProbeLimiter.check(k),
     accountExport: (b) => (k) => b.accountExportLimiter.check(k),
     accountExportIp: (b) => (k) => b.accountExportIpLimiter.check(k),
