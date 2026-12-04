@@ -30,8 +30,16 @@
  * web app's session cookie authorises, with the web app's Origin, which
  * pulse-api's origin guard requires on a cookie-carrying write. The host
  * cancels the event, which closes its RSVPs and keeps the guest's reply, and
- * cancels a whole series. Last, after every step that reads it, the host hides
+ * cancels a whole series. After every step that reads it, the host hides
  * their attendance in settings.
+ *
+ * Last, the host's display name changes in osn-api's database, and the next
+ * page load shows the new one: pulse-api's session probe asks osn-api for the
+ * profile again over ARC (`webSessionService.refreshProfile`). The step clears
+ * the session row's `profile_checked_at`, which reads as never checked, so it
+ * waits on no clock. It comes last because the feed and calendar steps find
+ * the host's events by the name they were created under. cire has no such
+ * step: its E2E stack builds no profile-display resolver.
  */
 
 import type {
@@ -51,6 +59,7 @@ import {
   registerThroughApi,
   signInToPulse,
   test,
+  writeRow,
   type Flow,
 } from "../support/fixtures";
 import { exploreCreateForm, exploreLayout, exploreMotion } from "../support/pulse-explore";
@@ -535,5 +544,45 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
       "SELECT attendance_visibility FROM pulse_users WHERE profile_id = ?",
       hostProfile ?? "",
     )?.attendance_visibility ?? "missing",
+  );
+
+  const renamedTo = "Host Renamed E2E";
+  const renamed = await flow.step("host: a rename on OSN shows on the next page load", async () => {
+    writeRow(
+      DB_FILES.osn,
+      "UPDATE users SET display_name = ? WHERE handle = ?",
+      renamedTo,
+      PEOPLE.pulseHost.handle,
+    );
+    writeRow(
+      DB_FILES.pulse,
+      "UPDATE pulse_web_sessions SET profile_checked_at = NULL WHERE osn_profile_id = ?",
+      hostProfile ?? "",
+    );
+    const probe = page.waitForResponse((r) =>
+      answers(r, "GET", `${ORIGINS.pulseApi}/api/auth/session`),
+    );
+    await page.reload();
+    const answer = (await (await probe).json()) as { displayName?: string | null };
+    await avatarTrigger(page).click();
+    await expect(page.getByText(renamedTo, { exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+    return answer.displayName ?? "missing";
+  });
+  flow.check("host: GET /api/auth/session displayName after the rename", renamedTo, renamed);
+  const sessionRow = queryOne<{ display_name: string | null; checked: number | null }>(
+    DB_FILES.pulse,
+    "SELECT display_name, profile_checked_at AS checked FROM pulse_web_sessions WHERE osn_profile_id = ?",
+    hostProfile ?? "",
+  );
+  flow.check(
+    "pulse_web_sessions row: the host's display_name after the rename",
+    renamedTo,
+    sessionRow?.display_name ?? "missing",
+  );
+  flow.check(
+    "pulse_web_sessions row: profile_checked_at set on the suite clock",
+    true,
+    onSuiteClock(sessionRow?.checked ?? undefined),
   );
 });
