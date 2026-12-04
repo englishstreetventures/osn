@@ -1,5 +1,5 @@
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
-import { Data, Effect } from "effect";
+import { Data, Effect, Schema } from "effect";
 
 import { MAX_EVENT_GUESTS } from "../lib/limits";
 
@@ -440,11 +440,28 @@ export const getAccountIdForProfile = (
   });
 
 /**
- * Fetches display metadata for a batch of OSN profile IDs. Used by the RSVP
- * service to join names/avatars onto RSVP rows before returning to the client,
- * by event and series creation for the creator's name, and by the web session
- * to refresh its profile columns. Names NEVER come from the JWT — always fresh
- * from OSN.
+ * One entry of osn-api's `/graph/internal/profile-displays` answer, as Pulse
+ * accepts it: string `id` and `handle`, and a display name and avatar that are
+ * strings or absent. The answer is copied into Pulse's own rows (a web
+ * session's profile columns, an event's creator name), so it is checked here
+ * rather than trusted.
+ */
+const isProfileDisplayWire = Schema.is(
+  Schema.Struct({
+    id: Schema.String,
+    handle: Schema.String,
+    displayName: Schema.optional(Schema.NullOr(Schema.String)),
+    avatarUrl: Schema.optional(Schema.NullOr(Schema.String)),
+  }),
+);
+
+/**
+ * Fetches display metadata for a batch of OSN profile IDs: the RSVP service
+ * joins names and avatars onto RSVP rows, event and series creation records
+ * the creator's name, and the web session refreshes its profile columns. An
+ * entry that is not the shape above is dropped, as if osn-api did not know
+ * the profile. The avatar URL is passed on as osn-api gives it; Pulse web
+ * shows only an `https:` one (`safeAvatarUrl`).
  *
  * Interrupting the effect (a timeout) aborts the request.
  *
@@ -457,12 +474,23 @@ export const getProfileDisplays = (
     ? Effect.succeed(new Map())
     : Effect.tryPromise({
         try: async (signal) => {
-          const data = await osPost<{ profiles: ProfileDisplay[] }>(
+          const data = await osPost<{ profiles?: unknown }>(
             "/graph/internal/profile-displays",
             { profileIds },
             signal,
           );
-          return new Map(data.profiles.map((p) => [p.id, p]));
+          const entries = Array.isArray(data.profiles) ? data.profiles : [];
+          return new Map(
+            entries.filter(isProfileDisplayWire).map((p): [string, ProfileDisplay] => [
+              p.id,
+              {
+                id: p.id,
+                handle: p.handle,
+                displayName: p.displayName ?? null,
+                avatarUrl: p.avatarUrl ?? null,
+              },
+            ]),
+          );
         },
         catch: (cause) => new GraphBridgeError({ cause }),
       });

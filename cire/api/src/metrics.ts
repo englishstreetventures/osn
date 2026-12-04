@@ -546,9 +546,9 @@ type StalePreviewsSweptAttrs = { result: "ok" | "error" };
 type OrganiserSessionCreatedAttrs = { result: "ok" | "error" };
 type OrganiserSessionSweptAttrs = { result: "ok" | "error" };
 /**
- * `ok` — OSN answered and the row took its handle, name and photo;
- * `unavailable` — it did not (an error, the wait running out, an unknown
- * profile) and the stored columns stand.
+ * `ok` — OSN answered; `unavailable` — it did not (an error, the wait running
+ * out, an unknown profile) and the stored columns stand. A write that fails
+ * afterwards is its own error log line, not an outcome here.
  */
 type OrganiserSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 /** Back-channel revocation (OSN-side revoke / account-delete) outcome. */

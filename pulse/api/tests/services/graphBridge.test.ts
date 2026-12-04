@@ -124,6 +124,35 @@ describe("getProfileDisplays", () => {
     expect(err._tag).toBe("GraphBridgeError");
   });
 
+  it("drops an entry that is not a profile display, and keeps the rest", async () => {
+    mockFetch({
+      profiles: [
+        { id: "usr_alice", handle: "alice", displayName: "Alice", avatarUrl: null },
+        { id: "usr_nohandle", displayName: "No Handle", avatarUrl: null },
+        { id: "usr_badname", handle: "bad", displayName: 7, avatarUrl: null },
+        { id: 42, handle: "numeric" },
+        "not an object",
+        { id: "usr_bare", handle: "bare" },
+      ],
+    });
+    const result = await Effect.runPromise(
+      getProfileDisplays(["usr_alice", "usr_nohandle", "usr_badname", "usr_bare"]),
+    );
+    expect([...result.keys()]).toEqual(["usr_alice", "usr_bare"]);
+    expect(result.get("usr_bare")).toEqual({
+      id: "usr_bare",
+      handle: "bare",
+      displayName: null,
+      avatarUrl: null,
+    });
+  });
+
+  it("answers an empty map when the body carries no profiles list", async () => {
+    mockFetch({ profiles: "nope" });
+    const result = await Effect.runPromise(getProfileDisplays(["usr_alice"]));
+    expect(result.size).toBe(0);
+  });
+
   it("aborts the request when the lookup is interrupted", async () => {
     let signal: AbortSignal | undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation((_input, init) => {

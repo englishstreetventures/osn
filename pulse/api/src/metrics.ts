@@ -1061,9 +1061,10 @@ export const metricWriteRateLimited = (endpoint: PulseWriteEndpoint): void =>
 type WebSessionCreatedAttrs = { result: "ok" | "error" };
 type WebSessionSweptAttrs = { result: "ok" | "error" };
 /**
- * A web session's profile columns asked of OSN again. `ok` — OSN answered and
- * the row took it; `unavailable` — it did not (an error, the wait running out,
- * an unknown profile) and the stored columns stand.
+ * A web session's profile columns asked of OSN again. `ok` — OSN answered;
+ * `unavailable` — it did not (an error, the wait running out, an unknown
+ * profile) and the stored columns stand. A write that fails afterwards is its
+ * own error log line, not an outcome here.
  */
 type WebSessionProfileRefreshedAttrs = { result: "ok" | "unavailable" };
 

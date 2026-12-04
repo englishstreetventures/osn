@@ -419,8 +419,8 @@ export function linkStateFor(
     if (memberId === null) return state;
     const link = links.find((l) => l.guestId === memberId) ?? null;
     // The profile refresh runs beside the match, each bounded at one second,
-    // so the box's account is OSN's current one without the invite waiting
-    // longer than the match alone could make it.
+    // so the box's account is OSN's current one and the invite waits at most
+    // that second and the refresh's one write.
     const [result, shown] = yield* Effect.all(
       [
         compareSignIn(link, session, member?.resolveAccountId),

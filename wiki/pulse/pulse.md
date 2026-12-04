@@ -186,7 +186,7 @@ See [[s2s-patterns]] for the full cross-service architecture.
 
 ### Names from OSN
 
-A profile's handle and display name come from osn-api through `getProfileDisplays`, never from a token or a stored copy, wherever Pulse records them:
+Where Pulse records or shows a profile's handle and display name, it asks osn-api through `getProfileDisplays`, which drops any entry of the answer that is not a string id and handle with an optional name and avatar:
 
 - **Creating an event or series** records the creator's display name, else `@handle`, as osn-api has it at that moment (`creatorFor`, [`lib/creator.ts`](../../pulse/api/src/lib/creator.ts)). The lookup waits 1 s; past that, or on an error, the name falls back to the bearer token's own claim (five minutes old at most), then `@handle`, then the email's local part.
 - **The web session cookie** resolves to claims with no display name ([`lib/caller.ts`](../../pulse/api/src/lib/caller.ts)), so no route can record the session row's copy.
