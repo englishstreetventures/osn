@@ -168,6 +168,9 @@ export const CIRE_METRICS = {
   // A host removing their own Cire data and keeping their Musubi account:
   // each removal request, by how it ended.
   accountRemovalRequests: "cire.account_removal.requests",
+  // A guest removing the links between their Musubi account and cire's guest
+  // seats: each removal request, by how it ended.
+  guestRemovalRequests: "cire.guest_removal.requests",
   // osn-api's account export: each call for a person's cire section.
   accountExportRequests: "cire.account_export.requests",
   // The whole-wedding archive: each download, and what became of each file
@@ -356,6 +359,16 @@ export type AccountRemovalResult =
   | "not_finished"
   | "open_actions"
   | "holds_payout_account"
+  | "confirmation_required"
+  | "unavailable"
+  | "error";
+/**
+ * How a guest's removal of their links ended: `done` removed at least one,
+ * `none` found none to remove.
+ */
+export type GuestRemovalResult =
+  | "done"
+  | "none"
   | "confirmation_required"
   | "unavailable"
   | "error";
@@ -909,6 +922,7 @@ type AccountDeletionPreviewAttrs = { result: AccountDeletionPreviewResult };
 type AccountDeletionErasureAttrs = { result: AccountDeletionErasureResult };
 type AccountDeletionWeddingAttrs = { outcome: AccountDeletionWeddingOutcome };
 type AccountRemovalAttrs = { result: AccountRemovalResult };
+type GuestRemovalAttrs = { result: GuestRemovalResult };
 type AccountExportAttrs = { result: AccountExportResult };
 type WeddingArchiveDownloadAttrs = { result: WeddingArchiveDownloadResult };
 type WeddingArchiveFileAttrs = { status: WeddingArchiveFileStatus };
@@ -1443,6 +1457,13 @@ const accountRemovalRequests = createCounter<AccountRemovalAttrs>({
   unit: "{request}",
 });
 
+const guestRemovalRequests = createCounter<GuestRemovalAttrs>({
+  name: CIRE_METRICS.guestRemovalRequests,
+  description:
+    "Guests' requests to remove the links between their Musubi account and Cire's guest seats, by outcome",
+  unit: "{request}",
+});
+
 const accountExportRequests = createCounter<AccountExportAttrs>({
   name: CIRE_METRICS.accountExportRequests,
   description: "osn-api's account-export calls for a person's cire section, by outcome",
@@ -1880,6 +1901,9 @@ export const metricAccountDeletionWedding = (outcome: AccountDeletionWeddingOutc
 
 export const metricAccountRemoval = (result: AccountRemovalResult): void =>
   accountRemovalRequests.inc({ result });
+
+export const metricGuestRemoval = (result: GuestRemovalResult): void =>
+  guestRemovalRequests.inc({ result });
 
 export const metricAccountExport = (result: AccountExportResult): void =>
   accountExportRequests.inc({ result });

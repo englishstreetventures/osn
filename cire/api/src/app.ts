@@ -273,10 +273,11 @@ const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs:
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 
 /**
- * Default per-user limiter for a host's removal of their Cire data: its
- * preview, its confirmation and the removal share it. A person removes their
- * data once; a removal of more than three owned weddings calls again a few
- * times, and the screen reads its preview twice. Each call can reach osn-api.
+ * Default per-user limiter for the removal of a person's Cire data: the host
+ * removal's preview, its confirmation and the removal, and a guest's preview
+ * and removal of their links, share it. A person removes their data once; a
+ * removal of more than three owned weddings calls again a few times, and the
+ * screen reads both previews on each step. Each call can reach osn-api.
  */
 const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 
