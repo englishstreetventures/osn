@@ -45,7 +45,7 @@
 - Consumes: `guestAccountLinks`, `rsvps` from `@cire/db`; `inProfiles` as `account-erasure.ts` uses it.
 
 - [ ] **Step 1: Failing tests.** In `account-link.test.ts`: `unlink clears submitted_via_link on the unlinked seat's replies only` (seed two linked seats, one reply each with the flag set; unlink seat A; assert A's reply false, B's true, B's link present). `removeForAccount deletes links by account id or profile id and returns counts` (seed account X with two links on different weddings, account Y with one; expect `{removedLinks: 2, clearedReplies: 2}`, Y's link and flag untouched). `removeForAccount with no links returns zeros`. In `account-erasure.test.ts`: `an account erasure clears the flag on the erased account's seats' replies and leaves another account's`.
-- [ ] **Step 2:** Run `bun run --cwd cire/api test:run tests/services/account-link.test.ts tests/services/account-erasure.test.ts`. Expected: the four new tests FAIL.
+- [ ] **Step 2:** Run `bun run --cwd cire/api test tests/services/account-link.test.ts tests/services/account-erasure.test.ts`. Expected: the four new tests FAIL.
 - [ ] **Step 3: Implement** `clearViaLinkFor` and `removeForAccount` as one batch (flag UPDATE first, then link DELETE; counts read from the two statements' results, or a count read before the batch if the driver reports none). Use it in `unlink` (match `familyId`+`guestId`) and in the erasure's non-host delete (match `osnAccountId` or `inProfiles(osnProfileId, p)`). The host scope still deletes no links.
 - [ ] **Step 4:** Re-run the command from Step 2. Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "fix: clear the signed-in mark on a reply when its seat's account link goes"`.
@@ -80,7 +80,7 @@
 - `DELETE /api/organiser/account/guest-links`, body `{ code: string }` (Effect Schema, as `RemoveBody`) → `200 { removedLinks, clearedReplies }`. Order: decode (400 `invalid_body`), `confirmedProfiles` (403 `confirmation_required`, 503 on `unavailable`), write the record `{ v: 1, kind: "guest_links_removed", at, accountId, profileIds }` (503 `deletion_not_recorded` when it cannot be written, nothing erased), then `removeForAccount`. It ends no organiser session and touches no seat, wedding or vendor claim.
 
 - [ ] **Step 1: Failing tests** in `organiser-account.test.ts`: `guest-links removal is refused with no confirmation cookie (403, links untouched)`; `…with a wrong code (403)`; `…with an invalid body (400)`; `…deletes the account's links and clears the flag, answers the counts, writes one guest_links_removed record`; `…leaves another account's links and flags untouched`; `…answers 503 deletion_not_recorded and erases nothing when the record store refuses` (use `missingDeletionRecordStore`); `…for an account with no links answers zeros`; `…keeps the account's organiser session and wedding seat`; `preview lists wedding names with seat counts and nothing of another account`. In `account-removal.test.ts`: `guestPlan caps its list and counts the rest`.
-- [ ] **Step 2:** `bun run --cwd cire/api test:run tests/routes/organiser-account.test.ts tests/services/account-removal.test.ts`. Expected: new tests FAIL.
+- [ ] **Step 2:** `bun run --cwd cire/api test tests/routes/organiser-account.test.ts tests/services/account-removal.test.ts`. Expected: new tests FAIL.
 - [ ] **Step 3: Implement** the routes and `guestPlan`; reuse `confirmedProfiles`, `records`, `runCire`, and the failure helpers already in the file. Do not extend `RemoveBody`.
 - [ ] **Step 4:** Re-run Step 2's command. Expected: PASS. Then `bun run --cwd cire/api typecheck`.
 - [ ] **Step 5: Commit.**
@@ -98,7 +98,7 @@
 - Produces: guest section copy. Goes: your link between each invitation and your Musubi account (so Pulse stops showing the invitation) and the "signed in" note on replies you sent. Stays: your household's replies, names and notes, which belong to the wedding; to change those, ask the couple. A section with nothing to show is hidden; a person with only guest links sees only the guest section.
 
 - [ ] **Step 1: Failing tests:** `shows the guest section with wedding names when the account has guest links`; `hides the host section for a person with no seats`; `hides the guest section for a person with no guest links`; `a host who is also a guest sees both, and the guest action never sends the host removal`; `the guest confirmation returns with a code and runs DELETE /guest-links`; `a failed removal shows its words and removes nothing from the list`.
-- [ ] **Step 2:** `bun run --cwd cire/host test:run`. Expected: new tests FAIL.
+- [ ] **Step 2:** `bun run --cwd cire/host test`. Expected: new tests FAIL.
 - [ ] **Step 3: Implement** with `@cire/ui` parts the screen already uses (`cardClass`, existing buttons); no new component.
 - [ ] **Step 4:** Re-run Step 2; run `bun run --cwd cire/host test:browser` for the screen's browser test file. Expected: PASS.
 - [ ] **Step 5: Commit.**
