@@ -1,6 +1,6 @@
 # Cire guests remove their own data — design
 
-Issue: englishstreetventures/osn#2448. Status: draft. Owner decided 2026-12-05: clear the flag on all three paths; reuse `cire_app_delete`; the preview lists wedding names. Awaiting approval of the document.
+Issue: englishstreetventures/osn#2448. Status: draft, awaiting the owner's approval.
 
 ## Intent
 
@@ -18,7 +18,6 @@ Read from `cire/db/src/schema.ts` and `cire/api/src/services/account-erasure.ts`
 ## Goals
 
 - One removal, started by the signed-in guest, that deletes every `guest_account_links` row naming their account or any profile of it, and sets `submitted_via_link` to false on every RSVP row whose `submitted_by_guest_id` is one of those linked seats. After it, no Cire row points to the account.
-- The single-seat unlink (`services/account-link.ts`) and the account deletion's link delete (`services/account-erasure.ts`) also set `submitted_via_link` to false on the replies the unlinked seats sent, in the same batch as the link delete. After any of the three paths, no reply claims a sign-in that has no link behind it.
 - The same step-up as the host removal: Musubi confirmation with a passkey (72-hour hold on a new one).
 - The Musubi link, the portal screen and the wiki say what goes and what stays with the hosts.
 - A person who is both host and guest sees two separate actions and cannot do one by mistake for the other.
@@ -64,11 +63,11 @@ Option (b) over (a), (c): the issue asked for links; the flag is the one other t
 
 ## Tests
 
-E2E first (AGENTS.md): a flow in `tools/e2e` where a guest links a seat, replies signed in, opens the screen from Musubi's link, confirms with a passkey, removes, and the artifact shows the link gone, the flag false, and the RSVP answers intact. Refusals stay as tests under `cire/api/tests/`: no confirmation cookie, wrong code, another account's links untouched (seed two accounts and assert the bystander's links and flags unchanged), a host-only account answering zero. Before code, `NEW-FEAT.md` lists every way the removal can fail, one test each, including the unlink and the account deletion clearing the flag (a bystander seat's flag untouched).
+E2E first (AGENTS.md): a flow in `tools/e2e` where a guest links a seat, replies signed in, opens the screen from Musubi's link, confirms with a passkey, removes, and the artifact shows the link gone, the flag false, and the RSVP answers intact. Refusals stay as tests under `cire/api/tests/`: no confirmation cookie, wrong code, another account's links untouched (seed two accounts and assert the bystander's links and flags unchanged), a host-only account answering zero. Before code, `NEW-FEAT.md` lists every way the removal can fail, one test each.
 
 ## Left to the builder
 
-Whether the flag clear is a shared helper the three paths call; route file split, the preview's cap and wording, the exact batch order within D1's 50-query limit, which DELETE the portal runs when the person returns from Musubi with the code (a query marker on the fragment, as the host flow's `#/remove-data?code=` does), which wiki page is the data map (five pages name the table), a changeset for `@cire/api` and `@cire/host`.
+Route file split, the preview's cap and wording, the exact batch order within D1's 50-query limit, which DELETE the portal runs when the person returns from Musubi with the code (a query marker on the fragment, as the host flow's `#/remove-data?code=` does), which wiki page is the data map (five pages name the table), a changeset for `@cire/api` and `@cire/host`.
 
 ## Calls I made (the owner can reverse)
 
@@ -77,8 +76,8 @@ Whether the flag clear is a shared helper the three paths call; route file split
 - Hide a section that does not apply, rather than show it empty.
 - One phase, one PR: no stacked component work (the screen uses existing `@cire/ui` parts).
 
-## Decided by the owner (2026-12-05)
+## Open for the owner
 
-- Clear `submitted_via_link` on all three paths: this removal, a single-seat unlink, and the account deletion.
-- Same step-up purpose, `cire_app_delete`. The builder still checks `musubi/social/src/pages/ConfirmRequestPage.tsx` and adjusts its sentence if it describes only the host removal.
-- The guest preview lists wedding names with seat counts.
+- `submitted_via_link` already outlives its link today, after a single-seat unlink and after an account deletion. This design clears it only on the new removal. Should the unlink and the account deletion clear it too? Default here: no, a separate issue.
+- Approach 2 or 3. Musubi's confirm page wording for `cire_app_delete` may describe only the host removal; the builder checks `musubi/social/src/pages/ConfirmRequestPage.tsx` and adjusts the sentence if it does.
+- The guest preview lists wedding names. Default here: names, since the guest was invited and knows them; the owner may prefer a count.
