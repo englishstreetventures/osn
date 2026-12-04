@@ -1,5 +1,5 @@
 /**
- * Profile switching (P2 — multi-account): list an account's profiles and
+ * Profile switching (multi-account): list an account's profiles and
  * mint a profile-scoped access token, per-account rate capped.
  */
 

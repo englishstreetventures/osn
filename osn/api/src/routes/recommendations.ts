@@ -21,7 +21,7 @@ import {
 //
 // - `/connections` runs a FOF fan-out that can return many rows, and is
 //   requested once per page view. Tighter budget than graph/org writes to
-//   limit DoS and graph-inference enumeration (S-H1).
+//   limit DoS and graph-inference enumeration.
 // - `/search` is typeahead: cheap, index-backed in the common case, but fired
 //   once per debounced keystroke. A 20/min budget would 429 a user mid-word,
 //   so it gets the graph-write budget instead. It is still per-user and still
@@ -158,7 +158,8 @@ export function createRecommendationRoutes(
         {
           query: t.Object({
             // Elysia's t.Numeric coerces the string query param to a number and
-            // validates bounds at the HTTP boundary (S-M1 / P-W1).
+            // validates bounds at the HTTP boundary, so a caller cannot ask
+            // the fan-out for more than 50 suggestions.
             limit: t.Optional(t.Numeric({ minimum: 1, maximum: 50 })),
           }),
           response: {

@@ -265,9 +265,10 @@ export function createTotpModule(
       // `null` for an absent credential, and also for a row no configured key
       // opens — a stamp naming a key nobody installed, a wrong key installed as
       // the previous one, a tampered row. Unreadable is NOT a server fault
-      // here: it used to raise a DatabaseError and answer 500, which told an
-      // unauthenticated caller at `POST /login/recovery/totp/complete` that the
-      // account has a credential at all. It now joins every other rejection.
+      // here: it joins every other rejection, because a DatabaseError and a
+      // 500 would tell an unauthenticated caller at
+      // `POST /login/recovery/totp/complete` that the account has a
+      // credential at all.
       const opened = credential
         ? yield* Effect.promise(() =>
             decryptTotpSecret(ring, accountId, credential).catch(() => null),

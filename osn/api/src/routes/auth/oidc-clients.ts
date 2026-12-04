@@ -1,8 +1,7 @@
 /**
  * Self-serve OIDC client registration — the owner-facing half of the relying-
- * party registry. `oauth_clients` rows previously went in by hand; these
- * routes let a signed-in account register, list, and disable its own clients,
- * which is the last prerequisite for third parties integrating without an
+ * party registry. These routes let a signed-in account register, list, and
+ * disable its own clients, so a third party can integrate without an
  * operator in the loop.
  *
  * Trust decisions live in the service (`registerClient`): server-generated

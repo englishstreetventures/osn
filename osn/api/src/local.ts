@@ -43,7 +43,7 @@ export async function buildAppDeps_Bun(): Promise<
   //   - Non-local WITHOUT a real provider but with OSN_EMAIL_OPTIONAL truthy →
   //     NoopEmailLive (degraded: mail discarded, loud startup warning).
   //   - Non-local WITHOUT a real provider and WITHOUT the opt-in → throws
-  //     (fail-closed). With Resend configured the opt-in is no longer needed.
+  //     (fail-closed). With Resend configured the opt-in is not needed.
   //   - Local dev / tests → LogEmailLive records sends to an in-memory ring, so
   //     no OTP codes end up in logs — unless RESEND_API_KEY and RESEND_API_URL
   //     are both set, which sends through ResendEmailLive to the local Resend
@@ -133,7 +133,7 @@ export function startBunServer(
           "Using ephemeral JWT key pair — tokens will be invalidated on restart. Set OSN_JWT_PRIVATE_KEY and OSN_JWT_PUBLIC_KEY for persistent keys.",
         );
       }
-      // W3.3: warn if a non-local deploy hasn't declared its proxy
+      // Warn if a non-local deploy hasn't declared its proxy
       // topology. Direct/socket-peer attribution behind an undeclared load
       // balancer collapses every user onto the LB's IP.
       if (envNonLocal && trustedProxyCountUnconfigured) {

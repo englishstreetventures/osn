@@ -20,14 +20,14 @@ related:
 packages:
   - "@osn/api"
   - "@osn/db"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-05
 ---
 
 # Social Graph
 
 The social graph is OSN's core relationship system. It manages connections and blocks between users. All graph logic lives in `@osn/api` with the schema in `@osn/db`.
 
-> **Close friends moved to Pulse.** OSN core no longer owns a close-friends list — each app that wants one owns its own table and validates membership against this graph. See [[pulse-close-friends]].
+> **Close friends live in each app.** OSN core owns no close-friends list — each app that wants one owns its own table and validates membership against this graph. See [[pulse-close-friends]].
 
 ## Relationship Types
 
@@ -48,16 +48,12 @@ Each of these reads the connection, then writes it, in two statements, so the wr
 `GET /graph/connections/pending` returns only requests *received* by the
 caller (`addresseeId = caller`); it never includes ones the caller sent.
 `listConnections` / `GET /graph/connections` returns only `status: "accepted"`
-rows. Until 2026-08-07 this meant a sender had no page anywhere in
-`@musubi/social` that showed their own outstanding requests — reported as "I
-connected with someone and it didn't work, don't see it in pending or
-accepted," even though the request was persisted and visible on the
-recipient's side the whole time. Fixed by adding the symmetric
+rows. A sender sees their own outstanding requests through the symmetric
 `listOutgoingRequests` / `GET /graph/connections/sent` (filters
-`requesterId = caller AND status = "pending"`) and a "Sent" tab on
+`requesterId = caller AND status = "pending"`) and the "Sent" tab on
 `ConnectionsPage` in `@musubi/social`, whose Cancel action reuses
-`removeConnection` (it already cancels a pending request in either
-direction — no new endpoint needed for cancel).
+`removeConnection` (it cancels a pending request in either direction).
+Without that tab a sent request appears on no page the sender can see.
 
 ### Blocks (unidirectional)
 
@@ -112,7 +108,7 @@ Apps that own a close-friends-style list (e.g. Pulse — see [[pulse-close-frien
 
 Graph routes use `safeError` (built via `makeSafeError` in `osn/api/src/lib/safe-error.ts`) so that only `GraphError` and `NotFoundError` messages reach clients. Raw DB/Effect errors never leave the server. Error objects logged via `Effect.logError` go through `safeErrorSummary()` which extracts only `_tag` + `message`.
 
-`makeSafeError` is `FiberFailure`-aware: handlers run service effects through `ManagedRuntime.runPromise` (see `makeAppRunner`), which rejects with a `FiberFailure` wrapping the typed failure — never the tagged error itself. The earlier per-route `safeError` copies checked `_tag` on the caught value directly, so the check never matched and every business-rule failure ("Connection already exists", "Cannot connect to yourself", …) reached clients as the generic "Request failed" — surfacing in `@musubi/social` as an unexplained "Request failed" toast on Connect. The helper unwraps the cause first (`Runtime.isFiberFailure` → `Cause.failureOption`), then applies the tag allowlist. The organisation routes share the same helper with `OrgError`/`NotFoundError`. Regression tests: `tests/lib/safe-error.test.ts`, `tests/routes/graph-error-messages.test.ts`, `tests/routes/organisation-error-messages.test.ts`.
+`makeSafeError` applies the tag allowlist to the value the runner rejects with; there is no wrapper to unwrap, since Effect v4 has no `FiberFailure`. Handlers run service effects through `makeAppRunner`'s `run` (`osn/api/src/lib/route-runtime.ts`), which rejects with the typed failure itself — the first `Fail` error in the `Cause` — and with a tagless `OpaqueDefect` for a defect or an interrupt. An allow-listed tag returns its message, so a business-rule failure ("Connection already exists", "Cannot connect to yourself", …) reaches the client as written; everything else (`DatabaseError`, defects, plain `Error`s, non-errors) collapses to the generic "Request failed". The runner, not the allowlist, keeps defects out: `Effect.die` and `Effect.orDie` turn a tagged error into a defect, and `OpaqueDefect` carries no `_tag` for the allowlist to match. The organisation routes share the same helper with `OrgError`/`NotFoundError`. Tests: `tests/lib/safe-error.test.ts`, `tests/routes/graph-error-messages.test.ts`, `tests/routes/organisation-error-messages.test.ts`.
 
 Two properties of the allowlist are deliberate:
 
@@ -138,7 +134,7 @@ The `:handle` route parameter uses TypeBox `HandleParam` with regex + length bou
 2. Build the exclusion set: self, every counterpart on an existing edge, and everyone blocked either way. Pending edges count, so a request already in flight never resurfaces as a suggestion whose Connect button would fail with "Connection already exists".
 3. Fan out twice, each branch skipped when its seed set is empty:
    - **Friends-of-friends** — accepted connections of the caller's first 500 accepted connections, capped at **10 000 rows**. The query reads that seed set through a correlated `IN (<subquery>)` rather than binding the 500 ids as literals — see **D1's bound-parameter cap**, below, for why.
-   - **Organisation co-members** — members of the caller's organisations, capped at **2 000 rows total**, split evenly across the caller's organisations (`MAX_ORG_COMEMBER_ROWS` divided by how many organisations the caller belongs to) so one organisation can no longer absorb the whole budget and starve the rest.
+   - **Organisation co-members** — members of the caller's organisations, capped at **2 000 rows total**, split evenly across the caller's organisations (`MAX_ORG_COMEMBER_ROWS` divided by how many organisations the caller belongs to) so one organisation cannot absorb the whole budget and starve the rest.
 4. Tally `mutualCount` and shared organisations per candidate in JS with an O(1) `Set` on the caller's direct connections.
 5. Rank by mutual count desc, then shared-organisation count desc, then profile ID (stable ties). Slice to `limit` (bounded `[1, 50]` at the HTTP boundary).
 6. Re-check the survivors, fresh, against `connections` and `blocks` — dropping anyone now actually connected, pending, or blocked — before hydrating (see below).
@@ -171,9 +167,9 @@ Rate-limited at 20 req/user/min (`OSN_RATE_LIMITS.recommendationSuggest`, on the
 
 ### D1's bound-parameter cap (standing constraint)
 
-D1 caps a query at **100 bound parameters** (developers.cloudflare.com/d1/platform/limits/, applied per statement, including inside a `batch()`). `bun:sqlite` — what the rest of the OSN test suite runs on — enforces no such cap, so a query that binds a caller-controlled list can pass every unit test and still fail in production. This bit the FOF fan-out directly: `inArray(requesterId, myConnectionIds) OR inArray(addresseeId, myConnectionIds)` bound `myConnectionIds` twice, so 51 accepted connections already produced 102 binds, and `GET /recommendations/connections` threw `D1_ERROR: too many SQL variables` for any caller past 50.
+D1 caps a query at **100 bound parameters** (developers.cloudflare.com/d1/platform/limits/, applied per statement, including inside a `batch()`). `bun:sqlite` — what the rest of the OSN test suite runs on — enforces no such cap, so a query that binds a caller-controlled list can pass every unit test and still fail in production. The FOF fan-out is the case in point: `inArray(requesterId, myConnectionIds) OR inArray(addresseeId, myConnectionIds)` binds `myConnectionIds` twice, so 51 accepted connections would produce 102 binds, and `GET /recommendations/connections` would throw `D1_ERROR: too many SQL variables` for any caller past 50.
 
-The fix: bind `profileId`, not the list. The FOF query now reads the caller's own accepted edges through a correlated `IN (<subquery>)` — the subquery re-reads them inside the database, so the outer query's bind count is fixed regardless of how many connections the caller has. A correlated `EXISTS` (the more obvious rewrite) was measured and rejected: on real (Miniflare/workerd) D1, `EXPLAIN QUERY PLAN` showed it planning as `SCAN c` with a `CORRELATED SCALAR SUBQUERY` evaluated once per row of the *whole* `connections` table — cost that scales with the size of the table, not with the caller's own graph. The `IN (<subquery>)` shape gets flattened by SQLite into a `LIST SUBQUERY` — one indexed pass to build a Bloom filter, then the same `MULTI-INDEX OR` seek over `connections_requester_idx` / `connections_addressee_idx` the original query got. Measured on a caller with 40 accepted connections: 484 rows read against the two-`inArray` shape's 400, for an identical result set — the cost of materialising the seed set once rather than pasting it in as literals.
+So the FOF query binds `profileId`, not the list. It reads the caller's own accepted edges through a correlated `IN (<subquery>)` — the subquery re-reads them inside the database, so the outer query's bind count is fixed regardless of how many connections the caller has. A correlated `EXISTS` (the more obvious rewrite) was measured and rejected: on real (Miniflare/workerd) D1, `EXPLAIN QUERY PLAN` showed it planning as `SCAN c` with a `CORRELATED SCALAR SUBQUERY` evaluated once per row of the *whole* `connections` table — cost that scales with the size of the table, not with the caller's own graph. The `IN (<subquery>)` shape gets flattened by SQLite into a `LIST SUBQUERY` — one indexed pass to build a Bloom filter, then the same `MULTI-INDEX OR` seek over `connections_requester_idx` / `connections_addressee_idx` the two-`inArray` shape gets. Measured on a caller with 40 accepted connections: 484 rows read against the two-`inArray` shape's 400, for an identical result set — the cost of materialising the seed set once rather than pasting it in as literals.
 
 Any query in this file — or elsewhere in `@osn/api` — that filters by a list whose length comes from user data binds it as `jsonEachIn(list)` (one JSON parameter, see [[d1-limits]]) or reads it through a subquery, as above. A list that a cap the code enforces holds under 100, such as the `safeLimit` slice the re-check uses, may stay per element, with a suppression of `house/no-unbounded-in-array` that names the cap ([[house-lint-rules]]). The chunk-and-`UNION ALL`-in-one-statement version does **not** work: a `UNION ALL` of several `inArray` arms is still one statement, so D1's cap applies to the combined total, not per arm. Only real, separate round trips (or a subquery that runs inside the database) get around it. New D1-backed coverage of a fix like this belongs in `osn/api/tests/d1/d1-integration.test.ts` — it is the only test file in this repo that runs against a real (Miniflare/workerd) D1 rather than `bun:sqlite`, so it is the only place either failure mode (the bind cap, or `rows_read`) is visible at all.
 
@@ -191,7 +187,7 @@ The user-facing sibling of the ARC-gated `/graph/internal/profile-search`. The t
 
 - **Normalisation** — trim, strip a leading `@`, lowercase, then **tokenise**. `users.handle` is stored lowercase, so `@Alice` and `alice` are the same search. LIKE wildcards in the typed query are escaped so a typed `_` or `%` matches literally — and the tokeniser deliberately keeps **every LIKE metacharacter** (`%`, `_`, `\`) inside the token for exactly that reason: `escapeLike` can only neutralise a character that survives tokenisation, so treating `%` as a separator would turn `"a%b"` into `a` + `b` and convert the one wildcard the escape exists to defuse back into a wildcard. Ordinary punctuation *does* split (`"Smith, John"` has to tokenise the way a person reads it) — it is not a metacharacter, so dropping it cannot widen a pattern; it only shortens the token, which is why every length gate is computed from the tokens.
 - **A query is three things**, computed once per request: the `phrase` (verbatim), its `tokens` (`"john smith"` → `["john", "smith"]`), and the `handleQuery` those tokens spell (`"johnsmith"`). The rejoin matters: a space cannot prefix a handle, so before it a multi-word query skipped the index seek entirely and found `@johnsmith` only if the infix scan happened to run.
-- **Query length gates scope, not access** — the floor is now **1 character**, but what a character *reaches* widens in three steps: 1 char searches only the caller's own edges, 2 unlocks the global handle seek, 3 unlocks the name scan. The old flat minimum of 2 existed to stop one keystroke walking the handle namespace; scoping the first keystroke to a set the caller can already enumerate (`GET /graph/connections`) achieves that without costing the answer.
+- **Query length gates scope, not access** — the floor is **1 character**, but what a character *reaches* widens in three steps: 1 char searches only the caller's own edges, 2 unlocks the global handle seek, 3 unlocks the name scan. The old flat minimum of 2 existed to stop one keystroke walking the handle namespace; scoping the first keystroke to a set the caller can already enumerate (`GET /graph/connections`) achieves that without costing the answer.
 - **Each gate measures the thing it gates, never the raw query** (caught in prep-pr review of this change). The prefix pass compares `MIN_GLOBAL_QUERY_LENGTH` against `handleQuery` — the string actually bound into the range — and the infix pass compares `MIN_INFIX_QUERY_LENGTH` against the **longest token**. Measuring `phrase.length` instead is a bypass, because tokenisation drops separators: `"a."` is two characters of phrase carrying a one-character prefix, and `"a a"` three carrying a one-character infix, so a phrase-length gate opens exactly the one-character global reads the tiering exists to prevent. Per token rather than over the whole query, because an `AND` of `LIKE` patterns is only as selective as its most selective conjunct — `"a b c"` must not scan, `"j smith"` must.
 - **The infix threshold is script-aware** (`hasScanworthyToken`). A minimum-*length* gate is a proxy for a minimum-*selectivity* gate, and character count is only a good proxy inside one alphabet: two Han characters pick a name out of a very large space where two Latin letters barely narrow anything. A flat three-character rule made `"日本 太郎"` — a complete name whose every token is two characters — unsearchable, so tokens in Han, Hiragana, Katakana or Hangul clear the gate at two. Diacritics do **not** qualify: `"mü"` narrows about as much as `"mu"`. This was caught by writing the non-ASCII test the review asked for, and it was a regression *introduced* by keying the gate on token length — the previous phrase-length gate happened to let CJK through for the wrong reason.
 - **Token count is capped** at `MAX_QUERY_TOKENS` (6) before any SQL is built. Each token emits its own ANDed pair of `LIKE` predicates, and `q`'s 64-character bound admits 32 single-character tokens — 64 pattern evaluations per scanned row, on a conjunction that matches nothing so `LIMIT` never short-circuits. Four tokens spells "maria del carmen rodriguez"; the cap is invisible to real queries.
@@ -204,7 +200,7 @@ The user-facing sibling of the ARC-gated `/graph/internal/profile-search`. The t
 
   The two are exactly equivalent here — handles are stored lowercase and constrained to `^[a-z0-9_]+$`, and the query is lowercased — so this is a pure planner win, no semantic change. A query containing anything outside that character set can't prefix a handle at all and skips pass 1 entirely (`handlePrefixRange` returns `null`).
 
-  `handlePrefixRange` lives in **`@shared/db-utils/search`** alongside `normaliseHandleQuery`, `escapeLike`, `likeContains`, and the tokenisers `tokeniseQuery` / `joinTokens` / `tokensPrefixName`. It was private to `recommendations.ts` until 2026-08-02, which is exactly why the ARC-gated `/graph/internal/profile-search` kept the `LIKE` full scan for as long as it did (backlog item P-I `internal-profile-search-scan`, now closed) — the knowledge existed but wasn't reachable. Every handle-prefix match in the monorepo now goes through the one helper; consumers are this service, both internal graph search endpoints, and cire's vendor directory browse (`likeContains` only — its search is substring-over-names, which no range can express).
+  `handlePrefixRange` lives in **`@shared/db-utils/search`** alongside `normaliseHandleQuery`, `escapeLike`, `likeContains`, and the tokenisers `tokeniseQuery` / `joinTokens` / `tokensPrefixName`, so every handle-prefix match in the monorepo goes through the one helper; consumers are this service, both internal graph search endpoints, and cire's vendor directory browse (`likeContains` only — its search is substring-over-names, which no range can express).
 - **Pass 2 is gated twice** — it runs only when the passes above under-fill the page *and* the query is ≥ 3 characters (`MIN_INFIX_QUERY_LENGTH`). No index can serve a leading wildcard, so this is a genuine full scan; a two-character infix is simultaneously the cheapest query to abuse and the least selective, so the scan is reserved for real "I typed part of a surname" recovery. Prefix matching still works from 2 characters. It matches **every token** (`%john%` AND `%smith%`) rather than one `%john smith%` pattern, so `"Smith, John"` and `"smi joh"` are findable — one substring pattern can only ever match one order.
 
 #### Pass 0 — the caller's own edges
@@ -215,7 +211,7 @@ It is not a duplicate of the global passes: it is a **recall guarantee**. Every 
 
 #### Ranking
 
-Text score plus proximity score, summed, over the whole candidate set **before** the slice. Scoring pre-slice is the structural change: connection state used to be fetched for the already-chosen page, so proximity could only relabel results that text ranking had picked without it.
+Text score plus proximity score, summed, over the whole candidate set **before** the slice. Scoring pre-slice is what lets proximity choose results: fetching connection state for an already-chosen page would let proximity only relabel results that text ranking had picked without it.
 
 | Text (`lexicalScore`) | | Proximity (`PROXIMITY_SCORE`) | |
 |---|---|---|---|

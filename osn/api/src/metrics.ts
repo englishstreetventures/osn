@@ -1255,7 +1255,7 @@ export const metricSecurityEventNotifyDuration = (seconds: number, result: "ok" 
   authSecurityEventNotifyDuration.record(seconds, { result });
 
 // ---------------------------------------------------------------------------
-// Passkey management (M-PK) — caller-initiated list / rename / delete on
+// Passkey management — caller-initiated list / rename / delete on
 // existing credentials. Login/register flows keep their own metric families.
 // ---------------------------------------------------------------------------
 

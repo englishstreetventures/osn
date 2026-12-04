@@ -1,5 +1,5 @@
 /**
- * Browser-binding cookie for parked OIDC authorization requests (S-M1 oidc).
+ * Browser-binding cookie for parked OIDC authorization requests.
  *
  * When `/authorize` parks a request and redirects to the consent UI, the
  * response also sets a short-TTL HttpOnly cookie carrying a per-request

@@ -240,8 +240,8 @@ export interface EmailLinkClaim {
 }
 
 // In-memory bounds (pending registrations, pending CDL, login challenges)
-// are now enforced inside the ceremony store (CEREMONY_STORE_MAX) rather than
-// per-call-site, so the old MAX_* constants are gone.
+// are enforced inside the ceremony store (CEREMONY_STORE_MAX), not per call
+// site.
 
 /**
  * An app's request that the person confirm an action on Musubi, by request id

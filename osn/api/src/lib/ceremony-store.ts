@@ -116,8 +116,8 @@ interface MemoryEntry<V> {
 }
 
 /**
- * In-memory ceremony store — single-process dev/test. Mirrors the old inline
- * `Map` behaviour with amortised eviction: `get` lazily drops an expired
+ * In-memory ceremony store — single-process dev/test. A `Map` with
+ * amortised eviction: `get` lazily drops an expired
  * entry it touches, `set` triggers a debounced full TTL sweep (at most once
  * per {@link SWEEP_DEBOUNCE_MS}), and a FIFO drop enforced on every `set`
  * keeps the map hard-bounded under abuse even if every entry is still live.

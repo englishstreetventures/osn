@@ -23,7 +23,7 @@ packages:
   - "@osn/api"
   - "@zap/api"
   - "@cire/api"
-last-reviewed: 2026-11-25
+last-reviewed: 2026-12-05
 ---
 
 # Backend Code Patterns
@@ -102,11 +102,11 @@ const result = await run(createEvent(body));
 
 Route factories keep accepting `dbLayer` / `loggerLayer` for tests (where `makeAppRunner` wraps the test layer in a one-time `ManagedRuntime`); production threads the single shared `appRuntime` through every factory so there is exactly one OTel SDK + one DB connection process-wide. Cheap, stateless effects that need no services (e.g. JWT verification) can still use a bare `Effect.runPromise` — the rule is: do not re-provide `DbLive` or the observability layer inside a hot request path.
 
-As of 2026-07-03, `pulse/api` and `zap/api` route factories comply too: each factory builds `const runtime = ManagedRuntime.make(dbLayer)` once at construction time and handlers call `runtime.runPromise(eff)` — the per-request `Effect.provide(dbLayer)` pattern was removed monorepo-wide. (They build one runtime per route group rather than threading a single shared `AppRuntime` like `osn/api`; consolidating to one runtime per process is a follow-up if those services grow an observability layer.)
+`pulse/api` and `zap/api` route factories follow the same rule: each factory builds `const runtime = ManagedRuntime.make(dbLayer)` once at construction time and handlers call `runtime.runPromise(eff)`, never a per-request `Effect.provide(dbLayer)`. (They build one runtime per route group rather than threading a single shared `AppRuntime` like `osn/api`; consolidating to one runtime per process is a follow-up if those services grow an observability layer.)
 
-`cire/api` (`cire/api/src/observability.ts`) builds its `ManagedRuntime` at **module scope**, not per route factory: one `const cireRuntime = ManagedRuntime.make(cireLoggerLayer)` for the whole file, and both `runCire`/`runCireSync` delegate to it. The layer it wraps (`cireLoggerLayer`) stays behind `Layer.suspend` even though the runtime is now built eagerly at module load — `ManagedRuntime.make` only allocates a scope at construction (pure, no env access), it does not force the layer, so the suspended `loadConfig` still only runs on the first `runPromise`/`runSync`, inside a request or cron handler. That deferral is load-bearing on workerd: `nodejs_compat_populate_process_env` fills `process.env` from wrangler `[vars]`/secrets only on first access, so a config read during module evaluation would silently pin every deployed tier to `local` (pretty logs, debug level) with no error. Do not drop `Layer.suspend` to "simplify" this.
+`cire/api` (`cire/api/src/observability.ts`) builds its `ManagedRuntime` at **module scope**, not per route factory: one `const cireRuntime = ManagedRuntime.make(cireLoggerLayer)` for the whole file, and both `runCire`/`runCireSync` delegate to it. The layer it wraps (`cireLoggerLayer`) stays behind `Layer.suspend` even though the runtime is built eagerly at module load — `ManagedRuntime.make` only allocates a scope at construction (pure, no env access), it does not force the layer, so the suspended `loadConfig` still only runs on the first `runPromise`/`runSync`, inside a request or cron handler. That deferral is load-bearing on workerd: `nodejs_compat_populate_process_env` fills `process.env` from wrangler `[vars]`/secrets only on first access, so a config read during module evaluation would silently pin every deployed tier to `local` (pretty logs, debug level) with no error. Do not drop `Layer.suspend` to "simplify" this.
 
-**Catching errors from `runPromise`:** v4 removed `FiberFailure`. The promise now rejects with `Cause.squash(cause)`, which for a typed failure is the tagged error itself — so `catch (e) { if ("_tag" in e) … }` does match. Use `makeSafeError` (`osn/api/src/lib/safe-error.ts`) anyway when the goal is a client-safe message; it is the allow-list, not just the unwrapper.
+**Catching errors from `runPromise`:** Effect v4 has no `FiberFailure`. The promise rejects with `Cause.squash(cause)`, which for a typed failure is the tagged error itself — so `catch (e) { if ("_tag" in e) … }` does match. Use `makeSafeError` (`osn/api/src/lib/safe-error.ts`) anyway when the goal is a client-safe message; it is the allow-list, not just the unwrapper.
 
 The one thing `squash` changes for the worse: where v3's `Cause.failureOption` returned `None` for a **defect**, `squash` hands you the defect object, which can carry an internal message. `makeSafeError` still gates on the tag, so a defect is not a match and does not reach a client. Anywhere reading a rejection by hand must make the same check rather than assuming a rejection is a typed failure.
 
@@ -154,7 +154,7 @@ Key points:
 
 When a service outgrows a single file, split it into a directory of domain modules composed by an `index.ts` factory — the canonical example is `osn/api/src/services/auth/`:
 
-- `index.ts` — `createAuthService(config)` builds a shared context once, wires the domain module factories in dependency order, and returns the flat method surface. It also re-exports every previously-public name, so consumers keep importing from `services/auth` unchanged.
+- `index.ts` — `createAuthService(config)` builds a shared context once, wires the domain module factories in dependency order, and returns the flat method surface. It also re-exports the public types and helpers consumers need, so they import from `services/auth` alone.
 - `context.ts` — `createAuthContext(config)`: config defaults resolved once + injected stores + cross-cutting helpers (e.g. `hashIp`). Every module factory takes this as its first argument.
 - One file per domain (`tokens.ts`, `passkeys.ts`, `recovery.ts`, `step-up.ts`, …). A module that needs another module's methods takes it as a factory parameter (`createTokensModule(ctx, profiles)`) and destructures what it uses — the layering stays acyclic and explicit.
 - Stateless building blocks live beside them: `errors.ts`, `types.ts` (public DTOs), `helpers.ts` (pure functions), `constants.ts` (tunables + rationale), `stores.ts` (store contracts + in-memory defaults), `config.ts`.
@@ -189,16 +189,17 @@ startBunServer(createApp(deps));      // app.listen + ephemeral-key warning + AR
 
 Auth routes require an `AuthConfig` parameter (no global default). Graph routes accept an optional `loggerLayer` so the host application can provide its observability layer for Effect pipeline logging.
 
-**App factory / entry split (osn-api, PR #131).** osn-api now uses the same
+**App factory / entry split (osn-api).** osn-api uses the same
 factory/entry split as **Zap** and **Pulse**: `src/app.ts` exports a pure
-`createApp(deps)` that composes the routes and never reads `process.env`, while
-`src/local.ts` owns all env-driven wiring (`buildAppDeps()` loads the JWT key
-pair, validates the session-IP pepper, builds the coordination bundle — rate
-limiters, ceremony stores, lockouts — in memory, selects the email transport, and builds the Effect layer graph once
-into the shared `appRuntime`; `startBunServer()` keeps `app.listen`, the
-ephemeral-key warning, and the account-erasure sweeper). This was Phase 1 (P1) of the Cloudflare Workers migration; the later
-phases have since shipped too — osn-api runs a Workers `fetch` entry
-(`src/index.ts`, served through `src/entry.ts`, the `main` in `wrangler.toml`) on
+`createApp(deps)` that composes the routes and never reads `process.env`.
+`buildAppDeps()` in `src/build-deps.ts`, shared by both entries, loads the JWT
+key pair, validates the server pepper and builds the Effect layer graph once into
+the shared `appRuntime`. `src/local.ts` is the Bun entry: it reads the
+environment, builds the coordination bundle — rate limiters, ceremony stores,
+lockouts — in memory and the email transport, and hands them to
+`buildAppDeps()`; `startBunServer()` keeps `app.listen`, the ephemeral-key
+warning, and the local sweeps. The Workers `fetch` entry (`src/index.ts`, served
+through `src/entry.ts`, the `main` in `wrangler.toml`) runs on
 `id.musubi.social`, with its shared state on the `COORDINATION` Durable Object
 ([[coordination-store]]). Zap/Pulse ship the same `createApp` + `local.ts` + Workers
 `index.ts` shape per [[database-environments]].
@@ -345,8 +346,8 @@ The two halves are pinned separately, because neither tier can see both:
 
 - `osn/api/tests/d1/waituntil.test.ts` (Miniflare/workerd) — that work handed to
   `waitUntil` still runs after the response, and that `?mode=bypass` (a bare
-  `Effect.forkDetach`) both reaches `waitUntil` zero times and never completes.
-  The pre-fix behaviour is encoded there permanently.
+  `Effect.forkDetach`) both reaches `waitUntil` zero times and never completes,
+  so the test shows what any send that skips `forkBackground` would do.
 - `osn/api/tests/lib/background.test.ts` — that `runThroughExit` performs the
   ALS-to-reference bridge. The workerd fixture cannot import `makeAppRunner`:
   it pulls in `@osn/db` and `@shared/email`, whose bundles carry a dynamic

@@ -202,8 +202,7 @@ export interface AppDeps {
 /**
  * Pure application factory. Composes the Elysia app from pre-built dependencies
  * — knows nothing about `process.env`, the runtime, or how `deps` were built.
- * The composition is identical to the previous module-top-level block in
- * `index.ts`; only the env-driven wiring moved out (to `local.ts`).
+ * The env-driven wiring lives in the entry points (`local.ts`, `index.ts`).
  */
 export function createApp(deps: AppDeps) {
   const {

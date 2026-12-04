@@ -691,7 +691,7 @@ export function createTokensModule(ctx: AuthContext, profiles: ProfilesModule) {
       const session = result[0];
 
       if (!session) {
-        // Reuse detection (C2): the token was not found — it may have been
+        // Reuse detection: the token was not found — it may have been
         // rotated out. If so, revoke the entire session family.
         yield* detectReuse(sessionId);
         return yield* Effect.fail(new AuthError({ message: "Invalid or expired session" }));

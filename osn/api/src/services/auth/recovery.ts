@@ -1,7 +1,7 @@
 /**
  * Recovery codes (Copenhagen Book M2): single-use, high-entropy account
  * recovery tokens. Generation replaces the set atomically; consumption is
- * CAS-guarded, revokes every session, and records an audit row. O2 lockout:
+ * CAS-guarded, revokes every session, and records an audit row. Lockout:
  * repeated failures against a real account trip a per-account counter.
  */
 
@@ -64,7 +64,7 @@ export function createRecoveryModule(
         createdAt: nowSec,
       }));
 
-      // M-PK1b: the recovery-code swap and the matching security_events row
+      // The recovery-code swap and the matching security_events row
       // commit together. If the audit write fails, the code swap rolls back
       // too — we never want codes in the DB that the account holder can't
       // see in their security banner.
@@ -91,15 +91,15 @@ export function createRecoveryModule(
       });
 
       metricRecoveryCodesGenerated();
-      // S-L3 (symmetric): regenerating the set is a security-relevant event
-      // worth surfacing on the session-invalidation dashboard. It doesn't
+      // Regenerating the set is a security-relevant event worth surfacing on
+      // the session-invalidation dashboard, as consuming a code is. It doesn't
       // revoke sessions itself, but it does invalidate the previous code set
-      // — an out-of-band regen (XSS-triggered, S-M1) is exactly the pattern
+      // — an out-of-band regen (one an XSS triggers) is exactly the pattern
       // we want to notice.
       metricSessionSecurityInvalidation("recovery_code_generate");
       metricSecurityEventRecorded("recovery_code_generate");
 
-      // M-PK1b / P-W2: fire-and-forget email notification. The audit row is
+      // Fire-and-forget email notification. The audit row is
       // the primary signal, so user-visible latency must not track mailer
       // health. Fork onto the scheduler with a hard timeout so a slow
       // provider can't tie up the request handler. Failure is logged via
@@ -119,7 +119,7 @@ export function createRecoveryModule(
    * accounts table and dispatches via `notifyRecovery`. Used by the
    * fire-and-forget paths in generate/consume which don't already hold the
    * profile row. Stays out of the user's latency path (called inside
-   * `Effect.forkDetach`), so the extra round-trip is harmless.
+   * `forkBackground`), so the extra round-trip is harmless.
    */
   const notifyRecoveryByAccountId = (
     accountId: string,
@@ -137,7 +137,7 @@ export function createRecoveryModule(
 
   /**
    * Sends the out-of-band "your recovery codes were regenerated" OR "your
-   * recovery codes were used" email. S-L5 framing ("somebody asked for this
+   * recovery codes were used" email. Its framing ("somebody asked for this
    * on your account") mirrors the email-change ceremony so a misdirected
    * message is clearly junk to the recipient and useless as a phishing
    * template.
@@ -145,7 +145,7 @@ export function createRecoveryModule(
    * Never includes the codes themselves — the audit row is the signal, the
    * email is the confirmation.
    *
-   * P-I5: accepts the recipient email directly so the common call path
+   * Accepts the recipient email directly so the common call path
    * doesn't re-fetch the `accounts` row — the caller already has it.
    */
   const notifyRecovery = (
@@ -165,7 +165,7 @@ export function createRecoveryModule(
       const start = Date.now();
       yield* email
         .send({ template, to: recipientEmail, data: { instanceName: config.instanceName } })
-        // S-L2: bounded error class name in the log annotation; the email
+        // A bounded error class name in the log annotation; the email
         // provider's response body (which may echo the recipient) is never
         // embedded in the logged message.
         .pipe(
@@ -371,7 +371,7 @@ export function createRecoveryModule(
         return yield* Effect.fail(new AuthError({ message: "Invalid request" }));
       }
 
-      // S-H1: a recovery-code CONSUME is the actual takeover step in the
+      // A recovery-code CONSUME is the actual takeover step in the
       // attacker-burns-codes scenario. Record the audit row in the same
       // transaction as the sessions wipe so the legitimate owner can see
       // "a recovery code was used on your account" even if the attacker
@@ -422,12 +422,13 @@ export function createRecoveryModule(
         );
         metricRecoveryLockout("reset");
       }
-      // S-L3: whole-account session wipe is a security-relevant event — emit
-      // the canonical invalidation metric so the existing dashboard covers it.
+      // A whole-account session wipe is a security-relevant event — emit the
+      // canonical invalidation metric so the session-invalidation dashboard
+      // covers it.
       metricSessionSecurityInvalidation("recovery_code_consume");
       metricSecurityEventRecorded("recovery_code_consume");
 
-      // M-PK1b / P-W2: fire-and-forget consume notification with a timeout
+      // Fire-and-forget consume notification with a timeout
       // so the login latency is decoupled from mailer health. The profile
       // is already loaded so we pass the email directly — no post-commit
       // accounts round-trip.
@@ -486,7 +487,7 @@ export function createRecoveryModule(
   > =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      // P-I1: SQL aggregate instead of SELECTing full rows (including the
+      // SQL aggregate instead of SELECTing full rows (including the
       // secret-bearing code_hash) just to take lengths in JS.
       const rows = yield* Effect.tryPromise({
         try: () =>
