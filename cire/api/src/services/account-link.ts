@@ -173,7 +173,7 @@ export const clearViaLinkFor = (db: Db, linkWhere: SQL) =>
     );
 
 /** What a guest's removal of their links did, counts only. */
-interface RemovedLinks {
+export interface RemovedLinks {
   removedLinks: number;
   clearedReplies: number;
 }
