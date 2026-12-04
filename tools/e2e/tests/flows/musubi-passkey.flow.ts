@@ -736,8 +736,10 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // Settings' profiles, found by text: behind the open sheet the page is
   // hidden from the accessibility tree, which the role engine skips.
   const settingsAdd = page.locator("main").getByText("Add a profile", { exact: true });
-  const capOfOneLine = "You've reached this account's limit of 1 profile.";
-  const settingsCapOfOne = page.locator("main").getByText(capOfOneLine, { exact: true });
+  // Any cap, so the check below reads the number the page shows.
+  const settingsCapLine = page
+    .locator("main")
+    .getByText(/^You've reached this account's limit of \d/);
   accountCap(1);
   const listsBeforeRefusal = flow.count("GET osn-api /profiles/list 200");
   await flow.step("a create past the account's cap says it has reached its limit", async () => {
@@ -751,13 +753,13 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(create).toBeEnabled();
     await create.click();
     await expect(createSheet.getByRole("alert")).toContainText(limitLine);
-    await expect(settingsCapOfOne).toBeVisible();
+    await expect(settingsCapLine).toBeVisible();
     const shots = join(SCREENSHOT_DIR, "musubi-profile-cap");
     mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: join(shots, "refused-create.png") });
     // The line sits below the fold: scrolled to the foot of the view, under the
     // centred sheet, so the second shot holds both.
-    await settingsCapOfOne.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    await settingsCapLine.evaluate((el) => el.scrollIntoView({ block: "end" }));
     await page.screenshot({ path: join(shots, "refused-create-settings.png") });
   });
   flow.check(
@@ -772,8 +774,8 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   flow.check(
     "past the cap: behind the open sheet, Settings' profiles read the account's limit",
-    `1 ${capOfOneLine}`,
-    `${await createSheet.count()} ${(await settingsCapOfOne.textContent()) ?? ""}`,
+    "1 You've reached this account's limit of 1 profile.",
+    `${await createSheet.count()} ${(await settingsCapLine.textContent()) ?? ""}`,
   );
   flow.check("past the cap: Settings offers no Add a profile", 0, await settingsAdd.count());
   flow.check(

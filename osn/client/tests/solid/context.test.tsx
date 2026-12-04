@@ -854,11 +854,15 @@ describe("createProfile", () => {
       status: 429,
       code: "rate_limited",
     });
-    const failures = [atCap, taken, limited];
+    const failed = serverFailure();
+    const failures = [atCap, taken, limited, failed];
     const { runtime, listProfiles } = listingRuntime(
       [
         // Listed before the account reached its cap: it still offers a create.
         () => Effect.succeed(listed(alice)),
+        () => Effect.succeed({ profiles: [alice], maxProfiles: 1 }),
+        // Answers a list no refusal below should send, so one sent shows in
+        // the count rather than as a hang.
         () => Effect.succeed({ profiles: [alice], maxProfiles: 1 }),
       ],
       { create: () => Effect.fail(failures.shift()) },
@@ -874,9 +878,11 @@ describe("createProfile", () => {
     expect(auth().maxProfiles()).toBe(1);
     expect(auth().profiles()).toEqual([alice]);
 
-    // A taken handle and a rate limit say nothing about the list.
+    // Only the cap's refusal lists again: not a taken handle, a rate limit or a
+    // server error.
     await expect(auth().createProfile("bob")).rejects.toBe(taken);
     await expect(auth().createProfile("bob")).rejects.toBe(limited);
+    await expect(auth().createProfile("bob")).rejects.toBe(failed);
     await settle();
     expect(listProfiles).toHaveBeenCalledTimes(2);
     dispose();

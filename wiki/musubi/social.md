@@ -166,7 +166,8 @@ account menu and Settings' profiles offer no "Add a profile" and say the
 account has reached its limit (`src/lib/profile-cap.ts`). A list read before
 the account reached its cap, in another tab or on another device, still offers
 one; the create osn-api then refuses at the cap lists the profiles again, so
-both give way to the limit's line while the sheet is still open.
+Settings' profiles give way to the limit's line while the sheet is still open,
+and the account menu does when it next opens.
 How each looks: `musubi/social/DESIGN.md` §Empty states and failed loads and
 §Auth surfaces.
 

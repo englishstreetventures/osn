@@ -851,8 +851,9 @@ its three motions that are not a colour or opacity change.
   what was typed and says the copy map's "You've reached this account's
   limit of profiles." above its buttons, the handle not marked invalid. Its
   "@handle is available" line stays: the handle is fine, the account is
-  full. The refusal does not read the list again, so the menu's row and Settings'
-  button stay until the page next lists the profiles (englishstreetventures/osn#2670).
+  full. The refusal reads the list again before its line shows, so behind the
+  open sheet Settings' button and the add-a-profile card give way to the
+  limit's line, and the menu's row does when the menu next opens.
   A profile made there is said
   in a toast, "Profile @handle created", whose action "Switch to @handle"
   switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
