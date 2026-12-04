@@ -12,7 +12,7 @@ related:
   - "[[cire-invite-designs]]"
   - "[[cire-rsvp-changes]]"
   - "[[cire-landing]]"
-last-reviewed: 2026-10-28
+last-reviewed: 2026-12-04
 ---
 # Cire plus-ones
 
@@ -142,7 +142,7 @@ The organiser portal's **RSVPs** tab (`RsvpView`) lists a plus-one like any gues
 - **The marker.** On the muted line under the plus-one's name, "+1 · <inviter's first name>" (`plusOneShort`), never wrapping; the full "Plus-one of <inviter's full name>" (`plusOneMarker`) is hidden text, the words the Households tab hides too. When the API names no inviter (an older API, or none found) the line reads "+1" and the hidden words "Plus-one of another guest".
 - **The provenance badge.** On the same line, an icon named **Household-entered** (`users-round`) marks a reply the household gave for its plus-one (`inviter_attested`), apart from **Host-entered** (`user-round-pen`) on an organiser's reply. A guest's or household's reply whose status a host changed since also carries **Host-updated** (`pencil-line`, the view's `statusRecordedByHost`). Each icon's name is hidden text and its explanation a tooltip; the view bar's "What the reply icons mean" key names them all for a host who cannot hover. A guest's own reply carries none.
 - **Search.** The marker is part of what a word matches, so "plus-one" lists every plus-one and the inviter's name finds the guest they brought.
-- **Sort.** The API orders the replies and the guests still to answer as two lists, each with a plus-one straight after the guest who brought them, and the table shows the replies first. The Household sort keeps that order inside each household, so a plus-one follows their inviter when both have replied or neither has; when only one has, the reply comes first. Sorted by Guest, a plus-one files under their own surname, and the marker is what still names their inviter ([[cire-rsvp-table#Sorting]]).
+- **Sort.** The API orders the replies and the guests still to answer as two lists, each with a plus-one straight after the guest who brought them, and the table opens with the replies first (the Status sort). The Household sort keeps that order inside each household, so a plus-one follows their inviter when both have replied or neither has; when only one has, the reply comes first. Sorted by Guest, a plus-one files under their own surname, and the marker is what still names their inviter ([[cire-rsvp-table#Sorting]]).
 
 Recording a reply for a plus-one offers the same dietary picker and free text as for any guest, prefilled with the stored answer. Left as they are, the form says the stored requirements stay. Once the organiser edits them, an unticked box appears with the organiser's plus-one wording ("I confirm the plus-one consented…"), and the save carries that wording's version and the plus-one's full name. Under the box, and only on a plus-one's reply, a line asks the organiser to pass on the notice the plus-one may never see: "Share our privacy notice with them: cireweddings.com/privacy", linked to that page in a new tab; the page leads to the guests' notice ([[cire-landing#Privacy pages]]). The line is not part of the attested wording, so it carries no version.
 
