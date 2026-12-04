@@ -145,13 +145,12 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
       yield* allowedReturn(ctx, "cancelUrl", input.cancelUrl);
       const currency = input.currency.toUpperCase();
       const started = ctx.now();
-      const [customer0, subscriptions] = yield* Effect.all(
-        [
-          storage.ensureCustomer(input.customerRef, started),
-          storage.listSubscriptions(input.customerRef),
-        ],
-        { concurrency: 2 },
-      );
+      // The customer row first, then the subscriptions: the completion webhook
+      // stores the subscription before it clears the pending checkout, so a
+      // read that finds the checkout cleared is followed by one that finds
+      // the subscription.
+      const customer0 = yield* storage.ensureCustomer(input.customerRef, started);
+      const subscriptions = yield* storage.listSubscriptions(input.customerRef);
       // A live subscription on a plan this instance does not know blocks every
       // group: selling another could bill the customer twice.
       const live = subscriptions.some((s) => {

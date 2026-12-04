@@ -25,8 +25,9 @@ export interface ScriptIo {
   readonly fetchImpl?: FetchFn;
 }
 
+/** The key comes from the environment, read in without echo; never on the command line. */
 const USAGE =
-  "usage: STRIPE_SECRET_KEY=sk_test_… bun run sync-plans -- --plans <module exporting plans> [--apply] [--live]";
+  "usage: bun run sync-plans -- --plans <module exporting plans> [--apply] [--live], with STRIPE_SECRET_KEY exported (fish: read -s -x STRIPE_SECRET_KEY)";
 
 /** A secret or restricted test-mode key. Any other key needs `--live` to apply. */
 const TEST_KEY = /^[sr]k_test_/;

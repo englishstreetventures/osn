@@ -126,6 +126,65 @@ describe("checkout", () => {
     expect((await run(h.billing.checkout(input({ planId: "annual" })))).reused).toBe(false);
   });
 
+  it("sells no second subscription while the completion webhook commits between its two reads", async () => {
+    // The webhook stores the subscription, then clears the pending checkout.
+    // Here it commits right after this request reads the subscriptions; a
+    // request that read the customer row after that, and the subscriptions
+    // before, would see neither and open a second session.
+    let armed = false;
+    // Set once the subscription read is asked for: a customer read that runs
+    // after that waits for the webhook's commit.
+    let commit: Promise<void> | null = null;
+    let committed: () => void = () => {};
+    const webhook = new Promise<void>((resolve) => {
+      committed = resolve;
+    });
+    const h = await createHarness({
+      wrap: (storage) => ({
+        ...storage,
+        ensureCustomer: (customerRef, now) =>
+          Effect.suspend(() =>
+            commit === null
+              ? storage.ensureCustomer(customerRef, now)
+              : Effect.promise(() => webhook).pipe(
+                  Effect.andThen(storage.ensureCustomer(customerRef, now)),
+                ),
+          ),
+        listSubscriptions: (customerRef) => {
+          if (!armed) return storage.listSubscriptions(customerRef);
+          armed = false;
+          commit = webhook;
+          return storage.listSubscriptions(customerRef).pipe(
+            Effect.tap(() =>
+              Effect.gen(function* () {
+                const customer = (yield* storage.findCustomer(customerRef))!;
+                yield* storage.upsertSubscription(
+                  subscriptionWrite({ planId: "monthly", fetchStartedAt: h.now() }),
+                  h.now(),
+                );
+                yield* storage.clearCheckout({
+                  customerId: customer.id,
+                  sessionId: customer.pendingCheckout!.sessionId!,
+                });
+                committed();
+              }),
+            ),
+          );
+        },
+      }),
+    });
+    await run(h.billing.checkout(input()));
+    [...h.stripe.sessions.values()][0]!.status = "complete";
+
+    armed = true;
+    const outcome = await run(Effect.result(h.billing.checkout(input())));
+    expect(outcome._tag === "Failure" ? outcome.failure._tag : "a second session").toBeOneOf([
+      "AlreadySubscribed",
+      "CheckoutInFlight",
+    ]);
+    expect(h.stripe.callsTo("POST", "/v1/checkout/sessions")).toHaveLength(1);
+  });
+
   it("reuses an open session for the same plan and currency", async () => {
     const h = await createHarness();
     const first = await run(h.billing.checkout(input()));
