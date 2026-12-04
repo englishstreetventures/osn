@@ -861,7 +861,9 @@ its three motions that are not a colour or opacity change.
   `text-title` and 500 and its handle under it in `text-meta`, each breaking
   anywhere (`wrap-anywhere`, §Typography) so a 100-character name and a
   30-character handle stay in the card, and at the row's end
-  "Edit name" (`outline`, `sm`, `max-md:h-10`, named "Edit display name"),
+  "Edit name" (`outline`, `sm`, `max-md:h-10`, named by its own words, so a
+  voice-control user can say what they see: the owner's answer on #2624,
+  2026-12-04, "Drop the aria-label"),
   which changes the display name where it is shown, as a passkey's rename
   does on the Security tab. The owner chose this ("A In place") over a
   Display name field above the handle and over a sheet, on #2624

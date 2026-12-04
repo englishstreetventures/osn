@@ -142,7 +142,6 @@ export function ProfileHead(props: {
                 variant="outline"
                 size="sm"
                 class="shrink-0 max-md:h-10"
-                aria-label="Edit display name"
                 disabled={switching()}
                 onClick={open}
               >

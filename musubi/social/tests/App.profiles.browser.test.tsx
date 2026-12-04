@@ -978,7 +978,7 @@ describe("an account at its profile cap", () => {
 
 describe("Settings' display name", () => {
   const nameField = () => screen.queryByRole("textbox", { name: "Display name" });
-  const editName = () => screen.getByRole("button", { name: "Edit display name" });
+  const editName = () => screen.getByRole("button", { name: "Edit name" });
 
   /** The head's longest name and handle: 100 characters and 30, neither with a break. */
   const LONGEST = {

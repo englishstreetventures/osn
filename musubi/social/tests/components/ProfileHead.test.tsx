@@ -83,7 +83,7 @@ const refusal = (status: number, code: string) =>
 const field = () => screen.getByRole("textbox", { name: "Display name" }) as HTMLInputElement;
 
 async function openAndType(name: string) {
-  fireEvent.click(screen.getByRole("button", { name: "Edit display name" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit name" }));
   fireEvent.input(field(), { target: { value: name } });
 }
 
@@ -162,12 +162,12 @@ describe("<ProfileHead /> refusals", () => {
   // A field opened with no name to start from would clear the name on Save.
   it("offers no edit while the account's list does not hold the profile in use", () => {
     renderHead(null);
-    expect(screen.queryByRole("button", { name: "Edit display name" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit name" })).toBeNull();
   });
 });
 
 describe("<ProfileHead /> while editing", () => {
-  const editName = () => screen.getByRole("button", { name: "Edit display name" });
+  const editName = () => screen.getByRole("button", { name: "Edit name" });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
   it("opens on the name, selected, and holds Cancel and the field while Save runs", async () => {

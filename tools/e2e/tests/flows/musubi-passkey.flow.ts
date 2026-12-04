@@ -1298,7 +1298,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const newDisplayName = "Ada Lovelace E2E";
   const listsBeforeRename = flow.count("GET osn-api /profiles/list 200");
   await flow.step("Settings → Profile: change the display name", async () => {
-    await page.getByRole("button", { name: "Edit display name" }).click();
+    await page.getByRole("button", { name: "Edit name", exact: true }).click();
     const field = page.getByRole("textbox", { name: "Display name" });
     await expect(field).toHaveValue(ada.name);
     await field.fill(newDisplayName);
