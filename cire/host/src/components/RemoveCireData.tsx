@@ -23,9 +23,11 @@ import {
 import {
   beginRemovalConfirmation,
   forgetRemoval,
+  type GuestPlan,
   keepAnswers,
   keptAnswers,
   keptCode,
+  loadGuestPlan,
   loadRemovalPlan,
   type KeptAnswers,
   type RemovalAction,
@@ -35,6 +37,7 @@ import {
   type RemovalRole,
   type RemovalWedding,
   removeCireData,
+  removeGuestLinks,
 } from "../lib/account-removal";
 import { isAuthExpired, navigateTo, redirectToLogin } from "../lib/api";
 import { serializeRoute } from "../lib/dashboard-route";
@@ -50,6 +53,9 @@ type Phase =
   | { readonly kind: "leaving" }
   /** The removal runs: `rounds` calls answered "not finished" so far. */
   | { readonly kind: "removing"; readonly rounds: number; readonly waiting: boolean };
+
+/** What the guest part is doing: its own press, apart from the host's. */
+type GuestPhase = "ready" | "leaving" | "removing" | "done";
 
 /** The line about the whole screen, beside its buttons. */
 interface Line {
@@ -99,6 +105,14 @@ const ACTION_FAILURE = {
 
 const PARTLY_DONE = "Part of your data is removed already.";
 
+/** The muted line under the heading, by step, once the screen has a guest part. */
+const BOTH_PARTS = {
+  first:
+    "Keep your Musubi account and remove your Cire data as a guest, as a host, or both. Each part says what goes. Confirm on Musubi before either removes anything.",
+  confirmed:
+    "Confirmed on Musubi, so both lists cover every profile of your account. Remove your data as a guest, as a host, or both, within 5 minutes of confirming.",
+} as const;
+
 const failureOf = (err: unknown): RemovalFailure =>
   err instanceof RemovalError ? err.reason : "server";
 
@@ -133,6 +147,8 @@ const nameClass =
 const LIVE_ROW = `${cardClass({ padding: "sm" })} gap-2`;
 const GONE_ROW = `${cardClass({ padding: "sm", fill: "none" })} gap-2`;
 
+const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
+
 export interface RemoveCireDataProps {
   /** The code Musubi sent the person back with, read from the address on load. */
   code?: string;
@@ -154,6 +170,10 @@ export interface RemoveCireDataProps {
 
 /**
  * "Remove my Cire data": a host leaves Cire and keeps their Musubi account.
+ * A person whose account is linked to guest seats sees a guest part first,
+ * with its own button, which removes those links and the "signed in" note on
+ * the replies the seats sent, and nothing of the host's: the confirmation is
+ * shared, the removals are not, and the first to run spends it.
  *
  * The screen lists every wedding the person holds a seat on and what removal
  * does to each, takes an answer for each wedding they alone own, sends them to
@@ -178,7 +198,7 @@ export interface RemoveCireDataProps {
  */
 export default function RemoveCireData(props: RemoveCireDataProps) {
   const { authFetch } = useAuth();
-  const ids = { what: createUniqueId(), weddings: createUniqueId() };
+  const ids = { what: createUniqueId(), weddings: createUniqueId(), guest: createUniqueId() };
 
   // Read once, on the way in: the code the address carried, else the one kept
   // before the address lost it (a reload, a visit to a wedding and back).
@@ -191,8 +211,12 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   /** The weddings marked for a payout account to hand over, by id. */
   const [heldMarks, setHeldMarks] = createSignal<ReadonlySet<string>>(new Set());
   const [line, setLine] = createSignal<Line | null>(null);
+  const [guest, setGuest] = createSignal<GuestPlan | null>(null);
+  const [guestPhase, setGuestPhase] = createSignal<GuestPhase>("ready");
+  const [guestLine, setGuestLine] = createSignal<Line | null>(null);
 
   let root: HTMLDivElement | undefined;
+  let guestHeading: HTMLHeadingElement | undefined;
   let disposed = false;
   let waitTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
@@ -203,7 +227,18 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   const confirmed = () => plan()?.confirmed === true && code() !== null;
   const actions = () => plan()?.openActions ?? [];
   const weddings = () => plan()?.weddings ?? [];
-  const busy = () => phase().kind === "leaving" || phase().kind === "removing";
+  const busy = () =>
+    phase().kind === "leaving" ||
+    phase().kind === "removing" ||
+    guestPhase() === "leaving" ||
+    guestPhase() === "removing";
+
+  const guestRows = () => guest()?.weddings ?? [];
+  const guestMore = () => guest()?.more ?? 0;
+  const guestDone = () => guestPhase() === "done";
+  /** A part shows only where there is something to remove, or once it has removed it. */
+  const hasGuest = () => guestRows().length > 0 || guestMore() > 0 || guestDone();
+  const guestConfirmed = () => guest()?.confirmed === true && code() !== null;
   const loadFailure = (): RemovalFailure | null => {
     const current = phase();
     return current.kind === "failed" ? current.reason : null;
@@ -339,9 +374,13 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     setPhase({ kind: "loading" });
     const asked = code();
     try {
-      const next = await loadRemovalPlan(authFetch, asked ?? undefined);
+      const [next, nextGuest] = await Promise.all([
+        loadRemovalPlan(authFetch, asked ?? undefined),
+        loadGuestPlan(authFetch, asked ?? undefined),
+      ]);
       if (disposed) return;
       batch(() => {
+        setGuest(nextGuest);
         if (asked !== null && !next.confirmed) {
           dropCode();
           if (line() === null) {
@@ -359,28 +398,95 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
 
   onMount(() => void load(keptAnswers()));
 
-  /** Step one: keep the answers, ask for a confirmation, go to Musubi. */
-  async function toMusubi() {
-    if (phase().kind !== "ready") return;
-    if (markMissing("missing")) return haptic("reject");
-    setLine(null);
+  /**
+   * Keeps the answers, asks for a confirmation and sends the tab to Musubi;
+   * the pressed button stays busy until it has gone. Answers why it could not.
+   */
+  async function leaveForMusubi(): Promise<RemovalFailure | null> {
     keep();
-    setPhase({ kind: "leaving" });
     try {
       const url = await beginRemovalConfirmation(authFetch);
-      if (disposed) return;
+      if (disposed) return null;
       if (!/^https?:\/\//i.test(url)) throw new RemovalError("server");
-      // The tab leaves for Musubi; the button stays busy until it has.
       navigateTo(url);
+      return null;
+    } catch (err) {
+      if (isAuthExpired(err)) {
+        redirectToLogin();
+        return null;
+      }
+      if (disposed) return null;
+      haptic("reject");
+      return failureOf(err);
+    }
+  }
+
+  /** Step one: keep the answers, ask for a confirmation, go to Musubi. */
+  async function toMusubi() {
+    if (phase().kind !== "ready" || busy()) return;
+    if (markMissing("missing")) return haptic("reject");
+    setLine(null);
+    setPhase({ kind: "leaving" });
+    const failed = await leaveForMusubi();
+    if (failed === null) return;
+    batch(() => {
+      setPhase({ kind: "ready" });
+      setLine({ kind: "failure", tone: "danger", text: ACTION_FAILURE[failed] });
+    });
+  }
+
+  /** The guest part's step one: the same confirmation, with no host answer asked for. */
+  async function guestToMusubi() {
+    if (phase().kind !== "ready" || busy()) return;
+    setGuestLine(null);
+    setGuestPhase("leaving");
+    const failed = await leaveForMusubi();
+    if (failed === null) return;
+    batch(() => {
+      setGuestPhase("ready");
+      setGuestLine({ kind: "failure", tone: "danger", text: ACTION_FAILURE[failed] });
+    });
+  }
+
+  /**
+   * The guest part's step two: removes the account's guest links. Done, the
+   * code is spent (cire/api clears its cookie), so it is forgotten, the host
+   * answers kept, and the lists are read again for the signed-in profile. A
+   * refused confirmation goes the same way, with the line saying so.
+   */
+  async function removeGuest() {
+    const current = code();
+    if (phase().kind !== "ready" || busy() || current === null) return;
+    setGuestLine(null);
+    setGuestPhase("removing");
+    try {
+      await removeGuestLinks(authFetch, current);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       if (disposed) return;
       haptic("reject");
+      const reason = failureOf(err);
+      const expired = reason === "confirmation_required";
       batch(() => {
-        setPhase({ kind: "ready" });
-        setLine({ kind: "failure", tone: "danger", text: ACTION_FAILURE[failureOf(err)] });
+        setGuestPhase("ready");
+        setGuestLine({
+          kind: expired ? "expired" : "failure",
+          tone: expired ? "warn" : "danger",
+          text: ACTION_FAILURE[reason],
+        });
+        if (expired) dropCode();
       });
+      if (expired) void load(keptAnswers());
+      return;
     }
+    if (disposed) return;
+    haptic("commit");
+    batch(() => {
+      setGuestPhase("done");
+      dropCode();
+    });
+    queueMicrotask(() => guestHeading?.focus());
+    void load(keptAnswers());
   }
 
   /** Waits out the limiter between two rounds; false if the screen went meanwhile. */
@@ -413,7 +519,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   /** Step two: remove, calling again for as long as the answer is "not finished". */
   async function remove() {
     const current = code();
-    if (phase().kind !== "ready" || current === null) return;
+    if (phase().kind !== "ready" || busy() || current === null) return;
     if (markMissing("missing")) return haptic("reject");
     // A wedding the list marks as holding a payout account is still sent: the
     // mark can be stale, and the API's `holds_payout_account` refusal decides.
@@ -541,15 +647,125 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
           Remove your Cire data
         </h2>
         <p class="font-body text-text-muted text-ui-base leading-ui-normal max-w-prose">
-          {confirmed()
-            ? "Leave Cire as a host and keep your Musubi account. Check the list once more, now that it covers every profile of your account, then remove your data."
-            : "Leave Cire as a host and keep your Musubi account. Check what happens to each wedding, answer for any that only you own, then confirm on Musubi."}
+          {hasGuest() && !guestDone()
+            ? BOTH_PARTS[confirmed() ? "confirmed" : "first"]
+            : confirmed()
+              ? "Leave Cire as a host and keep your Musubi account. Check the list once more, now that it covers every profile of your account, then remove your data."
+              : "Leave Cire as a host and keep your Musubi account. Check what happens to each wedding, answer for any that only you own, then confirm on Musubi."}
         </p>
       </header>
 
+      <Show when={hasGuest()}>
+        <section
+          aria-labelledby={ids.guest}
+          class="border-border flex flex-col gap-4 border-b pb-6"
+          data-guest-removal
+        >
+          <div class="flex flex-col gap-1">
+            <h3
+              id={ids.guest}
+              ref={guestHeading}
+              tabindex={-1}
+              class="font-display text-text text-ui-md leading-ui-tight font-light"
+            >
+              Your guest invitations
+            </h3>
+            <Show when={!guestDone()}>
+              <p class={`${hintClass} max-w-prose`}>
+                {guestConfirmed()
+                  ? "Every invitation linked to a profile of your Musubi account."
+                  : "The invitations linked to the profile you're signed in with. Once you confirm on Musubi, this lists every profile of your account."}
+              </p>
+            </Show>
+          </div>
+
+          <Show
+            when={!guestDone()}
+            fallback={
+              <Notice tone="success" size="sm" class="max-w-prose">
+                Your guest links are removed. Your Musubi account stays, and so does anything you
+                host.
+              </Notice>
+            }
+          >
+            <ul class={`${textClass} flex max-w-prose list-disc flex-col gap-1.5 pl-5`}>
+              <li>
+                The link between each invitation listed here and your Musubi account goes, so your
+                account no longer shows those invitations.
+              </li>
+              <li>Replies you sent lose the note that you were signed in.</li>
+              <li>
+                Your household's replies, names and notes stay with the wedding. To change them, ask
+                the couple.
+              </li>
+              <li>You stay signed in to Cire, and keep any wedding you host.</li>
+            </ul>
+
+            <ul class="flex flex-col gap-2" inert={busy()}>
+              <For each={guestRows()}>
+                {(invitation) => (
+                  <li class={LIVE_ROW}>
+                    <p class={nameClass}>{invitation.name}</p>
+                    <p class={hintClass}>
+                      Linked to <span data-numeric>{invitation.seats}</span>{" "}
+                      {plural(invitation.seats, "guest", "guests")} here
+                    </p>
+                  </li>
+                )}
+              </For>
+            </ul>
+            <Show when={guestMore() > 0}>
+              <p class={hintClass}>
+                And <span data-numeric>{guestMore()}</span> more{" "}
+                {plural(
+                  guestMore(),
+                  "invitation not listed here. Its link goes too.",
+                  "invitations not listed here. Their links go too.",
+                )}
+              </p>
+            </Show>
+
+            <div class="flex flex-col items-start gap-3">
+              <Show when={guestLine()} keyed>
+                {(current) => (
+                  <Notice tone={current.tone} size="sm" alert class="max-w-prose">
+                    {current.text}
+                  </Notice>
+                )}
+              </Show>
+              <Show
+                when={guestConfirmed()}
+                fallback={
+                  <Button
+                    variant="primary"
+                    aria-label={
+                      guestPhase() === "leaving"
+                        ? undefined
+                        : "Confirm on Musubi to remove your guest links"
+                    }
+                    aria-disabled={busy() || phase().kind === "loading" ? "true" : undefined}
+                    onClick={() => void guestToMusubi()}
+                  >
+                    {guestPhase() === "leaving" ? "Going to Musubi…" : "Confirm on Musubi"}
+                  </Button>
+                }
+              >
+                <Button
+                  variant="danger"
+                  aria-disabled={busy() || phase().kind === "loading" ? "true" : undefined}
+                  onClick={() => void removeGuest()}
+                >
+                  {guestPhase() === "removing" ? "Removing…" : "Remove my guest links"}
+                </Button>
+              </Show>
+            </div>
+          </Show>
+        </section>
+      </Show>
+
       <section aria-labelledby={ids.what} class={`${cardClass({ padding: "lg" })} gap-3`}>
         <h3 id={ids.what} class="font-display text-text text-ui-md leading-ui-tight font-light">
-          What happens
+          {hasGuest() ? "What happens as a host" : "What happens"}
         </h3>
         <ul class={`${textClass} flex max-w-prose list-disc flex-col gap-1.5 pl-5`}>
           <li>
@@ -565,8 +781,13 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
             weddings.
           </li>
           <li>
-            Your Musubi account stays. So do the guest invitations linked to it and any vendor
-            listing you claimed.
+            <Show
+              when={hasGuest() && !guestDone()}
+              fallback="Your Musubi account stays. So do the guest invitations linked to it and any vendor listing you claimed."
+            >
+              Your Musubi account stays, and so does any vendor listing you claimed. So do the guest
+              invitations linked to it: remove those links under Your guest invitations.
+            </Show>
           </li>
           <li>You can't undo this.</li>
         </ul>
