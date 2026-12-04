@@ -26,7 +26,7 @@ const PURPOSE_COPY = {
     app: "Cire",
     heading: "Remove your Cire data",
     asks: "Cire asks you to confirm it's you before it removes your data there. Confirming removes nothing yet: you finish on Cire.",
-    does: "On Cire, you then unlink your guest invitations, leave the weddings you host and sign out, or both. Your Musubi account stays.",
+    does: "On Cire, you then remove your guest links, or leave the weddings you host and sign out, or both. Your Musubi account stays.",
     sheetTitle: "Remove your Cire data?",
     sheetReason: "Cire asks Musubi to confirm it's you before it removes your data.",
   },
