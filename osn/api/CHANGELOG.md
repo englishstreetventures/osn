@@ -1,5 +1,11 @@
 # @osn/osn
 
+## 3.60.3
+
+### Patch Changes
+
+- 4ab5c1f: The auth store test checks for the birthdate without the random digests and expiry, so a digest that holds `1990` no longer fails it.
+
 ## 3.60.2
 
 ### Patch Changes
