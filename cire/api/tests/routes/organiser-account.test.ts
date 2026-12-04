@@ -1672,6 +1672,25 @@ describe("a guest's removal of their Cire data: what it removes", () => {
     expect(linksLeft(h.db)).toEqual(["gst_o"]);
   });
 
+  it("F16: an account with no links writes no record, so a record store that is down refuses nothing", async () => {
+    const h = await guestSetup({ deletionRecords: missingDeletionRecordStore() });
+    h.db
+      .delete(guestAccountLinks)
+      .where(inArray(guestAccountLinks.guestId, ["gst_p", "gst_p2", "gst_p2_stale", "gst_gone"]))
+      .run();
+    const none = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "none" });
+
+    const res = await removeGuestLinks(h, await confirmation(h));
+
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 200,
+      body: { removedLinks: 0, clearedReplies: 0 },
+    });
+    expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "none" })).toBe(
+      none + 1,
+    );
+  });
+
   it("F18: a host who is also a guest keeps their organiser session, every seat and every wedding", async () => {
     const h = await guestSetup();
     const res = await removeGuestLinks(h, await confirmation(h));
@@ -1698,6 +1717,18 @@ describe("a guest's removal of their Cire data: the preview", () => {
         confirmed: false,
       },
     });
+    // No body at all, or the confirmation cookie without a code, reads the
+    // same: osn-api is asked only when there is a code to verify.
+    const removal = await confirmation(h);
+    for (const again of [
+      await call(h, "POST", "/account/guest-removal/preview", { removal: null }),
+      await guestPreview(h, removal, {}),
+    ]) {
+      expect({ status: again.status, body: await jsonBody(again) }).toEqual({
+        status: 200,
+        body: { weddings: [{ name: "Theirs", seats: 1 }], more: 0, confirmed: false },
+      });
+    }
     expect(h.log.verified).toEqual([]);
   });
 
@@ -1849,6 +1880,24 @@ describe("a guest's removal of their Cire data: the routes' shared refusals", ()
       status: 500,
       body: { error: "Internal error" },
     });
+  });
+
+  it("F37: a fault reading the links before the record answers 500, counted as an error, and keeps the confirmation", async () => {
+    const h = await guestSetup();
+    const cookie = await confirmation(h);
+    const before = await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "error" });
+    h.db.run(sql`DROP TABLE guest_account_links`);
+
+    const res = await removeGuestLinks(h, cookie);
+
+    expect({ status: res.status, body: await jsonBody(res) }).toEqual({
+      status: 500,
+      body: { error: "Internal error" },
+    });
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(await counterValue(CIRE_METRICS.guestRemovalRequests, { result: "error" })).toBe(
+      before + 1,
+    );
   });
 
   it("F38: on an https tier the guest removal clears __Host-cire_removal", async () => {
