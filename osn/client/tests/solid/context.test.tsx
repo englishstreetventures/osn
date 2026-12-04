@@ -171,6 +171,8 @@ function listingRuntime(
     failFirstLoad?: boolean;
     /** What `updateProfile` answers; never, when not given. */
     update?: (profileId: string, patch: { displayName: string }) => Effect.Effect<unknown, unknown>;
+    /** What `createProfile` answers; never, when not given. */
+    create?: (handle: string, displayName?: string) => Effect.Effect<unknown, unknown>;
   } = {},
 ) {
   const listeners = new Set<(change: SessionChange) => void>();
@@ -208,6 +210,8 @@ function listingRuntime(
     listProfiles,
     updateProfile: (profileId: string, patch: { displayName: string }) =>
       options.update ? options.update(profileId, patch) : Effect.never,
+    createProfile: (handle: string, displayName?: string) =>
+      options.create ? options.create(handle, displayName) : Effect.never,
     getActiveProfile: () => Effect.succeed(alice.id),
   } as unknown as OsnAuthService;
   const runtime: OsnAuthRuntime = {
@@ -829,6 +833,52 @@ describe("updateProfile", () => {
     });
     await settle();
     expect(listProfiles).toHaveBeenCalledTimes(3);
+    dispose();
+  });
+});
+
+describe("createProfile", () => {
+  it("lists again when osn-api refuses it at the account's cap, and not for another refusal", async () => {
+    const atCap = new ProfileManagementError({
+      cause: "PLANTED",
+      status: 400,
+      code: "profile_limit_reached",
+    });
+    const taken = new ProfileManagementError({
+      cause: "PLANTED",
+      status: 400,
+      code: "invalid_request",
+    });
+    const limited = new ProfileManagementError({
+      cause: "PLANTED",
+      status: 429,
+      code: "rate_limited",
+    });
+    const failures = [atCap, taken, limited];
+    const { runtime, listProfiles } = listingRuntime(
+      [
+        // Listed before the account reached its cap: it still offers a create.
+        () => Effect.succeed(listed(alice)),
+        () => Effect.succeed({ profiles: [alice], maxProfiles: 1 }),
+      ],
+      { create: () => Effect.fail(failures.shift()) },
+    );
+    const { auth, dispose } = mount(runtime);
+    await settle();
+    expect(auth().maxProfiles()).toBe(5);
+
+    // At the cap: the list is read again, so the page holds the account's own
+    // cap, and the create's own error still reaches the caller.
+    await expect(auth().createProfile("bob")).rejects.toBe(atCap);
+    expect(listProfiles).toHaveBeenCalledTimes(2);
+    expect(auth().maxProfiles()).toBe(1);
+    expect(auth().profiles()).toEqual([alice]);
+
+    // A taken handle and a rate limit say nothing about the list.
+    await expect(auth().createProfile("bob")).rejects.toBe(taken);
+    await expect(auth().createProfile("bob")).rejects.toBe(limited);
+    await settle();
+    expect(listProfiles).toHaveBeenCalledTimes(2);
     dispose();
   });
 });

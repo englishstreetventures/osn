@@ -95,6 +95,13 @@ interface AuthContextValue {
    */
   refreshHeldSession: () => Promise<HeldSession>;
   switchProfile: (profileId: string) => Promise<{ session: Session; profile: PublicProfile }>;
+  /**
+   * Makes a profile, then lists the profiles again. A create osn-api refuses at
+   * the account's cap (`profile_limit_reached`) lists them again too before it
+   * rejects, so a list read before the account reached its cap (in another tab
+   * or on another device) gives way to one that carries the cap; any other
+   * refusal lists nothing.
+   */
   createProfile: (handle: string, displayName?: string) => Promise<PublicProfile>;
   /**
    * Changes a profile's display name and writes osn-api's answer into
@@ -351,9 +358,16 @@ export function AuthProvider(props: AuthProviderProps) {
   };
 
   const createProfile = async (handle: string, displayName?: string) => {
-    const profile = await run(
-      Effect.flatMap(OsnAuth, (auth) => auth.createProfile(handle, displayName)),
-    );
+    let profile: PublicProfile;
+    try {
+      profile = await run(
+        Effect.flatMap(OsnAuth, (auth) => auth.createProfile(handle, displayName)),
+      );
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code === "profile_limit_reached") await refetchProfiles();
+      throw err;
+    }
     await refetchProfiles();
     return profile;
   };

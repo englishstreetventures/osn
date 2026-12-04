@@ -1012,10 +1012,10 @@ export async function removalSheetSurfaces(flow: Flow, page: Page, sheet: Locato
 
 /**
  * `/privacy` and `/terms`: the page head and the body, on Musubi's scale.
- * `/privacy` is a page load; `/terms` is reached inside the app, as the
- * router's own move to a new address, so the pair lists the profiles once.
- * Each signed-in page load lists them, and `musubi-passkey` keeps its lists
- * to eight of the run's ten a minute.
+ * Each is reached inside the app, as the router's own move to a new address,
+ * so neither lists the profiles. Each signed-in page load lists them, and
+ * `musubi-passkey` keeps its lists to eight of the run's ten a minute. A legal
+ * route's deep link is `musubi-passkey`'s terms tab, opened signed out.
  */
 async function legal(flow: Flow, page: Page): Promise<void> {
   for (const [view, title] of [
@@ -1024,14 +1024,10 @@ async function legal(flow: Flow, page: Page): Promise<void> {
   ] as const) {
     const heading = page.getByRole("heading", { level: 1, name: title });
     await flow.step(`surfaces: open /${view}`, async () => {
-      if (view === "privacy") {
-        await page.goto(`${ORIGINS.musubi}/${view}`);
-      } else {
-        await page.evaluate((path) => {
-          history.pushState(null, "", path);
-          dispatchEvent(new PopStateEvent("popstate"));
-        }, `/${view}`);
-      }
+      await page.evaluate((path) => {
+        history.pushState(null, "", path);
+        dispatchEvent(new PopStateEvent("popstate"));
+      }, `/${view}`);
       await at(page, DESKTOP, "light");
       await expect(heading).toBeVisible();
     });
