@@ -856,6 +856,40 @@ its three motions that are not a colour or opacity change.
   that reaches it;
   `musubi-passkey` reaches a cap of two on the real stack;
   `tests/App.profile-sheet-load-failure.browser.test.tsx` the failed load.
+- **Settings' profile head** (`ProfileHead.tsx`), the first row of Settings →
+  Profile's card: the profile in use's 64px avatar, its name at
+  `text-title` and 500 (breaking inside a word, so a 100-character name stays
+  in the card) and its handle under it in `text-meta`, and at the row's end
+  "Edit name" (`outline`, `sm`, `max-md:h-10`, named "Edit display name"),
+  which changes the display name where it is shown, as a passkey's rename
+  does on the Security tab. The owner chose this ("A In place") over a
+  Display name field above the handle and over a sheet, on #2624
+  (2026-12-02). "Edit name" shows only while the account's list holds the
+  profile in use, since a field opened with no name to start from would clear
+  it on Save, and is disabled while a profile switch runs. Pressed, the name
+  and handle give way to a form: an `Input` at `size="sm"` (named "Display
+  name", `maxlength` 100) holding the name, focused and selected, with Save
+  (`outline`) and Cancel (`ghost`), both `sm` and `max-md:h-10`, beside it
+  from `md` and under the handle below it; the avatar stays, at the top of
+  the row. Save submits the form, so an Enter that ends an input method's
+  composition only commits it; Escape and Cancel close the field, and focus
+  goes back to "Edit name". The name goes trimmed. One unchanged closes the
+  field and sends nothing; one still over 100 characters (a name saved before
+  the limit) says "Use 100 characters or fewer." under the field, tied to it
+  and marked invalid, and sends nothing. While the change runs Save is busy
+  ("Saving…"), Cancel disabled and the field read-only. It lands as the toast
+  "Display name updated", the field closed and the new name in the head, the
+  rail's account trigger, both shells' menus and Settings' profiles at once.
+  A refusal keeps the field and what was typed, and puts its line under the
+  field (§Empty states and failed loads, A failed action): "Couldn't save
+  your display name." then the copy map's sentence for a form of details. A
+  switch to another profile closes the field, and a change that answers after
+  one says nothing here. The copy is the owner's ("Keep all", #2624). No hint
+  line: an empty name clears it, and the head then shows the handle.
+  `tests/App.profiles.browser.test.tsx` holds the change, Cancel and Escape
+  and the switch's hold at 390 and 1440px and shoots the field and the saved
+  name in both schemes; `tests/components/ProfileHead.test.tsx` the
+  refusals; `musubi-passkey` the change on the real stack.
 - **Settings' profiles** (`ProfilesSection.tsx`), in Settings → Profile's card
   under the handle, as a section of its own (a hairline above, 16px, a
   `text-title` heading at 500, a `text-body` line in the secondary ink): every
@@ -1362,6 +1396,10 @@ the step-up sheet, "Generate a new set?", "Leave without saving your codes?" and
     sheet's words, and the dialog stays open, keeping what was typed; the
     organisation forms read the map's sentence for a form of details
     ("Check the details you entered and try again.");
+  - a change made in place (Settings' profile head's name) under its field,
+    8px down and tied to it, the field kept open with what was typed, as
+    `@osn/auth-ui`'s passkey rename does (`osn/auth-ui/DESIGN.md` §7); it
+    reads the map's sentence for a form of details;
   - Decline's in its card, above the button, and Download my data's and
     Send me a link's above the pair, 12px from each;
   - the account menu's (a profile switch, Sign out, the create-profile
@@ -1522,8 +1560,9 @@ everywhere else" ("Signing out…"), Download my data ("Downloading…"), Send m
 it's you" ("Confirming…", then "Taking you back…" while the tab leaves), Keep my account
 ("Restoring…"), `/authorize`'s Back to <app> on the deletion window ("Taking you
 back…"), an organisation's Decline ("Declining…") and the Delete in
-its confirmation dialog ("Deleting…"), and "Delete profile" in Settings'
-profiles' confirmation ("Deleting…"). The
+its confirmation dialog ("Deleting…"), "Delete profile" in Settings'
+profiles' confirmation ("Deleting…"), and Save on Settings' profile head
+("Saving…"). The
 rail's results panel shows the same words as text, since
 a listbox option holds no button (`SearchResultRows.tsx`). The auth views' are
 in `osn/auth-ui/DESIGN.md` §6.

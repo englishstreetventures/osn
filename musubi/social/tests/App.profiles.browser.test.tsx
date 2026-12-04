@@ -45,12 +45,14 @@ const control = vi.hoisted(() => ({
   created: [] as [string, string | undefined][],
   switched: [] as string[],
   deleted: [] as string[],
+  /** Each display-name change asked: the profile and the name sent. */
+  renamed: [] as [string, string][],
   refetches: 0,
   /** When set, `deleteProfile` rejects with it. */
   deleteFails: null as unknown,
   /** When set, `createProfile` rejects with it. */
   createFails: null as unknown,
-  /** When true, `createProfile` and `deleteProfile` wait on `release`. */
+  /** When true, `createProfile`, `updateProfile` and `deleteProfile` wait on `release`. */
   hold: false,
   release: null as null | (() => void),
   /** When set, `switchProfile` waits on it. */
@@ -130,6 +132,24 @@ vi.mock("@osn/client/solid", async () => {
         const land = () => {
           setProfiles([...profiles(), made]);
           return made;
+        };
+        if (!control.hold) return Promise.resolve(land());
+        return new Promise((resolve) => {
+          control.release = () => resolve(land());
+        });
+      },
+      updateProfile: (id: string, patch: { displayName: string }) => {
+        control.renamed.push([id, patch.displayName]);
+        const land = () => {
+          const name = patch.displayName.trim() || null;
+          setProfiles(
+            profiles().map((p) =>
+              p.id === id
+                ? { id: p.id, handle: p.handle, displayName: name, avatarUrl: p.avatarUrl }
+                : p,
+            ),
+          );
+          return profiles().find((p) => p.id === id);
         };
         if (!control.hold) return Promise.resolve(land());
         return new Promise((resolve) => {
@@ -263,6 +283,7 @@ beforeEach(() => {
   control.created.length = 0;
   control.switched.length = 0;
   control.deleted.length = 0;
+  control.renamed.length = 0;
   control.refetches = 0;
   control.deleteFails = null;
   control.createFails = null;
@@ -952,6 +973,120 @@ describe("an account at its profile cap", () => {
     expect(radioRows()).toHaveLength(3);
     expect(addRow()).toBeNull();
     expect(screen.getByRole("menuitem", { name: capLine(3) })).toBeTruthy();
+  });
+});
+
+describe("Settings' display name", () => {
+  const nameField = () => screen.queryByRole("textbox", { name: "Display name" });
+  const editName = () => screen.getByRole("button", { name: "Edit display name" });
+
+  // The name changes where it is shown, and the page shows the new one
+  // everywhere the account's list reaches, with nothing loaded again: the
+  // card's head, the shell's account trigger and both shells' menus.
+  // The rail's trigger names the profile; the top bar's shows its avatar alone.
+  it.each([
+    ["the rail", "aside", 1440, 900, true],
+    ["the top bar", "header", 390, 844, false],
+  ] as const)(
+    "a saved name shows in Settings and in %s's menu at once",
+    async (_, shell, w, h, named) => {
+      await page.viewport(w, h);
+      renderApp("/settings");
+      await (shell === "header" ? topBarChunks() : railChunks());
+      await profilesSection();
+
+      await userEvent.click(editName());
+      const field = nameField() as HTMLInputElement;
+      // Focus in the field, the name selected, so typing replaces it.
+      expect(document.activeElement).toBe(field);
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, "Alice".length]);
+      await userEvent.fill(field, "Alice Liddell");
+      control.hold = true;
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+      // While it runs: Save busy and named for its wait, Cancel held, the field read-only.
+      const busy = await screen.findByRole("button", { name: "Saving…" });
+      expect(busy.getAttribute("aria-busy")).toBe("true");
+      expect((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled).toBe(
+        true,
+      );
+      expect(field.readOnly).toBe(true);
+      control.release!();
+
+      await waitFor(() => expect(nameField()).toBeNull());
+      expect(control.renamed).toEqual([[ALICE.id, "Alice Liddell"]]);
+      expect(screen.getAllByText("Display name updated").length).toBeGreaterThan(0);
+      const head = screen.getByRole("main");
+      expect(within(head).getAllByText("Alice Liddell").length).toBeGreaterThan(0);
+      // Focus back on the control that opened the field.
+      await waitFor(() => expect(document.activeElement).toBe(editName()));
+
+      expect(trigger(shell)!.textContent!.includes("Alice Liddell")).toBe(named);
+      await openAnyMenu(shell);
+      const row = radioRows().find(
+        (r) => r.textContent?.includes("@alice") && !r.textContent?.includes("_work"),
+      );
+      expect(row?.textContent).toContain("Alice Liddell");
+      expect(control.refetches).toBe(0);
+    },
+  );
+
+  it("Cancel and Escape close the field, keep the name, and send nothing", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    await profilesSection();
+
+    await userEvent.click(editName());
+    await userEvent.fill(nameField()!, "Not kept");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(nameField()).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(editName()));
+
+    await userEvent.click(editName());
+    await userEvent.fill(nameField()!, "Not kept either");
+    await userEvent.keyboard("{Escape}");
+    expect(nameField()).toBeNull();
+
+    expect(control.renamed).toEqual([]);
+    expect(within(screen.getByRole("main")).getAllByText("Alice").length).toBeGreaterThan(0);
+  });
+
+  it("is held while a profile switch runs", async () => {
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    await profilesSection();
+    await openMenu("aside");
+    const work = radioRows().find((r) => r.textContent?.includes("@alice_work"))!;
+    await userEvent.click(work);
+    await waitFor(() => expect(switching()).toBe(true));
+    // The menu may still be closing, which hides the page from the tree.
+    const held = screen.getByRole("button", { name: "Edit display name", hidden: true });
+    expect((held as HTMLButtonElement).disabled).toBe(true);
+    control.heldSwitch?.();
+    await waitFor(() => expect(switching()).toBe(false));
+  });
+
+  it.each([
+    [390, 844, "light"],
+    [390, 844, "dark"],
+    [1440, 900, "light"],
+    [1440, 900, "dark"],
+  ] as const)("shoots the field and the saved name at %ipx, %s", async (width, height, theme) => {
+    document.documentElement.classList.toggle("dark", theme === "dark");
+    await page.viewport(width, height);
+    renderApp("/settings");
+    await (width < 768 ? topBarChunks() : railChunks());
+    await profilesSection();
+    await userEvent.click(editName());
+    await userEvent.fill(nameField()!, "Alice Liddell");
+    await settle();
+    await page.screenshot({ path: `${SHOTS}/display-name-edit-${width}-${theme}.png` });
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(nameField()).toBeNull());
+    await userEvent.hover(screen.getByRole("heading", { level: 1 }));
+    await settle();
+    await page.screenshot({ path: `${SHOTS}/display-name-saved-${width}-${theme}.png` });
   });
 });
 
