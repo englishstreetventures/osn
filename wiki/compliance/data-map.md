@@ -11,6 +11,10 @@ related:
   - "[[cire-auth]]"
   - "[[dpia/cire-guest-data]]"
   - "[[backup-dr]]"
+<<<<<<< HEAD
+=======
+  - "[[billing-api]]"
+>>>>>>> b225db19e (Document the billing Worker and add its changeset)
 last-reviewed: 2026-12-05
 ---
 
@@ -325,6 +329,23 @@ a general-adult-audience wedding page (no signup, no DOB collection). There
 is no direct child-account creation surface. Guest age handling folds into
 the platform-wide age-gate rollout when it lands ([[coppa]]); cire needs
 no gate of its own until then. Light-touch by design.
+
+## Billing (`@musubi/billing-api` — `billing_customers`, `billing_subscriptions`, `billing_grants`, `billing_webhook_events`)
+
+One D1 database for every product's subscriptions, deployed on dev only
+([[billing-api]]). A customer is an organisation, named by its customer
+reference, `<issuer>:<organisation id>`: an opaque id, but personal data where
+the organisation is a sole trader, as a vendor often is. The tables hold no
+name, email, address, tax id, card or amount; Stripe collects those on its own
+Checkout and portal pages.
+
+| Field | Purpose | Lawful basis | Retention | Recipients | System page |
+|---|---|---|---|---|---|
+| `billing_customers` (`id`, `customer_ref`, `provider_customer_id`, `trial_used_at`, the pending checkout's session id, plan, currency, nonce and start, the access lease, versions and next boundary, `created_at`) | Ties an organisation to the one Stripe customer made for it, so its checkout and portal reach the right customer, and holds the checkout in progress | Art. 6(1)(b) — contract (the organisation buying a subscription) | While the organisation is a customer; `forget` deletes the Stripe customer first, then this row with the organisation's subscriptions and grants in one batch. No sweep ([[retention]]) | `@musubi/billing-api`; the product asking about its own organisation over the service binding; Stripe holds the customer, with only `metadata[billing_customer]` from us | [[billing-api]], [[billing]] |
+| `billing_subscriptions` (`provider_subscription_id`, `customer_ref`, plan, price, interval, status, currency, period start and end, trial end, past due since, cancel at period end, paid period, fetch and reconcile times) | Answers whether an organisation holds a paid feature from our own database, without a Stripe call per request | Art. 6(1)(b) — contract | As `billing_customers`; deleted by `forget`, and refused for a customer already erased (foreign keys) | `@musubi/billing-api`; the asking product sees its own organisation's `status` and `check` answers | [[billing-api]], [[billing]] |
+| `billing_grants` (`customer_ref`, `feature_id`, `source`, `granted_by`, expiry) | A feature given without a subscription. No call over the binding writes one | Art. 6(1)(b) — contract; Art. 6(1)(f) for an operator's grant (internal audit) | As `billing_customers`; deleted by `forget` | `@musubi/billing-api` only | [[billing]] |
+| `billing_webhook_events` (`event_id`, `type`, `outcome`, the claim's lease, received at) | Stops a Stripe event applying twice. No payload, no customer | Art. 6(1)(f) — legitimate interest in applying each payment event once | 30 days: the 15-minute cron prunes older claims | `@musubi/billing-api` only | [[billing-api]] |
+| Stripe webhook bodies to `POST /webhook` (not stored) | Keep the tables in step with Stripe. An `invoice.paid` body carries the buyer's name, email and address | Art. 6(1)(b) — contract | None: held in the Worker's memory for the request; the body is never logged, and its customer fields are on the redaction list ([[logging]]) | `@musubi/billing-api` only, transiently | [[billing]] |
 
 ## Observability (`@shared/observability` → Cloudflare; Grafana Cloud for Bun processes only)
 
