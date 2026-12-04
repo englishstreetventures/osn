@@ -67,14 +67,13 @@ describe("the portal's scrollbar gutter", () => {
   });
 
   it("cancels the lock's padding only where the browser has a gutter", () => {
-    const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
-    const guarded = (list: CSSRuleList | CSSRule[]): boolean =>
-      [...list].some((rule) => {
+    const guarded = (list: CSSRuleList): boolean =>
+      Array.from(list).some((rule) => {
         if (
           rule instanceof CSSSupportsRule &&
           /scrollbar-gutter:\s*stable/.test(rule.conditionText)
         ) {
-          return [...rule.cssRules].some(
+          return Array.from(rule.cssRules).some(
             (inner) =>
               inner instanceof CSSStyleRule &&
               inner.selectorText === "html" &&
@@ -84,7 +83,7 @@ describe("the portal's scrollbar gutter", () => {
         }
         return "cssRules" in rule && guarded((rule as CSSGroupingRule).cssRules);
       });
-    expect(guarded(rules)).toBe(true);
+    expect(Array.from(document.styleSheets).some((sheet) => guarded(sheet.cssRules))).toBe(true);
   });
 });
 
