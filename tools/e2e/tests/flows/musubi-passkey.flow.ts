@@ -764,11 +764,6 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     flow.count("POST osn-api /profiles/create 400"),
   );
   flow.check(
-    "past the cap: the refusal lists no profiles",
-    0,
-    flow.count("GET osn-api /profiles/list 200") - listsBeforeRefusal,
-  );
-  flow.check(
     "past the cap: the account still holds one profile",
     1,
     queryOne<{ n: number }>(
@@ -788,6 +783,14 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(toast(`Profile @${second.handle} created`)).toBeVisible();
     await expect(createSheet).toHaveCount(0);
   });
+  // The create lists the profiles before its toast shows, so every list the
+  // two presses started has answered: the made profile's, and none for the
+  // refusal.
+  flow.check(
+    "a refused create and a made one list the profiles once between them",
+    1,
+    flow.count("GET osn-api /profiles/list 200") - listsBeforeRefusal,
+  );
   flow.check(
     "the account holds both profiles",
     `${ada.handle} ${second.handle}`,

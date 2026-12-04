@@ -163,7 +163,7 @@ export function createProfileRoutes(
           // and `AuthError` with the same 400. An account at its cap arrives
           // as `profile_limit_reached`, checked before whether the handle is
           // taken, so at the cap that is the answer for any well-formed,
-          // unreserved handle.
+          // unreserved handle and valid display name.
           400: errorResponse,
           401: errorResponse,
           429: errorResponse,

@@ -153,22 +153,26 @@ describe("profile routes", () => {
     // A list read before the cap was reached still offers to add a profile;
     // the answer says why, whatever handle was sent: told "taken", the person
     // would change the handle and be refused again.
-    it("answers a create past the account's cap with 400 profile_limit_reached, for a free handle and a taken one, and makes no profile", async () => {
+    it("answers a create at or past the account's cap with 400 profile_limit_reached, for a free handle and a taken one, and makes no profile", async () => {
       await getAccessToken("pcother@test.com", "pcother");
       const at = await getAccessToken("pccap@test.com", "pccap");
-      await Effect.runPromise(
-        Effect.gen(function* () {
-          const { db } = yield* Db;
-          yield* Effect.promise(() =>
-            db.update(accounts).set({ maxProfiles: 1 }).where(eq(accounts.email, "pccap@test.com")),
-          );
-        }).pipe(Effect.provide(layer)),
-      );
+      expect((await create(at, "pccap_two")).status).toBe(201);
 
-      for (const handle of ["pccap_alt", "pcother"]) {
-        const res = await create(at, handle);
-        expect(res.status).toBe(400);
-        expect(await res.json()).toEqual({ error: "profile_limit_reached" });
+      // Two profiles: at a cap of two, and past a cap lowered to one.
+      for (const maxProfiles of [2, 1]) {
+        await Effect.runPromise(
+          Effect.gen(function* () {
+            const { db } = yield* Db;
+            yield* Effect.promise(() =>
+              db.update(accounts).set({ maxProfiles }).where(eq(accounts.email, "pccap@test.com")),
+            );
+          }).pipe(Effect.provide(layer)),
+        );
+        for (const handle of ["pccap_alt", "pcother"]) {
+          const res = await create(at, handle);
+          expect(res.status).toBe(400);
+          expect(await res.json()).toEqual({ error: "profile_limit_reached" });
+        }
       }
       const made = await Effect.runPromise(
         auth.findProfileByHandle("pccap_alt").pipe(Effect.provide(layer)),

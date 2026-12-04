@@ -1027,8 +1027,8 @@ typed.
   the same words for every one. The field is `aria-invalid` only when the
   input was the problem — a check this side ran, or a `400` or `422` refusal
   other than the verification check and the account's profile cap — never for
-  a rate limit, an outage, a closed passkey prompt, an unfinished challenge or
-  an account at its cap (`src/error-lines.ts`). A
+  a rate limit, an outage, a closed passkey prompt or an unfinished challenge
+  (`src/error-lines.ts`). A
   field with a hint names both (`Register`'s date of birth: the hint, then the
   under-13 line). Fields tied this way: `SignIn`'s identifier; `Register`'s
   email, handle (the handle-taken line) and date of birth; `RecoveryLoginForm`'s handle or email and recovery

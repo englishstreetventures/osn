@@ -7,9 +7,8 @@ import { describeAuthError, isAuthExpiredError } from "@osn/client";
  * `invalid` sets the field's `aria-invalid`, so a screen reader says "invalid
  * entry" only when the input was the problem — never for a rate limit, an
  * outage, a closed passkey prompt, an unfinished challenge or an account at
- * its profile cap. The line is tied
- * to the field through `aria-describedby` whatever the cause, so the field
- * reads the same words for every one.
+ * its profile cap. The line is tied to the field through `aria-describedby`
+ * whatever the cause, so the field reads the same words for every one.
  */
 export interface FieldError {
   readonly text: string;
