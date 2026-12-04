@@ -12,6 +12,7 @@ import { Skeleton } from "@shared/ui/ui/skeleton";
 import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { openCreateProfile } from "../lib/create-profile";
+import { profileCapLine, useProfileCapReached } from "../lib/profile-cap";
 import { switching } from "../lib/profile-switch";
 import { getTokenClaims } from "../lib/utils";
 import { ProfileAvatar } from "./Avatars";
@@ -20,8 +21,9 @@ import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
 /**
  * Settings → Profile's list of the account's profiles: each in a row, the one
  * in use marked "Active", every other one with Delete; then "Add a profile",
- * which opens the create-profile sheet (DESIGN.md §Layout, Settings'
- * profiles).
+ * which opens the create-profile sheet, or, for an account at the cap osn-api
+ * sent with its list, a line saying it has reached its limit (DESIGN.md
+ * §Layout, Settings' profiles).
  *
  * The profile in use is the provider's active profile, or until that lands
  * the one the access token names. With neither known, no row offers Delete:
@@ -50,6 +52,7 @@ import { ResponsiveDialogContent } from "./ResponsiveDialogContent";
 export function ProfilesSection() {
   const { session, profiles, activeProfileId, deleteProfile, refetchProfiles } = useAuth();
   const all = () => profiles() ?? [];
+  const capReached = useProfileCapReached();
   // `undefined` until the first list lands; `null` when it failed, which the
   // shell's notice says.
   const loading = () => profiles() === undefined;
@@ -142,14 +145,22 @@ export function ProfilesSection() {
           )}
         </For>
       </ul>
-      <Button
-        variant="secondary"
-        size="sm"
-        class="mt-3 max-md:h-10"
-        onClick={() => void openCreateProfile()}
+      <Show
+        when={capReached() !== null}
+        fallback={
+          <Button
+            variant="secondary"
+            size="sm"
+            class="mt-3 max-md:h-10"
+            onClick={() => void openCreateProfile()}
+          >
+            Add a profile
+          </Button>
+        }
       >
-        Add a profile
-      </Button>
+        {/* The section's own intro line, in the secondary ink. */}
+        <p class="text-muted-foreground text-body mt-3">{profileCapLine(capReached()!)}</p>
+      </Show>
 
       <Dialog
         open={confirming()}

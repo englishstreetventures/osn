@@ -1,6 +1,6 @@
 {
   "name": "@shared/crypto",
-  "version": "0.17.7",
+  "version": "0.17.8",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -29,12 +29,12 @@
     "@osn/db": "workspace:*",
     "@shared/observability": "workspace:*",
     "drizzle-orm": "1.0.0-rc.5",
-    "effect": "4.1.4",
-    "jose": "6.2.17"
+    "effect": "4.1.7",
+    "jose": "6.2.18"
   },
   "devDependencies": {
-    "@effect/vitest": "4.1.4",
+    "@effect/vitest": "4.1.7",
     "@shared/typescript-config": "workspace:*",
-    "vitest": "5.0.5"
+    "vitest": "5.1.0"
   }
 }

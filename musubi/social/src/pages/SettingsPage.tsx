@@ -20,6 +20,7 @@ import { SignedOutNote } from "../components/SignedOutNote";
 import { PRODUCT_NAME } from "../lib/auth";
 import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
 import { usePageTitle } from "../lib/page-title";
+import { useProfileCapReached } from "../lib/profile-cap";
 import { getTokenClaims } from "../lib/utils";
 
 // Code-split the Security section so `@simplewebauthn/browser` is only
@@ -51,6 +52,7 @@ function sectionFromHash(hash: string): Section {
 
 export function SettingsPage() {
   const { session, profiles, activeProfileId } = useAuth();
+  const capReached = useProfileCapReached();
   usePageTitle(() => "Settings");
   const location = useLocation();
   const navigate = useNavigate();
@@ -141,8 +143,12 @@ export function SettingsPage() {
       >
         {/* Profile onboarding banner */}
         <div class="mb-4">
-          {/* Its Create profile opens the app's one create-profile sheet. */}
-          <ProfileOnboarding dismissible onCreate={() => void openCreateProfile()} />
+          {/* Its Create profile opens the app's one create-profile sheet. Not
+              at the account's cap: a cap of one would have it offer what the
+              profiles section below says the account cannot have. */}
+          <Show when={capReached() === null}>
+            <ProfileOnboarding dismissible onCreate={() => void openCreateProfile()} />
+          </Show>
         </div>
 
         <SectionTabs

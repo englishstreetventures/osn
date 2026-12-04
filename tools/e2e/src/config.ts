@@ -272,7 +272,7 @@ export const CIRE_OIDC = {
   /**
    * Where Musubi's Connected apps links to remove one's cire data: the
    * organiser portal's removal screen, as the musubi stack's dev seed builds
-   * it (`cireManageDataUrl`, musubi/infra/src/seeds.ts). osn-api answers it
+   * it (`cireManageDataUrl`, musubi/infra/src/manage-data-links.ts). osn-api answers it
    * because the stack gives its osn-api `CIRE_ORGANISER_ORIGIN`, the portal.
    */
   manageDataUrl: `${ORIGINS.cireHost}/#/remove-data`,

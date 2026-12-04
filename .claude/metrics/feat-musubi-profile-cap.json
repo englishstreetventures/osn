@@ -1,0 +1,189 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/musubi-profile-cap",
+    "base_sha": "1857fe59ec468330cbc3dda4410b805b20eb1398",
+    "head_sha": "9812726a75bff94947339153c5513d85ca0c740e",
+    "generated_at": "2026-12-01T07:03:33.972Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2595,
+    "type": null,
+    "labels": [
+      "complexity:5",
+      "product:musubi"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-01T05:05:46.372Z",
+    "last_ts": "2026-12-01T07:03:27.650Z",
+    "span_seconds": 7061,
+    "active_seconds": 3492,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 44.22278440000003,
+    "tokens": {
+      "input": 860,
+      "output": 299513,
+      "thinking": 118151,
+      "cache_write_5m": 1581538,
+      "cache_write_1h": 0,
+      "cache_read": 75803486
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 860,
+          "output": 299513,
+          "thinking": 118151,
+          "cache_write_5m": 1581538,
+          "cache_write_1h": 0,
+          "cache_read": 75803486
+        },
+        "usd_equivalent": 44.22278440000003,
+        "messages": 416
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 860,
+          "output": 299513,
+          "thinking": 118151,
+          "cache_write_5m": 1581538,
+          "cache_write_1h": 0,
+          "cache_read": 75803486
+        },
+        "usd_equivalent": 44.22278440000003,
+        "messages": 416
+      }
+    },
+    "effort": {
+      "high": 142,
+      "xhigh": 274
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 22,
+      "docs": 5,
+      "config": 1,
+      "source": 11
+    },
+    "loc": {
+      "generated": {
+        "added": 18,
+        "deleted": 0
+      },
+      "test": {
+        "added": 392,
+        "deleted": 33
+      },
+      "docs": {
+        "added": 54,
+        "deleted": 13
+      },
+      "config": {
+        "added": 14,
+        "deleted": 1
+      },
+      "source": {
+        "added": 138,
+        "deleted": 31
+      }
+    },
+    "packages": [
+      "musubi/social",
+      "osn/api",
+      "osn/client",
+      "shared/openapi",
+      "tools/e2e",
+      "tools/lab"
+    ],
+    "touches_migration": false,
+    "commits": 3
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 373,
+      "Read": 24,
+      "Skill": 14,
+      "Write": 8,
+      "SubagentHandback": 6,
+      "Edit": 6,
+      "Agent": 5,
+      "Monitor": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 1,
+      "max_edits_one_file": 4
+    },
+    "skills": {
+      "new-feat": 1,
+      "design-system": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "review-performance": 1,
+      "review-security": 1,
+      "review-design": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 416,
+      "with_tools": 412,
+      "with_one_tool": 391,
+      "context_median": 127025,
+      "context_p90": 371073
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 3,
+    "located": 2,
+    "acted_on": 0,
+    "paired": 2,
+    "acted_on_paired": 0,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}

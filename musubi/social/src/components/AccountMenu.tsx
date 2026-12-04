@@ -13,6 +13,7 @@ import {
 import { createMemo, For, type JSX, Show } from "solid-js";
 
 import { openCreateProfile, preloadCreateProfile } from "../lib/create-profile";
+import { profileCapLine, useProfileCapReached } from "../lib/profile-cap";
 import { switching, switchToProfile } from "../lib/profile-switch";
 import { signOut } from "../lib/sign-out";
 import { getTokenClaims } from "../lib/utils";
@@ -34,7 +35,9 @@ import { ProfileAvatar } from "./Avatars";
  *
  * "Add a profile" opens the create-profile sheet once the menu has closed and
  * handed focus back to its trigger, so the sheet gives focus back there when
- * it closes. The sheet's chunk is fetched as the menu opens.
+ * it closes. The sheet's chunk is fetched as the menu opens. An account at
+ * the cap osn-api sent with its list has no such row: in its place, a row
+ * that cannot be chosen says it has reached its limit (`lib/profile-cap.ts`).
  */
 export function AccountMenu(props: {
   triggerClass?: string;
@@ -48,6 +51,7 @@ export function AccountMenu(props: {
   const { session, logout, profiles, activeProfileId, switchProfile } = useAuth();
   const claims = createMemo(() => getTokenClaims(session()?.accessToken ?? null));
   const all = () => profiles() ?? [];
+  const capReached = useProfileCapReached();
 
   // Set by "Add a profile", read as the menu closes: the close hook runs for
   // every way out, and only this one opens the sheet.
@@ -111,18 +115,27 @@ export function AccountMenu(props: {
         <Show when={all().length <= 1}>
           <DropdownMenuSeparator />
         </Show>
-        <DropdownMenuItem
-          onSelect={() => {
-            addOnClose = true;
-          }}
+        <Show
+          when={capReached() !== null}
+          fallback={
+            <DropdownMenuItem
+              onSelect={() => {
+                addOnClose = true;
+              }}
+            >
+              {/* A 20px box, as the profile rows' avatars, so the words line
+                  up with their names. */}
+              <span class="text-subtle mr-2.5 inline-flex size-5 shrink-0 items-center justify-center">
+                <PlusIcon />
+              </span>
+              Add a profile
+            </DropdownMenuItem>
+          }
         >
-          {/* A 20px box, as the profile rows' avatars, so the words line up
-              with their names. */}
-          <span class="text-subtle mr-2.5 inline-flex size-5 shrink-0 items-center justify-center">
-            <PlusIcon />
-          </span>
-          Add a profile
-        </DropdownMenuItem>
+          {/* In the add row's place, a row that cannot be chosen says why
+              there is no add (DESIGN.md §Layout, The account menu). */}
+          <DropdownMenuItem disabled>{profileCapLine(capReached()!)}</DropdownMenuItem>
+        </Show>
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => void signOut(logout)}>Sign out</DropdownMenuItem>
       </DropdownMenuContent>

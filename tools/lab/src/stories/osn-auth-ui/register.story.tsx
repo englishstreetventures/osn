@@ -36,6 +36,7 @@ function signedOut(): AuthValue {
   return {
     session,
     profiles,
+    maxProfiles: () => null,
     profilesError: () => undefined,
     refetchProfiles: () => never(),
     activeProfileId: () => null,

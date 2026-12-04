@@ -26,6 +26,7 @@ vi.mock("@osn/client/solid", async () => {
   const token = `h.${btoa(JSON.stringify({ sub: "usr_alice", handle: "alice", email: "alice@example.com" }))}.s`;
   const signedIn = {
     session: resource({ accessToken: token, expiresAt: Date.now() + 300_000 }),
+    maxProfiles: () => 5,
     profiles: resource([
       { id: "usr_alice", handle: "alice", displayName: "Alice", avatarUrl: null },
     ]),

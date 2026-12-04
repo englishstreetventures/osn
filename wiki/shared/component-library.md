@@ -23,7 +23,7 @@ packages:
   - "@shared/ui"
   - "@osn/auth-ui"
   - "@cire/ui"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-02
 ---
 
 # Component Library (Zaidan)
@@ -729,8 +729,9 @@ While a pointer or a held Space presses a `Button`, it scales to 0.97 on the
 press tokens, `--ui-dur-fast` (120ms) on `--ui-ease-out` ([[design-tokens]]
 §Motion), and eases back the same way when let go. Every app that draws this
 `Button` presses: Musubi, `@osn/auth-ui`'s views and pulse, the owner's choice
-of 2026-11-14 on #2034. Cire draws `@cire/ui`'s own `Button`, which does not
-press (#2178).
+of 2026-11-14 on #2034. Cire draws `@cire/ui`'s own `Button`, which presses the
+same way on cire's own tokens, and from Enter too (§cire's `Button`, as a
+vocabulary, The press).
 
 - **`scale`, not `transform`.** A transform a call site sets stays, and the
   two compose.
@@ -2449,6 +2450,60 @@ because Tailwind applies stacked variants left to right: `base:hover:x` compiles
 of three `:not()` before `base:` would outrank a caller's plain `hover:` class.
 Written the other way the whole selector sits in `:where()` and a caller still
 wins (`cire/ui/tests/choice.browser.test.tsx`).
+
+**The press.** While a pointer or a held Space presses a cire `Button`
+(`:active`), or a held Enter does, it scales to 0.97 on `--dur-fast` and
+`--ease-out`, and eases back the same way when let go. Every variant presses:
+the owner's choice of 2026-12-02 on englishstreetventures/osn#2178 ("candidate
+A, scale only"), from three looks rendered in the lab, and the look
+`@shared/ui`'s `Button` takes (§Press above).
+
+- **Enter.** Enter activates a button on the way down and, in Chromium, gives
+  no `:active` (Firefox and WebKit are unchecked), so `Button` sets
+  `data-enter-press` on itself while Enter is held. It lets go on Enter's keyup
+  wherever that lands, and when the button loses focus, the window loses it or
+  the button leaves the page, so a press whose click moves focus or disables
+  the button is never left pressed. It presses only when the key's default
+  runs: a handler that takes Enter over, as Kobalte's menu trigger does through
+  `as={Button}`, stops this press as it stops Space's. Not `data-pressed`,
+  which Kobalte's toggle button sets while it is on.
+- **`buttonClass` alone has no Enter.** An `<a>` or a trigger dressed with
+  `buttonClass` presses under the pointer, and under Space where it is a
+  `<button>`; Enter needs `Button`'s script.
+- **Not while it cannot act.** Not while `disabled`, `aria-disabled` or
+  `aria-busy`. The last two keep focus, so Space still reaches `:active` on
+  them. A `choice` locked with `aria-disabled` keeps its look and does not
+  press.
+- **Not under `prefers-reduced-motion: reduce`.** The rule sits behind
+  `motion-safe:`: the apps' reduced-motion switch zeroes durations only, and
+  would let the scale land at once.
+- **`scale`, not `transform`, and `none` at rest.** A transform a call site
+  sets composes with it, and only a held button is a stacking context.
+- **One clock for the press.** `scale` joins every variant's transition list
+  on `--dur-fast`. A chosen `choice` or `glass` moves its colours on
+  `--dur-base` with `--ease-in-out`, so its chosen states spell their
+  durations and curves out one per property, `scale` last, on the fast step
+  and the arriving curve.
+- **The guards sit inside `base:`**
+  (`motion-safe:active:not-disabled:…:base:scale-97`), so a caller's plain class
+  wins over the press as over every default here. A call site that sets
+  `transition-*` on a `Button` replaces the list, and the press then jumps.
+
+`cire/ui/tests/press.browser.test.tsx` runs in Chromium with real mouse and
+keyboard input, since a dispatched event sets no `:active`. It holds the press
+under a pointer, Space and Enter, on its clock and at every variant, and an
+`<a>` wearing `buttonClass` under a pointer; each way Enter lets go, and that a repeated Enter or a
+button removed mid-hold leaves no listener behind; a caller's handler that
+takes Enter over, which is how Kobalte's menu trigger does it (no Kobalte
+trigger is rendered); each refusal and reduced motion; a caller's plain
+`scale-100` winning over the press; and a caller's `translate` or `transform`
+staying while it scales. `cire/ui/tests/portal-pills.browser.test.tsx` holds a
+chosen pill's clock per property. Read from the code, not tested: that
+`buttonClass` alone has no Enter, that only a held button is a stacking context,
+and that a call site's `transition-*` makes the press jump. The lab's
+`cire/ui/Button` → `Press — …` stories show each state ([[component-lab]]).
+
+*Unverified — iOS Safari sets `:active` on a tap only when a touch listener sits on the element or an ancestor, and no cire app adds one; whether a tap shows the press on an iPhone has not been tried.*
 
 `cire/ui/src/button.tsx` carries the reason for each in its own doc comment, and
 that is the bar for adding one: a variant is a design concept somebody can name,

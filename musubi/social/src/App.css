@@ -145,11 +145,21 @@
   --toast-accent-info: var(--muted-foreground);
   --toast-accent-warn: oklch(52% 0.12 75);
   --toast-accent-success: oklch(48% 0.13 150);
+  /* The warning toast's triangle: amber, not the warn ink, which reads brown
+     as a fill this small (the owner's call, englishstreetventures/osn#2644).
+     3.20:1 on `--popover`, the 3:1 a mark owes; its "!" is painted in the ink,
+     4.54:1 on the amber. */
+  --toast-mark-warn: oklch(66% 0.14 70);
+  --toast-mark-warn-ink: var(--popover-foreground);
 }
 
 .dark {
   --toast-accent-success: oklch(78% 0.13 150);
   --toast-accent-warn: oklch(80% 0.12 75);
+  /* Dark's warn is already amber: the triangle takes it, and its "!" is the
+     surface's colour, as every other mark's cut-out shows. */
+  --toast-mark-warn: var(--toast-accent-warn);
+  --toast-mark-warn-ink: var(--toast-surface);
 }
 
 /* ── Design-token contract ───────────────────────────────────────────────────

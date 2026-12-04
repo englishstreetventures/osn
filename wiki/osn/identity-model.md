@@ -11,7 +11,7 @@ packages:
   - "@osn/db"
   - "@osn/api"
   - "@osn/client"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-01
 ---
 # Identity Model
 
@@ -62,7 +62,7 @@ The `accounts` table is the **authentication principal** — the entity that log
 | `id` | `text PK` | `acc_` prefix + 12 hex chars |
 | `email` | `text UNIQUE` | Login credential — the only place email lives. Written lower case; the database refuses a capital: see below |
 | `passkeyUserId` | `text NOT NULL UNIQUE` | Random UUID used as WebAuthn `user.id` — opaque, non-correlating |
-| `maxProfiles` | `integer` | Default 5; enforced by `createProfile` |
+| `maxProfiles` | `integer` | Default 5; enforced by `createProfile`, and sent with the account's own profile list (`GET /profiles/list`) so a client stops offering to add one at the cap |
 | `createdAt` | `timestamp` | |
 | `updatedAt` | `timestamp` | |
 
@@ -185,7 +185,7 @@ Session tokens (formerly "refresh tokens") are **opaque** — not JWTs. The serv
 
 Two profile management endpoints:
 - `POST /profiles/switch` — Bearer access token, target `profile_id` in the body; receive a new access token for that profile, bound to the caller's session. That session must be live, named by the session cookie or the token's `osn_sid`, or the answer is `409 session_stale` ([[sessions#Access-token session binding (`osn_sid`)]]). Per-account rate limited (20 switches/hr).
-- `GET /profiles/list` — Bearer access token; receive all profiles for the account. The session token itself travels only in the HttpOnly cookie, never in an `Authorization` header, so it is not confused with an access token.
+- `GET /profiles/list` — Bearer access token; receive all profiles for the account and `maxProfiles`, the most it may hold (`accounts.maxProfiles`). `@osn/client` reads a missing `maxProfiles` as an unknown cap, so the list still loads. The session token itself travels only in the HttpOnly cookie, never in an `Authorization` header, so it is not confused with an access token.
 
 ## Client Storage Model
 

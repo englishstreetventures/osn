@@ -65,6 +65,8 @@ const control = vi.hoisted(() => ({
     profiles: (list: Profile[]) => void;
     active: (id: string | null) => void;
     token: (token: string | null) => void;
+    /** The cap the account's list came with; null when it is unknown. */
+    max: (cap: number | null) => void;
   },
 }));
 
@@ -75,7 +77,8 @@ vi.mock("@osn/client/solid", async () => {
     const [profiles, setProfiles] = createSignal<Profile[]>([]);
     const [active, setActive] = createSignal<string | null>(null);
     const [token, setToken] = createSignal<string | null>(null);
-    control.set = { profiles: setProfiles, active: setActive, token: setToken };
+    const [max, setMax] = createSignal<number | null>(5);
+    control.set = { profiles: setProfiles, active: setActive, token: setToken, max: setMax };
     // One object per token, as the real resource: the page cache keys on it.
     const current = createMemo(() => {
       const accessToken = token();
@@ -95,6 +98,7 @@ vi.mock("@osn/client/solid", async () => {
     const signedIn = {
       session: resource(current),
       profiles: resource(profiles),
+      maxProfiles: max,
       activeProfileId: active,
       pendingDeletion: () => false,
       login: () => undefined,
@@ -202,12 +206,13 @@ function renderApp(path: string) {
   ));
 }
 
-/** Signed in as alice, with `list`, the active id known or not. */
+/** Signed in as alice, with `list` under the cap `max`, the active id known or not. */
 function signIn(
   list: Profile[] | undefined,
-  options: { active?: string | null; sub?: boolean } = {},
+  options: { active?: string | null; sub?: boolean; max?: number | null } = {},
 ) {
   control.set!.profiles(list as Profile[]);
+  control.set!.max(options.max === undefined ? 5 : options.max);
   control.set!.active(options.active === undefined ? ALICE.id : options.active);
   control.set!.token(
     tokenFor(options.sub === false ? { handle: "alice" } : { sub: ALICE.id, handle: "alice" }),
@@ -759,6 +764,195 @@ describe("Settings' profiles", () => {
     await userEvent.click(within(section).getByRole("button", { name: "Add a profile" }));
     await waitFor(() => expect(sheet()).not.toBeNull());
   }, 30_000);
+});
+
+/** `count` of alice's profiles: alice, alice_work, then alice_2, alice_3… */
+function profilesOf(count: number): Profile[] {
+  const more = Array.from({ length: Math.max(0, count - 2) }, (_, i) => ({
+    id: `usr_alice_${i + 2}`,
+    handle: `alice_${i + 2}`,
+    displayName: null,
+    avatarUrl: null,
+  }));
+  return [ALICE, WORK, ...more].slice(0, count);
+}
+
+/** The line an account at its cap reads, in both places. */
+const capLine = (cap: number) =>
+  `You've reached this account's limit of ${cap} ${cap === 1 ? "profile" : "profiles"}.`;
+
+/** Opens the menu and waits for Sign out, the one row every menu has. */
+async function openAnyMenu(shell: "aside" | "header") {
+  await waitFor(() => expect(trigger(shell)).not.toBeNull());
+  await userEvent.click(trigger(shell)!);
+  await waitFor(() => screen.getByRole("menuitem", { name: "Sign out" }));
+}
+
+const addRow = () => screen.queryByRole("menuitem", { name: "Add a profile" });
+
+// The cap is the account's own, from osn-api's list: these use caps other
+// than sign-up's five, so a five written into the app would fail them
+// (DESIGN.md §Layout, The account menu; Settings' profiles).
+describe("an account at its profile cap", () => {
+  it.each([
+    ["the rail", "aside", 1440, 900],
+    ["the top bar", "header", 390, 844],
+  ] as const)(
+    "in %s's menu, offers no Add a profile and says why in a row that cannot be chosen",
+    async (_, shell, width, height) => {
+      signIn(profilesOf(3), { max: 3 });
+      await page.viewport(width, height);
+      renderApp("/");
+      await (shell === "header" ? topBarChunks() : railChunks());
+      await openAnyMenu(shell);
+
+      expect(addRow()).toBeNull();
+      const line = screen.getByRole("menuitem", { name: capLine(3) });
+      expect(line.getAttribute("aria-disabled")).toBe("true");
+      // Where the add row was: after the profiles, before Sign out.
+      const items = screen.getAllByRole("menuitem").map((item) => item.textContent?.trim());
+      expect(items).toEqual([capLine(3), "Sign out"]);
+      for (const theme of ["light", "dark"] as const) {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/at-cap-menu-${width}-${theme}.png` });
+      }
+    },
+  );
+
+  it.each([
+    [390, 844],
+    [1440, 900],
+  ] as const)(
+    "in Settings at %ipx, offers no Add a profile and says why under the list",
+    async (width, height) => {
+      signIn(profilesOf(3), { max: 3 });
+      await page.viewport(width, height);
+      renderApp("/settings");
+      await (width < 768 ? topBarChunks() : railChunks());
+      const section = await profilesSection();
+
+      expect(within(section).getAllByRole("listitem")).toHaveLength(3);
+      expect(within(section).queryByRole("button", { name: "Add a profile" })).toBeNull();
+      const line = within(section).getByText(capLine(3));
+      expect(line.tagName).toBe("P");
+      // The section's own intro line: its ink, size and leading, 12px under
+      // the list (DESIGN.md §Layout, Settings' profiles).
+      const intro = within(section).getByText(/^Each profile has its own handle/);
+      const look = (el: Element) => {
+        const style = getComputedStyle(el);
+        return [style.color, style.fontSize, style.lineHeight, style.fontWeight];
+      };
+      expect(look(line)).toEqual(look(intro));
+      expect(getComputedStyle(line).marginTop).toBe("12px");
+      const list = within(section).getByRole("list");
+      expect(line.getBoundingClientRect().top - list.getBoundingClientRect().bottom).toBe(12);
+      await userEvent.hover(screen.getByRole("heading", { level: 1 }));
+      for (const theme of ["light", "dark"] as const) {
+        document.documentElement.classList.toggle("dark", theme === "dark");
+        expect(look(line)).toEqual(look(intro));
+        await settle();
+        await page.screenshot({ path: `${SHOTS}/at-cap-settings-${width}-${theme}.png` });
+      }
+    },
+  );
+
+  it.each([
+    ["four of five", 4, 5],
+    ["five of eight", 5, 8],
+  ] as const)(
+    "below it (%s), still offers Add a profile in the menu and in Settings",
+    async (_, count, cap) => {
+      signIn(profilesOf(count), { max: cap });
+      await page.viewport(1440, 900);
+      renderApp("/settings");
+      await railChunks();
+      const section = await profilesSection();
+      expect(within(section).getByRole("button", { name: "Add a profile" })).toBeTruthy();
+      expect(within(section).queryByText(/limit of/)).toBeNull();
+
+      await openAnyMenu("aside");
+      expect(addRow()).not.toBeNull();
+      expect(screen.queryByRole("menuitem", { name: /limit of/ })).toBeNull();
+    },
+  );
+
+  it("past it, one over, says the same", async () => {
+    signIn(profilesOf(4), { max: 3 });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(within(section).getByText(capLine(3))).toBeTruthy();
+    await openAnyMenu("aside");
+    expect(addRow()).toBeNull();
+    expect(screen.getByRole("menuitem", { name: capLine(3) })).toBeTruthy();
+  });
+
+  // An account of one profile is offered the add-a-profile card above the
+  // tabs too; at a cap of one it would offer what the section refuses.
+  it("at a cap of one, names one profile and offers no add-a-profile card", async () => {
+    signIn([ALICE], { max: 1 });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(
+      within(section).getByText("You've reached this account's limit of 1 profile."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Add another profile")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create profile" })).toBeNull();
+  });
+
+  // Settings stays open while the list changes under it: a create from the
+  // account menu, or one in another tab that a relist brings in.
+  it("in Settings, follows the list to the cap and back", async () => {
+    signIn(profilesOf(2), { max: 3 });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(within(section).getByRole("button", { name: "Add a profile" })).toBeTruthy();
+
+    control.set!.profiles(profilesOf(3));
+    await waitFor(() => expect(within(section).getByText(capLine(3))).toBeTruthy());
+    expect(within(section).queryByRole("button", { name: "Add a profile" })).toBeNull();
+
+    control.set!.profiles(profilesOf(2));
+    await waitFor(() =>
+      expect(within(section).getByRole("button", { name: "Add a profile" })).toBeTruthy(),
+    );
+    expect(within(section).queryByText(capLine(3))).toBeNull();
+  });
+
+  it("with the cap unknown, offers Add a profile as before", async () => {
+    signIn(profilesOf(3), { max: null });
+    await page.viewport(1440, 900);
+    renderApp("/settings");
+    await railChunks();
+    const section = await profilesSection();
+    expect(within(section).getByRole("button", { name: "Add a profile" })).toBeTruthy();
+  });
+
+  it("takes the row away once the profile that reaches the cap is made", async () => {
+    signIn(profilesOf(2), { max: 3 });
+    await page.viewport(1440, 900);
+    renderApp("/");
+    await railChunks();
+    await userEvent.click(await openMenu("aside"));
+    const dialog = await openedSheet();
+    await userEvent.fill(within(dialog).getByLabelText("Handle"), "alice_side");
+    const create = within(dialog).getByRole("button", { name: "Create profile" });
+    await waitFor(() => expect((create as HTMLButtonElement).disabled).toBe(false));
+    await userEvent.click(create);
+    await noDialog();
+    expect(control.created).toEqual([["alice_side", undefined]]);
+
+    await openAnyMenu("aside");
+    expect(radioRows()).toHaveLength(3);
+    expect(addRow()).toBeNull();
+    expect(screen.getByRole("menuitem", { name: capLine(3) })).toBeTruthy();
+  });
 });
 
 describe("the shell and Settings on a phone", () => {

@@ -27,12 +27,17 @@ export function createProfileSwitchModule(
   const { issueAccessToken } = tokens;
 
   /**
-   * Lists all profiles belonging to the given account.
-   * Returns `PublicProfile[]` — accountId is never exposed in the response.
+   * Lists all profiles belonging to the given account, with the most it may
+   * hold (`accounts.maxProfiles`, the cap `createProfile` enforces) — accountId
+   * is never exposed in the response.
    */
   const listAccountProfiles = (
     accountId: string,
-  ): Effect.Effect<{ profiles: PublicProfile[] }, AuthError | DatabaseError, Db> =>
+  ): Effect.Effect<
+    { profiles: PublicProfile[]; maxProfiles: number },
+    AuthError | DatabaseError,
+    Db
+  > =>
     Effect.gen(function* () {
       const { db } = yield* Db;
       const rows = yield* Effect.tryPromise({
@@ -47,9 +52,10 @@ export function createProfileSwitchModule(
       if (rows.length === 0) {
         return yield* Effect.fail(new AuthError({ message: "Account not found" }));
       }
-      const email = rows[0]!.account.email;
+      const { email, maxProfiles } = rows[0]!.account;
       return {
         profiles: rows.map((r) => toPublicProfile(r.profile, email)),
+        maxProfiles,
       };
     }).pipe(withProfileSwitch("list"));
 

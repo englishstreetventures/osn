@@ -105,6 +105,14 @@ Three hues, each held to its uses:
   running-low line and its used-every-code line, and `PasskeysView`'s
   "You don't have any passkeys yet." (all `Notice tone="warn" size="sm"`); and the security-events banner (`border-ui-warn/40 bg-ui-warn/10`, in
   `@osn/auth-ui`'s `SecurityEventsBanner`), a wash with no warn ink.
+  One fill is warn's too: the warning toast's triangle (`@shared/toast`),
+  `--toast-mark-warn`. In light it is amber, `oklch(66% 0.14 70)`, not the
+  warn ink, which reads brown as a fill that small (the owner's call,
+  englishstreetventures/osn#2644: "The light mode warning could be more
+  orange/yellow it's quite dull"), at 3.20:1 on `--popover`, with its "!"
+  painted in `--popover-foreground`, 4.54:1 on the amber. In dark it is the
+  warn ink, and its "!" the surface. `tests/styles/design-token-contract.test.ts`
+  holds both pairs, 3:1 and 4.5:1, in both themes.
 - **Red** — `--destructive`. Remove and delete: the `destructive` Button (red
   fill, at rest) and `ghostDanger` (red ink on hover only, with no hover fill — red text never
   sits on `--muted` — for a Remove repeated
@@ -366,9 +374,9 @@ draws it as this tag in place of a Sign out, the owner's D20 A).
   both draw; an add is a 14px plus in a 20px box (the account menu's "Add a
   profile").
   `tests/styles/no-glyph-icons.test.ts` fails on a glyph or a character
-  reference for one anywhere in `src/` outside comments. One remains outside
-  `src/`: `@shared/toast` marks each tone with a glyph, and its own pull
-  request turns them to SVG. `@osn/auth-ui` reads its own `src/` the same way.
+  reference for one anywhere in `src/` outside comments. `@shared/toast`
+  draws its tone marks and its close cross as SVG too. `@osn/auth-ui` reads
+  its own `src/` the same way.
 
 ## Avatars
 
@@ -807,6 +815,28 @@ its three motions that are not a colour or opacity change.
   (`src/lib/profile-switch.ts`). A refused switch is the shell's line,
   "Couldn't switch to @handle." and the copy map's sentence. An account of one profile shows no profile
   rows, and "Add a profile" follows the identity label.
+  An account at its cap has no "Add a profile". The cap is the
+  `maxProfiles` osn-api sends with the list, the account's own, never a
+  number of the app's (`src/lib/profile-cap.ts`). In the row's place a row
+  that cannot be chosen (`DropdownMenuItem disabled`, the shared disabled
+  look) says "You've reached this account's limit of 5 profiles." with the
+  account's own number, and "profile" for a cap of one (the owner's choice
+  on #2595, 2026-12-01: "B Disabled row"). It stays in the accessibility
+  tree as a `menuitem` marked `aria-disabled`, but arrow keys and Tab pass
+  over it, as over every disabled row, so a screen reader moving through
+  the menu does not land on it; Settings' profiles say the same words as
+  plain text. Its words are the disabled look's half-strength ink: 3.03:1
+  on the light panel and 4.56:1 on the dark, so in light it falls below
+  the 4.5:1 that §Ink hierarchy's text a reader needs takes. WCAG 1.4.3
+  does not ask it of an inactive control's text, and the owner chose this
+  look from rendered options. An account
+  past its cap reads the same. While the cap is unknown (no list yet, or an
+  answer that names none) the row shows, and osn-api refuses past the cap.
+
+  *Computed 2026-12-01 — `--foreground` at 50% over `--popover` (`#292929`
+  on `#ffffff` light, `#f2f2f2` on `#242424` dark, `src/App.css`), WCAG
+  relative luminance.*
+
   "Add a profile" opens "Create a new profile", the app's sheet around
   `@osn/auth-ui`'s form (`CreateProfileSheet.tsx`), once the menu has closed
   (§Focus). The sheet is one for the page, drawn above the shell switch, and
@@ -814,12 +844,17 @@ its three motions that are not a colour or opacity change.
   waits for it, and a load that fails says "Musubi could not finish loading.
   Reload and try again." in the shell's line and opens nothing. It closes when the
   session ends. Settings' profiles and `@osn/auth-ui`'s add-a-profile card
-  (through its `onCreate`) open the same sheet. A profile made there is said
+  (through its `onCreate`) open the same sheet; at the account's cap
+  Settings draws neither (§Settings' profiles). A profile made there is said
   in a toast, "Profile @handle created", whose action "Switch to @handle"
   switches to it as the menu's rows do. `tests/App.signed-in.browser.test.tsx` holds the rows, their
   `aria-checked`, the hold and its end after a failure;
   `tests/App.profiles.browser.test.tsx` the add row in both shells, the sheet
-  and the profile it adds, and Sign out's toast and lines;
+  and the profile it adds, Sign out's toast and lines, and the cap: its row
+  in both shells at a cap of 3, "Add a profile" below it (4 of 5, 5 of 8)
+  and, in Settings, with it unknown or at a cap of 1, one over, and the add
+  that reaches it;
+  `musubi-passkey` reaches a cap of two on the real stack;
   `tests/App.profile-sheet-load-failure.browser.test.tsx` the failed load.
 - **Settings' profiles** (`ProfilesSection.tsx`), in Settings → Profile's card
   under the handle, as a section of its own (a hairline above, 16px, a
@@ -827,7 +862,15 @@ its three motions that are not a colour or opacity change.
   profile of the account as a nested row (`Card radius="md" padding="sm"`,
   §Radii) with its 36px avatar, its name at `text-title` and 500 and its
   handle under it; then "Add a profile" (`secondary`, `sm`, `max-md:h-10`),
-  which opens the same sheet. The profile in use carries the outline tag
+  which opens the same sheet. An account at its cap (as the account menu
+  reads it) has no button: in its place, 12px under the list, the
+  section's own `text-body` line in the secondary ink says the menu's words,
+  "You've reached this account's limit of 5 profiles." with its own number,
+  and the add-a-profile card above the tabs, which shows for an account of
+  one profile, is not drawn either. `tests/App.profiles.browser.test.tsx`
+  reads the line's ink, size, leading and weight against the section's
+  intro line and its 12px gap under the list, at 390 and 1440px in both
+  schemes, and the card's absence at a cap of one. The profile in use carries the outline tag
   "Active" and no Delete, as the current device's session row carries no
   Sign out (the owner's D20 A); with no way to tell which profile is in use
   (no active profile and no `sub` in the token), no row offers Delete. Every

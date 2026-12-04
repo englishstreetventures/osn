@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-02
 ---
 
 # Component Lab
@@ -99,7 +99,7 @@ And in `tools/lab/src/stories/cire-ui/`:
 
 | Sidebar title | File | Covers |
 | --- | --- | --- |
-| `cire/ui/Button` | `button.story.tsx` | Every variant at every size; `disabled`, `aria-disabled` and the chosen `choice`; each shape claim measured from the painted button (the 32px icon circle, the 14px field corner, `round`'s pill at swatch size, a caller's corner winning); `round` at its three sides and disabled at each, captioned with its painted box and fill; the answer pair unchosen, chosen and chosen while locked (`aria-disabled`), where pointing at an unchosen answer shows the halfway hover; live playground |
+| `cire/ui/Button` | `button.story.tsx` | Every variant at every size; `disabled`, `aria-disabled` and the chosen `choice`; each shape claim measured from the painted button (the 28px icon circle, the 14px field corner, `round`'s pill at swatch size, a caller's corner winning); `round` at its three sizes and disabled at each, captioned with its painted box and fill; the answer pair unchosen, chosen and chosen while locked (`aria-disabled`), where pointing at an unchosen answer shows the halfway hover; the press, one story per state, on the desk or touch step, each button captioned with its computed `scale` as you press it: `Press — at rest` (every variant, live: hold the mouse, Space or Enter), `Press — held` (every variant and a chosen `choice` and `glass` beside itself held at 0.97), `Press — disabled`, `Press — aria-disabled` and `Press — busy` (none scales), `Press — reduced motion` (none scales; says which preference the browser reports); live playground |
 | `cire/ui/Card` | `card.story.tsx` | The plain, accent, eyebrow and interactive cards; each padding step, each fill and each tone, captioned with the padding, fill or border colour the browser painted |
 | `cire/ui/Disclosure` | `disclosure.story.tsx` | Each tone closed beside open, a card disclosure holding rows, and a closed `nested` disclosure inside an open one, each captioned with the turn the browser painted on its marker |
 | `cire/ui/Eyebrow` | `eyebrow.story.tsx` | Both tones in a card and over a heading, captioned with the painted letter-spacing and colour; the label as each element `as` renders |

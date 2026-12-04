@@ -1,8 +1,9 @@
-import { passkeys } from "@osn/db/schema";
+import { accounts, passkeys, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { makeLogEmailLive, type RecordedEmail } from "@shared/email";
 import type { StepUpPurpose } from "@shared/observability/metrics";
 import type { RateLimiterBackend } from "@shared/rate-limit";
+import { eq } from "drizzle-orm";
 import { Effect, Layer } from "effect";
 import { SignJWT } from "jose";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
@@ -1166,7 +1167,6 @@ describe("auth routes", () => {
       // victim. Resolve both account passkeyUserIds and assert.
       const { accounts: accountsTable } = await import("@osn/db/schema");
       const { Db: Db2 } = await import("@osn/db/service");
-      const { eq } = await import("drizzle-orm");
       const [callerAcct, victimAcct] = await Effect.runPromise(
         Effect.gen(function* () {
           const { db } = yield* Db2;
@@ -1484,9 +1484,37 @@ describe("auth routes", () => {
         }),
       );
       expect(res.status).toBe(200);
-      const json = (await res.json()) as { profiles: { id: string; handle: string }[] };
+      const json = (await res.json()) as {
+        profiles: { id: string; handle: string }[];
+        maxProfiles: number;
+      };
       expect(json.profiles).toHaveLength(1);
       expect(json.profiles[0]!.handle).toBe("profilelist");
+      // Sign-up gives every account five.
+      expect(json.maxProfiles).toBe(5);
+    });
+
+    // The cap is the account's own row, so an account given more reads more.
+    it("answers the account's own cap once it is raised", async () => {
+      const { accessToken, profileId } = await getAccessToken();
+      await Effect.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          const [owner] = yield* Effect.promise(() =>
+            db.select({ accountId: users.accountId }).from(users).where(eq(users.id, profileId)),
+          );
+          yield* Effect.promise(() =>
+            db.update(accounts).set({ maxProfiles: 8 }).where(eq(accounts.id, owner!.accountId)),
+          );
+        }).pipe(Effect.provide(layer)),
+      );
+      const res = await app.handle(
+        new Request("http://localhost/profiles/list", {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { maxProfiles: number }).maxProfiles).toBe(8);
     });
 
     // per-user profile list — never cached or stored.
