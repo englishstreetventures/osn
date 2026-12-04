@@ -7,7 +7,7 @@ related:
   - "[[cire-rsvp-changes]]"
   - "[[cire-plus-ones]]"
   - "[[component-library]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-05
 ---
 # The RSVP table
 
@@ -149,11 +149,13 @@ on screen gets shown.
 
 ## Sorting
 
-The Guest, Household and Status heads each hold a button; a click sorts
-ascending, a second click reverses, and the `th` carries `aria-sort` while its
-column is the one sorted (`sortRows` and `nextSort` in
-`cire/host/src/lib/rsvp-filter.ts`). The list opens sorted by Status, replies
-first (`DEFAULT_RSVP_SORT`), so the Status head shows its arrow from the start.
+The Guest, Household and Status heads each hold a button; a click on a head
+not sorted sorts ascending, a click on the sorted head reverses it, and the
+`th` carries `aria-sort` while its column is the one sorted (`sortRows` and
+`nextSort` in `cire/host/src/lib/rsvp-filter.ts`). The list opens sorted by
+Status, replies first (`DEFAULT_RSVP_SORT`), so the Status head shows its
+arrow from the start and its first click puts the guests still to answer
+first.
 On a phone the sort select offers the same six orders: Replied first, Not
 replied first, Guest A–Z and Z–A, Household A–Z and Z–A. The sort is the
 view's, not the address's.
@@ -175,8 +177,8 @@ where the host was, and a step up their household under Household. So a save
 leaves every guest where the host saw them (`holdPlaces`): the page holds, and
 focus goes back to the guest's reply button. The order is drawn afresh when the
 sort changes, when a read of the replies lands that is not a save's own (the
-read on opening the view, or one a guest's change sends), and when the host
-leaves the view. A save whose answer the view cannot fold in reads the replies
+reads made as the view opens: the first one, or the one a change a guest made
+since the host last looked sends), and when the host leaves the view. A save whose answer the view cannot fold in reads the replies
 again, and that read keeps the rows where they were too.
 
 ## Tests

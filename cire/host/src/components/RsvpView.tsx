@@ -1282,7 +1282,7 @@ export default function RsvpView(props: RsvpViewProps) {
           {searchBox(section)}
           {/* At the search box's height, so the two read as one bar. */}
           <FilterSelect
-            class="max-w-28 min-w-0"
+            class="max-w-34 min-w-0"
             aria-label="Sort guests"
             value={`${sort().key}:${sort().direction}`}
             onChange={(e) => {

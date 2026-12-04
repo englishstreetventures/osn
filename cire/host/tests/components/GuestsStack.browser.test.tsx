@@ -3333,6 +3333,113 @@ describe("the replies draw near the screen", () => {
     }
   }
 
+  /**
+   * Record a first reply for a guest still to answer, deep under the default
+   * order, with a PUT answered `{}`: the view cannot fold that in, so it reads
+   * the replies again, and that read answers with `body(guest)`. Hands back
+   * the guest, the page's moves through the save, and the guest's row after.
+   */
+  async function firstReplyReadAgain(body: (guest: (typeof ORDER)[number]) => unknown) {
+    await openRsvps(1280, 800);
+    const routed = authFetch.getMockImplementation()!;
+    let next: unknown = null;
+    authFetch.mockImplementation(async (input: unknown, init?: RequestInit) => {
+      const path = String(input).split("?")[0]!;
+      if (next && path.endsWith("/rsvps") && (init?.method ?? "GET") === "GET") {
+        return new Response(JSON.stringify(next), { status: 200 });
+      }
+      return routed(input, init);
+    });
+    const net = answerPuts("nothing");
+    const guest = movingGuest(ORDERS[0]!);
+    const key = `${EVENT.id}/${guest.guestId}`;
+    const found = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+    window.scrollTo(0, scrollY + rect(found).top - replyLine() - 200);
+    await repliesStill();
+    await chooseStatus(document.querySelector(`[data-row-key="${key}"]`)!, "attending");
+    next = body(guest);
+    const getsBefore = net.gets();
+    await frames(1);
+    const y = scrollY;
+    const scrolls = everyFrame(() => scrollY - y);
+    screen.getByRole("button", { name: "Save reply" }).click();
+    await vi.waitFor(() => expect(net.gets()).toBeGreaterThan(getsBefore));
+    await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Save reply" })).toBeNull());
+    await repliesStill();
+    return {
+      guest,
+      paged: scrolls(),
+      row: document.querySelector<HTMLElement>(`[data-row-key="${key}"]`),
+    };
+  }
+
+  const repliedAs = (guestId: string, event = EVENT) =>
+    applySavedReply(event, {
+      guestId,
+      status: "attending",
+      dietary: "",
+      dietaryPresets: [],
+      consentSource: "organiser_attested",
+    })!;
+
+  it("at 1280: holds the rows through the read a first reply's save makes when its answer cannot be folded in", async () => {
+    const { paged, row } = await firstReplyReadAgain((guest) => ({
+      events: [repliedAs(guest.guestId), ...RSVPS_300.events.slice(1)],
+    }));
+    expectPass(
+      "rsvps save read: the page held on every frame",
+      paged.every((m) => Math.abs(m) <= 1),
+      [...new Set(paged)].join(", "),
+    );
+    expectPass(
+      "rsvps save read: the guest is on screen with their reply, focus on it",
+      row !== null &&
+        row.textContent?.includes("Attending") === true &&
+        rect(row).top >= replyLine() - 1 &&
+        rect(row).bottom <= innerHeight &&
+        document.activeElement === replyButton(row),
+      row
+        ? `${rect(row).top}–${rect(row).bottom} ${document.activeElement?.getAttribute("aria-label")}`
+        : "not drawn",
+    );
+  });
+
+  it("at 1280: draws the order afresh when the save's read brings a guest the list did not hold", async () => {
+    // The read swaps a guest far down for one the page has never seen: the
+    // same number of guests, not the same guests, so no place is held.
+    const stranger = ORDER.findLast((r) => !r.responded)!.guestId;
+    /** The event with `saved` replied, and the stranger swapped for a guest new to the page. */
+    const readBack = (saved: string) => {
+      const event = repliedAs(saved);
+      const swapAt = event.unresponded.findIndex((g) => g.guestId === stranger);
+      const arrival = {
+        ...event.unresponded[swapAt]!,
+        guestId: "gst_new_arrival",
+        firstName: "Newly",
+        lastName: "Arrived",
+      };
+      return { ...event, unresponded: event.unresponded.with(swapAt, arrival) };
+    };
+    const { guest } = await firstReplyReadAgain((saved) => ({
+      events: [readBack(saved.guestId), ...RSVPS_300.events.slice(1)],
+    }));
+    const fresh = mergeRows(readBack(guest.guestId));
+    for (const [id, what] of [
+      ["gst_new_arrival", "the guest new to the page"],
+      [guest.guestId, "the saved guest"],
+    ] as const) {
+      const key = `${EVENT.id}/${id}`;
+      const placed = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
+      const position = Number(placed.getAttribute("aria-rowindex")) - 2;
+      const want = fresh.findIndex((r) => r.guestId === id);
+      expectPass(
+        `rsvps save read, new guest: ${what} is where a fresh order puts them`,
+        position === want,
+        `at ${position}, wanted ${want}`,
+      );
+    }
+  });
+
   it("at 1280: files a guest by the reply a fresh read brings, never by the order the cache drew", async () => {
     // The host comes back to rows the cache drew, with a guest still to
     // answer; the read made on the return says they have replied since. That

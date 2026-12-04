@@ -515,6 +515,7 @@ describe("the RSVP table's sort heads", () => {
 
     await userEvent.click(guestButton);
     expect(head("Guest").getAttribute("aria-sort")).toBe("ascending");
+    expect(head("Status").hasAttribute("aria-sort")).toBe(false);
     expect(sortedBy(await surnames(40), 1)).toBe(true);
     expect(head("Guest").querySelector("svg.lucide-arrow-up")).not.toBeNull();
     expect(head("Household").querySelector("svg.lucide-chevrons-up-down")).not.toBeNull();
@@ -920,8 +921,8 @@ describe("the RSVP bar's one pill language", () => {
     const sort = within(viewBar()).getByRole("combobox", { name: "Sort guests" });
     const search = within(viewBar()).getByRole("searchbox");
     expect(sort.getBoundingClientRect().height).toBe(28);
-    // Its call site's own cap (`max-w-28`) reaches it through the part.
-    expect(sort.getBoundingClientRect().width).toBeLessThanOrEqual(112);
+    // Its call site's own cap (`max-w-34`) reaches it through the part.
+    expect(sort.getBoundingClientRect().width).toBeLessThanOrEqual(136);
     expect(paint(getComputedStyle(sort).borderTopColor)).toBe(paint(rootToken("--border")));
     expect(paint(getComputedStyle(sort).backgroundColor)).toBe(
       paint(getComputedStyle(search).backgroundColor),
