@@ -7,7 +7,7 @@ related:
   - "[[review-findings]]"
   - "[[stacked-prs]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-05
 ---
 
 # Contributing
@@ -86,6 +86,8 @@ bun run changeset
 The Changeset Check workflow runs `bunx changeset status` to catch typos before merge. A bad package reference passes the check but fails the Release workflow on main, and blocks all later versioning.
 
 Never mix version-less packages (`@cire/*`) and versioned ones in one changeset — split them. `scripts/validate-changesets.sh` enforces both rules.
+
+The release job deletes every changeset once it runs: `changeset version` removes those of versioned packages, and `scripts/release-commit.sh` removes the rest (version-less packages have no changelog to write). Never keep a changeset after its pull request merges.
 
 **When none is needed.** A pull request that touches nothing a versioned package ships — `shared/swift/`, `pulse/ios/`, `osn/ios/`, `.github/`, `.claude/`, `scripts/`, `wiki/`, `docs/`, `tools/bend/`, a workspace's Bend law sets (`<workspace>/laws/<topic>/`), top-level prose — needs no changeset, because there is no honest package to name. The test is an allowlist, `scripts/changeset-required.sh` (fixtures in `scripts/tests/changeset-required.test.sh`); anything not on it, `bun.lock` and root `turbo.json`/`tsconfig.json` included, still requires one. Always pipe the diff in:
 

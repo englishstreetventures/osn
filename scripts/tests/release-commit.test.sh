@@ -25,7 +25,7 @@ trap 'rm -rf "$tmp"' EXIT
 # A work tree laid out like the paths the release job touches, cloned from a
 # bare remote so the script's plain `git push` has somewhere to go.
 make_repo() {
-  local name="$1"
+  local name="$1" changeset="${2:-}"
   remote="$tmp/$name.git"
   work="$tmp/$name"
   git -c init.defaultBranch=main init -q --bare "$remote"
@@ -34,7 +34,8 @@ make_repo() {
   echo '{ "name": "@fixture/a", "version": "1.0.0" }' >"$work/pkg/a/package.json"
   echo '# @fixture/a' >"$work/pkg/a/CHANGELOG.md"
   echo '{}' >"$work/.changeset/config.json"
-  echo '---' >"$work/.changeset/one.md"
+  [ -z "$changeset" ] || echo '---' >"$work/.changeset/one.md"
+  echo '# Changesets' >"$work/.changeset/README.md"
   echo 'lock 1' >"$work/bun.lock"
   printf '# ceiling\n10   # start\n' >"$work/scripts/lint-warning-ceiling.txt"
   echo 'not released' >"$work/other.txt"
@@ -97,7 +98,7 @@ check "a lowered ceiling alone is committed under its own message" "$(remote_sub
 check "that commit holds only the ceiling file" "$(remote_files)" "$(printf 'M\tscripts/lint-warning-ceiling.txt')"
 
 # Only the version bump changed, including a consumed changeset.
-make_repo version
+make_repo version with-changeset
 echo '{ "name": "@fixture/a", "version": "1.0.1" }' >"$work/pkg/a/package.json"
 printf '# @fixture/a\n\n## 1.0.1\n' >"$work/pkg/a/CHANGELOG.md"
 rm "$work/.changeset/one.md"
@@ -107,6 +108,14 @@ check "a version bump alone exits 0" "$?" "0"
 check "a version bump alone keeps the version message" "$(remote_subject)" "chore: version packages"
 check_contains "the consumed changeset's deletion is committed" "$(remote_files)" "$(printf 'D\t.changeset/one.md')"
 check_contains "the lockfile is committed" "$(remote_files)" "$(printf 'M\tbun.lock')"
+
+# A changeset the version step left behind (a version-less package's) is
+# deleted and committed; README.md stays.
+make_repo leftover with-changeset
+out="$(run_script)"
+check "a leftover changeset alone exits 0" "$?" "0"
+check "a leftover changeset alone keeps the version message" "$(remote_subject)" "chore: version packages"
+check "that commit deletes only the changeset" "$(remote_files)" "$(printf 'D\t.changeset/one.md')"
 
 # Both changed.
 make_repo both
