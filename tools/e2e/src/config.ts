@@ -123,6 +123,14 @@ export const CIRE_REMOVAL_ADDRESS = "192.0.2.12";
 export const EMAIL_CHANGE_ADDRESS = "192.0.2.13";
 
 /**
+ * The client address `cire-guest-remove-data` reaches osn-api from (TEST-NET-1,
+ * never routed), for the same reason as {@link ACCOUNT_DELETION_ADDRESS}: its
+ * token grants and step-up spend their own windows, apart from
+ * `cire-remove-my-data`'s.
+ */
+export const CIRE_GUEST_REMOVAL_ADDRESS = "192.0.2.14";
+
+/**
  * The fixed ports `PORTLESS=0` uses. Written out rather than imported because
  * Playwright loads this file under Node, which cannot run a workspace package's
  * TypeScript; `tests/config.test.ts` holds them equal to `DEV_APPS` in
@@ -841,6 +849,47 @@ export const CIRE_REMOVAL_PERSON = {
     name: "Keeper E2E",
     cireSession: "e2e-removal-keeper-cire-session",
     theirs: { id: "wed_e2e_rm_theirs", name: "Keeper Wedding" },
+  },
+} as const;
+
+/**
+ * The guest `cire-guest-remove-data` removes from cire's guest seats while
+ * keeping the Musubi account, and the bystander whose link on the same
+ * household must come through untouched. Rows `seedOsn` writes: the guest's
+ * account and profile, a live Musubi session whose raw token the flow puts in
+ * its browser, and the passkey of theirs the flow's authenticator holds. The
+ * flow writes every cire row itself: the guest's organiser session (its
+ * token's SHA-256, as cire's sign-in leaves it), `own`, a wedding the guest
+ * owns, and `invited`, a wedding with one household of two seats, each linked
+ * to its account with a reply sent signed in. The E2E stack runs with
+ * `cire.account-linking` off, so no page draws the link box: the links and
+ * the "signed in" marks are written as a link and a signed-in reply leave
+ * them. The bystander has no osn-api rows: a link names an account by id
+ * alone. Readable tokens on purpose: fixtures of a local stack.
+ */
+export const CIRE_GUEST_REMOVAL_PERSON = {
+  accountId: "acc_e2e_guestrm",
+  profileId: "usr_e2e_guestrm",
+  email: "guest-remover@e2e.test",
+  passkeyUserId: "pku_e2e_guestrm",
+  handle: "e2e_guestrm",
+  name: "Guest Remover E2E",
+  session: { token: "e2e-guest-removal-person-session", familyId: "sfam_e2e_guestrm" },
+  /** Its passkey, derived from this id (`src/passkey.ts`); the flow's authenticator holds it. */
+  passkeyId: "pk_e2e_guestrm",
+  cireSession: "e2e-guest-removal-cire-session",
+  own: { id: "wed_e2e_grm_own", name: "Guest Remover Own Wedding" },
+  invited: {
+    id: "wed_e2e_grm_invited",
+    name: "Lake & Jun",
+    familyId: "fam_e2e_grm",
+    eventId: "evt_e2e_grm",
+    seat: "gst_e2e_grm_guest",
+  },
+  bystander: {
+    accountId: "acc_e2e_grm_bystander",
+    profileId: "usr_e2e_grm_bystander",
+    seat: "gst_e2e_grm_bystander",
   },
 } as const;
 
