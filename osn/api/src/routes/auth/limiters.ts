@@ -350,10 +350,11 @@ export const OSN_RATE_LIMITS = {
   // is what bounds handle enumeration.
   recommendationSuggest: { store: "recs.read", maxRequests: 20, windowMs: MINUTE_MS },
   recommendationSearch: { store: "recs.search", maxRequests: 60, windowMs: MINUTE_MS },
-  // Per IP. Profile create, delete and set-default.
+  // Per IP. Profile create, delete, set-default and display-name change.
   profileCreate: { store: "profile.create", maxRequests: 5, windowMs: MINUTE_MS },
   profileDelete: { store: "profile.delete", maxRequests: 5, windowMs: MINUTE_MS },
   profileSetDefault: { store: "profile.set_default", maxRequests: 10, windowMs: MINUTE_MS },
+  profileUpdate: { store: "profile.update", maxRequests: 10, windowMs: MINUTE_MS },
   // Per IP. `GET /health/coordination` costs three store calls. The
   // post-deploy smoke check asks it at most eight times in its minute
   // (`scripts/smoke-check.ts`), so ten leaves it room.

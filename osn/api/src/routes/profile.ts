@@ -21,6 +21,7 @@ import { publicError } from "../lib/public-error";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { metricAuthRateLimited } from "../metrics";
 import { createAuthService, type AuthConfig } from "../services/auth";
+import { DISPLAY_NAME_MAX_LENGTH } from "../services/display-name";
 import { createProfileService } from "../services/profile";
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import { errorResponse, publicProfile } from "./auth/response-schemas";
@@ -33,6 +34,7 @@ export type ProfileRateLimiters = Readonly<{
   profileCreate: RateLimiterBackend;
   profileDelete: RateLimiterBackend;
   profileSetDefault: RateLimiterBackend;
+  profileUpdate: RateLimiterBackend;
 }>;
 
 export function createDefaultProfileRateLimiters(): ProfileRateLimiters {
@@ -40,6 +42,7 @@ export function createDefaultProfileRateLimiters(): ProfileRateLimiters {
     profileCreate: memoryLimiter(OSN_RATE_LIMITS.profileCreate),
     profileDelete: memoryLimiter(OSN_RATE_LIMITS.profileDelete),
     profileSetDefault: memoryLimiter(OSN_RATE_LIMITS.profileSetDefault),
+    profileUpdate: memoryLimiter(OSN_RATE_LIMITS.profileUpdate),
   };
 }
 
@@ -151,7 +154,7 @@ export function createProfileRoutes(
       {
         body: t.Object({
           handle: t.String(),
-          display_name: t.Optional(t.String()),
+          display_name: t.Optional(t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH })),
         }),
         response: {
           201: t.Object({ profile: publicProfile }),
@@ -283,6 +286,59 @@ export function createProfileRoutes(
           500: errorResponse,
         },
         detail: { operationId: "setDefaultProfile", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .patch(
+      "/profiles/:profileId",
+      async ({ params, body, headers, set, server, request }) => {
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "profile_update",
+          rl.profileUpdate,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
+        try {
+          const principal = await resolveAccountId(auth, run, headers.authorization);
+          if (!principal) {
+            set.status = 401;
+            return { error: "unauthorized" };
+          }
+          const result = await run(
+            profile.updateProfile(principal.accountId, params.profileId, body.display_name),
+          );
+          return { profile: result };
+        } catch (e) {
+          const { status, body: errBody } = handleError(e);
+          set.status = status;
+          return errBody;
+        }
+      },
+      {
+        params: t.Object({
+          profileId: t.String({ pattern: "^usr_[a-f0-9]{12}$" }),
+        }),
+        // The display name only; a handle never changes. Trimmed by the
+        // service, and an empty or all-space name clears it.
+        body: t.Object({
+          display_name: t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH }),
+        }),
+        response: {
+          // The profile as it now stands, so a client writes it into its list
+          // without reading the list again.
+          200: t.Object({ profile: publicProfile }),
+          // No such profile, a profile of another account, and an account
+          // whose deletion is pending all read `invalid_request`: telling
+          // "not yours" from "does not exist" would confirm a stranger's id.
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "updateProfile", security: [{ bearerAuth: [] }] },
       },
     );
 }

@@ -2,6 +2,7 @@ import { Elysia, t } from "elysia";
 
 import { EMAIL_LINK_SECRET_PATTERN, emailLinkIdPattern } from "../../services/auth/email-link";
 import { EMAIL_VERIFICATION_TOKEN_MAX } from "../../services/auth/email-verification-token";
+import { DISPLAY_NAME_MAX_LENGTH } from "../../services/display-name";
 import type { AuthRouteContext } from "./context";
 import { toTokenResponseCookieOnly } from "./context";
 import { errorResponse, tokenResponse } from "./response-schemas";
@@ -141,7 +142,7 @@ export function createRegistrationRoutes(ctx: AuthRouteContext) {
             // gate rejects with 422 before the link is sent, and the value is
             // never persisted. See [[compliance/coppa]].
             birthdate: t.String(),
-            displayName: t.Optional(t.String()),
+            displayName: t.Optional(t.String({ maxLength: DISPLAY_NAME_MAX_LENGTH })),
             // Turnstile widget token. Optional at the schema level so the
             // endpoint still accepts requests when Turnstile is unconfigured;
             // when configured, `turnstileGate` rejects a missing/invalid value.

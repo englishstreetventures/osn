@@ -18,6 +18,7 @@ import { handleArms } from "../lib/handle-hold";
 import { withProfileCrud } from "../metrics";
 import type { AuthService, PublicProfile } from "./auth";
 import { DELETED_HANDLE_PREFIX } from "./auth/constants";
+import { normaliseDisplayName } from "./display-name";
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -107,6 +108,9 @@ export function createProfileService(authService: AuthService) {
       if (RESERVED_HANDLES.has(handle) || handle.startsWith(DELETED_HANDLE_PREFIX)) {
         return yield* Effect.fail(new AuthError({ message: "Handle is reserved" }));
       }
+      const dn = yield* normaliseDisplayName(displayName).pipe(
+        Effect.mapError((cause) => new ValidationError({ cause })),
+      );
 
       const { db } = yield* Db;
 
@@ -127,7 +131,6 @@ export function createProfileService(authService: AuthService) {
 
       const id = genId("usr_");
       const ts = now();
-      const dn = displayName ?? null;
 
       // Check-and-insert. D1 has no interactive transaction, so the pre-checks
       // run as one read and the create as one write. The UNIQUE constraint on
@@ -486,5 +489,62 @@ export function createProfileService(authService: AuthService) {
       };
     }).pipe(withProfileCrud("set_default"));
 
-  return { createProfile, deleteProfile, setDefaultProfile };
+  /**
+   * Changes a profile's display name: trimmed, at most
+   * `DISPLAY_NAME_MAX_LENGTH`, and none at all for a name of spaces. Answers
+   * the profile as it now stands.
+   *
+   * The write names its owner and the account's live state in its WHERE, so a
+   * profile of another account, one that does not exist, and one whose
+   * account's deletion went pending after the caller was resolved are all
+   * refused with the same `AuthError` and nothing written — the refusal says
+   * nothing about which profiles exist.
+   */
+  const updateProfile = (
+    accountId: string,
+    targetProfileId: string,
+    displayName: string,
+  ): Effect.Effect<PublicProfile, AuthError | ValidationError | DatabaseError, Db> =>
+    Effect.gen(function* () {
+      const dn = yield* normaliseDisplayName(displayName).pipe(
+        Effect.mapError((cause) => new ValidationError({ cause })),
+      );
+      const { db } = yield* Db;
+      const live = and(eq(accounts.id, accountId), isNull(accounts.deletedAt));
+      const owned = and(eq(users.id, targetProfileId), eq(users.accountId, accountId));
+
+      // The write, then a read of the profile as it now stands under the same
+      // conditions. Atomic batch on D1; sequential on bun:sqlite.
+      const write = db
+        .update(users)
+        .set({ displayName: dn, updatedAt: now() })
+        .where(and(owned, exists(db.select({ id: accounts.id }).from(accounts).where(live))));
+      const outcome = db
+        .select({
+          id: users.id,
+          handle: users.handle,
+          email: accounts.email,
+          displayName: users.displayName,
+          avatarUrl: users.avatarUrl,
+        })
+        .from(users)
+        .innerJoin(accounts, eq(users.accountId, accounts.id))
+        .where(and(owned, live))
+        .limit(1);
+      const after = yield* Effect.tryPromise({
+        try: async () => {
+          if (canBatch(db)) return (await db.batch([write, outcome]))[1];
+          await write;
+          return await outcome;
+        },
+        catch: (cause) => new DatabaseError({ cause }),
+      });
+      const row = after[0];
+      if (!row) {
+        return yield* Effect.fail(new AuthError({ message: "Profile not found" }));
+      }
+      return row;
+    }).pipe(withProfileCrud("update"));
+
+  return { createProfile, deleteProfile, setDefaultProfile, updateProfile };
 }

@@ -1,5 +1,11 @@
 import { it, expect, describe } from "@effect/vitest";
-import { blocks, connections as connectionRows, organisationMembers, users } from "@osn/db/schema";
+import {
+  accounts,
+  blocks,
+  connections as connectionRows,
+  organisationMembers,
+  users,
+} from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { eq, or } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
@@ -560,6 +566,59 @@ describe("setDefaultProfile", () => {
       const error = yield* Effect.flip(profile.setDefaultProfile(accountId, "usr_000000000000"));
       expect(error._tag).toBe("AuthError");
       expect(error.message).toBe("Profile not found");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// updateProfile
+// ---------------------------------------------------------------------------
+
+describe("updateProfile", () => {
+  /** The profile's stored name, read past the deletion tombstone. */
+  const storedName = (profileId: string) =>
+    Effect.map(auth.findProfileByIdIncludingTombstoned(profileId), (p) => p?.displayName);
+
+  // The route resolves the caller before the write; a deletion that lands in
+  // between is refused by the write itself, which names the account's live
+  // state in its WHERE.
+  it.effect("refuses a write once the account's deletion is pending, and writes nothing", () =>
+    Effect.gen(function* () {
+      const { profile: p, accountId } = yield* setupAccount("upend@test.com", "upend", "Ada");
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db
+          .update(accounts)
+          .set({ deletedAt: Math.floor(Date.now() / 1000) })
+          .where(eq(accounts.id, accountId)),
+      );
+      const error = yield* Effect.flip(profile.updateProfile(accountId, p.id, "Ada King"));
+      expect(error._tag).toBe("AuthError");
+      expect(yield* storedName(p.id)).toBe("Ada");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("refuses another account's profile, and writes nothing", () =>
+    Effect.gen(function* () {
+      const { accountId: mine } = yield* setupAccount("upmine@test.com", "upmine", "Me");
+      const { profile: theirs } = yield* setupAccount("uptheirs@test.com", "uptheirs", "Them");
+      const error = yield* Effect.flip(profile.updateProfile(mine, theirs.id, "Taken over"));
+      expect(error._tag).toBe("AuthError");
+      expect(error.message).toBe("Profile not found");
+      expect(yield* storedName(theirs.id)).toBe("Them");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  // TypeBox refuses a long name at the route; the service holds the same
+  // bound for any other caller, and its refusal never carries the name.
+  it.effect("refuses a name over 100 characters without echoing it", () =>
+    Effect.gen(function* () {
+      const { profile: p, accountId } = yield* setupAccount("uplong@test.com", "uplong", "Ada");
+      const long = "Z".repeat(101);
+      const error = yield* Effect.flip(profile.updateProfile(accountId, p.id, long));
+      expect(error._tag).toBe("ValidationError");
+      expect(String(error.message)).not.toContain(long.slice(0, 20));
+      expect(yield* storedName(p.id)).toBe("Ada");
     }).pipe(Effect.provide(createTestLayer())),
   );
 });

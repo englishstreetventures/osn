@@ -234,6 +234,26 @@ describe("auth routes", () => {
       // Format failure is a ValidationError → 400, distinct from the under-13 422.
       expect(res.status).toBe(400);
     });
+
+    it("refuses a display name over 100 characters with 422 and mails nothing", async () => {
+      const capture = buildEmailCapture(layer);
+      const gatedApp = createAuthRoutes(config, capture.layer);
+      const res = await settledHandle(
+        gatedApp,
+        new Request("http://localhost/register/begin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "longname@example.com",
+            handle: "longname",
+            birthdate: "1990-01-01",
+            displayName: "n".repeat(101),
+          }),
+        }),
+      );
+      expect(res.status).toBe(422);
+      expect(capture.recorded()).toEqual([]);
+    });
   });
 
   // -------------------------------------------------------------------------
