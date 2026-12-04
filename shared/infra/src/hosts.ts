@@ -72,6 +72,8 @@ export interface StageHosts {
   readonly musubiSocial: string;
   /** osn-api, and so the OIDC issuer. */
   readonly osnApi: string;
+  /** The billing Worker: Stripe's webhook, its one public route. */
+  readonly billingApi: string;
   readonly musubiLanding: string;
   readonly cireLanding: string;
   readonly cireApi: string;
@@ -94,6 +96,7 @@ export function stageHosts(domain: string, stage: string): StageHosts {
   const hosts: StageHosts = {
     musubiSocial: `musubi.${base}`,
     osnApi: `id.musubi.${base}`,
+    billingApi: `billing.musubi.${base}`,
     musubiLanding: `www.musubi.${base}`,
     cireLanding: `cire.${base}`,
     cireApi: `api.cire.${base}`,

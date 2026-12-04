@@ -59,7 +59,14 @@ describe("liveExpectations", () => {
       liveExpectations("dev")
         .map((expectation) => expectation.scriptName)
         .toSorted(),
-    ).toEqual(["cire-api-dev", "cire-invites-dev", "osn-api-dev", "zap-api-dev"]);
+    ).toEqual([
+      "billing-api-dev",
+      "cire-api-dev",
+      "cire-invites-dev",
+      "osn-api-dev",
+      "zap-api-dev",
+    ]);
+    // The billing Worker has no production Worker to compare.
     expect(
       liveExpectations("production")
         .map((expectation) => expectation.scriptName)

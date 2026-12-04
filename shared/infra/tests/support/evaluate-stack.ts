@@ -79,8 +79,16 @@ export interface EvaluatedResource {
   readonly Props: Cloudflare.WorkerProps & Cloudflare.D1.DatabaseProps & Cloudflare.R2.BucketProps;
 }
 
+/** One binding a resource's `env` records, as the stack holds it before deploy. */
+export interface EvaluatedBinding {
+  readonly sid: string;
+  readonly data: unknown;
+}
+
 export interface Evaluation {
   readonly exit: Exit.Exit<Readonly<Record<string, EvaluatedResource>>, unknown>;
+  /** Each resource's recorded bindings, by logical id; none when the evaluation failed. */
+  readonly bindings: Readonly<Record<string, readonly EvaluatedBinding[]>>;
   /** Every URL the evaluation tried to fetch; each attempt was refused. */
   readonly fetches: readonly string[];
   /** Where the stack was told to write its migrations and seeds. */
@@ -163,12 +171,16 @@ export async function evaluateStack(input: {
   );
   try {
     const exit = await Effect.runPromiseExit(
-      evalStack(stack, (compiled) => Effect.succeed(compiled.resources), {
-        stage: input.stage,
-      }).pipe(provideFreshArtifactStore, Effect.provide(cliServices)),
+      evalStack(
+        stack,
+        (compiled) =>
+          Effect.succeed({ resources: compiled.resources, bindings: compiled.bindings }),
+        { stage: input.stage },
+      ).pipe(provideFreshArtifactStore, Effect.provide(cliServices)),
     );
     return {
-      exit: Exit.map(exit, (resources) => resources as Record<string, EvaluatedResource>),
+      exit: Exit.map(exit, (compiled) => compiled.resources as Record<string, EvaluatedResource>),
+      bindings: Exit.isSuccess(exit) ? exit.value.bindings : {},
       fetches,
       generatedDir: directories.generatedDir,
       workingDir: directories.workingDir,
