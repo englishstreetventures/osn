@@ -1715,10 +1715,11 @@ describe("a long list draws near the screen", () => {
         // layout changes, so a frame passes within a pixel of the foot or of
         // where household 120 stood before the panel moved; the start itself
         // within a pixel of the foot.
-        const start = moved[0] ?? Number.NaN;
+        const before = moved[0] ?? Number.NaN;
         expectPass(
           `place ${layout}, ${side}: household 120 is first under the stack on every frame`,
-          Math.abs(start) <= 1 && moved.every((m) => Math.abs(m) <= 1 || Math.abs(m - start) <= 1),
+          Math.abs(before) <= 1 &&
+            moved.every((m) => Math.abs(m) <= 1 || Math.abs(m - before) <= 1),
           moved.join(", "),
         );
         const group = household(120);
