@@ -653,9 +653,7 @@ export const cancelErasure = <E = never>(
           .update(users)
           .set({
             handle,
-            // The redaction cleared the name; one set since is kept. Only a
-            // rename between this batch's statements, on bun:sqlite, sets one.
-            displayName: sql`coalesce(${users.displayName}, ${restoredField(record, "displayName")})`,
+            displayName: restoredField(record, "displayName"),
             avatarUrl: restoredField(record, "avatarUrl"),
             updatedAt: new Date(now * 1_000),
           })
@@ -715,9 +713,12 @@ export const cancelErasure = <E = never>(
     const released = yield* Effect.tryPromise({
       // One batch on D1; one statement at a time on bun:sqlite.
       try: async () => {
+        // The names and handles go back before the tombstone clears, so a
+        // write that waits for a live account (a rename, a new profile) never
+        // lands between the two on bun:sqlite and is never written over.
         const [result] = canBatch(db)
-          ? await db.batch([release, restore, audit, ...putBack])
-          : await inOrder([release, restore, audit, ...putBack]);
+          ? await db.batch([release, ...putBack, restore, audit])
+          : await inOrder([release, ...putBack, restore, audit]);
         return rowsChanged(result);
       },
       catch: (cause) => new AccountErasureDbError({ cause }),

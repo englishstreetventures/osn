@@ -255,6 +255,26 @@ describe("auth routes", () => {
       expect(capture.recorded()).toEqual([]);
     });
 
+    it("refuses a display name holding a right-to-left override with 400 and mails nothing", async () => {
+      const capture = buildEmailCapture(layer);
+      const gatedApp = createAuthRoutes(config, capture.layer);
+      const res = await settledHandle(
+        gatedApp,
+        new Request("http://localhost/register/begin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: "override@example.com",
+            handle: "overridename",
+            birthdate: "1990-01-01",
+            displayName: "\u202Enimda",
+          }),
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(capture.recorded()).toEqual([]);
+    });
+
     it("stores the display name trimmed, and none for a name of spaces", async () => {
       const capture = buildEmailCapture(layer);
       const signUpApp = createAuthRoutes(config, capture.layer);

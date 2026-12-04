@@ -655,6 +655,32 @@ describe("updateProfile", () => {
     },
   );
 
+  // On bun:sqlite a cancel's statements run one at a time. The names go back
+  // before the tombstone clears, so a rename waiting for a live account cannot
+  // land between them and be written over. Red on clearing the tombstone first.
+  it.live(
+    "a rename while a cancel puts the names back is refused, and the recorded name stands",
+    () => {
+      const { db, email } = createTestLayerWithSqlite();
+      const queries = holdQueries(db);
+      const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);
+      return Effect.gen(function* () {
+        const { profile: p, accountId } = yield* setupAccount("upput@test.com", "upput", "Ada");
+        yield* requestErasure({ accountId, cancel: null, heldHandleDigest: auth.heldHandleDigest });
+
+        const putBack = queries.hold(/^update "users" set "handle"/);
+        const cancel = yield* Effect.forkChild(cancelErasure(accountId));
+        yield* Effect.promise(() => putBack.reached);
+        const rename = yield* Effect.result(profile.updateProfile(accountId, p.id, ""));
+        putBack.release();
+        expect(yield* Fiber.join(cancel)).toEqual({ cancelled: true });
+
+        expect(rename).toMatchObject({ _tag: "Failure", failure: { _tag: "AuthError" } });
+        expect(yield* storedName(p.id)).toBe("Ada");
+      }).pipe(Effect.provide(layer));
+    },
+  );
+
   // TypeBox refuses a long name at the route; the service holds the same
   // bound for any other caller, and its refusal never carries the name.
   it.effect("refuses a name over 100 characters without echoing it", () =>

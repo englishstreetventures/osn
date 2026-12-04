@@ -347,6 +347,10 @@ describe("profile routes", () => {
       ["a line separator", "Ada\u2028Lovelace"],
       ["a Hangul filler", "\u3164"],
       ["the blank Braille pattern", "\u2800"],
+      ["an unassigned code point", "Ada\u2065"],
+      ["a lone zero-width joiner", "\u200D"],
+      ["a lone combining grapheme joiner", "\u034F"],
+      ["eight marks stacked on one letter", `a${"\u0301".repeat(8)}`],
     ])("refuses a name holding %s with 400 and leaves the name alone", async (_, name) => {
       const a = await owner("puhidden@test.com", "puhidden", "Ada");
       const res = await patch(a.profile.id, { display_name: name }, a.token);
@@ -355,14 +359,21 @@ describe("profile routes", () => {
       expect(await a.nameNow()).toBe("Ada");
     });
 
-    it("takes the joiners emoji sequences and some scripts need", async () => {
+    it.each([
+      ["an emoji sequence's joiners", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}"],
+      ["Persian's zero-width non-joiner", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"],
+      ["Mongolian's vowel separator", "\u182A\u1820\u180E\u1820"],
+      ["Vietnamese with its marks apart", "Nguy\u1ec5n".normalize("NFD")],
+      [
+        "pointed Hebrew with cantillation",
+        "\u05D1\u05B0\u05BC\u05E8\u05B5\u05D0\u05E9\u05B4\u05C1\u0596\u05D9\u05EA",
+      ],
+      ["a Tibetan consonant stack", "\u0F56\u0F66\u0F92\u0FB2\u0F74\u0F56\u0F66"],
+      ["an ideographic variation selector", "\u845B\u{E0100}"],
+    ])("takes %s", async (_, name) => {
       const a = await owner("pujoin@test.com", "pujoin", "Ada");
-      const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
-      const persian = "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645";
-      expect((await patch(a.profile.id, { display_name: family }, a.token)).status).toBe(200);
-      expect(await a.nameNow()).toBe(family);
-      expect((await patch(a.profile.id, { display_name: persian }, a.token)).status).toBe(200);
-      expect(await a.nameNow()).toBe(persian);
+      expect((await patch(a.profile.id, { display_name: name }, a.token)).status).toBe(200);
+      expect(await a.nameNow()).toBe(name);
     });
 
     it("refuses a name that is not a string, and a body with no name, with 422", async () => {

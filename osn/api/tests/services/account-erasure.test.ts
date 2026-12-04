@@ -799,28 +799,6 @@ describe("account-erasure: cancelErasure", () => {
       }).pipe(Effect.provide(createTestLayer())),
   );
 
-  // On bun:sqlite the cancel's statements run one at a time, so a rename can
-  // land after its tombstone clears and before the names go back. Red on a
-  // put-back that writes the recorded name over it.
-  it.effect("keeps a display name set after the redaction, and puts back the handle", () =>
-    Effect.gen(function* () {
-      const { accountId, profileId } = yield* seedAccountAndProfile();
-      yield* accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest });
-      const { db } = yield* Db;
-      yield* Effect.promise(() =>
-        db.update(users).set({ displayName: "Alice Liddell" }).where(eq(users.id, profileId)),
-      );
-
-      expect(yield* accountErasure.cancelErasure(accountId)).toEqual({ cancelled: true });
-
-      expect(yield* profileOf(profileId)).toEqual({
-        handle: "alice",
-        displayName: "Alice Liddell",
-        avatarUrl: null,
-      });
-    }).pipe(Effect.provide(createTestLayer())),
-  );
-
   it.effect(
     "a job with no restore record cancels, and leaves the profiles redacted and the enrolments closed",
     () =>
