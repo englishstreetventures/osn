@@ -483,7 +483,13 @@ describe("sign-up through the emailed link", () => {
         displayName: null,
       });
       const stored = JSON.stringify(entry);
-      expect(stored).not.toContain("1990");
+      // Digests and the expiry are random or clock-made, so they can hold "1990" by chance.
+      const withoutDigests = JSON.stringify(entry, (key, value) =>
+        key === "expiresAt" || (typeof value === "string" && /^[a-f0-9]{64}$/.test(value))
+          ? undefined
+          : value,
+      );
+      expect(withoutDigests).not.toContain("1990");
       const serverMac = createServerMac(config.sessionIpPepper);
       for (const candidate of serverMac.pairingCandidates(begun.requestId, 5)) {
         expect(stored).not.toContain(`"${candidate}"`);
