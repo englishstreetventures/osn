@@ -427,9 +427,9 @@ describe("accountErasureService.erase — weddings the person owns", () => {
     for (let i = 0; i < MAX_OWNED_WEDDINGS_PER_CALL; i += 1) wedding(db, `w${i}`, [P]);
     const statements = recordStatements(db);
     expect(await erase(db).result).toEqual({ status: "done", kept: [] });
-    // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 21 in
+    // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 22 in
     // the account's clean-up.
-    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 21);
+    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22);
     expect(statements.length).toBeLessThanOrEqual(50);
   });
 
@@ -1077,6 +1077,32 @@ describe("accountErasureService.erase — the account's own rows and its name on
     );
     await erase(db).result;
     expect(valueOf(db, "guest_account_links", "count(*)", "1 = 1")).toBe(0);
+  });
+
+  it("an account erasure clears the flag on the erased account's seats' replies and leaves another account's", async () => {
+    const db = makeDb();
+    for (const id of ["wed_a", "wed_b"]) {
+      for (const statement of fullWeddingStatements(id, { owner: OTHER, now: NOW })) {
+        db.run(statement);
+      }
+      db.run(
+        sql.raw(
+          `UPDATE rsvps SET submitted_by_guest_id = 'gst_${id}', submitted_via_link = 1 WHERE id = 'rsvp_${id}'`,
+        ),
+      );
+    }
+    // The erased account's seat on wed_a; wed_b's seat stays linked to someone else.
+    db.run(
+      sql.raw(
+        `UPDATE guest_account_links SET osn_account_id = '${ACCOUNT}', osn_profile_id = '${P}' WHERE id = 'gal_wed_a'`,
+      ),
+    );
+
+    await erase(db).result;
+
+    expect(valueOf(db, "rsvps", "submitted_via_link", "id = 'rsvp_wed_a'")).toBe(0);
+    expect(valueOf(db, "rsvps", "submitted_via_link", "id = 'rsvp_wed_b'")).toBe(1);
+    expect(valueOf(db, "guest_account_links", "count(*)", "id = 'gal_wed_b'")).toBe(1);
   });
 
   it("an enquiry the person opened that never reached a chat is deleted; a sent one stays", async () => {
@@ -1765,7 +1791,7 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     expect(recipients(sent)).toEqual([["registry-payout-holder-erased", "other@example.test"]]);
   });
 
-  it("a call at the cap that mails the owners of each wedding stays inside 41 of the 50 D1 queries", async () => {
+  it("a call at the cap that mails the owners of each wedding stays inside 42 of the 50 D1 queries", async () => {
     const db = makeDb();
     for (let i = 0; i < MAX_OWNED_WEDDINGS_PER_CALL; i += 1) {
       wedding(db, `w${i}`, [P, OTHER]);
@@ -1777,10 +1803,10 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     expect(sent).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
     // Each notice read and wrote its marker, in the bucket, not in D1.
     expect(marked).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
-    // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 21 in
+    // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 22 in
     // the clean-up, and per notice the owners' read and the budget's two
-    // statements: 41.
-    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 21 + 3 * 3);
+    // statements: 42.
+    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22 + 3 * 3);
     expect(statements.length).toBeLessThanOrEqual(50);
   });
 });

@@ -1,8 +1,11 @@
-import { families, guestAccountLinks, guests } from "@cire/db";
-import { and, eq } from "drizzle-orm";
+import { families, guestAccountLinks, guests, rsvps } from "@cire/db";
+import { jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { DbService, dbQuery, driverErrorText } from "../db";
+import { commitBatchResults, DbService, dbQuery, driverErrorText } from "../db";
+import type { Db } from "../db";
 import type { AccountLinkMatchResult } from "../metrics";
 import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
@@ -134,6 +137,45 @@ interface AccountLinkByAccount {
   familyId: string;
   weddingId: string;
   linkedAt: Date;
+}
+
+/**
+ * Every link of an account: those naming its id, and those naming one of its
+ * profiles under any account id. The guest removal and the account erasure
+ * both delete by it.
+ */
+export const accountLinksWhere = (accountId: string, profileIds: ReadonlyArray<string>): SQL =>
+  sql`(${eq(guestAccountLinks.osnAccountId, accountId)} OR ${inArray(guestAccountLinks.osnProfileId, jsonEachIn(profileIds))})`;
+
+/**
+ * Clears the "signed in" mark (`rsvps.submitted_via_link`) on every reply a
+ * seat linked by `linkWhere` sent. It reads the links, so it goes in the same
+ * batch as their delete, ahead of it: after the batch no reply claims a
+ * sign-in that has no link behind it. Only marked replies change, so the
+ * statement's count is the replies it cleared. A mark on a reply whose seat
+ * has no link it does not touch.
+ */
+export const clearViaLinkFor = (db: Db, linkWhere: SQL) =>
+  db
+    .update(rsvps)
+    .set({ submittedViaLink: false })
+    .where(
+      and(
+        eq(rsvps.submittedViaLink, true),
+        inArray(
+          rsvps.submittedByGuestId,
+          db
+            .select({ guestId: guestAccountLinks.guestId })
+            .from(guestAccountLinks)
+            .where(linkWhere),
+        ),
+      ),
+    );
+
+/** What a guest's removal of their links did, counts only. */
+interface RemovedLinks {
+  removedLinks: number;
+  clearedReplies: number;
 }
 
 /**
@@ -306,9 +348,10 @@ export const accountLinkService = {
   },
 
   /**
-   * Removes an invitee's account link. Scoped to `(familyId, guestId)` so a
-   * session can only unlink invitees in its own household. Idempotent: removing
-   * a link that isn't there succeeds.
+   * Removes an invitee's account link, and the "signed in" mark on the
+   * replies that seat sent, in one batch. Scoped to `(familyId, guestId)` so
+   * a session can only unlink invitees in its own household. Idempotent:
+   * removing a link that isn't there succeeds and clears nothing.
    */
   unlink(input: {
     familyId: string;
@@ -316,19 +359,13 @@ export const accountLinkService = {
   }): Effect.Effect<void, AccountLinkWriteError, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
+      const seat = sql`(${eq(guestAccountLinks.familyId, input.familyId)} AND ${eq(guestAccountLinks.guestId, input.guestId)})`;
       yield* Effect.tryPromise({
         try: () =>
-          Promise.resolve(
-            db
-              .delete(guestAccountLinks)
-              .where(
-                and(
-                  eq(guestAccountLinks.familyId, input.familyId),
-                  eq(guestAccountLinks.guestId, input.guestId),
-                ),
-              )
-              .run(),
-          ),
+          commitBatchResults(db, [
+            clearViaLinkFor(db, seat),
+            db.delete(guestAccountLinks).where(seat),
+          ]),
         catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
       }).pipe(
         Effect.tapError((err) =>
@@ -336,6 +373,53 @@ export const accountLinkService = {
         ),
       );
     }).pipe(Effect.withSpan("cire.accountLink.unlink"));
+  },
+
+  /**
+   * A guest's removal of their Cire data: every link of the account
+   * ({@link accountLinksWhere}) and the "signed in" mark on every reply those
+   * seats sent, in one batch, the mark first. Answers how many links went and
+   * how many replies lost the mark; an account with no links answers zeros
+   * and writes nothing. No cap: an account holds a link per invitation.
+   */
+  removeForAccount(input: {
+    accountId: string;
+    profileIds: ReadonlyArray<string>;
+  }): Effect.Effect<RemovedLinks, AccountLinkWriteError, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const links = accountLinksWhere(input.accountId, input.profileIds);
+      const [cleared, deleted] = yield* Effect.tryPromise({
+        try: () =>
+          commitBatchResults(db, [
+            clearViaLinkFor(db, links),
+            db.delete(guestAccountLinks).where(links),
+          ]),
+        catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
+      }).pipe(
+        // No reason: the batch's text can quote the ids it was bound with.
+        Effect.tapError(() => Effect.logError("account link removal failed")),
+      );
+      return { removedLinks: rowsChanged(deleted), clearedReplies: rowsChanged(cleared) };
+    }).pipe(Effect.withSpan("cire.accountLink.removeForAccount"));
+  },
+
+  /** How many links the account holds ({@link accountLinksWhere}). */
+  countForAccount(input: {
+    accountId: string;
+    profileIds: ReadonlyArray<string>;
+  }): Effect.Effect<number, never, DbService> {
+    return Effect.gen(function* () {
+      const db = yield* DbService;
+      const [row] = yield* dbQuery(() =>
+        db
+          .select({ links: sql<number>`count(*)` })
+          .from(guestAccountLinks)
+          .where(accountLinksWhere(input.accountId, input.profileIds))
+          .all(),
+      );
+      return Number(row?.links ?? 0);
+    }).pipe(Effect.withSpan("cire.accountLink.countForAccount"));
   },
 
   /**
