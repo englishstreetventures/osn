@@ -8,7 +8,8 @@ related:
   - "[[cire-organiser]]"
   - "[[cire-entitlements]]"
   - "[[cire-rsvp-table]]"
-last-reviewed: 2026-12-01
+  - "[[browser-tests]]"
+last-reviewed: 2026-12-04
 ---
 # Host Portal Layout System
 
@@ -27,6 +28,19 @@ Neither is a viewport query. The portal has had container queries in its shell
 since the 2026-07-22 redesign; what this page adds is the second half — the
 intrinsic layer — and the removal of the fixed page cap that made most of the
 wide-layout code unreachable.
+
+## The root's scrollbar gutter
+
+`<html>` takes `scrollbar-gutter: stable` ([global.css](../../cire/host/src/styles/global.css), `@layer base`). Where scrollbars are classic (Windows, Linux, macOS set to show them always) the page keeps a scrollbar's width whether or not it scrolls, so a view shorter than the window is as wide as one that scrolls: Edit's Web editor and Spreadsheet import, or any module switch, move nothing sideways. Overlay scrollbars (phones, macOS by default) reserve nothing.
+
+Two things follow:
+
+- **The overlay scroll lock must not pad the root.** Every modal Kobalte overlay (dropdown menus, `@shared/ui`'s `Dialog`, the command palette) locks the page through `solid-prevent-scroll`, which pads `<html>` by `innerWidth − clientWidth` to stand in for the scrollbar it hides. Under a gutter that difference is the gutter, still there under `overflow: hidden`, so the padding would narrow the page twice and every right-aligned control would jump as a menu opens. `@supports (scrollbar-gutter: stable) { html { padding-right: 0 !important } }` cancels it; a browser without `scrollbar-gutter` (Safari before 18.2, on the support floor) keeps the padding, its only stand-in. Another app that takes a gutter needs the same pair.
+- **Nothing paints in the gutter.** A fixed box, a top-layer dialog and its `::backdrop`, and the root's own background all stop at it: Chromium on macOS draws it as an empty scrollbar track. On a short view a veil or a right-edge drawer ends 15px short of the window. Accepted: on a long page the live scrollbar already stood there.
+
+*Measured 2026-12-04 — throwaway browser test in `cire/host` under the classic-scrollbar wrapper ([[browser-tests#Width]], "Classic scrollbars on a Mac"), 600×400: a `position: fixed` box and a `showModal()` dialog laid out to 600px, a screenshot over the gutter showed neither, nor `html { background: lime }`; `::backdrop` 585px*
+
+The browser tier pins both rules: `cire/host/tests/styles/scroll-gutter.browser.test.tsx`.
 
 ## The frame: `page-frame`
 
@@ -61,7 +75,7 @@ behind it).
   block). Appended to `document.body`, they have no query-container ancestor, so
   `3cqi` falls back to the small-viewport size. That is the right reference for a
   viewport-anchored bar, but it tracks a different box from the in-page frame —
-  they can disagree by a classic scrollbar's width. Accepted; do not assume
+  where scrollbars are classic they disagree by the root's scrollbar gutter. Accepted; do not assume
   `page-frame` is context-free.
 
 100rem is a judgement, not a law: far enough that a widescreen gets the rail, a

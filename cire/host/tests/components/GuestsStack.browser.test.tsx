@@ -4082,6 +4082,13 @@ describe("each view goes narrow at its own line", () => {
 
 // ── Other modules ────────────────────────────────────────────────────────────
 describe("the invite builder's two tiers in the view bar", () => {
+  /**
+   * A window whose module panel clears `SAME_ROW_REM` (58rem) with a classic
+   * scrollbar's gutter taken: the portal's root always reserves one
+   * (`scrollbar-gutter: stable`), 15px where scrollbars are classic, as on CI,
+   * and a 1280px window leaves the panel less than that above the line.
+   */
+  const SAME_ROW_WINDOW = 1296;
   const views = () => screen.getByRole("tablist", { name: "Views", hidden: true });
   const sections = () => screen.getByRole("tablist", { name: "Invite sections" });
 
@@ -4113,7 +4120,7 @@ describe("the invite builder's two tiers in the view bar", () => {
   });
 
   it("fades the sections in and out on the views' row, as Content is chosen and left", async () => {
-    await openInvite(1280, "template");
+    await openInvite(SAME_ROW_WINDOW, "template");
     // This block's measurements run with no transitions; this one watches
     // them, slowed tenfold so a frame lands mid-way whatever the machine.
     const still = document.querySelector("style[data-no-transitions]")!;
@@ -4176,24 +4183,24 @@ describe("the invite builder's two tiers in the view bar", () => {
     }
   });
 
-  it("puts the sections on the views' row at 1280, held under the top bar as the page scrolls", async () => {
-    await openInvite(1280, "content", 400);
+  it("puts the sections on the views' row on a wide window, held under the top bar as the page scrolls", async () => {
+    await openInvite(SAME_ROW_WINDOW, "content", 400);
     expectPass(
-      "tiers 1280: one row",
+      "tiers wide: one row",
       Math.abs(rect(sections()).top - rect(views()).top) <= 1,
       `${rect(sections()).top} vs ${rect(views()).top}`,
     );
     for (const strip of [views(), sections()]) {
-      expectPass("tiers 1280: each strip is 28px", Math.abs(rect(strip).height - 28) <= 0.5);
+      expectPass("tiers wide: each strip is 28px", Math.abs(rect(strip).height - 28) <= 0.5);
     }
     window.scrollTo(0, 2000);
     await frames();
     expectPass(
-      "tiers 1280: the bar holds under the top bar",
+      "tiers wide: the bar holds under the top bar",
       Math.abs(rect(viewBar()).top - rect(topBar()).bottom) <= 1,
     );
-    expectPass("tiers 1280: the sections are painted", onTop(sections()));
-    await shoot("invite-tiers-1280");
+    expectPass("tiers wide: the sections are painted", onTop(sections()));
+    await shoot("invite-tiers-wide");
   });
 
   it("gives the sections a row of their own on a narrower panel", async () => {
