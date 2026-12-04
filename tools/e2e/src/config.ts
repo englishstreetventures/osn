@@ -233,7 +233,8 @@ export const INTERNAL_SERVICE_SECRET = "e2e-internal-service-secret-not-a-real-s
 export const OSN_ARC_KID_SECRET = "e2e-osn-arc-kid-secret-not-a-real-secret";
 
 /**
- * osn-api's change-notice bearer (`musubi-change-notice`): at least 32
+ * osn-api's operator bearer, for the change notice (`musubi-change-notice`)
+ * and the display-name run (`musubi-display-name-sweep`): at least 32
  * characters, as osn-api requires. Local only.
  */
 export const CHANGE_NOTICE_SECRET = "e2e-change-notice-secret-not-a-real-secret";

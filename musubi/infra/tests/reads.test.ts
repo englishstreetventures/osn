@@ -23,7 +23,7 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   NODE_ENV: "read only by src/local.ts, the Bun dev server",
   OSN_ACCESS_TOKEN_TTL: "defaults to 300 seconds (build-deps.ts); production sets none either",
   OSN_CHANGE_NOTICE_SECRET:
-    "no change notice is sent from dev: unset, the operator's change-notice route answers 501 (routes/change-notices.ts)",
+    "neither operator run (change notice, display names) runs on dev: unset, both routes answer 501 (routes/change-notices.ts, routes/display-name-sweep.ts)",
   OSN_CHANGE_NOTICES_FILE:
     "read only by src/local.ts, the Bun dev server, and only while OSN_ENV is local; the E2E suite names its own registry",
   OSN_DELETION_FANOUT_MAX_JOBS:

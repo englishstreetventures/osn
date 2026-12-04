@@ -22,7 +22,8 @@ const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 /**
  * URL path prefixes of the internal route factories mounted in `app.ts`:
  * `/graph/internal` (graph-internal), `/organisations/internal`
- * (organisation-internal), `/internal` (internal-account and change-notices).
+ * (organisation-internal), `/internal` (internal-account, change-notices and
+ * display-name-sweep).
  * Matched on a segment boundary (prefix must be followed by `/`, `?` or
  * end-of-path) so a route like `/graph/internal-x` is NOT exempted.
  *
@@ -31,7 +32,7 @@ const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
  * `/graph/internal/service-keys/:keyId` and
  * `/graph/internal/service-scopes/:serviceId` compare, or the
  * `OSN_CHANGE_NOTICE_SECRET` that `/internal/change-notices/:noticeId/send`
- * compares. Without a credential
+ * and `/internal/display-names/normalise` compare. Without a credential
  * header a request here is Origin-checked like any other, so a cookie-bearing
  * browser request cannot reach these paths unchecked.
  * `/organisations/internal…` also matches the user organisation routes for a

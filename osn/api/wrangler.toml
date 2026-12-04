@@ -486,9 +486,11 @@ crons = ["0 */6 * * *"]
 #                              Order and checks: wiki/shared/production-deploy.md
 #                              §5.11.
 #   OSN_CHANGE_NOTICE_SECRET   bearer for the operator's change-notice run,
-#                              POST /internal/change-notices/:noticeId/send
+#                              POST /internal/change-notices/:noticeId/send,
+#                              and its display-name run,
+#                              POST /internal/display-names/normalise
 #                              (optional, production only, at least 32
-#                              characters; unset, the route answers 501). The
+#                              characters; unset, both routes answer 501). The
 #                              production Environment holds the same value; set
 #                              both through set-osn-api-secret.yml. See
 #                              wiki/osn/change-notices.md.

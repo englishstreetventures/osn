@@ -1,3 +1,4 @@
+import { DISPLAY_NAME_MAX_LENGTH } from "@osn/db/display-name";
 import { DbLive, type Db } from "@osn/db/service";
 import {
   type DeletionRecord,
@@ -21,7 +22,6 @@ import { publicError } from "../lib/public-error";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { metricAuthRateLimited } from "../metrics";
 import { createAuthService, type AuthConfig } from "../services/auth";
-import { DISPLAY_NAME_MAX_LENGTH } from "../services/display-name";
 import { createProfileService } from "../services/profile";
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import { errorResponse, publicProfile } from "./auth/response-schemas";

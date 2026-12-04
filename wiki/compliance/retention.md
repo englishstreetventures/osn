@@ -8,7 +8,7 @@ related:
   - "[[dsar]]"
   - "[[cire]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-05
 ---
 
 # Retention
@@ -177,3 +177,13 @@ finished row — the notice id, when the run started and finished, how many
 addresses were sent and refused — is kept for good, holding no personal data,
 as the record that the notice went out (Art. 5(2)). Enforcement: app code (the
 run's last call). Owner: Identity.
+
+## Display-name runs
+
+`display_name_sweeps` (osn-api), one row per display-name run the operator
+started ([[production-deploy]] §3.6). While a run lasts, a stalled one
+included, `cursor` holds the id of the last profile it read; the run clears it
+when it finishes. The next run deletes every earlier row when it starts, so the
+table holds the newest run alone: its random id and whether it was a dry run,
+no personal data once finished. Enforcement: app code (the run's last call, and
+the next run's first). Owner: Identity.

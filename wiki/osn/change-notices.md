@@ -10,7 +10,7 @@ related:
   - "[[production-deploy]]"
   - "[[free-tier-limits]]"
   - "[[dsar]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-05
 ---
 
 # Change notices
@@ -178,7 +178,10 @@ it counts the skipped ones over the whole audience.
    osn-api Worker. Set the same value as a `production` Environment secret
    (`gh secret set OSN_CHANGE_NOTICE_SECRET --repo englishstreetventures/osn --env production`,
    from `openssl rand -base64 32`), then dispatch `set-osn-api-secret.yml` with
-   that name. Only the Worker and that Environment hold it.
+   that name. Only the Worker and that Environment hold it. The same secret
+   is the bearer of the operator's display-name run,
+   `POST /internal/display-names/normalise` ([[production-deploy]] §3.6), so
+   a value set for either serves both.
 4. **Dry run.**
 
    ```fish

@@ -17,7 +17,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-02
+last-reviewed: 2026-12-05
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -109,6 +109,7 @@ marked **TBD** blocks the deploy.
 | cire/host `PUBLIC_CIRE_API_URL`, `PUBLIC_OSN_ACCOUNT_URL`, `PUBLIC_CIRE_WEB_URL`, `PUBLIC_MARKETING_URL` (build-time) | cire/host static build (§5.3) | **DONE — `https://api.cireweddings.com` / `https://musubi.social` / `https://invite.cireweddings.com` / `https://cireweddings.com`** (set in `production-release.yml`). `PUBLIC_OSN_ISSUER_URL` is **gone** as of the 2026-07-27 OIDC swap — the frontends never call the issuer |
 | `CIRE_OIDC_CLIENT_SECRET` + the `oauth_clients` row for cire | cire-api (secret) + osn D1 | **DONE 2026-07-27** — client `cid_cire` seeded in prod D1, secret set on the production cire-api Worker (§3.2, §6.3). The row's `redirect_uris` still lists the dead `api-preview` callback; pruning it is an open prod-D1 write |
 | cire's `manage_data_url` (Musubi's "Remove my data from Cire" link) | osn D1 | **Owner step, not yet run** — dispatch and approve the production operator action `set-cire-manage-data-link`, after the release that ships the column (§3.5, "Set cire's manage-your-data link"). Until then Connected apps shows cire's row with no link |
+| Display names stored before the display-name rule | osn D1 | **Owner step, not yet run** — after the release that ships the display-name run, dispatch and approve the production operator action `normalise-display-names`: a dry run, then an applied run, then a second applied run at least 7 days after the first finished; again after any restore of `osn-db-prod` (§3.6) |
 | musubi/social `VITE_OSN_ISSUER_URL` (build-time) | musubi/social static build (`osn-social`) | **DONE — `https://id.musubi.social`** (set in `production-release.yml`, job `sites`) |
 | musubi/social `VITE_TURNSTILE_SITEKEY` (build-time) | musubi/social static build (`osn-social`) | **DONE — `${{ vars.PUBLIC_TURNSTILE_SITEKEY }}`** in the `sites` job. **Not optional**: osn-api holds `TURNSTILE_SECRET_KEY`, and musubi.social is now the only origin running the OSN ceremonies, so a blank sitekey means `400 turnstile_failed` on every sign-in and registration (this is exactly what broke on 2026-07-27). [[turnstile]] |
 | `OSN_AUTHORIZE_UI_URL` (OIDC consent screen) | osn-api wrangler.toml | **DONE — `https://musubi.social/authorize`**. Needs the apex to serve `@musubi/social`, which the `osn-social` Worker does (§5.3) |
@@ -777,6 +778,64 @@ is exactly `<CIRE_API_ORIGIN>/api/auth/oidc/callback` for the devloop in use
 or `cire/api/.env`; [[cire-development]] has the details. Without them
 `/api/auth/oidc/*` sends the browser back to `/login?auth_error=sign_in_unavailable` and
 the portal shows "sign-in unavailable" — which is the correct inert state, not a bug.
+
+### 3.6 Normalise stored display names (owner step) 🔑
+
+osn-api applies one display-name rule to every name it is sent
+(`displayNameRefusal` in [`osn/db/src/display-name.ts`](../../osn/db/src/display-name.ts),
+[[identity-model]]). A name stored before a release tightened the rule stays as it was
+until this action brings it to the rule: it trims spaces at either end, and stores none,
+so apps show the handle, for a name of spaces or one the rule refuses. A name too long is
+stored as none, never cut short.
+
+Run it after the first production release that ships the display-name run
+(`POST /internal/display-names/normalise`, migration
+`20261204164445_display_name_sweeps`). Before that release the route does not exist, and the action stops on osn-api's 404 having changed
+nothing. Its bearer is `OSN_CHANGE_NOTICE_SECRET`, the one the change notice uses; while
+the Worker lacks it the route answers 501, and the change-notice runbook's step 3 sets it
+once ([[change-notices]]).
+
+Dispatch the production operator workflow from `main` and approve its run of the
+`production` Environment, a dry run first:
+
+```fish
+gh workflow run production-operator.yml --repo englishstreetventures/osn --ref main -f action=normalise-display-names -f dry_run=true
+```
+
+Read the dry run's counts in the run summary, then dispatch again with `-f dry_run=false`.
+Then run the applied action twice more:
+
+1. **At least 7 days after the first applied run finished**, by the time its run
+   summary shows, and see this run finish too. A cancelled account deletion puts back,
+   unchecked, the names its profiles held when the deletion began, and a deletion can be
+   cancelled for 7 days. A deletion that began before the first run reached a profile,
+   during that run included, can so bring back a name stored before the rule until 7
+   days after the run finished; the second run, started after that, reads every such
+   name.
+2. **After any restore of `osn-db-prod`**, which can bring back names stored before the
+   rule.
+
+[`.github/workflows/production-operator.yml`](../../.github/workflows/production-operator.yml)
+and [`scripts/production-operator.ts`](../../scripts/production-operator.ts):
+
+- The `check` job, which holds no secret, says in the run summary what approving does:
+  it counts, or it changes names, and, for an applied run, the two later runs.
+- The approved job holds `OSN_CHANGE_NOTICE_SECRET` in one step. It calls the route until
+  osn-api says the run is finished. osn-api reads at most 200 profiles a call and changes
+  at most 25, keeps the run's place in its own `display_name_sweeps` table, and answers
+  counts alone: profiles read, kept, trimmed, blanked, refused by reason, and written.
+  The runner never sees a name or a profile id, and the log prints each call's counts
+  and the totals.
+- Every write is conditional on the value osn-api read, so a name its owner changed in
+  the meantime is left alone. Each dispatch starts again from the first profile, under a
+  new run, which ends any earlier one; a second run over names already brought to the
+  rule writes nothing. A call whose answer is lost is tried again after 5, 10 and 20
+  seconds; the totals say how many answers were lost, whose names stay changed. The job
+  runs one at a time and never cancels a run in progress.
+
+The action changes `users.display_name` alone, never a copy of a name held elsewhere.
+Pulse's and cire's session caches read the name again from osn-api once they are 5
+minutes old, and an access token's `displayName` claim lasts as long as the token.
 
 ---
 

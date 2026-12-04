@@ -22,6 +22,8 @@ import {
   CIRE_MANAGE_DATA_URL,
   countSql,
   type Deps,
+  DISPLAY_NAME_COUNTS,
+  DISPLAY_NAME_PATH,
   generatePublicJwk,
   gitShow,
   lookupProductionCommits,
@@ -1690,6 +1692,312 @@ describe("check-notice and send-change-notice", () => {
   });
 });
 
+describe("plan-display-names and normalise-display-names", () => {
+  const NAMES_BEARER = "change-notice-secret-for-tests-0123456789abcdef";
+  const CALL = `POST https://${PRODUCTION_HOSTS.osnApi}${DISPLAY_NAME_PATH}`;
+  const RUN = "0d6e1f2a-3b4c-4d5e-8f60-718293a4b5c6";
+  const OTHER_RUN = "1e7f2a3b-4c5d-4e6f-9071-8293a4b5c6d7";
+  const applyEnv = { OSN_CHANGE_NOTICE_SECRET: NAMES_BEARER, DRY_RUN: "false" };
+  const ZERO = {
+    scanned: 0,
+    kept: 0,
+    trimmed: 0,
+    blanked: 0,
+    tooLong: 0,
+    unassigned: 0,
+    hidden: 0,
+    marks: 0,
+    invisible: 0,
+    notText: 0,
+    written: 0,
+  };
+  const answer = (
+    counts: Partial<typeof ZERO>,
+    options: { finished?: boolean; dryRun?: boolean; runId?: string } = {},
+  ) =>
+    json(200, {
+      ok: true,
+      dryRun: options.dryRun ?? false,
+      runId: options.runId ?? RUN,
+      finished: options.finished ?? false,
+      ...ZERO,
+      ...counts,
+    });
+  const bodies = (h: Harness) => h.sent.map((s) => JSON.parse(s.body ?? "{}"));
+  const clean = (h: Harness) => {
+    expectClean(h);
+    expect(h.text()).not.toContain(NAMES_BEARER);
+  };
+
+  test("D1: plan-display-names refuses a DRY_RUN that is not true or false, and says what approving does", async () => {
+    for (const DRY_RUN of [undefined, "", "yes", "TRUE"]) {
+      const h = harness({ env: { DRY_RUN } });
+      expect({ DRY_RUN, code: await run(["plan-display-names"], h.deps) }).toEqual({
+        DRY_RUN,
+        code: 2,
+      });
+      expect(h.text()).toContain("DRY_RUN");
+    }
+    const dry = harness({ env: { DRY_RUN: "true" } });
+    expect(await run(["plan-display-names"], dry.deps)).toBe(0);
+    expect(dry.text()).toContain("It changes nothing.");
+    expect(dry.text()).not.toContain("7 days");
+    const apply = harness({ env: { DRY_RUN: "false" } });
+    expect(await run(["plan-display-names"], apply.deps)).toBe(0);
+    expect(apply.files.get("/github/summary")).toContain("stores none");
+    expect(apply.files.get("/github/summary")).toContain(
+      "again at least 7 days after the first applied run finished",
+    );
+    expect([...dry.sent, ...apply.sent]).toEqual([]);
+  });
+
+  test("D2: without the bearer, or with a DRY_RUN that is not true or false, it is a usage error before any request", async () => {
+    for (const env of [
+      { DRY_RUN: "false" },
+      { ...applyEnv, OSN_CHANGE_NOTICE_SECRET: "" },
+      { ...applyEnv, DRY_RUN: "" },
+      { ...applyEnv, DRY_RUN: "1" },
+    ]) {
+      const h = harness({ env });
+      expect(await run(["normalise-display-names"], h.deps)).toBe(2);
+      expect(h.sent).toEqual([]);
+      clean(h);
+    }
+  });
+
+  test("D3: an applied run calls until finished, each call after the first carrying the run's id, with the bearer, the CI user agent and no redirect, and prints counts by reason", async () => {
+    const h = harness({
+      env: applyEnv,
+      routes: {
+        [CALL]: [
+          answer({
+            scanned: 200,
+            kept: 180,
+            trimmed: 6,
+            blanked: 2,
+            hidden: 5,
+            marks: 7,
+            written: 20,
+          }),
+          answer({
+            scanned: 120,
+            kept: 100,
+            tooLong: 3,
+            unassigned: 4,
+            invisible: 9,
+            notText: 4,
+            written: 19,
+          }),
+          answer({ scanned: 0 }, { finished: true }),
+        ],
+      },
+    });
+    expect(await run(["normalise-display-names"], h.deps)).toBe(0);
+    expect(bodies(h)).toEqual([
+      { dryRun: false },
+      { dryRun: false, runId: RUN },
+      { dryRun: false, runId: RUN },
+    ]);
+    for (const call of h.sent) {
+      expect(call.headers.get("authorization")).toBe(`Bearer ${NAMES_BEARER}`);
+      expect(call.headers.get("user-agent")).toBe(CI_USER_AGENT);
+      expect(call.headers.get("content-type")).toBe("application/json");
+      expect(call.redirect).toBe("manual");
+    }
+    expect(h.out.slice(0, 3)).toEqual([
+      "Call 1: 200 read, 6 trimmed, 2 blank, 12 refused, 20 written.",
+      "Call 2: 120 read, 0 trimmed, 0 blank, 20 refused, 19 written.",
+      "Call 3: 0 read, 0 trimmed, 0 blank, 0 refused, 0 written.",
+    ]);
+    const summary = h.files.get("/github/summary") ?? "";
+    for (const line of [
+      "Applied run of the display-name rule, finished.",
+      "  profiles read: 320",
+      "  kept as they are: 280",
+      "  trimmed of spaces at either end: 6",
+      "  only spaces, stored as none: 2",
+      "  refused, too long, stored as none: 3",
+      "  refused, a character Unicode has not assigned, stored as none: 4",
+      "  refused, a hidden or control character, stored as none: 5",
+      "  refused, too many marks on one letter, stored as none: 7",
+      "  refused, nothing that shows, stored as none: 9",
+      "  refused, not stored as text, stored as none: 4",
+      "  written: 39",
+    ]) {
+      expect(summary).toContain(`${line}\n`);
+    }
+    expect(summary).toContain("again at least 7 days after the first applied run finished");
+    expect(summary).not.toContain("lost");
+    clean(h);
+  });
+
+  test("D4: a dry run sends dryRun true on every call, and says it changed nothing", async () => {
+    const h = harness({
+      env: { ...applyEnv, DRY_RUN: "true" },
+      routes: {
+        [CALL]: [
+          answer({ scanned: 200, kept: 199, hidden: 1 }, { dryRun: true }),
+          answer({ scanned: 3, kept: 3 }, { dryRun: true, finished: true }),
+        ],
+      },
+    });
+    expect(await run(["normalise-display-names"], h.deps)).toBe(0);
+    expect(bodies(h)).toEqual([{ dryRun: true }, { dryRun: true, runId: RUN }]);
+    const text = h.text();
+    expect(text).toContain("Dry run of the display-name rule, finished: nothing was changed.");
+    expect(text).toContain("Call 1: 200 read, 0 trimmed, 0 blank, 1 refused.");
+    expect(text).not.toContain("written");
+    expect(text).not.toContain("7 days");
+  });
+
+  test("D5: an answer it does not read stops the run and prints nothing from it", async () => {
+    for (const bad of [
+      json(200, { ok: true, dryRun: false, runId: RUN, finished: true, ...ZERO, note: CANARY }),
+      json(200, { ok: true, dryRun: false, runId: RUN, finished: true, ...ZERO, kept: 1.5 }),
+      json(200, { ok: true, dryRun: false, runId: RUN, finished: true, ...ZERO, kept: -1 }),
+      json(200, { ok: true, dryRun: false, runId: RUN, finished: "yes", ...ZERO }),
+      json(200, { ok: true, dryRun: false, runId: CANARY, finished: true, ...ZERO }),
+      json(200, { ok: true, dryRun: false, finished: true, ...ZERO }),
+      json(200, {
+        ok: true,
+        dryRun: false,
+        runId: RUN,
+        finished: true,
+        ...ZERO,
+        written: undefined,
+      }),
+      json(200, { ok: true, dryRun: true, runId: RUN, finished: true, ...ZERO }),
+      json(200, { ok: false }),
+      new Response(CANARY, { status: 200 }),
+    ]) {
+      const h = harness({ env: applyEnv, routes: { [CALL]: [bad] } });
+      expect(await run(["normalise-display-names"], h.deps)).toBe(1);
+      expect(h.text()).toContain("a form this script does not read");
+      expect(h.out).toHaveLength(1);
+      clean(h);
+    }
+  });
+
+  test("D6: a later call that answers for another run stops the run, with the totals so far", async () => {
+    const h = harness({
+      env: applyEnv,
+      routes: {
+        [CALL]: [
+          answer({ scanned: 200, kept: 199, hidden: 1, written: 1 }),
+          answer({ scanned: 1, kept: 1 }, { runId: OTHER_RUN, finished: true }),
+        ],
+      },
+    });
+    expect(await run(["normalise-display-names"], h.deps)).toBe(1);
+    const text = h.text();
+    expect(text).toContain("a form this script does not read");
+    expect(text).toContain("not finished");
+    expect(text).toContain("  written: 1\n");
+    expect(text).not.toContain(OTHER_RUN);
+    clean(h);
+  });
+
+  test("D7: no_run, 404, 501, 401, a redirect, a 422 and Cloudflare's answer each stop the run with a fixed hint", async () => {
+    for (const [refusal, hint] of [
+      [json(409, { error: "no_run" }), "another dispatch started a run"],
+      [json(404, { error: "NOT_FOUND" }), "Release osn-api first"],
+      [json(501, { error: "Display-name runs are off on this instance" }), "Set it once"],
+      [json(401, { error: "Unauthorized" }), "is not the value osn-api holds"],
+      [
+        new Response(null, { status: 302, headers: { location: `https://${CANARY}.test/` } }),
+        "never follows",
+      ],
+      [json(422, { error: CANARY }), "answered 422. Nothing from the answer is printed."],
+      [json(409, { error: CANARY }), "answered 409. Nothing from the answer is printed."],
+      [
+        new Response(CANARY, { status: 403, headers: { "cf-mitigated": "challenge" } }),
+        "cf-mitigated: challenge",
+      ],
+    ] as const) {
+      const h = harness({ env: applyEnv, routes: { [CALL]: [refusal] } });
+      expect(await run(["normalise-display-names"], h.deps)).toBe(1);
+      expect(h.sent).toHaveLength(1);
+      expect(h.text()).toContain(hint);
+      clean(h);
+    }
+  });
+
+  test("D8: a lost answer, a 5xx, internal and busy are tried again after 5, 10 and 20 seconds, then the run stops", async () => {
+    const waits: number[] = [];
+    const h = harness({
+      env: applyEnv,
+      deps: { sleep: async (ms) => void waits.push(ms) },
+      routes: {
+        [CALL]: [
+          new TypeError(`${CANARY} socket hang up`),
+          json(503, { error: CANARY }),
+          json(409, { error: "busy" }),
+          json(500, { error: "internal" }),
+        ],
+      },
+    });
+    expect(await run(["normalise-display-names"], h.deps)).toBe(1);
+    expect(waits).toEqual([5_000, 10_000, 20_000]);
+    expect(h.sent).toHaveLength(4);
+    const text = h.text();
+    expect(text).toContain("did not answer with counts 4 times in a row (internal)");
+    expect(text).toContain("calls whose answer was lost: 3.");
+    expect(text).toContain("Dispatch again");
+    clean(h);
+  });
+
+  test("D9: after a lost answer the run goes on from where osn-api's cursor stands, and the totals count what was lost", async () => {
+    const waits: number[] = [];
+    const h = harness({
+      env: applyEnv,
+      deps: { sleep: async (ms) => void waits.push(ms) },
+      routes: {
+        [CALL]: [
+          new TypeError("first call lost"),
+          answer({ scanned: 200, kept: 200 }),
+          new TypeError("later call lost"),
+          json(409, { error: "busy" }),
+          answer({ scanned: 2, kept: 2 }, { finished: true }),
+        ],
+      },
+    });
+    expect(await run(["normalise-display-names"], h.deps)).toBe(0);
+    // Until an answer names the run, no call carries an id: osn-api starts
+    // a run again, which ends one the lost call may have started.
+    expect(bodies(h)).toEqual([
+      { dryRun: false },
+      { dryRun: false },
+      { dryRun: false, runId: RUN },
+      { dryRun: false, runId: RUN },
+      { dryRun: false, runId: RUN },
+    ]);
+    // A good answer resets the tries; busy changed nothing and is not lost.
+    expect(waits).toEqual([5_000, 5_000, 10_000]);
+    expect(h.text()).toContain("calls whose answer was lost: 2.");
+    expect(h.text()).toContain(", finished.");
+  });
+
+  test("D11: a run that never finishes stops after 100,000 calls", async () => {
+    const endless = { shift: () => answer({ scanned: 1, kept: 1 }) } as unknown as Answer[];
+    const h = harness({ env: applyEnv, routes: { [CALL]: endless } });
+    expect(await run(["normalise-display-names"], h.deps)).toBe(1);
+    expect(h.sent).toHaveLength(100_000);
+    expect(h.text()).toContain("made 100000 calls without finishing");
+    expect(h.text()).toContain("  profiles read: 100000\n");
+  });
+
+  test("D10: the path and the counts are the ones osn-api's route declares and answers", () => {
+    const route = readRepo("osn/api/src/routes/display-name-sweep.ts");
+    const prefix = /prefix: "([^"]+)"/.exec(route)?.[1];
+    const path = /\.post\(\s*"([^"]+)"/.exec(route)?.[1];
+    expect(`${prefix}${path}`).toBe(DISPLAY_NAME_PATH);
+    const service = readRepo("osn/api/src/services/display-name-sweep.ts");
+    const block = /export interface DisplayNameSweepCounts \{([^}]*)\}/.exec(service)?.[1] ?? "";
+    const fields = [...block.matchAll(/readonly (\w+): number;/g)].map((m) => m[1]);
+    expect(fields).toEqual(DISPLAY_NAME_COUNTS.map(([key]) => key));
+  });
+});
+
 describe("the command line", () => {
   async function cli(args: string[]) {
     const proc = Bun.spawn(["bun", "--no-install", "scripts/production-operator.ts", ...args], {
@@ -1714,6 +2022,8 @@ describe("the command line", () => {
       ["count-deletion-fanouts", "WINDOW_START"],
       ["check-notice", "NOTICE_ID"],
       ["send-change-notice", "OSN_CHANGE_NOTICE_SECRET"],
+      ["plan-display-names", "DRY_RUN"],
+      ["normalise-display-names", "OSN_CHANGE_NOTICE_SECRET"],
       ["set-cire-manage-data-link", "CLOUDFLARE_ACCOUNT_ID"],
     ] as const) {
       const result = await cli([action]);
@@ -1737,7 +2047,7 @@ describe("the command line", () => {
     });
     expect(await run(["check-window", "--force"], h.deps)).toBe(2);
     expect(h.out).toEqual([
-      "::error::production-operator: usage: production-operator.ts <check-window|plan-register|register-cire-arc|count-deletion-fanouts|check-notice|send-change-notice|plan-cire-manage-data-link|set-cire-manage-data-link>",
+      "::error::production-operator: usage: production-operator.ts <check-window|plan-register|register-cire-arc|count-deletion-fanouts|check-notice|send-change-notice|plan-display-names|normalise-display-names|plan-cire-manage-data-link|set-cire-manage-data-link>",
     ]);
   });
 });
@@ -1784,6 +2094,7 @@ describe("the workflow", () => {
   };
   const ACTIONS = [
     "count-deletion-fanouts",
+    "normalise-display-names",
     "register-cire-arc",
     "send-change-notice",
     "set-cire-manage-data-link",
@@ -1852,6 +2163,12 @@ describe("the workflow", () => {
         secrets: ["OSN_CHANGE_NOTICE_SECRET"],
       },
     ]);
+    expect(reading("normalise-display-names")).toEqual([
+      {
+        run: "bun --no-install scripts/production-operator.ts normalise-display-names",
+        secrets: ["OSN_CHANGE_NOTICE_SECRET"],
+      },
+    ]);
     expect(reading("set-cire-manage-data-link")).toEqual([
       {
         run: "bun --no-install scripts/production-operator.ts set-cire-manage-data-link",
@@ -1879,6 +2196,25 @@ describe("the workflow", () => {
       EXPECTED_NOTICE_DIGEST: "${{ needs.check.outputs.notice_digest }}",
       GITHUB_TOKEN: "${{ github.token }}",
     });
+  });
+
+  test("F10: normalise-display-names runs one at a time, never cancels a run in progress, and takes the dry_run the check job showed", () => {
+    expect(workflow.jobs["normalise-display-names"]?.concurrency).toEqual({
+      group: "production-operator-normalise-display-names",
+      "cancel-in-progress": false,
+    });
+    const normalise = steps("normalise-display-names").find((step) =>
+      step.run?.includes("scripts/"),
+    );
+    expect(normalise?.env).toEqual({
+      OSN_CHANGE_NOTICE_SECRET: "${{ secrets.OSN_CHANGE_NOTICE_SECRET }}",
+      DRY_RUN: "${{ inputs.dry_run }}",
+    });
+    const checkout = steps("normalise-display-names").find((step) =>
+      step.uses?.startsWith("actions/checkout@"),
+    );
+    expect(checkout?.with).toEqual({ "persist-credentials": false });
+    expect(workflow.jobs["normalise-display-names"]?.permissions).toBeUndefined();
   });
 
   test("F8: register-cire-arc runs one at a time and never cancels a run in progress, so the last list stored comes from the newest read", () => {
@@ -1943,6 +2279,12 @@ describe("the workflow", () => {
           MAX_SENDS: "${{ inputs.max_sends }}",
           GITHUB_TOKEN: "${{ github.token }}",
         },
+      },
+      {
+        id: undefined,
+        if: "inputs.action == 'normalise-display-names'",
+        run: "bun --no-install scripts/production-operator.ts plan-display-names",
+        env: { DRY_RUN: "${{ inputs.dry_run }}" },
       },
       {
         id: undefined,

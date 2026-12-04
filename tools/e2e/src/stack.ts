@@ -227,7 +227,8 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         RESEND_API_URL: ORIGINS.mail,
         OSN_EMAIL_FROM: "Musubi <no-reply@e2e.test>",
         // `musubi-change-notice` sends a notice of the suite's own to every
-        // account this osn-api holds.
+        // account this osn-api holds; `musubi-display-name-sweep` runs the
+        // display-name rule over every stored name under the same bearer.
         OSN_CHANGE_NOTICE_SECRET: CHANGE_NOTICE_SECRET,
         OSN_CHANGE_NOTICES_FILE: CHANGE_NOTICES_FILE,
         // The organiser signs in to cire's portal as the dev principal, which

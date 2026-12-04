@@ -1,6 +1,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import { Effect, Data } from "effect";
 
+import { seedDisplayName } from "./display-name";
 import {
   accounts,
   users,
@@ -80,7 +81,7 @@ export function buildSeedUsers(now: Date): NewProfile[] {
     id: `usr_seed_${name}`,
     accountId: `acc_seed_${name}`,
     handle: name,
-    displayName,
+    displayName: seedDisplayName(displayName),
     avatarUrl: null,
     isDefault: true,
     createdAt: now,
@@ -124,7 +125,7 @@ export function buildSeedUsers(now: Date): NewProfile[] {
       accountId: "acc_seed_multi",
       handle: "multi_main",
 
-      displayName: "Multi Main",
+      displayName: seedDisplayName("Multi Main"),
       avatarUrl: null,
       isDefault: true,
       createdAt: now,
@@ -135,7 +136,7 @@ export function buildSeedUsers(now: Date): NewProfile[] {
       accountId: "acc_seed_multi",
       handle: "multi_alt",
 
-      displayName: "Multi Alt",
+      displayName: seedDisplayName("Multi Alt"),
       avatarUrl: null,
       isDefault: false,
       createdAt: now,
@@ -146,7 +147,7 @@ export function buildSeedUsers(now: Date): NewProfile[] {
       accountId: "acc_seed_multi",
       handle: "multi_work",
 
-      displayName: "Multi Work",
+      displayName: seedDisplayName("Multi Work"),
       avatarUrl: null,
       isDefault: false,
       createdAt: now,

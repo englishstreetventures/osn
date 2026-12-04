@@ -116,8 +116,9 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "TURNSTILE_SECRET_KEY",
         ],
         // OSN_CHANGE_NOTICE_SECRET: the bearer of the operator's change-notice
-        // run (wiki/osn/change-notices.md); unset, that route answers 501, so
-        // no notice can be sent. Production only: no notice is sent from dev.
+        // run (wiki/osn/change-notices.md) and of its display-name run
+        // (wiki/shared/production-deploy.md §3.6); unset, both routes answer
+        // 501, so neither runs. Production only: neither runs on dev.
         // Kept off ENVIRONMENT_WORKER_SECRETS, though the production
         // Environment holds it for the operator workflow, since
         // `secrets:check-github` would then require a secret that is optional.
