@@ -2,7 +2,8 @@ import { describe, it, expect } from "bun:test";
 
 import { families, guestAccountLinks, guests, organiserSessions } from "@cire/db";
 import { sql } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 
 import { DbService, driverErrorText, type Db } from "../../src/db";
 import { createDb, type TestDb } from "../../src/db/setup";
@@ -366,6 +367,34 @@ describe("accountLinkService.householdState", () => {
       .run();
     const expired = await run(db, accountLinkService.householdState("fam_a", token));
     expect(expired.signedIn).toBe(false);
+  });
+
+  it("refreshes the profile beside the account match, so the box waits one second, not two", async () => {
+    const db = fixture();
+    await linkSeat(db, "fam_a", "gst_a1", "acc_a1");
+    const token = await seedOrganiserSession(db, "usr_guest");
+    db.update(organiserSessions)
+      .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
+      .run();
+    const never = () => new Promise<never>(() => {});
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const reading = yield* Effect.forkChild(
+          accountLinkService.householdState("fam_a", token, {
+            guestId: "gst_a1",
+            resolveAccountId: never,
+            resolveProfileDisplays: never,
+          }),
+        );
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        yield* TestClock.adjust("1 second");
+        const state = yield* TestClock.withLive(
+          Fiber.join(reading).pipe(Effect.timeout("1 second")),
+        );
+        expect(state.match).toBe("mismatch");
+        expect(state).not.toHaveProperty("account");
+      }).pipe(Effect.provideService(DbService, db), Effect.provide(TestClock.layer())),
+    );
   });
 
   it("shows the signed-in account as OSN has it once the session's profile is five minutes old", async () => {

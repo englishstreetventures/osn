@@ -2,7 +2,7 @@ import { it, expect } from "@effect/vitest";
 import { pulseWebSessions } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { hashToken } from "@shared/crypto/tokens";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeEach, describe, vi } from "vitest";
@@ -235,6 +235,41 @@ describe("refreshProfile", () => {
       yield* webSessionService.refreshProfile(yield* webSessionService.validate(token), T0);
       expect(lookup).not.toHaveBeenCalled();
     }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "a failed try on a row with no checkpoint sets one, so the next read asks no more",
+    () =>
+      Effect.gen(function* () {
+        lookup.mockReturnValue(Effect.fail(new GraphBridgeError({ cause: "down" })));
+        const { token } = yield* webSessionService.create(identity);
+        const { db } = yield* Db;
+        yield* Effect.promise(() => db.update(pulseWebSessions).set({ profileCheckedAt: null }));
+        yield* webSessionService.refreshProfile(yield* webSessionService.validate(token), T0);
+        expect((yield* storedRow).profileCheckedAt).toEqual(T0);
+
+        lookup.mockClear();
+        yield* webSessionService.refreshProfile(yield* webSessionService.validate(token), T0);
+        expect(lookup).not.toHaveBeenCalled();
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "still answers OSN's values when the row will not take them, and asks again next time",
+    () =>
+      Effect.gen(function* () {
+        answers(renamed);
+        const session = yield* sessionCheckedAt(T0);
+        const { db } = yield* Db;
+        yield* Effect.sync(() =>
+          db.run(
+            sql`CREATE TRIGGER refuse_session_update BEFORE UPDATE ON pulse_web_sessions BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+          ),
+        );
+        const answer = yield* webSessionService.refreshProfile(session, minutes(10));
+        expect(answer.displayName).toBe("Alice Renamed");
+        expect((yield* storedRow).profileCheckedAt).toEqual(T0);
+      }).pipe(Effect.provide(createTestLayer())),
   );
 
   it.effect("keeps the stored columns when OSN fails, and waits five minutes to ask again", () =>

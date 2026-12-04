@@ -1,11 +1,12 @@
 import { describe, it, expect } from "bun:test";
 
 import { organiserSessions } from "@cire/db";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
 import { DbService, dbQuery } from "../../src/db";
+import { CIRE_METRICS } from "../../src/metrics";
 import {
   organiserSessionService,
   OrganiserSessionInvalid,
@@ -14,6 +15,7 @@ import type { OrganiserIdentity } from "../../src/services/organiser-session";
 import type { OsnProfileDisplay, OsnProfileDisplayResolver } from "../../src/services/osn-bridge";
 import { TestDbLayer } from "../db/test-layer";
 import { effWith } from "../test-helpers";
+import { counterValue } from "../test-helpers/metrics-harness";
 
 const withDb = effWith(TestDbLayer);
 
@@ -310,16 +312,58 @@ describe("organiserSessionService.refreshProfile", () => {
     ),
   );
 
+  const refreshed = (result: "ok" | "unavailable") =>
+    Effect.promise(() => counterValue(CIRE_METRICS.organiserSessionProfileRefreshed, { result }));
+
   it(
     "takes OSN's name, handle and photo once the columns are five minutes old",
     withDb(
       Effect.gen(function* () {
         const { resolve, calls } = resolverAnswering(renamed);
         const { session } = yield* sessionCheckedAt(T0);
+        const before = yield* refreshed("ok");
         const answer = yield* organiserSessionService.refreshProfile(session, resolve, minutes(5));
         expect(calls).toEqual([["usr_organiser"]]);
         expect(answer).toMatchObject(renamed);
         expect(yield* storedRow).toMatchObject({ ...renamed, profileCheckedAt: minutes(5) });
+        expect(yield* refreshed("ok")).toBe(before + 1);
+      }),
+    ),
+  );
+
+  it(
+    "a failed try on a row with no checkpoint sets one, so the next read asks no more",
+    withDb(
+      Effect.gen(function* () {
+        const { resolve, calls } = resolverAnswering(null);
+        const { token, session } = yield* sessionCheckedAt(null);
+        const before = yield* refreshed("unavailable");
+        yield* organiserSessionService.refreshProfile(session, resolve, T0);
+        expect((yield* storedRow).profileCheckedAt).toEqual(T0);
+        expect(yield* refreshed("unavailable")).toBe(before + 1);
+
+        const again = yield* organiserSessionService.validate(token);
+        yield* organiserSessionService.refreshProfile(again, resolve, T0);
+        expect(calls).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it(
+    "still answers OSN's values when the row will not take them, and asks again next time",
+    withDb(
+      Effect.gen(function* () {
+        const { resolve } = resolverAnswering(renamed);
+        const { session } = yield* sessionCheckedAt(T0);
+        const db = yield* DbService;
+        yield* dbQuery(() =>
+          db.run(
+            sql`CREATE TRIGGER refuse_session_update BEFORE UPDATE ON organiser_sessions BEGIN SELECT RAISE(ABORT, 'refused'); END`,
+          ),
+        );
+        const answer = yield* organiserSessionService.refreshProfile(session, resolve, minutes(10));
+        expect(answer.displayName).toBe("Organiser Renamed");
+        expect((yield* storedRow).profileCheckedAt).toEqual(T0);
       }),
     ),
   );
