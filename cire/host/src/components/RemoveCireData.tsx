@@ -142,8 +142,7 @@ function offersEverything(plan: RemovalPlan): boolean {
 
 const textClass = "font-body text-text text-ui-sm leading-ui-normal";
 const hintClass = "font-body text-text-muted text-ui-sm leading-ui-normal";
-const nameClass =
-  "font-display text-text text-ui-md leading-ui-tight font-light [overflow-wrap:anywhere]";
+const nameClass = "font-display text-text text-ui-md leading-ui-tight font-light wrap-anywhere";
 const LIVE_ROW = `${cardClass({ padding: "sm" })} gap-2`;
 const GONE_ROW = `${cardClass({ padding: "sm", fill: "none" })} gap-2`;
 
@@ -642,6 +641,8 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
       : null;
 
   const hasRows = () => weddings().length > 0 || (plan()?.more ?? 0) > 0;
+  /** No list has answered yet: the loader stands alone under the header. */
+  const firstLoad = () => phase().kind === "loading" && plan() === null;
 
   return (
     <div ref={root} class="flex w-full max-w-3xl flex-col gap-6" data-remove-cire-data>
@@ -687,7 +688,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
           <Show
             when={!guestDone()}
             fallback={
-              <Notice tone="success" size="sm" class="max-w-prose">
+              <Notice tone="success" size="sm" alert class="max-w-prose">
                 Your guest links are removed. Your Musubi account stays, and so does anything you
                 host.
               </Notice>
@@ -768,42 +769,46 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         </section>
       </Show>
 
-      <section aria-labelledby={ids.what} class={`${cardClass({ padding: "lg" })} gap-3`}>
-        <h3 id={ids.what} class="font-display text-text text-ui-md leading-ui-tight font-light">
-          {hasGuest() ? "What happens as a host" : "What happens"}
-        </h3>
-        <ul class={`${textClass} flex max-w-prose list-disc flex-col gap-1.5 pl-5`}>
-          <li>
-            You leave every wedding you hold a seat on, from every profile of your Musubi account.
-          </li>
-          <li>
-            A wedding left with no owner is deleted at once. Cire's daily clean-up then erases it,
-            later while a payment or gift for it is still settling.
-          </li>
-          <li>The other owners of a wedding you leave get an email saying you left.</li>
-          <li>
-            You're signed out of Cire. You can sign in again later and start fresh, with no
-            weddings.
-          </li>
-          <li>
-            <Show
-              when={hasGuest() && !guestDone()}
-              fallback={
-                guestDone()
-                  ? "Your Musubi account stays, and so does any vendor listing you claimed."
-                  : "Your Musubi account stays. So do the guest invitations linked to it and any vendor listing you claimed."
-              }
-            >
-              Your Musubi account stays, and so does any vendor listing you claimed. So do the guest
-              invitations linked to it: remove those links under Your guest invitations.
-            </Show>
-          </li>
-          <li>You can't undo this.</li>
-        </ul>
-      </section>
+      {/* Drawn once the first load answers, with the guest part above it, so
+          nothing lands above a card the person is already reading. */}
+      <Show when={!firstLoad()}>
+        <section aria-labelledby={ids.what} class={`${cardClass({ padding: "lg" })} gap-3`}>
+          <h3 id={ids.what} class="font-display text-text text-ui-md leading-ui-tight font-light">
+            {hasGuest() ? "What happens as a host" : "What happens"}
+          </h3>
+          <ul class={`${textClass} flex max-w-prose list-disc flex-col gap-1.5 pl-5`}>
+            <li>
+              You leave every wedding you hold a seat on, from every profile of your Musubi account.
+            </li>
+            <li>
+              A wedding left with no owner is deleted at once. Cire's daily clean-up then erases it,
+              later while a payment or gift for it is still settling.
+            </li>
+            <li>The other owners of a wedding you leave get an email saying you left.</li>
+            <li>
+              You're signed out of Cire. You can sign in again later and start fresh, with no
+              weddings.
+            </li>
+            <li>
+              <Show
+                when={hasGuest() && !guestDone()}
+                fallback={
+                  guestDone()
+                    ? "Your Musubi account stays, and so does any vendor listing you claimed."
+                    : "Your Musubi account stays. So do the guest invitations linked to it and any vendor listing you claimed."
+                }
+              >
+                Your Musubi account stays, and so does any vendor listing you claimed. So do the
+                guest invitations linked to it: remove those links under Your guest invitations.
+              </Show>
+            </li>
+            <li>You can't undo this.</li>
+          </ul>
+        </section>
+      </Show>
 
       <Switch>
-        <Match when={phase().kind === "loading" && plan() === null}>
+        <Match when={firstLoad()}>
           <Loading label="Checking your weddings…" />
         </Match>
 

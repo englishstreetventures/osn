@@ -1955,7 +1955,9 @@ two steps and a trip to Musubi between them; the decisions:
   eyebrow carries what the heading does not).
 - **What happens, first and on both steps.** An `lg` card, "What happens", in
   body ink at the prose measure: every promise the removal makes, so the person
-  reads them again on the step that removes.
+  reads them again on the step that removes. It is drawn once both lists have
+  answered, so the guest part never lands above it; until then the loader
+  stands alone under the header.
 - **A guest's part comes first**, only when the account is linked to guest
   seats (or has just removed them): "Your guest invitations", a display `h3`
   with one muted line saying whose links the list holds, the promises as a
@@ -1967,8 +1969,8 @@ two steps and a trip to Musubi between them; the decisions:
   any past 200. Its own buttons sit under it: step 1's `primary` "Confirm on
   Musubi" (named "…to remove your guest links", since the host's has the same
   words), which asks no host answer, and step 2's `danger` "Remove my guest
-  links". Done, a `success` `Notice` takes the list's place and focus goes to
-  the part's heading; the person stays on the screen, signed in, back at step
+  links". Done, a `success` `Notice` takes the list's place, read out as an
+  alert, and focus goes to the part's heading; the person stays on the screen, signed in, back at step
   1 for the host part, since the removal spent the confirmation. A hairline
   under the part divides it from the host's, whose card then reads "What
   happens as a host" and whose last promise points at the guest part. With a
