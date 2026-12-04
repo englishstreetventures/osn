@@ -3267,7 +3267,7 @@ describe("the replies draw near the screen", () => {
         await orderBy(order);
         const guest = movingGuest(order);
         const key = `${EVENT.id}/${guest.guestId}`;
-        const at = () => document.querySelector<HTMLElement>(`[data-row-key="${key}"]`);
+        const drawnRow = () => document.querySelector<HTMLElement>(`[data-row-key="${key}"]`);
         const found = await revealWhere((r) => r.getAttribute("data-row-key") === key, ROW);
         window.scrollTo(0, scrollY + rect(found).top - replyLine() - 200);
         await repliesStill();
@@ -3277,8 +3277,8 @@ describe("the replies draw near the screen", () => {
           scrollY > 2 * innerHeight,
           `${scrollY}`,
         );
-        const name = nameIn(at()!);
-        await chooseStatus(at()!, "attending");
+        const name = nameIn(drawnRow()!);
+        await chooseStatus(drawnRow()!, "attending");
         await frames(1);
         const y = scrollY;
         const scrolls = everyFrame(() => scrollY - y);
@@ -3293,7 +3293,7 @@ describe("the replies draw near the screen", () => {
           paged.every((m) => Math.abs(m) <= 1),
           [...new Set(paged)].join(", "),
         );
-        const saved = at();
+        const saved = drawnRow();
         expectPass(
           `${label}: focus is on the guest's reply, now Edit`,
           saved !== null &&
