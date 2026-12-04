@@ -88,7 +88,10 @@ A client that sends through `authFetch` lets a rejection about the session
   goes to `describeAuthError`; `refetchProfiles()` tries again.
   `maxProfiles()` is the most profiles the account may hold, as the list in
   `profiles` came with it from osn-api: null with no list, or when the answer
-  named none, so it never disagrees with the list on screen. Losing the
+  named none, so it never disagrees with the list on screen. A
+  `createProfile` that osn-api refuses at the cap (`profile_limit_reached`)
+  lists the profiles again before it rejects, so a list read before the
+  account reached its cap gives way to one that carries it. Losing the
   session in any way (signing out, an ended session, a reload that finds
   none) or adopting another account's session leaves neither the old list
   nor an error behind, even from a list still loading.

@@ -705,24 +705,24 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     flow.count("POST osn-api /token 200") - grantsBeforeReload,
   );
 
-  // Signed in, after the check above has read the request log: the surfaces
-  // reload the page for the legal routes, and each reload posts to /token.
+  // Signed in. The surfaces move inside the app and load no page, so they list
+  // no profiles.
   await musubiSurfaces(flow, page, ada.name);
 
   // A second profile, made from the account menu's "Add a profile", on
   // Settings; no sign-in. The account menu then switches to it and back
   // through the real provider, and `/authorize` below offers the two as a
-  // choice. Creating it lists the profiles once more, the list the surfaces'
-  // in-app visit to /terms leaves unspent. The add-a-profile card opens the
-  // same sheet; the surfaces above open and close it from there, never
-  // submitting it.
+  // choice. The add-a-profile card opens the same sheet; the surfaces above
+  // open and close it from there, never submitting it.
   // First the account's cap drops to one, the one profile it holds, while the
   // page's list still carries sign-up's five: a tab left open while another
-  // device made a profile. The menu still offers "Add a profile", osn-api
-  // refuses the create, and the sheet says the account has reached its limit
-  // rather than asking for the details again, with the handle not marked
-  // wrong. The refusal lists nothing: the flow spends all eight of its lists
-  // (the check at its end).
+  // device made a profile. The menu and Settings still offer "Add a profile",
+  // osn-api refuses the create, and the sheet says the account has reached its
+  // limit rather than asking for the details again, with the handle not marked
+  // wrong. The refusal lists the profiles again, so behind the open sheet
+  // Settings' profiles give way to the limit's line. The refusal and the create
+  // list once each: the two lists the surfaces leave unspent by reaching
+  // /privacy and /terms inside the app (the check at the flow's end).
   const accountCap = (cap: number) =>
     writeRow(
       DB_FILES.osn,
@@ -733,10 +733,19 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   const createSheet = page.getByRole("dialog", { name: "Create a new profile" });
   const create = createSheet.getByRole("button", { name: "Create profile" });
   const limitLine = "You've reached this account's limit of profiles.";
+  // Settings' profiles, found by text: behind the open sheet the page is
+  // hidden from the accessibility tree, which the role engine skips.
+  const settingsAdd = page.locator("main").getByText("Add a profile", { exact: true });
+  // Any cap, so the check below reads the number the page shows.
+  const settingsCapLine = page
+    .locator("main")
+    .getByText(/^You've reached this account's limit of \d/);
   accountCap(1);
   const listsBeforeRefusal = flow.count("GET osn-api /profiles/list 200");
   await flow.step("a create past the account's cap says it has reached its limit", async () => {
     await page.getByRole("link", { name: "Settings" }).first().click();
+    // The list the page holds predates the cap, so Settings still offers one.
+    await expect(settingsAdd).toHaveCount(1);
     await page.locator("aside").getByRole("button", { name: /@/ }).click();
     await page.getByRole("menuitem", { name: "Add a profile" }).click();
     await createSheet.getByLabel("Handle").fill(second.handle);
@@ -744,9 +753,14 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(create).toBeEnabled();
     await create.click();
     await expect(createSheet.getByRole("alert")).toContainText(limitLine);
+    await expect(settingsCapLine).toBeVisible();
     const shots = join(SCREENSHOT_DIR, "musubi-profile-cap");
     mkdirSync(shots, { recursive: true });
     await page.screenshot({ path: join(shots, "refused-create.png") });
+    // The line sits below the fold: scrolled to the foot of the view, under the
+    // centred sheet, so the second shot holds both.
+    await settingsCapLine.evaluate((el) => el.scrollIntoView({ block: "end" }));
+    await page.screenshot({ path: join(shots, "refused-create-settings.png") });
   });
   flow.check(
     "past the cap: the sheet says the account has reached its limit",
@@ -758,6 +772,12 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     "",
     (await createSheet.getByLabel("Handle").getAttribute("aria-invalid")) ?? "",
   );
+  flow.check(
+    "past the cap: behind the open sheet, Settings' profiles read the account's limit",
+    "1 You've reached this account's limit of 1 profile.",
+    `${await createSheet.count()} ${(await settingsCapLine.textContent()) ?? ""}`,
+  );
+  flow.check("past the cap: Settings offers no Add a profile", 0, await settingsAdd.count());
   flow.check(
     "past the cap: osn-api refused one create",
     1,
@@ -783,12 +803,12 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(toast(`Profile @${second.handle} created`)).toBeVisible();
     await expect(createSheet).toHaveCount(0);
   });
-  // The create lists the profiles before its toast shows, so every list the
-  // two presses started has answered: the made profile's, and none for the
-  // refusal.
+  // The refusal lists the profiles before its line shows, and the create before
+  // its toast shows, so every list the two presses started has answered: one
+  // each.
   flow.check(
-    "a refused create and a made one list the profiles once between them",
-    1,
+    "a refused create and a made one list the profiles once each",
+    2,
     flow.count("GET osn-api /profiles/list 200") - listsBeforeRefusal,
   );
   flow.check(
