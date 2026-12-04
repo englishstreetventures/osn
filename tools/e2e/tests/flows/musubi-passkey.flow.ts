@@ -1291,6 +1291,44 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // The rename's step-up and its four reads are done before the next step counts.
   await settingsTab("Profile").click();
 
+  // Settings → Profile changes the profile's display name where it is shown:
+  // one PATCH, no list read again, and the new name at once in the card's
+  // head, the rail's account trigger and its menu row. The card and the open
+  // menu are shot into `screenshots/musubi-profile-name/`.
+  const newDisplayName = "Ada Lovelace E2E";
+  const listsBeforeRename = flow.count("GET osn-api /profiles/list 200");
+  await flow.step("Settings → Profile: change the display name", async () => {
+    await page.getByRole("button", { name: "Edit display name" }).click();
+    const field = page.getByRole("textbox", { name: "Display name" });
+    await expect(field).toHaveValue(ada.name);
+    await field.fill(newDisplayName);
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(toast("Display name updated")).toBeVisible();
+    await expect(field).toHaveCount(0);
+    await expect(
+      page.locator("main").getByText(newDisplayName, { exact: true }).first(),
+    ).toBeVisible();
+    await expect(accountMenu).toContainText(newDisplayName);
+    const shots = join(SCREENSHOT_DIR, "musubi-profile-name");
+    mkdirSync(shots, { recursive: true });
+    await page.locator("main").screenshot({ path: join(shots, "settings-renamed.png") });
+    await accountMenu.click();
+    await expect(rowOf(ada.handle)).toContainText(newDisplayName);
+    await page.screenshot({ path: join(shots, "account-menu-renamed.png") });
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+  });
+  flow.check(
+    "display name: the change was sent",
+    true,
+    flow.saw("PATCH osn-api /profiles/:id 200"),
+  );
+  flow.check(
+    "display name: no profile list read for it",
+    listsBeforeRename,
+    flow.count("GET osn-api /profiles/list 200"),
+  );
+
   // The page's clock has run about 16 s ahead of the servers' since the
   // step-up's deadline above; from here it runs far ahead. osn-api still takes
   // the old access token, so only the client can know it is stale. Each step
