@@ -1,5 +1,12 @@
 # @osn/crypto
 
+## 0.17.9
+
+### Patch Changes
+
+- Updated dependencies [1619320]
+  - @shared/observability@0.28.2
+
 ## 0.17.8
 
 ### Patch Changes
