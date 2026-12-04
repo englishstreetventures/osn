@@ -583,6 +583,12 @@ async function settingsSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("deleted on the suite clock", true, onSuiteClock(softDeleted?.deletedAt ?? undefined));
 
   const restored = await flow.step("restore the wedding from the list", async () => {
+    // The earlier steps' toasts stand in the corner the Restore button scrolls
+    // to, and a pointer resting on one holds it there. A click that lands on a
+    // leaving toast reaches neither it nor the button, so the pointer moves
+    // off and every toast runs out first.
+    await page.mouse.move(0, 0);
+    await expect(page.locator(".ui-toast")).toHaveCount(0);
     const answered = page.waitForResponse(
       (r) => r.request().method() === "POST" && r.url() === `${SETTINGS_API}/restore`,
     );

@@ -8,7 +8,7 @@ related:
   - "[[s2s-patterns]]"
   - "[[osn-core]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-11-19
+last-reviewed: 2026-12-04
 ---
 
 # ARC Token Debugging Runbook
@@ -50,6 +50,8 @@ The expected production path is **ephemeral key auto-rotation** through `startKe
 The service signs tokens with its private key. The matching public key must exist (and be un-revoked, un-expired) in `service_account_keys`. The header `kid` is the lookup key.
 
 Common failure: the service replaced the in-process signing key, but the `register-service` POST that publishes the public counterpart never landed (network blip on rotation).
+
+When `register-service` answers 500, osn-api writes one error line, `graph internal route failed`, with three annotations: `route` (the route's pattern), `error_class` (the class of the failure and of each cause beneath it, such as `Error > DrizzleQueryError > SQLiteError`) and `error_code` (the first code on that chain, such as `SQLITE_BUSY`). It never carries the request body or the error's text. Every 500 under `/graph/internal/*` writes the same line; the scopes renewal adds `service_id`. Locally, pulse-api exits when its graph-bridge registration answers a 5xx.
 
 **Fix:**
 

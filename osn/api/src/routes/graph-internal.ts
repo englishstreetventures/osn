@@ -21,6 +21,7 @@ import { Elysia, t } from "elysia";
 
 import { requireArc } from "../lib/arc-middleware";
 import { refuseWithoutBearerSecret } from "../lib/bearer-secret";
+import { errorClasses } from "../lib/error-classes";
 import { makeAppRunner, type AppRuntime } from "../lib/route-runtime";
 import { makeSafeError } from "../lib/safe-error";
 import { createGraphService } from "../services/graph";
@@ -243,6 +244,33 @@ export function createInternalGraphRoutes(
 
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
 
+  /**
+   * Answers a request whose handler failed: 500 with the generic body, and one
+   * error line naming the route's pattern and the failure's classes and code
+   * (`errorClasses`), never its message or anything from the request. The
+   * status is set before the line is written, and neither building nor writing
+   * the line can reject, so a runtime that will not build, or an error chain
+   * that cannot be read, still answers this 500.
+   */
+  const failed = async (
+    e: unknown,
+    set: { status?: number | string },
+    route: string,
+    annotations: Record<string, string> = {},
+  ): Promise<{ error: string }> => {
+    set.status = 500;
+    // The line is built inside the effect, so an error chain that throws as
+    // it is read fails the effect rather than this function.
+    await run(
+      Effect.suspend(() =>
+        Effect.logError("graph internal route failed").pipe(
+          Effect.annotateLogs({ route, ...errorClasses(e), ...annotations }),
+        ),
+      ),
+    ).catch(() => undefined);
+    return { error: safeError(e) };
+  };
+
   return (
     new Elysia({ prefix: "/graph/internal" })
       // -----------------------------------------------------------------------
@@ -252,7 +280,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/either-blocked",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -266,8 +294,7 @@ export function createInternalGraphRoutes(
             const blocked = await run(graph.eitherBlocked(query.profileA, query.profileB));
             return { blocked };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -282,7 +309,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/connection-status",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -296,8 +323,7 @@ export function createInternalGraphRoutes(
             const status = await run(graph.getConnectionStatus(query.viewerId, query.targetId));
             return { status };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -312,7 +338,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/connections",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -332,8 +358,7 @@ export function createInternalGraphRoutes(
             );
             return { connectionIds: list.map((c) => c.profile.id) };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -363,7 +388,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .post(
         "/register-service",
-        async ({ body, headers, set }) => {
+        async ({ body, headers, set, route }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -397,35 +422,40 @@ export function createInternalGraphRoutes(
             // pivot across services laterally by reusing another service's
             // kid. (kids are random UUIDs so collisions don't happen by
             // chance; rejecting protects against a deliberate one.)
-            const existing = await run(
-              Effect.gen(function* () {
-                const { db } = yield* Db;
-                const rows = yield* Effect.tryPromise({
-                  try: () =>
-                    db
-                      .select({
-                        serviceId: serviceAccountKeys.serviceId,
-                        revokedAt: serviceAccountKeys.revokedAt,
-                      })
-                      .from(serviceAccountKeys)
-                      .where(eq(serviceAccountKeys.keyId, body.keyId))
-                      .limit(1),
-                  catch: (cause) => new Error("DB error checking service_account_keys", { cause }),
-                });
-                return rows[0] ?? null;
-              }),
-            );
-            if (existing && existing.serviceId !== body.serviceId) {
+            const readKey = () =>
+              run(
+                Effect.gen(function* () {
+                  const { db } = yield* Db;
+                  const rows = yield* Effect.tryPromise({
+                    try: () =>
+                      db
+                        .select({
+                          serviceId: serviceAccountKeys.serviceId,
+                          revokedAt: serviceAccountKeys.revokedAt,
+                        })
+                        .from(serviceAccountKeys)
+                        .where(eq(serviceAccountKeys.keyId, body.keyId))
+                        .limit(1),
+                    catch: (cause) =>
+                      new Error("DB error checking service_account_keys", { cause }),
+                  });
+                  return rows[0] ?? null;
+                }),
+              );
+            // The refusal for a key id this service may not register, or null.
+            const refusal = (key: Awaited<ReturnType<typeof readKey>>) => {
+              if (key && key.serviceId !== body.serviceId) return "kid_serviceid_mismatch";
+              // A revoked key id stays revoked: a service brings a new key
+              // under a new id.
+              if (key && key.revokedAt !== null) return "kid_revoked";
+              return null;
+            };
+            const keyRefusal = refusal(await readKey());
+            if (keyRefusal) {
               set.status = 409;
-              return { error: "kid_serviceid_mismatch" };
+              return { error: keyRefusal };
             }
-            // A revoked key id stays revoked: a service brings a new key under
-            // a new id.
-            if (existing && existing.revokedAt !== null) {
-              set.status = 409;
-              return { error: "kid_revoked" };
-            }
-            await run(
+            const written = await run(
               Effect.gen(function* () {
                 const { db } = yield* Db;
                 // Upsert service_accounts for allowed scopes
@@ -446,7 +476,7 @@ export function createInternalGraphRoutes(
                   catch: (cause) => new Error("DB error upserting service_accounts", { cause }),
                 });
                 // Upsert key row in service_account_keys
-                yield* Effect.tryPromise({
+                const keys = yield* Effect.tryPromise({
                   try: () =>
                     db
                       .insert(serviceAccountKeys)
@@ -470,15 +500,24 @@ export function createInternalGraphRoutes(
                           eq(serviceAccountKeys.serviceId, body.serviceId),
                           isNull(serviceAccountKeys.revokedAt),
                         ),
-                      }),
+                      })
+                      .returning({ keyId: serviceAccountKeys.keyId }),
                   catch: (cause) => new Error("DB error upserting service_account_keys", { cause }),
                 });
+                return keys.length > 0;
               }),
             );
+            // No row written: the key was revoked, or taken by another
+            // service, after the check above. The answer is the one that
+            // check gives now. The scopes above are already written; the
+            // secret that sent them could set the same scopes with a new key.
+            if (!written) {
+              set.status = 409;
+              return { error: refusal(await readKey()) ?? "kid_revoked" };
+            }
             return { ok: true };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -502,7 +541,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .delete(
         "/service-keys/:keyId",
-        async ({ params, headers, set }) => {
+        async ({ params, headers, set, route }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -554,8 +593,7 @@ export function createInternalGraphRoutes(
               ? { ok: true, alreadyRevoked: true }
               : { ok: true };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -583,7 +621,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .put(
         "/service-scopes/:serviceId",
-        async ({ params, body, headers, set }) => {
+        async ({ params, body, headers, set, route }) => {
           const refused = refuseWithoutServiceSecret(
             internalServiceSecret,
             headers["authorization"],
@@ -611,13 +649,7 @@ export function createInternalGraphRoutes(
               staleForUpToSeconds: PUBLIC_KEY_CACHE_TTL_SECONDS,
             };
           } catch (e) {
-            await run(
-              Effect.logError("ARC service scopes renewal failed").pipe(
-                Effect.annotateLogs({ service_id: params.serviceId }),
-              ),
-            );
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route, { service_id: params.serviceId });
           }
         },
         {
@@ -653,7 +685,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/profile-account",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -691,8 +723,7 @@ export function createInternalGraphRoutes(
             }
             return { accountId: row.accountId };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -723,7 +754,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/profile-by-handle",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -766,8 +797,7 @@ export function createInternalGraphRoutes(
             }
             return { profileId: row.id, handle: row.handle, displayName: row.displayName };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -810,7 +840,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/profile-search",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -897,8 +927,7 @@ export function createInternalGraphRoutes(
             );
             return { profiles: rows };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -960,7 +989,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .get(
         "/connection-search",
-        async ({ query, headers, set }) => {
+        async ({ query, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -1055,8 +1084,7 @@ export function createInternalGraphRoutes(
             );
             return { profiles: rows };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
@@ -1083,7 +1111,7 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       .post(
         "/profile-displays",
-        async ({ body, headers, set }) => {
+        async ({ body, headers, set, route }) => {
           const caller = await requireArc(
             headers.authorization,
             set,
@@ -1117,8 +1145,7 @@ export function createInternalGraphRoutes(
 
             return { profiles: rows };
           } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
+            return failed(e, set, route);
           }
         },
         {
