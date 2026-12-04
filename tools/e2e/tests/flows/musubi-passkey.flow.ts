@@ -716,27 +716,81 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // in-app visit to /terms leaves unspent. The add-a-profile card opens the
   // same sheet; the surfaces above open and close it from there, never
   // submitting it.
-  // The account may hold two, so the second profile reaches its cap: the
-  // list the create makes carries the account's own cap, and the menu below
-  // then offers no add. Two, not sign-up's five, so the check reads the row.
-  writeRow(
-    DB_FILES.osn,
-    "UPDATE accounts SET max_profiles = 2 WHERE id = (SELECT account_id FROM users WHERE handle = ?)",
-    ada.handle,
-  );
+  // First the account's cap drops to one, the one profile it holds, while the
+  // page's list still carries sign-up's five: a tab left open while another
+  // device made a profile. The menu still offers "Add a profile", osn-api
+  // refuses the create, and the sheet says the account has reached its limit
+  // rather than asking for the details again, with the handle not marked
+  // wrong. The refusal lists nothing: the flow spends all eight of its lists
+  // (the check at its end).
+  const accountCap = (cap: number) =>
+    writeRow(
+      DB_FILES.osn,
+      "UPDATE accounts SET max_profiles = ? WHERE id = (SELECT account_id FROM users WHERE handle = ?)",
+      cap,
+      ada.handle,
+    );
   const createSheet = page.getByRole("dialog", { name: "Create a new profile" });
-  await flow.step("create a second profile from the account menu's row", async () => {
+  const create = createSheet.getByRole("button", { name: "Create profile" });
+  const limitLine = "You've reached this account's limit of profiles.";
+  accountCap(1);
+  const listsBeforeRefusal = flow.count("GET osn-api /profiles/list 200");
+  await flow.step("a create past the account's cap says it has reached its limit", async () => {
     await page.getByRole("link", { name: "Settings" }).first().click();
     await page.locator("aside").getByRole("button", { name: /@/ }).click();
     await page.getByRole("menuitem", { name: "Add a profile" }).click();
     await createSheet.getByLabel("Handle").fill(second.handle);
     await createSheet.getByLabel("Display name (optional)").fill(second.name);
-    const create = createSheet.getByRole("button", { name: "Create profile" });
     await expect(create).toBeEnabled();
+    await create.click();
+    await expect(createSheet.getByRole("alert")).toContainText(limitLine);
+    const shots = join(SCREENSHOT_DIR, "musubi-profile-cap");
+    mkdirSync(shots, { recursive: true });
+    await page.screenshot({ path: join(shots, "refused-create.png") });
+  });
+  flow.check(
+    "past the cap: the sheet says the account has reached its limit",
+    `Error: ${limitLine}`,
+    ((await createSheet.getByRole("alert").textContent()) ?? "").trim(),
+  );
+  flow.check(
+    "past the cap: the handle is not marked wrong",
+    "",
+    (await createSheet.getByLabel("Handle").getAttribute("aria-invalid")) ?? "",
+  );
+  flow.check(
+    "past the cap: osn-api refused one create",
+    1,
+    flow.count("POST osn-api /profiles/create 400"),
+  );
+  flow.check(
+    "past the cap: the account still holds one profile",
+    1,
+    queryOne<{ n: number }>(
+      DB_FILES.osn,
+      "SELECT COUNT(*) AS n FROM users WHERE account_id = (SELECT account_id FROM users WHERE handle = ?)",
+      ada.handle,
+    )?.n ?? -1,
+  );
+
+  // Then the account may hold two, and the same sheet makes the second
+  // profile, which reaches the cap: the list the create makes carries the
+  // account's own cap, and the menu below then offers no add. Two, not
+  // sign-up's five, so the check reads the row.
+  accountCap(2);
+  await flow.step("the same sheet makes a second profile once the cap is two", async () => {
     await create.click();
     await expect(toast(`Profile @${second.handle} created`)).toBeVisible();
     await expect(createSheet).toHaveCount(0);
   });
+  // The create lists the profiles before its toast shows, so every list the
+  // two presses started has answered: the made profile's, and none for the
+  // refusal.
+  flow.check(
+    "a refused create and a made one list the profiles once between them",
+    1,
+    flow.count("GET osn-api /profiles/list 200") - listsBeforeRefusal,
+  );
   flow.check(
     "the account holds both profiles",
     `${ada.handle} ${second.handle}`,

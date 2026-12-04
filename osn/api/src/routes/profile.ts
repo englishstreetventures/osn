@@ -158,11 +158,12 @@ export function createProfileRoutes(
         }),
         response: {
           201: t.Object({ profile: publicProfile }),
-          // A taken handle, a malformed one and a breached per-account profile
-          // cap all arrive here as `invalid_request`. `publicError` maps
-          // `ValidationError` and `AuthError` to the same opaque 400 on
-          // purpose — a create endpoint that distinguished them would be a
-          // handle-enumeration oracle.
+          // A malformed, reserved or taken handle arrives here as
+          // `invalid_request`: `publicError` answers every `ValidationError`
+          // and `AuthError` with the same 400. An account at its cap arrives
+          // as `profile_limit_reached`, checked before whether the handle is
+          // taken, so at the cap that is the answer for any well-formed,
+          // unreserved handle and valid display name.
           400: errorResponse,
           401: errorResponse,
           429: errorResponse,

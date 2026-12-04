@@ -12,10 +12,11 @@ import { LoginError } from "../src/login";
  * failing row. `undefined` is a body with no usable `error` field.
  */
 const SERVER_ANSWERS: ReadonlyArray<readonly [status: number, code: string | undefined]> = [
-  [400, "invalid_request"], // osn/api/src/lib/public-error.ts:94-97,105
+  [400, "invalid_request"], // osn/api/src/lib/public-error.ts:95-98,118-119
   [400, "turnstile_failed"], // osn/api/src/routes/auth/context.ts:213
   [400, "handle_mismatch"], // osn/api/src/routes/account-erasure.ts:151
   [400, "login_required"], // osn/api/src/routes/auth/oidc.ts:562
+  [400, "profile_limit_reached"], // osn/api/src/lib/public-error.ts:102-103
   [401, "unauthorized"], // every bearer-gated route
   [401, "invalid_client"], // osn/api/src/routes/auth/oidc.ts:562
   [403, "step_up_required"], // e.g. osn/api/src/routes/auth/passkey-management.ts
@@ -24,12 +25,12 @@ const SERVER_ANSWERS: ReadonlyArray<readonly [status: number, code: string | und
   [404, "invalid_request"], // osn/api/src/routes/auth/oidc.ts:433
   [404, "invalid_client"], // osn/api/src/routes/auth/oidc.ts:440
   [409, "session_stale"], // osn/api/src/routes/auth/passkey-enroll.ts:172
-  [422, "age_restricted"], // osn/api/src/lib/public-error.ts:89-92
+  [422, "age_restricted"], // osn/api/src/lib/public-error.ts:90-94
   [422, undefined], // framework body validation: no `error` field
   [429, "rate_limited"], // osn/api/src/routes/auth/context.ts:175,185
-  [500, "internal_error"], // osn/api/src/lib/public-error.ts:98
+  [500, "internal_error"], // osn/api/src/lib/public-error.ts:104-105
   [502, undefined], // a non-JSON page from the edge
-  [503, "temporarily_unavailable"], // osn/api/src/lib/public-error.ts:103
+  [503, "temporarily_unavailable"], // osn/api/src/lib/public-error.ts:108-109
 ];
 
 /** `AuthorizeErrorCode`s at each status `authorize.ts` builds them with. */
@@ -204,6 +205,7 @@ describe("describeAuthError", () => {
     [400, "turnstile_failed"],
     [400, "handle_mismatch"],
     [400, "login_required"],
+    [400, "profile_limit_reached"],
     [401, "invalid_client"],
     [403, "step_up_required"],
     [404, "invalid_request"],

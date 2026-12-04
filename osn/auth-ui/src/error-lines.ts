@@ -6,26 +6,30 @@ import { describeAuthError, isAuthExpiredError } from "@osn/client";
  *
  * `invalid` sets the field's `aria-invalid`, so a screen reader says "invalid
  * entry" only when the input was the problem — never for a rate limit, an
- * outage, a closed passkey prompt or an unfinished challenge. The line is tied
- * to the field through `aria-describedby` whatever the cause, so the field
- * reads the same words for every one.
+ * outage, a closed passkey prompt, an unfinished challenge or an account at
+ * its profile cap. The line is tied to the field through `aria-describedby`
+ * whatever the cause, so the field reads the same words for every one.
  */
 export interface FieldError {
   readonly text: string;
   readonly invalid: boolean;
 }
 
+/** `400` codes that refuse something other than what was typed. */
+const NOT_THE_INPUT: ReadonlySet<unknown> = new Set(["turnstile_failed", "profile_limit_reached"]);
+
 /**
  * The line for a failed call: `text`, marked invalid only when the server
- * refused the input — a `400` or `422` that is not the verification check.
- * Reads `status` and `code` alone, as the sentence helpers do.
+ * refused the input — a `400` or `422` that is not the verification check or
+ * the account's profile cap. Reads `status` and `code` alone, as the sentence
+ * helpers do.
  */
 export function fieldError(text: string, err: unknown): FieldError {
   let invalid = false;
   try {
     if (typeof err === "object" && err !== null) {
       const { status, code } = err as { status?: unknown; code?: unknown };
-      invalid = (status === 400 || status === 422) && code !== "turnstile_failed";
+      invalid = (status === 400 || status === 422) && !NOT_THE_INPUT.has(code);
     }
   } catch {
     // A throwing getter says nothing about the input.

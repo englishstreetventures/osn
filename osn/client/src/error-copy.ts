@@ -35,7 +35,8 @@ export type OsnApiErrorCode =
   | "internal_error"
   | "temporarily_unavailable"
   | "login_required"
-  | "invalid_client";
+  | "invalid_client"
+  | "profile_limit_reached";
 
 const GENERAL = "Something went wrong. Try again.";
 const CONNECTION = "We couldn't connect. Check your connection and try again.";
@@ -98,6 +99,8 @@ const BY_CODE = {
     401: "This app is no longer available.",
     404: "This app is no longer available.",
   },
+  // No number: a sentence reads the status and code alone, never the body.
+  profile_limit_reached: { 400: "You've reached this account's limit of profiles." },
 } as const satisfies Record<OsnApiErrorCode, SentenceByStatus>;
 
 /** The sentence `code` maps to at `status`, if the table lists that pair. */
