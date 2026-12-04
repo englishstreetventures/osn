@@ -783,7 +783,11 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
           <li>
             <Show
               when={hasGuest() && !guestDone()}
-              fallback="Your Musubi account stays. So do the guest invitations linked to it and any vendor listing you claimed."
+              fallback={
+                guestDone()
+                  ? "Your Musubi account stays, and so does any vendor listing you claimed."
+                  : "Your Musubi account stays. So do the guest invitations linked to it and any vendor listing you claimed."
+              }
             >
               Your Musubi account stays, and so does any vendor listing you claimed. So do the guest
               invitations linked to it: remove those links under Your guest invitations.
