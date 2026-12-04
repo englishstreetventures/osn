@@ -558,7 +558,7 @@ describe("RemoveCireData's guest part", () => {
       screen.getByText("Your Musubi account stays, and so does any vendor listing you claimed."),
     ).toBeTruthy();
     expect(screen.queryByText(/guest invitations linked to it/)).toBeNull();
-    // F41: the host part reads its plan again; the guest list, just emptied,
+    // The host part reads its plan again; the guest list, just emptied,
     // is not asked for again.
     expect(sent(calls, "POST", "/api/organiser/account/removal/preview")).toHaveLength(2);
     expect(sent(calls, "POST", "/api/organiser/account/guest-removal/preview")).toHaveLength(1);
