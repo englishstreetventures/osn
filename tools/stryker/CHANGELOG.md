@@ -1,0 +1,47 @@
+# @tools/stryker
+
+## 0.0.7
+
+### Patch Changes
+
+- Tests only: one `rootMutateEntry` case that its neighbours already fail on is removed, checked by breaking the source and watching both fail.
+
+## 0.0.6
+
+### Patch Changes
+
+- Mutation runs use Stryker 10.1.1. Its vitest runner joins a test's suite chain with ` > ` under Vitest 5, so the repository no longer patches it.
+
+## 0.0.5
+
+### Patch Changes
+
+- Move to TypeScript 7.1 (`typescript@7.1.0-beta`). The cire Astro sites drop `astro check` and `@astrojs/check` and type-check with `tsc -p . --runExternalCode` and `@astrojs/ts-content-mapper`, which also checks the shared `@cire/ui` privacy notice that `astro check` never reached; `astro` moves to 7.4.2 and `@astrojs/cloudflare` to 14.4.2, the adapter release built for it; the Astro builds in CI and deploy jobs now run on Node 24, since astro 7.4 needs Node 22.23.4 or later. The tests that used TypeScript 6's compiler API use TypeScript 7.1's API, and Stryker runs without it.
+
+## 0.0.4
+
+### Patch Changes
+
+- Type-check with Bun's built-in checker. Each package's `check` script is now `typecheck` and runs `bun check` in place of `tsc --noEmit`, with the test tsconfigs checked the same way. The Astro packages keep `astro check`. Cold `turbo typecheck` across the workspaces takes 15.8 s, down from 42.3 s with `tsc`, and a deliberate type error still fails with exit 1.
+
+  Three test files are reformatted by `bun fmt`, which the repo now uses in place of oxfmt.
+
+## 0.0.3
+
+### Patch Changes
+
+- The cire mutation sandbox skips `e2e-artifacts/`, so a mutation run no longer fails when the e2e suite is running alongside it.
+
+## 0.0.2
+
+### Patch Changes
+
+- Name the GitHub organisation `englishstreetventures` in the `repository` URL and in the comments and tests that cite a repository or issue.
+
+  Comments and tests that pointed at an issue in the private tracker now state the constraint without the reference.
+
+## 0.0.1
+
+### Patch Changes
+
+- New workspace: the `test:mutation` command every cire package runs, built on Stricli, and the Stryker options the cire configs share.

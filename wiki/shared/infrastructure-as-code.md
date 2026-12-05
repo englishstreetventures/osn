@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-05
 ---
 
 # Infrastructure as code (Alchemy)
@@ -139,7 +139,7 @@ Each product has one stack, `<product>/infra/alchemy.run.ts`, in a workspace nam
 | Directory | Stack name | Declares (dev names) |
 |---|---|---|
 | `musubi/infra` (`@musubi/infra`) | `musubi` | Our identity instance: osn-api (`osn-api-dev`) with its D1 database (`osn-db-dev`), seed and deletion-record bucket (`osn-deletion-records-dev`), musubi social (`osn-social-dev`), musubi landing (`musubi-landing-dev`) |
-| `cire/infra` (`@cire/infra`, version-less like every `@cire/*`) | `cire` | cire-api (`cire-api-dev`) with its D1 database (`cire-db-dev`), seeds and R2 buckets (`cire-assets-dev`, `cire-sheets-dev`, `cire-deletion-records-dev`), cire-invites (`cire-invites-dev`), cire host, cire vendor, cire landing (`cire-host-dev`, `cire-vendor-dev`, `cire-landing-dev`) |
+| `cire/infra` (`@cire/infra`) | `cire` | cire-api (`cire-api-dev`) with its D1 database (`cire-db-dev`), seeds and R2 buckets (`cire-assets-dev`, `cire-sheets-dev`, `cire-deletion-records-dev`), cire-invites (`cire-invites-dev`), cire host, cire vendor, cire landing (`cire-host-dev`, `cire-vendor-dev`, `cire-landing-dev`) |
 | `zap/infra` (`@zap/infra`) | `zap` | zap-api (`zap-api-dev`), its D1 database (`zap-db-dev`) and its deletion-record bucket (`zap-deletion-records-dev`) |
 | `pulse/infra` (`@pulse/infra`) | `pulse` | Pulse landing (`pulse-landing-dev`), a Worker serving `/api/geo` beside its assets |
 

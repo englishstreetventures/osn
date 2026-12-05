@@ -1,5 +1,6 @@
 {
   "name": "@tools/e2e",
+  "version": "0.0.153",
   "private": true,
   "description": "End-to-end suite: boots the real stack on fixed ports, drives Chromium through each product's flows, writes a reproducible artifact",
   "license": "UNLICENSED",

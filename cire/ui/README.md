@@ -89,10 +89,8 @@ stylesheet, never in `@shared/design-tokens`: a shared file pointing at a
 product package inverts the layering and would scan cire's classes into every
 musubi, pulse, lab and metrics build.
 
-## No version field
+## Version field
 
-Deliberate, and load-bearing. `scripts/validate-changesets.sh` decides whether a
-package is "ignored" by `has("version") | not`, and every other `@cire/*`
-package is version-less. A manifest copied from a versioned template would make
-this the one versioned `@cire/*` package, and any changeset naming it alongside
-its siblings would then be the forbidden versioned/version-less mix.
+Every workspace package carries a `version`, this one included, so
+`changeset version` writes its `CHANGELOG.md` and deletes the changesets that
+name it. A new package starts at `0.0.0`.

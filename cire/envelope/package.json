@@ -1,5 +1,6 @@
 {
   "name": "@cire/envelope",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",

@@ -1,5 +1,6 @@
 {
   "name": "@cire/host",
+  "version": "0.62.12",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
