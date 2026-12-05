@@ -58,6 +58,7 @@ export const bucketStatus = (status: string | null): StatusAttr =>
 /** Every Stripe call the package makes, runtime and sync. */
 export type StripeOp =
   | "create_customer"
+  | "delete_customer"
   | "list_prices"
   | "create_checkout_session"
   | "retrieve_checkout_session"

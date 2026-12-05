@@ -13,6 +13,8 @@ import type { Tier } from "../../src/stage";
 /** Values that meet the dev tier's rules, for the names it sets one for. */
 const RULE_ABIDING: Readonly<Record<string, string>> = {
   STRIPE_SECRET_KEY: "sk_test_value-of-STRIPE_SECRET_KEY",
+  BILLING_STRIPE_SECRET_KEY: "rk_test_value-of-BILLING_STRIPE_SECRET_KEY",
+  STRIPE_BILLING_WEBHOOK_SECRET: "whsec_value-of-STRIPE_BILLING_WEBHOOK_SECRET",
   DEV_LOGIN_SECRET: "value-of-DEV_LOGIN_SECRET-32-characters-or-more",
   INTERNAL_SERVICE_SECRET: "value-of-INTERNAL_SERVICE_SECRET-32-characters",
 };
@@ -136,6 +138,41 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
       expect(message).not.toContain(value);
     },
   );
+
+  test.each(["sk_live_51Hx0placeholder", "rk_live_51Hx0placeholder", "pk_test_51Hx0", "whsec_0"])(
+    "BILLING_STRIPE_SECRET_KEY %s on dev: refused, naming the secret and the rule, never the value",
+    (value) => {
+      const env = { ...envFor("billing-api", "dev"), BILLING_STRIPE_SECRET_KEY: value };
+      const error = thrown(() => requireSecrets({ worker: "billing-api", stage: "dev", env }));
+      expect(error).toMatchObject({ breaksRule: ["BILLING_STRIPE_SECRET_KEY"] });
+      expect((error as Error).message).toContain("sk_test_ or rk_test_");
+      expect((error as Error).message).not.toContain(value);
+    },
+  );
+
+  test.each(["sk_test_51Hx0placeholder", "whsec-0"])(
+    "STRIPE_BILLING_WEBHOOK_SECRET %s on dev: refused, naming the secret and the rule, never the value",
+    (value) => {
+      const env = { ...envFor("billing-api", "dev"), STRIPE_BILLING_WEBHOOK_SECRET: value };
+      const error = thrown(() => requireSecrets({ worker: "billing-api", stage: "dev", env }));
+      expect(error).toMatchObject({ breaksRule: ["STRIPE_BILLING_WEBHOOK_SECRET"] });
+      expect((error as Error).message).toContain("whsec_");
+      expect((error as Error).message).not.toContain(value);
+    },
+  );
+
+  test("the billing Worker on dev takes a test-mode or restricted key and a webhook signing secret", () => {
+    for (const key of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {
+      const env = {
+        ...envFor("billing-api", "dev"),
+        BILLING_STRIPE_SECRET_KEY: key,
+        STRIPE_BILLING_WEBHOOK_SECRET: "whsec_placeholder",
+      };
+      const out = requireSecrets({ worker: "billing-api", stage: "dev", env });
+      expect(Redacted.value(out.BILLING_STRIPE_SECRET_KEY)).toBe(key);
+      expect(Redacted.value(out.STRIPE_BILLING_WEBHOOK_SECRET)).toBe("whsec_placeholder");
+    }
+  });
 
   test("STRIPE_SECRET_KEY on dev takes a test-mode secret or restricted key", () => {
     for (const value of ["sk_test_51Hx0placeholder", "rk_test_51Hx0placeholder"]) {

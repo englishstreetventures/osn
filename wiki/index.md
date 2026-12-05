@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-05
 ---
 
 # OSN Wiki
@@ -36,7 +36,7 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[turnstile]] — Cloudflare Turnstile bot protection (key-optional, fail-closed; shipped inert)
 - [[email]] — transactional mail through `@shared/email`: the Resend, Cloudflare, log and no-op transports, and how one is chosen
 - [[feature-flags]] — GrowthBook flags via `@shared/feature-flags`, key-optional and fail-safe
-- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, and the plan sync to Stripe; Cire is the first planned consumer
+- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, and the plan sync to Stripe; the billing Worker ([[billing-api]]) is its consumer
 - [[i18n]] — translation: the x18n checker's root config, how to run it, and the steps for the first package that adds locale files
 - [[d1-limits]] — D1's 100 bound parameters and 5 compound-select terms, and why `bun:sqlite` never sees either
 - [[d1-read-replication]] — the Sessions API, why every request opens one `first-primary` session, and how to turn replicas on
@@ -87,13 +87,14 @@ The identity core: accounts, sessions, passkeys, step-up, OIDC, ARC tokens, the 
 
 ## Musubi
 
-Our identity and social app, its consent screen and marketing site.
+Our identity and social app, its consent screen and marketing site, and the billing Worker every product's subscriptions go through.
 
 - [[social]] — identity & social-graph management UI (`@musubi/social`)
 - [[social-mobile-ux]] — mobile UX audit + phased responsive-shell plan for `@musubi/social`
 - [[authorize-ui]] — the OIDC consent screen (`/authorize` in `@musubi/social`)
 - [[osn-landing]] — marketing site for Musubi (`@musubi/landing`) — dark/dotted, connections-led
 - [[musubi-identity-migration]] — moving osn-api to `id.musubi.social` and making musubi.social the OSN identity home (blockers, credential bridge, config inventory, cutover order)
+- [[billing-api]] — the billing Worker (`@musubi/billing-api`): every product's Stripe subscriptions in one Worker and D1, asked over a service binding; its calls, webhook, cron, secrets and production steps
 
 ## Pulse
 

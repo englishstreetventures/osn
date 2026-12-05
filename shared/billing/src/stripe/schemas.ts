@@ -151,5 +151,8 @@ export const StripeProduct = Schema.Struct({
 /** Any object read only for its id. */
 export const StripeIdOnly = Schema.Struct({ id: Str });
 
+/** What a delete answers: the id, and `deleted` true once it is gone. */
+export const StripeDeleted = Schema.Struct({ id: Str, deleted: Schema.optional(Schema.Boolean) });
+
 /** A portal session: its URL is all the package hands on. */
 export const StripePortalSession = Schema.Struct({ id: Str, url: NullableStr });

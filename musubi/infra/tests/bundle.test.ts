@@ -93,3 +93,47 @@ describe("osn-api's bundle", () => {
     expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
   }, 60_000);
 });
+
+describe("the billing Worker's bundle", () => {
+  test("KB3: bundled offline as the stack declares it, its main module exports BillingService and a default handler, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
+    const evaluation = await evaluateMusubi({
+      stage: "dev",
+      env: stackEnv(await generateArcPublicJwk()),
+    });
+    const props = resourcesOf(evaluation).BillingApi?.Props;
+    if (props?.main === undefined) throw new Error("the billing Worker declares no main");
+    const main = props.main;
+    expect(props.bundle).toBe(true);
+
+    const bundle = await Effect.runPromise(
+      Effect.gen(function* () {
+        const bundler = yield* WorkerBundle;
+        return yield* bundler.build({
+          id: "BillingApi",
+          main,
+          compatibility: getCompatibility({ ...props, isExternal: true }),
+          entry: { kind: "external" },
+          stack: { name: "musubi", stage: "dev" },
+          extraOptions: props.build,
+        });
+      }).pipe(Effect.provide(BunServices.layer)),
+    );
+
+    const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
+    // Products bind `{ entrypoint: "BillingService" }`; Cloudflare refuses a
+    // binding to an entrypoint the Worker does not export.
+    const [entry] = bundle.files;
+    const exported = new Bun.Transpiler({ loader: "js" }).scan(textOf(entry.content)).exports;
+    expect(exported).toEqual(expect.arrayContaining(["BillingService", "default"]));
+    expect(
+      modules
+        .filter((file) => textOf(file.content).includes("bun:sqlite"))
+        .map((file) => file.path),
+    ).toEqual([]);
+    const gzipBytes = bundle.files.reduce(
+      (sum, file) => sum + gzipSync(file.content).byteLength,
+      0,
+    );
+    expect(gzipBytes, `${gzipBytes} bytes gzip, maps included`).toBeLessThanOrEqual(FREE_LIMIT);
+  });
+});

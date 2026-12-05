@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-05
 ---
 
 # Infrastructure as code (Alchemy)
@@ -101,7 +101,7 @@ Each refusal is a `Data.TaggedError`. Every one names secret names, never values
 | `AdoptedLocationHintError` | `retainedD1Props()`, `retainedBucketProps()` | A location hint is declared on production, where the storage is adopted |
 | `ProductionNotAdoptedError` | `apiWorkerProps()`, `retainedD1Props()`, `retainedBucketProps()` | A production API Worker, database or bucket whose name is not in `PRODUCTION_ADOPTIONS`, checked after every other production rule; each builder takes the list as a second argument, which tests pass. A new production Worker, database or bucket is therefore a change to that list |
 | `ProductionScopeError` | `assertProductionScope()` | A production stack declares a logical id outside its `PRODUCTION_RESOURCE_KINDS` |
-| `MissingSecretsError` | `requireSecrets()` | A required secret is unset, empty or only whitespace (`missing`), any value has leading or trailing whitespace (`malformed`), or a value breaks a rule its tier sets (`breaksRule`): on dev, `STRIPE_SECRET_KEY` must start `sk_test_` or `rk_test_`, and `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`, `INTERNAL_SERVICE_SECRET` and `OSN_ARC_KID_SECRET` must each be at least 32 characters, and `OSN_ARC_KID_SECRET` different from `INTERNAL_SERVICE_SECRET` on a Worker holding both. Production reads no value, so it sets no rule |
+| `MissingSecretsError` | `requireSecrets()` | A required secret is unset, empty or only whitespace (`missing`), any value has leading or trailing whitespace (`malformed`), or a value breaks a rule its tier sets (`breaksRule`): on dev, `STRIPE_SECRET_KEY` and `BILLING_STRIPE_SECRET_KEY` must start `sk_test_` or `rk_test_`, `STRIPE_BILLING_WEBHOOK_SECRET` must start `whsec_`, and `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`, `INTERNAL_SERVICE_SECRET` and `OSN_ARC_KID_SECRET` must each be at least 32 characters, and `OSN_ARC_KID_SECRET` different from `INTERNAL_SERVICE_SECRET` on a Worker holding both. Production reads no value, so it sets no rule |
 | `NoWorkerOnTierError` | `tierSecrets()` | The Worker has no deployed script on that tier |
 | `UnretainedResourceError` | `assertRetained()`, `assertStackRetained()` | A resource a long-lived stage keeps would be deleted on destroy or replacement |
 | `ProductionSeedError` | `retainedD1Props()` | `importFiles` on production, whose data no seed may touch |
@@ -138,7 +138,7 @@ Each product has one stack, `<product>/infra/alchemy.run.ts`, in a workspace nam
 
 | Directory | Stack name | Declares (dev names) |
 |---|---|---|
-| `musubi/infra` (`@musubi/infra`) | `musubi` | Our identity instance: osn-api (`osn-api-dev`) with its D1 database (`osn-db-dev`), seed and deletion-record bucket (`osn-deletion-records-dev`), musubi social (`osn-social-dev`), musubi landing (`musubi-landing-dev`) |
+| `musubi/infra` (`@musubi/infra`) | `musubi` | Our identity instance: osn-api (`osn-api-dev`) with its D1 database (`osn-db-dev`), seed and deletion-record bucket (`osn-deletion-records-dev`), musubi social (`osn-social-dev`), musubi landing (`musubi-landing-dev`), and on dev and investigation stages only the billing Worker (`billing-api-dev`) with its D1 database (`billing-db-dev`) ([[billing-api]]) |
 | `cire/infra` (`@cire/infra`, version-less like every `@cire/*`) | `cire` | cire-api (`cire-api-dev`) with its D1 database (`cire-db-dev`), seeds and R2 buckets (`cire-assets-dev`, `cire-sheets-dev`, `cire-deletion-records-dev`), cire-invites (`cire-invites-dev`), cire host, cire vendor, cire landing (`cire-host-dev`, `cire-vendor-dev`, `cire-landing-dev`) |
 | `zap/infra` (`@zap/infra`) | `zap` | zap-api (`zap-api-dev`), its D1 database (`zap-db-dev`) and its deletion-record bucket (`zap-deletion-records-dev`) |
 | `pulse/infra` (`@pulse/infra`) | `pulse` | Pulse landing (`pulse-landing-dev`), a Worker serving `/api/geo` beside its assets |
@@ -375,7 +375,7 @@ Run it by hand against an investigation stage the same way, with that stage's gu
 
 ### The inventory
 
-[`SECRET_INVENTORY`](../../shared/infra/src/secrets/inventory.ts) lists every secret each deployed Worker holds — `osn-api`, `cire-api`, `zap-api` and `cire-invites` — with the directory whose code reads them. For each tier it gives:
+[`SECRET_INVENTORY`](../../shared/infra/src/secrets/inventory.ts) lists every secret each deployed Worker holds — `osn-api`, `cire-api`, `zap-api`, `cire-invites` and `billing-api` — with the directory whose code reads them. For each tier it gives:
 
 | Field | Meaning |
 |---|---|
@@ -398,7 +398,7 @@ One Environment sits outside the tiers: `stripe-test-mode`, which the nightly gi
 
 On dev, cire-api's `OSN_API_URL` is a var derived from the dev domain, not a secret; passing it as a dev secret throws `UndeclaredSecretsError`. Production keeps it as a secret. zap-api's dev Worker requires `INTERNAL_SERVICE_SECRET`.
 
-Forbidden today: `DEV_LOGIN_SECRET` on osn-api production, `RESEND_API_URL` on osn-api and cire-api on both tiers, `OSN_EMAIL_VERIFICATION_EMULATOR_URL` (the local issuer stand-in the sign-up token verifier can be pointed at) on osn-api on both tiers, and `GROWTHBOOK_CLIENT_KEY` on zap-api on both tiers. No zap code reads that key, and the release refuses zap-api while its production Worker holds it, so it is deleted there by hand before zap-api's first release on the stacks ([[production-deploy#5.10 The first release on the stacks 🔑]], englishstreetventures/osn#1532). cire-api production keeps its own `GROWTHBOOK_CLIENT_KEY`.
+Forbidden today: `DEV_LOGIN_SECRET` on osn-api production, `RESEND_API_URL` on osn-api and cire-api on both tiers, `OSN_EMAIL_VERIFICATION_EMULATOR_URL` (the local issuer stand-in the sign-up token verifier can be pointed at) on osn-api on both tiers, `GROWTHBOOK_CLIENT_KEY` on zap-api on both tiers, and `STRIPE_SECRET_KEY` on billing-api on dev, so the billing Worker never holds cire-api's Connect key. No zap code reads that key, and the release refuses zap-api while its production Worker holds it, so it is deleted there by hand before zap-api's first release on the stacks ([[production-deploy#5.10 The first release on the stacks 🔑]], englishstreetventures/osn#1532). cire-api production keeps its own `GROWTHBOOK_CLIENT_KEY`.
 
 ### GitHub Environment secrets
 
@@ -424,6 +424,8 @@ A tier can also set a rule for a value, which `requireSecrets()` checks after th
 | Secret | Rule | Why |
 |---|---|---|
 | `STRIPE_SECRET_KEY` | starts `sk_test_` or `rk_test_` | A test-mode key only, so no dev deploy can move real money |
+| `BILLING_STRIPE_SECRET_KEY` | starts `sk_test_` or `rk_test_` | The billing Worker's own key, test mode only for the same reason ([[billing-api]]) |
+| `STRIPE_BILLING_WEBHOOK_SECRET` | starts `whsec_` | A Stripe signing secret, so a key pasted into the wrong secret fails the deploy |
 | `DEV_LOGIN_SECRET` | at least 32 characters | It alone stands between a public route and the seeded owner's session ([[dev-environment#Passkey-less sign-in on local and dev]]) |
 | `CIRE_INTERNAL_REVOKE_SECRET` | at least 32 characters | It alone stands between a public route and ending any organiser's cire sessions ([[cire-auth]]) |
 | `INTERNAL_SERVICE_SECRET` | at least 32 characters | It bears the service-key registration routes, and a key derived from it MACs every key id osn-api publishes, where anyone can test a guess at it offline. The rule refuses a value too short to be random; it cannot tell a generated value from a chosen one, so generate it (`openssl rand -base64 32`) ([[arc-tokens#osn-api as issuer — published outbound keys]]) |

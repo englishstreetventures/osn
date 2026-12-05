@@ -39,22 +39,26 @@ export async function generateArcPublicJwk(): Promise<string> {
 /**
  * Everything the musubi deploy step's environment holds, with placeholder
  * values: the deploy target, the dev domain, every secret the inventory
- * declares for osn-api on dev (required and optional), DEV_LOGIN_SECRET at
- * the length the dev tier requires, and the three seed values the cire_seed
- * step derives. No cire secret: the step holds none.
+ * declares for osn-api and billing-api on dev (required and optional), each
+ * in the shape the dev tier's rules require, and the three seed values the
+ * cire_seed step derives. No cire secret: the step holds none.
  */
 export function stackEnv(arcPublicJwk: string): Record<string, string | undefined> {
-  const row = tierSecrets("osn-api", "dev");
+  const rows = [tierSecrets("osn-api", "dev"), tierSecrets("billing-api", "dev")];
   return {
     DEV_DOMAIN,
     OSN_DEPLOY_TIER: "dev",
     CLOUDFLARE_ACCOUNT_ID: "0".repeat(32),
     CLOUDFLARE_API_TOKEN: "placeholder-token",
     ...Object.fromEntries(
-      [...row.secrets, ...row.optional].map((name) => [name, `placeholder-${name}`]),
+      rows.flatMap((row) =>
+        [...row.secrets, ...row.optional].map((name) => [name, `placeholder-${name}`]),
+      ),
     ),
     DEV_LOGIN_SECRET: "placeholder-DEV_LOGIN_SECRET-of-32-characters-or-more",
     OSN_ARC_KID_SECRET: "placeholder-OSN_ARC_KID_SECRET".padEnd(32, "-"),
+    BILLING_STRIPE_SECRET_KEY: "rk_test_placeholder-BILLING_STRIPE_SECRET_KEY",
+    STRIPE_BILLING_WEBHOOK_SECRET: "whsec_placeholder-STRIPE_BILLING_WEBHOOK_SECRET",
     CIRE_API_ARC_KEY_ID: ARC_KEY_ID,
     CIRE_API_ARC_PUBLIC_JWK: arcPublicJwk,
     CIRE_OIDC_CLIENT_SECRET_SHA256: OIDC_CLIENT_SECRET_SHA256,

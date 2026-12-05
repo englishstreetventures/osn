@@ -250,6 +250,8 @@ export type PortalError =
 
 export type ApplyError = AccessBusy | AccessHookError | BillingStorageError;
 
+export type ForgetError = ApplyError | BillingProviderError;
+
 export interface Billing<PlanId extends string, FeatureId extends string> {
   checkout(
     input: CheckoutInput<PlanId>,
@@ -290,13 +292,12 @@ export interface Billing<PlanId extends string, FeatureId extends string> {
   }): Effect.Effect<number, BillingStorageError>;
   /**
    * Erasure. Under the customer's access lease, hands `onAccess` a final
-   * decision denying every feature, then deletes the customer's grants,
-   * subscriptions and row in one batch. Answers the Stripe customer id it held,
-   * so the consumer can delete that customer at Stripe too, which cancels its
-   * subscriptions; `null` when the package held no row for the ref. Fails like
-   * `grant` when the lease stays busy or the hook fails, and deletes nothing.
+   * decision denying every feature, deletes the customer at Stripe, which ends
+   * its subscriptions, and only then deletes its grants, subscriptions and row
+   * in one batch. True when the ref held a row and now holds none; false when
+   * it held none. Fails like `grant` when the lease stays busy or the hook
+   * fails, and with `BillingProviderError` when Stripe refuses the delete; a
+   * failure leaves every row, so calling again finishes the erasure.
    */
-  forgetCustomer(input: {
-    readonly customerRef: string;
-  }): Effect.Effect<{ readonly providerCustomerId: string | null } | null, ApplyError>;
+  forgetCustomer(input: { readonly customerRef: string }): Effect.Effect<boolean, ForgetError>;
 }

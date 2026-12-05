@@ -122,6 +122,12 @@ export interface BillingProvider {
     readonly billingCustomerId: string;
     readonly idempotencyKey: string;
   }): Effect.Effect<{ readonly id: string }, BillingProviderError>;
+  /**
+   * Deletes the customer and everything the provider holds for it, ending its
+   * subscriptions at once. Succeeds when the provider holds no such customer,
+   * so a repeat after a success succeeds too.
+   */
+  deleteCustomer(id: string): Effect.Effect<void, BillingProviderError>;
   /** Active prices holding these lookup keys, with every currency option. */
   listPrices(
     lookupKeys: readonly string[],

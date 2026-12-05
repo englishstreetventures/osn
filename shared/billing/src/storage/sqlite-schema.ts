@@ -16,6 +16,7 @@
 
 import { sql, type SQL } from "drizzle-orm";
 import {
+  check,
   foreignKey,
   index,
   integer,
@@ -79,6 +80,10 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
       providerPriceId: text("provider_price_id").notNull(),
       /** The price's own recurring interval, as Stripe reports it. */
       interval: text("interval"),
+      /**
+       * Stripe's status, a set Stripe extends: no CHECK, so a new status is
+       * stored and denies access (`isKnownStatus`) instead of failing the webhook.
+       */
       status: text("status").notNull(),
       /** Upper-case, from the subscription itself. */
       currency: text("currency").notNull(),
@@ -124,7 +129,15 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
       processingUntil: ms("processing_until"),
       receivedAt: ms("received_at").notNull(),
     },
-    (t) => [index(`${p}webhook_events_received_idx`).on(t.receivedAt)],
+    (t) => [
+      index(`${p}webhook_events_received_idx`).on(t.receivedAt),
+      // The claim treats every value but `processing` as done, so the database
+      // holds the set rather than trusting each writer.
+      check(
+        `${p}webhook_events_outcome_check`,
+        sql`${t.outcome} IN ('processing', 'processed', 'ignored')`,
+      ),
+    ],
   );
 
   const billingGrants = sqliteTable(
@@ -140,6 +153,7 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
     },
     (t) => [
       primaryKey({ name: `${p}grants_pk`, columns: [t.customerRef, t.featureId] }),
+      check(`${p}grants_source_check`, sql`${t.source} IN ('comp')`),
       foreignKey({
         name: `${p}grants_customer_fk`,
         columns: [t.customerRef],

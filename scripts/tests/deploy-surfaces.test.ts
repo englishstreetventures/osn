@@ -41,7 +41,7 @@ const PRODUCTION = PRODUCTION_SURFACES.map((s) => s.key);
 const EVERY_STACK: StackKey[] = ["musubi", "cire", "zap", "pulse"];
 
 describe("the surface map", () => {
-  test("names ten surfaces, one key each, each in its product's stack", () => {
+  test("names eleven surfaces, one key each, each in its product's stack", () => {
     expect(Object.fromEntries(SURFACES.map((s) => [s.key, s.stack]))).toEqual({
       cire_api: "cire",
       cire_invites: "cire",
@@ -49,12 +49,13 @@ describe("the surface map", () => {
       cire_vendor: "cire",
       cire_landing: "cire",
       osn_api: "musubi",
+      billing_api: "musubi",
       osn_social: "musubi",
       musubi_landing: "musubi",
       zap_api: "zap",
       pulse_landing: "pulse",
     });
-    expect(new Set(ALL).size).toBe(10);
+    expect(new Set(ALL).size).toBe(11);
     expect(STACKS.map((s) => s.key)).toEqual(EVERY_STACK);
   });
 
@@ -83,7 +84,7 @@ describe("the surface map", () => {
     expect(surface("osn_social").production?.name).toBe("Record musubi/social — production");
   });
 
-  test("DS1: every API Worker and every site whose Worker serves its host ships through its stack, recorded by a record job; an off site not at all", () => {
+  test("DS1: every API Worker on production and every site whose Worker serves its host ships through its stack, recorded by a record job; the dev-only billing Worker and an off site not at all", () => {
     expect(
       Object.fromEntries(
         SURFACES.map((s) => [s.key, s.production === undefined ? "none" : s.production.id]),
@@ -95,6 +96,7 @@ describe("the surface map", () => {
       cire_vendor: "record-cire-vendor",
       cire_landing: "record-cire-landing",
       osn_api: "record-osn-api",
+      billing_api: "none",
       osn_social: "record-osn-social",
       musubi_landing: "record-musubi-landing",
       zap_api: "record-zap-api",

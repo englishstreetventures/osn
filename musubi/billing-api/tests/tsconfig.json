@@ -1,0 +1,8 @@
+{
+  // The tests and the Miniflare tier, which run on Bun.
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "bun-types"]
+  },
+  "include": ["./**/*", "../drizzle.config.ts"]
+}

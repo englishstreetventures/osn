@@ -125,6 +125,9 @@ export const PRODUCTION_ADOPTIONS: readonly string[] = [
 export const PRODUCTION_HOSTS = {
   musubiSocial: "musubi.social",
   osnApi: "id.musubi.social",
+  // The billing Worker's host on production, where no stack declares it:
+  // wiki/musubi/billing-api.md §Production holds the steps.
+  billingApi: "billing.musubi.social",
   musubiLanding: "www.musubi.social",
   cireLanding: "cireweddings.com",
   cireApi: "api.cireweddings.com",

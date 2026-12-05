@@ -323,6 +323,21 @@ describe("judge", () => {
     expect((await verdict(HEALTH, json([{ status: "ok" }]))).kind).toBe("wrong");
   });
 
+  test("a JSON probe naming a status passes that status with its fields, and nothing else", async () => {
+    const webhook: Probe = {
+      url: "https://billing.musubi.example.test/webhook",
+      post: "{}",
+      expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
+    };
+    const refused = { received: false, outcome: "invalid_signature" };
+    expect(await verdict(webhook, json(refused, 400))).toEqual({ kind: "pass" });
+    // A Worker missing its secrets answers 503 with no body; one that took the
+    // unsigned body answers 200.
+    expect((await verdict(webhook, new Response(null, { status: 503 }))).kind).toBe("wrong");
+    expect((await verdict(webhook, json(refused, 200))).kind).toBe("wrong");
+    expect((await verdict(webhook, json({ outcome: "too_large" }, 400))).kind).toBe("wrong");
+  });
+
   test("the coordination probe wants ok true, the boolean, on a 200", async () => {
     const store = probe("https://id.musubi.social/health/coordination", {
       kind: "json",
@@ -513,6 +528,27 @@ describe("probeOnce", () => {
     expect(new Headers(init?.headers).get("user-agent")).toBe(CI_USER_AGENT);
     expect(new Headers(init?.headers).get("cf-access-client-id")).toBe("id");
     expect(init?.signal).toBeInstanceOf(AbortSignal);
+  });
+
+  test("a probe with a body is sent as a POST carrying it as JSON; one without is a GET with none", async () => {
+    const url = "https://billing.musubi.example.test/webhook";
+    const http = fakeFetch({
+      [url]: json({ received: false, outcome: "invalid_signature" }, 400),
+      "https://id.musubi.social/health": HEALTHY,
+    });
+    const webhook: Probe = {
+      url,
+      post: "{}",
+      expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
+    };
+    expect(await probeOnce(webhook, options(http.fetch))).toEqual({ kind: "pass" });
+    expect(await probeOnce(HEALTH, options(http.fetch))).toEqual({ kind: "pass" });
+    const [posted, got] = http.calls;
+    expect(posted?.init?.method).toBe("POST");
+    expect(posted?.init?.body).toBe("{}");
+    expect(new Headers(posted?.init?.headers).get("content-type")).toBe("application/json");
+    expect(got?.init?.method).toBe("GET");
+    expect(got?.init?.body).toBeUndefined();
   });
 
   test("the CI user agent is not Bun's own, which Bot Fight Mode challenges from a GitHub runner", () => {
@@ -1814,10 +1850,11 @@ describe("annotation", () => {
 });
 
 describe("SMOKE_TARGETS", () => {
-  test("covers every surface on dev and on production", () => {
+  test("covers every surface on dev, and every one but the billing Worker on production", () => {
     const keys = Object.keys(SMOKE_TARGETS) as (keyof typeof SMOKE_TARGETS)[];
     expect(keys.filter((key) => devTarget(key) === undefined)).toEqual([]);
-    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual([]);
+    // No production stack deploys the billing Worker, so nothing checks it there.
+    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual(["billing_api"]);
   });
 
   test("SM1: names the Worker each production stack deploys, by its production name; only the guest site needs the marketing origin", () => {

@@ -166,6 +166,8 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
   const products = new Map<string, Json>();
   const portalConfigurations: Json[] = [];
   const sessions = new Map<string, Json>();
+  /** The ids of the customers Stripe holds: created, and not yet deleted. */
+  const customers = new Set<string>();
   const subscriptions = new Map<string, Json>();
   const invoices = new Map<string, Json>();
   const idempotent = new Map<string, Json>();
@@ -210,7 +212,14 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
       return Response.json({ object: "list", data, has_more: false });
     }
     if (method === "POST" && path === "/v1/customers") {
-      return Response.json(keyed(call, () => ({ id: `cus_${++seq}`, object: "customer" })));
+      const customer = keyed(call, () => ({ id: `cus_${++seq}`, object: "customer" }));
+      customers.add(String(customer.id));
+      return Response.json(customer);
+    }
+    if ((m = path.match(/^\/v1\/customers\/([^/]+)$/)) && method === "DELETE") {
+      const id = decodeURIComponent(m[1]!);
+      if (!customers.delete(id)) return error(404, "resource_missing");
+      return Response.json({ id, object: "customer", deleted: true });
     }
     if (method === "POST" && path === "/v1/checkout/sessions") {
       return Response.json(
@@ -350,6 +359,7 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
     products,
     portalConfigurations,
     sessions,
+    customers,
     subscriptions,
     invoices,
     /** Script an answer; return `undefined` to let the fake answer. */

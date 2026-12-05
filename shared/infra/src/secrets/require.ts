@@ -24,8 +24,10 @@ interface ValueRule {
 
 /**
  * The rules each tier sets for a secret's value, by secret name. Each is a
- * prefix or a length, so it cannot refuse a correct value. On dev, Stripe
- * takes only a test-mode key, so no dev deploy can move real money; and the
+ * prefix or a length, so it cannot refuse a correct value. On dev, each
+ * Stripe key, cire-api's and the billing Worker's, is a test-mode key, so no
+ * dev deploy can move real money, and the billing Worker's webhook secret is
+ * a signing secret, so the key is not pasted in its place; and the
  * dev sign-in secret and the organiser-session revoke secret, each of which
  * alone stands between a public route and someone else's session, are long
  * enough that guessing them is hopeless. The service secret and the kid
@@ -64,6 +66,20 @@ const TIER_VALUE_RULES = {
       {
         rule: "a test-mode key, starting sk_test_ or rk_test_",
         fits: (value) => /^(sk|rk)_test_/.test(value),
+      },
+    ],
+    [
+      "BILLING_STRIPE_SECRET_KEY",
+      {
+        rule: "a test-mode key, starting sk_test_ or rk_test_",
+        fits: (value) => /^(sk|rk)_test_/.test(value),
+      },
+    ],
+    [
+      "STRIPE_BILLING_WEBHOOK_SECRET",
+      {
+        rule: "a Stripe webhook signing secret, starting whsec_",
+        fits: (value) => value.startsWith("whsec_"),
       },
     ],
     ["DEV_LOGIN_SECRET", AT_LEAST_32],

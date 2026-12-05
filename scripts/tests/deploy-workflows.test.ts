@@ -173,6 +173,7 @@ const DEV_HOST_OUTPUT: Readonly<Record<SurfaceKey, string>> = {
   cire_vendor: "cire_vendor_origin",
   cire_landing: "cire_landing_origin",
   osn_api: "osn_api_origin",
+  billing_api: "billing_api_origin",
   osn_social: "musubi_social_origin",
   musubi_landing: "musubi_landing_origin",
   zap_api: "zap_api_origin",

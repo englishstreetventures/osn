@@ -21,7 +21,13 @@ import {
 } from "../policy";
 import type { GrantRecord, SubscriptionRecord } from "../storage/port";
 import { after, type BillingContext } from "./context";
-import type { AccessDecision, ApplyError, BillingStatus, SubscriptionStatus } from "./types";
+import type {
+  AccessDecision,
+  ApplyError,
+  BillingStatus,
+  ForgetError,
+  SubscriptionStatus,
+} from "./types";
 
 const seconds = (date: Date) => Math.floor(date.getTime() / 1000);
 
@@ -258,32 +264,51 @@ export const applyAccess = (
 /**
  * Erasure. Under the customer's lease, so no other application's hook runs
  * meanwhile: hands the hook a final decision that denies every feature, at a
- * version above every earlier one, then deletes the customer's rows while the
- * lease still holds. `null` when the package holds no row for the ref.
+ * version above every earlier one, deletes the customer at the provider, and
+ * only then deletes the customer's rows, while the lease still holds and the
+ * row still names the provider customer just deleted. A failure at any step
+ * leaves the rows, so a repeat finds the provider customer again; a checkout
+ * that records a provider customer meanwhile sends the loop round to delete
+ * that one too. True when the ref held a row and now holds none; false when it
+ * held none.
  */
 export const forgetCustomer = (
   ctx: BillingContext,
   customerRef: string,
-): Effect.Effect<{ readonly providerCustomerId: string | null } | null, ApplyError> =>
+): Effect.Effect<boolean, ForgetError> =>
   Effect.gen(function* () {
     const { storage, tuning } = ctx;
     const deadline = performance.now() + tuning.accessBudgetMs;
+    let found = false;
     for (;;) {
-      if ((yield* storage.findCustomer(customerRef)) === null) return null;
+      const row = yield* storage.findCustomer(customerRef);
+      // None left: erased, by this call or by one running beside it.
+      if (row === null) return found;
+      found = true;
       const now = ctx.now();
       const token = after(now, tuning.leaseMs);
       const lease = yield* storage.acquireAccess({ customerRef, now, until: token });
       if (lease !== null) {
+        // Left due, so the sweep applies the real decision again.
+        const release = storage.releaseAccess({ customerRef, token, dueAt: now, retry: null });
         const denied = yield* decideStatus(ctx, customerRef, [], [], now);
         yield* runHook(ctx, { ...denied, version: lease.version, decidedAt: now }).pipe(
           Effect.tapError((error) =>
             error.reason === "timeout"
               ? storage.markAccessDue({ customerRef, dueAt: now, retry: null })
-              : storage.releaseAccess({ customerRef, token, dueAt: now, retry: null }),
+              : release,
           ),
         );
-        const forgotten = yield* storage.forgetCustomer({ customerRef, token });
-        if (forgotten !== null) return forgotten;
+        const providerCustomerId = row.providerCustomerId;
+        if (providerCustomerId !== null) {
+          yield* ctx.provider
+            .deleteCustomer(providerCustomerId)
+            .pipe(Effect.tapError(() => release));
+        }
+        if (yield* storage.forgetCustomer({ customerRef, token, providerCustomerId })) return true;
+        // The lease was lost, or the row moved under the erasure: free the
+        // lease if it still holds, and go round.
+        yield* release;
       }
       if (performance.now() >= deadline) return yield* Effect.fail(new AccessBusy());
       yield* Effect.sleep(Duration.millis(tuning.backoffMs));

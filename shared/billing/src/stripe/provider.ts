@@ -29,6 +29,7 @@ import { decodeStripe, stripeCall } from "./instrument";
 import { invoiceSubscriptionId, paidPeriodOf } from "./paid-period";
 import {
   StripeCheckoutSession,
+  StripeDeleted,
   StripeEventEnvelope,
   StripeIdOnly,
   StripeInvoice,
@@ -219,6 +220,23 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
         ).pipe(
           Effect.flatMap(decodeStripe(StripeIdOnly)),
           Effect.map((customer) => ({ id: customer.id })),
+        ),
+      ),
+
+    deleteCustomer: (id) =>
+      stripeCall(
+        "delete_customer",
+        request("DELETE", `/v1/customers/${encodeURIComponent(id)}`).pipe(
+          Effect.flatMap(decodeStripe(StripeDeleted)),
+          Effect.flatMap((deleted) =>
+            deleted.deleted === true
+              ? Effect.void
+              : Effect.fail(new BillingProviderError({ reason: "not_deleted" })),
+          ),
+          // Already deleted, or never made under this key: nothing is left to delete.
+          Effect.catchTag("StripeError", (error) =>
+            error.status === 404 ? Effect.void : Effect.fail(error),
+          ),
         ),
       ),
 

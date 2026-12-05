@@ -8,6 +8,7 @@ import {
   assertProductionScope,
   assertSiteBuiltFor,
   assertStackRetained,
+  BILLING_SERVICE,
   flattenMigrations,
   hostsFor,
   origin,
@@ -31,6 +32,7 @@ import * as Effect from "effect/Effect";
 
 import {
   API_LOGICAL_IDS,
+  BILLING_DB_MIGRATIONS,
   musubiDeclaration,
   musubiProductionApis,
   musubiProductionSites,
@@ -155,8 +157,9 @@ const musubiProductionStack = (input: {
   });
 
 /**
- * The musubi stack: osn-api with its database and seed, musubi social and
- * musubi landing. Every value is read and checked, and each prebuilt site
+ * The musubi stack: osn-api with its database and seed, the billing Worker
+ * with its database, musubi social and musubi landing. Every value is read
+ * and checked, and each prebuilt site
  * is checked to be built for the stage's hosts, before anything is written
  * or declared, so a refused run writes nothing. Paths are relative to the
  * working directory, `musubi/infra`. `workingDir` names that directory to
@@ -192,6 +195,7 @@ export const musubiStack = (input: {
       assertSiteBuiltFor({ ...site, directory: join(input.workingDir, site.directory) });
     }
     const secrets = requireSecrets({ worker: "osn-api", stage, env });
+    const billingSecrets = requireSecrets({ worker: "billing-api", stage, env });
     const seed = osnSeedSql({
       cireApiOrigin: origin(hosts.cireApi),
       // The same origin osn-api reads as CIRE_ORGANISER_ORIGIN (src/declaration.ts).
@@ -203,6 +207,7 @@ export const musubiStack = (input: {
     });
 
     flattenMigrations({ ...OSN_DB_MIGRATIONS, target: declared.osnDb.migrations });
+    flattenMigrations({ ...BILLING_DB_MIGRATIONS, target: declared.billingDb.migrations });
     writeSeed(declared.seeds.osn, seed);
 
     // Logical ids key the state rows, so they never change: a renamed id is a new resource.
@@ -222,15 +227,27 @@ export const musubiStack = (input: {
       }),
       secrets,
     });
+    // The billing Worker owns billing-db-dev alone; binding it makes the
+    // Worker wait for the database's migrations, as osn-api does.
+    const billingDb = yield* retainedD1("BillingDb", declared.billingDb);
+    const billingApi = yield* apiWorker(BILLING_SERVICE.worker, {
+      ...declared.billingApi,
+      bindings: toBindings(declared.billingApi.bindings, {
+        databases: { DB: billingDb },
+        buckets: {},
+      }),
+      secrets: billingSecrets,
+    });
     const social = yield* siteWorker(SITE_LOGICAL_IDS.osn_social, declared.musubiSocial);
     const landing = yield* siteWorker(SITE_LOGICAL_IDS.musubi_landing, declared.musubiLanding);
     assertStackRetained({
       stage,
-      storage: [db, deletionRecords],
-      workers: [osnApi, social, landing],
+      storage: [db, deletionRecords, billingDb],
+      workers: [osnApi, billingApi, social, landing],
     });
     return {
       osnApi: hosts.osnApi,
+      billingApi: hosts.billingApi,
       musubiSocial: hosts.musubiSocial,
       musubiLanding: hosts.musubiLanding,
     };

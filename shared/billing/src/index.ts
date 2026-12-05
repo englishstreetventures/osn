@@ -19,6 +19,7 @@ export {
   type CatalogueEntry,
   type CheckoutError,
   type CheckoutInput,
+  type ForgetError,
   type GrantInput,
   type GrantStatus,
   type PaidPeriodStatus,
