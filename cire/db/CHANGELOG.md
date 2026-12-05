@@ -1,5 +1,11 @@
 # @cire/db
 
+## 0.45.12
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+
 ## 0.45.11
 
 ### Patch Changes
@@ -569,17 +575,17 @@
   overlapping stack of faces — the reader first, then the order they were added,
   three faces and a "+N" count — with each person's OSN photo, or a default empty
   avatar when they have none or it will not load. An owner or editor gets a dotted
-  + on top of the stack, over the count's edge as over a face's; before the + the
-  count is always a pill, its figures 7px clear of the +'s ring, so "+2" or "+12"
-  always reads whole. A viewer's count is a disc until its figures need more room. The + opens a popover of everyone on the wedding: clicking
-  a person puts them on the task or takes them off at once, and the popover stays
-  open until a click outside it, Escape or Tab. Above five people it opens on a
-  search over names and handles. The person Enter will toggle is marked by a bar
-  in the focus ring's colour and gold ink on their name, and a polite status line
-  under the list says it is finding the people, how many a search matches, or
-  that it matches nobody. Photos load with no `Referer`. A viewer sees the faces, and an empty dotted
-  circle on an open task nobody holds. The task drawer, its Edit button and the
-  "Needs an owner" mark are gone.
+  - on top of the stack, over the count's edge as over a face's; before the + the
+    count is always a pill, its figures 7px clear of the +'s ring, so "+2" or "+12"
+    always reads whole. A viewer's count is a disc until its figures need more room. The + opens a popover of everyone on the wedding: clicking
+    a person puts them on the task or takes them off at once, and the popover stays
+    open until a click outside it, Escape or Tab. Above five people it opens on a
+    search over names and handles. The person Enter will toggle is marked by a bar
+    in the focus ring's colour and gold ink on their name, and a polite status line
+    under the list says it is finding the people, how many a search matches, or
+    that it matches nobody. Photos load with no `Referer`. A viewer sees the faces, and an empty dotted
+    circle on an open task nobody holds. The task drawer, its Edit button and the
+    "Needs an owner" mark are gone.
 
   Migration `0091_task_assignees.sql` adds the `task_assignees` table — one row
   per task and seat, with `assigned_at` — whose two foreign keys,
@@ -1675,7 +1681,7 @@
 
   **Money is dual-sided.** The wedding has one primary currency and everything the
   organiser authors is denominated in it (`registry_items` has no currency column
-  on purpose). A contribution stores the amount as given *and* its
+  on purpose). A contribution stores the amount as given _and_ its
   primary-currency equivalent, each snapshotted once, so the host reads the
   as-given figure with the primary underneath and the gift log never re-values
   itself as rates move. Totals sum only the primary side and are labelled
@@ -1775,7 +1781,7 @@
     `wedding_entitlements` schema name the couple whose comp they describe.
 
   Historical records (changelogs, prior changesets, and the comments explaining the
-  *removed* bespoke `V & R` hero default) are deliberately left untouched.
+  _removed_ bespoke `V & R` hero default) are deliberately left untouched.
 
 ## 0.23.2
 
@@ -1821,7 +1827,7 @@
 - Let an `editor` co-host set the wedding's RSVP-by date.
 
   The deadline lives in Settings, which is owner-only — but it is the one field
-  on that panel that *runs* the wedding rather than describing it. The co-host
+  on that panel that _runs_ the wedding rather than describing it. The co-host
   chasing replies is exactly the person who needs to move the date.
 
   `PUT /api/organiser/weddings/:weddingId/settings` moves from `weddingOwner()`
@@ -1859,7 +1865,7 @@
   a backdated deadline locks the invite for every guest the instant it lands, and
   a guest turned away is told only that RSVPs closed, never that the date moved
   under them (400 `rsvp_deadline_in_past`). Today stays available — the deadline
-  closes at the *end* of its day — as does leaving a naturally lapsed deadline
+  closes at the _end_ of its day — as does leaving a naturally lapsed deadline
   alone, or clearing it to reopen replies. The check runs on the resulting
   date+zone pair through the same `isRsvpClosed` the guest write gate uses, so
   the two can't disagree about when a day ends.
@@ -1890,7 +1896,7 @@
     zone pairing mirrors `events.start_at`/`timezone`.
   - `@cire/api`: `lib/rsvp-deadline.ts` is the single place a date becomes an
     instant — the last millisecond of the day in its stored zone, via a two-pass
-    `Intl` offset so a DST-transition day resolves on the offset the day *ends* on.
+    `Intl` offset so a DST-transition day resolves on the offset the day _ends_ on.
     It fails OPEN on a malformed date (no deadline) or an unresolvable zone (UTC),
     since a data problem must never lock guests out. `POST /api/rsvp` returns
     403 `{"error":"rsvp_closed"}` once the deadline has passed, reading the columns
@@ -2026,11 +2032,12 @@
     query decides which R2 objects are live, so an unlisted slot's images would
     have been swept as orphans past the grace window. Both are pinned by tests
     (slot isolation on upload/remove/crop; a reconcile case seeding every slot).
+
   - `@cire/api`: the closing section is withheld from the public read.
     `inviteService.getForSlug` redacts `footer`; `claimService.lookup` returns it
     as `closing` beside the events; `GET /api/invite/:slug/image/footer` requires a
     `cire_session` whose family belongs to that wedding (a bare session only proves
-    the holder claimed *some* household's code) and answers `Cache-Control:
+    the holder claimed _some_ household's code) and answers `Cache-Control:
     private`, 404ing rather than 401/403 so an unclaimed visitor cannot learn
     whether a closing image exists. `hero` and `story` are untouched — still
     public, still publicly cacheable.
@@ -2073,12 +2080,12 @@
   look).
 
   Guest render: `paletteRootVars` emits `--invite-heading-scale/-weight/-style`
-  + `--invite-body-weight/-style`; the classic + gala packs' hero-title and
-  section-heading elements consume the heading vars with their former literals
-  as fallbacks, and `global.css`'s `body` rule applies the body pair by
-  inheritance (headings pin their own weight/style, so an italic body never
-  drags headings along). Font links now load the true 700s + italics for both
-  faces.
+  - `--invite-body-weight/-style`; the classic + gala packs' hero-title and
+    section-heading elements consume the heading vars with their former literals
+    as fallbacks, and `global.css`'s `body` rule applies the body pair by
+    inheritance (headings pin their own weight/style, so an italic body never
+    drags headings along). Font links now load the true 700s + italics for both
+    faces.
 
   Organiser: five new selects in the Look fieldset (Default/…, `normal | italic`
   style selects), riding the existing single-save dirty check and total theme
@@ -2342,15 +2349,15 @@
 
   At apply time, BEFORE mutating, the wedding's current state is serialised at full
   fidelity (via `state-export.ts` — `Family Code`/`Family ID`/`Guest ID`/`Event ID`
-  + provenance) and stored in R2 as the change's before-image, with its keys
-  recorded on the change row (`services/checkpoint.ts`). Revert now reconciles the
-  change's before-image, restoring the exact pre-change state regardless of
-  interleaved changes; full fidelity means id-matched updates preserve claim codes
-  and stable ids (rename-proof, no re-mint). Rows without a before-image (legacy
-  imports) keep the previous "re-apply the previous import's sheets" fallback.
-  After each apply, before-images beyond the most recent 10 changes per wedding are
-  pruned — the stale R2 objects are reaped (shared `reapR2Objects`) and their keys
-  NULLed, while the history rows all survive (only their revertability ages out).
+  - provenance) and stored in R2 as the change's before-image, with its keys
+    recorded on the change row (`services/checkpoint.ts`). Revert now reconciles the
+    change's before-image, restoring the exact pre-change state regardless of
+    interleaved changes; full fidelity means id-matched updates preserve claim codes
+    and stable ids (rename-proof, no re-mint). Rows without a before-image (legacy
+    imports) keep the previous "re-apply the previous import's sheets" fallback.
+    After each apply, before-images beyond the most recent 10 changes per wedding are
+    pruned — the stale R2 objects are reaped (shared `reapR2Objects`) and their keys
+    NULLed, while the history rows all survive (only their revertability ages out).
 
 ## 0.19.2
 
@@ -2818,15 +2825,15 @@
   - `@cire/db`: migration `0021_image_crop.sql` + the three `*_image_crop` columns.
   - `@cire/api`: `ImageCrop` + an `isValidCrop` bounds gate (each value 0..1, w/h
     > 0, x+w ≤ 1, y+h ≤ 1) + an `ImageCropBody` schema + a defensive `decodeCrop`
-    read helper, all in `schemas/invite.ts`. New `inviteService.setCrop` /
-    `eventImageService.setCrop` (the event variant re-checks event∈wedding
-    ownership). New organiser routes `PUT
-    /api/organiser/weddings/:weddingId/invite/image/:slot/crop` and `PUT
-    .../events/:eventId/image/crop` — an out-of-range rectangle is a 400, never
-    persisted (it's interpolated into a guest-facing inline style). A fresh image
-    upload (or a remove) RESETS the slot's crop to full-frame. The crop is surfaced
-    on `getForSlug`/`getForWeddingId` (hero/story), the claim `EventSummary`, and
-    the organiser events list so the builder can re-open the saved crop.
+    > read helper, all in `schemas/invite.ts`. New `inviteService.setCrop` /
+    > `eventImageService.setCrop` (the event variant re-checks event∈wedding
+    > ownership). New organiser routes `PUT
+    > /api/organiser/weddings/:weddingId/invite/image/:slot/crop` and `PUT
+    > .../events/:eventId/image/crop` — an out-of-range rectangle is a 400, never
+    > persisted (it's interpolated into a guest-facing inline style). A fresh image
+    > upload (or a remove) RESETS the slot's crop to full-frame. The crop is surfaced
+    > on `getForSlug`/`getForWeddingId` (hero/story), the claim `EventSummary`, and
+    > the organiser events list so the builder can re-open the saved crop.
   - `@cire/invites`: hero, "Our Story", and `EventCard` render the cropped region via
     the shared `image-crop.ts` helper (a background div), falling back to the
     existing responsive `<img srcset>` + `object-cover` when no crop is set — so the

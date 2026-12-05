@@ -1,5 +1,11 @@
 # @cire/theme
 
+## 0.3.10
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+
 ## 0.3.9
 
 ### Patch Changes
@@ -251,7 +257,7 @@
 
   Two new ramp tokens fix the first two. `--on-gold` is the ink for a gold fill —
   dark in both themes, because gold is mid-lightness in both. `--gold-hi` is the
-  emphatic step, and it goes *lighter* in both themes where `--brand-hi` goes
+  emphatic step, and it goes _lighter_ in both themes where `--brand-hi` goes
   lighter in dark and darker in light: a brand fill carries a near-white so
   darkening adds contrast, and a gold fill carries `on-gold` so lightening does.
   Light `--success` and `--warn` drop 3% lightness.
@@ -459,7 +465,7 @@
 
   Reported from a live invite: "Kindly respond by …" measured **3.35:1** against
   its section background (WCAG 1.4.3 asks 4.5:1 for 0.85rem text). Nothing was
-  broken in the organiser's palette — `--color-gold` is the *metal*, and
+  broken in the organiser's palette — `--color-gold` is the _metal_, and
   `derivePalette` deliberately holds it only to the 3:1 UI floor so a genuinely
   gold gold isn't bleached into a cream. Painting a sentence with it was the bug.
 
@@ -489,7 +495,7 @@
   back off `card`. `--color-surface` is the modal shell, and the sweep had just
   moved six RSVP-sheet sites onto `--color-gold-ink` there. A brute-force sweep
   put roughly 1 in 100 random schemes below 4.5:1 on that surface with no warning
-  firing, on *coherent* palettes, not the acknowledged straddling case. Both prose
+  firing, on _coherent_ palettes, not the acknowledged straddling case. Both prose
   tokens now have an on-surface pair.
 
   **`global.css` had drifted from the derivation.** Widening the lockstep test
@@ -648,12 +654,12 @@
   look).
 
   Guest render: `paletteRootVars` emits `--invite-heading-scale/-weight/-style`
-  + `--invite-body-weight/-style`; the classic + gala packs' hero-title and
-  section-heading elements consume the heading vars with their former literals
-  as fallbacks, and `global.css`'s `body` rule applies the body pair by
-  inheritance (headings pin their own weight/style, so an italic body never
-  drags headings along). Font links now load the true 700s + italics for both
-  faces.
+  - `--invite-body-weight/-style`; the classic + gala packs' hero-title and
+    section-heading elements consume the heading vars with their former literals
+    as fallbacks, and `global.css`'s `body` rule applies the body pair by
+    inheritance (headings pin their own weight/style, so an italic body never
+    drags headings along). Font links now load the true 700s + italics for both
+    faces.
 
   Organiser: five new selects in the Look fieldset (Default/…, `normal | italic`
   style selects), riding the existing single-save dirty check and total theme

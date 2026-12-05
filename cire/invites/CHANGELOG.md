@@ -1,5 +1,18 @@
 # @cire/invites
 
+## 0.35.31
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+- Updated dependencies [7383fc6]
+  - @cire/dietary@0.1.7
+  - @cire/envelope@0.1.7
+  - @cire/guest-email@0.0.3
+  - @cire/invite-designs@0.2.13
+  - @cire/theme@0.3.10
+  - @cire/ui@0.6.17
+
 ## 0.35.30
 
 ### Patch Changes
@@ -1525,7 +1538,7 @@
     `aria-checked` so a toggle group and a radio group look the same. Four call
     sites had four different marks and two hand-rolled gold focus rings, which
     the shared base already draws from `--ui-focus`.
-  - `tile` — the control that *is* a block: a wedding card, a setup step, a
+  - `tile` — the control that _is_ a block: a wedding card, a setup step, a
     collapsed section menu, the palette chip. Past a certain size a hairline
     stops describing a target. Four sites had picked `surface/30`, `surface/40`
     and `bg/30` between them.
@@ -1735,7 +1748,7 @@
 
   `Modal`'s defaults are `base:`-prefixed — `:where(…)`, zero specificity — so
   that a caller's utility wins. That only holds when the caller's utility is
-  *plain*. A `base:` one ties, and a tie is resolved by Tailwind's stylesheet
+  _plain_. A `base:` one ties, and a tie is resolved by Tailwind's stylesheet
   order, which is neither the class-attribute order nor anything the call site can
   see: `.base\:max-w-ui-sm` is emitted after `.base\:max-w-lg`, so the component
   beat its own caller with every string assertion still passing.
@@ -1758,11 +1771,11 @@
 
   Comments only — no executable line changes.
 
-  | File | Block | Now lives at |
-  |---|---|---|
-  | `cire/invites/src/lib/z-index.ts` | 84 → 63 lines | `wiki/decisions/top-layer-over-z-index-stack.md` |
-  | `cire/invites/src/components/InviteClosing.tsx` | 72 → 64 | `wiki/decisions/closing-band-width-bound-over-height-clip.md` |
-  | `cire/api/src/db/d1-session.ts` | 79 → 62 | `wiki/decisions/d1-session-first-primary.md` |
+  | File                                            | Block         | Now lives at                                                  |
+  | ----------------------------------------------- | ------------- | ------------------------------------------------------------- |
+  | `cire/invites/src/lib/z-index.ts`               | 84 → 63 lines | `wiki/decisions/top-layer-over-z-index-stack.md`              |
+  | `cire/invites/src/components/InviteClosing.tsx` | 72 → 64       | `wiki/decisions/closing-band-width-bound-over-height-clip.md` |
+  | `cire/api/src/db/d1-session.ts`                 | 79 → 62       | `wiki/decisions/d1-session-first-primary.md`                  |
 
   Each file keeps the sentences that state what it guarantees now — the layers
   table and the `TOAST < CONSENT` bound, the full-width/crop-aspect rule and the
@@ -1794,7 +1807,7 @@
   refuses to touch a `<button>` carrying a "Deliberately not `@cire/ui`'s
   `Button`" comment — it had already converted the RSVP modal's submit back,
   undoing a documented decision about why that control uses `aria-disabled` for a
-  *confirmed* state, which must look most alive rather than faded.
+  _confirmed_ state, which must look most alive rather than faded.
 
 ## 0.20.50
 
@@ -1831,7 +1844,7 @@
   That parity is now tested rather than asserted in a comment. `cire/landing`'s
   `@theme` block says it is kept byte-identical to the guest site's; six of the
   ten shared tokens had drifted. One was the defect above; the remaining four are
-  listed as known divergences, so a *new* drift fails immediately, and a second
+  listed as known divergences, so a _new_ drift fails immediately, and a second
   test fails if a listed token is brought back into line without the exemption
   being removed. Which value each should take is a design decision, tracked as
   englishstreetventures/osn#1050.
@@ -1861,7 +1874,7 @@
   rule already draws, so nothing moves there.
 
   One button deliberately stays raw, with the reason in the code. `RsvpModal`'s
-  submit marks its *confirmed* state with `aria-disabled` — a control that has
+  submit marks its _confirmed_ state with `aria-disabled` — a control that has
   already done its job — and `Button` fades anything carrying that attribute, on
   the reading that it marks a control someone cannot press and should be told why.
   The one state that must look most alive is exactly the one the shared variant
@@ -2262,7 +2275,7 @@
   invite that links to it.
 
   The list used to be the last section of the invite. It is the one part of an
-  invitation a guest comes *back* to — to see what is still free, to change what
+  invitation a guest comes _back_ to — to see what is still free, to change what
   they reserved, to open it in a shop — and none of that should mean scrolling the
   whole invitation again. It is also, now, a link a couple can send on its own.
 
@@ -2273,7 +2286,7 @@
   family against the WEDDING, not merely that it exists — a session names a
   household, not a wedding, so without that one leaked code would open every
   couple's list on the platform; a family from another wedding gets the same 404 as
-  an unpublished one. The gift *image* route stays unauthenticated: the names are
+  an unpublished one. The gift _image_ route stays unauthenticated: the names are
   per-save uuids reachable only from the gated list, and a session lookup per image
   is the one place on the guest surface where requests arrive in dozens.
 
@@ -2472,12 +2485,12 @@
   Cormorant Garamond and Lato now ship via `@fontsource/cormorant-garamond` and
   `@fontsource/lato`, bundled and served from the app's own origin. This drops a
   third-party connection from the guest critical path and removes the preconnect
-  + preload + `onload` swap dance from all four document shells. Metric-matched
-  `@font-face` fallbacks (computed from `@capsizecss/metrics`) keep the layout
-  stable while the real faces load, instead of reflowing the hero title on swap.
-  The CSP `style-src`/`font-src` and the Google Fonts consent-vendor entry are
-  gone with the origins they existed for; the woff2 files land under the
-  content-hashed `/_astro/*` path and are cached immutably.
+  - preload + `onload` swap dance from all four document shells. Metric-matched
+    `@font-face` fallbacks (computed from `@capsizecss/metrics`) keep the layout
+    stable while the real faces load, instead of reflowing the hero title on swap.
+    The CSP `style-src`/`font-src` and the Google Fonts consent-vendor entry are
+    gone with the origins they existed for; the woff2 files land under the
+    content-hashed `/_astro/*` path and are cached immutably.
 
   Only the latin and latin-ext subsets are shipped, and each rule points at the
   `.woff2` alone. Pulling in fontsource's whole-family entrypoints instead would
@@ -2636,7 +2649,7 @@
   order, which resolves conflicts by stylesheet position and could invert under a
   version bump.
 
-  The sweep now marks the *crossing* into a complete response rather than every
+  The sweep now marks the _crossing_ into a complete response rather than every
   save that happens to leave the party complete: `RsvpModal` compares the party's
   completeness before and after the save (reusing `hasHouseholdResponded` against
   the pre-save rows) and cues the celebration only when it changes. Editing an
@@ -2798,8 +2811,8 @@
   tests stub `RsvpModal` and invoke `onConfirmed` by hand, so nothing pinned it
   against the dwell. `RsvpModal`'s own test now does, and a new
   `rsvp-confirmation.integration.test.tsx` composes the real sheet with the real
-  card to assert the joint property neither side can state — *when the fill turns
-  on, the sheet is no longer over the button* — which also catches a subtler
+  card to assert the joint property neither side can state — _when the fill turns
+  on, the sheet is no longer over the button_ — which also catches a subtler
   re-arm: `RsvpModal` self-closes by calling `onClose()` directly rather than
   through `AnimatedModal`'s awaited 200ms exit, and "polishing" that would put the
   sweep back under a fading panel with every other test still green.
@@ -2853,7 +2866,7 @@
 
   `#203` put the Add-to-Calendar popover at `z-90`, below the `z-100` modal it
   opens from, so it painted behind the backdrop: invisible and unclickable. The
-  guard added afterwards asserts the *numbers* in `Z_LAYER`, which is the most a
+  guard added afterwards asserts the _numbers_ in `Z_LAYER`, which is the most a
   jsdom test can do, and it leaves three ways to reintroduce the same bug. A
   `Z_CLASS` entry could name a class Tailwind never emitted — the scanner only
   sees literal source text, so a concatenated class compiles to **no CSS at all**,
@@ -2870,7 +2883,7 @@
   (`styles/root-type-scale.test.ts`, `components/rsvp-saved.test.ts`,
   `components/invite-theme.test.ts`), which `readFileSync` a CSS file and regex
   it. They stay — they are fast and they catch a source change. But they pin only
-  that the source *says* the right thing, never that the render *does*.
+  that the source _says_ the right thing, never that the render _does_.
 
   **What was added.** `cire/invites/vitest.config.ts` becomes two projects: `unit`
   (jsdom, unchanged behaviour, excludes `*.browser.test.*`) and `browser`
@@ -2894,7 +2907,7 @@
     panel's content box, and both buttons are the topmost element at their own
     centre. `cire/CLAUDE.md` names this exact case as one to "measure the real
     thing in a browser".
-  - `reduced-motion.browser.test.tsx` — the clamp applies to transitions *and*
+  - `reduced-motion.browser.test.tsx` — the clamp applies to transitions _and_
     animations, `animate-spin` keeps its documented exemption, and a clamped
     transition still lands on its end state and fires `transitionend`.
 
@@ -2913,8 +2926,8 @@
 
   `VITEST_BROWSER_EXECUTABLE_PATH` lets dev containers and cloud sessions point at
   their prebuilt Chromium instead of downloading a ~300MB matching build. It is
-  declared in `turbo.json` under `passThroughEnv`, not `env`: it says *where* the
-  browser is, never *what* the tests assert, so it must not enter the cache key.
+  declared in `turbo.json` under `passThroughEnv`, not `env`: it says _where_ the
+  browser is, never _what_ the tests assert, so it must not enter the cache key.
 
   New convention page at `cire/wiki/conventions/browser-tests.md`, covering what
   belongs in the tier and — as importantly — what does not, since every test that
@@ -3013,7 +3026,7 @@
   timer to fire on a disposed instance (S-L2); the three success-path signal
   writes share one `batch()`, halving the attribute churn on the frame the sweep
   starts (P-I1); and the two tests that waited out the real 900ms dwell now use
-  fake timers (P-I2) — the suite got *faster* despite eight new tests, 7.8s → 6.3s.
+  fake timers (P-I2) — the suite got _faster_ despite eight new tests, 7.8s → 6.3s.
 
   Coverage closed alongside: a failed submit must leave the sheet fully
   re-submittable (every existing error test asserted only the message, so a
@@ -3021,7 +3034,7 @@
   parent's mid-confirmation `existingRsvps` write-back is now exercised against
   the real component rather than resting on a comment; the label's ink-flip delay
   joined the timing contract as `INK_FLIP_DELAY_MS`; and `rsvp-saved.test.ts` now
-  asserts the reduced-motion block *actually clamps* both durations, rather than
+  asserts the reduced-motion block _actually clamps_ both durations, rather than
   only that the tick isn't exempted from it.
 
   Reviewed security-neutral otherwise — no new network call, payload field,
@@ -3073,13 +3086,13 @@
   **The form's visibility now has one owner.** `unlockRevealSequence` wrote
   `loginForm.style.display = "none"` directly on an element whose `display` is
   also a reactive SolidJS binding. Solid diffs a style binding against the last
-  value *it* wrote, so that imperative write didn't duplicate the binding — it
+  value _it_ wrote, so that imperative write didn't duplicate the binding — it
   desynchronised it: Solid went on believing `display` was `""` and would skip
   every later attempt to show the form again, for the life of the page. Latent
   today only because nothing sets `claimResult` back to `null`; a sign-out or a
   rolled-back claim surfaces it immediately.
 
-  The sequence now *reports* the swap through an `onFormHidden` hook and never
+  The sequence now _reports_ the swap through an `onFormHidden` hook and never
   touches `display`; the island owns it through one `revealed` signal, which
   `LoginSection` reads via a new optional `revealed` prop (absent ⇒ derived from
   `result`, so callers that don't choreograph — and the greeting tests — are
@@ -3091,7 +3104,7 @@
 
   It also fixes the fade the choreography was written for: deriving `display` from
   `claimResult` meant Solid hid the form the instant the claim resolved, a beat
-  *before* the sequence ran, so step 1 was animating an already-invisible element.
+  _before_ the sequence ran, so step 1 was animating an already-invisible element.
   The form now stays on screen for its own fade-out.
 
   **Root cause of the disappearance is NOT confirmed, and nothing here claims to
@@ -3195,7 +3208,7 @@
 
   Reported from a live invite: "Kindly respond by …" measured **3.35:1** against
   its section background (WCAG 1.4.3 asks 4.5:1 for 0.85rem text). Nothing was
-  broken in the organiser's palette — `--color-gold` is the *metal*, and
+  broken in the organiser's palette — `--color-gold` is the _metal_, and
   `derivePalette` deliberately holds it only to the 3:1 UI floor so a genuinely
   gold gold isn't bleached into a cream. Painting a sentence with it was the bug.
 
@@ -3260,7 +3273,7 @@
   back off `card`. `--color-surface` is the modal shell, and the sweep had just
   moved six RSVP-sheet sites onto `--color-gold-ink` there. A brute-force sweep
   put roughly 1 in 100 random schemes below 4.5:1 on that surface with no warning
-  firing, on *coherent* palettes, not the acknowledged straddling case. Both prose
+  firing, on _coherent_ palettes, not the acknowledged straddling case. Both prose
   tokens now have an on-surface pair.
 
   **`global.css` had drifted from the derivation.** Widening the lockstep test
@@ -3401,6 +3414,7 @@
 
     One layout knock-on: the section's horizontal padding moved off the
     `<section>` onto the note's own block, since the band has to reach past it.
+
   - `@cire/host`: the builder's section preview (`SectionSample`, the markup
     behind both the inline per-section card and the composed `PreviewPane`) now
     renders the band **edge to edge and crop-aware** — same exact-region render,
@@ -3439,7 +3453,7 @@
     zone pairing mirrors `events.start_at`/`timezone`.
   - `@cire/api`: `lib/rsvp-deadline.ts` is the single place a date becomes an
     instant — the last millisecond of the day in its stored zone, via a two-pass
-    `Intl` offset so a DST-transition day resolves on the offset the day *ends* on.
+    `Intl` offset so a DST-transition day resolves on the offset the day _ends_ on.
     It fails OPEN on a malformed date (no deadline) or an unresolvable zone (UTC),
     since a data problem must never lock guests out. `POST /api/rsvp` returns
     403 `{"error":"rsvp_closed"}` once the deadline has passed, reading the columns
@@ -3489,7 +3503,7 @@
   row is `sticky bottom-0` and cancelled the panel's bottom padding with
   `-mb-[max(2.5rem,env(safe-area-inset-bottom))]`. But a sticky box resolves
   `bottom: 0` against the scrollport, so the negative bottom margin doesn't
-  stretch the bar down into the padding — it *hoists the bar up* by 40px. The
+  stretch the bar down into the padding — it _hoists the bar up_ by 40px. The
   result was an empty band of surface below the bar, with guest content visible
   under it. `AnimatedModal` gained a `flushBottom` prop that drops the panel's own
   bottom padding, and the bar dropped the negative margin: the bar now owns the
@@ -3503,7 +3517,7 @@
 
   **Each guest card was top-heavy — 58px above the first control, 21px below.**
   A `<legend>` is laid out in the fieldset's top border and the block-start
-  padding is added *below* it, so `p-5` stacked the legend's line box (26px) and
+  padding is added _below_ it, so `p-5` stacked the legend's line box (26px) and
   its `mb-3` on top of another 20px. The card takes `pt-0` now, keeping `px-5
   pb-5`; the first control sits ~25px under the border, level with the 20px inset
   on the other three sides.
@@ -3514,7 +3528,7 @@
   bar's lack of a negative bottom margin, and the card's asymmetric padding.
 
   **Close button no longer scrolls out of view.** Same component, adjacent defect:
-  `AnimatedModal`'s "×" was `absolute` *inside* the panel, which was itself the
+  `AnimatedModal`'s "×" was `absolute` _inside_ the panel, which was itself the
   scroll container, so on any sheet tall enough to scroll it left the viewport
   entirely and the guest was down to Escape or a backdrop tap. The panel is now a
   non-scrolling frame (`flex flex-col overflow-hidden`) holding the close button
@@ -3602,11 +3616,12 @@
     query decides which R2 objects are live, so an unlisted slot's images would
     have been swept as orphans past the grace window. Both are pinned by tests
     (slot isolation on upload/remove/crop; a reconcile case seeding every slot).
+
   - `@cire/api`: the closing section is withheld from the public read.
     `inviteService.getForSlug` redacts `footer`; `claimService.lookup` returns it
     as `closing` beside the events; `GET /api/invite/:slug/image/footer` requires a
     `cire_session` whose family belongs to that wedding (a bare session only proves
-    the holder claimed *some* household's code) and answers `Cache-Control:
+    the holder claimed _some_ household's code) and answers `Cache-Control:
     private`, 404ing rather than 401/403 so an unclaimed visitor cannot learn
     whether a closing image exists. `hero` and `story` are untouched — still
     public, still publicly cacheable.
@@ -3649,12 +3664,12 @@
   look).
 
   Guest render: `paletteRootVars` emits `--invite-heading-scale/-weight/-style`
-  + `--invite-body-weight/-style`; the classic + gala packs' hero-title and
-  section-heading elements consume the heading vars with their former literals
-  as fallbacks, and `global.css`'s `body` rule applies the body pair by
-  inheritance (headings pin their own weight/style, so an italic body never
-  drags headings along). Font links now load the true 700s + italics for both
-  faces.
+  - `--invite-body-weight/-style`; the classic + gala packs' hero-title and
+    section-heading elements consume the heading vars with their former literals
+    as fallbacks, and `global.css`'s `body` rule applies the body pair by
+    inheritance (headings pin their own weight/style, so an italic body never
+    drags headings along). Font links now load the true 700s + italics for both
+    faces.
 
   Organiser: five new selects in the Look fieldset (Default/…, `normal | italic`
   style selects), riding the existing single-save dirty check and total theme
@@ -4256,7 +4271,7 @@
 
   Previously `AnimatedModal` hardcoded `z-100` and the `AddToCalendar` popover
   hardcoded `z-110` with no shared constant enforcing their relative order — the
-  exact gap that let #203 ship (the popover at `z-90`, *below* the modal it
+  exact gap that let #203 ship (the popover at `z-90`, _below_ the modal it
   launches from, so it rendered behind the modal backdrop and looked broken).
 
   A new module exports a `Z_LAYER` scale (`BASE` 0 / `EVENT_CARD` 10 / `MODAL`
@@ -4476,15 +4491,15 @@
   - `@cire/db`: migration `0021_image_crop.sql` + the three `*_image_crop` columns.
   - `@cire/api`: `ImageCrop` + an `isValidCrop` bounds gate (each value 0..1, w/h
     > 0, x+w ≤ 1, y+h ≤ 1) + an `ImageCropBody` schema + a defensive `decodeCrop`
-    read helper, all in `schemas/invite.ts`. New `inviteService.setCrop` /
-    `eventImageService.setCrop` (the event variant re-checks event∈wedding
-    ownership). New organiser routes `PUT
-    /api/organiser/weddings/:weddingId/invite/image/:slot/crop` and `PUT
-    .../events/:eventId/image/crop` — an out-of-range rectangle is a 400, never
-    persisted (it's interpolated into a guest-facing inline style). A fresh image
-    upload (or a remove) RESETS the slot's crop to full-frame. The crop is surfaced
-    on `getForSlug`/`getForWeddingId` (hero/story), the claim `EventSummary`, and
-    the organiser events list so the builder can re-open the saved crop.
+    > read helper, all in `schemas/invite.ts`. New `inviteService.setCrop` /
+    > `eventImageService.setCrop` (the event variant re-checks event∈wedding
+    > ownership). New organiser routes `PUT
+    > /api/organiser/weddings/:weddingId/invite/image/:slot/crop` and `PUT
+    > .../events/:eventId/image/crop` — an out-of-range rectangle is a 400, never
+    > persisted (it's interpolated into a guest-facing inline style). A fresh image
+    > upload (or a remove) RESETS the slot's crop to full-frame. The crop is surfaced
+    > on `getForSlug`/`getForWeddingId` (hero/story), the claim `EventSummary`, and
+    > the organiser events list so the builder can re-open the saved crop.
   - `@cire/invites`: hero, "Our Story", and `EventCard` render the cropped region via
     the shared `image-crop.ts` helper (a background div), falling back to the
     existing responsive `<img srcset>` + `object-cover` when no crop is set — so the

@@ -1,5 +1,19 @@
 # @cire/host
 
+## 0.62.13
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+- Updated dependencies [7383fc6]
+  - @cire/dietary@0.1.7
+  - @cire/envelope@0.1.7
+  - @cire/guest-email@0.0.3
+  - @cire/invite-designs@0.2.13
+  - @cire/theme@0.3.10
+  - @cire/ui@0.6.17
+  - @cire/waves@0.1.3
+
 ## 0.62.12
 
 ### Patch Changes
@@ -1419,17 +1433,17 @@
   overlapping stack of faces — the reader first, then the order they were added,
   three faces and a "+N" count — with each person's OSN photo, or a default empty
   avatar when they have none or it will not load. An owner or editor gets a dotted
-  + on top of the stack, over the count's edge as over a face's; before the + the
-  count is always a pill, its figures 7px clear of the +'s ring, so "+2" or "+12"
-  always reads whole. A viewer's count is a disc until its figures need more room. The + opens a popover of everyone on the wedding: clicking
-  a person puts them on the task or takes them off at once, and the popover stays
-  open until a click outside it, Escape or Tab. Above five people it opens on a
-  search over names and handles. The person Enter will toggle is marked by a bar
-  in the focus ring's colour and gold ink on their name, and a polite status line
-  under the list says it is finding the people, how many a search matches, or
-  that it matches nobody. Photos load with no `Referer`. A viewer sees the faces, and an empty dotted
-  circle on an open task nobody holds. The task drawer, its Edit button and the
-  "Needs an owner" mark are gone.
+  - on top of the stack, over the count's edge as over a face's; before the + the
+    count is always a pill, its figures 7px clear of the +'s ring, so "+2" or "+12"
+    always reads whole. A viewer's count is a disc until its figures need more room. The + opens a popover of everyone on the wedding: clicking
+    a person puts them on the task or takes them off at once, and the popover stays
+    open until a click outside it, Escape or Tab. Above five people it opens on a
+    search over names and handles. The person Enter will toggle is marked by a bar
+    in the focus ring's colour and gold ink on their name, and a polite status line
+    under the list says it is finding the people, how many a search matches, or
+    that it matches nobody. Photos load with no `Referer`. A viewer sees the faces, and an empty dotted
+    circle on an open task nobody holds. The task drawer, its Edit button and the
+    "Needs an owner" mark are gone.
 
   Migration `0091_task_assignees.sql` adds the `task_assignees` table — one row
   per task and seat, with `assigned_at` — whose two foreign keys,
@@ -2623,8 +2637,8 @@
 
   **`ChangePreview`'s confirm button carried `hover:bg-gold-dim`.**
   `cire/host/tests/styles/tokens.test.ts` names that exact pairing as one of three
-  defects its conformance sweep found — *"the same button's hover, `bg-gold-dim`
-  composited over the page, at **1.80:1** in dark"* — and records `--gold-hi` as
+  defects its conformance sweep found — _"the same button's hover, `bg-gold-dim`
+  composited over the page, at **1.80:1** in dark"_ — and records `--gold-hi` as
   the token that fixed it. `primary`'s hover is
   `base:hover:bg-ui-accent-strong`, which is `--gold-hi`. The call site was
   overriding the fix back out, on "Apply changes" and "Confirm & save". It was the
@@ -2641,7 +2655,7 @@
   `border-border` against `base:border-ui-hairline`, which `global.css` maps to
   the same `var(--border)`; nine bare `transition` classes against
   `base:transition-colors`, each checked for a non-colour hover first), and three
-  provable no-ops: two `text-[1em]` (an `em` font-size *is* the inherited size)
+  provable no-ops: two `text-[1em]` (an `em` font-size _is_ the inherited size)
   and a `font-normal` on a `<Td>`, which no user-agent bolds.
 
 ## 0.35.17
@@ -2661,7 +2675,7 @@
     `aria-checked` so a toggle group and a radio group look the same. Four call
     sites had four different marks and two hand-rolled gold focus rings, which
     the shared base already draws from `--ui-focus`.
-  - `tile` — the control that *is* a block: a wedding card, a setup step, a
+  - `tile` — the control that _is_ a block: a wedding card, a setup step, a
     collapsed section menu, the palette chip. Past a certain size a hairline
     stops describing a target. Four sites had picked `surface/30`, `surface/40`
     and `bg/30` between them.
@@ -2868,7 +2882,7 @@
 
   `Modal`'s defaults are `base:`-prefixed — `:where(…)`, zero specificity — so
   that a caller's utility wins. That only holds when the caller's utility is
-  *plain*. A `base:` one ties, and a tie is resolved by Tailwind's stylesheet
+  _plain_. A `base:` one ties, and a tie is resolved by Tailwind's stylesheet
   order, which is neither the class-attribute order nor anything the call site can
   see: `.base\:max-w-ui-sm` is emitted after `.base\:max-w-lg`, so the component
   beat its own caller with every string assertion still passing.
@@ -2913,7 +2927,7 @@
 - `@cire/ui` replaces the component sets `cire/host` and `cire/vendor` each kept a copy of
 
   Both portals deleted their `src/components/ui/` directory. Eight of the nine
-  components were never cire-specific, only cire-*located*, and are `@shared/ui`'s
+  components were never cire-specific, only cire-_located_, and are `@shared/ui`'s
   now: `Field`, `Fieldset`, `Input`, `Textarea`, `Select`, `Notice`, `EmptyState`,
   `Chip`, `Stat`, `Meter`, `Table` and `SafeProps`. Three stayed, because the
   house style is genuinely the product's — `Button` (four gold variants,
@@ -2954,7 +2968,7 @@
   refuses to touch a `<button>` carrying a "Deliberately not `@cire/ui`'s
   `Button`" comment — it had already converted the RSVP modal's submit back,
   undoing a documented decision about why that control uses `aria-disabled` for a
-  *confirmed* state, which must look most alive rather than faded.
+  _confirmed_ state, which must look most alive rather than faded.
 
 ## 0.35.4
 
@@ -2986,7 +3000,7 @@
 
   Two new ramp tokens fix the first two. `--on-gold` is the ink for a gold fill —
   dark in both themes, because gold is mid-lightness in both. `--gold-hi` is the
-  emphatic step, and it goes *lighter* in both themes where `--brand-hi` goes
+  emphatic step, and it goes _lighter_ in both themes where `--brand-hi` goes
   lighter in dark and darker in light: a brand fill carries a near-white so
   darkening adds contrast, and a gold fill carries `on-gold` so lightening does.
   Light `--success` and `--warn` drop 3% lightness.
@@ -3404,7 +3418,7 @@
   actually notices. Seven of them used to `cache.delete(weddingId)`, which drops
   the map entry but leaves any signal a component already captured on mount
   pointing at a spot nothing writes to again — the view keeps showing stale rows
-  forever, and the next `ensureXxxLoaded` call quietly builds a *new* signal that
+  forever, and the next `ensureXxxLoaded` call quietly builds a _new_ signal that
   only a fresh mount would read. `invalidateXxx` now writes `null` through the
   existing signal instead, so every mounted consumer observes the transition and
   `hasCachedXxx` reports false.
@@ -3739,7 +3753,7 @@
   reason** — telling a caller which rule fired turns the endpoint into a network
   scanner with a clean oracle. The reason goes to the log instead. Ports are an
   allowlist of one, default or `443`: every shop link an organiser pastes is on
-  443, and without the rule the address checks pass any *public* host on any port,
+  443, and without the rule the address checks pass any _public_ host on any port,
   which hands back the port scanner the opaque error code was meant to deny. The
   route sits behind the same gates as the registry writes (`osnAuth` →
   `weddingEditor` → the `registry` entitlement) with its own limiter appended at 10
@@ -3852,7 +3866,7 @@
 
   **Money is dual-sided.** The wedding has one primary currency and everything the
   organiser authors is denominated in it (`registry_items` has no currency column
-  on purpose). A contribution stores the amount as given *and* its
+  on purpose). A contribution stores the amount as given _and_ its
   primary-currency equivalent, each snapshotted once, so the host reads the
   as-given figure with the primary underneath and the gift log never re-values
   itself as rates move. Totals sum only the primary side and are labelled
@@ -4002,8 +4016,8 @@
   tests stub `RsvpModal` and invoke `onConfirmed` by hand, so nothing pinned it
   against the dwell. `RsvpModal`'s own test now does, and a new
   `rsvp-confirmation.integration.test.tsx` composes the real sheet with the real
-  card to assert the joint property neither side can state — *when the fill turns
-  on, the sheet is no longer over the button* — which also catches a subtler
+  card to assert the joint property neither side can state — _when the fill turns
+  on, the sheet is no longer over the button_ — which also catches a subtler
   re-arm: `RsvpModal` self-closes by calling `onClose()` directly rather than
   through `AnimatedModal`'s awaited 200ms exit, and "polishing" that would put the
   sweep back under a fading panel with every other test still green.
@@ -4109,7 +4123,7 @@
 
 - Drop the UTC offset from event editing — an event's time is a wall clock plus a timezone.
 
-  The host portal still showed a timezone *and* a UTC offset when editing events:
+  The host portal still showed a timezone _and_ a UTC offset when editing events:
   the schedule editor's summary rows printed the raw stored
   `2026-11-14T15:00:00+11:00`, the drawer's zone hint appended "— UTC+11:00 on
   this date", the events table's can't-format fallback printed the stored string,
@@ -4165,7 +4179,7 @@
   mirror became the only thing holding the invariant.)
 
   **The UTC-offset picker is gone; events carry a timezone.** An offset is a fact
-  *about* a zone on a particular date, not a property of the event, so asking for
+  _about_ a zone on a particular date, not a property of the event, so asking for
   it alongside a free-text IANA name gave two ways to say one thing and no way to
   catch them disagreeing ("+10:00" on a Sydney wedding in November was simply
   wrong and nothing noticed). The drawer now has one grouped timezone dropdown,
@@ -4216,7 +4230,7 @@
 
   Counted across the portal, the text input had drifted into four shapes and three of the four had no focus treatment, so typing into a guest row and typing into the wedding name looked like two different products. A new `Field` primitive holds the label, the control, the hint and the errors, in two sizes — `md` for a form, `sm` for a control inside a table row — and every write surface now composes it: the settings and co-host forms, the guests and events editors, the spreadsheet import, the invite builder, the image crop modal, and the four planning modules.
 
-  The larger part of this is accessibility. Every one of those forms used to wrap its control in a `<label>` with the hint inside the label too, which quietly makes the hint part of the input's accessible *name* — a date box announcing as "RSVP by, the day replies are due, measured in Australia/Sydney". `Field` mints an id, splits the hint into `aria-describedby` and puts errors in a live region ahead of it, so a rejected save is announced even though focus has long left the box. Six inputs that had no label at all — three in the budget module's payment panel, three more elsewhere — now have one. Every write handler in the four planning modules also gained the portal's commit and reject haptics, matching the settings and co-host panels.
+  The larger part of this is accessibility. Every one of those forms used to wrap its control in a `<label>` with the hint inside the label too, which quietly makes the hint part of the input's accessible _name_ — a date box announcing as "RSVP by, the day replies are due, measured in Australia/Sydney". `Field` mints an id, splits the hint into `aria-describedby` and puts errors in a live region ahead of it, so a rejected save is announced even though focus has long left the box. Six inputs that had no label at all — three in the budget module's payment panel, three more elsewhere — now have one. Every write handler in the four planning modules also gained the portal's commit and reject haptics, matching the settings and co-host panels.
 
 ## 0.34.15
 
@@ -4343,7 +4357,7 @@
     `wedding_entitlements` schema name the couple whose comp they describe.
 
   Historical records (changelogs, prior changesets, and the comments explaining the
-  *removed* bespoke `V & R` hero default) are deliberately left untouched.
+  _removed_ bespoke `V & R` hero default) are deliberately left untouched.
 
 ## 0.34.8
 
@@ -4612,7 +4626,7 @@
 - Let an `editor` co-host set the wedding's RSVP-by date.
 
   The deadline lives in Settings, which is owner-only — but it is the one field
-  on that panel that *runs* the wedding rather than describing it. The co-host
+  on that panel that _runs_ the wedding rather than describing it. The co-host
   chasing replies is exactly the person who needs to move the date.
 
   `PUT /api/organiser/weddings/:weddingId/settings` moves from `weddingOwner()`
@@ -4650,7 +4664,7 @@
   a backdated deadline locks the invite for every guest the instant it lands, and
   a guest turned away is told only that RSVPs closed, never that the date moved
   under them (400 `rsvp_deadline_in_past`). Today stays available — the deadline
-  closes at the *end* of its day — as does leaving a naturally lapsed deadline
+  closes at the _end_ of its day — as does leaving a naturally lapsed deadline
   alone, or clearing it to reopen replies. The check runs on the resulting
   date+zone pair through the same `isRsvpClosed` the guest write gate uses, so
   the two can't disagree about when a day ends.
@@ -4712,6 +4726,7 @@
 
     One layout knock-on: the section's horizontal padding moved off the
     `<section>` onto the note's own block, since the band has to reach past it.
+
   - `@cire/host`: the builder's section preview (`SectionSample`, the markup
     behind both the inline per-section card and the composed `PreviewPane`) now
     renders the band **edge to edge and crop-aware** — same exact-region render,
@@ -4770,6 +4785,7 @@
     is preview-only — `captureBeforeImage` correctly re-reads the guest tables at
     apply, because an events-only change that removes an event cascades
     `guest_events` and `rsvps`, so that snapshot is load-bearing for revert.
+
   - `@cire/host`: both file inputs are optional — Preview stays disabled
     until at least one sheet is chosen, and the panel posts only the keys it has
     (an omitted key, never `""`). A live hint names what each selection will and
@@ -4833,7 +4849,7 @@
     zone pairing mirrors `events.start_at`/`timezone`.
   - `@cire/api`: `lib/rsvp-deadline.ts` is the single place a date becomes an
     instant — the last millisecond of the day in its stored zone, via a two-pass
-    `Intl` offset so a DST-transition day resolves on the offset the day *ends* on.
+    `Intl` offset so a DST-transition day resolves on the offset the day _ends_ on.
     It fails OPEN on a malformed date (no deadline) or an unresolvable zone (UTC),
     since a data problem must never lock guests out. `POST /api/rsvp` returns
     403 `{"error":"rsvp_closed"}` once the deadline has passed, reading the columns
@@ -4866,7 +4882,7 @@
   **A third hand-inlined `isAuthExpired`, and a narrower one.** `EnquiriesView`
   open-coded the predicate on its initial-load failure path while every other
   view imported the shared helper. The inline copy read `_tag` first and returned
-  false for *any* other tag, never falling through to the printout check that
+  false for _any_ other tag, never falling through to the printout check that
   catches an Effect-wrapped failure — so a session expiry during the enquiries
   load left the organiser staring at an empty inbox instead of being sent to
   sign-in. Now uses `isAuthExpired`.
@@ -4876,7 +4892,7 @@
   `lib/money.ts`, keyed on (currency, precision) since the two call sites want
   different precision. The failure path is memoised too, and that is the half
   that mattered: `Intl.NumberFormat` throws on an unknown currency code, so the
-  old `try`/`catch` cost a construction *and* a throw per row.
+  old `try`/`catch` cost a construction _and_ a throw per row.
 
   **ENQ-P-I1** — replying refetched the entire inbox to learn one row's new
   timestamp. The server's reply path sets only `lastMessageAt` + `updatedAt` on
@@ -5205,11 +5221,12 @@
     query decides which R2 objects are live, so an unlisted slot's images would
     have been swept as orphans past the grace window. Both are pinned by tests
     (slot isolation on upload/remove/crop; a reconcile case seeding every slot).
+
   - `@cire/api`: the closing section is withheld from the public read.
     `inviteService.getForSlug` redacts `footer`; `claimService.lookup` returns it
     as `closing` beside the events; `GET /api/invite/:slug/image/footer` requires a
     `cire_session` whose family belongs to that wedding (a bare session only proves
-    the holder claimed *some* household's code) and answers `Cache-Control:
+    the holder claimed _some_ household's code) and answers `Cache-Control:
     private`, 404ing rather than 401/403 so an unclaimed visitor cannot learn
     whether a closing image exists. `hero` and `story` are untouched — still
     public, still publicly cacheable.
@@ -5252,12 +5269,12 @@
   look).
 
   Guest render: `paletteRootVars` emits `--invite-heading-scale/-weight/-style`
-  + `--invite-body-weight/-style`; the classic + gala packs' hero-title and
-  section-heading elements consume the heading vars with their former literals
-  as fallbacks, and `global.css`'s `body` rule applies the body pair by
-  inheritance (headings pin their own weight/style, so an italic body never
-  drags headings along). Font links now load the true 700s + italics for both
-  faces.
+  - `--invite-body-weight/-style`; the classic + gala packs' hero-title and
+    section-heading elements consume the heading vars with their former literals
+    as fallbacks, and `global.css`'s `body` rule applies the body pair by
+    inheritance (headings pin their own weight/style, so an italic body never
+    drags headings along). Font links now load the true 700s + italics for both
+    faces.
 
   Organiser: five new selects in the Look fieldset (Default/…, `normal | italic`
   style selects), riding the existing single-save dirty check and total theme
@@ -5295,8 +5312,8 @@
   Identity moved to `musubi.social` on 2026-07-27, so the cireweddings.com origins
   can no longer run a passkey ceremony: sign-in is a top-level redirect to
   cire-api's OIDC start leg. `SignInPanel` therefore stops running the ceremony
-  itself and offers two buttons — *Continue with musubi* and *Create account with
-  musubi*. Both leave for the same issuer and end in the same place, a signed-in
+  itself and offers two buttons — _Continue with musubi_ and _Create account with
+  musubi_. Both leave for the same issuer and end in the same place, a signed-in
   organiser on the dashboard; the second only adds `prompt=create`, which asks the
   consent screen to open on its sign-up half. It earns a button of its own because
   someone here for the first time has no passkey to offer, and a screen demanding
@@ -5596,9 +5613,9 @@
   - Frontend-only: no api/db/schema change (the E4 `changes/*` pipeline is
     complete). Adds `@cire/theme` as an organiser dependency for the shared
     CSS-colour allow-list. Tests: event drawer editing, reorder, inline validation
-    + warnings, the datetime composer round-trip, preview→modal→apply→toast + 409,
-    delete-confirm, and ChangeHistory kind labels + revertable/aged-out revert
-    (happy-dom).
+    - warnings, the datetime composer round-trip, preview→modal→apply→toast + 409,
+      delete-confirm, and ChangeHistory kind labels + revertable/aged-out revert
+      (happy-dom).
 
 ## 0.26.5
 
@@ -6383,15 +6400,15 @@
   - `@cire/db`: migration `0021_image_crop.sql` + the three `*_image_crop` columns.
   - `@cire/api`: `ImageCrop` + an `isValidCrop` bounds gate (each value 0..1, w/h
     > 0, x+w ≤ 1, y+h ≤ 1) + an `ImageCropBody` schema + a defensive `decodeCrop`
-    read helper, all in `schemas/invite.ts`. New `inviteService.setCrop` /
-    `eventImageService.setCrop` (the event variant re-checks event∈wedding
-    ownership). New organiser routes `PUT
-    /api/organiser/weddings/:weddingId/invite/image/:slot/crop` and `PUT
-    .../events/:eventId/image/crop` — an out-of-range rectangle is a 400, never
-    persisted (it's interpolated into a guest-facing inline style). A fresh image
-    upload (or a remove) RESETS the slot's crop to full-frame. The crop is surfaced
-    on `getForSlug`/`getForWeddingId` (hero/story), the claim `EventSummary`, and
-    the organiser events list so the builder can re-open the saved crop.
+    > read helper, all in `schemas/invite.ts`. New `inviteService.setCrop` /
+    > `eventImageService.setCrop` (the event variant re-checks event∈wedding
+    > ownership). New organiser routes `PUT
+    > /api/organiser/weddings/:weddingId/invite/image/:slot/crop` and `PUT
+    > .../events/:eventId/image/crop` — an out-of-range rectangle is a 400, never
+    > persisted (it's interpolated into a guest-facing inline style). A fresh image
+    > upload (or a remove) RESETS the slot's crop to full-frame. The crop is surfaced
+    > on `getForSlug`/`getForWeddingId` (hero/story), the claim `EventSummary`, and
+    > the organiser events list so the builder can re-open the saved crop.
   - `@cire/invites`: hero, "Our Story", and `EventCard` render the cropped region via
     the shared `image-crop.ts` helper (a background div), falling back to the
     existing responsive `<img srcset>` + `object-cover` when no crop is set — so the
@@ -6424,6 +6441,7 @@
     unknown shapes fall back to the list, an unknown tab falls back to the default
     tab (keeping the wedding), and ids are percent-encoded so they round-trip. The
     default tab is left implicit so a wedding link stays short and canonical.
+
   - **`OrganiserApp.tsx`** now owns a single `route` signal that is the source of
     truth for render and is mirrored into the hash. Opening a wedding / going back
     to the list / switching the top-level view `pushState`s (so Back/Forward walks

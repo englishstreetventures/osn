@@ -1,5 +1,11 @@
 # @tools/stryker
 
+## 0.0.8
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+
 ## 0.0.7
 
 ### Patch Changes
@@ -10,7 +16,7 @@
 
 ### Patch Changes
 
-- Mutation runs use Stryker 10.1.1. Its vitest runner joins a test's suite chain with ` > ` under Vitest 5, so the repository no longer patches it.
+- Mutation runs use Stryker 10.1.1. Its vitest runner joins a test's suite chain with `>` under Vitest 5, so the repository no longer patches it.
 
 ## 0.0.5
 

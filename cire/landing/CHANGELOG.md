@@ -1,5 +1,14 @@
 # @cire/landing
 
+## 0.2.94
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+- Updated dependencies [7383fc6]
+  - @cire/dietary@0.1.7
+  - @cire/ui@0.6.17
+
 ## 0.2.93
 
 ### Patch Changes
@@ -462,17 +471,17 @@
   overlapping stack of faces — the reader first, then the order they were added,
   three faces and a "+N" count — with each person's OSN photo, or a default empty
   avatar when they have none or it will not load. An owner or editor gets a dotted
-  + on top of the stack, over the count's edge as over a face's; before the + the
-  count is always a pill, its figures 7px clear of the +'s ring, so "+2" or "+12"
-  always reads whole. A viewer's count is a disc until its figures need more room. The + opens a popover of everyone on the wedding: clicking
-  a person puts them on the task or takes them off at once, and the popover stays
-  open until a click outside it, Escape or Tab. Above five people it opens on a
-  search over names and handles. The person Enter will toggle is marked by a bar
-  in the focus ring's colour and gold ink on their name, and a polite status line
-  under the list says it is finding the people, how many a search matches, or
-  that it matches nobody. Photos load with no `Referer`. A viewer sees the faces, and an empty dotted
-  circle on an open task nobody holds. The task drawer, its Edit button and the
-  "Needs an owner" mark are gone.
+  - on top of the stack, over the count's edge as over a face's; before the + the
+    count is always a pill, its figures 7px clear of the +'s ring, so "+2" or "+12"
+    always reads whole. A viewer's count is a disc until its figures need more room. The + opens a popover of everyone on the wedding: clicking
+    a person puts them on the task or takes them off at once, and the popover stays
+    open until a click outside it, Escape or Tab. Above five people it opens on a
+    search over names and handles. The person Enter will toggle is marked by a bar
+    in the focus ring's colour and gold ink on their name, and a polite status line
+    under the list says it is finding the people, how many a search matches, or
+    that it matches nobody. Photos load with no `Referer`. A viewer sees the faces, and an empty dotted
+    circle on an open task nobody holds. The task drawer, its Edit button and the
+    "Needs an owner" mark are gone.
 
   Migration `0091_task_assignees.sql` adds the `task_assignees` table — one row
   per task and seat, with `assigned_at` — whose two foreign keys,
@@ -783,7 +792,7 @@
     `aria-checked` so a toggle group and a radio group look the same. Four call
     sites had four different marks and two hand-rolled gold focus rings, which
     the shared base already draws from `--ui-focus`.
-  - `tile` — the control that *is* a block: a wedding card, a setup step, a
+  - `tile` — the control that _is_ a block: a wedding card, a setup step, a
     collapsed section menu, the palette chip. Past a certain size a hairline
     stops describing a target. Four sites had picked `surface/30`, `surface/40`
     and `bg/30` between them.
@@ -889,7 +898,7 @@
 
   `Modal`'s defaults are `base:`-prefixed — `:where(…)`, zero specificity — so
   that a caller's utility wins. That only holds when the caller's utility is
-  *plain*. A `base:` one ties, and a tie is resolved by Tailwind's stylesheet
+  _plain_. A `base:` one ties, and a tie is resolved by Tailwind's stylesheet
   order, which is neither the class-attribute order nor anything the call site can
   see: `.base\:max-w-ui-sm` is emitted after `.base\:max-w-lg`, so the component
   beat its own caller with every string assertion still passing.
@@ -915,7 +924,7 @@
 
   `cire/vendor`'s six are all deliberate and now say so at the site. Two wear
   `cardClass({ interactive: true })`, which is the form `Card` exports its classes
-  *for* — the whole rectangle is the control, and `<div role="button">` is a worse
+  _for_ — the whole rectangle is the control, and `<div role="button">` is a worse
   answer than either element. Two are chrome that must contribute no border or
   padding of its own: an avatar menu trigger and the wordmark, which is a way home
   rather than an action. Two are a tab bar — an `aria-current="page"` set with a
@@ -940,7 +949,7 @@
 
   Deleting `Modal.motion.ts` removed the only module importing `motion`, and the
   library left the bundle with it: **185,383 → 164,847 bytes gzip**, a 20.5 KB
-  saving. The dependency is dropped and the threshold re-baselined *down*, since
+  saving. The dependency is dropped and the threshold re-baselined _down_, since
   leaving it would have banked a gap larger than the mistake the guard exists to
   catch.
 
@@ -990,7 +999,7 @@
   That parity is now tested rather than asserted in a comment. `cire/landing`'s
   `@theme` block says it is kept byte-identical to the guest site's; six of the
   ten shared tokens had drifted. One was the defect above; the remaining four are
-  listed as known divergences, so a *new* drift fails immediately, and a second
+  listed as known divergences, so a _new_ drift fails immediately, and a second
   test fails if a listed token is brought back into line without the exemption
   being removed. Which value each should take is a design decision, tracked as
   englishstreetventures/osn#1050.
@@ -1020,7 +1029,7 @@
   rule already draws, so nothing moves there.
 
   One button deliberately stays raw, with the reason in the code. `RsvpModal`'s
-  submit marks its *confirmed* state with `aria-disabled` — a control that has
+  submit marks its _confirmed_ state with `aria-disabled` — a control that has
   already done its job — and `Button` fades anything carrying that attribute, on
   the reading that it marks a control someone cannot press and should be told why.
   The one state that must look most alive is exactly the one the shared variant

@@ -1,5 +1,11 @@
 # @cire/dietary
 
+## 0.1.7
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+
 ## 0.1.6
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @cire/ui
 
+## 0.6.17
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+- Updated dependencies [7383fc6]
+  - @cire/dietary@0.1.7
+
 ## 0.6.16
 
 ### Patch Changes
@@ -776,7 +784,7 @@
     `aria-checked` so a toggle group and a radio group look the same. Four call
     sites had four different marks and two hand-rolled gold focus rings, which
     the shared base already draws from `--ui-focus`.
-  - `tile` — the control that *is* a block: a wedding card, a setup step, a
+  - `tile` — the control that _is_ a block: a wedding card, a setup step, a
     collapsed section menu, the palette chip. Past a certain size a hairline
     stops describing a target. Four sites had picked `surface/30`, `surface/40`
     and `bg/30` between them.
@@ -842,7 +850,7 @@
 - `@cire/ui` replaces the component sets `cire/host` and `cire/vendor` each kept a copy of
 
   Both portals deleted their `src/components/ui/` directory. Eight of the nine
-  components were never cire-specific, only cire-*located*, and are `@shared/ui`'s
+  components were never cire-specific, only cire-_located_, and are `@shared/ui`'s
   now: `Field`, `Fieldset`, `Input`, `Textarea`, `Select`, `Notice`, `EmptyState`,
   `Chip`, `Stat`, `Meter`, `Table` and `SafeProps`. Three stayed, because the
   house style is genuinely the product's — `Button` (four gold variants,
@@ -894,7 +902,7 @@
   rule already draws, so nothing moves there.
 
   One button deliberately stays raw, with the reason in the code. `RsvpModal`'s
-  submit marks its *confirmed* state with `aria-disabled` — a control that has
+  submit marks its _confirmed_ state with `aria-disabled` — a control that has
   already done its job — and `Button` fades anything carrying that attribute, on
   the reading that it marks a control someone cannot press and should be told why.
   The one state that must look most alive is exactly the one the shared variant

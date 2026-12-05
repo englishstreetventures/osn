@@ -1,5 +1,14 @@
 # @cire/vendor
 
+## 0.2.40
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+- Updated dependencies [7383fc6]
+  - @cire/theme@0.3.10
+  - @cire/ui@0.6.17
+
 ## 0.2.39
 
 ### Patch Changes
@@ -639,7 +648,7 @@
 
   `cire/vendor`'s six are all deliberate and now say so at the site. Two wear
   `cardClass({ interactive: true })`, which is the form `Card` exports its classes
-  *for* — the whole rectangle is the control, and `<div role="button">` is a worse
+  _for_ — the whole rectangle is the control, and `<div role="button">` is a worse
   answer than either element. Two are chrome that must contribute no border or
   padding of its own: an avatar menu trigger and the wordmark, which is a way home
   rather than an action. Two are a tab bar — an `aria-current="page"` set with a
@@ -658,7 +667,7 @@
 - `@cire/ui` replaces the component sets `cire/host` and `cire/vendor` each kept a copy of
 
   Both portals deleted their `src/components/ui/` directory. Eight of the nine
-  components were never cire-specific, only cire-*located*, and are `@shared/ui`'s
+  components were never cire-specific, only cire-_located_, and are `@shared/ui`'s
   now: `Field`, `Fieldset`, `Input`, `Textarea`, `Select`, `Notice`, `EmptyState`,
   `Chip`, `Stat`, `Meter`, `Table` and `SafeProps`. Three stayed, because the
   house style is genuinely the product's — `Button` (four gold variants,
@@ -715,7 +724,7 @@
 
   Two new ramp tokens fix the first two. `--on-gold` is the ink for a gold fill —
   dark in both themes, because gold is mid-lightness in both. `--gold-hi` is the
-  emphatic step, and it goes *lighter* in both themes where `--brand-hi` goes
+  emphatic step, and it goes _lighter_ in both themes where `--brand-hi` goes
   lighter in dark and darker in light: a brand fill carries a near-white so
   darkening adds contrast, and a gold fill carries `on-gold` so lightening does.
   Light `--success` and `--warn` drop 3% lightness.
@@ -961,7 +970,7 @@
   `data-theme`, with a three-state (`system` / `light` / `dark`) preference and a
   zero-import boot script inlined before first paint so a chosen light theme never
   shows a frame of dark. `tokens.test.ts` asserts the contrast contract (alpha
-  composited over the real ground) *and* that both ramps stay identical to
+  composited over the real ground) _and_ that both ramps stay identical to
   `@cire/host`'s, since they are duplicated rather than imported. Motion
   tokens, the radius scale, one focus ring, `tabular-nums`, and a global
   reduced-motion kill switch come with them.
@@ -1007,7 +1016,7 @@
 
   **Hardening.** The CSP drops `fonts.googleapis.com` and `fonts.gstatic.com`
   from `style-src`/`font-src` now that nothing links them, and `headers.test.ts`
-  asserts their *absence* rather than their presence — so re-adding a `<link>`
+  asserts their _absence_ rather than their presence — so re-adding a `<link>`
   without re-adding the origin fails the suite instead of silently falling back to
   Georgia under enforcement.
 
@@ -1138,8 +1147,8 @@
   Identity moved to `musubi.social` on 2026-07-27, so the cireweddings.com origins
   can no longer run a passkey ceremony: sign-in is a top-level redirect to
   cire-api's OIDC start leg. `SignInPanel` therefore stops running the ceremony
-  itself and offers two buttons — *Continue with musubi* and *Create account with
-  musubi*. Both leave for the same issuer and end in the same place, a signed-in
+  itself and offers two buttons — _Continue with musubi_ and _Create account with
+  musubi_. Both leave for the same issuer and end in the same place, a signed-in
   organiser on the dashboard; the second only adds `prompt=create`, which asks the
   consent screen to open on its sign-up half. It earns a button of its own because
   someone here for the first time has no passkey to offer, and a screen demanding
