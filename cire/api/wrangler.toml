@@ -94,6 +94,15 @@ ZAP_API_URL = "http://localhost:3002"
 # characters ⇒ the endpoint is disabled (503). The SAME value must be
 # provisioned on the osn-api side.
 #
+# CIRE_OWNER_NOTICE_MARK_SECRET — keys the HMAC each owner-notice mark in the
+# deletion-record bucket keeps per owner told (src/lib/owner-notice-markers.ts).
+# A SECRET of at least 32 characters, held by cire-api alone: on production
+# `wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET`, on dev the `dev`
+# Environment secret the cire stack uploads; locally the Bun dev server uses a
+# fixed local key when unset. Required on every deployed tier
+# (shared/infra/src/secrets/inventory.ts). Absent or shorter ⇒ the
+# payout-holder email goes to every owner and no mark is read or written.
+#
 # OSN_ARC_KID_SECRET — the secret osn-api keys a MAC on its ARC key ids with
 # for that alone. A SECRET, the SAME value osn-api holds: locally in
 # `.dev.vars`, in a deployed tier `wrangler secret put OSN_ARC_KID_SECRET`,
@@ -423,6 +432,9 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 # The ARC key-id secret (see the top-level [vars] note), only after osn-api
 # holds it:
 #   bunx wrangler secret put OSN_ARC_KID_SECRET --env production
+# The owner-notice mark key (see the top-level [vars] note), required before
+# any release deploys cire-api:
+#   bunx wrangler secret put CIRE_OWNER_NOTICE_MARK_SECRET --env production
 # Operator address for the daily vendor-claim reminder (secret, see the
 # top-level [vars] note). Absent ⇒ no reminder, only the cron's log line:
 #   bunx wrangler secret put CIRE_OPS_EMAIL --env production
@@ -527,8 +539,10 @@ bucket_name = "cire-assets"
 
 # R2 bucket of deletion records: each erasure request or withdrawal cire-api
 # accepts is recorded here, as ids and its kind only, before it is written, so
-# a D1 restore cannot lose it (src/lib/deletion-records.ts). Private; a
-# lifecycle rule deletes each record 31 days after it is written. Declared by
+# a D1 restore cannot lose it (src/lib/deletion-records.ts), beside the marks
+# that an erased payout holder's co-owners were told
+# (src/lib/owner-notice-markers.ts). Private; a lifecycle rule deletes each
+# object 31 days after it is written. Declared by
 # the cire stack, which adopts it. Production's only, so no other tier's run
 # can write into it: the top-level block binds none, and a deletion under
 # `wrangler dev` answers 503 (the Bun dev server keeps its records in memory).

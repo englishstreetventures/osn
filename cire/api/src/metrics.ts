@@ -177,6 +177,10 @@ export const CIRE_METRICS = {
   // The email to a wedding's owners when one is removed or demoted, or the
   // wedding is deleted: one count per notice, not per recipient.
   ownerNotice: "cire.owner_notice.dispatched",
+  // The mark, in the deletion-record bucket, that a wedding's remaining owners
+  // were told an erasure took their payout account's holder
+  // (lib/owner-notice-markers.ts): each read and write, by how it ended.
+  ownerNoticeMarkerCalls: "cire.owner_notice.marker.calls",
   // A Stripe Connect refund or dispute whose gift cire cannot find — the gift
   // was never recorded here, or its wedding was purged.
   registryStripeUnmatched: "cire.registry.stripe.unmatched",
@@ -375,8 +379,11 @@ export type OwnerNoticeKind =
   | "payout_retired"
   | "payout_holder_erased";
 /** How an owner notice ended: mailed, nobody to mail, held by the per-wedding
- *  throttle, or the lookup or send failed. */
-export type OwnerNoticeResult = "sent" | "no_recipients" | "throttled" | "failed";
+ *  throttle, the lookup or send failed, or its mark says it went already. */
+export type OwnerNoticeResult = "sent" | "no_recipients" | "throttled" | "failed" | "already_sent";
+/** Which call to the owner-notice marks, and whether the bucket answered. */
+export type OwnerNoticeMarkerOp = "read" | "write";
+export type OwnerNoticeMarkerResult = "ok" | "failed";
 export type StripeUnmatchedEvent = "refund" | "dispute";
 
 /**
@@ -1389,6 +1396,15 @@ const ownerNotice = createCounter<OwnerNoticeAttrs>({
   unit: "{notice}",
 });
 
+const ownerNoticeMarkerCalls = createCounter<{
+  op: OwnerNoticeMarkerOp;
+  result: OwnerNoticeMarkerResult;
+}>({
+  name: CIRE_METRICS.ownerNoticeMarkerCalls,
+  description: "Reads and writes of the marks that an erased payout holder's owners were told",
+  unit: "{call}",
+});
+
 const weddingRestored = createCounter<WeddingRestoredAttrs>({
   name: CIRE_METRICS.weddingRestored,
   description: "Owner restores of a soft-deleted wedding, by outcome",
@@ -1839,6 +1855,11 @@ export const metricWeddingDeleted = (result: WeddingDeletedResult): void =>
 
 export const metricOwnerNotice = (kind: OwnerNoticeKind, result: OwnerNoticeResult): void =>
   ownerNotice.inc({ kind, result });
+
+export const metricOwnerNoticeMarkerCall = (
+  op: OwnerNoticeMarkerOp,
+  result: OwnerNoticeMarkerResult,
+): void => ownerNoticeMarkerCalls.inc({ op, result });
 
 export const metricWeddingRestored = (result: WeddingRestoredResult): void =>
   weddingRestored.inc({ result });

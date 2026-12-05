@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-05
 ---
 
 # DSAR Runbook
@@ -157,6 +157,17 @@ owners, each with an `owner` seat. Two consequences:
   its R2 objects — 7 to 8 days after the delete, later if the purge's daily cap
   or a payment still settling defers it ([[cire-auth#Soft-deleted weddings]],
   [[retention]]).
+- **Owner-email marks are out of reach of a request, for 31 days at most.**
+  When an account erasure takes a wedding's payout account holder, cire keeps
+  in its deletion-record bucket a mark holding each remaining owner it told
+  only as an HMAC-SHA-256 of the wedding and their profile id, under a
+  cire-api key the bucket does not hold ([[data-map]], the owner-email
+  marks row; [[backup-dr#Deletion records outside the databases]]). Neither an
+  owner's account export nor their own later erasure reaches those digests:
+  finding them would mean reading every mark and digesting the person's id
+  with each mark's wedding, which no route does, and the marks hold nothing
+  else of theirs. The bucket's lifecycle rule deletes each mark 31 days after its
+  last write ([[retention]]).
 - **OSN account deletion reaches cire** over ARC
   (`cire/api/src/routes/internal-account-deletion.ts`,
   `cire/api/src/services/account-erasure.ts`), audience `cire-api`

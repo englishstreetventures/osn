@@ -21,6 +21,7 @@ import { createDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
 import { erasureOutcome } from "../../src/lib/deletion-records";
 import { createOwnerNotices } from "../../src/lib/owner-notice-email";
+import { memoryOwnerNoticeMarkers } from "../../src/lib/owner-notice-markers";
 import { CIRE_METRICS } from "../../src/metrics";
 import {
   accountErasureService,
@@ -1546,6 +1547,9 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
   /** The real notice, through a transport that keeps what it was asked to send. */
   function notifier(db: TestDb, profileIds: readonly string[] = [P]) {
     const sent: SendEmailInput[] = [];
+    // A fresh marker store on each call, so the seat delete alone decides who
+    // is mailed in these tests; every marker written is kept for counting.
+    const marked: unknown[] = [];
     const notices = createOwnerNotices({
       lookup: async (ids) => ({
         answered: true,
@@ -1556,11 +1560,21 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
       }),
       portalUrl: PORTAL,
     });
-    const hook = (weddingId: string) =>
-      notices
-        .payoutHolderErased({ weddingId, erasedProfileIds: profileIds })
-        .pipe(Effect.provideService(DbService, db));
-    return { sent, hook };
+    const hook = (weddingId: string) => {
+      const markers = memoryOwnerNoticeMarkers();
+      return notices
+        .payoutHolderErased({
+          weddingId,
+          accountId: ACCOUNT,
+          erasedProfileIds: profileIds,
+          markers,
+        })
+        .pipe(
+          Effect.tap(() => Effect.sync(() => void marked.push(...markers.markers()))),
+          Effect.provideService(DbService, db),
+        );
+    };
+    return { sent, hook, marked };
   }
 
   const eraseNotifying = (
@@ -1757,10 +1771,12 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
       wedding(db, `w${i}`, [P, OTHER]);
       holdsAccount(db, `w${i}`, P);
     }
-    const { sent, hook } = notifier(db);
+    const { sent, hook, marked } = notifier(db);
     const statements = recordStatements(db);
     expect(await eraseNotifying(db, hook)).toEqual({ status: "done", kept: [] });
     expect(sent).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
+    // Each notice read and wrote its marker, in the bucket, not in D1.
+    expect(marked).toHaveLength(MAX_OWNED_WEDDINGS_PER_CALL);
     // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 21 in
     // the clean-up, and per notice the owners' read and the budget's two
     // statements: 41.

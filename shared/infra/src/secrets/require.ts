@@ -31,13 +31,15 @@ interface ValueRule {
  * enough that guessing them is hopeless. The service secret and the kid
  * secret take the same floor: a key derived from each MACs every kid osn-api
  * publishes, so anyone can test a guess at either offline, and the service
- * secret also bears the key-registration routes. The floor refuses a value
+ * secret also bears the key-registration routes. cire-api's owner-notice mark
+ * key takes it too: it keys the HMAC each mark keeps per owner told, which a
+ * short key would let anyone holding a mark test guesses against. The floor refuses a value
  * too short to be random; it cannot tell a generated value from a chosen
  * one, so the value must be generated (`openssl rand -base64 32`).
  * Production reads no value (its secrets stay on the Workers), so it sets no
  * rule; osn-api and cire-api each treat a revoke secret under 32 characters
- * as unset, and no Worker derives a kid MAC key from a shorter service or
- * kid secret.
+ * as unset, no Worker derives a kid MAC key from a shorter service or kid
+ * secret, and cire-api keeps no owner-notice mark under a shorter mark key.
  */
 const AT_LEAST_32: ValueRule = {
   rule: "at least 32 characters",
@@ -68,6 +70,7 @@ const TIER_VALUE_RULES = {
     ],
     ["DEV_LOGIN_SECRET", AT_LEAST_32],
     ["CIRE_INTERNAL_REVOKE_SECRET", AT_LEAST_32],
+    ["CIRE_OWNER_NOTICE_MARK_SECRET", AT_LEAST_32],
     ["INTERNAL_SERVICE_SECRET", AT_LEAST_32],
     ["OSN_ARC_KID_SECRET", AT_LEAST_32],
   ]),
