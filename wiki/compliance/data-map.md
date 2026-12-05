@@ -11,10 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[dpia/cire-guest-data]]"
   - "[[backup-dr]]"
-<<<<<<< HEAD
-=======
   - "[[billing-api]]"
->>>>>>> b225db19e (Document the billing Worker and add its changeset)
 last-reviewed: 2026-12-05
 ---
 
