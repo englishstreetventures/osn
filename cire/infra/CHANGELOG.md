@@ -1,5 +1,13 @@
 # @cire/infra
 
+## 0.5.12
+
+### Patch Changes
+
+- 89a664e: The email that tells a wedding's remaining owners an account erasure took their payout account's holder now reaches each owner once per wedding and account, even after a D1 restore puts the holder's seat back, for the 31 days its mark lasts. Before sending, cire-api reads a mark in its deletion-record bucket (`owner-notices/payout-holder-erased/<SHA-256 of the wedding and account ids>.json`) and mails only the owners it does not hold; after the send it writes the mark with the two ids, the time, a fixed kind and an HMAC-SHA-256 of `<wedding id>:<profile id>` for each owner a copy went to, under the new cire-api secret `CIRE_OWNER_NOTICE_MARK_SECRET`, which the stacks now require on every deployed tier. Without the key, no mark is read or written and every owner is mailed. So an owner a restore seats again, whom the first email never reached, is told by the next call. A mark that cannot be read lets the email go; one that cannot be written costs at most one more email each after a restore; neither changes the erasure, its record or its answer. No log line or span of the notice or its mark names an id, the wedding's included. The bucket's existing rule deletes each mark 31 days after its last write. The cire stack's tests check that the rule covers the marks' prefix as well as the records'.
+- Updated dependencies [89a664e]
+  - @shared/infra@0.13.3
+
 ## 0.5.11
 
 ### Patch Changes
