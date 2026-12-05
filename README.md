@@ -355,7 +355,7 @@ Work on a feature branch, and include a changeset describing the change and the 
 bun run changeset
 ```
 
-Pick the packages, pick the bump type, write a summary. The CI "Changeset Check" job fails without one. It enforces two rules. Package names must match the workspace `name` exactly — `"@pulse/web"`, not `"pulse"`. One changeset must not mix version-less packages (`@cire/*`) with versioned ones.
+Pick the packages, pick the bump type, write a summary. The CI "Changeset Check" job fails without one. It enforces two rules. Package names must match the workspace `name` exactly — `"@pulse/web"`, not `"pulse"`. A package with no `version` field is ignored by changesets, and one changeset must not mix an ignored package with a versioned one; every workspace package carries a `version`, so none is ignored today.
 
 On merge, CI runs `changeset version` to bump versions and update changelogs, lowers the lint-warning ceiling in `scripts/lint-warning-ceiling.txt` to the measured count, commits both to `main` in one commit. That push deploys the dev tier; production picks the change up in its next release.
 
