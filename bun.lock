@@ -324,7 +324,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.8.2",
+      "version": "0.8.3",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -393,7 +393,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.60.3",
+      "version": "3.61.0",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -464,7 +464,7 @@
     },
     "osn/db": {
       "name": "@osn/db",
-      "version": "0.31.5",
+      "version": "0.32.0",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -482,7 +482,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.12",
+      "version": "0.30.13",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -529,7 +529,7 @@
     },
     "pulse/infra": {
       "name": "@pulse/infra",
-      "version": "0.1.36",
+      "version": "0.1.37",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -567,7 +567,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.135",
+      "version": "0.24.136",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -640,7 +640,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.17.10",
+      "version": "0.17.11",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -716,7 +716,7 @@
     },
     "shared/infra": {
       "name": "@shared/infra",
-      "version": "0.13.1",
+      "version": "0.13.2",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -771,7 +771,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.8.10",
+      "version": "0.8.11",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "jose": "6.2.18",
@@ -992,7 +992,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.12.6",
+      "version": "0.12.7",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -1037,7 +1037,7 @@
     },
     "zap/infra": {
       "name": "@zap/infra",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
