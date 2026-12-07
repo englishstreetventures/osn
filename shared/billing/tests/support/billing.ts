@@ -97,11 +97,13 @@ export async function createHarness(options: HarnessOptions = {}) {
     hooks: options.hooks ?? {
       onAccess: (decision) => Effect.sync(() => void decisions.push(decision)),
     },
+    // Short pauses, and budgets a loaded runner cannot outlast while the work a
+    // test waits on lands; a test of giving up sets a short budget of its own.
     tuning: {
       backoffMs: 2,
-      accessBudgetMs: 150,
+      accessBudgetMs: 2_000,
       checkoutPollMs: 2,
-      checkoutWaitMs: 150,
+      checkoutWaitMs: 2_000,
       customerRetryMs: 2,
       ...options.tuning,
     },
