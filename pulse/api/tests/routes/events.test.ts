@@ -537,9 +537,12 @@ describe("events routes", () => {
     expect(await createAs(token)).toBe("Grace");
   });
 
-  it("POST /events records no name when nothing the token carries passes the rule", async () => {
+  it("POST /events records no name when the rule refuses the token's name and it has no handle", async () => {
     osnSilent();
-    const token = await signer.sign("usr_alice", { email: "‮eve@example.com" });
+    const token = await signer.sign("usr_alice", {
+      email: "alice@example.com",
+      displayName: "\u202EGrace",
+    });
     expect(await createAs(token)).toBeNull();
   });
 

@@ -50,8 +50,8 @@ const firstStorable = (names: readonly (string | null)[]): string | null => {
  * request carries: a web session's stored name can be days old, and its
  * claims carry none (`lib/caller.ts`). When OSN does not answer, the claims'
  * names stand in. Whichever source answers, its first name the display-name
- * rule accepts is stored, trimmed: the display name, then the `@handle`. With
- * neither, the row records no name; the email address is never used.
+ * rule accepts is stored, trimmed: the display name, then the `@handle`. When
+ * it accepts neither, the row records no name; the email address is never used.
  * Never fails.
  */
 export function creatorFor(claims: Claims): Effect.Effect<Creator> {
