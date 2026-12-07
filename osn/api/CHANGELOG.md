@@ -1,5 +1,14 @@
 # @osn/osn
 
+## 3.61.6
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+  - @osn/db@0.32.4
+  - @shared/crypto@0.17.15
+
 ## 3.61.5
 
 ### Patch Changes

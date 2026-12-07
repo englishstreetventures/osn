@@ -395,7 +395,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.35.4",
+      "version": "0.35.5",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -601,7 +601,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.142",
+      "version": "0.24.143",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",

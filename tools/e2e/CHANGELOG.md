@@ -1,5 +1,12 @@
 # @tools/e2e
 
+## 0.0.163
+
+### Patch Changes
+
+- @osn/db@0.32.4
+  - @pulse/db@0.20.31
+
 ## 0.0.162
 
 ### Patch Changes
