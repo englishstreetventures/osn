@@ -11,7 +11,7 @@ related:
   - "[[arc-tokens]]"
   - "[[monorepo-structure]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-07
 ---
 
 # Zap
@@ -143,6 +143,20 @@ add-member) when the two share a permitted OSN social-graph relationship.
   calls to `@osn/api` — an ARC-authenticated (`graph:read`, audience `osn-api`)
   call to `/graph/internal/connection-status`. Mirrors
   `pulse/api/src/services/graphBridge.ts`. See [[arc-tokens]].
+- Both of the bridge's calls to osn-api — `connection-status`, and
+  `register-service`, which registers zap-api's ARC key with
+  `INTERNAL_SERVICE_SECRET` — read osn-api's origin from `OSN_API_URL` at each
+  call, and refuse one that is not `https://` outside local development,
+  before any request leaves. Local means `ZAP_ENV ?? OSN_ENV` is unset or
+  `local`, as `isNonLocalEnv` in `zap/api/src/lib/cors-config.ts` reads the
+  tier, and `NODE_ENV` is not `production`. A deployed Worker is never local:
+  the zap stack's Alchemy bundle compiles `NODE_ENV` in as `production`
+  (K10 in `zap/infra/tests/bundle.test.ts` checks it), as `wrangler deploy`
+  does when the shell sets none. The Bun host (`src/local.ts`) is local
+  unless a tier var names another tier. Neither call follows a redirect, so
+  the credential goes to that origin alone. A refused or redirected
+  `connection-status` call fails consent closed, as an unreachable graph does
+  (next point).
 - `zap/api/src/services/consent.ts` wraps that bridge in `checkConsent`, which
   **fails closed**: if the graph is unreachable the add is rejected
   (`ConsentDenied{reason:"graph_unreachable"}`) and the `blocked` denial metric
@@ -179,7 +193,8 @@ add-member) when the two share a permitted OSN social-graph relationship.
 
 On dev the zap stack sets two vars production's Wrangler config does not:
 `OSN_ENV=dev`, which marks a deployed tier, so zap-api runs its non-local
-checks on the JWKS URL, the issuer and this CORS list; and `ZAP_CORS_ORIGIN`,
+checks on the JWKS URL, the issuer, the osn-api origin and this CORS list;
+and `ZAP_CORS_ORIGIN`,
 set to the dev musubi social origin, the one dev browser origin that calls it
 ([[infrastructure-as-code#Dev hosts]]). The binding-names test in
 `zap/infra/tests/parity.test.ts` lists both as the dev tier's differences from

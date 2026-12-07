@@ -13,8 +13,12 @@ afterAll(removeEvaluations);
 /** Workers Free's limit on a Worker's compressed size: 3 MiB. */
 const FREE_LIMIT = 3 * 1024 * 1024;
 
+function textOf(file: { readonly content: string | Uint8Array }): string {
+  return typeof file.content === "string" ? file.content : new TextDecoder().decode(file.content);
+}
+
 describe("zap-api's bundle", () => {
-  test("K10: bundled offline through Alchemy's rolldown path with the stack's build options, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
+  test("K10: bundled offline through Alchemy's rolldown path with the stack's build options, no module names bun:sqlite, NODE_ENV is compiled in as production, and every file gzips to 3 MiB or less in total", async () => {
     const evaluation = await evaluateZap({ stage: "dev", env: stackEnv() });
     const props = resourcesOf(evaluation).ZapApi?.Props;
     if (props?.main === undefined) throw new Error("zap-api declares no main");
@@ -39,14 +43,20 @@ describe("zap-api's bundle", () => {
     const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
     expect(modules.length).toBeGreaterThan(0);
     const naming = modules
-      .filter((file) =>
-        (typeof file.content === "string"
-          ? file.content
-          : new TextDecoder().decode(file.content)
-        ).includes("bun:sqlite"),
-      )
+      .filter((file) => textOf(file).includes("bun:sqlite"))
       .map((file) => file.path);
     expect(naming).toEqual([]);
+
+    // zap-api's osn-api origin check (`isLocalEnv` in
+    // zap/api/src/services/zapGraphBridge.ts) counts a Worker as deployed by
+    // `NODE_ENV=production` when no tier var says so. The bundle carries that
+    // value compiled in, so the check's `NODE_ENV` half is constant false and
+    // no module reads `NODE_ENV` at run time.
+    const code = modules.map(textOf).join("\n");
+    expect(code).not.toContain("process.env.NODE_ENV");
+    expect(code).toMatch(
+      /function isLocalEnv\(\)\s*\{\s*return\s*!isNonLocalEnv\(process\.env\)\s*&&\s*(?:!1|false)\s*;?\s*\}/,
+    );
 
     // Workers Free refuses a Worker over 3 MiB compressed, and Alchemy
     // uploads every file the bundle holds, source maps included.
