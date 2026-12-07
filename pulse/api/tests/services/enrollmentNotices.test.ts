@@ -77,9 +77,7 @@ interface Notice {
 const seed = (...rows: Notice[]) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
-    yield* Effect.promise(() =>
-      db.insert(pulseEnrollmentNotices).values(rows.map((r) => ({ sentAt: null, ...r }))),
-    );
+    yield* Effect.promise(() => db.insert(pulseEnrollmentNotices).values(rows));
   });
 
 /** An ask written straight to the row, as another request's would be. */
