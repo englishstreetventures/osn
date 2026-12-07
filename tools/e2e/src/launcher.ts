@@ -171,8 +171,8 @@ export function pulseKeysRegistered(dbPath: string): boolean {
 
 /**
  * Waits for pulse-api's keys. A failed wait names how many arrived, because
- * pulse-api swallows a failed leave-app registration and keeps running, and
- * the wait would otherwise end with no reason.
+ * pulse-api keeps running when its leave-app registration fails, retrying it
+ * in the background, and the wait would otherwise end with no reason.
  */
 async function pulseKeysReady(proc: Started): Promise<void> {
   try {
