@@ -7,7 +7,7 @@ related:
   - "[[review-findings]]"
   - "[[stacked-prs]]"
   - "[[testing-patterns]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-08
 ---
 
 # Contributing
@@ -101,7 +101,7 @@ A bare run at a terminal refuses, but a bare run from a non-interactive shell (a
 
 - **Never a bare `bun install`.** Resolving on one machine drops every lockfile entry for a platform it is not running on — on a Mac, all the non-darwin binaries CI needs. Install with `bun install --frozen-lockfile`; when a dependency changes, splice its `bun.lock` entry by hand and prove it with `bun install --frozen-lockfile`.
 - **Add with `--cwd`, not `--filter`:** `bun add drizzle-orm --cwd pulse/db`.
-- **Vitest pins.** `vitest` and every `@vitest/*` package are pinned exactly, all to the same version, in every workspace that declares them: `@vitest/browser`, `@vitest/browser-playwright`, `@vitest/coverage-istanbul` and `@vitest/ui` each name that exact `vitest` version as a peer, so a caret range that resolves a newer `vitest` breaks them.
+- **Vitest pins.** `vitest` and every `@vitest/*` package are pinned exactly, all to the same version, in every workspace that declares them: `@vitest/browser`, `@vitest/browser-playwright` and `@vitest/ui` each name that exact `vitest` version as a peer, so a caret range that resolves a newer `vitest` breaks them.
 - **Playwright pins.** `playwright` (every workspace with a browser tier) and `tools/e2e`'s `@playwright/test` are pinned exactly, all to the same version. Each version wants its own Chromium build, and the browser-test and E2E jobs in CI share one browser cache key, so two versions would leave one job downloading its build on every run ([[browser-tests#CI]]). `bun run check:playwright-pins` (also in CI) fails on a Playwright or Vitest pin that is not exact or differs from the rest.
 - **Release-age soak.** `bunfig.toml` sets `minimumReleaseAge = 259200` (3 days), so a fresh publish cannot install at once. Each entry in `minimumReleaseAgeExcludes` must carry a `# DROP AFTER <name> <YYYY-MM-DD>` comment dated no more than 30 days out; `bun run check:release-age-excludes` (also in CI) fails on a missing, invalid, expired or over-long marker, and on the soak dropping below 259200. Bun reads `bunfig.toml` from the current directory only, so a `bunx` run from a package directory gets no soak: pass `--minimum-release-age 259200` in any `bunx` command a page documents.
 - **A root dependency redeploys everything.** `scripts/deploy-surfaces.ts` counts root `package.json` and `bun.lock` as content every surface builds from, so adding a root dev dependency redeploys every dev surface and puts every surface into the next production release. The release planner sets aside only a change to `version` values in either file — what a release's version bump writes — so any dependency change counts ([[production-deploy]] §5.0 item 2). A tool that has nothing to check yet waits for a branch that changes the lockfile anyway; [[i18n]] is the worked case.

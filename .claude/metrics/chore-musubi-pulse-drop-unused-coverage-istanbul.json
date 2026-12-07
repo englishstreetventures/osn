@@ -1,0 +1,179 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "chore/musubi-pulse-drop-unused-coverage-istanbul",
+    "base_sha": "8197309a9e23c9a154cf78cec3e27c40e41dc29f",
+    "head_sha": "69c360729b130a53d152fa76b5996e6ba064c4e1",
+    "generated_at": "2026-12-07T15:08:45.313Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2717,
+    "type": null,
+    "labels": [
+      "product:shared",
+      "complexity:2"
+    ]
+  },
+  "complexity": {
+    "declared": 2,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-07T14:51:57.587Z",
+    "last_ts": "2026-12-07T15:08:39.688Z",
+    "span_seconds": 1002,
+    "active_seconds": 1002,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 8.585581200000002,
+    "tokens": {
+      "input": 284,
+      "output": 59627,
+      "thinking": 13346,
+      "cache_write_5m": 436424,
+      "cache_write_1h": 0,
+      "cache_read": 13024463
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 284,
+          "output": 59627,
+          "thinking": 13346,
+          "cache_write_5m": 436424,
+          "cache_write_1h": 0,
+          "cache_read": 13024463
+        },
+        "usd_equivalent": 8.585581200000002,
+        "messages": 133
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 284,
+          "output": 59627,
+          "thinking": 13346,
+          "cache_write_5m": 436424,
+          "cache_write_1h": 0,
+          "cache_read": 13024463
+        },
+        "usd_equivalent": 8.585581200000002,
+        "messages": 133
+      }
+    },
+    "effort": {
+      "high": 39,
+      "xhigh": 94
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 0,
+      "docs": 1,
+      "config": 2,
+      "source": 3
+    },
+    "loc": {
+      "generated": {
+        "added": 6,
+        "deleted": 50
+      },
+      "test": {
+        "added": 0,
+        "deleted": 0
+      },
+      "docs": {
+        "added": 2,
+        "deleted": 2
+      },
+      "config": {
+        "added": 0,
+        "deleted": 2
+      },
+      "source": {
+        "added": 3,
+        "deleted": 30
+      }
+    },
+    "packages": [
+      "musubi/social",
+      "pulse/web"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 117,
+      "Edit": 20,
+      "Skill": 9,
+      "Write": 6,
+      "Read": 3,
+      "Agent": 1,
+      "ToolSearch": 1,
+      "SubagentHandback": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 3,
+      "max_edits_one_file": 7
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-docs": 1,
+      "review-security": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "reviewer": 1
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 133,
+      "with_tools": 132,
+      "with_one_tool": 107,
+      "context_median": 89726,
+      "context_p90": 179504
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 1,
+    "located": 1,
+    "acted_on": 1,
+    "paired": 1,
+    "acted_on_paired": 1,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}
