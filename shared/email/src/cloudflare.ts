@@ -26,7 +26,7 @@ import {
   metricEmailSendAttempt,
   metricEmailSendDuration,
 } from "./metrics";
-import { EmailError, EmailService } from "./service";
+import { EmailError, EmailService, replyToOf } from "./service";
 import { renderTemplate } from "./templates";
 
 /** Runtime configuration for the Cloudflare-backed transport. */
@@ -58,6 +58,8 @@ interface CloudflareEmailPayload {
   readonly subject: string;
   readonly text: string;
   readonly html?: string;
+  /** One address, as a string: the REST body's `reply_to`. */
+  readonly reply_to?: string;
 }
 
 /** RFC 5322 `atext`: what a dot-atom local part is made of. */
@@ -170,14 +172,17 @@ export const makeCloudflareEmailLive = (
           ),
         );
 
+        const replyTo = yield* replyToOf(input);
+
         // --- dispatch (span: email.cloudflare.dispatch) ---
-        const payload: CloudflareEmailPayload = {
+        const message: CloudflareEmailPayload = {
           to: { address: input.to },
           from,
           subject: rendered.subject,
           text: rendered.text,
           html: rendered.html,
         };
+        const payload = replyTo === undefined ? message : { ...message, reply_to: replyTo };
 
         const apiUrl = `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/email/sending/send`;
 

@@ -13,7 +13,7 @@
  * platform sends trivial.
  */
 
-import { Context, Data, type Effect } from "effect";
+import { Context, Data, Effect } from "effect";
 
 import type { EmailTemplate, EmailTemplateData } from "./templates";
 
@@ -36,15 +36,42 @@ export class EmailError extends Data.TaggedError("EmailError")<{
 /**
  * Input to `EmailService.send`. `template` picks the renderer; `data` is
  * the typed parameter bag for that template (compile-time checked via the
- * discriminated union in `./templates`).
+ * discriminated union in `./templates`). `replyTo`, when set, is the one
+ * address a recipient's Reply goes to; a transport refuses a value
+ * {@link replyToProblem} refuses before any request.
  */
 export type SendEmailInput = {
   readonly [T in EmailTemplate]: {
     readonly template: T;
     readonly to: string;
+    readonly replyTo?: string;
     readonly data: EmailTemplateData<T>;
   };
 }[EmailTemplate];
+
+/**
+ * One bare address: something before and after a single `@`, with no
+ * whitespace, control, format or line-separator character, and none of
+ * `, ; < > "`, any of which could end the header or name a second recipient.
+ */
+const REPLY_TO = /^[^\s\p{Cc}\p{Cf}\p{Zl}\p{Zp},;<>"@]+@[^\s\p{Cc}\p{Cf}\p{Zl}\p{Zp},;<>"@]+$/u;
+
+/** Why `replyTo` cannot be a reply-to address, or `null` when it can. Never repeats the value. */
+export function replyToProblem(replyTo: string): string | null {
+  return REPLY_TO.test(replyTo) ? null : "is not one bare address";
+}
+
+/**
+ * The send's reply-to address, or `undefined` when it names none. Fails
+ * `render_failed`, before any request, on a value {@link replyToProblem}
+ * refuses. The error holds no address.
+ */
+export const replyToOf = (input: SendEmailInput): Effect.Effect<string | undefined, EmailError> =>
+  input.replyTo === undefined
+    ? Effect.succeed(undefined)
+    : replyToProblem(input.replyTo) === null
+      ? Effect.succeed(input.replyTo)
+      : Effect.fail(new EmailError({ reason: "render_failed" }));
 
 export interface EmailServiceImpl {
   readonly send: (input: SendEmailInput) => Effect.Effect<void, EmailError>;

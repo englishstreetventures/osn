@@ -42,7 +42,13 @@ import {
   metricEmailSendAttempt,
   metricEmailSendDuration,
 } from "./metrics";
-import { EmailError, EmailService, type KeyedBatchResult, type SendEmailInput } from "./service";
+import {
+  EmailError,
+  EmailService,
+  type KeyedBatchResult,
+  replyToOf,
+  type SendEmailInput,
+} from "./service";
 import { type RenderedEmail, renderTemplate } from "./templates";
 
 /** Resend's API origin, used whenever `apiUrl` is unset or blank. */
@@ -284,6 +290,8 @@ interface ResendEmailPayload {
   readonly html?: string;
   readonly text: string;
   readonly headers?: Readonly<Record<string, string>>;
+  /** Resend takes one address or a list; a send names at most one. */
+  readonly reply_to?: string;
 }
 
 /**
@@ -330,14 +338,24 @@ const renderPayloads = (
               ),
             );
       renderedOnce.set(input.data, { template: input.template, rendered });
-      payloads.push({
+      const replyTo = yield* replyToOf(input).pipe(
+        Effect.tapError(() =>
+          logDispatchFailure({
+            template: input.template,
+            reason: "render_failed",
+            size: inputs.length,
+          }),
+        ),
+      );
+      const payload: ResendEmailPayload = {
         from,
         to: [input.to],
         subject: rendered.subject,
         html: rendered.html,
         text: rendered.text,
         headers: rendered.headers,
-      });
+      };
+      payloads.push(replyTo === undefined ? payload : { ...payload, reply_to: replyTo });
     }
     return payloads;
   });
@@ -579,8 +597,14 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
             ),
           );
 
+          const replyTo = yield* replyToOf(input).pipe(
+            Effect.tapError(() =>
+              logDispatchFailure({ template: input.template, reason: "render_failed" }),
+            ),
+          );
+
           // --- dispatch (span: email.resend.dispatch) ---
-          const payload: ResendEmailPayload = {
+          const message: ResendEmailPayload = {
             from: config.fromAddress ?? "noreply@osn.local",
             to: [input.to],
             subject: rendered.subject,
@@ -588,6 +612,7 @@ export const makeResendEmailLive = (config: ResendEmailConfig): Layer.Layer<Emai
             text: rendered.text,
             headers: rendered.headers,
           };
+          const payload = replyTo === undefined ? message : { ...message, reply_to: replyTo };
 
           const response = yield* Effect.tryPromise({
             // The signal aborts the request when a caller's timeout interrupts:

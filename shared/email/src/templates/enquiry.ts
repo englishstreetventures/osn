@@ -2,7 +2,9 @@
  * Enquiry email templates.
  *
  * Three transactional templates for the enquiry thread flow:
- *   - enquiry-new:   sent to vendor when a couple sends a new enquiry
+ *   - enquiry-new:   sent to vendor when a couple sends a new enquiry; the
+ *                    email-only form is the whole enquiry, for a vendor with
+ *                    no Cire subscription
  *   - enquiry-reply: sent to the other party when someone replies in a thread
  *   - enquiry-quote: sent to the couple when a vendor attaches a quote
  */
@@ -15,7 +17,9 @@ const esc = (s: string): string =>
 const wrap = (bodyHtml: string): string =>
   `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
-export interface EnquiryNewData {
+/** An enquiry that opens, or waits to open, as a thread in Cire. */
+export interface EnquiryNewThreadData {
+  readonly emailOnly?: false;
   readonly vendorName: string;
   readonly weddingName: string;
   readonly message: string;
@@ -24,7 +28,50 @@ export interface EnquiryNewData {
   readonly claimUrl?: string;
 }
 
+/**
+ * An enquiry to a vendor without a Cire subscription: the whole enquiry is
+ * this email. It carries the couple's name (the wedding's display name), their
+ * address and their message, so the vendor can answer them directly, and no
+ * link into Cire.
+ */
+export interface EnquiryNewEmailOnlyData {
+  readonly emailOnly: true;
+  readonly vendorName: string;
+  readonly weddingName: string;
+  readonly message: string;
+  readonly coupleEmail: string;
+}
+
+export type EnquiryNewData = EnquiryNewThreadData | EnquiryNewEmailOnlyData;
+
+function renderEnquiryNewEmailOnly(data: EnquiryNewEmailOnlyData): RenderedEmail {
+  const subject = `New enquiry from ${data.weddingName}`;
+  const text = [
+    `Hi ${data.vendorName},`,
+    ``,
+    `${data.weddingName} sent you an enquiry on Cire Weddings:`,
+    ``,
+    data.message,
+    ``,
+    `Reply to them at ${data.coupleEmail}. Replying to this email reaches them too.`,
+    ``,
+    `With a Cire Vendor Pro subscription, enquiries like this one open as conversations in Cire.`,
+    ``,
+    `— Cire Weddings`,
+  ].join("\n");
+  const html = wrap(
+    `<h2>New enquiry from ${esc(data.weddingName)}</h2>` +
+      `<p>Hi ${esc(data.vendorName)},</p>` +
+      `<p>${esc(data.weddingName)} sent you an enquiry on Cire Weddings:</p>` +
+      `<blockquote>${esc(data.message)}</blockquote>` +
+      `<p>Reply to them at <strong>${esc(data.coupleEmail)}</strong>. Replying to this email reaches them too.</p>` +
+      `<p style="color:#666;font-size:13px">With a Cire Vendor Pro subscription, enquiries like this one open as conversations in Cire.</p>`,
+  );
+  return { subject, text, html };
+}
+
 export function renderEnquiryNew(data: EnquiryNewData): RenderedEmail {
+  if (data.emailOnly === true) return renderEnquiryNewEmailOnly(data);
   const subject = `New enquiry from ${data.weddingName}`;
   const claimTextBlock =
     data.unclaimed && data.claimUrl

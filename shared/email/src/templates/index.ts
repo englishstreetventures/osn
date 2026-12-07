@@ -32,6 +32,8 @@ import {
   renderEnquiryReply,
   renderEnquiryQuote,
   type EnquiryNewData,
+  type EnquiryNewEmailOnlyData,
+  type EnquiryNewThreadData,
   type EnquiryReplyData,
   type EnquiryQuoteData,
 } from "./enquiry";
@@ -344,6 +346,8 @@ export type {
   OrganisationOwnershipReceivedData,
   EmailChangedData,
   EnquiryNewData,
+  EnquiryNewEmailOnlyData,
+  EnquiryNewThreadData,
   InstanceNameData,
   LinkData,
   RecoveryLinkData,
