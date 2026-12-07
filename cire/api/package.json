@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261128.1",
+    "@musubi/billing-api": "workspace:*",
     "@opentelemetry/api": "^1.9.1",
     "@opentelemetry/sdk-metrics": "2.12.1",
     "@shared/dev-urls": "workspace:*",

@@ -255,6 +255,13 @@ export const CIRE_METRICS = {
   // (lib/deletion-records.ts). `kind` is the record's; `result` how its write
   // ended.
   deletionRecordWrites: "cire.deletion.record.writes",
+  // Calls over the `BILLING` service binding, by method and outcome
+  // (`services/billing.ts`).
+  billingCalls: "cire.billing.call.count",
+  // How each enquiry reached its vendor when it was routed: when it opened,
+  // when it was opened again, or when the daily hand-off took it
+  // (`services/enquiries.ts`, `services/claim-review.ts`).
+  enquiryRouting: "cire.enquiry.routing.count",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -2018,6 +2025,38 @@ export const metricDeletionRecordWrite = (
   kind: DeletionRecordKind,
   result: DeletionRecordWriteResult,
 ): void => deletionRecordWrites.inc({ kind, result });
+
+/** The binding methods cire-api calls (`services/billing.ts`). */
+export type BillingCallMethod = "check" | "status" | "checkout" | "portal" | "catalogue";
+/** `refused`: the Worker answered with a reason; `unavailable`: it failed, timed out or is not bound. */
+type BillingCallOutcome = "ok" | "refused" | "unavailable";
+
+const billingCalls = createCounter<{ method: BillingCallMethod; outcome: BillingCallOutcome }>({
+  name: CIRE_METRICS.billingCalls,
+  description: "Calls over the billing Worker's service binding, by method and outcome",
+  unit: "{call}",
+});
+
+export const metricBillingCall = (method: BillingCallMethod, outcome: BillingCallOutcome): void =>
+  billingCalls.inc({ method, outcome });
+
+/**
+ * Where an enquiry went: `thread` (a conversation now), `buffered` (a thread
+ * waiting for its vendor), `email` (the whole enquiry as an email), or
+ * `fallback` (billing could not answer, so it was routed as for a subscriber).
+ */
+export type EnquiryRouting = "thread" | "buffered" | "email" | "fallback";
+/** When it was routed: a new enquiry, one opened again, or the daily hand-off. */
+export type EnquiryRoutingAt = "open" | "reopen" | "handoff";
+
+const enquiryRouting = createCounter<{ routing: EnquiryRouting; at: EnquiryRoutingAt }>({
+  name: CIRE_METRICS.enquiryRouting,
+  description: "Enquiries routed to a thread, to a buffer or to email, by when they were routed",
+  unit: "{enquiry}",
+});
+
+export const metricEnquiryRouting = (routing: EnquiryRouting, at: EnquiryRoutingAt): void =>
+  enquiryRouting.inc({ routing, at });
 
 /** Re-export the canonical `Result` union for any future cire metric that needs
  *  the full HTTP-shaped outcome set rather than the bespoke unions above. */
