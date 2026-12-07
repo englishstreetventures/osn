@@ -2,7 +2,7 @@ import {
   missingDeletionRecordStore,
   r2DeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
-import { makeResendEmailLive } from "@shared/email";
+import { EmailService, makeResendEmailLive } from "@shared/email";
 import { createFeatureFlags } from "@shared/feature-flags";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
 import { installWorkersTracing } from "@shared/observability/tracing";
@@ -31,8 +31,12 @@ import { siteOriginOptions, webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
 import { assetReconcileService } from "./services/asset-reconcile";
-import type { BillingBinding } from "./services/billing";
-import { claimReviewService, type PendingClaimsSummary } from "./services/claim-review";
+import { type BillingBinding, createBillingClient } from "./services/billing";
+import {
+  claimReviewService,
+  type ClaimReviewSweepOptions,
+  type PendingClaimsSummary,
+} from "./services/claim-review";
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
 import { organiserSessionService } from "./services/organiser-session";
 import {
@@ -945,9 +949,35 @@ const handler: ExportedHandler<Env> = {
               Effect.provide(makeResendEmailLive(resendConfig)),
             )
         : undefined;
+    // The vendor gate, as `fetch` builds it: a non-subscriber's buffered
+    // enquiry is sent as an email, which needs the couple's address and a
+    // real transport; without them it stays buffered and the sweep warns.
+    const sweepOptions: ClaimReviewSweepOptions = {
+      gate: {
+        billing: env.BILLING ? createBillingClient(env.BILLING, env.OSN_ISSUER_URL) : null,
+        enforced: env.VENDOR_BILLING_ENFORCED === "true",
+      },
+    };
+    if (alertOperator) sweepOptions.alertOperator = alertOperator;
+    if (organiserEmailLookup && resendConfig) {
+      const transport = makeResendEmailLive(resendConfig);
+      sweepOptions.emailOnly = {
+        lookup: organiserEmailLookup,
+        sendEmail: (msg) =>
+          EmailService.pipe(
+            Effect.flatMap((email) => email.send(msg)),
+            Effect.provide(transport),
+            Effect.catch((error) =>
+              Effect.logWarning("cire.claimReview: an email enquiry was not sent", {
+                reason: error.reason,
+              }),
+            ),
+          ),
+      };
+    }
     runSweep(() =>
       runCire(
-        claimReviewService.sweep(handoffZap, alertOperator ? { alertOperator } : {}).pipe(
+        claimReviewService.sweep(handoffZap, sweepOptions).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled vendor claim review sweep failed", {
               reason: err.reason,

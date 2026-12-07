@@ -941,6 +941,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     directoryLimiter = defaultDirectoryLimiter,
     billingBinding,
     vendorBillingCheckoutEnabled = false,
+    vendorBillingEnforced = false,
     vendorBillingInrEnabled = false,
     vendorBillingLimiter = defaultVendorBillingLimiter,
     r2,
@@ -1068,6 +1069,15 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   // enquiry list is empty (never an unscoped cross-tenant scan).
   const vendorProfileOrgs = profileOrgs ?? (() => Promise.resolve([]));
 
+  // `db` turns on the organiser session cookie path in `osnAuth` — the way every
+  // browser authenticates now that the passkey ceremony lives on musubi.social.
+  const osnAuthOptions = organiserAuthOptions(db, options);
+  const osnIssuerUrl = osnAuthOptions.issuer;
+
+  // The billing client, keyed on the issuer the app trusts: a customer
+  // reference is `<issuer origin>:<organisation id>`. Null with no binding.
+  const billingClient = billingBinding ? createBillingClient(billingBinding, osnIssuerUrl) : null;
+
   // Couple-side enquiry BFF service. Its zap client + email sender
   // are injected (tests) or built from env (index.ts). The email layer reuses the
   // vendor email layer unless a dedicated one is supplied. `sendEmail` is
@@ -1098,6 +1108,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     // ORGANISER surface, so it must live on the organiser origin
     // (host.cireweddings.com) — NOT `webOrigin`, which is the guest invite site.
     threadBaseUrl: `${organiserOrigin.replace(/\/+$/, "")}/vendors/enquiries`,
+    // The vendor gate, and the couple's address an email enquiry's Reply
+    // goes to.
+    gate: { billing: billingClient, enforced: vendorBillingEnforced },
+    organiserEmail: organiserEmailLookup,
   });
 
   // Owner notices need a way to ask osn-api for the owners' addresses and a
@@ -1112,15 +1126,6 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           emailsPerDay: ownerNoticeEmailsPerDay,
         })
       : undefined;
-
-  // `db` turns on the organiser session cookie path in `osnAuth` — the way every
-  // browser authenticates now that the passkey ceremony lives on musubi.social.
-  const osnAuthOptions = organiserAuthOptions(db, options);
-  const osnIssuerUrl = osnAuthOptions.issuer;
-
-  // The billing client, keyed on the issuer the app trusts: a customer
-  // reference is `<issuer origin>:<organisation id>`. Null with no binding.
-  const billingClient = billingBinding ? createBillingClient(billingBinding, osnIssuerUrl) : null;
 
   // What decides whether a household is offered account linking. The claim and
   // restore responses report it, and a link can only complete with a resolver.

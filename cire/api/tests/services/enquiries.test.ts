@@ -20,10 +20,14 @@ import {
   type EnquiryCursor,
   type EnquiryPageRequest,
 } from "../../src/lib/enquiry-page";
+import { type BillingBinding, createBillingClient } from "../../src/services/billing";
 import type { DirectoryVendorRow } from "../../src/services/directory";
 import {
+  CoupleEmailMissing,
+  CoupleEmailUnavailable,
   createEnquiryService,
   EnquiryAwaitingVendor,
+  EnquiryNoReplyAddress,
   type EnquiryRow,
   flushBufferedEnquiry,
   listingEnquiriesQuery,
@@ -32,8 +36,10 @@ import {
   weddingEnquiriesQuery,
   ZapUnavailable,
 } from "../../src/services/enquiries";
+import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import { type ZapChatClient, ZapChatRejected } from "../../src/services/zap-bridge";
 import { recordStatements } from "../test-helpers";
+import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -1152,5 +1158,462 @@ describe("enquiryService.vendorInbox", () => {
         expect(plan).not.toMatch(/SCAN vendor_enquiries/);
       }
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Routing by the vendor gate: a thread in Cire, or the whole enquiry as an email
+// ---------------------------------------------------------------------------
+
+const BILLING_ISSUER = "https://id.musubi.test";
+const SUBSCRIBER_ORG = "org_bloom";
+const COUPLE_EMAIL = "alex@couple.test";
+/** The one error line the enquiry path writes when billing cannot answer. */
+const FALLBACK_LINE = "billing could not answer";
+
+type Gate = "yes" | "no" | "unavailable";
+
+/** A binding whose `check` answers `answers` in turn, the last one from then on. */
+function checkAnswers(...answers: [Gate, ...Gate[]]): Partial<BillingBinding> {
+  let asked = 0;
+  return {
+    check: async () => {
+      const answer = answers[Math.min(asked, answers.length - 1)]!;
+      asked += 1;
+      if (answer === "unavailable") return { ok: false, error: "unavailable" };
+      return answer === "yes"
+        ? { ok: true, allowed: true, reason: "subscription", status: "active", until: null }
+        : { ok: true, allowed: false, reason: "none", status: null, until: null };
+    },
+  };
+}
+
+/** The couple's address lookup, answering as told and recording what it was asked. */
+function fakeLookup(answer: "address" | "down" | "no_address" = "address") {
+  const asked: string[][] = [];
+  const lookup: OsnOrganiserEmailLookup = async (profileIds) => {
+    asked.push([...profileIds]);
+    if (answer === "down") return { answered: false, emails: new Map() };
+    if (answer === "no_address") return { answered: true, emails: new Map() };
+    return { answered: true, emails: new Map(profileIds.map((id) => [id, COUPLE_EMAIL])) };
+  };
+  return { lookup, asked };
+}
+
+/** A listing an organisation owns, with or without a claimant, inserted and returned as the route reads it. */
+function ownedListing(
+  db: TestDb,
+  id: string,
+  over: { ownerOrgId?: string; claimant?: string | null; email?: string | null } = {},
+): DirectoryVendorRow {
+  const row: DirectoryVendorRow = {
+    id,
+    ownerOrgId: over.ownerOrgId ?? SUBSCRIBER_ORG,
+    reviewOrgId: null,
+    email: over.email === undefined ? `${id}@vendor.test` : over.email,
+    name: `Listing ${id}`,
+    phone: null,
+    claimedByProfileId: over.claimant === undefined ? VENDOR_PROFILE_ID : over.claimant,
+    leadForwardEmail: null,
+  };
+  const now = new Date();
+  db.insert(directoryVendors)
+    .values({ ...row, listed: "live", createdAt: now, updatedAt: now })
+    .run();
+  return row;
+}
+
+interface RoutedOptions {
+  /** `check`'s answers; omitted, the binding is never expected to be asked. */
+  answers?: [Gate, ...Gate[]];
+  /** `VENDOR_BILLING_ENFORCED`; on unless a case turns it off. */
+  enforced?: boolean;
+  /** No binding bound: the app has no billing client. */
+  noBilling?: boolean;
+  /** No Zap client. */
+  noZap?: boolean;
+  lookup?: "address" | "down" | "no_address" | "absent";
+}
+
+/** An enquiry service with the vendor gate wired as `options` says, and every fake it calls. */
+function routedService(options: RoutedOptions = {}) {
+  const zap = fakeZap();
+  const email = fakeEmail();
+  const billing = fakeBillingBinding(options.answers ? checkAnswers(...options.answers) : {});
+  const lookup = fakeLookup(options.lookup === "absent" ? "address" : options.lookup);
+  const svc = createEnquiryService({
+    zap: options.noZap ? null : zap.client,
+    sendEmail: email.sendEmail,
+    threadBaseUrl: THREAD_BASE,
+    gate: {
+      billing: options.noBilling ? null : createBillingClient(billing.binding, BILLING_ISSUER),
+      enforced: options.enforced ?? true,
+    },
+    ...(options.lookup === "absent" ? {} : { organiserEmail: lookup.lookup }),
+  });
+  return { svc, zap, email, billing, lookup };
+}
+
+const checks = (calls: readonly BillingBindingCall[]) =>
+  calls.filter((call) => call.method === "check");
+
+const enquiryRows = (db: TestDb) => db.select().from(vendorEnquiries).all();
+const crmRows = (db: TestDb, directoryVendorId: string) =>
+  db.select().from(vendors).where(eq(vendors.directoryVendorId, directoryVendorId)).all();
+
+describe("enquiryService.open: the vendor gate", () => {
+  it("opens a thread and never asks billing while the gate is not enforced", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, zap, billing } = routedService({ enforced: false });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("thread");
+    expect(zap.provisionCalls).toHaveLength(1);
+    expect(billing.calls).toEqual([]);
+  });
+
+  it("opens a thread for an organisation that holds vendor_pro", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, zap, billing, email } = routedService({ answers: ["yes"] });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("thread");
+    expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);
+    expect(checks(billing.calls)).toEqual([
+      {
+        method: "check",
+        input: { ref: `${BILLING_ISSUER}:${SUBSCRIBER_ORG}`, feature: "vendor_pro" },
+      },
+    ]);
+    expect(email.sent.map((m) => m.replyTo)).toEqual([undefined]);
+  });
+
+  it("emails the whole enquiry to an organisation without vendor_pro, replying to the couple, with no Zap call", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, zap, email, lookup } = routedService({ answers: ["no"] });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
+    expect(zap.provisionCalls).toEqual([]);
+    expect(zap.sendCalls).toEqual([]);
+    expect(lookup.asked).toEqual([[ORGANISER_PROFILE_ID]]);
+    const [row] = enquiryRows(db);
+    expect(row).toMatchObject({
+      routing: "email",
+      zapChatId: null,
+      pendingBody: "Are you free on our date?",
+      status: "open",
+    });
+    expect(email.sent).toEqual([
+      {
+        template: "enquiry-new",
+        to: listing.email!,
+        replyTo: COUPLE_EMAIL,
+        data: {
+          emailOnly: true,
+          vendorName: listing.name,
+          weddingName: "Alex & Sam",
+          message: "Are you free on our date?",
+          coupleEmail: COUPLE_EMAIL,
+        },
+      },
+    ]);
+  });
+
+  it("asks twice when billing cannot answer, then opens a thread and writes one error line", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, zap, email, billing } = routedService({ answers: ["unavailable"] });
+    let exit: Awaited<ReturnType<typeof run>> | undefined;
+    const logs = await captureLogs(async () => {
+      exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    });
+    expect(exit && Exit.isSuccess(exit)).toBe(true);
+    expect(enquiryRows(db)[0]?.routing).toBe("thread");
+    expect(zap.provisionCalls).toHaveLength(1);
+    expect(checks(billing.calls)).toHaveLength(2);
+    expect(logs.split("\n").filter((line) => line.includes(FALLBACK_LINE))).toHaveLength(1);
+    expect(logs).not.toContain(SUBSCRIBER_ORG);
+    expect(email.sent.some((m) => m.replyTo !== undefined)).toBe(false);
+  });
+
+  it("takes the second answer when the first could not be had: yes opens a thread with no error line", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, billing } = routedService({ answers: ["unavailable", "yes"] });
+    const logs = await captureLogs(async () => {
+      await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    });
+    expect(enquiryRows(db)[0]?.routing).toBe("thread");
+    expect(checks(billing.calls)).toHaveLength(2);
+    expect(logs).not.toContain(FALLBACK_LINE);
+  });
+
+  it("takes the second answer when the first could not be had: no sends the email", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, zap } = routedService({ answers: ["unavailable", "no"] });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(enquiryRows(db)[0]?.routing).toBe("email");
+    expect(zap.provisionCalls).toEqual([]);
+  });
+
+  it("routes each enquiry by the answer when it opens: a thread while subscribed, an email after", async () => {
+    const db = db0();
+    insertWedding(db, { id: "wed_second", slug: "wed-second", displayName: "Jo & Lee" });
+    const listing = ownedListing(db, "dv_owned");
+    const { svc } = routedService({ answers: ["yes", "no"] });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    await run(
+      db,
+      svc.open(
+        openInput({
+          weddingId: "wed_second",
+          weddingName: "Jo & Lee",
+          directoryVendorId: listing.id,
+          listing,
+        }),
+      ),
+    );
+    expect(
+      enquiryRows(db)
+        .map((row) => [row.weddingId, row.routing])
+        .toSorted(),
+    ).toEqual(
+      [
+        [BOOTSTRAP_WEDDING_ID, "thread"],
+        ["wed_second", "email"],
+      ].toSorted(),
+    );
+  });
+
+  it("refuses an email enquiry to a listing with no address before any write", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned", { email: null });
+    const { svc, email } = routedService({ answers: ["no"] });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(EnquiryNoReplyAddress);
+    expect(enquiryRows(db)).toEqual([]);
+    expect(crmRows(db, listing.id)).toEqual([]);
+    expect(email.sent).toEqual([]);
+  });
+
+  it.each([
+    ["osn-api does not answer", "down", CoupleEmailUnavailable],
+    ["no lookup is wired", "absent", CoupleEmailUnavailable],
+    ["the couple's account holds no address", "no_address", CoupleEmailMissing],
+  ] as const)(
+    "refuses an email enquiry when %s, before any write",
+    async (_label, lookup, refusal) => {
+      const db = db0();
+      const listing = ownedListing(db, "dv_owned");
+      const { svc, email } = routedService({ answers: ["no"], lookup });
+      const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+      expect(Exit.isFailure(exit) && Cause.squash(exit.cause)).toBeInstanceOf(refusal);
+      expect(enquiryRows(db)).toEqual([]);
+      expect(crmRows(db, listing.id)).toEqual([]);
+      expect(email.sent).toEqual([]);
+    },
+  );
+
+  it("sends the email enquiry with no Zap client at all", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, email } = routedService({ answers: ["no"], noZap: true });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
+    expect(email.sent).toHaveLength(1);
+  });
+
+  it("opens a thread and writes one error line when enforced with no billing bound", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, zap } = routedService({ noBilling: true });
+    const logs = await captureLogs(async () => {
+      await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    });
+    expect(enquiryRows(db)[0]?.routing).toBe("thread");
+    expect(zap.provisionCalls).toHaveLength(1);
+    expect(logs.split("\n").filter((line) => line.includes(FALLBACK_LINE))).toHaveLength(1);
+  });
+
+  it.each([true, false])(
+    "leaves an unclaimed listing with no owner as before, enforced %p: buffered, claim email, lead-forward copy, billing never asked",
+    async (enforced) => {
+      const db = db0();
+      const { svc, zap, email, billing } = routedService({ enforced, answers: ["no"] });
+      const exit = await run(db, svc.open(openInput({ directoryVendorId: UNCLAIMED_VENDOR_ID })));
+      expect(Exit.isSuccess(exit) && exit.value.routing).toBe("thread");
+      expect(enquiryRows(db)[0]).toMatchObject({
+        routing: "thread",
+        zapChatId: null,
+        pendingBody: "Are you free on our date?",
+      });
+      expect(zap.provisionCalls).toEqual([]);
+      expect(email.sent.map((m) => [m.to, m.replyTo])).toEqual([
+        ["unclaimed@vendor.test", undefined],
+        ["leads@wildflower.test", undefined],
+      ]);
+      expect(billing.calls).toEqual([]);
+    },
+  );
+
+  it("emails an enquiry to an owned listing with no claimant when the organisation does not subscribe", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned_open", { claimant: null });
+    const { svc, zap, email } = routedService({ answers: ["no"] });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(enquiryRows(db)[0]?.routing).toBe("email");
+    expect(zap.provisionCalls).toEqual([]);
+    expect(email.sent.map((m) => m.replyTo)).toEqual([COUPLE_EMAIL]);
+  });
+
+  it("buffers an enquiry to an owned listing with no claimant when the organisation subscribes", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned_open", { claimant: null });
+    const { svc, zap } = routedService({ answers: ["yes"] });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(enquiryRows(db)[0]).toMatchObject({
+      routing: "thread",
+      zapChatId: null,
+      pendingBody: "Are you free on our date?",
+    });
+    expect(zap.provisionCalls).toEqual([]);
+  });
+
+  it("opens a thread for a claimant with no owner organisation, with one error line, and never asks billing", async () => {
+    const db = db0();
+    const { svc, zap, billing } = routedService({ answers: ["no"] });
+    const logs = await captureLogs(async () => {
+      await run(db, svc.open(openInput()));
+    });
+    expect(enquiryRows(db)[0]?.routing).toBe("thread");
+    expect(zap.provisionCalls).toHaveLength(1);
+    expect(billing.calls).toEqual([]);
+    expect(logs).toContain("no owner organisation");
+  });
+});
+
+describe("enquiryService.open: an email enquiry opened again", () => {
+  /** One email enquiry to an owned listing, opened while its organisation did not subscribe. */
+  async function emailEnquiry(claimant: string | null = VENDOR_PROFILE_ID) {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned", { claimant });
+    const first = routedService({ answers: ["no"] });
+    await run(db, first.svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(enquiryRows(db)[0]?.routing).toBe("email");
+    return { db, listing };
+  }
+
+  it("returns it as it is, with no write and no second email, while the organisation still does not subscribe", async () => {
+    const { db, listing } = await emailEnquiry();
+    const before = enquiryRows(db);
+    const { svc, zap, email } = routedService({ answers: ["no"] });
+    const statements = recordStatements(db);
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
+    expect(enquiryRows(db)).toEqual(before);
+    expect(statements.filter((s) => !/^\s*select/i.test(s.sql))).toEqual([]);
+    expect(email.sent).toEqual([]);
+    expect(zap.provisionCalls).toEqual([]);
+  });
+
+  it("opens its thread once the organisation subscribes, and posts the stored message into it once", async () => {
+    const { db, listing } = await emailEnquiry();
+    const { svc, zap, email } = routedService({ answers: ["yes"] });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
+      routing: "thread",
+      zapChatId: "chat_1",
+    });
+    expect(zap.provisionCalls.map((p) => p.memberProfileIds)).toEqual([
+      [ORGANISER_PROFILE_ID, VENDOR_PROFILE_ID],
+    ]);
+    expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);
+    expect(enquiryRows(db)[0]).toMatchObject({ routing: "thread", pendingBody: null });
+    expect(email.sent).toEqual([]);
+
+    // Opened again: the thread exists, so nothing is provisioned or posted.
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(zap.provisionCalls).toHaveLength(1);
+    expect(zap.sendCalls).toHaveLength(1);
+  });
+
+  it("makes it a buffered thread when the subscribing organisation has no claimant yet", async () => {
+    const { db, listing } = await emailEnquiry(null);
+    const { svc, zap } = routedService({ answers: ["yes"] });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(enquiryRows(db)[0]).toMatchObject({
+      routing: "thread",
+      zapChatId: null,
+      pendingBody: "Are you free on our date?",
+    });
+    expect(zap.provisionCalls).toEqual([]);
+  });
+
+  it("returns it as it is when nothing could deliver its thread: a claimant and no Zap client", async () => {
+    const { db, listing } = await emailEnquiry();
+    const before = enquiryRows(db);
+    const { svc } = routedService({ answers: ["yes"], noZap: true });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
+    expect(enquiryRows(db)).toEqual(before);
+  });
+
+  it("opens its thread once the gate is no longer enforced", async () => {
+    const { db, listing } = await emailEnquiry();
+    const { svc, zap, billing } = routedService({ enforced: false });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(enquiryRows(db)[0]?.routing).toBe("thread");
+    expect(zap.sendCalls).toHaveLength(1);
+    expect(billing.calls).toEqual([]);
+  });
+
+  it("refuses a reply or a quote on it, and shows the stored message to both sides", async () => {
+    const { db, listing } = await emailEnquiry();
+    const { svc, billing } = routedService({ answers: ["yes"] });
+    const enquiry = readEnquiry(db, enquiryRows(db)[0]!.id);
+    const reply = await run(
+      db,
+      svc.reply({
+        enquiry,
+        senderProfileId: ORGANISER_PROFILE_ID,
+        senderName: "The couple",
+        recipientEmail: null,
+        recipientName: "there",
+        message: "Following up",
+      }),
+    );
+    expect(Exit.isFailure(reply) && Cause.squash(reply.cause)).toBeInstanceOf(
+      EnquiryAwaitingVendor,
+    );
+    const quote = await run(
+      db,
+      svc.quote({
+        enquiry,
+        senderProfileId: VENDOR_PROFILE_ID,
+        amountMinor: 100_00,
+        coupleEmail: null,
+        vendorName: listing.name,
+        currency: "AUD",
+      }),
+    );
+    expect(Exit.isFailure(quote) && Cause.squash(quote.cause)).toBeInstanceOf(
+      EnquiryAwaitingVendor,
+    );
+    const messages = await run(db, svc.getMessages(enquiry));
+    expect(Exit.isSuccess(messages) && messages.value.map((m) => m.body)).toEqual([
+      "Are you free on our date?",
+    ]);
+    expect(billing.calls).toEqual([]);
+  });
+
+  it("never gets a chat recorded by a buffered hand-off, which records threads only", async () => {
+    const { db } = await emailEnquiry();
+    const zap = fakeZap();
+    const row = enquiryRows(db)[0]!;
+    const exit = await run(db, flushBufferedEnquiry(zap.client, row, VENDOR_PROFILE_ID));
+    expect(Exit.isSuccess(exit) && exit.value).toBe(false);
+    expect(enquiryRows(db)[0]).toMatchObject({ routing: "email", zapChatId: null });
   });
 });

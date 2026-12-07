@@ -15,13 +15,15 @@ import { makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
 
-import { createApp } from "../../src/app";
+import { type AppOptions, createApp } from "../../src/app";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { ENQUIRY_PAGE_MAX } from "../../src/lib/enquiry-page";
+import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import type { Tier } from "../../src/services/tiers";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -195,6 +197,8 @@ function seedListings(db: Db) {
 }
 
 interface BuildOpts {
+  /** Further app options: the vendor gate's binding, flag and address lookup. */
+  app?: Partial<AppOptions>;
   zap?: ZapChatClient | null;
   enquiryLimiter?: ReturnType<typeof createRateLimiter>;
   /** The bootstrap wedding's tier. Every enquiry route needs Crimson; only the
@@ -216,6 +220,7 @@ function buildApp(opts: BuildOpts = {}) {
     enquiryZapClient: zap,
     enquiryEmailLayer: email.layer,
     ...(opts.enquiryLimiter ? { enquiryLimiter: opts.enquiryLimiter } : {}),
+    ...opts.app,
   });
   return { db, app, email, fakeZap: fake };
 }
@@ -554,6 +559,69 @@ describe("enquiry-new email links (host/path correctness)", () => {
     expect(sent!.html).toMatch(threadRe);
     expect(sent!.text).not.toContain("localhost:4321");
     expect(sent!.text).not.toContain("invite.cireweddings.com");
+  });
+});
+
+describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without vendor_pro", () => {
+  const COUPLE_EMAIL = "owner@couple.test";
+  const withAddress: OsnOrganiserEmailLookup = async (ids) => ({
+    answered: true,
+    emails: new Map(ids.map((id) => [id, COUPLE_EMAIL])),
+  });
+  const noAddress: OsnOrganiserEmailLookup = async () => ({ answered: true, emails: new Map() });
+
+  const gated = (lookup?: OsnOrganiserEmailLookup) =>
+    buildApp({
+      app: {
+        billingBinding: fakeBillingBinding(vendorProAnswer(false)).binding,
+        vendorBillingEnforced: true,
+        ...(lookup ? { organiserEmailLookup: lookup } : {}),
+      },
+    });
+
+  const open = (app: ReturnType<typeof buildApp>["app"]) =>
+    req(app, enquiriesPath, {
+      method: "POST",
+      profileId: BOOTSTRAP_OWNER,
+      body: JSON.stringify({
+        directoryVendorId: DV_CLAIMED,
+        category: "photography",
+        message: "Are you free on our date?",
+      }),
+    });
+
+  it("sends the enquiry as an email replying to the couple, and answers it routed by email", async () => {
+    const { app, email, fakeZap } = gated(withAddress);
+    const res = await open(app);
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe("email");
+    expect(fakeZap.messagesByChat.size).toBe(0);
+    expect(email.recorded().map((sent) => [sent.to, sent.replyTo])).toEqual([
+      ["claimed@vendor.test", COUPLE_EMAIL],
+    ]);
+  });
+
+  it("answers 503 couple_email_unavailable when no address lookup is wired", async () => {
+    const res = await open(gated().app);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "couple_email_unavailable" });
+  });
+
+  it("answers 409 couple_email_missing when the couple's account holds no address", async () => {
+    const res = await open(gated(noAddress).app);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "couple_email_missing" });
+  });
+
+  it("answers 409 vendor_cannot_receive when the listing has no address", async () => {
+    const { app, db } = gated(withAddress);
+    db.update(directoryVendors)
+      .set({ email: null })
+      .where(eq(directoryVendors.id, DV_CLAIMED))
+      .run();
+    const res = await open(app);
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: "vendor_cannot_receive" });
   });
 });
 

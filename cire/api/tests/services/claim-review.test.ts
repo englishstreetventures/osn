@@ -1,18 +1,22 @@
 import { describe, expect, it } from "bun:test";
 
 import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import type { SendEmailInput } from "@shared/email";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { type BillingBinding, createBillingClient } from "../../src/services/billing";
 import {
   claimReviewService,
   type ClaimReviewSweepOptions,
   type PendingClaimsSummary,
 } from "../../src/services/claim-review";
+import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
+import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { insertWedding } from "../test-helpers/wedding";
 
@@ -59,6 +63,7 @@ function listing(db: TestDb, id: string, claimedBy: string | null, reviewOrgId: 
       reviewOrgId,
       reviewProfileId: reviewOrgId ? VENDOR : null,
       name: id,
+      email: `${id}@vendor.test`,
       listed: claimedBy ? "live" : "draft",
       createdAt: now,
       updatedAt: now,
@@ -309,4 +314,214 @@ describe("claimReviewService.sweep", () => {
     expect(pending).toBe(2);
     expect(logs).toContain("vendor claims awaiting operator review");
   });
+});
+
+describe("claimReviewService.sweep: the vendor gate", () => {
+  const COUPLE_EMAIL = "couple@couple.test";
+  const FALLBACK_LINE = "billing could not answer";
+  const CANNOT_EMAIL_LINE = "cannot be sent as an email";
+
+  /** A binding whose `check` answers vendor_pro for every organisation as `answer` says. */
+  const answering = (answer: "yes" | "no" | "unavailable"): Partial<BillingBinding> => ({
+    check: async () =>
+      answer === "unavailable"
+        ? { ok: false, error: "unavailable" }
+        : {
+            ok: true,
+            allowed: answer === "yes",
+            reason: answer === "yes" ? "subscription" : "none",
+            status: answer === "yes" ? "active" : null,
+            until: null,
+          },
+  });
+
+  function delivery(answer: "address" | "down" | "no_address" = "address") {
+    const sent: SendEmailInput[] = [];
+    const asked: string[][] = [];
+    const lookup: OsnOrganiserEmailLookup = async (ids) => {
+      asked.push([...ids]);
+      if (answer === "down") return { answered: false, emails: new Map() };
+      if (answer === "no_address") return { answered: true, emails: new Map() };
+      return { answered: true, emails: new Map(ids.map((id) => [id, COUPLE_EMAIL])) };
+    };
+    const sendEmail = (msg: SendEmailInput) => Effect.sync(() => void sent.push(msg));
+    return { emailOnly: { lookup, sendEmail }, sent, asked };
+  }
+
+  function gated(answer: "yes" | "no" | "unavailable", enforced = true) {
+    const billing = fakeBillingBinding(answering(answer));
+    return {
+      gate: { billing: createBillingClient(billing.binding, "https://id.musubi.test"), enforced },
+      calls: billing.calls,
+    };
+  }
+
+  /** Puts an enquiry's last attempt an hour back, so a bump is visible at second precision. */
+  const age = (db: TestDb, id: string) => {
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    db.update(vendorEnquiries).set({ updatedAt: hourAgo }).where(eq(vendorEnquiries.id, id)).run();
+    return enquiry(db, id).updatedAt.getTime();
+  };
+
+  it("turns a non-subscriber's buffered enquiry into an email replying to the couple, with no Zap call", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    const zap = fakeZap();
+    const { gate, calls } = gated("no");
+    const mail = delivery();
+
+    const res = await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
+    expect(res.handedOff).toBe(0);
+    expect(zap.provisions).toEqual([]);
+    expect(zap.sent).toEqual([]);
+    expect(calls).toEqual([
+      {
+        method: "check",
+        input: { ref: "https://id.musubi.test:org_dv_free", feature: "vendor_pro" },
+      },
+    ]);
+    expect(enquiry(db, id!)).toMatchObject({
+      routing: "email",
+      zapChatId: null,
+      pendingBody: "body dv_free 0",
+    });
+    expect(mail.asked).toEqual([[COUPLE]]);
+    expect(mail.sent).toEqual([
+      {
+        template: "enquiry-new",
+        to: "dv_free@vendor.test",
+        replyTo: COUPLE_EMAIL,
+        data: {
+          emailOnly: true,
+          vendorName: "dv_free",
+          weddingName: "wed_dv_free_0",
+          message: "body dv_free 0",
+          coupleEmail: COUPLE_EMAIL,
+        },
+      },
+    ]);
+
+    // Done once: the next run finds nothing to hand off or send.
+    await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
+    expect(mail.sent).toHaveLength(1);
+  });
+
+  it("hands a subscriber's buffered enquiry to its vendor", async () => {
+    const db = db0();
+    listing(db, "dv_paid", VENDOR, null);
+    const [id] = buffer(db, "dv_paid", 1);
+    const zap = fakeZap();
+    const mail = delivery();
+
+    const res = await sweepWith(db, zap.client, {
+      gate: gated("yes").gate,
+      emailOnly: mail.emailOnly,
+    });
+    expect(res.handedOff).toBe(1);
+    expect(enquiry(db, id!)).toMatchObject({ routing: "thread", zapChatId: "chat_1" });
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("hands it to its vendor when billing cannot answer, and writes one error line", async () => {
+    const db = db0();
+    listing(db, "dv_unknown", VENDOR, null);
+    const [id] = buffer(db, "dv_unknown", 1);
+    const zap = fakeZap();
+    const mail = delivery();
+
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, zap.client, {
+        gate: gated("unavailable").gate,
+        emailOnly: mail.emailOnly,
+      });
+    });
+    expect(enquiry(db, id!).zapChatId).toBe("chat_1");
+    expect(mail.sent).toEqual([]);
+    expect(logs.split("\n").filter((line) => line.includes(FALLBACK_LINE))).toHaveLength(1);
+  });
+
+  it("asks billing once an organisation a run, however many of its enquiries wait", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    buffer(db, "dv_free", 3);
+    const { gate, calls } = gated("no");
+    const mail = delivery();
+
+    await sweepWith(db, fakeZap().client, { gate, emailOnly: mail.emailOnly });
+    expect(calls).toHaveLength(1);
+    expect(mail.asked).toEqual([[COUPLE]]);
+    expect(mail.sent).toHaveLength(3);
+  });
+
+  it("never asks billing while the gate is not enforced", async () => {
+    const db = db0();
+    listing(db, "dv_confirmed", VENDOR, null);
+    const [id] = buffer(db, "dv_confirmed", 1);
+    const { gate, calls } = gated("no", false);
+    const mail = delivery();
+
+    await sweepWith(db, fakeZap().client, { gate, emailOnly: mail.emailOnly });
+    expect(calls).toEqual([]);
+    expect(enquiry(db, id!).zapChatId).toBe("chat_1");
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("sends a non-subscriber's enquiry as an email with no vendor chat, and leaves a subscriber's buffered", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [free] = buffer(db, "dv_free", 1);
+    const mail = delivery();
+
+    await sweepWith(db, null, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(enquiry(db, free!).routing).toBe("email");
+    expect(mail.sent).toHaveLength(1);
+
+    const db2 = db0();
+    listing(db2, "dv_paid", VENDOR, null);
+    const [paid] = buffer(db2, "dv_paid", 1);
+    await sweepWith(db2, null, { gate: gated("yes").gate, emailOnly: mail.emailOnly });
+    expect(enquiry(db2, paid!)).toMatchObject({ routing: "thread", zapChatId: null });
+  });
+
+  it.each([
+    ["no email delivery is wired", "absent"],
+    ["osn-api does not answer", "down"],
+    ["the couple's account holds no address", "no_address"],
+    ["the listing has no address", "no_listing_email"],
+  ] as const)(
+    "leaves a non-subscriber's enquiry buffered and moved back, with one warning, when %s",
+    async (_label, problem) => {
+      const db = db0();
+      listing(db, "dv_free", VENDOR, null);
+      const [id] = buffer(db, "dv_free", 1);
+      if (problem === "no_listing_email") {
+        db.update(directoryVendors)
+          .set({ email: null })
+          .where(eq(directoryVendors.id, "dv_free"))
+          .run();
+      }
+      const before = age(db, id!);
+      const mail = delivery(problem === "down" || problem === "no_address" ? problem : "address");
+      const zap = fakeZap();
+
+      const logs = await captureLogs(async () => {
+        await sweepWith(db, zap.client, {
+          gate: gated("no").gate,
+          ...(problem === "absent" ? {} : { emailOnly: mail.emailOnly }),
+        });
+      });
+      const after = enquiry(db, id!);
+      expect(after).toMatchObject({
+        routing: "thread",
+        zapChatId: null,
+        pendingBody: "body dv_free 0",
+      });
+      expect(after.updatedAt.getTime()).toBeGreaterThan(before);
+      expect(zap.provisions).toEqual([]);
+      expect(mail.sent).toEqual([]);
+      expect(logs.split("\n").filter((line) => line.includes(CANNOT_EMAIL_LINE))).toHaveLength(1);
+      expect(logs).not.toContain(COUPLE_EMAIL);
+    },
+  );
 });
