@@ -208,7 +208,7 @@ A leave-Pulse cancel unschedules the host's events only while its leave job stil
 
 ### Enrolment notices
 
-osn-api keeps an `app_enrollments` row for each app an account uses, and its account-deletion fan-out reads them ([[account-deletion]]). Pulse tells it the account joined (the first onboarding completion, a restore) or left (a leave), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
+osn-api keeps an `app_enrollments` row for each app an account uses: an OSN account deletion closes them and its cancel reopens them, while the deletion's fan-out reaches every app whatever they say ([[account-deletion]]). Pulse tells it the account joined (the first onboarding completion, a restore) or left (a leave), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
 
 | Column | Holds |
 |---|---|
@@ -217,13 +217,13 @@ osn-api keeps an `app_enrollments` row for each app an account uses, and its acc
 | `requested_at` | When the ask was written, unix seconds; each ask for the account writes a greater value than the last |
 | `sent_at` | When osn-api answered a call that settles the ask; NULL until then |
 
-- **Asking.** Each ask is written in the batch of the change it reports and replaces the row's last ask, so a leave sent late cannot undo a later restore. Onboarding asks only when it stores the account's first onboarding row and no leave job of the account stands; a restore asks only while its leave job stands before its hard-delete date.
+- **Asking.** Each ask is written in the batch of the change it reports and replaces the row's last ask, so a leave sent late cannot undo a later restore. Onboarding asks only when it stores the account's first onboarding row, no leave job of the account stands and Pulse has not erased the account (`pulse_account_purges`); a restore asks only while its leave job stands before its hard-delete date, and answers `cancelled: true` only when it deleted that job.
 - **Sending.** The route, or onboarding, sends the ask at once in the background. Every send reads the row just before it calls osn-api and gives up after 10 seconds, aborting the request.
 - **Settling.** osn-api records whichever call reaches it last, and a call Pulse gave up on can still land. So an ask is settled only by a 2xx to a call that started at least 15 minutes after it (`ENROLLMENT_NOTICE_SETTLE_SECONDS`); the immediate send delivers the state but does not settle it. A settling call lands after every older call unless osn-api takes about 14 minutes to finish one it has received.
 - **A turn during a call.** When osn-api answers and the row now holds the other state, asked before the answer, Pulse sends the row's ask once more, after that ask's own call has had its 10 seconds, so the two are never in flight together.
-- **The sweep.** `runLeaveSweeps` first sends up to 100 unsettled asks at least 15 minutes old, oldest first, four at a time; a refused ask is sent again on each pass. Then the hard delete runs.
+- **The sweep.** `runLeaveSweeps` first sends up to 100 unsettled asks at least 15 minutes old, oldest first, four at a time; a refused ask is sent again on each pass. Then the hard delete runs, even when the asks could not be read, which is logged.
 - **Retention.** A `left` row goes with the account's last leave job, settled or not; a `joined` row stays while the account uses Pulse, like its onboarding row. The account erasure (`purgeAccount`) deletes the row ([[retention]]).
-- **Signals.** `pulse.enrollment.notice.outcome` counts each call by `state` and `result` (`ok`, `error`, `timeout`), and each `left` row the hard delete removed before it settled (`abandoned`). Warnings name the state, never an id.
+- **Signals.** `pulse.enrollment.notice.outcome` counts each call by `state` and `result` (`ok`, `error`, `timeout`), and each `left` row the hard delete's own statement removed before it settled (`abandoned`). Warnings name the state, never an id.
 
 Limits:
 
