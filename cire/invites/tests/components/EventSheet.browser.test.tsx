@@ -1091,7 +1091,7 @@ describe("EventSheet — the badge follows a swipe", () => {
     // while it runs: the window is the panels' `--dur-base`, and a slow runner
     // can spend all of it between the click and a read.
     const easing = new Set<string>();
-    const heard = (event: TransitionEvent) => easing.add(event.propertyName);
+    const heard = (transition: TransitionEvent) => easing.add(transition.propertyName);
     for (const label of [details, rsvp]) label.addEventListener("transitionrun", heard);
     await userEvent.click(badge("Give RSVP"));
     const deadline = performance.now() + 3000;
@@ -1460,8 +1460,8 @@ describe("EventSheet — swiping between the panels", () => {
     // A replayed slide is heard as it starts, so one short enough to finish
     // before the read below is still caught.
     const replayed: string[] = [];
-    const heard = (event: AnimationEvent) => {
-      if (event.target === form) replayed.push(event.animationName);
+    const heard = (animation: AnimationEvent) => {
+      if (animation.target === form) replayed.push(animation.animationName);
     };
     form.addEventListener("animationstart", heard);
     await touchDrag(start, { x: start.x + 60, y: start.y }, { steps: 2, end: "hold" });

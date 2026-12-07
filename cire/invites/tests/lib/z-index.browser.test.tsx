@@ -17,9 +17,7 @@
  *     to join it there. Drop that and the number is back to being unwinnable.
  *  3. The menu could be moved out of the dialog. A modal dialog makes the rest
  *     of the document INERT, and an inert element is not hit-testable however
- *     it is painted — so a menu portalled to `<body>`, as this one used to be,
- *     is visible and dead. That is the same bug report as #203 from the
- *     guest's side.
+ *     it is painted — so a menu portalled to `<body>` is visible and dead.
  *  4. The paint order could invert for any reason the numbers don't capture.
  *
  * Each check below therefore reads computed style or hit-tests real geometry,
