@@ -39,6 +39,6 @@
     "@shared/typescript-config": "workspace:*",
     "drizzle-kit": "1.0.0-rc.5",
     "miniflare": "^4.20260730.0",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

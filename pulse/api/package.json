@@ -55,7 +55,7 @@
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "miniflare": "^4.20260730.0",
-    "vitest": "5.1.0",
-    "wrangler": "4.160.0"
+    "vitest": "5.1.2",
+    "wrangler": "4.164.0"
   }
 }
