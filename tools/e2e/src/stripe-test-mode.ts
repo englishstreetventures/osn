@@ -27,7 +27,7 @@ export const ACCOUNT_VAR = "STRIPE_TEST_CONNECTED_ACCOUNT";
  * (`STRIPE_API_VERSION` in `cire/api/src/services/stripe.ts`), which a test
  * holds this to.
  */
-export const STRIPE_TEST_API_VERSION = "2025-03-31.basil";
+export const STRIPE_TEST_API_VERSION = "2026-08-26.dahlia";
 
 /** Stripe's API origin, where every call of the test-mode run goes. */
 const STRIPE_API = "https://api.stripe.com";

@@ -130,6 +130,9 @@ describe("createStripeClient", () => {
     expect(call?.url).toBe("https://stripe.test/v1/accounts");
     const headers = call?.init.headers as Headers;
     expect(headers.get("authorization")).toBe("Bearer sk_test");
+    // A named, dated version on every call: without one Stripe answers in the
+    // platform account's default version, which a dashboard change can move.
+    expect(headers.get("stripe-version")).toMatch(/^\d{4}-\d{2}-\d{2}\.[a-z]+$/);
     expect(headers.get("stripe-version")).toBe(STRIPE_API_VERSION);
     // A double-submitted "connect" button must not mint two accounts for one
     // couple — that failure needs a human at Stripe to unpick — and a press

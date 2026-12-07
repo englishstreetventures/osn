@@ -17,7 +17,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-07
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -843,7 +843,7 @@ The registry's card contributions. **Both this and §3.9 are needed**, and they 
 **One-time, in the Stripe dashboard:**
 
 1. Enable **Connect** on the platform account and complete the platform profile, or Stripe will not mint the Express accounts `POST …/registry/stripe/session` asks for.
-2. Add a webhook endpoint at `https://api.cireweddings.com/api/stripe/webhook`, scoped to **connected accounts**, subscribed to the nine events [[stripe-webhooks]] lists (`account.updated`, `account.application.deauthorized`, and the seven gift events). An account-scoped endpoint here hears nothing a couple's account does.
+2. Add a webhook endpoint at `https://api.cireweddings.com/api/stripe/webhook`, at the API version cire-api pins ([[stripe-webhooks#API version]]), scoped to **connected accounts**, subscribed to the nine events [[stripe-webhooks]] lists (`account.updated`, `account.application.deauthorized`, and the seven gift events). An account-scoped endpoint here hears nothing a couple's account does.
 
 **Then:**
 
@@ -872,7 +872,7 @@ Separate from the Connect integration in §3.8, and the two must not be confused
 **One-time, in the Stripe dashboard:**
 
 1. Create one product per paid plan tier — **Gold** and **Crimson** — each with a one-off **Price**, plus a **second Price on Crimson** for a wedding upgrading from Gold. Use **test-mode** Prices for the dev tier and **live-mode** ones for production: a test id in production fails at checkout.
-2. Add a **second webhook endpoint** pointed at `https://api.cireweddings.com/api/stripe/platform-webhook`, scoped to the **platform account** (not Connect), subscribed to `checkout.session.completed`, `checkout.session.expired` and `checkout.session.async_payment_failed`. Copy its signing secret — it is **not** the same as the Connect endpoint's.
+2. Add a **second webhook endpoint** pointed at `https://api.cireweddings.com/api/stripe/platform-webhook`, at the same API version, scoped to the **platform account** (not Connect), subscribed to the four events [[stripe-webhooks]] lists: `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_failed` and `refund.failed`. Copy its signing secret — it is **not** the same as the Connect endpoint's.
 
 **Then:**
 
