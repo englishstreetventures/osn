@@ -52,18 +52,6 @@ export default defineConfig({
           // `if (error) throw error` path in CreateEventForm without the test
           // runner flagging the resulting rejection.
           dangerouslyIgnoreUnhandledErrors: true,
-          coverage: {
-            provider: "istanbul",
-            include: ["src/**/*.{ts,tsx}"],
-            exclude: [
-              "src/lib/api.ts",
-              "src/lib/auth.ts",
-              "src/app.tsx",
-              "src/entry-client.tsx",
-              "src/entry-server.tsx",
-            ],
-            reporter: ["text", "html"],
-          },
         },
       },
       {
