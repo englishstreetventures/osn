@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.68.1",
+      "version": "0.68.2",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -69,7 +69,7 @@
     },
     "cire/db": {
       "name": "@cire/db",
-      "version": "0.45.13",
+      "version": "0.45.14",
       "dependencies": {
         "drizzle-orm": "1.0.0-rc.5",
         "effect": "4.1.7",
@@ -110,7 +110,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.63.0",
+      "version": "0.63.1",
       "dependencies": {
         "@astrojs/solid-js": "7.1.6",
         "@cire/dietary": "workspace:*",
