@@ -89,7 +89,7 @@ type OsnRecord = Extract<DeletionRecord, { readonly kind: OsnReplayKind }>;
 
 /**
  * D1 statements one call's steps may make, every statement counted singly.
- * With the hold's two statements on a run's first and last calls and the
+ * With the hold's statements (at most three on a one-call run) and the
  * isolate's outbound-key publish, a call stays inside Workers Free's 50 D1
  * queries an invocation, so a dev drill runs; Workers Paid allows 1,000.
  */
