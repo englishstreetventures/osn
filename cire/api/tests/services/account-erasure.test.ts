@@ -2248,8 +2248,8 @@ describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a
     holdsAccount(db, "w_held", P);
     const statements = recordStatements(db);
     expect((await operator(db)).result).toEqual({ status: "done", kept: [] });
-    // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 21 in
+    // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 22 in
     // the account's clean-up.
-    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 21);
+    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22);
   });
 });
