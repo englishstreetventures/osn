@@ -127,13 +127,13 @@ describe("migration 20261207130156_enquiry_routing", () => {
         )
         .all(),
     ).toEqual(
-      Array(2).fill({
+      Array.from({ length: 2 }, () => ({
         email_carries_address: 0,
         emailed_at: null,
         email_attempts: 0,
         email_failed_at: null,
         handoff_until: null,
-      }),
+      })),
     );
   });
 

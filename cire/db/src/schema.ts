@@ -944,8 +944,8 @@ export const vendorEnquiries = sqliteTable(
     // message as a thread.
     emailFailedAt: integer("email_failed_at", { mode: "timestamp" }),
     // A hand-off to Zap in flight: until this time only the writer that set
-    // it (a re-open's flip, or the sweep's claim) hands the enquiry over.
-    // Cleared when the hand-off records its chat or fails.
+    // this column hands the enquiry over, a re-open's flip or the sweep's
+    // claim. Cleared when the hand-off records its chat or fails.
     handoffUntil: integer("handoff_until", { mode: "timestamp" }),
     createdBy: text("created_by").notNull(), // osn profile id of the organiser
     quotedMinor: integer("quoted_minor"), // latest quote; mirrors vendors.quoted_minor
