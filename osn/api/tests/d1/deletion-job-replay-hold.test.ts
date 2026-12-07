@@ -8,7 +8,7 @@ import { Miniflare } from "miniflare";
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
 /**
- * The triggers `20261201141159_deletion_job_replay_hold.sql` adds, on D1 as
+ * The triggers `20261207155524_deletion_job_replay_hold.sql` adds, on D1 as
  * the migration chain builds it: a held deletion job has a 32-hex hold key,
  * the restore point beside it, and no purge begun, so no write leaves a hold
  * no release can name or a held job a sweep has begun purging. Every other
