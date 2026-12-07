@@ -45,6 +45,7 @@ export const verifyStepUp = (
           authorization: await arcAuthHeader("osn-api", "step-up:verify"),
         },
         body: JSON.stringify({ token, purpose, profile_id: profileId }),
+        redirect: "manual",
       });
       if (!res.ok) throw new Error(`step-up verify returned ${res.status}`);
       const payload = (await res.json()) as
@@ -84,6 +85,7 @@ export const notifyAppLeft = (
           account_id: accountId,
           app: "pulse" as const,
         }),
+        redirect: "manual",
       });
       if (!res.ok) throw new Error(`enrollment-leave returned ${res.status}`);
       return (await res.json()) as { closed: boolean };
@@ -103,6 +105,7 @@ export const notifyAppJoined = (
           authorization: await arcAuthHeader("osn-api", "app-enrollment:write"),
         },
         body: JSON.stringify({ account_id: accountId, app: "pulse" as const }),
+        redirect: "manual",
       });
       if (!res.ok) throw new Error(`enrollment-join returned ${res.status}`);
       return (await res.json()) as { enrolled: boolean };

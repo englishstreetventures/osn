@@ -110,6 +110,7 @@ async function arcAuthHeader(scope: string = "graph:read"): Promise<string> {
 async function osGet<T>(path: string): Promise<T> {
   const res = await fetch(`${osnApiUrl()}${path}`, {
     headers: { authorization: await arcAuthHeader() },
+    redirect: "manual",
   });
   if (!res.ok) throw new Error(`OSN API GET ${path} returned ${res.status}`);
   return res.json() as Promise<T>;
@@ -123,6 +124,7 @@ async function osPost<T>(path: string, body: unknown, signal?: AbortSignal): Pro
       authorization: await arcAuthHeader(),
     },
     body: JSON.stringify(body),
+    redirect: "manual",
     signal,
   });
   if (!res.ok) throw new Error(`OSN API POST ${path} returned ${res.status}`);
@@ -175,6 +177,7 @@ async function registerWithOsnApi(): Promise<boolean> {
       allowedScopes: REGISTERED_SCOPES,
       expiresAt: Math.floor(expiresAt / 1000),
     }),
+    redirect: "manual",
   });
 
   if (!res.ok) {
@@ -290,6 +293,7 @@ async function rotateKey(): Promise<void> {
         allowedScopes: REGISTERED_SCOPES,
         expiresAt: Math.floor(expiresAt / 1000),
       }),
+      redirect: "manual",
     });
     if (!res.ok) throw new Error(`key rotation failed: HTTP ${res.status}`);
 
@@ -404,7 +408,10 @@ export const getAccountIdForProfile = (
       const res = await fetch(
         `${osnApiUrl()}/graph/internal/profile-account?profileId=${encodeURIComponent(profileId)}`,
         // Dedicated scope — /profile-account rejects plain graph:read.
-        { headers: { authorization: await arcAuthHeader("graph:resolve-account") } },
+        {
+          headers: { authorization: await arcAuthHeader("graph:resolve-account") },
+          redirect: "manual",
+        },
       );
       if (res.status === 404) {
         // Distinguish "profile doesn't exist" from infra failures so the

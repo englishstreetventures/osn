@@ -85,6 +85,7 @@ export async function registerLeaveAppKeyWithOsnApi(): Promise<boolean> {
       allowedScopes: ALLOWED_SCOPES,
       expiresAt: Math.floor(expiresAt / 1_000),
     }),
+    redirect: "manual",
   });
   if (!res.ok) {
     throw new Error(`pulse-api leave-app key registration failed: HTTP ${res.status}`);
