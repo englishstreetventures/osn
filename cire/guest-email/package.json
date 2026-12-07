@@ -1,5 +1,6 @@
 {
   "name": "@cire/guest-email",
+  "version": "0.0.3",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",

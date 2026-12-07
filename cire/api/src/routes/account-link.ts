@@ -83,7 +83,7 @@ export const createAccountLinkRoutes = (
       const linkingOn = await isAccountLinkingOn(linking, familyId);
       return runCire(
         Effect.gen(function* () {
-          const { result } = yield* accountLinkService.memberMatch(
+          const { result, linkedAccountId } = yield* accountLinkService.memberMatch(
             guestId,
             parseOrganiserSessionToken(request.headers.get("cookie")),
             linkingOn ? linking.resolveAccountIdFresh : undefined,
@@ -98,7 +98,12 @@ export const createAccountLinkRoutes = (
             set.status = 403;
             return { error: "not_linked_account" };
           }
-          yield* accountLinkService.unlink({ familyId, guestId });
+          // The link the read matched, and only it: one another account writes
+          // after the read is not this request's to remove. A seat the read
+          // found unlinked writes nothing.
+          if (linkedAccountId !== null) {
+            yield* accountLinkService.unlink({ familyId, guestId, osnAccountId: linkedAccountId });
+          }
           yield* Effect.sync(() => metricAccountLinkUnlink("ok"));
           return { linked: false, guestId };
         }).pipe(

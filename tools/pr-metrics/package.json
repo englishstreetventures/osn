@@ -1,5 +1,6 @@
 {
   "name": "@tools/pr-metrics",
+  "version": "0.9.8",
   "private": true,
   "description": "Session-performance cards — what an agent session cost the pull request it produced",
   "type": "module",

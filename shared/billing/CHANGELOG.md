@@ -1,5 +1,12 @@
 # @shared/billing
 
+## 0.1.33
+
+### Patch Changes
+
+- Updated dependencies [3615bbc]
+  - @shared/db-utils@0.12.0
+
 ## 0.1.32
 
 ### Patch Changes

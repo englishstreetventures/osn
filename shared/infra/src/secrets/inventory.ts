@@ -139,10 +139,14 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
       dev: {
         scriptName: "cire-api-dev",
         source: "environment",
+        // CIRE_OWNER_NOTICE_MARK_SECRET: keys the HMAC each owner-notice mark
+        // keeps per owner told (cire/api/src/lib/owner-notice-markers.ts),
+        // held by cire-api alone; without it no mark is kept.
         secrets: [
           "CIRE_API_ARC_KEY_ID",
           "CIRE_API_ARC_PRIVATE_KEY",
           "CIRE_OIDC_CLIENT_SECRET",
+          "CIRE_OWNER_NOTICE_MARK_SECRET",
           "STRIPE_PLATFORM_WEBHOOK_SECRET",
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
@@ -176,6 +180,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_API_ARC_KEY_ID",
           "CIRE_API_ARC_PRIVATE_KEY",
           "CIRE_OIDC_CLIENT_SECRET",
+          "CIRE_OWNER_NOTICE_MARK_SECRET",
           "GROWTHBOOK_CLIENT_KEY",
           "OSN_API_URL",
         ],
