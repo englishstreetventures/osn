@@ -2239,7 +2239,7 @@ const SESSIONS_WIDTHS = [
 
 /**
  * Settings → Security's session list (`@osn/auth-ui`'s `SessionsView`), with
- * this device and one other. This device's tag is the outline chip, its word
+ * this device and two others. This device's tag is the outline chip, its word
  * in the secondary ink on the hairline edge (DESIGN.md §Chips); at 320px
  * nothing scrolls sideways and each row's tag or Sign out sits under its
  * words. The panel is shot at 320 and 768px in both schemes, as
