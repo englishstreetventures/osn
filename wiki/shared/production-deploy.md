@@ -17,7 +17,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-08
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -73,6 +73,29 @@ cire-api and zap-api are all Workers). No stack uploads a production secret (§5
 > guest linking — now runs through the OIDC redirect**, not a local passkey ceremony.
 > Bearer-token verification is unaffected. Full reasoning + cutover order in
 > **[[musubi-identity-migration]]**; the client registration and its secret are §3.5.
+
+## How a production move cuts over
+
+A production move — a domain, an API, a migrator — cuts straight over while
+traffic is this low: no dual run, no resource-by-resource rollout, and no
+rehearsal for its own sake. A first release that fails is fixed forward, and a
+short outage is acceptable. The owner set this on 2026-11-12: "we got very
+little traffic right now so don't worry too much about doing the safe
+transition. We just gotta cut to the alchemy stacks, you did well with the
+cautiousness we just don't need it right now". Raise it with the owner again
+once traffic grows.
+
+Two things never relax, because they are data, not traffic, and no fix forward
+brings them back:
+
+- No stack and no agent creates, replaces or deletes a production database or
+  bucket: the owner creates one by hand (§2.4), and a stack adopts each under
+  its live name ([[infrastructure-as-code#Production API Workers and storage]]).
+  Never delete a Durable Object class either, since that deletes the data its
+  objects hold.
+- Never delete or overwrite a live secret that has no other copy (§5.9).
+
+The production approvals stay as they are (§5.5).
 
 ---
 

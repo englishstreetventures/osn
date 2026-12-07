@@ -135,7 +135,10 @@ The plan names:
 Invoke the `stress-plan` skill with the path to `NEW-FEAT.md`. It hands the plan
 to a second model in a fresh context. Every finding is fixed in the plan,
 rejected in writing only when you can name the fact it got wrong, or escalated
-to the owner when its facts stand and the choice is theirs. Implementation starts
+to the owner when its facts stand and the choice is theirs. Ask an escalation,
+or any question this plan puts to the owner, with the `AskUserQuestion` tool
+while they are in the session, and quote each answer under `## Decided`
+(`AGENTS.md` §How work runs). Implementation starts
 when none is open and every escalation has an answer.
 
 It decides for itself whether the plan is worth attacking — from the issue's
