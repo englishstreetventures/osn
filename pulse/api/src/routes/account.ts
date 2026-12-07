@@ -4,12 +4,8 @@ import { Elysia, t } from "elysia";
 
 import { makeCallerResolver } from "../lib/caller";
 import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
-import { notifyAppLeft, verifyStepUp } from "../lib/osn-bridge";
-import {
-  metricPulseAccountDeletionRequested,
-  metricPulseEnrollmentNotify,
-  metricPulseHostCancelled,
-} from "../metrics";
+import { verifyStepUp } from "../lib/osn-bridge";
+import { metricPulseAccountDeletionRequested, metricPulseHostCancelled } from "../metrics";
 import * as accountErasure from "../services/accountErasure";
 
 /**
@@ -89,28 +85,19 @@ export const createAccountRoutes = (
           // events; counts the user-visible side-effect even when 0.
           metricPulseHostCancelled("ok");
 
-          // ARC callback to osn-api flipping app_enrollments.left_at.
-          // Failure is swallowed and retried by the leave-app retry
-          // sweeper — the user still gets 202. accountId is the
+          // Tells osn-api to close the account's Pulse enrolment
+          // (app_enrollments.left_at) without holding up the 202. The job
+          // is marked only once osn-api answers; until then
+          // runEnrollmentNotifyRetrySweep calls it again. accountId is the
           // server-derived value from the verifyStepUp response above —
           // never client-controlled (P6 invariant).
           void runtime
             .runPromise(
-              notifyAppLeft(accountId).pipe(
-                Effect.tap(() => Effect.sync(() => metricPulseEnrollmentNotify("ok"))),
-                Effect.catch(() => {
-                  metricPulseEnrollmentNotify("error");
-                  return Effect.void;
-                }),
-                Effect.flatMap(
-                  () =>
-                    accountErasure.markEnrollmentNotifyDone(claims.profileId) as Effect.Effect<
-                      void,
-                      never,
-                      Db
-                    >,
-                ),
-              ) as Effect.Effect<void, never, Db>,
+              accountErasure.notifyEnrollmentLeft({
+                profileId: claims.profileId,
+                accountId,
+                hardDeleteAt: result.scheduledFor,
+              }),
             )
             .catch(() => undefined);
 

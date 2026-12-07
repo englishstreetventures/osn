@@ -18,11 +18,14 @@ export interface Creator {
  */
 const CREATOR_LOOKUP_WAIT = "1 second";
 
-/** The names the claims carry, in order: a bearer token's own (five minutes old at most), the handle, the address's local part. */
+/**
+ * The names the claims carry, in order: a bearer token's own (five minutes old
+ * at most), then the handle. Never any part of the email address: the stored
+ * name is shown to everyone who can see the event.
+ */
 const namesFromClaims = (claims: Claims): readonly (string | null)[] => [
   claims.displayName,
   claims.handle ? `@${claims.handle}` : null,
-  claims.email ? (claims.email.split("@")[0] ?? null) : null,
 ];
 
 /**
@@ -47,7 +50,8 @@ const firstStorable = (names: readonly (string | null)[]): string | null => {
  * request carries: a web session's stored name can be days old, and its
  * claims carry none (`lib/caller.ts`). When OSN does not answer, the claims'
  * names stand in. Whichever source answers, its first name the display-name
- * rule accepts is stored, trimmed: OSN's display name, then its `@handle`.
+ * rule accepts is stored, trimmed: the display name, then the `@handle`. When
+ * it accepts neither, the row records no name; the email address is never used.
  * Never fails.
  */
 export function creatorFor(claims: Claims): Effect.Effect<Creator> {

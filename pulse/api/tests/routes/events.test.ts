@@ -416,15 +416,17 @@ describe("events routes", () => {
 
   // ── Ownership ──────────────────────────────────────────────────────────────
 
-  it("POST /events stores createdByProfileId from JWT; derives createdByName from email claim", async () => {
+  // The host name is shown to everyone who can see the event, so no part of
+  // the caller's email address is ever stored as it.
+  it("POST /events stores createdByProfileId from JWT and no name from the email claim", async () => {
     const token = await makeToken("usr_alice", "alice@example.com");
     const res = await post(app, "/events", { title: "My Event", startTime: FUTURE }, token);
     expect(res.status).toBe(201);
     const body = (await res.json()) as {
-      event: { createdByProfileId: string; createdByName: string };
+      event: { createdByProfileId: string; createdByName: string | null };
     };
     expect(body.event.createdByProfileId).toBe("usr_alice");
-    expect(body.event.createdByName).toBe("alice");
+    expect(body.event.createdByName).toBeNull();
   });
 
   // A web session's row holds the name OSN gave at sign-in, up to seven days
@@ -535,9 +537,12 @@ describe("events routes", () => {
     expect(await createAs(token)).toBe("Grace");
   });
 
-  it("POST /events records no name when nothing the token carries passes the rule", async () => {
+  it("POST /events records no name when the rule refuses the token's name and it has no handle", async () => {
     osnSilent();
-    const token = await signer.sign("usr_alice", { email: "‮eve@example.com" });
+    const token = await signer.sign("usr_alice", {
+      email: "alice@example.com",
+      displayName: "\u202EGrace",
+    });
     expect(await createAs(token)).toBeNull();
   });
 
