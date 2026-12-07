@@ -1,5 +1,11 @@
 # @osn/osn
 
+## 3.61.5
+
+### Patch Changes
+
+- 15894a1: Route tests now check that rejecting a cross-device sign-in refuses a caller with no access token (401) and a wrong secret (400), and that the request stays pending after either.
+
 ## 3.61.4
 
 ### Patch Changes
