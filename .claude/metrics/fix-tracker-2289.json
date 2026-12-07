@@ -3,9 +3,9 @@
   "pr": {
     "number": null,
     "branch": "fix/tracker-2289",
-    "base_sha": "451f55312eb6fa9acff269174cea8dc9632ec362",
-    "head_sha": "02681dfdb0f718aaed91c0595be03bfb8594c08f",
-    "generated_at": "2026-12-07T09:02:49.362Z",
+    "base_sha": "51cc07d639855984ed5732d1f4a79c34730a9080",
+    "head_sha": "9185100e1bf9f490e091a05fd53a488166e2f4de",
+    "generated_at": "2026-12-07T09:53:08.367Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -22,33 +22,33 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-07T08:33:39.280Z",
-    "last_ts": "2026-12-07T09:02:44.038Z",
-    "span_seconds": 1745,
-    "active_seconds": 1745,
-    "compactions": 0
+    "last_ts": "2026-12-07T09:53:03.061Z",
+    "span_seconds": 4764,
+    "active_seconds": 3088,
+    "compactions": 1
   },
   "spend": {
-    "usd_equivalent": 19.98422979999999,
+    "usd_equivalent": 31.176702199999994,
     "tokens": {
-      "input": 490,
-      "output": 195349,
-      "thinking": 80473,
-      "cache_write_5m": 675825,
+      "input": 728,
+      "output": 280242,
+      "thinking": 113307,
+      "cache_write_5m": 1274681,
       "cache_write_1h": 0,
-      "cache_read": 31740412
+      "cache_read": 47988863
     },
     "by_model": {
       "claude-opus-5-5": {
         "tokens": {
-          "input": 490,
-          "output": 195349,
-          "thinking": 80473,
-          "cache_write_5m": 675825,
+          "input": 728,
+          "output": 280242,
+          "thinking": 113307,
+          "cache_write_5m": 1274681,
           "cache_write_1h": 0,
-          "cache_read": 31740412
+          "cache_read": 47988863
         },
-        "usd_equivalent": 19.98422979999999,
-        "messages": 234
+        "usd_equivalent": 31.176702199999994,
+        "messages": 348
       }
     },
     "by_actor": {
@@ -66,59 +66,60 @@
       },
       "subagent": {
         "tokens": {
-          "input": 490,
-          "output": 195349,
-          "thinking": 80473,
-          "cache_write_5m": 675825,
+          "input": 728,
+          "output": 280242,
+          "thinking": 113307,
+          "cache_write_5m": 1274681,
           "cache_write_1h": 0,
-          "cache_read": 31740412
+          "cache_read": 47988863
         },
-        "usd_equivalent": 19.98422979999999,
-        "messages": 234
+        "usd_equivalent": 31.176702199999994,
+        "messages": 348
       }
     },
     "effort": {
-      "high": 69,
-      "xhigh": 165
+      "high": 113,
+      "xhigh": 235
     },
     "unpriced_models": []
   },
   "diff": {
     "files": {
-      "generated": 2,
-      "test": 2,
-      "docs": 1,
-      "config": 1,
-      "source": 1
+      "generated": 3,
+      "test": 6,
+      "docs": 3,
+      "config": 2,
+      "source": 5
     },
     "loc": {
       "generated": {
-        "added": 12,
+        "added": 17,
         "deleted": 0
       },
       "test": {
-        "added": 164,
-        "deleted": 9
+        "added": 297,
+        "deleted": 11
       },
       "docs": {
-        "added": 17,
-        "deleted": 2
+        "added": 20,
+        "deleted": 5
       },
       "config": {
-        "added": 3,
+        "added": 181,
         "deleted": 2
       },
       "source": {
-        "added": 36,
-        "deleted": 19
+        "added": 75,
+        "deleted": 41
       }
     },
     "packages": [
+      "pulse/api",
       "zap/api",
       "zap/infra"
     ],
     "touches_migration": false,
-    "commits": 4
+    "commits": 8
   },
   "interaction": {
     "user_turns": 0,
@@ -126,42 +127,44 @@
     "tokens_before_first_edit": null,
     "sessions_with_observed_edit": 0,
     "tool_calls": {
-      "Bash": 185,
-      "Edit": 32,
-      "Read": 24,
-      "Skill": 10,
-      "Write": 10,
-      "Agent": 4,
-      "SubagentHandback": 4,
+      "Bash": 288,
+      "Edit": 34,
+      "Read": 27,
+      "Skill": 15,
+      "Write": 12,
+      "SubagentHandback": 6,
+      "Agent": 5,
       "ToolSearch": 1
     },
     "edit_churn": {
-      "files_edited_3plus": 6,
+      "files_edited_3plus": 7,
       "max_edits_one_file": 9
     },
     "skills": {
       "new-feat": 1,
       "stress-plan": 1,
-      "write-wiki": 1,
-      "obsidian:obsidian-markdown": 1,
+      "write-wiki": 2,
+      "obsidian:obsidian-markdown": 2,
       "prep-pr": 1,
       "review-tests": 1,
       "review-performance": 1,
-      "review-security": 1,
+      "review-security": 2,
       "write-pr": 1,
-      "retro-v2": 1
+      "retro-v2": 1,
+      "write-issue": 1,
+      "rate-complexity": 1
     },
     "subagents": {
       "attacker": 1,
-      "reviewer": 3
+      "reviewer": 4
     },
     "requests": {
       "main": 0,
-      "subagent": 234,
-      "with_tools": 230,
-      "with_one_tool": 203,
-      "context_median": 107014,
-      "context_p90": 279076
+      "subagent": 348,
+      "with_tools": 343,
+      "with_one_tool": 311,
+      "context_median": 102954,
+      "context_p90": 299743
     }
   },
   "review": {
