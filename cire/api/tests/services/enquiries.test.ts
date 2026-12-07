@@ -1491,6 +1491,19 @@ describe("enquiryService.open: the vendor gate", () => {
     expect(email.sent.map((m) => m.replyTo)).toEqual([COUPLE_EMAIL]);
   });
 
+  it("gives each email enquiry an id of its own", async () => {
+    const db = db0();
+    const { svc } = routedService({ answers: ["no"] });
+    for (const id of ["dv_owned_a", "dv_owned_b"]) {
+      const listing = ownedListing(db, id, { ownerOrgId: `org_${id}` });
+      const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+      expect(Exit.isSuccess(exit)).toBe(true);
+    }
+    const ids = enquiryRows(db).map((row) => row.id);
+    expect(new Set(ids).size).toBe(2);
+    for (const id of ids) expect(id).toMatch(/^enq_[0-9a-f-]{36}$/);
+  });
+
   it("buffers an enquiry to an owned listing with no claimant when the organisation subscribes", async () => {
     const db = db0();
     const listing = ownedListing(db, "dv_owned_open", { claimant: null });

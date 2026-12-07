@@ -601,6 +601,19 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     ]);
   });
 
+  it("opens a thread, asking billing nothing, while VENDOR_BILLING_ENFORCED is unset", async () => {
+    const billing = fakeBillingBinding(vendorProAnswer(false));
+    const { app } = buildApp({
+      app: { billingBinding: billing.binding, organiserEmailLookup: withAddress },
+      // Its own budget: the default limiter is shared by every case in the file.
+      enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+    });
+    const res = await open(app);
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe("thread");
+    expect(billing.calls).toEqual([]);
+  });
+
   it("answers 503 couple_email_unavailable when no address lookup is wired", async () => {
     const res = await open(gated().app);
     expect(res.status).toBe(503);

@@ -555,6 +555,29 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(enquiry(db, id!)).toMatchObject({ routing: "thread", zapChatId: "chat_elsewhere" });
   });
 
+  it("sends what it can and moves back only the enquiry it cannot send", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    listing(db, "dv_mute", VENDOR, null);
+    db.update(directoryVendors)
+      .set({ email: null })
+      .where(eq(directoryVendors.id, "dv_mute"))
+      .run();
+    const [sendable] = buffer(db, "dv_free", 1);
+    const [stuck] = buffer(db, "dv_mute", 1);
+    const before = age(db, stuck!);
+    const mail = delivery();
+
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    });
+    expect(enquiry(db, sendable!).routing).toBe("email");
+    expect(mail.sent.map((m) => m.to)).toEqual(["dv_free@vendor.test"]);
+    expect(enquiry(db, stuck!)).toMatchObject({ routing: "thread", zapChatId: null });
+    expect(enquiry(db, stuck!).updatedAt.getTime()).toBeGreaterThan(before);
+    expect(logs.split("\n").filter((line) => line.includes(CANNOT_EMAIL_LINE))).toHaveLength(1);
+  });
+
   it.each([
     ["no email delivery is wired", "absent"],
     ["osn-api does not answer", "down"],
