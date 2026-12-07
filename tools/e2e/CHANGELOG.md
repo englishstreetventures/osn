@@ -1,5 +1,14 @@
 # @tools/e2e
 
+## 0.0.159
+
+### Patch Changes
+
+- Updated dependencies [bd38f01]
+  - @osn/db@0.32.3
+  - @pulse/db@0.20.29
+  - @shared/dev-urls@0.2.3
+
 ## 0.0.158
 
 ### Patch Changes

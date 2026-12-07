@@ -1,5 +1,25 @@
 # @cire/host
 
+## 0.63.2
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @cire/envelope@0.1.8
+  - @cire/invite-designs@0.2.14
+  - @cire/ui@0.6.18
+  - @cire/waves@0.1.4
+  - @shared/db-utils@0.12.1
+  - @shared/design-tokens@0.12.2
+  - @shared/legal@0.2.2
+  - @shared/realtime@0.2.36
+  - @shared/rp-auth@0.2.18
+  - @shared/sortable@0.3.9
+  - @shared/toast@0.3.19
+  - @shared/ui@0.24.2
+  - @cire/theme@0.3.11
+
 ## 0.63.1
 
 ### Patch Changes
