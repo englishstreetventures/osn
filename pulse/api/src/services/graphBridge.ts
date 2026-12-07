@@ -2,7 +2,7 @@ import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared
 import { Data, Effect, Schema } from "effect";
 
 import { MAX_EVENT_GUESTS } from "../lib/limits";
-import { osnApiUrl } from "../lib/osn-api-url";
+import { osnFetch } from "../lib/osn-api-url";
 
 /**
  * Single error type used by all graph-bridge functions. Wraps any failure
@@ -34,7 +34,7 @@ export interface ProfileDisplay {
 // `POST /graph/internal/register-service` with the shared
 // `INTERNAL_SERVICE_SECRET`. No private key in any file.
 //
-// osn-api's origin comes from `osnApiUrl()` at each call.
+// Every call to osn-api goes through `osnFetch()` (`lib/osn-api-url.ts`).
 
 // ---------------------------------------------------------------------------
 // Key rotation config
@@ -107,24 +107,22 @@ async function arcAuthHeader(scope: string = "graph:read"): Promise<string> {
 // HTTP helpers
 // ---------------------------------------------------------------------------
 
-async function osGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${osnApiUrl()}${path}`, {
+async function osGet<T>(path: `/${string}`): Promise<T> {
+  const res = await osnFetch(path, {
     headers: { authorization: await arcAuthHeader() },
-    redirect: "manual",
   });
   if (!res.ok) throw new Error(`OSN API GET ${path} returned ${res.status}`);
   return res.json() as Promise<T>;
 }
 
-async function osPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`${osnApiUrl()}${path}`, {
+async function osPost<T>(path: `/${string}`, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await osnFetch(path, {
     method: "POST",
     headers: {
       "content-type": "application/json",
       authorization: await arcAuthHeader(),
     },
     body: JSON.stringify(body),
-    redirect: "manual",
     signal,
   });
   if (!res.ok) throw new Error(`OSN API POST ${path} returned ${res.status}`);
@@ -164,7 +162,7 @@ async function registerWithOsnApi(): Promise<boolean> {
 
   const { publicKey, keyId, expiresAt } = await initKeys();
   const publicKeyJwk = await exportKeyToJwk(publicKey);
-  const res = await fetch(`${osnApiUrl()}/graph/internal/register-service`, {
+  const res = await osnFetch("/graph/internal/register-service", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -177,7 +175,6 @@ async function registerWithOsnApi(): Promise<boolean> {
       allowedScopes: REGISTERED_SCOPES,
       expiresAt: Math.floor(expiresAt / 1000),
     }),
-    redirect: "manual",
   });
 
   if (!res.ok) {
@@ -280,7 +277,7 @@ async function rotateKey(): Promise<void> {
     if (!secret) return; // rotation only works with shared secret
 
     const publicKeyJwk = await exportKeyToJwk(pair.publicKey);
-    const res = await fetch(`${osnApiUrl()}/graph/internal/register-service`, {
+    const res = await osnFetch("/graph/internal/register-service", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -293,7 +290,6 @@ async function rotateKey(): Promise<void> {
         allowedScopes: REGISTERED_SCOPES,
         expiresAt: Math.floor(expiresAt / 1000),
       }),
-      redirect: "manual",
     });
     if (!res.ok) throw new Error(`key rotation failed: HTTP ${res.status}`);
 
@@ -405,12 +401,11 @@ export const getAccountIdForProfile = (
 ): Effect.Effect<string, ProfileNotFoundError | GraphBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(
-        `${osnApiUrl()}/graph/internal/profile-account?profileId=${encodeURIComponent(profileId)}`,
+      const res = await osnFetch(
+        `/graph/internal/profile-account?profileId=${encodeURIComponent(profileId)}`,
         // Dedicated scope — /profile-account rejects plain graph:read.
         {
           headers: { authorization: await arcAuthHeader("graph:resolve-account") },
-          redirect: "manual",
         },
       );
       if (res.status === 404) {

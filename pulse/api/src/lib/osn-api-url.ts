@@ -9,12 +9,9 @@
  * token or the service secret never crosses in the clear. Either one alone
  * marks a deployed tier: the Bun host knows its tier by `OSN_ENV`, and a
  * Worker bundle by `NODE_ENV`, which `wrangler deploy` compiles in as
- * `"production"` when the shell sets none, as Alchemy's bundler does. Every
- * caller passes `redirect: "manual"`, so its request goes to this origin
- * alone. The caller's own error type carries the throw: a bridge call fails,
- * and the Bun host fails at boot, when it registers its key.
+ * `"production"` when the shell sets none, as Alchemy's bundler does.
  */
-export function osnApiUrl(): string {
+function osnApiUrl(): string {
   const url = process.env.OSN_API_URL ?? "http://localhost:4000";
   const osnEnv = process.env.OSN_ENV;
   const local = (!osnEnv || osnEnv === "local") && process.env.NODE_ENV !== "production";
@@ -22,4 +19,19 @@ export function osnApiUrl(): string {
     throw new Error(`OSN_API_URL must use https:// outside local development (got: ${url})`);
   }
   return url;
+}
+
+/**
+ * The one way Pulse calls osn-api: `path` joined onto `osnApiUrl()`, with
+ * `redirect: "manual"` set over whatever `init` holds, so the request goes to
+ * that origin alone and a 3xx answer comes back as itself, which every caller
+ * fails on. The origin check rejects the returned promise; the caller's own
+ * error type carries it: a bridge call fails, and the Bun host fails at boot,
+ * when it registers its key.
+ */
+export async function osnFetch(
+  path: `/${string}`,
+  init: Omit<RequestInit, "redirect"> = {},
+): Promise<Response> {
+  return fetch(`${osnApiUrl()}${path}`, { ...init, redirect: "manual" });
 }

@@ -1,7 +1,7 @@
 import type { StepUpPurpose } from "@shared/observability/metrics";
 import { Data, Effect } from "effect";
 
-import { osnApiUrl } from "./osn-api-url";
+import { osnFetch } from "./osn-api-url";
 import { arcAuthHeader } from "./outbound-arc";
 
 /**
@@ -38,14 +38,13 @@ export const verifyStepUp = (
 ): Effect.Effect<{ ok: true; accountId: string } | { ok: false }, OsnBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(`${osnApiUrl()}/internal/step-up/verify`, {
+      const res = await osnFetch("/internal/step-up/verify", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           authorization: await arcAuthHeader("osn-api", "step-up:verify"),
         },
         body: JSON.stringify({ token, purpose, profile_id: profileId }),
-        redirect: "manual",
       });
       if (!res.ok) throw new Error(`step-up verify returned ${res.status}`);
       const payload = (await res.json()) as
@@ -75,7 +74,7 @@ export const notifyAppLeft = (
 ): Effect.Effect<{ closed: boolean }, OsnBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(`${osnApiUrl()}/internal/app-enrollment/leave`, {
+      const res = await osnFetch("/internal/app-enrollment/leave", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -85,7 +84,6 @@ export const notifyAppLeft = (
           account_id: accountId,
           app: "pulse" as const,
         }),
-        redirect: "manual",
       });
       if (!res.ok) throw new Error(`enrollment-leave returned ${res.status}`);
       return (await res.json()) as { closed: boolean };
@@ -98,14 +96,13 @@ export const notifyAppJoined = (
 ): Effect.Effect<{ enrolled: boolean }, OsnBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(`${osnApiUrl()}/internal/app-enrollment/join`, {
+      const res = await osnFetch("/internal/app-enrollment/join", {
         method: "POST",
         headers: {
           "content-type": "application/json",
           authorization: await arcAuthHeader("osn-api", "app-enrollment:write"),
         },
         body: JSON.stringify({ account_id: accountId, app: "pulse" as const }),
-        redirect: "manual",
       });
       if (!res.ok) throw new Error(`enrollment-join returned ${res.status}`);
       return (await res.json()) as { enrolled: boolean };
