@@ -49,3 +49,19 @@ describe("osn-bridge calls the OSN_API_URL set after the module loaded", () => {
     expect(spy.mock.calls[0]![0]).toBe(`https://osn.after-load.test${path}`);
   });
 });
+
+describe("osn-bridge refuses a plain-http OSN_API_URL in production", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("fails verifyStepUp before any request leaves", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("OSN_API_URL", "http://osn.plain.test");
+    const spy = vi.spyOn(globalThis, "fetch");
+    const exit = await Effect.runPromiseExit(verifyStepUp("tok", "pulse_app_delete", "usr_alice"));
+    expect(exit._tag).toBe("Failure");
+    expect(spy).not.toHaveBeenCalled();
+  });
+});

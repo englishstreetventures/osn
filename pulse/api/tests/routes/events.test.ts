@@ -513,6 +513,12 @@ describe("events routes", () => {
     expect(await createAs(token)).toBe("@alice_osn");
   });
 
+  it("POST /events records OSN's @handle when OSN's name is spaces alone", async () => {
+    osnAnswers("   ");
+    const token = await signer.sign("usr_alice", { handle: "alice", displayName: "Bearer Alice" });
+    expect(await createAs(token)).toBe("@alice_osn");
+  });
+
   it("POST /events records the token's @handle when OSN is silent and the token's name is refused", async () => {
     osnSilent();
     const token = await signer.sign("usr_alice", {
