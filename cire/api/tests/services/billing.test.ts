@@ -3,13 +3,16 @@ import { describe, expect, it } from "bun:test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
+import { CIRE_METRICS } from "../../src/metrics";
 import {
   type BillingBinding,
   BillingRefused,
   createBillingClient,
+  vendorBillingFlags,
 } from "../../src/services/billing";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { counterValue } from "../test-helpers/metrics-harness";
 
 /**
  * The billing client over the `BILLING` service binding. Each case is one way
@@ -72,6 +75,20 @@ describe("createBillingClient: holdsVendorPro", () => {
       }).pipe(Effect.provide(TestClock.layer())),
     );
     expect(answer).toBe("unavailable");
+  });
+
+  it("answers unavailable, calling nothing, when the issuer is not a URL", async () => {
+    const { binding: b, calls } = fakeBillingBinding({
+      check: async () => ({
+        ok: true,
+        allowed: true,
+        reason: "subscription",
+        status: "active",
+        until: null,
+      }),
+    });
+    expect(await holds(b, "id.musubi.test")).toBe("unavailable");
+    expect(calls).toEqual([]);
   });
 
   it("answers unavailable when no binding is bound", async () => {
@@ -143,5 +160,84 @@ describe("createBillingClient: checkout and portal", () => {
       ),
     );
     expect(thrown).toMatchObject({ method: "portal", reason: "unavailable" });
+  });
+});
+
+describe("createBillingClient: what it counts", () => {
+  type Outcome = "ok" | "refused" | "unavailable";
+  const count = (method: string, outcome: Outcome) =>
+    counterValue(CIRE_METRICS.billingCalls, { method, outcome });
+
+  it("counts each call once, by method and outcome", async () => {
+    const { binding: b } = fakeBillingBinding({
+      check: async () => ({
+        ok: true,
+        allowed: false,
+        reason: "none",
+        status: null,
+        until: null,
+      }),
+      status: async () => ({ ok: false, error: "invalid_ref" }),
+      catalogue: () => Promise.reject(new Error("down")),
+    });
+    const client = createBillingClient(b, ISSUER);
+    const cases = [
+      ["check", "ok"],
+      ["status", "refused"],
+      ["catalogue", "unavailable"],
+    ] as const;
+    const before = await Promise.all(cases.map(([method, outcome]) => count(method, outcome)));
+
+    expect(await Effect.runPromise(client.holdsVendorPro(ORG))).toBe("no");
+    expect(await Effect.runPromise(Effect.flip(client.status(ORG)))).toMatchObject({
+      method: "status",
+      reason: "invalid_ref",
+    });
+    expect(await Effect.runPromise(Effect.flip(client.catalogue()))).toMatchObject({
+      method: "catalogue",
+      reason: "unavailable",
+    });
+
+    const after = await Promise.all(cases.map(([method, outcome]) => count(method, outcome)));
+    expect(after).toEqual(before.map((n) => n + 1));
+  });
+});
+
+describe("vendorBillingFlags", () => {
+  it("turns a flag on only for the exact text true", () => {
+    expect(
+      vendorBillingFlags({
+        VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+        VENDOR_BILLING_ENFORCED: "true",
+        VENDOR_BILLING_INR_ENABLED: "true",
+      }),
+    ).toEqual({ checkoutEnabled: true, enforced: true, inrEnabled: true });
+    for (const off of [undefined, "", "false", "TRUE", "1", " true"]) {
+      expect(
+        vendorBillingFlags({
+          VENDOR_BILLING_CHECKOUT_ENABLED: off,
+          VENDOR_BILLING_ENFORCED: off,
+          VENDOR_BILLING_INR_ENABLED: off,
+        }),
+      ).toEqual({ checkoutEnabled: false, enforced: false, inrEnabled: false });
+    }
+  });
+
+  it("reads each flag from its own variable", () => {
+    expect(vendorBillingFlags({ VENDOR_BILLING_CHECKOUT_ENABLED: "true" })).toEqual({
+      checkoutEnabled: true,
+      enforced: false,
+      inrEnabled: false,
+    });
+    expect(vendorBillingFlags({ VENDOR_BILLING_ENFORCED: "true" })).toEqual({
+      checkoutEnabled: false,
+      enforced: true,
+      inrEnabled: false,
+    });
+    expect(vendorBillingFlags({ VENDOR_BILLING_INR_ENABLED: "true" })).toEqual({
+      checkoutEnabled: false,
+      enforced: false,
+      inrEnabled: true,
+    });
   });
 });

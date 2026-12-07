@@ -26,6 +26,29 @@ import { type BillingCallMethod, metricBillingCall } from "../metrics";
 /** How long one call over the binding may take before it counts as `unavailable`. */
 export const BILLING_CALL_TIMEOUT = "3 seconds";
 
+/** The Worker vars that switch vendor billing on, each read on only as the exact text `true`. */
+export interface VendorBillingVars {
+  readonly VENDOR_BILLING_CHECKOUT_ENABLED?: string | undefined;
+  readonly VENDOR_BILLING_ENFORCED?: string | undefined;
+  readonly VENDOR_BILLING_INR_ENABLED?: string | undefined;
+}
+
+/** Vendor billing's three switches, as `fetch` and the scheduled sweep both read them. */
+export interface VendorBillingFlags {
+  /** The vendor billing routes exist. */
+  readonly checkoutEnabled: boolean;
+  /** Enquiries are routed by whether the listing's organisation holds `vendor_pro`. */
+  readonly enforced: boolean;
+  /** Checkout offers INR prices. */
+  readonly inrEnabled: boolean;
+}
+
+export const vendorBillingFlags = (vars: VendorBillingVars): VendorBillingFlags => ({
+  checkoutEnabled: vars.VENDOR_BILLING_CHECKOUT_ENABLED === "true",
+  enforced: vars.VENDOR_BILLING_ENFORCED === "true",
+  inrEnabled: vars.VENDOR_BILLING_INR_ENABLED === "true",
+});
+
 /** The feature every Cire vendor gate asks about. */
 const VENDOR_PRO = "vendor_pro";
 

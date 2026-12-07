@@ -168,11 +168,13 @@ const ALL = [
 const methodsOf = (calls: readonly BillingBindingCall[]) => calls.map((call) => call.method);
 
 describe("vendor billing routes: when they exist", () => {
-  it("do not exist while VENDOR_BILLING_CHECKOUT_ENABLED is off", async () => {
+  it("do not exist while VENDOR_BILLING_CHECKOUT_ENABLED is off or unset", async () => {
     const { binding, calls } = answering();
-    const app = build({ billingBinding: binding, vendorBillingCheckoutEnabled: false });
-    for (const [method, path, body] of ALL) {
-      expect((await req(app, method, path, ADMIN, body)).status).toBe(404);
+    for (const flag of [false, undefined]) {
+      const app = build({ billingBinding: binding, vendorBillingCheckoutEnabled: flag });
+      for (const [method, path, body] of ALL) {
+        expect((await req(app, method, path, ADMIN, body)).status).toBe(404);
+      }
     }
     expect(calls).toEqual([]);
   });
@@ -241,6 +243,16 @@ describe("vendor billing routes: who may call them", () => {
     // Another caller has their own budget.
     expect((await req(app, "GET", BILLING, MEMBER)).status).toBe(200);
   });
+
+  it("limits each caller to ten requests a minute unless told otherwise", async () => {
+    const { binding } = answering();
+    const app = build({ billingBinding: binding, vendorBillingLimiter: undefined });
+    // A profile no other case uses: the default limiter lives as long as the module.
+    const caller = "usr_default_limit";
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await req(app, "GET", BILLING, caller)).status);
+    expect(statuses).toEqual([...Array.from({ length: 10 }, () => 403), 429]);
+  });
 });
 
 describe("GET /api/vendor/orgs/:orgId/billing", () => {
@@ -281,8 +293,8 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
     expect(calls).toContainEqual({ method: "status", input: { ref: REF } });
   });
 
-  it("leaves INR out of the plans while VENDOR_BILLING_INR_ENABLED is off, and shows it when on", async () => {
-    const currencies = async (inr: boolean) => {
+  it("leaves INR out of the plans while VENDOR_BILLING_INR_ENABLED is off or unset, and shows it when on", async () => {
+    const currencies = async (inr: boolean | undefined) => {
       const { binding } = answering();
       const res = await req(
         build({ billingBinding: binding, vendorBillingInrEnabled: inr }),
@@ -295,13 +307,37 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
       };
       return body.plans.map((plan) => [plan.planId, plan.prices.map((p) => p.currency)]);
     };
-    expect(await currencies(false)).toEqual([
-      ["vendor_pro_monthly", ["AUD"]],
-      ["vendor_pro_annual", ["AUD"]],
-    ]);
+    for (const off of [false, undefined]) {
+      expect(await currencies(off)).toEqual([
+        ["vendor_pro_monthly", ["AUD"]],
+        ["vendor_pro_annual", ["AUD"]],
+      ]);
+    }
     expect(await currencies(true)).toEqual([
       ["vendor_pro_monthly", ["AUD", "INR"]],
       ["vendor_pro_annual", ["AUD", "INR"]],
+    ]);
+  });
+
+  it("answers a subscription with no current period with currentPeriodEnd null", async () => {
+    const { binding } = answering({
+      status: async (ref) => {
+        const answer = await statusAnswer(ref);
+        return answer.ok
+          ? {
+              ...answer,
+              subscriptions: answer.subscriptions.map((sub) => ({ ...sub, currentPeriod: null })),
+            }
+          : answer;
+      },
+    });
+    const res = await req(build({ billingBinding: binding }), "GET", BILLING, ADMIN);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      status: { subscriptions: Array<{ planId: string; currentPeriodEnd: string | null }> };
+    };
+    expect(body.status.subscriptions).toMatchObject([
+      { planId: "vendor_pro_monthly", currentPeriodEnd: null },
     ]);
   });
 
@@ -358,10 +394,23 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
 
   it("refuses a plan that is not a string, 400 unknown_plan, before any Worker call", async () => {
     const { binding, calls } = answering();
-    for (const body of [{ currency: "AUD" }, { plan: 3, currency: "AUD" }, "not json"]) {
+    for (const body of [
+      { currency: "AUD" },
+      { plan: 3, currency: "AUD" },
+      { plan: "", currency: "AUD" },
+    ]) {
       const res = await req(build({ billingBinding: binding }), "POST", CHECKOUT, ADMIN, body);
       expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: "unknown_plan" });
     }
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a body that is not an object, 400 currency_refused, before any Worker call", async () => {
+    const { binding, calls } = answering();
+    const res = await req(build({ billingBinding: binding }), "POST", CHECKOUT, ADMIN, "not json");
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "currency_refused" });
     expect(calls).toEqual([]);
   });
 

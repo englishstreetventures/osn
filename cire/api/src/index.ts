@@ -31,7 +31,7 @@ import { siteOriginOptions, webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
 import { assetReconcileService } from "./services/asset-reconcile";
-import { type BillingBinding, createBillingClient } from "./services/billing";
+import { type BillingBinding, createBillingClient, vendorBillingFlags } from "./services/billing";
 import {
   claimReviewService,
   type ClaimReviewSweepOptions,
@@ -575,6 +575,7 @@ const handler: ExportedHandler<Env> = {
           }),
         );
       }
+      const billingFlags = vendorBillingFlags(env);
       const appOptions: AppOptions = {
         // The CSV exports run on the Effect handle over the same binding.
         effectDb: effectDbFor(env.DB, "fetch"),
@@ -658,9 +659,9 @@ const handler: ExportedHandler<Env> = {
         enquiryZapClient,
         enquiryEmailLayer: emailLayer,
         billingBinding: env.BILLING,
-        vendorBillingCheckoutEnabled: env.VENDOR_BILLING_CHECKOUT_ENABLED === "true",
-        vendorBillingEnforced: env.VENDOR_BILLING_ENFORCED === "true",
-        vendorBillingInrEnabled: env.VENDOR_BILLING_INR_ENABLED === "true",
+        vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
+        vendorBillingEnforced: billingFlags.enforced,
+        vendorBillingInrEnabled: billingFlags.inrEnabled,
       };
       // WEB_ORIGIN is a comma-list: [guest invite, organiser host, vendor
       // portal]. Enquiry thread links live on the organiser origin; vendor
@@ -955,7 +956,7 @@ const handler: ExportedHandler<Env> = {
     const sweepOptions: ClaimReviewSweepOptions = {
       gate: {
         billing: env.BILLING ? createBillingClient(env.BILLING, env.OSN_ISSUER_URL) : null,
-        enforced: env.VENDOR_BILLING_ENFORCED === "true",
+        enforced: vendorBillingFlags(env).enforced,
       },
     };
     if (alertOperator) sweepOptions.alertOperator = alertOperator;

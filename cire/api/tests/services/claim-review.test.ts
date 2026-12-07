@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { DbService } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import type { TestDb } from "../../src/db/setup";
+import { CIRE_METRICS, type EnquiryRouting } from "../../src/metrics";
 import { type BillingBinding, createBillingClient } from "../../src/services/billing";
 import {
   claimReviewService,
@@ -18,6 +19,7 @@ import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
 const COUPLE = "usr_couple";
@@ -320,6 +322,11 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   const COUPLE_EMAIL = "couple@couple.test";
   const FALLBACK_LINE = "billing could not answer";
   const CANNOT_EMAIL_LINE = "cannot be sent as an email";
+  const NO_CHAT_LINE = "vendor chat is not configured";
+
+  /** How many enquiries the sweep has counted as routed `routing`, so far in this run of the suite. */
+  const handedTo = (routing: EnquiryRouting) =>
+    counterValue(CIRE_METRICS.enquiryRouting, { routing, at: "handoff" });
 
   /** A binding whose `check` answers vendor_pro for every organisation as `answer` says. */
   const answering = (answer: "yes" | "no" | "unavailable"): Partial<BillingBinding> => ({
@@ -370,8 +377,15 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const zap = fakeZap();
     const { gate, calls } = gated("no");
     const mail = delivery();
+    const emailed = await handedTo("email");
 
-    const res = await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
+    let res = { handedOff: -1, pending: -1 };
+    const logs = await captureLogs(async () => {
+      res = await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
+    });
+    expect(await handedTo("email")).toBe(emailed + 1);
+    expect(logs).not.toContain(CANNOT_EMAIL_LINE);
+    expect(logs).not.toContain(FALLBACK_LINE);
     expect(res.handedOff).toBe(0);
     expect(zap.provisions).toEqual([]);
     expect(zap.sent).toEqual([]);
@@ -413,11 +427,19 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_paid", 1);
     const zap = fakeZap();
     const mail = delivery();
+    const threads = await handedTo("thread");
+    const fallbacks = await handedTo("fallback");
 
-    const res = await sweepWith(db, zap.client, {
-      gate: gated("yes").gate,
-      emailOnly: mail.emailOnly,
+    let res = { handedOff: -1, pending: -1 };
+    const logs = await captureLogs(async () => {
+      res = await sweepWith(db, zap.client, {
+        gate: gated("yes").gate,
+        emailOnly: mail.emailOnly,
+      });
     });
+    expect(await handedTo("thread")).toBe(threads + 1);
+    expect(await handedTo("fallback")).toBe(fallbacks);
+    expect(logs).not.toContain(FALLBACK_LINE);
     expect(res.handedOff).toBe(1);
     expect(enquiry(db, id!)).toMatchObject({ routing: "thread", zapChatId: "chat_1" });
     expect(mail.sent).toEqual([]);
@@ -429,13 +451,17 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [id] = buffer(db, "dv_unknown", 1);
     const zap = fakeZap();
     const mail = delivery();
+    const { gate, calls } = gated("unavailable");
+    const threads = await handedTo("thread");
+    const fallbacks = await handedTo("fallback");
 
     const logs = await captureLogs(async () => {
-      await sweepWith(db, zap.client, {
-        gate: gated("unavailable").gate,
-        emailOnly: mail.emailOnly,
-      });
+      await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
     });
+    // Asked once: the next run asks again, so the sweep does not wait on a retry.
+    expect(calls).toHaveLength(1);
+    expect(await handedTo("fallback")).toBe(fallbacks + 1);
+    expect(await handedTo("thread")).toBe(threads);
     expect(enquiry(db, id!).zapChatId).toBe("chat_1");
     expect(mail.sent).toEqual([]);
     expect(logs.split("\n").filter((line) => line.includes(FALLBACK_LINE))).toHaveLength(1);
@@ -473,15 +499,60 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const [free] = buffer(db, "dv_free", 1);
     const mail = delivery();
 
-    await sweepWith(db, null, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, null, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    });
     expect(enquiry(db, free!).routing).toBe("email");
     expect(mail.sent).toHaveLength(1);
+    // Nothing waits on vendor chat: the one enquiry went by email.
+    expect(logs).not.toContain(NO_CHAT_LINE);
 
     const db2 = db0();
     listing(db2, "dv_paid", VENDOR, null);
     const [paid] = buffer(db2, "dv_paid", 1);
     await sweepWith(db2, null, { gate: gated("yes").gate, emailOnly: mail.emailOnly });
     expect(enquiry(db2, paid!)).toMatchObject({ routing: "thread", zapChatId: null });
+  });
+
+  it("asks billing nothing for an enquiry to a listing no organisation owns, and hands it to its vendor", async () => {
+    const db = db0();
+    listing(db, "dv_unowned", VENDOR, null);
+    db.update(directoryVendors)
+      .set({ ownerOrgId: null })
+      .where(eq(directoryVendors.id, "dv_unowned"))
+      .run();
+    const [id] = buffer(db, "dv_unowned", 1);
+    const { gate, calls } = gated("no");
+    const mail = delivery();
+
+    await sweepWith(db, fakeZap().client, { gate, emailOnly: mail.emailOnly });
+    expect(calls).toEqual([]);
+    expect(enquiry(db, id!).zapChatId).toBe("chat_1");
+    expect(mail.sent).toEqual([]);
+  });
+
+  it("sends nothing for an enquiry handed to its thread while the sweep looked up the couple", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    const mail = delivery();
+    // Another writer hands the enquiry over between the sweep's read and its write.
+    const lookup: OsnOrganiserEmailLookup = async (ids) => {
+      db.update(vendorEnquiries)
+        .set({ zapChatId: "chat_elsewhere", pendingBody: null })
+        .where(eq(vendorEnquiries.id, id!))
+        .run();
+      return mail.emailOnly.lookup(ids);
+    };
+    const emailed = await handedTo("email");
+
+    await sweepWith(db, fakeZap().client, {
+      gate: gated("no").gate,
+      emailOnly: { ...mail.emailOnly, lookup },
+    });
+    expect(mail.sent).toEqual([]);
+    expect(await handedTo("email")).toBe(emailed);
+    expect(enquiry(db, id!)).toMatchObject({ routing: "thread", zapChatId: "chat_elsewhere" });
   });
 
   it.each([
