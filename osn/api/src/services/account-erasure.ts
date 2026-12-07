@@ -1660,7 +1660,7 @@ export const runHardDeleteSweep = (
     const batchSize = opts.batchSize ?? 100;
     const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1_000);
     // The notices go only where the caller provides a transport and says
-    // where the app is; a sweep without either erases as before and mails
+    // where the app is; a sweep without either still erases, and mails
     // nothing.
     const mailer = yield* Effect.serviceOption(EmailService);
 

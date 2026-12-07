@@ -16,7 +16,7 @@ import { Context, Effect } from "effect";
  * it.
  *
  * The entry's own rule, at `index.ts`, is "no fiber survives between requests
- * on workerd". That is why the telemetry drain was moved into `waitUntil`; it
+ * on workerd". That is why the telemetry drain runs inside `waitUntil`; it
  * applies just as much to a security notice or a recovery code.
  */
 interface BackgroundSink {

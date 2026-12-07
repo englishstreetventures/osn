@@ -1,5 +1,5 @@
 /**
- * Per-account recovery-code failed-attempt lockout (O2).
+ * Per-account recovery-code failed-attempt lockout.
  *
  * `consumeRecoveryCode` is the takeover step in the "attacker burns the user's
  * codes" threat model. Without a lockout, an online attacker who has resolved a

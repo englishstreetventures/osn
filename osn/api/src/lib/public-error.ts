@@ -32,10 +32,9 @@ export function publicError(
     const queue: object[] = e && typeof e === "object" ? [e] : [];
     // The traversal is bounded. A tagged error's `_tag` sits within a few hops
     // of the root, so a small budget never truncates a real lookup. Under the
-    // v4 runner (`makeAppRunner`) there are exactly two shapes to reach:
+    // runner (`makeAppRunner`) there are exactly two shapes to reach:
     //   - a TYPED failure, which arrives as the tagged error itself — a hit on
-    //     the root, no walking at all. (v3's `FiberFailure` wrapper, and the
-    //     hop through its `Cause` to a `Fail` node, are both gone.)
+    //     the root, no walking at all.
     //   - a DEFECT, which arrives as an `OpaqueDefect`: `.cause` → `Cause` →
     //     `.reasons[0]` (`Die`) → `.defect` → the tagged error. Five hops.
     // The budget guarantees constant worst-case work on the hot error path
@@ -50,18 +49,17 @@ export function publicError(
       const tag_value = (node as { _tag?: unknown })._tag;
       if (typeof tag_value === "string" && !CAUSE_TAGS.has(tag_value)) return tag_value;
       // Traverse ALL own keys — non-enumerable and symbol ones included, which
-      // is what `Object.values` cannot do. The load-bearing case is now
+      // is what `Object.values` cannot do. The load-bearing case is
       // `Error.cause`: the `new Error(msg, { cause })` form `OpaqueDefect` uses
       // defines `cause` NON-enumerable, so an enumerable-only walk would never
       // reach the retained `Cause` and every defect would fall through to the
-      // default. (v4 keys its `Cause`/`Reason` brands by string, so the symbol
-      // case is no longer the reason — but arbitrary thrown values may still
-      // hide a tag behind one, and covering it is free.)
+      // default. Effect keys its `Cause`/`Reason` brands by string, but an
+      // arbitrary thrown value may hide a tag behind a symbol key, and
+      // covering it is free.
       for (const key of Reflect.ownKeys(node)) {
         // Plain property read via computed destructuring: one [[Get]], no
-        // descriptor allocation. An accessor still runs bound to `node`
-        // (exactly as the old `descriptor.get?.call(node)` did), and the try
-        // still guards against a throwing getter. `node`'s own key set is
+        // descriptor allocation. An accessor runs bound to `node`, and the
+        // try guards against a throwing getter. `node`'s own key set is
         // genuinely unknowable ahead of time (arbitrary thrown values), so
         // `as never` — not `as any` — lets the computed key through without
         // asserting a shape we don't have.

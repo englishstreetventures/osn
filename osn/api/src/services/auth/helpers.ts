@@ -18,7 +18,7 @@ export function genId(prefix: string): string {
 }
 
 /**
- * O5: a per-request random sentinel `accountId` for the enumeration-probe
+ * A per-request random sentinel `accountId` for the enumeration-probe
  * burn-in SELECTs. A fixed literal (`acc_enum_probe`, `__nonexistent__`) is a
  * stable, attacker-knowable key: an adversary who pre-seeds a row with that id
  * (or just observes the constant in a leaked query log) could turn the
@@ -109,8 +109,8 @@ export function now(): Date {
 /**
  * A user access token (`aud: "osn-access"`). P6 invariant: `accountId` is
  * deliberately NOT a claim — see `issueAccessToken` in `tokens.ts` for why.
- * `displayName` is absent when the profile has none; `osn_sid` (S-L3) is
- * absent when the token is minted outside a session.
+ * `displayName` is absent when the profile has none; `osn_sid` is absent when
+ * the token is minted outside a session.
  */
 export type AccessTokenClaims = {
   sub: string;
@@ -203,7 +203,7 @@ type SignedJwtClaims =
  * Signature-verified is not shape-verified: one key signs all four claim sets
  * above, plus whatever older deploys minted, so each value stays `unknown` and
  * every caller narrows the claims it needs — starting with `aud`, which is
- * what separates the token kinds (S-M2).
+ * what separates the token kinds.
  */
 type VerifiedJwtClaims = {
   readonly iss?: unknown;
@@ -260,17 +260,16 @@ export async function signJwt(
 export const JWT_CLOCK_TOLERANCE_S = 30;
 
 /**
- * O1: `issuer` is pinned to `AuthConfig.issuerUrl` so a token minted by a
+ * `issuer` is pinned to `AuthConfig.issuerUrl` so a token minted by a
  * different OSN deployment (or any other ES256 issuer sharing nothing but the
  * curve) is rejected. A {@link JWT_CLOCK_TOLERANCE_S} `clockTolerance` absorbs
  * benign clock skew between the signer and verifier without materially
  * widening the effective TTL.
  *
- * Cross-service rollout note (the downstream verifier half is W7): the tolerant
- * verifier MUST deploy before the signer begins enforcing/emitting `iss`. A
- * verifier that already pins `issuer` would otherwise reject every legacy
- * (iss-less) token the instant the signer rolls out — so the deploy ordering is
- * strictly verifier-first.
+ * Each verifier pins one issuer value, so changing the issuer is safe in
+ * neither deploy order: until no token minted under the old value is live,
+ * downstream verifiers must skip the check (`@shared/osn-auth-client` skips it
+ * when no `issuer` is passed), and only then pin the new value.
  */
 export async function verifyJwt(
   token: string,
@@ -441,12 +440,12 @@ export const HandleSchema = Schema.String.check(
 );
 
 /**
- * Registration birthdate (C-H8). Accepts a strict `YYYY-MM-DD` calendar date
+ * Registration birthdate. Accepts a strict `YYYY-MM-DD` calendar date
  * that round-trips (rejecting non-dates like `2021-02-30`) and is not in the
  * future. This is a FORMAT gate only — the under-13 age check is applied
  * separately in `beginRegistration` so a valid-but-too-young date returns the
  * COPPA-specific 422 rather than a generic 400. The value is never persisted.
- * See [[compliance/coppa]].
+ * See wiki/compliance/coppa.md.
  */
 export const BirthdateSchema = Schema.String.check(
   Schema.makeFilter((s) => {
@@ -464,7 +463,7 @@ export const BirthdateSchema = Schema.String.check(
 /**
  * Whole years elapsed from a `YYYY-MM-DD` birthdate to `at` (UTC), the way a
  * person counts their age: the birthday must have already passed this year.
- * Used only for the C-H8 registration gate; the input is expected to have
+ * Used only for the registration age gate; the input is expected to have
  * already passed `BirthdateSchema`.
  */
 export function ageInYears(birthdate: string, at: Date = new Date()): number {
@@ -499,7 +498,7 @@ export function identifierAsTyped(identifier: string): string {
 
 /**
  * An identifier as stored: {@link identifierAsTyped}, lower-cased. Handles are
- * lower case only, and every email is now written lower-cased, so a phone that
+ * lower case only, and every email is written lower-cased, so a phone that
  * capitalises the first letter still names the same account. Every lookup and
  * every store key a sign-in or recovery ceremony derives from an identifier
  * starts from this one string, so a ceremony begun in one case and finished in

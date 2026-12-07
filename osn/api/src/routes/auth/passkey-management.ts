@@ -9,14 +9,17 @@ export function createPasskeyManagementRoutes(ctx: AuthRouteContext) {
   return (
     new Elysia()
       // -------------------------------------------------------------------------
-      // Passkey management (M-PK)
+      // Passkey management
       //
       // GET    /passkeys       — list the caller's credentials (public shape)
-      // PATCH  /passkeys/:id   — rename (label only; step-up NOT required)
-      // DELETE /passkeys/:id   — remove, revokes other sessions, requires
-      //                          step-up (passkey or OTP amr) so an XSS that
-      //                          captured an access token cannot drop the
-      //                          account's real authenticators.
+      // PATCH  /passkeys/:id   — rename (label only); requires a step-up
+      //                          token, checked as for delete
+      // DELETE /passkeys/:id   — remove, revokes other sessions, requires a
+      //                          step-up token whose AMR is in
+      //                          `passkeyDeleteAllowedAmr` (passkey-only by
+      //                          default) so an XSS that captured an access
+      //                          token cannot drop the account's real
+      //                          authenticators.
       // -------------------------------------------------------------------------
       .get(
         "/passkeys",

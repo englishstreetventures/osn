@@ -51,7 +51,7 @@ interface PeekedArcPayload {
 /**
  * Decodes a base64url-encoded JWT segment to its JSON text.
  * JWT segments use base64url (RFC 7515 §2) — `atob()` only handles standard
- * base64, so we convert `-` → `+` and `_` → `/` first (S-M100).
+ * base64, so we convert `-` → `+` and `_` → `/` first.
  */
 function decodeJwtSegment(segment: string): string {
   const padded =
@@ -91,13 +91,13 @@ function parseArcPayload(segment: string): PeekedArcPayload | null {
  * we can verify the signature. Returns null if the token is malformed.
  *
  * Header is decoded first so malformed/non-ARC tokens short-circuit before
- * the payload decode (P-W101).
+ * the payload decode.
  */
 function peekClaims(token: string): { kid: string; iss: string; scopes: string[] } | null {
   try {
     const parts = token.split(".");
     if (parts.length !== 3) return null;
-    // Decode header first — fast-path rejection when `kid` is absent (P-W101).
+    // Decode header first — fast-path rejection when `kid` is absent.
     const header = parseArcHeader(parts[0]);
     if (!header) return null;
     const payload = parseArcPayload(parts[1]);
@@ -117,16 +117,16 @@ function peekClaims(token: string): { kid: string; iss: string; scopes: string[]
 
 /**
  * Classifies a `resolvePublicKey` failure into a bounded `ArcVerifyResult`
- * for the shared `arc.token.verification` counter (S-L1, mirrors the pulse
- * receiver's S-L6 instrumentation). `issuerConfirmed` says whether the DB
- * lookup matched the claimed (kid, iss) pair — only then is the peeked `iss`
- * safe to use as a metric label (S-C2: before that it is attacker-controlled
- * and must collapse to "unknown"; `safeIssuer` inside the recording helper is
- * the second line of defence). Returns `null` for infra failures (DB query
- * error) — those are not token verdicts and shouldn't skew the counter.
+ * for the shared `arc.token.verification` counter, the same instrumentation
+ * the pulse receiver records. `issuerConfirmed` says whether the DB lookup
+ * matched the claimed (kid, iss) pair — only then is the peeked `iss` safe to
+ * use as a metric label (before that it is attacker-controlled and must
+ * collapse to "unknown"; `safeIssuer` inside the recording helper is the
+ * second line of defence). Returns `null` for infra failures (DB query error)
+ * — those are not token verdicts and shouldn't skew the counter.
  *
- * The error arrives wrapped by the Effect runtime (FiberFailure), so we match
- * on the stringified form rather than `.message`.
+ * Matches on the stringified error and its `.message` together, so the
+ * classification does not depend on which of the two carries the text.
  */
 function classifyResolveFailure(
   err: unknown,
@@ -173,11 +173,12 @@ export async function requireArc(
   expectedAudience: string,
   requiredScope: string,
 ): Promise<ArcCaller | null> {
-  // S-L1: the early-exit branches below reject before `verifyArcToken` runs
+  // The early-exit branches below reject before `verifyArcToken` runs
   // (which self-reports its own outcomes), so they record the shared
   // `arc.token.verification` counter themselves — otherwise malformed /
   // unknown-kid / registry-scope-denied failures are invisible on the ARC
-  // dashboard. Same rule the pulse receiver follows (see [[arc-tokens]]).
+  // dashboard. Same rule the pulse receiver follows
+  // (see wiki/osn/arc-tokens.md).
   const raw = extractArcToken(authorization);
   if (!raw) {
     metricArcTokenVerification("unknown", "malformed");
@@ -193,7 +194,7 @@ export async function requireArc(
   }
 
   try {
-    // S-M3: The peeked claims are unverified at this point. We pass them
+    // The peeked claims are unverified at this point. We pass them
     // to resolvePublicKey to (a) look up the issuer's key and (b) check
     // scope authorization against the DB. If an attacker tampers with the
     // base64 payload, verifyArcToken below will reject the signature —
@@ -213,12 +214,12 @@ export async function requireArc(
       throw err; // outer catch turns it into the uniform 401
     }
 
-    // Verify signature, audience, expiry, required scope, and issuer (X1).
+    // Verify signature, audience, expiry, required scope, and issuer.
     // We pass `peeked.iss` as the expected issuer: the key was resolved by the
     // (kid, iss) pair, so requiring the signed `iss` to equal it makes jose
     // cryptographically enforce the kid→issuer binding rather than relying on
     // the DB lookup alone. A token whose signed `iss` differs from the issuer
-    // its kid is registered under is now rejected at verification time.
+    // its kid is registered under is rejected at verification time.
     const payload: ArcTokenPayload = await verifyArcToken(
       raw,
       publicKey,

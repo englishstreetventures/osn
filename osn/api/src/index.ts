@@ -244,9 +244,9 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
     // Workers entry omits the per-request observability plugin: it calls
     // `process.hrtime.bigint()` on every request, which is not available on
     // workerd. `healthRoutes` + the redacting logger stay on (see AppDeps). The
-    // x-request-id sanitization the plugin used to do is re-applied below.
+    // plugin's x-request-id sanitization is applied below instead.
     includeObservabilityPlugin: false,
-    // Part 1: behind Cloudflare in every deployed tier, trust `cf-connecting-ip`
+    // Behind Cloudflare in every deployed tier, trust `cf-connecting-ip`
     // exclusively for per-IP keying (never the spoofable XFF). Local `wrangler
     // dev` (OSN_ENV unset/"local") has no real CF in front, so keep the legacy
     // socket/XFF path there — `cf-connecting-ip` would be absent and every
@@ -305,7 +305,7 @@ export interface OsnWorkerHandler {
    * running after the response (`withBackgroundSink`).
    *
    * Making it optional rather than required keeps every two-argument caller
-   * compiling and behaving exactly as before — `osn/api/tests/index-fetch.test.ts`
+   * compiling and running — `osn/api/tests/index-fetch.test.ts`
    * drives the real `handler.fetch(req, env)` with no context at all. Those
    * callers get no trace mirror and no background sink; a deployed Worker
    * always has the context.
