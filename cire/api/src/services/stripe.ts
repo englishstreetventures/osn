@@ -33,8 +33,13 @@ import { Data, Effect } from "effect";
 /** Stripe's live API origin. Overridable so tests never need the network. */
 const STRIPE_API_BASE = "https://api.stripe.com";
 
-/** The API version this code is written against, pinned per request. */
-export const STRIPE_API_VERSION = "2025-03-31.basil";
+/**
+ * The API version this code is written against, pinned per request. It sets
+ * the shape of Stripe's answers to these calls and nothing else: a webhook
+ * event arrives in the version of the endpoint Stripe delivers it to, fixed
+ * when that endpoint was created (wiki/cire/stripe-webhooks.md §API version).
+ */
+export const STRIPE_API_VERSION = "2026-08-26.dahlia";
 
 /**
  * How far a webhook's timestamp may be from ours before it is refused, in

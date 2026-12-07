@@ -207,7 +207,7 @@ describe("webhookSecretIn: the signing secret stripe listen prints when it is re
   const secret = ["whsec", "0a1b2c3d4e"].join("_");
 
   test("reads it from the Ready line, coloured or not", () => {
-    const line = `Ready! You are using Stripe API Version [2025-03-31.basil]. Your webhook signing secret is ${secret} (^C to quit)`;
+    const line = `Ready! You are using Stripe API Version [2026-08-26.dahlia]. Your webhook signing secret is ${secret} (^C to quit)`;
     expect(webhookSecretIn(line)).toBe(secret);
     expect(webhookSecretIn(line.replace(secret, `\u001b[1m${secret}\u001b[0m`))).toBe(secret);
   });
