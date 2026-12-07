@@ -1705,6 +1705,8 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       routing: "thread",
       zapChatId: null,
       pendingBody: "Are you free on our date?",
+      // Nothing is handing it off, so the next sweep may.
+      handoffUntil: null,
     });
     expect(zap.provisionCalls).toEqual([]);
     expect(await routedAs("buffered", "reopen")).toBe(buffered + 1);
@@ -1858,6 +1860,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     const { db, listing } = await emailEnquiry();
     const zap = fakeZap();
     let swept = false;
+    let held: Date | null = null;
     // The sweep runs after the re-open made the enquiry a thread and before
     // it recorded the chat.
     const racing: ZapChatClient = {
@@ -1865,6 +1868,7 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       async provisionC2bChat(input) {
         if (!swept) {
           swept = true;
+          held = enquiryRows(db)[0]!.handoffUntil;
           await Effect.runPromise(
             claimReviewService.sweep(zap.client).pipe(Effect.provideService(DbService, db)),
           );
@@ -1881,8 +1885,11 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       organiserEmail: fakeLookup().lookup,
     });
 
+    const started = Date.now();
     await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(swept).toBe(true);
+    // The re-open's claim holds 15 minutes from when it was taken.
+    expect(held!.getTime()).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
     expect(zap.provisionCalls).toHaveLength(1);
     expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);
     expect(enquiryRows(db)[0]).toMatchObject({

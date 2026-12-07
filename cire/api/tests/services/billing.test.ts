@@ -145,6 +145,37 @@ describe("askVendorPro", () => {
     expect(settled && Exit.isSuccess(settled) && settled.value).toBe("unavailable");
     expect(calls).toHaveLength(1);
   });
+
+  it("gives the second call only what is left of the first call's time", async () => {
+    let failFirst: (error: Error) => void = () => {};
+    const { binding: b, calls } = fakeBillingBinding({
+      check: () =>
+        calls.length === 1
+          ? new Promise((_, reject) => {
+              failFirst = reject;
+            })
+          : new Promise(() => {}),
+    });
+    const [early, settled] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const asking = yield* Effect.forkChild(askVendorPro(createBillingClient(b, ISSUER), ORG));
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        yield* TestClock.adjust("1000 millis");
+        failFirst(new Error("binding blip"));
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        // Two seconds were left when the first call failed; one has gone.
+        yield* TestClock.adjust("1999 millis");
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        const beforeTheEnd = asking.pollUnsafe();
+        yield* TestClock.adjust("1 millis");
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        return [beforeTheEnd, asking.pollUnsafe()] as const;
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(calls).toHaveLength(2);
+    expect(early).toBeUndefined();
+    expect(settled && Exit.isSuccess(settled) && settled.value).toBe("unavailable");
+  });
 });
 
 describe("createBillingClient: checkout and portal", () => {

@@ -787,7 +787,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       pendingBody: "body dv_free 0",
     });
     expect(ended.emailFailedAt).not.toBeNull();
-    expect(logs.split("\n").filter((line) => line.includes(ENDED_LINE))).toHaveLength(1);
+    const endedLines = logs.split("\n").filter((line) => line.includes(ENDED_LINE));
+    expect(endedLines).toHaveLength(1);
+    expect(endedLines[0]).toContain('{"enquiries":1}');
     expect(logs).not.toContain(COUPLE_EMAIL);
 
     const again = delivery();
@@ -833,10 +835,13 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       owe(db, id!, claimed);
     });
 
-    await sweepWith(db, fakeZap().client, {
-      gate: gated("no").gate,
-      emailOnly: delivery().emailOnly,
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, {
+        gate: gated("no").gate,
+        emailOnly: delivery().emailOnly,
+      });
     });
+    expect(logs).not.toContain(ENDED_LINE);
     expect(enquiry(db, id!)).toMatchObject({ emailFailedAt: null });
     expect(enquiry(db, id!).emailDueAt!.getTime()).toBe(
       Math.floor(claimed.getTime() / 1000) * 1000,
@@ -1154,6 +1159,66 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     });
     expect(enquiry(db, id!)).toMatchObject({ routing: "email", handoffChatId: "chat_left" });
   });
+
+  it("keeps an email owed when its send dies, and still sends and clears the others", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [dies, sends] = buffer(db, "dv_free", 2);
+    const sent: SendEmailInput[] = [];
+    const dying = {
+      ...delivery().emailOnly,
+      sendEmail: (msg: SendEmailInput) =>
+        (msg.data as { message: string }).message === "body dv_free 0"
+          ? Effect.die(new Error("template broke"))
+          : Effect.sync(() => {
+              sent.push(msg);
+              return true;
+            }),
+    };
+
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: dying });
+    });
+    expect(sent).toEqual([withoutAddress("dv_free", 1)]);
+    const owed = enquiry(db, dies!);
+    expect(owed).toMatchObject({ routing: "email", emailedAt: null, emailFailedAt: null });
+    expect(owed.emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(enquiry(db, sends!)).toMatchObject({ routing: "email", emailDueAt: null });
+    expect(enquiry(db, sends!).emailedAt).not.toBeNull();
+    expect(
+      logs.split("\n").filter((line) => line.includes("could not be sent as an email")),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    {
+      run: "one accepted conversion and nothing owed: the thread claim and the clear",
+      owes: false,
+      refuses: false,
+      updates: 2,
+    },
+    {
+      run: "one owed email refused before its last try: the owed claim alone",
+      owes: true,
+      refuses: true,
+      updates: 1,
+    },
+  ])("writes only what the run needs, $run", async ({ owes, refuses, updates }) => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    if (owes) owe(db, id!, hourAgo(), { carriesAddress: false, attempts: 2 });
+    const mail = delivery("address", refuses);
+    const recorded = recordStatements(db);
+
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    });
+    expect([...mail.sent, ...mail.refused]).toHaveLength(1);
+    const writes = recorded.filter((r) => r.sql.startsWith('update "vendor_enquiries"'));
+    expect(writes).toHaveLength(updates);
+    expect(logs).not.toContain(ENDED_LINE);
+  });
 });
 
 describe("claimReviewService.sweep: one hand-off at a time", () => {
@@ -1187,25 +1252,53 @@ describe("claimReviewService.sweep: one hand-off at a time", () => {
     expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", handoffUntil: null });
   });
 
+  it("hands nothing off, with one error line, when the hand-off claim cannot be written", async () => {
+    const db = db0();
+    listing(db, "dv_confirmed", VENDOR, null);
+    const [id] = buffer(db, "dv_confirmed", 1);
+    db.run(
+      sql.raw(
+        "CREATE TRIGGER d1_down BEFORE UPDATE ON vendor_enquiries BEGIN SELECT RAISE(ABORT, 'D1 is down'); END",
+      ),
+    );
+    const zap = fakeZap();
+
+    let res: { handedOff: number } | undefined;
+    const logs = await captureLogs(async () => {
+      res = await sweep(db, zap.client);
+    });
+    expect(res?.handedOff).toBe(0);
+    expect(zap.provisions).toEqual([]);
+    expect(enquiry(db, id!)).toMatchObject({ zapChatId: null, handoffUntil: null });
+    expect(
+      logs.split("\n").filter((line) => line.includes("could not be claimed for hand-off")),
+    ).toHaveLength(1);
+  });
+
   it("hands an enquiry off once when two runs overlap", async () => {
     const db = db0();
     listing(db, "dv_confirmed", VENDOR, null);
     const [id] = buffer(db, "dv_confirmed", 1);
     const zap = fakeZap();
     let overlapped = false;
+    let held: Date | null = null;
     const overlapping: ZapChatClient = {
       ...zap.client,
       async provisionC2bChat(input) {
         if (!overlapped) {
           overlapped = true;
+          held = enquiry(db, id!).handoffUntil;
           await sweep(db, zap.client);
         }
         return zap.client.provisionC2bChat(input);
       },
     };
 
+    const started = Date.now();
     await sweep(db, overlapping);
     expect(overlapped).toBe(true);
+    // The claim holds 15 minutes from when it was taken, not to the next second.
+    expect(held!.getTime()).toBeGreaterThanOrEqual(started + 15 * 60 * 1000);
     expect(zap.provisions).toHaveLength(1);
     expect(zap.sent).toEqual(["body dv_confirmed 0"]);
     expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", handoffUntil: null });
