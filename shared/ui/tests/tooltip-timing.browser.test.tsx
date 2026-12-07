@@ -19,7 +19,7 @@
  * cold.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";

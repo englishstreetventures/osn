@@ -1,6 +1,6 @@
 import "@testing-library/jest-dom/vitest";
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { cardBoxClass } from "../src/card";

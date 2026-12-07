@@ -1,7 +1,7 @@
 import { AuthorizeError, type AuthorizeClientInfo } from "@osn/client";
 import { resetToasts } from "@shared/toast";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -213,13 +213,9 @@ async function shot(state: string, viewport: Viewport, theme: Theme) {
 }
 
 function openPage() {
-  const history = createMemoryHistory();
-  history.set({ value: `/authorize?request=${REQUEST_ID}` });
-  render(() => (
-    <MemoryRouter history={history} root={Layout}>
-      <Route path="/authorize" component={AuthorizePage} />
-    </MemoryRouter>
-  ));
+  renderAt(`/authorize?request=${REQUEST_ID}`, [{ path: "/authorize", component: AuthorizePage }], {
+    root: Layout,
+  });
 }
 
 /** The page at `viewport`, once `ready` holds: by default, the date is in. */

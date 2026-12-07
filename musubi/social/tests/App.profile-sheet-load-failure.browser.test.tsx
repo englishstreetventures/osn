@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -93,11 +93,7 @@ afterEach(async () => {
 
 it("says to reload, and opens nothing, when the create sheet cannot load", async () => {
   await page.viewport(1440, 900);
-  render(() => (
-    <MemoryRouter root={Layout}>
-      <Route path="/" component={() => <main>Connections</main>} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [{ path: "/", component: () => <main>Connections</main> }], { root: Layout });
   await railChunks();
   const trigger = await waitFor(() =>
     document.querySelector<HTMLElement>("aside [data-account-menu]")!,

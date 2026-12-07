@@ -3,7 +3,7 @@ import { proseLinkClass } from "@cire/ui/button";
 import { LEGAL_ENTITY } from "@shared/legal";
 import type { SignalKind } from "@shared/realtime";
 import type { SignalEvent, SubscriptionOptions } from "@shared/realtime/client";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**

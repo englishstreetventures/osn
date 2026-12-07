@@ -2,7 +2,7 @@ import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import Button, { type ButtonVariant } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import { Notice } from "@shared/ui/ui/notice";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";

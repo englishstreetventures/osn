@@ -9,7 +9,7 @@
  * is measured. `button-default.browser.test.tsx` holds the look outside it.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { beforeEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 

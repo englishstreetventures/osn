@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import type { SessionsClient, SessionSummary } from "@osn/client";
-import { render, cleanup, screen, fireEvent, waitFor, within } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { createSignal, Suspense } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 

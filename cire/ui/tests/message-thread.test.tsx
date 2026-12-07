@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { clockTime, dividerLabel } from "../src/lib/message-time";

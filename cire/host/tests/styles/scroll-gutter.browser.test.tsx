@@ -26,7 +26,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, type JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

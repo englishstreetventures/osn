@@ -13,7 +13,7 @@
  * painted" is not a claim available anywhere else.
  */
 
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { describe, expect, it } from "vitest";
 

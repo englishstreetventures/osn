@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { OsnApiError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { ErrorBoundary, type JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

@@ -11,8 +11,8 @@ import { displayNameOf } from "../lib/utils";
  * routes new users here; this page is also reachable directly so users who
  * skipped earlier can resume onboarding.
  *
- * Unauthenticated visitors get redirected home — the gate doesn't apply
- * to anonymous browsing of the public discovery feed.
+ * A visitor who is not signed in stays here and is asked to sign in; the
+ * gate itself leaves anonymous browsing of the discovery feed alone.
  */
 export function WelcomePage() {
   const { session } = useAuth();

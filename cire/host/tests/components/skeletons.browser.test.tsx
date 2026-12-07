@@ -1,7 +1,7 @@
 import Loading from "@cire/ui/loading";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 

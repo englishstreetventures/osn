@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

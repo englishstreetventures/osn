@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -36,22 +36,20 @@ vi.mock("../../src/lib/api", () => ({
 import { GlobalSearch } from "../../src/components/GlobalSearch";
 
 function renderSearch() {
-  render(() => (
-    <MemoryRouter>
-      <Route
-        path="/"
-        component={() => (
-          <div class="w-60">
-            <GlobalSearch />
-            <button type="button" class="mt-96">
-              Elsewhere
-            </button>
-          </div>
-        )}
-      />
-      <Route path="/organisations/:handle" component={() => <h1>Organisation page</h1>} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [
+    {
+      path: "/",
+      component: () => (
+        <div class="w-60">
+          <GlobalSearch />
+          <button type="button" class="mt-96">
+            Elsewhere
+          </button>
+        </div>
+      ),
+    },
+    { path: "/organisations/:handle", component: () => <h1>Organisation page</h1> },
+  ]);
 }
 
 async function search(text: string) {

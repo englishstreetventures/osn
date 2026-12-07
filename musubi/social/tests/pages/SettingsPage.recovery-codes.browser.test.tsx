@@ -1,15 +1,8 @@
 import { AuthContext } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import {
-  A,
-  createMemoryHistory,
-  MemoryRouter,
-  Route,
-  useNavigate,
-  type Navigator,
-  type RouteSectionProps,
-} from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { A, useNavigate, type Navigator, type RouteSectionProps } from "@solidjs/router";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { createSignal } from "solid-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -21,7 +14,7 @@ import { expectCopyGlyph } from "../test-support/copy-glyph";
  * Recovery codes in Settings → Security, walked in a real Chromium: the real
  * `SettingsPage`, `SecuritySection` and `@osn/auth-ui` `RecoveryCodesView`,
  * with the shell's `RecoveryCodesPrompt` and an in-app link in the root
- * layout, under `MemoryRouter`, against clients this file answers for.
+ * layout, under an in-memory router, against clients this file answers for.
  *
  * Each case is one of #2051's checks:
  *
@@ -42,8 +35,8 @@ import { expectCopyGlyph } from "../test-support/copy-glyph";
  * - each screen at 320px and 768px, light and dark, under the gitignored
  *   `e2e-artifacts/musubi-recovery-codes/`.
  *
- * Back and Forward are the browser router's; `MemoryRouter` runs no leave
- * handler for them. `musubi-passkey` presses Back on the real app.
+ * Back and Forward are the browser router's; the in-memory router runs no
+ * leave handler for them. `musubi-passkey` presses Back on the real app.
  */
 
 type Status = { active: number; total: number; generatedAt: number | null };
@@ -174,8 +167,6 @@ function signIn(options: { loading?: boolean } = {}) {
  * start.
  */
 function mount(path = "/settings#security", account = signIn(), options = { prompt: true }) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
   let navigate: Navigator | undefined;
   function Root(props: RouteSectionProps) {
     navigate = useNavigate();
@@ -189,15 +180,20 @@ function mount(path = "/settings#security", account = signIn(), options = { prom
       </>
     );
   }
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads three fields
-    <AuthContext.Provider value={account.value as any}>
-      <MemoryRouter history={history} root={Root}>
-        <Route path="/settings" component={SettingsPage} />
-        <Route path="/connections" component={() => <h1>Connections</h1>} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  const { history } = renderAt(
+    path,
+    [
+      { path: "/settings", component: SettingsPage },
+      { path: "/connections", component: () => <h1>Connections</h1> },
+    ],
+    {
+      root: Root,
+      wrapper: (props) => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the page reads three fields
+        <AuthContext.Provider value={account.value as any}>{props.children}</AuthContext.Provider>
+      ),
+    },
+  );
   return { history, account, navigate: (to: string) => navigate!(to) };
 }
 

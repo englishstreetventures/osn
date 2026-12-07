@@ -9,7 +9,7 @@
  * component exists to borrow rather than the markup it emits.
  */
 
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";

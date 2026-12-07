@@ -9,7 +9,7 @@
  * and tell you nothing about any of that.
  */
 
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
 

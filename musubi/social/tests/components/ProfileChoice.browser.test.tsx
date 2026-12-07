@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -76,17 +76,17 @@ function authValue() {
   return { session: resource(null), profiles: resource([]), activeProfileId: () => null };
 }
 
-function renderAt(search: string) {
-  const history = createMemoryHistory();
-  history.set({ value: `/authorize?request=oar_0123456789ab${search}` });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/authorize" component={AuthorizePage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+function openAt(search: string) {
+  renderAt(
+    `/authorize?request=oar_0123456789ab${search}`,
+    [{ path: "/authorize", component: AuthorizePage }],
+    {
+      wrapper: (props) => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+        <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+      ),
+    },
+  );
 }
 
 const radios = () => screen.getAllByRole("radio") as HTMLInputElement[];
@@ -134,7 +134,7 @@ describe.each([
 ])("ProfileChoice on %s", (where, search, linked, heading, start) => {
   it("is a radio per profile, checked by the choice, moved by a press anywhere in its row or an arrow key", async () => {
     contexts.current = context(linked);
-    renderAt(search);
+    openAt(search);
     await screen.findByRole("heading", { name: heading });
     const group = screen.getByRole("radiogroup", { name: "Profiles" });
     expect(group).toBeTruthy();
@@ -193,7 +193,7 @@ describe("a profile's row with a 64-character name and no space", () => {
   it("ends the name in an ellipsis on the picker's row and consent's, at 390px", async () => {
     await page.viewport(PHONE.width, PHONE.height);
     contexts.current = { ...context(null), profiles: [ada, long] };
-    renderAt("");
+    openAt("");
     await screen.findByRole("heading", { name: "Choose a profile" });
     await settled();
     endsInEllipsis(frameOf(radios()[1]!));

@@ -21,7 +21,7 @@
  *   outline the theme paints on the focused box only inside one.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";

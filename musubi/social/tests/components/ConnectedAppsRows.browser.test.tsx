@@ -1,7 +1,7 @@
 import type { OidcConnection } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { Card } from "@shared/ui/ui/card";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";

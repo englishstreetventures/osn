@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands, page } from "vitest/browser";
 
@@ -83,18 +83,20 @@ describe("the phone shell fails to load", () => {
     "keeps the top bar's frame and the page at %ipx, and says to reload",
     async (width, height) => {
       await page.viewport(width, height);
-      render(() => (
-        <MemoryRouter root={Layout}>
-          <Route
-            path="/"
-            component={() => (
+      renderAt(
+        "/",
+        [
+          {
+            path: "/",
+            component: () => (
               <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
                 <h1>Discover</h1>
               </main>
-            )}
-          />
-        </MemoryRouter>
-      ));
+            ),
+          },
+        ],
+        { root: Layout },
+      );
 
       const alert = await waitFor(() => screen.getByRole("alert"));
       expect(alert.textContent).toBe("Musubi could not finish loading. Reload and try again.");

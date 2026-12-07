@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, cleanup, screen, fireEvent } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent } from "@tools/solid-testing";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 const DISMISSED_KEY = "@osn/ui:profile_onboarding_dismissed";

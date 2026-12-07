@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { AuthContext } from "@osn/client/solid";
-import { cleanup, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**

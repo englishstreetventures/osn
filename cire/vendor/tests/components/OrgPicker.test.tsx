@@ -1,5 +1,5 @@
 import { AuthProvider } from "@shared/rp-auth/solid";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 // @vitest-environment happy-dom
 import { type JSX } from "solid-js";

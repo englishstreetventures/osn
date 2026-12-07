@@ -2,8 +2,8 @@
 import { OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -89,16 +89,16 @@ function renderAs(handle: string, accessToken = tokenFor(handle)) {
     profiles: resource([]),
     activeProfileId: () => `usr_${handle}`,
   };
-  const history = createMemoryHistory();
-  history.set({ value: "/organisations/acme" });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={auth as any}>
-      <MemoryRouter history={history}>
-        <Route path="/organisations/:handle" component={OrgDetailPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  const { history } = renderAt(
+    "/organisations/acme",
+    [{ path: "/organisations/:handle", component: OrgDetailPage }],
+    {
+      wrapper: (props) => (
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+        <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+      ),
+    },
+  );
   return history;
 }
 

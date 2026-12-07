@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { derivePalette, PALETTE_PRESETS, typographyVar } from "@cire/theme";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, ErrorBoundary } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

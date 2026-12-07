@@ -5,8 +5,10 @@
  * with its own query; and "More filters", whose Apply and Clear do the same.
  *
  * `pulse-event-rsvp` calls it on the host's page, signed in on `/` at
- * 1280×720, when the run has made exactly one event: `title`, upcoming, free,
- * with no category or venue. It records each discover call's status and its
+ * 1280×720, when the run has made exactly one upcoming event: `title`, free,
+ * with no category or venue. The one event the seed writes (`PULSE_SEED`)
+ * ended before the suite clock starts, and Discover lists only events from now
+ * on, so no step here sees it. It records each discover call's status and its
  * query, its parameters sorted, never a value the clock decides ("Tonight" is
  * not pressed). Leaves the page on `/` with an empty search, "For you" pressed
  * and no advanced filter.

@@ -9,7 +9,7 @@
  * stylesheet carries the `.dark` ramp (§Future), so both are shot.
  */
 
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

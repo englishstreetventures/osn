@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DemoRsvp } from "../../../src/components/demo/DemoRsvp";

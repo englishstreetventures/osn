@@ -1,4 +1,4 @@
-import { render, cleanup, screen } from "@solidjs/testing-library";
+import { render, cleanup, screen } from "@tools/solid-testing";
 // @vitest-environment happy-dom
 import { describe, it, expect, afterEach } from "vitest";
 

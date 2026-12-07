@@ -1,5 +1,5 @@
 import { Modal } from "@shared/ui/ui/modal";
-import { cleanup, render, within } from "@solidjs/testing-library";
+import { cleanup, render, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

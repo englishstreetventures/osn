@@ -1,5 +1,5 @@
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -133,13 +133,7 @@ async function open(
   wait: () => unknown = () => document.querySelector("time"),
 ) {
   await atViewport(viewport);
-  const history = createMemoryHistory();
-  history.set({ value: "/" });
-  render(() => (
-    <MemoryRouter history={history} root={Layout}>
-      <Route path="/" component={() => <p>Connections page</p>} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [{ path: "/", component: () => <p>Connections page</p> }], { root: Layout });
   await waitFor(() => expect(wait()).toBeTruthy(), { timeout: 5_000 });
   await painted();
 }

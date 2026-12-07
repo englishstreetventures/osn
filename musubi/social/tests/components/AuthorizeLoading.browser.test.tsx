@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -109,16 +109,12 @@ function authValue() {
 }
 
 function renderPage(search: string) {
-  const history = createMemoryHistory();
-  history.set({ value: `/authorize${search}` });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/authorize" component={AuthorizePage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt(`/authorize${search}`, [{ path: "/authorize", component: AuthorizePage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+    ),
+  });
 }
 
 beforeEach(() => chunk.clear());

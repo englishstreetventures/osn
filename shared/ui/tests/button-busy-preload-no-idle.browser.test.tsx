@@ -9,7 +9,7 @@
  * here is missing from this frame only.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterAll, beforeAll, expect, it } from "vitest";
 

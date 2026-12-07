@@ -9,7 +9,7 @@
  * pointer or whose ring is not the house ring.
  */
 
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";

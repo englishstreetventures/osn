@@ -11,7 +11,7 @@
 
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import Globe from "lucide-solid/icons/globe";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";

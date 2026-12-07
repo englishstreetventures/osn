@@ -13,7 +13,7 @@
  * is held apart in `card-default.browser.test.tsx`.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 

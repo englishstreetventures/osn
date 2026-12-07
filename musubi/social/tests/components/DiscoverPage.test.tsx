@@ -2,8 +2,8 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -68,13 +68,9 @@ const suggestion = (overrides: Record<string, unknown>) => ({
 
 function renderDiscover(auth = authedProvider()) {
   // The empty state links to /search, so the page needs a router in scope.
-  return render(() => (
-    <AuthContext.Provider value={auth}>
-      <MemoryRouter>
-        <Route path="/" component={DiscoverPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  return renderAt("/", [{ path: "/", component: DiscoverPage }], {
+    wrapper: (props) => <AuthContext.Provider value={auth}>{props.children}</AuthContext.Provider>,
+  });
 }
 
 beforeEach(() => {

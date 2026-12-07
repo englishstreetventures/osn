@@ -22,7 +22,7 @@
  * The buttons carry no text, so no width or height comes from a platform font.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 

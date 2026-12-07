@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@solidjs/testing-library";
+import { screen, waitFor } from "@tools/solid-testing";
 
 /**
  * What the open dialog named `name` is described by, read through its

@@ -17,7 +17,7 @@
  */
 
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 

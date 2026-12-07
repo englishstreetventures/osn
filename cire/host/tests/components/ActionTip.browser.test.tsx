@@ -3,7 +3,7 @@
 // first, `vitest/browser`'s `toHaveTextContent(string | number)` would win over
 // jest-dom's `(string | RegExp)` that the fast tier's tests call.
 /// <reference types="@testing-library/jest-dom/vitest" />
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";

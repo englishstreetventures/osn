@@ -21,7 +21,7 @@
  * fire after the hook's first task.
  */
 
-import { cleanup } from "@solidjs/testing-library";
+import { cleanup } from "@tools/solid-testing";
 import { afterEach } from "vitest";
 import { commands } from "vitest/browser";
 

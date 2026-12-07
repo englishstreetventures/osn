@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -30,11 +30,7 @@ afterEach(() => {
 
 it("draws its dismiss and its link 40px tall at 390px", async () => {
   await page.viewport(390, 844);
-  render(() => (
-    <MemoryRouter>
-      <Route path="*" component={() => <RecoveryCodesPrompt profileId="prof_1" />} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [{ path: "*", component: () => <RecoveryCodesPrompt profileId="prof_1" /> }]);
   const dismiss = await screen.findByRole("button", { name: "Dismiss" });
   const link = screen.getByRole("link", { name: "Go to Security settings" });
   expect(dismiss.getBoundingClientRect().height).toBe(40);

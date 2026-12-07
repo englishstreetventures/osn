@@ -1,14 +1,14 @@
 // @vitest-environment happy-dom
 import { AuthContext } from "@osn/client/solid";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ShellDialogsProvider } from "../../src/components/ShellDialogs";
 import { Sidebar } from "../../src/components/Sidebar";
 
 /**
- * Mount <Sidebar /> inside a MemoryRouter + a mocked AuthContext with a
+ * Mount <Sidebar /> inside an in-memory router + a mocked AuthContext with a
  * signed-in session, so the avatar dropdown renders (rather than the
  * "Create account / Sign in" fallback).
  */
@@ -82,20 +82,24 @@ function renderSidebar() {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext; full interface fidelity not required for this test
   const value = authValue as any;
 
-  return render(() => (
-    <AuthContext.Provider value={value}>
-      <MemoryRouter>
-        <Route
-          path="*"
-          component={() => (
-            <ShellDialogsProvider>
-              <Sidebar />
-            </ShellDialogsProvider>
-          )}
-        />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  return renderAt(
+    "/",
+    [
+      {
+        path: "*",
+        component: () => (
+          <ShellDialogsProvider>
+            <Sidebar />
+          </ShellDialogsProvider>
+        ),
+      },
+    ],
+    {
+      wrapper: (props) => (
+        <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
+      ),
+    },
+  );
 }
 
 afterEach(() => {
@@ -143,20 +147,24 @@ describe("<Sidebar /> — unauthenticated", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
     const value = authValue as any;
 
-    const result = render(() => (
-      <AuthContext.Provider value={value}>
-        <MemoryRouter>
-          <Route
-            path="*"
-            component={() => (
-              <ShellDialogsProvider>
-                <Sidebar />
-              </ShellDialogsProvider>
-            )}
-          />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    ));
+    const result = renderAt(
+      "/",
+      [
+        {
+          path: "*",
+          component: () => (
+            <ShellDialogsProvider>
+              <Sidebar />
+            </ShellDialogsProvider>
+          ),
+        },
+      ],
+      {
+        wrapper: (props) => (
+          <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
+        ),
+      },
+    );
 
     expect(result.getByText("Create account")).toBeDefined();
     expect(result.getByText("Sign in")).toBeDefined();

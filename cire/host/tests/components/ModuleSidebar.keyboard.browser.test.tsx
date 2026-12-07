@@ -10,7 +10,7 @@
  * and no top layer.
  */
 
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

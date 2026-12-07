@@ -10,7 +10,7 @@
  */
 
 import { Notice } from "@shared/ui/ui/notice";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import "../../src/App.css";

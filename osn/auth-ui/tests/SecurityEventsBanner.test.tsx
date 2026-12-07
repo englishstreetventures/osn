@@ -5,7 +5,7 @@ import {
   type SecurityEventSummary,
   type StepUpClient,
 } from "@osn/client";
-import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { SecurityEventsBanner } from "../src/SecurityEventsBanner";

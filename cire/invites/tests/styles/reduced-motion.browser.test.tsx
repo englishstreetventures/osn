@@ -15,7 +15,7 @@
  * `matchMedia` there is a stub that never matches anything.
  */
 import Disclosure from "@cire/ui/disclosure";
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, onTestFinished } from "vitest";
 import { commands } from "vitest/browser";
 

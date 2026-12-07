@@ -1,5 +1,5 @@
 import { CONSENT_VENDORS } from "@cire/ui/consent-vendors";
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@tools/solid-testing";
 import { onCleanup } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

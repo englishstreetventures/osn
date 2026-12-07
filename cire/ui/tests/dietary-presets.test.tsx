@@ -1,7 +1,7 @@
 import { DIETARY_PRESETS, type DietaryPreset } from "@cire/dietary";
 import "@testing-library/jest-dom/vitest";
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 

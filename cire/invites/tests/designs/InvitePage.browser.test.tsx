@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { resetToasts } from "@shared/toast";
-import { cleanup, fireEvent, render, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testing";
 
 import "../../src/styles/global.css";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";

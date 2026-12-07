@@ -23,7 +23,7 @@
  * had, and the corner case below holds that on the code before the change too.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 

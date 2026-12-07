@@ -17,7 +17,7 @@
  * change that runs on the wrong clock.
  */
 
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page as browserPage, userEvent } from "vitest/browser";

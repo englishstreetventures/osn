@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthContext } from "@osn/client/solid";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { MobileTopBar } from "../../src/components/MobileTopBar";
@@ -66,20 +66,24 @@ function signedOutAuth() {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext value
 function renderTopBar(value: any) {
-  return render(() => (
-    <AuthContext.Provider value={value}>
-      <MemoryRouter>
-        <Route
-          path="*"
-          component={() => (
-            <ShellDialogsProvider>
-              <MobileTopBar />
-            </ShellDialogsProvider>
-          )}
-        />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  return renderAt(
+    "/",
+    [
+      {
+        path: "*",
+        component: () => (
+          <ShellDialogsProvider>
+            <MobileTopBar />
+          </ShellDialogsProvider>
+        ),
+      },
+    ],
+    {
+      wrapper: (props) => (
+        <AuthContext.Provider value={value}>{props.children}</AuthContext.Provider>
+      ),
+    },
+  );
 }
 
 afterEach(() => {

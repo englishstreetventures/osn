@@ -8,7 +8,7 @@
  * and a press whose "Connecting to musubi…" wraps or resizes the button.
  */
 
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 

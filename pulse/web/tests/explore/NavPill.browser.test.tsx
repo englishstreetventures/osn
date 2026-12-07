@@ -12,7 +12,7 @@
  * to a utility is only an improvement while the utility resolves.
  */
 
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import "../../src/app.css";

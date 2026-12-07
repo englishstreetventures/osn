@@ -8,7 +8,7 @@
  * filtered out.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { expect, it } from "vitest";
 

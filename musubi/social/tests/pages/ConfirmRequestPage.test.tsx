@@ -8,8 +8,8 @@
  * mapping (`osn/client/src/app-step-up.ts`) or the page's gone state.
  */
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -59,16 +59,12 @@ function authValue() {
 }
 
 function renderPage() {
-  const history = createMemoryHistory();
-  history.set({ value: "/confirm/req_1" });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/confirm/:requestId" component={ConfirmRequestPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt("/confirm/req_1", [{ path: "/confirm/:requestId", component: ConfirmRequestPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+    ),
+  });
 }
 
 beforeEach(() => {

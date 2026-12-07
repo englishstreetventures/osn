@@ -2,8 +2,8 @@
 import type { OsnAuthRuntime, OsnAuthService, Session, SessionChange } from "@osn/client";
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { Effect } from "effect";
 import { createSignal, Show } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
@@ -154,28 +154,24 @@ it("F6: no profile or account is ever shown the rows of the one before it", asyn
   let auth!: ReturnType<typeof useAuth>;
   const [pageShown, setPageShown] = createSignal(true);
   const [shellShown, setShellShown] = createSignal(true);
-  render(() => (
-    // `ShellNotices` reads the path, as it does inside the app's router.
-    <MemoryRouter
-      root={() => (
-        <AuthProvider auth={runtime}>
-          {(() => {
-            auth = useAuth();
-            return null;
-          })()}
-          {/* The shell's own binder: `ShellNotices` mounts `PageCacheScope`. */}
-          <Show when={shellShown()}>
-            <ShellNotices />
-          </Show>
-          <Show when={pageShown()}>
-            <ConnectionsPage />
-          </Show>
-        </AuthProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </MemoryRouter>
-  ));
+  // `ShellNotices` reads the path, as it does inside the app's router.
+  renderAt("/", [{ path: "*", component: () => null }], {
+    root: () => (
+      <AuthProvider auth={runtime}>
+        {(() => {
+          auth = useAuth();
+          return null;
+        })()}
+        {/* The shell's own binder: `ShellNotices` mounts `PageCacheScope`. */}
+        <Show when={shellShown()}>
+          <ShellNotices />
+        </Show>
+        <Show when={pageShown()}>
+          <ConnectionsPage />
+        </Show>
+      </AuthProvider>
+    ),
+  });
 
   // Which profiles' rows were drawn while each step ran. The observer reports
   // late, so each step first files what the last one drew.

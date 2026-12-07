@@ -1,7 +1,7 @@
 import { AuthContext } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -63,18 +63,16 @@ function authValue() {
 async function openCreate(width: number, theme: string) {
   document.documentElement.classList.toggle("dark", theme === "dark");
   await page.viewport(width, 900);
-  const history = createMemoryHistory();
-  history.set({ value: "/settings" });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path="/settings" component={SettingsPage} />
-      </MemoryRouter>
-      {/* The shell draws the sheet (`ShellNotices`); here, beside the page. */}
-      <CreateProfileSheet />
-    </AuthContext.Provider>
-  ));
+  renderAt("/settings", [{ path: "/settings", component: SettingsPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext.Provider value={authValue() as any}>
+        {props.children}
+        {/* The shell draws the sheet (`ShellNotices`); here, beside the page. */}
+        <CreateProfileSheet />
+      </AuthContext.Provider>
+    ),
+  });
   await userEvent.click(
     await waitFor(() => screen.getByRole("button", { name: "Create profile" })),
   );

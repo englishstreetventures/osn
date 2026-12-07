@@ -9,7 +9,7 @@
  * about the gestures. Those live in `AnimatedModal.browser.test.tsx`.
  */
 
-import { render, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { describe, it, expect, vi, afterEach } from "vitest";
 
 import { AnimatedModal } from "../../src/components/AnimatedModal";

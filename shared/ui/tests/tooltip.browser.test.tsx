@@ -13,7 +13,7 @@
  * `cire/host/tests/components/RsvpView.badges.browser.test.tsx`.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, userEvent } from "vitest/browser";
 

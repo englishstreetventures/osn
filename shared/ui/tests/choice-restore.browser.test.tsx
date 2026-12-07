@@ -13,7 +13,7 @@
  * drawn radio's dot and the switch's thumb stay visible.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createRenderEffect } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";

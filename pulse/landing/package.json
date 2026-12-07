@@ -34,7 +34,7 @@
     "@astrojs/ts-content-mapper": "0.2.0",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "@solidjs/testing-library": "^0.8.10",
+    "@tools/solid-testing": "workspace:*",
     "jsdom": "^30.0.1",
     "typescript": "7.1.0-beta",
     "vite-plugin-solid": "^2.11.14",

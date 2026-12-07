@@ -62,9 +62,9 @@
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
-    "@solidjs/testing-library": "^0.8.10",
     "@tailwindcss/vite": "^4.3.3",
     "@testing-library/jest-dom": "^7.0.1",
+    "@tools/solid-testing": "workspace:*",
     "@vitest/browser-playwright": "5.1.2",
     "astro": "7.4.12",
     "happy-dom": "^21.0.4",

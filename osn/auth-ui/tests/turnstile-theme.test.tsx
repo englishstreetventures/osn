@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, cleanup, screen, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { vi, describe, it, expect, afterEach } from "vitest";
 

@@ -1,7 +1,7 @@
 import { toast } from "@shared/toast";
 import "@testing-library/jest-dom/vitest";
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { EnquiryListItem, EnquiryMessage } from "../../src/lib/enquiries-store";

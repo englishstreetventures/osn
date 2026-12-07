@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render as _baseRender } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup, fireEvent } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 vi.mock("@shared/toast", async () => {
   const { toastMock } = await import("../helpers/toast");
@@ -51,8 +50,7 @@ vi.mock("../../src/components/onboarding/OnboardingStepper", () => ({
 
 import { WelcomePage } from "../../src/routes/welcome";
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 describe("WelcomePage", () => {
   beforeEach(() => {

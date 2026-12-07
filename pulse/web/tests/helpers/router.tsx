@@ -1,8 +1,9 @@
-import { MemoryRouter, Route } from "@solidjs/router";
+import { type RenderResult } from "@tools/solid-testing";
+import { renderAt, type MemoryHistory } from "@tools/solid-testing/router";
 import type { JSX } from "solid-js";
 
 /**
- * Wraps a component in a `MemoryRouter` so tests can exercise
+ * Renders a component under an in-memory router at `/`, so tests can exercise
  * components that use `@solidjs/router` primitives (`<A>`, `useParams`,
  * etc.) without mounting the full App routing tree.
  *
@@ -12,12 +13,10 @@ import type { JSX } from "solid-js";
  * router context is what broke the old render pattern).
  *
  * Usage:
- *   const { getByText } = render(wrapRouter(() => <MyComponent />));
+ *   const { getByText } = renderRouted(() => <MyComponent />);
  */
-export function wrapRouter(component: () => JSX.Element) {
-  return () => (
-    <MemoryRouter>
-      <Route path="*" component={component} />
-    </MemoryRouter>
-  );
+export function renderRouted(
+  component: () => JSX.Element,
+): RenderResult & { history: MemoryHistory } {
+  return renderAt("/", [{ path: "*", component }]);
 }

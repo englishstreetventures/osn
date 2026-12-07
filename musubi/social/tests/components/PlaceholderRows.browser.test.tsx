@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt, type MemoryHistory } from "@tools/solid-testing/router";
 import { createSignal, ErrorBoundary, Show, type Component } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -128,18 +128,16 @@ const auth = {
   }),
 };
 
-const history = createMemoryHistory();
+/** The router's history of the page the test drew last. */
+let history: MemoryHistory;
 
-function renderAt(path: string) {
-  history.set({ value: path });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
-    <AuthContext.Provider value={auth as any}>
-      <MemoryRouter history={history}>
-        <Route path="/organisations/:handle" component={OrgDetailPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+function mountAt(path: string) {
+  ({ history } = renderAt(path, [{ path: "/organisations/:handle", component: OrgDetailPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
+      <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+    ),
+  }));
 }
 
 /** The blocks a reader would see: a block hidden at this width takes no box. */
@@ -192,7 +190,7 @@ describe.each([320, 1440])("a roster's placeholder rows at %ipx", (width) => {
   });
 
   it("one when nothing is known, the last count next, one again under a new session", async () => {
-    renderAt("/organisations/acme");
+    mountAt("/organisations/acme");
     await waitFor(() => expect(reads.held("org:acme")).toBe(true));
     reads.release("org:acme", org("acme", "Acme Inc"));
     await screen.findByRole("heading", { name: "Acme Inc" });
@@ -353,23 +351,26 @@ describe.each([320, 1440])("three placeholder rows after a failed read, at %ipx"
       setShown(true);
     };
     const path = "/page";
-    history.set({ value: path });
-    render(() => (
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
-      <AuthContext.Provider value={auth as any}>
-        <MemoryRouter history={history}>
-          <Route
-            path={path}
-            component={() => (
-              <Show when={shown()}>
-                <ErrorBoundary fallback={<p>The page failed.</p>}>
-                  <Page />
-                </ErrorBoundary>
-              </Show>
-            )}
-          />
-        </MemoryRouter>
-      </AuthContext.Provider>
+    ({ history } = renderAt(
+      path,
+      [
+        {
+          path: path,
+          component: () => (
+            <Show when={shown()}>
+              <ErrorBoundary fallback={<p>The page failed.</p>}>
+                <Page />
+              </ErrorBoundary>
+            </Show>
+          ),
+        },
+      ],
+      {
+        wrapper: (props) => (
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
+          <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+        ),
+      },
     ));
     await waitFor(() => expect(reads.held(read)).toBe(true));
     reads.release(read, rows);
@@ -402,14 +403,15 @@ describe("a Pending row at 320px, its Accept busy", () => {
   // Busy labels are longer than resting ones; a long name gives way to them
   // rather than pushing the row past the column.
   it("truncates the name and keeps the buttons inside the row", async () => {
-    history.set({ value: "/connections" });
-    render(() => (
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
-      <AuthContext.Provider value={auth as any}>
-        <MemoryRouter history={history}>
-          <Route path="/connections" component={ConnectionsPage} />
-        </MemoryRouter>
-      </AuthContext.Provider>
+    ({ history } = renderAt(
+      "/connections",
+      [{ path: "/connections", component: ConnectionsPage }],
+      {
+        wrapper: (props) => (
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext the page reads
+          <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+        ),
+      },
     ));
     await waitFor(() => expect(reads.held("connections")).toBe(true));
     reads.release("connections", { connections: [] });

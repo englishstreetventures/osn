@@ -13,7 +13,7 @@
  */
 
 import { Meter } from "@shared/ui/ui/meter";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";

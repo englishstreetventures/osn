@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 
 import {

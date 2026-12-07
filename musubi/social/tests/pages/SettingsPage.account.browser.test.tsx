@@ -1,5 +1,5 @@
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -83,13 +83,7 @@ async function painted() {
 
 async function open(width: number, height: number) {
   await atViewport(width, height);
-  const history = createMemoryHistory();
-  history.set({ value: "/settings#account" });
-  render(() => (
-    <MemoryRouter history={history} root={Layout}>
-      <Route path="/settings" component={SettingsPage} />
-    </MemoryRouter>
-  ));
+  renderAt("/settings#account", [{ path: "/settings", component: SettingsPage }], { root: Layout });
   await (width < 768 ? topBarChunks() : railChunks());
   await screen.findByRole("heading", { name: "Danger zone" });
   await painted();

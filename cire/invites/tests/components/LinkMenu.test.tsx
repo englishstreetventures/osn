@@ -10,7 +10,7 @@
  * a guest presses there: opening on the arrows, moving between the items, and
  * closing on Escape and Tab. This tier keeps what only it reaches.
  */
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LinkMenu, type LinkMenuItem } from "../../src/components/LinkMenu";

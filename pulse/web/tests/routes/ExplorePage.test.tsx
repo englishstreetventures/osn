@@ -1,10 +1,9 @@
-import { render as _baseRender, cleanup, fireEvent } from "@solidjs/testing-library";
+import { cleanup, fireEvent } from "@tools/solid-testing";
 // @vitest-environment happy-dom
-import type { JSX } from "solid-js";
 import { vi, describe, it, expect, afterEach, beforeEach } from "vitest";
 
 import { BBOX } from "../../src/explore/ExploreMap";
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 const mockGet = vi.fn();
 
@@ -45,8 +44,7 @@ vi.mock("../../src/lib/venues", async () => {
 
 const { ExplorePage } = await import("../../src/routes/index");
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 const sampleEvents = [
   {

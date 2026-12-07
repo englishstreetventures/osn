@@ -8,7 +8,7 @@
  * where the platform puts focus on close. `EventSheet.browser.test.tsx` holds
  * those. What this tier can hold is the state behind them.
  */
-import { render, cleanup, fireEvent, waitFor, within } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, it, expect, vi, afterEach } from "vitest";
 

@@ -2,8 +2,8 @@
 import { AuthExpiredError, GraphClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -69,16 +69,14 @@ const org = (handle: string, name: string, isMember = false) => ({
 const PLANTED = "PLANTED server text";
 
 function renderPage(signedIn = true) {
-  return render(() => (
-    <AuthContext.Provider value={authedProvider(signedIn)}>
-      {/* The signed-out note's Sign in opens the shell's dialog. */}
-      <ShellDialogsProvider>
-        <MemoryRouter>
-          <Route path="/" component={SearchPage} />
-        </MemoryRouter>
-      </ShellDialogsProvider>
-    </AuthContext.Provider>
-  ));
+  return renderAt("/", [{ path: "/", component: SearchPage }], {
+    wrapper: (props) => (
+      <AuthContext.Provider value={authedProvider(signedIn)}>
+        {/* The signed-out note's Sign in opens the shell's dialog. */}
+        <ShellDialogsProvider>{props.children}</ShellDialogsProvider>
+      </AuthContext.Provider>
+    ),
+  });
 }
 
 async function type(value: string) {

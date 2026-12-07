@@ -1,7 +1,7 @@
 import type { RecoveryClient, StepUpClient } from "@osn/client";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 // @vitest-environment happy-dom
-import { render, cleanup, screen, fireEvent, waitFor, within } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
 import { Suspense } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 

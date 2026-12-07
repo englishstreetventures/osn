@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";
 

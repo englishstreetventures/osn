@@ -1,12 +1,11 @@
-import { fireEvent, render, cleanup } from "@solidjs/testing-library";
+import { fireEvent, render, cleanup } from "@tools/solid-testing";
 // @vitest-environment happy-dom
-import type { JSX } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { ExploreMap } from "../../src/explore/ExploreMap";
 import type { VenuePin } from "../../src/lib/venues";
 import { makeEvent } from "../helpers/events";
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 const venueRow = (overrides: Partial<VenuePin>): VenuePin => ({
   id: "ven_x",
@@ -19,8 +18,6 @@ const venueRow = (overrides: Partial<VenuePin>): VenuePin => ({
   longitude: null,
   ...overrides,
 });
-
-const renderWithRouter = (factory: () => JSX.Element) => render(wrapRouter(factory));
 
 const eventsWithGeo = [
   makeEvent({
@@ -78,7 +75,7 @@ describe("ExploreMap", () => {
   // there is nowhere to put the pin.
   it("drops a venue with no coordinates", () => {
     const venues = [venueRow({ id: "ven_nowhere", orgHandle: "tpf", handle: "nowhere" })];
-    const { container } = renderWithRouter(() => <ExploreMap events={[]} venues={venues} />);
+    const { container } = renderRouted(() => <ExploreMap events={[]} venues={venues} />);
     expect(container.querySelectorAll("a[href^='/venues/']").length).toBe(0);
   });
 
@@ -105,7 +102,7 @@ describe("ExploreMap", () => {
         longitude: -73.93,
       }),
     ];
-    const { container } = renderWithRouter(() => <ExploreMap events={events} venues={venues} />);
+    const { container } = renderRouted(() => <ExploreMap events={events} venues={venues} />);
     // No standalone venue diamond — event pin owns the location.
     expect(container.querySelectorAll("a[href^='/venues/']").length).toBe(0);
   });
@@ -133,7 +130,7 @@ describe("ExploreMap", () => {
         longitude: -73.93,
       }),
     ];
-    const { container, findByText } = renderWithRouter(() => (
+    const { container, findByText } = renderRouted(() => (
       <ExploreMap events={events} venues={venues} />
     ));
     // EventPin renders <div><svg>; the outer positioned <button> with
@@ -179,7 +176,7 @@ describe("ExploreMap", () => {
 
   it("opens the popover with the 'See venue' link on focus", async () => {
     const { venues, events } = coLocatedFixtures();
-    const { container, findByText } = renderWithRouter(() => (
+    const { container, findByText } = renderRouted(() => (
       <ExploreMap events={events} venues={venues} />
     ));
     const pin = container.querySelector(
@@ -193,7 +190,7 @@ describe("ExploreMap", () => {
 
   it("dismisses the popover on Escape", async () => {
     const { venues, events } = coLocatedFixtures();
-    const { container, findByText, queryByText } = renderWithRouter(() => (
+    const { container, findByText, queryByText } = renderRouted(() => (
       <ExploreMap events={events} venues={venues} />
     ));
     const pin = container.querySelector(

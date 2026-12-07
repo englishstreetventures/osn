@@ -1,7 +1,7 @@
 import { AuthExpiredError } from "@osn/client";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -103,18 +103,20 @@ import { railChunks, topBarChunks } from "./test-support/shell-chunks";
 const SHOTS = "../../../e2e-artifacts/musubi-shell";
 
 function renderApp() {
-  return render(() => (
-    <MemoryRouter root={Layout}>
-      <Route
-        path="/"
-        component={() => (
+  return renderAt(
+    "/",
+    [
+      {
+        path: "/",
+        component: () => (
           <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
             <h1 class="text-foreground text-display font-medium">Discover</h1>
           </main>
-        )}
-      />
-    </MemoryRouter>
-  ));
+        ),
+      },
+    ],
+    { root: Layout },
+  );
 }
 
 /** The account-menu trigger in the rail (`aside`) or the top bar (`header`). */

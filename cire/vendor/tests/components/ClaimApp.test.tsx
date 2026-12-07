@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { proseLinkClass } from "@cire/ui/button";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";

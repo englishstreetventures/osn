@@ -1,5 +1,5 @@
 import { derivePalette, PALETTE_PRESETS } from "@cire/theme";
-import { render, cleanup, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { createRenderEffect } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 

@@ -16,13 +16,15 @@
  * (`support/pulse-explore.ts`), and searches the feed and presses its filter
  * chips and "More filters", each of which asks discovery again
  * (`support/pulse-feed.ts`). The guest, whose browser grants location and
- * notifications, is measured signed out, then signs in and walks all six
+ * notifications, is measured signed out, then signs in, opens the event's
+ * link and is sent to `/welcome` by the onboarding gate, and walks all six
  * onboarding steps (`support/pulse-onboarding.ts`).
  *
  * The guest opens the event from a WhatsApp link, which sends the exposure
  * ping, RSVPs going, and reads the counts, the attendee strip and the guest
  * list; then finds the event on their calendar through the nav, with no page
- * load. The host creates a guest-list event, which refuses the uninvited
+ * load. The header shows the guest signed in on the event and on the
+ * calendar, and pulse-api's session probe runs once across the two. The host creates a guest-list event, which refuses the uninvited
  * guest's RSVP and hides its list, and a private event, which the guest cannot
  * open.
  *
@@ -97,6 +99,24 @@ async function pulseWrite(
   });
   flow.recordRequest(method, url, response.status());
   return response;
+}
+
+/** The recorded line of pulse-api's session probe, any status. */
+const SESSION_PROBE = "GET pulse-api /api/auth/session ";
+
+/**
+ * Waits for the header to show the signed-in person's controls, then checks
+ * the sign-in button has gone: `where` names the page in the checks.
+ */
+async function headerSignedIn(flow: Flow, page: Page, where: string): Promise<void> {
+  const header = page.locator("header");
+  await expect(header.getByRole("button", { name: "Create new event" })).toBeVisible();
+  await expect(avatarTrigger(page)).toBeVisible();
+  flow.check(
+    `guest: the header on ${where} has no sign-in button`,
+    0,
+    await header.getByRole("button", { name: "Continue with musubi" }).count(),
+  );
 }
 
 /** True when `response` answers `method` on exactly `url`, its query string aside. */
@@ -212,6 +232,12 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
   );
   await exploreLayout(flow, guestPage, "guest");
   await signInToPulse(flow, guestPage, "guest", "stay");
+  await flow.step("guest: a deep link before onboarding goes to /welcome", async () => {
+    // The onboarding gate runs on every page, so a cold load of the event
+    // sends a guest who has not finished onboarding to `/welcome` too.
+    await guestPage.goto(`${ORIGINS.pulseWeb}/events/${eventId}`);
+    await expect(guestPage).toHaveURL(`${ORIGINS.pulseWeb}/welcome`);
+  });
   await walkPulseOnboarding(flow, guestPage, PEOPLE.pulseGuest);
 
   const hostAccount = accountIdFor(PEOPLE.pulseHost.handle);
@@ -227,6 +253,10 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
 
   const guestButton = (name: string) => guestPage.getByRole("button", { name });
 
+  // From here to the calendar, one page load: the event's. The router moves
+  // the guest everywhere else, so the session is probed once.
+  const probesBefore = flow.count(SESSION_PROBE);
+
   const exposure = await flow.step("guest: RSVP going", async () => {
     // The page sends the ping from an effect once the event loads, and waits
     // for nothing, so the flow waits for its answer.
@@ -235,6 +265,7 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     );
     await guestPage.goto(`${ORIGINS.pulseWeb}/events/${eventId}?source=whatsapp`);
     await expect(guestPage.getByRole("heading", { name: EVENT_TITLE })).toBeVisible();
+    await headerSignedIn(flow, guestPage, "the event");
     const pinged = (await ping).status();
     await expect(guestPage.getByText("Free", { exact: true })).toBeVisible();
     for (const name of ["I'm going", "Maybe", "Can't make it"]) {
@@ -304,9 +335,15 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     for (const part of ["NOV", "20", "FRI"]) {
       await expect(guestPage.getByText(part, { exact: true }), `rail "${part}"`).toBeVisible();
     }
+    await headerSignedIn(flow, guestPage, "the calendar");
     return status;
   });
   flow.check("guest: GET /events/calendar status", 200, calendar);
+  flow.check(
+    "guest: one session probe from the event's page load to the calendar",
+    1,
+    flow.count(SESSION_PROBE) - probesBefore,
+  );
 
   const guestListId = await flow.step("host: create a guest-list event", () =>
     createThroughForm(

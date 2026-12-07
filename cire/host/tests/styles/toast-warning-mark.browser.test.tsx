@@ -1,6 +1,6 @@
 import { contrastRatio } from "@cire/theme";
 import { resetToasts, toast, Toaster } from "@shared/toast";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 

@@ -1,5 +1,5 @@
 import { EXIT_MS, resetToasts, toast, Toaster, toasts } from "@shared/toast";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 

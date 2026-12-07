@@ -5,7 +5,7 @@
  * dialog asked first. Then a shot of it, for the walk at 320px and 768px.
  */
 
-import { within } from "@solidjs/testing-library";
+import { within } from "@tools/solid-testing";
 import { expect, vi } from "vitest";
 import { page } from "vitest/browser";
 

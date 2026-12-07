@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
-import { cleanup, render as _baseRender, waitFor } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 // Stable params for every render — the page uses `useParams<{id}>()`.
-// `wrapRouter` mounts a MemoryRouter that doesn't drive a specific path,
+// `renderRouted` mounts the page on a catch-all route, which has no `:id`,
 // so we mock @solidjs/router here to inject the event id and a mutable
 // `useSearchParams` stub that the source-attribution tests configure.
 const mockSearchParams: Record<string, string | undefined> = {};
@@ -80,8 +79,7 @@ vi.mock("../../src/lib/api", () => ({
 
 import { EventDetailPage } from "../../src/routes/events/[id]";
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 function makeEvent(overrides: Partial<EventShape>): EventShape {
   return {

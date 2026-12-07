@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { Notice, type NoticeSize } from "@shared/ui/ui/notice";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import Note from "../src/note";

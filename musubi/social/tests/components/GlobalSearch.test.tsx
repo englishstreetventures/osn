@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 
 import { GraphClientError } from "@osn/client";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the API clients before importing the component under test so its
@@ -45,14 +45,12 @@ const results = (
 ) => ({ people, organisations });
 
 function renderSearch() {
-  return render(() => (
-    <MemoryRouter>
-      <Route path="/" component={() => <GlobalSearch />} />
-      {/* Landing marker: MemoryRouter never touches window.location, so a
-          rendered destination is how we observe that navigation happened. */}
-      <Route path="/organisations/:handle" component={() => <p>org detail</p>} />
-    </MemoryRouter>
-  ));
+  return renderAt("/", [
+    { path: "/", component: () => <GlobalSearch /> },
+    // Landing marker: the in-memory router never touches window.location, so
+    // a rendered destination is how we observe that navigation happened.
+    { path: "/organisations/:handle", component: () => <p>org detail</p> },
+  ]);
 }
 
 /** Types into the combobox and lets the debounce timer fire. */

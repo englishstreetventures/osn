@@ -1,6 +1,6 @@
 import { derivePalette, PALETTE_PRESET_KEYS } from "@cire/theme";
 import DietaryPresets from "@cire/ui/dietary-presets";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";

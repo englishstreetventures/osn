@@ -22,7 +22,7 @@
  * never against a custom property's raw text.
  */
 
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { cdp, commands } from "vitest/browser";

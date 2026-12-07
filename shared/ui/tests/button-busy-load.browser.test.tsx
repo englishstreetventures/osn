@@ -15,7 +15,7 @@
  * arrives, and when its fetch starts are checked on the first run only.
  */
 
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { expect, it } from "vitest";
 
 import { Button } from "../src/ui/button";

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthContext } from "@osn/client/solid";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -199,20 +199,24 @@ describe("Turnstile sitekey and product name reach every ceremony call site", ()
   });
 
   it("passes both to the shell's <SignIn /> and <Register /> dialogs", async () => {
-    const result = render(() => (
-      <AuthContext.Provider value={signedOutAuth()}>
-        <MemoryRouter>
-          <Route
-            path="*"
-            component={() => (
-              <ShellDialogsProvider>
-                <Sidebar />
-              </ShellDialogsProvider>
-            )}
-          />
-        </MemoryRouter>
-      </AuthContext.Provider>
-    ));
+    const result = renderAt(
+      "/",
+      [
+        {
+          path: "*",
+          component: () => (
+            <ShellDialogsProvider>
+              <Sidebar />
+            </ShellDialogsProvider>
+          ),
+        },
+      ],
+      {
+        wrapper: (props) => (
+          <AuthContext.Provider value={signedOutAuth()}>{props.children}</AuthContext.Provider>
+        ),
+      },
+    );
 
     fireEvent.click(result.getByText("Sign in"));
     await waitFor(() => expect(captured.signIn.length).toBeGreaterThan(0));

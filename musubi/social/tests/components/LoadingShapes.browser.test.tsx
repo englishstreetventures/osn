@@ -1,6 +1,6 @@
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import type { Component } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -140,17 +140,13 @@ function authValue() {
   };
 }
 
-function renderAt(path: string, route: string, component: Component) {
-  const history = createMemoryHistory();
-  history.set({ value: path });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
-    <AuthContext.Provider value={authValue() as any}>
-      <MemoryRouter history={history}>
-        <Route path={route} component={component} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+function mountAt(path: string, route: string, component: Component) {
+  renderAt(path, [{ path: route, component }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mocked AuthContext
+      <AuthContext.Provider value={authValue() as any}>{props.children}</AuthContext.Provider>
+    ),
+  });
 }
 
 /** The blocks a reader would see: a block hidden at this width takes no box. */
@@ -214,7 +210,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Connections: one connection row", async () => {
-    renderAt("/connections", "/connections", ConnectionsPage);
+    mountAt("/connections", "/connections", ConnectionsPage);
     const region = await busyRegion(1);
     await page.screenshot({ path: `${SHOTS}/connections-${width}.png` });
     const height = await land(
@@ -227,7 +223,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Discover: one suggestion card", async () => {
-    renderAt("/discover", "/discover", DiscoverPage);
+    mountAt("/discover", "/discover", DiscoverPage);
     const region = await busyRegion(1);
     await page.screenshot({ path: `${SHOTS}/discover-${width}.png` });
     const suggestion = (handle: string, displayName: string) => ({
@@ -247,7 +243,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Organisations: one organisation card", async () => {
-    renderAt("/organisations", "/organisations", OrganisationsPage);
+    mountAt("/organisations", "/organisations", OrganisationsPage);
     const region = await busyRegion(1);
     await page.screenshot({ path: `${SHOTS}/organisations-${width}.png` });
     const org = (handle: string, name: string) => ({
@@ -266,7 +262,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("an organisation: its head, then one member row", async () => {
-    renderAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
+    mountAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
     await busyRegion(2);
     // Read by an admin, so a member's row carries Remove.
     reads.release("org", {
@@ -289,7 +285,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("an organisation read by a plain member: a row with no Remove", async () => {
-    renderAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
+    mountAt("/organisations/acme", "/organisations/:handle", OrgDetailPage);
     await busyRegion(2);
     reads.release("org", {
       organisation: { handle: "acme", name: "Acme Inc", avatarUrl: null, description: null },
@@ -308,7 +304,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   });
 
   it("Settings → Connected apps: the section's code, then its one app", async () => {
-    renderAt("/settings#apps", "/settings", SettingsPage);
+    mountAt("/settings#apps", "/settings", SettingsPage);
     // While the section's code loads, the Suspense fallback's own wrapper is
     // the busy region, and goes with it.
     const fallback = await busyRegion(1);
@@ -347,7 +343,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   // here: the fallback's blocks against the view's head and placeholder, and
   // that placeholder against the row that lands.
   it("Settings → Security: the section's code, then its views, then one passkey", async () => {
-    renderAt("/settings#security", "/settings", SettingsPage);
+    mountAt("/settings#security", "/settings", SettingsPage);
     const fallback = await busyRegion(2);
     const [headBlock, rowBlock] = shownBlocks(fallback).map(
       (b) => b.getBoundingClientRect().height,
@@ -391,7 +387,7 @@ describe.each([320, 1440])("loading placeholders at %ipx", (width) => {
   // This device's row ends in its tag, not in buttons, so below `md` it is
   // shorter than a row with a Sign out; its placeholder is too.
   it("Settings → Security: the session list's placeholder, then this device's row", async () => {
-    renderAt("/settings#security", "/settings", SettingsPage);
+    mountAt("/settings#security", "/settings", SettingsPage);
     await waitFor(() => expect(reads.held("security-chunk")).toBe(true));
     reads.release("security-chunk", true);
     await screen.findByRole("heading", { name: "Active sessions" });
@@ -420,7 +416,7 @@ describe.each([390, 1440])("the deletion flow's step 2 placeholder at %ipx", (wi
   });
 
   it("holds the Delete everything card, the gap and an app's name", async () => {
-    renderAt("/settings/delete-account", "/settings/delete-account", DeleteAccountPage);
+    mountAt("/settings/delete-account", "/settings/delete-account", DeleteAccountPage);
     screen.getByRole("button", { name: "Continue" }).click();
     const region = await busyRegion(4);
     await page.screenshot({ path: `${SHOTS}/delete-account-step-2-${width}.png` });

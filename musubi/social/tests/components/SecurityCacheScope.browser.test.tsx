@@ -1,7 +1,7 @@
 import type { OsnAuthRuntime, OsnAuthService, Session, SessionChange } from "@osn/client";
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
 import { Effect } from "effect";
 import { createSignal, Show } from "solid-js";
 import { afterEach, expect, it, vi } from "vitest";

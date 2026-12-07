@@ -2,7 +2,7 @@ import { contrastRatio } from "@cire/theme";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 

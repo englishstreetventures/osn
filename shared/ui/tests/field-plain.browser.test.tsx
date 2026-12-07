@@ -10,7 +10,7 @@
  * are the default's own. `field-default.browser.test.tsx` holds the default.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 

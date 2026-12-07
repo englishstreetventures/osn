@@ -1,4 +1,4 @@
-import { render, cleanup, fireEvent } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent } from "@tools/solid-testing";
 import { batch, createSignal } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 

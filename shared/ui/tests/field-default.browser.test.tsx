@@ -15,7 +15,7 @@
  * save, the error's danger colour and alert role, and a hidden label's box.
  */
 
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 
 import { Field, Fieldset } from "../src/ui/field";

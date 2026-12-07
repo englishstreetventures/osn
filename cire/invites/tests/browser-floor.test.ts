@@ -56,6 +56,7 @@ const BUILD_ONLY: ReadonlyMap<string, string> = new Map([
   ],
   ["@shared/dev-urls", "read by `astro.config.mjs` for the dev server's port"],
   ["@shared/typescript-config", "tsconfig presets, no code"],
+  ["@tools/solid-testing", "the Solid test helper: only `tests/` imports it"],
 ]);
 
 /** What the walk must find; a change to the graph is a change to this list. */

@@ -7,7 +7,7 @@
  * below is made against computed style and layout in real Chromium.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 

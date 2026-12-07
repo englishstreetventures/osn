@@ -142,8 +142,8 @@
         "@cire/build-tools": "workspace:*",
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
         "@testing-library/jest-dom": "^7.0.1",
+        "@tools/solid-testing": "workspace:*",
         "@vitest/browser-playwright": "5.1.2",
         "happy-dom": "^21.0.4",
         "playwright": "1.64.1",
@@ -207,7 +207,7 @@
         "@cire/build-tools": "workspace:*",
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "@vitest/browser-playwright": "5.1.2",
         "jsdom": "^30.0.1",
         "playwright": "1.64.1",
@@ -236,7 +236,7 @@
         "@astrojs/ts-content-mapper": "0.2.0",
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "happy-dom": "^21.0.4",
         "typescript": "7.1.0-beta",
         "vite-plugin-solid": "^2.11.14",
@@ -267,9 +267,9 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
         "@tailwindcss/vite": "^4.3.3",
         "@testing-library/jest-dom": "^7.0.1",
+        "@tools/solid-testing": "workspace:*",
         "@vitest/browser-playwright": "5.1.2",
         "astro": "7.4.12",
         "happy-dom": "^21.0.4",
@@ -306,8 +306,8 @@
         "@cire/build-tools": "workspace:*",
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
         "@testing-library/jest-dom": "^7.0.1",
+        "@tools/solid-testing": "workspace:*",
         "@vitest/browser-playwright": "5.1.2",
         "happy-dom": "^21.0.4",
         "playwright": "1.64.1",
@@ -394,7 +394,7 @@
         "@shared/color": "workspace:*",
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "@vitest/browser-playwright": "5.1.2",
         "@vitest/coverage-istanbul": "5.1.2",
         "effect": "4.1.7",
@@ -449,7 +449,7 @@
       },
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "happy-dom": "^21.0.4",
         "solid-js": "^1.9.18",
         "vite": "8.3.8",
@@ -574,7 +574,7 @@
         "@astrojs/ts-content-mapper": "0.2.0",
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "jsdom": "^30.0.1",
         "typescript": "7.1.0-beta",
         "vite-plugin-solid": "^2.11.14",
@@ -605,8 +605,8 @@
       "devDependencies": {
         "@shared/dev-urls": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
         "@testing-library/jest-dom": "^7.0.1",
+        "@tools/solid-testing": "workspace:*",
         "@types/leaflet": "^1.9.22",
         "@vitest/browser-playwright": "5.1.2",
         "@vitest/coverage-istanbul": "5.1.2",
@@ -834,7 +834,7 @@
       "version": "0.2.18",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "happy-dom": "^21.0.4",
         "solid-js": "^1.9.18",
         "vite": "8.3.8",
@@ -853,7 +853,7 @@
       "version": "0.3.9",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "happy-dom": "^21.0.4",
         "solid-js": "^1.9.18",
         "vite": "8.3.8",
@@ -869,7 +869,7 @@
       "version": "0.3.19",
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
+        "@tools/solid-testing": "workspace:*",
         "happy-dom": "^21.0.4",
         "solid-js": "^1.9.18",
         "vite": "8.3.8",
@@ -903,9 +903,9 @@
       "devDependencies": {
         "@shared/design-tokens": "workspace:*",
         "@shared/typescript-config": "workspace:*",
-        "@solidjs/testing-library": "^0.8.10",
         "@tailwindcss/vite": "^4.3.3",
         "@testing-library/jest-dom": "^7.0.1",
+        "@tools/solid-testing": "workspace:*",
         "@vitest/browser-playwright": "5.1.2",
         "happy-dom": "^21.0.4",
         "playwright": "1.64.1",
@@ -997,6 +997,26 @@
       "devDependencies": {
         "@shared/typescript-config": "workspace:*",
         "typescript": "7.1.0-beta",
+      },
+    },
+    "tools/solid-testing": {
+      "name": "@tools/solid-testing",
+      "version": "0.0.0",
+      "dependencies": {
+        "@testing-library/dom": "^10.4.1",
+      },
+      "devDependencies": {
+        "@shared/typescript-config": "workspace:*",
+        "@solidjs/router": "^1.0.1",
+        "happy-dom": "^21.0.4",
+        "solid-js": "^1.9.18",
+        "vite": "8.3.8",
+        "vite-plugin-solid": "^2.11.14",
+        "vitest": "5.1.2",
+      },
+      "peerDependencies": {
+        "@solidjs/router": "^1.0.1",
+        "solid-js": "^1.9.18",
       },
     },
     "tools/stryker": {
@@ -1972,8 +1992,6 @@
 
     "@solidjs/start": ["@solidjs/start@2.1.0", "", { "dependencies": { "@babel/core": "^7.29.7", "@babel/traverse": "^7.29.7", "@babel/types": "^7.29.7", "@jridgewell/trace-mapping": "^0.3.31", "@solidjs/meta": "^0.29.4", "@types/babel__traverse": "^7.28.0", "@types/micromatch": "^4.0.10", "cookie-es": "^3.1.1", "defu": "^6.1.7", "error-stack-parser-es": "^2.0.1", "fast-glob": "^3.3.3", "h3": "^2.0.1-rc.26", "html-to-image": "^1.11.13", "micromatch": "^4.0.8", "oxc-parser": "^0.141.0", "path-to-regexp": "^8.4.2", "pathe": "^2.0.3", "radix3": "^1.1.2", "seroval": "^1.6.11", "seroval-plugins": "^1.6.11", "shiki": "^4.3.1", "srvx": "^0.12.4", "terracotta": "^1.2.4", "vite-plugin-solid": "^2.11.13" }, "peerDependencies": { "@solidjs/router": ">=0.16.0 <2.0.0-0", "solid-js": "^1.9.15", "vite": "^8 || ^9" }, "optionalPeers": ["@solidjs/router"] }, "sha512-WxYkBPmjnrP30ODWLui8QVPki80puvsKZ5jOmy0m/t7mZsmhY0IBHpra8n+UQoMFgvvJkaAJS+DJqPFzmoKf+Q=="],
 
-    "@solidjs/testing-library": ["@solidjs/testing-library@0.8.10", "", { "dependencies": { "@testing-library/dom": "^10.4.0" }, "peerDependencies": { "@solidjs/router": ">=0.9.0", "solid-js": ">=1.0.0" }, "optionalPeers": ["@solidjs/router"] }, "sha512-qdeuIerwyq7oQTIrrKvV0aL9aFeuwTd86VYD3afdq5HYEwoox1OBTJy4y8A3TFZr8oAR0nujYgCzY/8wgHGfeQ=="],
-
     "@speed-highlight/core": ["@speed-highlight/core@1.2.15", "", {}, "sha512-BMq1K3DsElxDWawkX6eLg9+CKJrTVGCBAWVuHXVUV2u0s2711qiChLSId6ikYPfxhdYocLNt3wWwSvDiTvFabw=="],
 
     "@stricli/core": ["@stricli/core@1.3.0", "", {}, "sha512-LnBe2HntygaLDU5trtjiC3J4C/YkmIZuM0XB52IF4qaLqJH09kgD1fnZiS2gaYUnt0nAN2a+1b4PSOBcfPrN4Q=="],
@@ -2041,6 +2059,8 @@
     "@tools/oxlint-house": ["@tools/oxlint-house@workspace:tools/oxlint/house"],
 
     "@tools/pr-metrics": ["@tools/pr-metrics@workspace:tools/pr-metrics"],
+
+    "@tools/solid-testing": ["@tools/solid-testing@workspace:tools/solid-testing"],
 
     "@tools/stryker": ["@tools/stryker@workspace:tools/stryker"],
 
@@ -3337,6 +3357,8 @@
     "@testing-library/dom/aria-query": ["aria-query@5.3.0", "", { "dependencies": { "dequal": "^2.0.3" } }, "sha512-b0P0sZPKtyu8HkeRAfCq0IfURZK+SuwMjY1UXGBU27wpAiTwQAIlq56IbIO+ytk/JjS1fMR14ee5WBBfKi5J6A=="],
 
     "@testing-library/dom/dom-accessibility-api": ["dom-accessibility-api@0.5.16", "", {}, "sha512-X7BJ2yElsnOJ30pZF4uIIDfBEVgF4XEBxL9Bxhy6dnrm5hkzqmsWHGTiHqRiITNhMyFLyAiWndIJP7Z1NTteDg=="],
+
+    "@tools/solid-testing/vite-plugin-solid": ["vite-plugin-solid@2.11.16", "", { "dependencies": { "@babel/core": "^7.23.3", "@types/babel__core": "^7.20.4", "babel-preset-solid": "^1.8.4", "merge-anything": "^5.1.7", "solid-refresh": "^0.6.3", "vitefu": "^1.1.1" }, "peerDependencies": { "@testing-library/jest-dom": "^5.16.6 || ^5.17.0 || ^6.0.0 || ^7.0.0", "solid-js": "^1.7.2", "vite": "^3.0.0 || ^4.0.0 || ^5.0.0 || ^6.0.0 || ^7.0.0 || ^8.0.0 || ^9.0.0" }, "optionalPeers": ["@testing-library/jest-dom"] }, "sha512-qguFUmqY2ICuoGHrZjm+cWpvKkqVyWDMptipC/BIEGr9q6wEzwTWYOjM9pEWJ+yoTuF6T5OpysI2Okdy7rsVlQ=="],
 
     "@types/babel__core/@babel/parser": ["@babel/parser@7.29.2", "", { "dependencies": { "@babel/types": "^7.29.0" }, "bin": "./bin/babel-parser.js" }, "sha512-4GgRzy/+fsBa72/RZVJmGKPmZu9Byn8o4MoLpmNe1m8ZfYnz5emHLQz3U4gLud6Zwl0RZIcgiLD7Uq7ySFuDLA=="],
 

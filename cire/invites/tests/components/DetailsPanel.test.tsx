@@ -1,4 +1,4 @@
-import { render, cleanup } from "@solidjs/testing-library";
+import { render, cleanup } from "@tools/solid-testing";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
 import { DetailsPanel } from "../../src/components/DetailsPanel";

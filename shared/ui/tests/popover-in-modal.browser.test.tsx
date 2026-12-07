@@ -21,7 +21,7 @@
  * invisible.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";

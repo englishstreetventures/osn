@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -103,11 +103,7 @@ function Page() {
 }
 
 function renderApp() {
-  return render(() => (
-    <MemoryRouter root={Layout}>
-      <Route path="/" component={Page} />
-    </MemoryRouter>
-  ));
+  return renderAt("/", [{ path: "/", component: Page }], { root: Layout });
 }
 
 const main = () => document.querySelector("main")!.getBoundingClientRect();

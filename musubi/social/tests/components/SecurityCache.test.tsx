@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { OsnApiError, type PasskeySummary, type SessionSummary } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createRoot, createSignal, Show } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 

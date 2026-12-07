@@ -1,7 +1,7 @@
 import { PALETTE_PRESET_KEYS, SECTION_TONES, sectionToneVars, WCAG_TEXT_MIN } from "@cire/theme";
 import legalLayout from "@cire/ui/legal-layout.astro?raw";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
-import { cleanup, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, render, screen, within } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 

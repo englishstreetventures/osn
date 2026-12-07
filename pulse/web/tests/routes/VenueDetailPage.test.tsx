@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, render as _baseRender } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 vi.mock("@solidjs/router", async () => {
   const actual = await vi.importActual<typeof import("@solidjs/router")>("@solidjs/router");
@@ -30,8 +29,7 @@ vi.mock("../../src/lib/venues", async () => {
 
 import { VenueDetailPage } from "../../src/routes/venues/[orgHandle]/[venueHandle]";
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 const VENUE = {
   id: "ven_pf",

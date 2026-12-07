@@ -1,6 +1,6 @@
 import { PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
 import { toast } from "@shared/toast";
-import { render, cleanup, fireEvent, screen, waitFor, within } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
 import { createSignal, Show } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 

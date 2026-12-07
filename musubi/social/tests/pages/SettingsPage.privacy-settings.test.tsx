@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -120,16 +120,12 @@ function renderSettings(tab: Tab) {
     maxProfiles: () => 5,
     activeProfileId: () => null,
   };
-  const history = createMemoryHistory();
-  history.set({ value: `/settings#${tab}` });
-  render(() => (
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext Settings reads
-    <AuthContext.Provider value={auth as any}>
-      <MemoryRouter history={history}>
-        <Route path="/settings" component={SettingsPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt(`/settings#${tab}`, [{ path: "/settings", component: SettingsPage }], {
+    wrapper: (props) => (
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the slice of AuthContext Settings reads
+      <AuthContext.Provider value={auth as any}>{props.children}</AuthContext.Provider>
+    ),
+  });
 }
 
 afterEach(() => cleanup());

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import "@testing-library/jest-dom/vitest";
 import { CONTROL_HEIGHT } from "@shared/ui/ui/control";
-import { cleanup, fireEvent, render } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buttonLook } from "../src/button";

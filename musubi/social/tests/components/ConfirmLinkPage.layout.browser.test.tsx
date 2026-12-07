@@ -29,7 +29,7 @@
  */
 
 import { ConfirmLinkPage, type ConfirmOutcome } from "@osn/auth-ui/ConfirmLinkPage";
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 import { page } from "vitest/browser";
 

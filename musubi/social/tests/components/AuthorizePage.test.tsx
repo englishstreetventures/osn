@@ -2,8 +2,8 @@
 import { storedWait, writeStoredWait } from "@osn/auth-ui/pending-recovery";
 import { AuthorizeError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mock the authorize client before importing the page so the page's
@@ -158,15 +158,11 @@ function authProvider() {
 }
 
 function renderPage(search = `?request=${REQUEST_ID}`) {
-  const history = createMemoryHistory();
-  history.set({ value: `/authorize${search}` });
-  return render(() => (
-    <AuthContext.Provider value={authProvider()}>
-      <MemoryRouter history={history}>
-        <Route path="/authorize" component={AuthorizePage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  return renderAt(`/authorize${search}`, [{ path: "/authorize", component: AuthorizePage }], {
+    wrapper: (props) => (
+      <AuthContext.Provider value={authProvider()}>{props.children}</AuthContext.Provider>
+    ),
+  });
 }
 
 let assign: ReturnType<typeof vi.fn>;

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, screen } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, expect, it, vi } from "vitest";
 
 /**
@@ -60,11 +60,9 @@ import { Layout } from "../src/App";
 afterEach(() => cleanup());
 
 it("holds the window's place while its code loads, and says to reload if it fails", async () => {
-  render(() => (
-    <MemoryRouter root={Layout}>
-      <Route path="/" component={() => <p data-testid="page">Connections</p>} />
-    </MemoryRouter>
-  ));
+  renderAt("/", [{ path: "/", component: () => <p data-testid="page">Connections</p> }], {
+    root: Layout,
+  });
   const heading = await screen.findByRole("heading", { name: "Your account is set to be deleted" });
   expect(heading.closest("[aria-busy='true']")).not.toBeNull();
   expect(screen.queryByRole("alert")).toBeNull();

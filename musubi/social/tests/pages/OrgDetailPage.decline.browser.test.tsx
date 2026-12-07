@@ -1,6 +1,6 @@
 import { OrgClientError } from "@osn/client";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -129,13 +129,11 @@ async function painted() {
 
 async function open(width: number, height: number) {
   await atViewport(width, height);
-  const history = createMemoryHistory();
-  history.set({ value: "/organisations/acmeclimbing?decline=1" });
-  render(() => (
-    <MemoryRouter history={history} root={Layout}>
-      <Route path="/organisations/:handle" component={OrgDetailPage} />
-    </MemoryRouter>
-  ));
+  renderAt(
+    "/organisations/acmeclimbing?decline=1",
+    [{ path: "/organisations/:handle", component: OrgDetailPage }],
+    { root: Layout },
+  );
   await (width < 768 ? topBarChunks() : railChunks());
   await screen.findByRole("heading", { name: "This organisation passed to you" });
   await screen.findByText("@carol");

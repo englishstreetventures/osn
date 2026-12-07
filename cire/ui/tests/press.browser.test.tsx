@@ -17,7 +17,7 @@
  * `__screenshots__/` beside this file.
  */
 
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal, type JSX, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page } from "vitest/browser";

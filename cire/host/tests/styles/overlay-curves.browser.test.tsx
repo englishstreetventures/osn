@@ -1,6 +1,6 @@
 import { Modal } from "@shared/ui/ui/modal";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";

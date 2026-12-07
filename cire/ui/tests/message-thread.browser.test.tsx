@@ -15,7 +15,7 @@
  * alone, and that ring drawn whole once the button has arrived.
  */
 
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
 import { createSignal, Suspense, type JSX } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";

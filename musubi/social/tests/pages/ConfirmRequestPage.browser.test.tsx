@@ -1,6 +1,6 @@
 import { StepUpError } from "@osn/client";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -142,13 +142,9 @@ async function painted() {
 
 async function open(viewport: Viewport) {
   await atViewport(viewport);
-  const history = createMemoryHistory();
-  history.set({ value: "/confirm/req_1" });
-  render(() => (
-    <MemoryRouter history={history} root={Layout}>
-      <Route path="/confirm/:requestId" component={ConfirmRequestPage} />
-    </MemoryRouter>
-  ));
+  renderAt("/confirm/req_1", [{ path: "/confirm/:requestId", component: ConfirmRequestPage }], {
+    root: Layout,
+  });
   await (viewport.width < 768 ? topBarChunks() : railChunks());
   expect(await screen.findByRole("heading", { name: "Confirm a request" })).toBeTruthy();
 }

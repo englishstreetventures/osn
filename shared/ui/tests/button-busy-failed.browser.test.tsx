@@ -16,7 +16,7 @@
  * checked on the first run only.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { commands } from "vitest/browser";
 

@@ -1,11 +1,10 @@
-import { render as _baseRender, cleanup } from "@solidjs/testing-library";
+import { cleanup } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
 // @vitest-environment happy-dom
-import type { JSX } from "solid-js";
 import { vi, describe, it, expect, afterEach, beforeEach } from "vitest";
 
 import { authState, fakeSession } from "../helpers/auth";
-import { wrapRouter } from "../helpers/router";
+import { renderRouted } from "../helpers/router";
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { rpAuthSolidMock } = await import("../helpers/auth");
@@ -20,8 +19,7 @@ vi.mock("@shared/toast", async () => {
 // Must import AFTER mocks are set up
 const { ExploreNav } = await import("../../src/explore/ExploreNav");
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 describe("ExploreNav — unauthenticated", () => {
   beforeEach(() => {

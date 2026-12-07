@@ -1,5 +1,5 @@
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -142,19 +142,21 @@ it("draws the rail with its Sign in held back when the dialogs fail to load; a l
   // of the first run makes the first run's checks.
   const first = !task.result?.repeatCount;
   await page.viewport(1440, 900);
-  render(() => (
-    <MemoryRouter root={Layout}>
-      <Route
-        path="/"
-        component={() => (
+  renderAt(
+    "/",
+    [
+      {
+        path: "/",
+        component: () => (
           <main class="mx-auto w-full max-w-2xl px-4 py-6 md:px-8 md:py-8">
             <h1>Discover</h1>
             <SignedOutNote>Sign in to discover people.</SignedOutNote>
           </main>
-        )}
-      />
-    </MemoryRouter>
-  ));
+        ),
+      },
+    ],
+    { root: Layout },
+  );
 
   // The rail waits for its own chunk alone, so it loads either way. The
   // dialogs' chunk cannot arrive on the first run; a later run finds it in

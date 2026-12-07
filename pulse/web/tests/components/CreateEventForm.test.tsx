@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, screen } from "@tools/solid-testing";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { CreateEventForm } from "../../src/components/CreateEventForm";

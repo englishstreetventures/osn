@@ -1,5 +1,5 @@
 // oxlint-disable vitest/expect-expect -- a picture tool, not a test: it asserts nothing, and runs only when asked.
-import { cleanup } from "@solidjs/testing-library";
+import { cleanup } from "@tools/solid-testing";
 import { afterEach, beforeAll, describe, it, vi } from "vitest";
 import { page } from "vitest/browser";
 

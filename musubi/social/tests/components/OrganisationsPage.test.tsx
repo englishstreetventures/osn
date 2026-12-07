@@ -2,8 +2,8 @@
 import { AuthExpiredError, OrgClientError } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
 import { toast } from "@shared/toast";
-import { MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
+import { cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -48,13 +48,11 @@ function authedProvider() {
 }
 
 async function submitCreate() {
-  render(() => (
-    <AuthContext.Provider value={authedProvider()}>
-      <MemoryRouter>
-        <Route path="/" component={OrganisationsPage} />
-      </MemoryRouter>
-    </AuthContext.Provider>
-  ));
+  renderAt("/", [{ path: "/", component: OrganisationsPage }], {
+    wrapper: (props) => (
+      <AuthContext.Provider value={authedProvider()}>{props.children}</AuthContext.Provider>
+    ),
+  });
   fireEvent.click(await screen.findByRole("button", { name: "Create" }));
   fireEvent.input(await screen.findByLabelText("Handle"), { target: { value: "acme" } });
   fireEvent.input(screen.getByLabelText("Name"), { target: { value: "Acme" } });

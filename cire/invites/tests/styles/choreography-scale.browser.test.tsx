@@ -15,7 +15,7 @@
  * curves are read off the root's `--ease-out` and `--ease-in-out`, so the
  * tokens decide them, not this file.
  */
-import { render } from "@solidjs/testing-library";
+import { render } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 

@@ -10,7 +10,7 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { proseLinkClass } from "@cire/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";

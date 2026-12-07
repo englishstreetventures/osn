@@ -1,4 +1,4 @@
-import { render, cleanup, fireEvent, within } from "@solidjs/testing-library";
+import { render, cleanup, fireEvent, within } from "@tools/solid-testing";
 import { describe, it, expect, afterEach, beforeEach, vi } from "vitest";
 
 import { MapPreview } from "../../src/components/MapPreview";

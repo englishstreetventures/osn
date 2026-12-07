@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, cleanup, screen, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, waitFor } from "@tools/solid-testing";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { TurnstileWidget, turnstileEnabled } from "../src/TurnstileWidget";

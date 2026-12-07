@@ -41,7 +41,7 @@
     "@shared/color": "workspace:*",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "@solidjs/testing-library": "^0.8.10",
+    "@tools/solid-testing": "workspace:*",
     "@vitest/browser-playwright": "5.1.2",
     "@vitest/coverage-istanbul": "5.1.2",
     "effect": "4.1.7",

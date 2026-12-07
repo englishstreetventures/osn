@@ -1,9 +1,8 @@
 // @vitest-environment happy-dom
-import { cleanup, fireEvent, render as _baseRender, waitFor } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { wrapRouter } from "../../helpers/router";
+import { renderRouted } from "../../helpers/router";
 
 vi.mock("@shared/toast", async () => {
   const { toastMock } = await import("../../helpers/toast");
@@ -12,7 +11,7 @@ vi.mock("@shared/toast", async () => {
 import { mockToastError } from "../../helpers/toast";
 
 // Mock the navigate so the step-6 finish handler and the skip-all handler
-// can be observed without a real router push. Falls through to MemoryRouter
+// can be observed without a real router push. Falls through to the real router
 // for everything else.
 const mockNavigate = vi.fn();
 vi.mock("@solidjs/router", async () => {
@@ -41,8 +40,7 @@ vi.mock("../../../src/lib/onboarding", async () => {
 
 import { OnboardingStepper } from "../../../src/components/onboarding/OnboardingStepper";
 
-const render: typeof _baseRender = ((factory: () => JSX.Element) =>
-  _baseRender(wrapRouter(factory))) as unknown as typeof _baseRender;
+const render = renderRouted;
 
 describe("OnboardingStepper", () => {
   beforeEach(() => {

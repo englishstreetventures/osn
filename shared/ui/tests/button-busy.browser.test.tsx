@@ -12,7 +12,7 @@
  * `button-busy-load`, `button-busy-preload` and `button-busy-failed`.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { createSignal } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
 import { cdp, page, userEvent } from "vitest/browser";

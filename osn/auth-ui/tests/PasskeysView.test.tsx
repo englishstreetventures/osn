@@ -7,7 +7,7 @@ import {
   type StepUpToken,
 } from "@osn/client";
 import { toast } from "@shared/toast";
-import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
+import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
 import { createSignal, Suspense } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 

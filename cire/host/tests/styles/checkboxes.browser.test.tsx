@@ -1,6 +1,6 @@
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
-import { cleanup, render, screen } from "@solidjs/testing-library";
+import { cleanup, render, screen } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

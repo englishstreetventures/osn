@@ -9,7 +9,7 @@
  * layout that a DOM shim does not have.
  */
 
-import { render, screen } from "@solidjs/testing-library";
+import { render, screen } from "@tools/solid-testing";
 import { describe, expect, it } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

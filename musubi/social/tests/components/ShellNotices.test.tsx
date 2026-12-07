@@ -2,8 +2,8 @@
 import type { OsnAuthRuntime, OsnAuthService, Session } from "@osn/client";
 import { OsnAuth } from "@osn/client";
 import { AuthProvider, useAuth } from "@osn/client/solid";
-import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, screen, waitFor } from "@tools/solid-testing";
+import { renderAt } from "@tools/solid-testing/router";
 import { Effect } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -80,26 +80,19 @@ function fakeRuntime(): OsnAuthRuntime {
 
 /** Renders the shell's notices on `/`, and hands back the history and the auth context. */
 async function renderNotices() {
-  const history = createMemoryHistory();
-  history.set({ value: "/" });
   let auth!: ReturnType<typeof useAuth>;
-  render(() => (
-    <MemoryRouter
-      history={history}
-      root={(props) => (
-        <AuthProvider auth={fakeRuntime()}>
-          {(() => {
-            auth = useAuth();
-            return null;
-          })()}
-          <ShellNotices />
-          {props.children}
-        </AuthProvider>
-      )}
-    >
-      <Route path="*" component={() => null} />
-    </MemoryRouter>
-  ));
+  const { history } = renderAt("/", [{ path: "*", component: () => null }], {
+    root: (props) => (
+      <AuthProvider auth={fakeRuntime()}>
+        {(() => {
+          auth = useAuth();
+          return null;
+        })()}
+        <ShellNotices />
+        {props.children}
+      </AuthProvider>
+    ),
+  });
   await waitFor(() => expect(auth.session.loading).toBe(false));
   return { history, auth };
 }

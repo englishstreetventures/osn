@@ -1,5 +1,5 @@
 import { GLASS_FILL } from "@cire/ui/lib/glass";
-import { cleanup, render } from "@solidjs/testing-library";
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";

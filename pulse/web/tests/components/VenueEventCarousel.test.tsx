@@ -1,13 +1,10 @@
 // @vitest-environment happy-dom
-import { cleanup, render } from "@solidjs/testing-library";
-import type { JSX } from "solid-js";
+import { cleanup } from "@tools/solid-testing";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { VenueEventCarousel } from "../../src/components/VenueEventCarousel";
 import type { VenueEvent } from "../../src/lib/venues";
-import { wrapRouter } from "../helpers/router";
-
-const renderWithRouter = (factory: () => JSX.Element) => render(wrapRouter(factory));
+import { renderRouted } from "../helpers/router";
 
 const evt = (overrides: Partial<VenueEvent>): VenueEvent => ({
   id: "evt_1",
@@ -29,12 +26,12 @@ describe("VenueEventCarousel", () => {
   afterEach(cleanup);
 
   it("renders the empty-state copy when there are no events", () => {
-    const { getByText } = renderWithRouter(() => <VenueEventCarousel events={[]} />);
+    const { getByText } = renderRouted(() => <VenueEventCarousel events={[]} />);
     expect(getByText(/No upcoming events programmed/i)).toBeTruthy();
   });
 
   it("renders each event card with a link to its detail page", () => {
-    const { getAllByRole } = renderWithRouter(() => (
+    const { getAllByRole } = renderRouted(() => (
       <VenueEventCarousel
         events={[evt({ id: "evt_a", title: "Card A" }), evt({ id: "evt_b", title: "Card B" })]}
       />
@@ -49,7 +46,7 @@ describe("VenueEventCarousel", () => {
     // jsdom-style envs report scrollWidth === clientWidth === 0, so the
     // needsScroll signal stays false on a freshly-mounted carousel —
     // exactly the condition under which the chevrons should hide.
-    const { queryByLabelText } = renderWithRouter(() => (
+    const { queryByLabelText } = renderRouted(() => (
       <VenueEventCarousel events={[evt({})]} heading="Programme" />
     ));
     expect(queryByLabelText(/Scroll programme left/i)).toBeNull();
