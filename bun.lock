@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.67.18",
+      "version": "0.68.0",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -69,7 +69,7 @@
     },
     "cire/db": {
       "name": "@cire/db",
-      "version": "0.45.12",
+      "version": "0.45.13",
       "dependencies": {
         "drizzle-orm": "1.0.0-rc.5",
         "effect": "4.1.7",
@@ -110,7 +110,7 @@
     },
     "cire/host": {
       "name": "@cire/host",
-      "version": "0.62.13",
+      "version": "0.63.0",
       "dependencies": {
         "@astrojs/solid-js": "7.1.6",
         "@cire/dietary": "workspace:*",
@@ -376,7 +376,7 @@
     },
     "musubi/social": {
       "name": "@musubi/social",
-      "version": "0.35.2",
+      "version": "0.35.3",
       "dependencies": {
         "@osn/auth-ui": "workspace:*",
         "@osn/client": "workspace:*",
@@ -408,7 +408,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.61.0",
+      "version": "3.61.1",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -479,7 +479,7 @@
     },
     "osn/db": {
       "name": "@osn/db",
-      "version": "0.32.0",
+      "version": "0.32.1",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -497,7 +497,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.13",
+      "version": "0.30.14",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -526,7 +526,7 @@
     },
     "pulse/db": {
       "name": "@pulse/db",
-      "version": "0.20.27",
+      "version": "0.20.28",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -582,7 +582,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.136",
+      "version": "0.24.137",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -619,7 +619,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.1.32",
+      "version": "0.1.33",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -655,7 +655,7 @@
     },
     "shared/crypto": {
       "name": "@shared/crypto",
-      "version": "0.17.11",
+      "version": "0.17.12",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -671,7 +671,7 @@
     },
     "shared/db-utils": {
       "name": "@shared/db-utils",
-      "version": "0.11.2",
+      "version": "0.12.0",
       "dependencies": {
         "@effect/sql-d1": "4.1.7",
         "drizzle-orm": "1.0.0-rc.5",
@@ -786,7 +786,7 @@
     },
     "shared/osn-auth-client": {
       "name": "@shared/osn-auth-client",
-      "version": "0.8.11",
+      "version": "0.8.12",
       "dependencies": {
         "@shared/crypto": "workspace:*",
         "jose": "6.2.18",
@@ -920,7 +920,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.0.154",
+      "version": "0.0.155",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
@@ -1011,7 +1011,7 @@
     },
     "zap/api": {
       "name": "@zap/api",
-      "version": "0.12.7",
+      "version": "0.12.8",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -1038,7 +1038,7 @@
     },
     "zap/db": {
       "name": "@zap/db",
-      "version": "0.7.8",
+      "version": "0.7.9",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
