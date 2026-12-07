@@ -171,6 +171,9 @@ export const CIRE_METRICS = {
   // A guest removing the links between their Musubi account and cire's guest
   // seats: each removal request, by how it ended.
   guestRemovalRequests: "cire.guest_removal.requests",
+  // An operator erasing a payout account holder's Cire data, all but the held
+  // seat: each call, by how it ended.
+  operatorErasureRequests: "cire.operator_erasure.requests",
   // osn-api's account export: each call for a person's cire section.
   accountExportRequests: "cire.account_export.requests",
   // The whole-wedding archive: each download, and what became of each file
@@ -371,6 +374,26 @@ export type GuestRemovalResult =
   | "none"
   | "confirmation_required"
   | "unavailable"
+  | "error";
+/**
+ * How an operator's call to erase a payout account holder's Cire data ended:
+ * all erased but the held seats, part erased (the operator calls again),
+ * refused for an unanswered wedding, for a profile osn-api does not know or
+ * for profiles of two accounts, refused a caller without the secret, off with
+ * no secret set, osn-api unavailable, a bad body, the record not written, or
+ * failed.
+ */
+export type OperatorErasureResult =
+  | "done"
+  | "not_finished"
+  | "open_actions"
+  | "unknown_account"
+  | "several_accounts"
+  | "unauthorised"
+  | "disabled"
+  | "unavailable"
+  | "invalid"
+  | "not_recorded"
   | "error";
 /** How osn-api's account-export call for a person's cire section ended. */
 export type AccountExportResult = "ok" | "error";
@@ -923,6 +946,7 @@ type AccountDeletionErasureAttrs = { result: AccountDeletionErasureResult };
 type AccountDeletionWeddingAttrs = { outcome: AccountDeletionWeddingOutcome };
 type AccountRemovalAttrs = { result: AccountRemovalResult };
 type GuestRemovalAttrs = { result: GuestRemovalResult };
+type OperatorErasureAttrs = { result: OperatorErasureResult };
 type AccountExportAttrs = { result: AccountExportResult };
 type WeddingArchiveDownloadAttrs = { result: WeddingArchiveDownloadResult };
 type WeddingArchiveFileAttrs = { status: WeddingArchiveFileStatus };
@@ -1464,6 +1488,13 @@ const guestRemovalRequests = createCounter<GuestRemovalAttrs>({
   unit: "{request}",
 });
 
+const operatorErasureRequests = createCounter<OperatorErasureAttrs>({
+  name: CIRE_METRICS.operatorErasureRequests,
+  description:
+    "Operators' calls to erase a payout account holder's Cire data, all but the held seat, by outcome",
+  unit: "{request}",
+});
+
 const accountExportRequests = createCounter<AccountExportAttrs>({
   name: CIRE_METRICS.accountExportRequests,
   description: "osn-api's account-export calls for a person's cire section, by outcome",
@@ -1904,6 +1935,9 @@ export const metricAccountRemoval = (result: AccountRemovalResult): void =>
 
 export const metricGuestRemoval = (result: GuestRemovalResult): void =>
   guestRemovalRequests.inc({ result });
+
+export const metricOperatorErasure = (result: OperatorErasureResult): void =>
+  operatorErasureRequests.inc({ result });
 
 export const metricAccountExport = (result: AccountExportResult): void =>
   accountExportRequests.inc({ result });

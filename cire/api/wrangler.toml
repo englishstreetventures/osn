@@ -429,6 +429,12 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 #   bunx wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production
 # Absent or shorter than 32 characters ⇒ POST /internal/revoke-organiser-sessions
 # answers 503 (disabled).
+# The operator's erasure of a payout account holder's Cire data (POST
+# /internal/erase-cire-data) takes a bearer the operator puts for one run and
+# deletes after (wiki/compliance/dsar.md, the payout-account paragraph):
+#   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production
+#   bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production
+# Absent or shorter than 32 characters ⇒ the route answers 503.
 # The ARC key-id secret (see the top-level [vars] note), only after osn-api
 # holds it:
 #   bunx wrangler secret put OSN_ARC_KID_SECRET --env production

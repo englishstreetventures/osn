@@ -217,7 +217,17 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_OPS_EMAIL",
           "OSN_ARC_KID_SECRET",
         ],
-        forbidden: ["RESEND_API_URL", "STRIPE_API_URL", "STRIPE_CONNECT_URL"],
+        // CIRE_OPERATOR_ERASURE_SECRET: the bearer for an operator's erasure of
+        // a payout account holder's Cire data, put on the Worker for one run
+        // and deleted after it. Forbidden here so a release that ships
+        // cire-api refuses while one is left behind: the route answers 503
+        // without it.
+        forbidden: [
+          "CIRE_OPERATOR_ERASURE_SECRET",
+          "RESEND_API_URL",
+          "STRIPE_API_URL",
+          "STRIPE_CONNECT_URL",
+        ],
       },
     },
   },

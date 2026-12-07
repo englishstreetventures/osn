@@ -129,6 +129,12 @@ export interface Env {
   // waiting out its 7-day TTL. A wrangler secret (`wrangler secret put
   // CIRE_INTERNAL_REVOKE_SECRET`). Absent ⇒ the endpoint is disabled (503).
   CIRE_INTERNAL_REVOKE_SECRET?: string;
+  // The bearer an operator presents to erase a payout account holder's Cire
+  // data, all but the held seat (POST /internal/erase-cire-data). The operator
+  // puts it for a run (`wrangler secret put CIRE_OPERATOR_ERASURE_SECRET`) and
+  // deletes it after. Absent or shorter than 32 characters ⇒ the route
+  // answers 503.
+  CIRE_OPERATOR_ERASURE_SECRET?: string;
   // The secret osn-api keys one of its ARC kid MACs with for that alone (a
   // wrangler secret, the SAME value osn-api holds). Set ⇒ osn-api's account
   // deletion and export calls are refused before any key fetch unless their
@@ -600,6 +606,8 @@ const handler: ExportedHandler<Env> = {
         // default limiter in createApp counts only refused callers, so osn-api,
         // holding the secret, is never limited.
         internalRevokeSecret: env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
+        // The operator's erasure route: on only while a run has put its secret.
+        operatorErasureSecret: env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
         // osn-api's ARC kids are checked under this before any key fetch.
         osnArcKidSecret: env.OSN_ARC_KID_SECRET,
         // The digest's stop links are signed with a key derived from the OIDC
