@@ -3,7 +3,10 @@
  * classes, so the column cannot hold the rule itself; this module is the rule,
  * with no dependencies, so every writer can apply it: osn-api's services
  * (through `normaliseDisplayName`), its operator run that brings names stored
- * before the rule into line, and the seeds, which write rows directly.
+ * before the rule into line, and the seeds, which write rows directly. Pulse
+ * applies it too, to the creator name it copies into each event and series
+ * (`pulse/api/src/lib/creator.ts`), and bundles this module into its Worker,
+ * so it must keep importing nothing.
  */
 
 /**

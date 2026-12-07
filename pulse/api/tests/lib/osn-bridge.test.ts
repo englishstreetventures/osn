@@ -1,0 +1,51 @@
+import { Effect } from "effect";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+// Key generation is slow under the test runner and beside the point here.
+vi.mock("@shared/crypto", () => ({
+  generateArcKeyPair: vi.fn().mockResolvedValue({
+    privateKey: {} as CryptoKey,
+    publicKey: {} as CryptoKey,
+  }),
+  exportKeyToJwk: vi.fn().mockResolvedValue('{"kty":"EC","crv":"P-256","x":"stub","y":"stub"}'),
+  getOrCreateArcToken: vi.fn().mockResolvedValue("test-arc-token"),
+}));
+
+import { notifyAppJoined, notifyAppLeft, verifyStepUp } from "../../src/lib/osn-bridge";
+
+// workerd fills `process.env` only inside a handler, so osn-api's origin is
+// read at each call: these set it after the module has loaded.
+describe("osn-bridge calls the OSN_API_URL set after the module loaded", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    [
+      "verifyStepUp",
+      () => Effect.runPromise(verifyStepUp("tok", "pulse_app_delete", "usr_alice")),
+      "/internal/step-up/verify",
+      { ok: false },
+    ],
+    [
+      "notifyAppLeft",
+      () => Effect.runPromise(notifyAppLeft("acc_alice")),
+      "/internal/app-enrollment/leave",
+      { closed: true },
+    ],
+    [
+      "notifyAppJoined",
+      () => Effect.runPromise(notifyAppJoined("acc_alice")),
+      "/internal/app-enrollment/join",
+      { enrolled: true },
+    ],
+  ] as const)("%s", async (_, call, path, answer) => {
+    vi.stubEnv("OSN_API_URL", "https://osn.after-load.test");
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(JSON.stringify(answer), { status: 200 }));
+    await call();
+    expect(spy.mock.calls[0]![0]).toBe(`https://osn.after-load.test${path}`);
+  });
+});

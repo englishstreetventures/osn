@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-07
 ---
 
 # Pulse
@@ -163,7 +163,7 @@ Event group chats are planned on the Zap messaging backend. Users will not need 
 
 ### Graph Bridge
 
-All calls from Pulse to OSN identity / graph data go through a single file: `pulse/api/src/services/graphBridge.ts`. This is the only call surface that reaches `@osn/api` from Pulse — every cross-boundary read is HTTP + [[arc-tokens|ARC token]].
+Pulse's reads of OSN identity and graph data go through one file, `pulse/api/src/services/graphBridge.ts`; the leave-Pulse calls (step-up verify, app-enrollment join and leave) go through [`lib/osn-bridge.ts`](../../pulse/api/src/lib/osn-bridge.ts). Every call is HTTP + [[arc-tokens|ARC token]].
 
 Exports:
 
@@ -179,16 +179,18 @@ Close-friend lookups are no longer routed through the bridge — they live in th
 Benefits:
 
 - One file owns auth, URL construction, and retry logic for every cross-boundary call
-- `grep 'OSN_API_URL\|graphBridge' pulse/api/src` shows every cross-boundary call site
+- `grep 'osnApiUrl\|graphBridge' pulse/api/src` shows every cross-boundary call site
 - Bridge maps OSN errors onto `GraphBridgeError` so callers catch one tag
 
 See [[s2s-patterns]] for the full cross-service architecture.
+
+osn-api's origin is `OSN_API_URL`, read at each call by `osnApiUrl()` ([`lib/osn-api-url.ts`](../../pulse/api/src/lib/osn-api-url.ts)), never while a module loads: workerd fills `process.env` only inside a handler. With `NODE_ENV=production` an origin that is not `https:` fails the call. `pulse/api/wrangler.toml` sets neither `OSN_API_URL` nor `nodejs_compat_populate_process_env`, and its compatibility date (2025-03-01) predates the date that flag became the default, so the Worker declaration that deploys pulse-api (englishstreetventures/osn#2084) must set both.
 
 ### Names from OSN
 
 Where Pulse records or shows a profile's handle and display name, it asks osn-api through `getProfileDisplays`, which drops any entry of the answer that is not a string id and handle with an optional name and avatar:
 
-- **Creating an event or series** records the creator's display name, else `@handle`, as osn-api has it at that moment (`creatorFor`, [`lib/creator.ts`](../../pulse/api/src/lib/creator.ts)). The lookup waits 1 s; past that, or on an error, the name falls back to the bearer token's own claim (five minutes old at most), then `@handle`, then the email's local part.
+- **Creating an event or series** records the creator's display name, else `@handle`, as osn-api has it at that moment (`creatorFor`, [`lib/creator.ts`](../../pulse/api/src/lib/creator.ts)). The lookup waits 1 s; past that, or on an error, the name falls back to the bearer token's own claim (five minutes old at most), then `@handle`, then the email's local part. Each name passes the display-name rule before it is stored (`displayNameRefusal` and `trimDisplayName` from [`@osn/db/display-name`](../../osn/db/src/display-name.ts), the rule osn-api applies to its own column, [[identity-model]]): a refused name, or one of spaces alone, gives way to the next, and the stored one is trimmed. When none is left, the row holds no name.
 - **The web session cookie** resolves to claims with no display name ([`lib/caller.ts`](../../pulse/api/src/lib/caller.ts)), so no route can record the session row's copy.
 - **The web session row** (`pulse_web_sessions`) keeps the handle, display name and avatar for the header, with `profile_checked_at`, when osn-api last gave them. `GET /api/auth/session` asks osn-api again once they are five minutes old (`webSessionService.refreshProfile`, [`services/webSession.ts`](../../pulse/api/src/services/webSession.ts)), so a rename on musubi shows on the next page load after that. When osn-api does not answer, the stored values are served and the next try is five minutes on. cire's organiser session works the same way ([[cire-auth#The profile columns]]).
 

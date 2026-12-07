@@ -168,6 +168,34 @@ describe("getProfileDisplays", () => {
   });
 });
 
+// ── osn-api's origin ────────────────────────────────────────────────────────
+
+// workerd fills `process.env` only inside a handler, so the origin is read at
+// each call: these set it after the module has loaded.
+describe("osn-api origin", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("calls the OSN_API_URL set after the module loaded", async () => {
+    vi.stubEnv("OSN_API_URL", "https://osn.after-load.test");
+    const spy = mockFetch({ profiles: [] });
+    await Effect.runPromise(getProfileDisplays(["usr_alice"]));
+    expect(spy.mock.calls[0]![0]).toBe(
+      "https://osn.after-load.test/graph/internal/profile-displays",
+    );
+  });
+
+  it("refuses a plaintext origin in production and sends nothing", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("OSN_API_URL", "http://osn.plaintext.test");
+    const spy = vi.spyOn(globalThis, "fetch");
+    const err = await Effect.runPromise(Effect.flip(getProfileDisplays(["usr_alice"])));
+    expect(err._tag).toBe("GraphBridgeError");
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
 // ── getAccountIdForProfile ──────────────────────────────────────────────────
 
 describe("getAccountIdForProfile", () => {

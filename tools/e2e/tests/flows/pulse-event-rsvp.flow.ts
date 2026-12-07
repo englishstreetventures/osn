@@ -39,7 +39,10 @@
  * the session row's `profile_checked_at`, which reads as never checked, so it
  * waits on no clock. It comes last because the feed and calendar steps find
  * the host's events by the name they were created under. cire has no such
- * step: its E2E stack builds no profile-display resolver.
+ * step: its E2E stack builds no profile-display resolver. After it, with a
+ * padded name and then a refused one written the same way, the host creates
+ * two events and a series through the API: each row holds the name trimmed,
+ * or the host's handle in place of the refused one.
  */
 
 import type {
@@ -584,5 +587,76 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
     "pulse_web_sessions row: profile_checked_at set on the suite clock",
     true,
     onSuiteClock(sessionRow?.checked ?? undefined),
+  );
+
+  // A new event or series copies the name osn-api serves, which is its column
+  // as stored, after the display-name rule: a padded name is stored trimmed,
+  // and a refused one gives way to the handle. The host's name is put back
+  // after, whatever happens.
+  const setHostName = (name: string) =>
+    writeRow(
+      DB_FILES.osn,
+      "UPDATE users SET display_name = ? WHERE handle = ?",
+      name,
+      PEOPLE.pulseHost.handle,
+    );
+  const createdByName = (table: "events" | "event_series", id: string) =>
+    queryOne<{ name: string | null }>(
+      DB_FILES.pulse,
+      `SELECT created_by_name AS name FROM ${table} WHERE id = ?`,
+      id,
+    )?.name ?? "missing";
+  const copied = await flow.step("host: create an event and a series under OSN names", async () => {
+    try {
+      setHostName("  Host Padded E2E  ");
+      const padded = await pulseWrite(flow, page.request, "POST", "/events", {
+        title: "E2E Padded Name",
+        startTime: "2026-12-11T19:00:00.000Z",
+      });
+      expect(padded.status(), "event created").toBe(201);
+      const series = await pulseWrite(flow, page.request, "POST", "/series", {
+        title: "E2E Padded Series",
+        rrule: "FREQ=WEEKLY;COUNT=1",
+        dtstart: "2026-12-12T18:00:00.000Z",
+      });
+      expect(series.status(), "series created").toBe(201);
+      setHostName("‮Host Refused E2E");
+      const underRefused = await pulseWrite(flow, page.request, "POST", "/events", {
+        title: "E2E Refused Name",
+        startTime: "2026-12-13T19:00:00.000Z",
+      });
+      expect(underRefused.status(), "event created").toBe(201);
+      return {
+        padded: createdByName(
+          "events",
+          ((await padded.json()) as { event: { id: string } }).event.id,
+        ),
+        series: createdByName(
+          "event_series",
+          ((await series.json()) as { series: { id: string } }).series.id,
+        ),
+        refused: createdByName(
+          "events",
+          ((await underRefused.json()) as { event: { id: string } }).event.id,
+        ),
+      };
+    } finally {
+      setHostName(renamedTo);
+    }
+  });
+  flow.check(
+    "events row: created_by_name under a padded OSN name",
+    "Host Padded E2E",
+    copied.padded,
+  );
+  flow.check(
+    "event_series row: created_by_name under a padded OSN name",
+    "Host Padded E2E",
+    copied.series,
+  );
+  flow.check(
+    "events row: created_by_name under a refused OSN name",
+    `@${PEOPLE.pulseHost.handle}`,
+    copied.refused,
   );
 });

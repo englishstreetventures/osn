@@ -1,6 +1,7 @@
 import type { StepUpPurpose } from "@shared/observability/metrics";
 import { Data, Effect } from "effect";
 
+import { osnApiUrl } from "./osn-api-url";
 import { arcAuthHeader } from "./outbound-arc";
 
 /**
@@ -22,12 +23,6 @@ class OsnBridgeError extends Data.TaggedError("OsnBridgeError")<{
   readonly cause: unknown;
 }> {}
 
-const OSN_API_URL = process.env.OSN_API_URL ?? "http://localhost:4000";
-
-if (process.env.NODE_ENV === "production" && !OSN_API_URL.startsWith("https://")) {
-  throw new Error(`OSN_API_URL must use https:// in production (got: ${OSN_API_URL})`);
-}
-
 /**
  * Verifies a step-up token with osn-api and returns the verified
  * accountId from its `sub` claim. Pulse uses the returned accountId for
@@ -43,7 +38,7 @@ export const verifyStepUp = (
 ): Effect.Effect<{ ok: true; accountId: string } | { ok: false }, OsnBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(`${OSN_API_URL}/internal/step-up/verify`, {
+      const res = await fetch(`${osnApiUrl()}/internal/step-up/verify`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -79,7 +74,7 @@ export const notifyAppLeft = (
 ): Effect.Effect<{ closed: boolean }, OsnBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(`${OSN_API_URL}/internal/app-enrollment/leave`, {
+      const res = await fetch(`${osnApiUrl()}/internal/app-enrollment/leave`, {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -101,7 +96,7 @@ export const notifyAppJoined = (
 ): Effect.Effect<{ enrolled: boolean }, OsnBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(`${OSN_API_URL}/internal/app-enrollment/join`, {
+      const res = await fetch(`${osnApiUrl()}/internal/app-enrollment/join`, {
         method: "POST",
         headers: {
           "content-type": "application/json",

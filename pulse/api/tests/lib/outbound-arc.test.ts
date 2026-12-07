@@ -1,0 +1,30 @@
+import { afterEach, expect, it, vi } from "vitest";
+
+// Key generation is slow under the test runner and beside the point here.
+vi.mock("@shared/crypto", () => ({
+  generateArcKeyPair: vi.fn().mockResolvedValue({
+    privateKey: {} as CryptoKey,
+    publicKey: {} as CryptoKey,
+  }),
+  exportKeyToJwk: vi.fn().mockResolvedValue('{"kty":"EC","crv":"P-256","x":"stub","y":"stub"}'),
+  getOrCreateArcToken: vi.fn().mockResolvedValue("test-arc-token"),
+}));
+
+import { registerLeaveAppKeyWithOsnApi } from "../../src/lib/outbound-arc";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+// workerd fills `process.env` only inside a handler, so osn-api's origin is
+// read at each call: this sets it after the module has loaded.
+it("registers the leave-app key with the OSN_API_URL set after the module loaded", async () => {
+  vi.stubEnv("OSN_API_URL", "https://osn.after-load.test");
+  vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
+  const spy = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+  expect(await registerLeaveAppKeyWithOsnApi()).toBe(true);
+  expect(spy.mock.calls[0]![0]).toBe("https://osn.after-load.test/graph/internal/register-service");
+});
