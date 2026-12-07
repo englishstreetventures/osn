@@ -408,7 +408,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.61.1",
+      "version": "3.61.2",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",

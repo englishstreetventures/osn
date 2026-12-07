@@ -1,6 +1,6 @@
 {
   "name": "@tools/oxlint-house",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "private": true,
   "description": "House Oxlint rules — repo-specific lint rules, kept out of the vendored anti-slop tree",
   "license": "UNLICENSED",
