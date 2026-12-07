@@ -16,7 +16,9 @@ import type { StoreDump } from "./fixtures/store-worker";
  *
  * Expiry is real wall-clock time: every wait ends at least 300 ms past the
  * expiry it waits for, and a wait that must land inside a TTL leaves at least
- * 300 ms before that TTL ends.
+ * 300 ms before that TTL ends. The times in the comments count the waits
+ * only: call latency adds to each, so it widens a margin past an edge and
+ * narrows one before an edge.
  */
 
 const HOOK_TIMEOUT_MS = 30_000;
@@ -105,17 +107,18 @@ describe("CoordinationStore", () => {
     "counts 1..n within a window anchored at the first hit, then starts again at 1",
     async () => {
       const name = "do1";
-      expect(await call<number>(name, "increment", 1_000)).toBe(1);
-      expect(await call<number>(name, "increment", 1_000)).toBe(2);
-      expect(await call<number>(name, "increment", 1_000)).toBe(3);
-      await elapse(600);
-      // A hit inside the window does not move its end: the window ends 1,000 ms
-      // after the first hit, and a moved end would be 1,600 ms.
-      expect(await call<number>(name, "increment", 1_000)).toBe(4);
-      // The next hit lands 1,300 ms in: 300 ms past the first hit's window and
-      // 300 ms before a window that restarted at the fourth hit.
-      await elapse(700);
-      expect(await call<number>(name, "increment", 1_000)).toBe(1);
+      expect(await call<number>(name, "increment", 1_200)).toBe(1);
+      expect(await call<number>(name, "increment", 1_200)).toBe(2);
+      expect(await call<number>(name, "increment", 1_200)).toBe(3);
+      await elapse(800);
+      // A hit inside the window does not move its end: the window ends 1,200 ms
+      // after the first hit, and a moved end would be 2,000 ms. This hit has
+      // 400 ms left.
+      expect(await call<number>(name, "increment", 1_200)).toBe(4);
+      // The next hit lands 1,600 ms in: 400 ms past the first hit's window and
+      // 400 ms before a window that restarted at the fourth hit.
+      await elapse(800);
+      expect(await call<number>(name, "increment", 1_200)).toBe(1);
     },
     TEST_TIMEOUT_MS,
   );
@@ -158,14 +161,14 @@ describe("CoordinationStore", () => {
     "overwrites on write and restarts the TTL",
     async () => {
       const name = "do4";
-      await call(name, "write", "first", 1_000);
-      await elapse(650);
-      await call(name, "write", "second", 1_000);
-      // 1,300 ms in: `first` ended 300 ms ago, `second` has 350 ms left.
-      await elapse(650);
+      await call(name, "write", "first", 1_200);
+      await elapse(750);
+      await call(name, "write", "second", 1_200);
+      // 1,500 ms in: `first` ended 300 ms ago, `second` has 450 ms left.
+      await elapse(750);
       expect(await call<string | null>(name, "read")).toBe("second");
-      // 1,950 ms in: `second` ended 300 ms ago.
-      await elapse(650);
+      // 2,250 ms in: `second` ended at 1,950 ms, 300 ms ago.
+      await elapse(750);
       expect(await call<string | null>(name, "read")).toBeNull();
     },
     TEST_TIMEOUT_MS,
