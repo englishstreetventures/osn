@@ -15,7 +15,12 @@ import { listMigrations, migrationStatements } from "../../../../scripts/migrati
 // only, so the daily sweep never reads an email enquiry's stored message as
 // one waiting for a chat. `email_due_at` marks an email enquiry whose email
 // the transport has not accepted yet; a CHECK keeps it off threads, and a
-// partial index holds the owed ones for the sweep.
+// partial index holds the owed ones for the sweep, least recently tried
+// first. `email_carries_address`, `emailed_at`, `email_attempts`,
+// `email_failed_at` and `handoff_until` say which form an email takes, that
+// it went out, how often it was tried, that it was given up, and that a
+// hand-off to Zap is in flight; a CHECK keeps a given-up email neither owed
+// nor sent.
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
 const MIG = "20261207130156_enquiry_routing.sql";
@@ -97,7 +102,7 @@ describe("migration 20261207130156_enquiry_routing", () => {
     ]);
   });
 
-  it("indexes only the enquiries whose email is still owed", () => {
+  it("indexes only the enquiries whose email is still owed, least recently tried first", () => {
     const db = databaseBefore();
     apply(db, MIG);
     const index = db
@@ -105,7 +110,56 @@ describe("migration 20261207130156_enquiry_routing", () => {
         "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'vendor_enquiries_email_due_idx'",
       )
       .get() as { sql: string } | null;
-    expect(index?.sql.replaceAll(/\s+/g, " ")).toContain("WHERE email_due_at IS NOT NULL");
+    expect(index?.sql.replaceAll(/\s+/g, " ")).toContain(
+      "(`updated_at`,`id`) WHERE email_due_at IS NOT NULL",
+    );
+  });
+
+  it("gives every enquiry from before it an email that carries no address, never sent, tried or given up, and no hand-off in flight", () => {
+    const db = databaseBefore();
+    enquiryBefore(db, "enq_buffered", "wed_b", "hello");
+    apply(db, MIG);
+    enquiryBefore(db, "enq_old_worker", "wed_c", "hi again");
+    expect(
+      db
+        .query(
+          "SELECT email_carries_address, emailed_at, email_attempts, email_failed_at, handoff_until FROM vendor_enquiries ORDER BY id",
+        )
+        .all(),
+    ).toEqual(
+      Array(2).fill({
+        email_carries_address: 0,
+        emailed_at: null,
+        email_attempts: 0,
+        email_failed_at: null,
+        handoff_until: null,
+      }),
+    );
+  });
+
+  it("refuses an email given up for good that is still owed or was sent", () => {
+    const db = databaseBefore();
+    enquiryBefore(db, "enq_1", "wed_a", "hello");
+    apply(db, MIG);
+    db.query(
+      "UPDATE vendor_enquiries SET routing = 'email', email_due_at = 1 WHERE id = 'enq_1'",
+    ).run();
+    expect(() =>
+      db.query("UPDATE vendor_enquiries SET email_failed_at = 2 WHERE id = 'enq_1'").run(),
+    ).toThrow("CHECK constraint failed: vendor_enquiries_email_failed_ck");
+    expect(() =>
+      db
+        .query(
+          "UPDATE vendor_enquiries SET email_due_at = NULL, emailed_at = 2, email_failed_at = 2 WHERE id = 'enq_1'",
+        )
+        .run(),
+    ).toThrow("CHECK constraint failed: vendor_enquiries_email_failed_ck");
+    db.query(
+      "UPDATE vendor_enquiries SET email_due_at = NULL, email_failed_at = 2 WHERE id = 'enq_1'",
+    ).run();
+    expect(
+      db.query("SELECT email_due_at, emailed_at, email_failed_at FROM vendor_enquiries").all(),
+    ).toEqual([{ email_due_at: null, emailed_at: null, email_failed_at: 2 }]);
   });
 
   it("keeps an email enquiry out of the buffered hand-off's index", () => {

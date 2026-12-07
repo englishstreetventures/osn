@@ -16,4 +16,24 @@ CREATE INDEX `vendor_enquiries_buffered_idx` ON `vendor_enquiries` (`updated_at`
 -- and always on a thread.
 ALTER TABLE `vendor_enquiries` ADD `email_due_at` integer CONSTRAINT `vendor_enquiries_email_due_ck` CHECK(email_due_at IS NULL OR routing = 'email');
 --> statement-breakpoint
-CREATE INDEX `vendor_enquiries_email_due_idx` ON `vendor_enquiries` (`email_due_at`,`id`) WHERE email_due_at IS NOT NULL;
+-- Whether an email enquiry's email carries the couple's address, with Reply
+-- going to them: so for an enquiry routed to email as the couple sent it,
+-- never for one the daily sweep turned into an email afterwards.
+ALTER TABLE `vendor_enquiries` ADD `email_carries_address` integer DEFAULT 0 NOT NULL;
+--> statement-breakpoint
+-- When the transport first accepted the enquiry's email. Written once.
+ALTER TABLE `vendor_enquiries` ADD `emailed_at` integer;
+--> statement-breakpoint
+-- How many sends of the email were tried; the sweep stops after a few.
+ALTER TABLE `vendor_enquiries` ADD `email_attempts` integer DEFAULT 0 NOT NULL;
+--> statement-breakpoint
+-- When the sweep stopped trying an email it could not send. Such an email is
+-- neither owed nor sent.
+ALTER TABLE `vendor_enquiries` ADD `email_failed_at` integer CONSTRAINT `vendor_enquiries_email_failed_ck` CHECK(email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL));
+--> statement-breakpoint
+-- A hand-off to Zap in flight: until this time only the writer that set it
+-- hands the enquiry over.
+ALTER TABLE `vendor_enquiries` ADD `handoff_until` integer;
+--> statement-breakpoint
+-- The sweep's queue of emails still owed, least recently tried first.
+CREATE INDEX `vendor_enquiries_email_due_idx` ON `vendor_enquiries` (`updated_at`,`id`) WHERE email_due_at IS NOT NULL;

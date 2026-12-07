@@ -7234,5 +7234,24 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       owedThread = String(error);
     }
     expect(owedThread).toContain("CHECK constraint failed: vendor_enquiries_email_due_ck");
+
+    // An email that failed for good is neither owed nor sent.
+    for (const set of [
+      "email_failed_at = 1",
+      "email_due_at = NULL, emailed_at = 1, email_failed_at = 1",
+    ]) {
+      let failed = "accepted";
+      try {
+        await d1.prepare(`UPDATE vendor_enquiries SET ${set} WHERE id = 'enq_email'`).run();
+      } catch (error) {
+        failed = String(error);
+      }
+      expect(failed).toContain("CHECK constraint failed: vendor_enquiries_email_failed_ck");
+    }
+    await d1
+      .prepare(
+        "UPDATE vendor_enquiries SET email_due_at = NULL, email_failed_at = 1 WHERE id = 'enq_email'",
+      )
+      .run();
   });
 });

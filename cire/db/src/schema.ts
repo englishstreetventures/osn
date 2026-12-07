@@ -902,7 +902,9 @@ export const vendorEnquiries = sqliteTable(
     pendingBody: text("pending_body"),
     // The chat a failed hand-off attempt provisioned, kept so the retry reuses
     // it instead of provisioning another. Set only while `pendingBody` is and
-    // read only by the hand-off. Never a sign that a thread exists: that is
+    // read only by the hand-off. The daily sweep keeps it when it turns the
+    // thread into an `email` enquiry, so a re-open that makes it a thread
+    // again reuses that chat. Never a sign that a thread exists: that is
     // `zapChatId` alone. Its members are the couple and the listing's
     // claimant when it was provisioned, which holds because a confirmed
     // claimant never changes.
@@ -922,6 +924,29 @@ export const vendorEnquiries = sqliteTable(
     // it once the transport accepts, so a failed send is tried again by the
     // daily sweep, never lost. Null once sent, and always on a thread.
     emailDueAt: integer("email_due_at", { mode: "timestamp" }),
+    // Whether an `email` enquiry's email carries the couple's address, with
+    // Reply going to them. Set by an enquiry routed to email as the couple
+    // sent it, where they are told so; cleared when the daily sweep turns a
+    // waiting thread into an email, which goes without them.
+    emailCarriesAddress: integer("email_carries_address", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    // When the transport first accepted the enquiry's email. Written once, by
+    // the clear after an accepted send, and kept through a re-open, so a
+    // thread routed to email again is not emailed twice.
+    emailedAt: integer("emailed_at", { mode: "timestamp" }),
+    // Sends of the owed email tried: the open's counts as the first, each
+    // sweep claim adds one. A conversion by the sweep starts again at one.
+    emailAttempts: integer("email_attempts").notNull().default(0),
+    // When the sweep stopped trying an email it could not send (no listing
+    // address, or refused on its last allowed try). Such an email is neither
+    // owed nor sent; a re-open once its vendor subscribes still delivers the
+    // message as a thread.
+    emailFailedAt: integer("email_failed_at", { mode: "timestamp" }),
+    // A hand-off to Zap in flight: until this time only the writer that set
+    // it (a re-open's flip, or the sweep's claim) hands the enquiry over.
+    // Cleared when the hand-off records its chat or fails.
+    handoffUntil: integer("handoff_until", { mode: "timestamp" }),
     createdBy: text("created_by").notNull(), // osn profile id of the organiser
     quotedMinor: integer("quoted_minor"), // latest quote; mirrors vendors.quoted_minor
     lastMessageAt: integer("last_message_at", { mode: "timestamp" }).notNull(),
@@ -950,12 +975,18 @@ export const vendorEnquiries = sqliteTable(
       .where(
         sql`status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL`,
       ),
-    // The daily sweep's queue of emails still owed, soonest due first.
+    // The daily sweep's queue of emails still owed, least recently tried
+    // first: a try bumps `updated_at`, so one that keeps failing moves to
+    // the back instead of holding the run's slots.
     index("vendor_enquiries_email_due_idx")
-      .on(t.emailDueAt, t.id)
+      .on(t.updatedAt, t.id)
       .where(sql`email_due_at IS NOT NULL`),
     check("vendor_enquiries_routing_ck", sql`routing in ('thread','email')`),
     check("vendor_enquiries_email_due_ck", sql`email_due_at IS NULL OR routing = 'email'`),
+    check(
+      "vendor_enquiries_email_failed_ck",
+      sql`email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL)`,
+    ),
   ],
 );
 
