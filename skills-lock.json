@@ -80,10 +80,10 @@
     },
     "modern-web-guidance": {
       "source": "GoogleChrome/modern-web-guidance",
-      "ref": "64a6d708f5a43f2cd3fde5d4d7db3905ba1bdf65",
+      "ref": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
       "sourceType": "github",
       "skillPath": "skills/modern-web-guidance/SKILL.md",
-      "computedHash": "40c0b08c2e3103aa83002cff019fe94926cc5e64ad94adbab808736b8947d8f8"
+      "computedHash": "e27e3ff8bc39a5a9808168d2f78335343af98436fa85550b68cc7d41a5414c5c"
     },
     "pick-ui-library": {
       "source": "emilkowalski/skill",
