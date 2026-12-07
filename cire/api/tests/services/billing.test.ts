@@ -1,10 +1,11 @@
 import { describe, expect, it } from "bun:test";
 
-import { Effect, Fiber } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 
 import { CIRE_METRICS } from "../../src/metrics";
 import {
+  askVendorPro,
   type BillingBinding,
   BillingRefused,
   createBillingClient,
@@ -106,6 +107,43 @@ describe("createBillingClient: holdsVendorPro", () => {
       await holds(undefined);
     });
     expect(logs).toBe("");
+  });
+});
+
+describe("askVendorPro", () => {
+  const allowed = {
+    ok: true,
+    allowed: true,
+    reason: "subscription",
+    status: "active",
+    until: null,
+  } as const;
+
+  it("asks once more when the first call fails at once", async () => {
+    let asked = 0;
+    const { binding: b, calls } = fakeBillingBinding({
+      check: () => {
+        asked += 1;
+        return asked === 1 ? Promise.reject(new Error("binding blip")) : Promise.resolve(allowed);
+      },
+    });
+    expect(await Effect.runPromise(askVendorPro(createBillingClient(b, ISSUER), ORG))).toBe("yes");
+    expect(calls).toHaveLength(2);
+  });
+
+  it("does not ask again after a call that timed out: one call, unavailable after one timeout", async () => {
+    const { binding: b, calls } = fakeBillingBinding({ check: () => new Promise(() => {}) });
+    const settled = await Effect.runPromise(
+      Effect.gen(function* () {
+        const asking = yield* Effect.forkChild(askVendorPro(createBillingClient(b, ISSUER), ORG));
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        yield* TestClock.adjust("3000 millis");
+        yield* TestClock.withLive(Effect.sleep("20 millis"));
+        return asking.pollUnsafe();
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(settled && Exit.isSuccess(settled) && settled.value).toBe("unavailable");
+    expect(calls).toHaveLength(1);
   });
 });
 

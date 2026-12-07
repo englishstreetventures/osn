@@ -19,7 +19,7 @@
  */
 
 import type * as BillingWorker from "@musubi/billing-api/service";
-import { Data, Effect } from "effect";
+import { Clock, Data, Duration, Effect } from "effect";
 
 import { type BillingCallMethod, metricBillingCall } from "../metrics";
 
@@ -193,18 +193,28 @@ export function createBillingClient(
 
 /**
  * The vendor gate's answer for an organisation: asked, and asked once more
- * when the first answer is `unavailable`. Still `unavailable` after that, the
- * caller decides what a failure means; the enquiry path treats it as a
- * subscriber, so a paying vendor is never sent to email by an outage.
+ * when the first answer is `unavailable`, both inside one
+ * {@link BILLING_CALL_TIMEOUT}. A first call that failed at once gets a
+ * second try with what is left; one that timed out gets none, so a hung
+ * Worker costs the caller one timeout, not two. Still `unavailable` after
+ * that, the caller decides what a failure means; the enquiry path treats it
+ * as a subscriber, so a paying vendor is never sent to email by an outage.
  */
 export const askVendorPro = (
   client: BillingClient,
   orgId: string,
 ): Effect.Effect<VendorProAnswer> =>
-  client
-    .holdsVendorPro(orgId)
-    .pipe(
-      Effect.flatMap((answer) =>
-        answer === "unavailable" ? client.holdsVendorPro(orgId) : Effect.succeed(answer),
-      ),
+  Effect.gen(function* () {
+    const started = yield* Clock.currentTimeMillis;
+    const first = yield* client.holdsVendorPro(orgId);
+    if (first !== "unavailable") return first;
+    const left =
+      Duration.toMillis(BILLING_CALL_TIMEOUT) - ((yield* Clock.currentTimeMillis) - started);
+    if (left <= 0) return first;
+    return yield* client.holdsVendorPro(orgId).pipe(
+      Effect.timeoutOrElse({
+        duration: Duration.millis(left),
+        orElse: () => Effect.succeed<VendorProAnswer>("unavailable"),
+      }),
     );
+  });
