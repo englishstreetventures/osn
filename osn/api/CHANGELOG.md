@@ -1,5 +1,59 @@
 # @osn/osn
 
+## 3.61.6
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+  - @osn/db@0.32.4
+  - @shared/crypto@0.17.15
+
+## 3.61.5
+
+### Patch Changes
+
+- 15894a1: Route tests now check that rejecting a cross-device sign-in refuses a caller with no access token (401) and a wrong secret (400), and that the request stays pending after either.
+
+## 3.61.4
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @osn/db@0.32.3
+  - @shared/coordination@0.1.6
+  - @shared/crypto@0.17.14
+  - @shared/db-utils@0.12.1
+  - @shared/email@0.24.6
+  - @shared/observability@0.28.3
+  - @shared/openapi-tools@0.1.11
+  - @shared/rate-limit@0.4.3
+  - @shared/turnstile@0.2.45
+
+## 3.61.3
+
+### Patch Changes
+
+- Updated dependencies [c621f31]
+  - @osn/db@0.32.2
+  - @shared/crypto@0.17.13
+
+## 3.61.2
+
+### Patch Changes
+
+- 82a26f8: Source comments state what the code does now. The passkey routes' header says a rename needs a step-up token, as the handler already requires, and that delete takes `passkeyDeleteAllowedAmr` (passkey-only by default). The TOTP module's header names its recovery role beside step-up. The graph and organisation routes no longer call `makeSafeError` `FiberFailure`-aware. Review-finding tags and plan codes are gone from comments under `src/`, and so is the history wording in the comments this change touches. No behaviour changes.
+
+## 3.61.1
+
+### Patch Changes
+
+- Updated dependencies [3615bbc]
+  - @shared/db-utils@0.12.0
+  - @osn/db@0.32.1
+  - @shared/crypto@0.17.12
+
 ## 3.61.0
 
 ### Minor Changes

@@ -1,6 +1,6 @@
 {
   "name": "@pulse/infra",
-  "version": "0.1.37",
+  "version": "0.1.41",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -26,6 +26,6 @@
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

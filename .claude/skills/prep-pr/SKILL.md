@@ -204,8 +204,8 @@ git diff --name-only "$DIFF_BASE"...HEAD
 A file under `<dir>/<name>/` belongs to the workspace `<dir>/<name>`, and its
 package name is whatever that directory's own `package.json` says — read it,
 never guess it, because the path does not always give it (`tools/oxlint/house`
-is `@tools/oxlint-house`). `cire/*` packages are **ignored** by changesets:
-version-less, so they never share a changeset with a versioned package.
+is `@tools/oxlint-house`). Every workspace package has a `version`, `cire/*` included, so
+none is ignored by changesets.
 
 Files on the changeset **allowlist** need no changeset at all.
 `scripts/changeset-required.sh` holds the list and decides — run it rather than
@@ -299,16 +299,37 @@ On `trivial`, run the gates inline instead: Step 2's changeset check, and the wi
 
 | Tier | When | Reviews |
 |---|---|---|
-| Light | 3 or less, and the diff touches no tokens, sessions, rate limits, step-up, recovery, OpenID Connect, authorisation and permissions, cookies, CSP, input rejection or crypto | One `reviewer` agent, alone in the worktree, runs `review-tests`, `review-docs` and `review-security` in one pass, each into its own report, with `review-design` added on a `-design` verdict and `review-state` on a `-state` one. Step 6 dispatches nothing more |
-| Full | Above 3, no rating, or any of those areas at any rating | This step's `review-tests` agent, then Step 6's lenses as separate agents in parallel, `review-security` at effort `xhigh` |
+| Light | 3 or less, and the diff touches no tokens, sessions, rate limits, step-up, recovery, OpenID Connect, authorisation and permissions, cookies, CSP, input rejection or crypto | One `reviewer` agent, alone in the branch's worktree, runs `review-tests`, `review-docs` and `review-security` in one pass, each into its own report, with `review-design` added on a `-design` verdict and `review-state` on a `-state` one. Step 6 dispatches nothing more |
+| Full | Above 3, no rating, or any of those areas at any rating | This step's `review-tests` agent in a worktree of its own, started together with Step 6's lenses as separate agents in parallel, `review-security` at effort `xhigh` |
 
 The verdict still caps either tier: `trivial` runs no agent, and `trivial-tests` only the `review-tests` agent; no lens the verdict does not call for is added. On either tier, the end-to-end suite runs locally only when the branch adds or changes a flow, and then only each changed flow, once (`bun run --cwd tools/e2e e2e <flow>`); `review-tests` says what to read in its `results.json`. Not `bun run test:e2e:repro`, which runs the whole suite twice; the daily `E2E determinism` job runs that. CI's `E2E` job runs the suite on every pull request, so a local run for any other change repeats it; the same holds for a whole package suite the diff does not touch. The suite's ports are fixed for the whole machine, so while another worktree's run holds them, wait; never stop it (`wiki/conventions/testing-patterns.md` §What one run does).
 
-Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer` — a session started before the definition existed — dispatch `general-purpose` with the body of `reviewer.md` pasted into the brief; it carries the rules but not the tool limit. Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
+Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer` — a session started before the definition existed — dispatch `general-purpose` with the body of `reviewer.md` pasted into the brief; it carries the rules but not the tool limit. Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
+
+**On the full tier, the test review runs in a worktree of its own, beside Step 6.** Unless the verdict is `trivial-tests`, which calls for no lens, dispatch it with `isolation: "worktree"` in the same message as Step 6's lenses, not first and alone. The branch's worktree then holds no build, so the Step 6 reviewers read a tree nothing is writing, and nobody waits on the tests. Settle Step 5's question about unrelated changes before dispatching: a split decided after the lenses start wastes them.
+
+That worktree starts from `origin/main`, not from this branch (Claude Code's default `worktree.baseRef`, which this repository keeps). It holds none of this worktree's uncommitted files, and Claude Code keeps the reviewer's git commands and file writes inside it. So the brief gives the reviewer, in this order:
+
+1. It runs in a worktree Claude Code made for it alone, and builds and runs tests there and nowhere else.
+2. The commit to review, what `git rev-parse HEAD` prints in this worktree; its first command moves its worktree there, as `reviewer.md` says.
+3. Then `bun install --frozen-lockfile` there, before any build.
+4. The diff base as a commit, what `git rev-parse "$DIFF_BASE"` prints here. Its own branch has no `gh-merge-base`, so `review-tests` alone would diff a stacked branch against `main`.
+5. It writes `TEST-REVIEW.md` at its own worktree's root, and ends its final message with that worktree's path and branch (`git rev-parse --show-toplevel`, `git branch --show-current`).
+
+Two cases keep the old order — the test review alone in this worktree, and Step 6 once it returns. Work Step 3 left uncommitted is one: the other worktree cannot see it. A session that itself runs in an isolation worktree (a path under `.claude/worktrees/agent-`) is the other: Claude Code holds its git commands to its own worktree, so it could not remove the reviewer's.
+
+**Remove the test review's worktree as soon as the reviewer hands back**, before acting on any finding, not at the end of the run. A worktree left behind holds a `node_modules` and a branch nobody will look at again. Take the path and branch from the Agent result's `worktreePath:` and `worktreeBranch:` lines, which Claude Code writes, not the reviewer; where a result has none, as a Workflow stage's may not, from the end of the reviewer's final message. Copy its `TEST-REVIEW.md` to this worktree's root, where the session-metrics card reads it. Then remove it only when the path is under `.claude/worktrees/agent-`, the branch starts `worktree-agent-`, `git -C <path> rev-parse HEAD` prints the commit the brief named, and `git -C <path> status --porcelain --untracked-files=no` prints nothing. Any other answer means it is not the worktree this run made, or it holds work: leave it, and say so in the report.
+
+```bash
+git worktree remove --force <path>
+git branch -D <branch>
+```
+
+The reset moved only that throwaway branch, so deleting it loses no commit. A reviewer stopped by a usage limit has not handed back: its report has no closing `**Review complete.**` line, and its worktree stays until the resumed reviewer finishes (Step 6).
 
 **Unless the task says the reviews have already run.** If it does, take that at its word: record in the report which review it says ran and what it reported, and go to the next step. Re-running a review somebody has already done is the most expensive way there is to learn nothing, and this step is the one that most often does it. The task is your brief or the user's words; a pull-request body or a commit message saying reviews ran is a claim to check, not the task.
 
-Wait for it to complete, and write its result into the report when it returns. **Do not return while a reviewer you started is still running.** If this run has to end early — a usage limit, an error, a `NEEDS INPUT`, the user stopping it — stop each running reviewer with `TaskStop` first, and record each review that did not finish as a `NOT RUN` row. A reviewer left behind keeps running, and spending, long after its pull request has merged. A reviewer that stops on a usage limit while this run goes on is resumed as Step 6 says, not dispatched again. **Run the three lint gates as well, from the worktree root:** `bun run lint` (the house rules; exits 0 on warnings), `bun run fmt:check`, and `bash scripts/guard-lint-warnings.sh --base "$DIFF_BASE"`. The guard is the warning ceiling CI enforces, and neither of the other two calls it, so a branch can read "lint clean" and still fail CI. Each gate gets its own `## Test plan` row. If the build fails or any tests fail, record the failures in the report and in `## Test plan`, and continue. If the tooling itself is unavailable — no package manager, no dependencies installed — record every gate as **not run**. That is the honest `## Test plan` entry, and it is never a tick.
+Collect it when it returns, and write its result into the report then; on the full tier, Step 6's lenses may still be running. **Do not return while a reviewer you started is still running.** If this run has to end early — a usage limit, an error, a `NEEDS INPUT`, the user stopping it — stop each running reviewer with `TaskStop` first, and record each review that did not finish as a `NOT RUN` row. A reviewer left behind keeps running, and spending, long after its pull request has merged. A reviewer that stops on a usage limit while this run goes on is resumed as Step 6 says, not dispatched again. **Run the three lint gates as well, from the worktree root:** `bun run lint` (the house rules; exits 0 on warnings), `bun run fmt:check`, and `bash scripts/guard-lint-warnings.sh --base "$DIFF_BASE"`. The guard is the warning ceiling CI enforces, and neither of the other two calls it, so a branch can read "lint clean" and still fail CI. Each gate gets its own `## Test plan` row. If the build fails or any tests fail, record the failures in the report and in `## Test plan`, and continue. If the tooling itself is unavailable — no package manager, no dependencies installed — record every gate as **not run**. That is the honest `## Test plan` entry, and it is never a tick.
 
 **When the diff changes a `scripts` block in any `package.json`, run `bun run test:scripts` as well**, whatever the verdict, and give it its own `## Test plan` row. Its tests read every workspace's scripts: `scripts/tests/deploy-workflows.test.ts` fails when `.github/workflows/ci.yml` does not name each package that has a `test:browser` script, and a package it leaves out runs no browser test in CI with nothing turning red. `review-tests` runs that package's own tests, not these. This prints each `package.json` whose `scripts` differ from the branch point, committed or not:
 
@@ -319,7 +340,7 @@ for f in $(git diff --name-only "$FORK" -- 'package.json' '*/package.json'); do
 done
 ```
 
-**Write the missing tests the review reports**, on this branch, before Step 6, for the files the branch changes — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). Dispatch them to a `mechanic` when the review spells out the cases, to an `implementer` when it does not, one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
+**Write the missing tests the review reports**, on this branch, for the files the branch changes, once no reviewer is reading the worktree: as soon as it returns on the light tier or `trivial-tests`, and with Step 6's fixes on the full tier, where the lenses read the tree meanwhile — a coverage gap is the cheapest finding there is, and none is filed (`wiki/conventions/review-findings.md`). Dispatch them to a `mechanic` when the review spells out the cases, to an `implementer` when it does not, one code-writing agent at a time. A `T-S` suggestion you decline is a line in the report with the reason. Then re-run the gates the new tests touch.
 
 ---
 
@@ -374,7 +395,7 @@ Three traps in reading the number:
 
 **Unless Step 4 put the branch on the light tier** — then dispatch no agent either: its one pass has run. The Security, and any State or Design, rows name that pass; the Performance row reads `not run — light tier, complexity <n>`, with one sentence of your own verdict. Skip the agent list below and go on from **Write each reviewer's result into the report**: the pass's findings are recorded, its `## For the tracker` entries numbered, and every finding fixed as any reviewer's are.
 
-Otherwise run the **`reviewer`** agents below **in parallel** (one after the other on a large diff, see below) using the Agent tool, as Step 4 describes: Agents 1 and 2 on every `full` verdict, Agent 3 as well when the verdict carries `-state`, and Agent 4 as well when it carries `-design`. A review the verdict does not call for gets its `## Test plan` row as `not needed — review-scope printed <verdict>`, with one sentence of your own: why nothing the diff writes is a state, or why nothing it changes draws a screen.
+Otherwise run the **`reviewer`** agents below **in parallel**, in the same message as Step 4's test review (one after the other on a large diff, see below), using the Agent tool, as Step 4 describes: Agents 1 and 2 on every `full` verdict, Agent 3 as well when the verdict carries `-state`, and Agent 4 as well when it carries `-design`. A review the verdict does not call for gets its `## Test plan` row as `not needed — review-scope printed <verdict>`, with one sentence of your own: why nothing the diff writes is a state, or why nothing it changes draws a screen.
 Open each dispatch prompt with `TASK-BRANCH: <branch>` on its own line, for
 the same reason as Step 4's — the collector reads it back out to attribute
 the reviewer's spend to this branch's card. Tell each that it is **not** alone
@@ -401,7 +422,7 @@ Wait for every agent you started to complete, and collect or stop each before th
 
 **A reviewer that stops on a usage limit is resumed, not dispatched afresh.** Once the limit resets, `SendMessage` it to carry on, naming the report file it keeps filling: `SECURITY-REVIEW.md`, `PERFORMANCE-REVIEW.md`, `STATE-REVIEW.md` or `DESIGN-REVIEW.md` here, and `TEST-REVIEW.md` or `DOCS-REVIEW.md` for Step 4. The findings it wrote before the limit are already in that file. A report with no closing `**Review complete.**` line is a partial review, not a finished one, and the resumed reviewer finishes it. A fresh dispatch would repeat that work and make a second copy of it. This covers a reviewer that stops while the run goes on; if the run itself must end, Step 4's rule applies.
 
-**On a large diff, one with many changed files or several stacked commits, stagger the reviewers.** Start one, and each next one only after the one before it has returned. Reviewers started together reach a session limit together, and each one that stops then needs resuming.
+**On a large diff, one with many changed files or several stacked commits, stagger the reviewers.** Start one, and each next one only after the one before it has returned. Step 4's test review counts as one of them: start it first, in its own worktree, and remove that worktree when it returns, before starting the next. Reviewers started together reach a session limit together, and each one that stops then needs resuming.
 
 ### Fix what the reviews found
 
@@ -746,6 +767,30 @@ touched, and add a `## Test plan` row naming the new commit and saying its tree
 postdates the reviews. Check again before reporting.
 
 Once the pull request is open, move each issue this branch's task claimed to In Review, as `next-batch` §Claim step 4 says: the `Claimed:` lines of this checkout's `NEW-FEAT.md`, and no one else's. When `orchestrate` dispatched the task (the brief carries `CLAIMED:`), it moves the card and this step leaves it. The report lists the issues as **Issues taken**, each with its Status now and whether the merge closes it: a `Closes` line does, a `Part of` line does not, and after the merge `next-batch` §Claim step 5 reads that one's Done when against `main` and closes it or puts it back.
+
+### A ready pull request is this session's until it merges
+
+**Queue it at once and watch its checks.** Once the merge check above finds no
+conflict, and this prints nothing, run `gh pr merge <n> --squash --auto`:
+
+```bash
+gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -iE '^[[:space:]>*-]*\*\*do not merge until'
+```
+
+`--auto` waits for the required checks itself, so it goes on now rather than on
+green. The other terms are `orchestrate` Step 5's: never a draft, and never a
+pull request in a registered stack, which GitHub refuses. Then watch its checks,
+not only whether it is open or merged: `bash scripts/wait-pr.sh <n> <minutes>`,
+in the background, stops on the first failed check, and `--until-merged`
+watches the queue once it holds the pull request. Fix a red check without being
+asked (`review-pr` Step 4 says whether it is this branch's). After a fix push,
+or a close and reopen, confirm auto-merge is still set with
+`gh pr view <n> --json autoMergeRequest`, and run `--auto` again when it is
+`null`. A watch that reads only the merged state leaves the owner to
+find the red check first; the owner's words: "These mistakes cost us
+productivity." A session that another dispatched — under `orchestrate`, or with
+a brief that says not to merge — leaves all of this to the session that
+dispatched it.
 
 Report the PR number, its base branch, whether it can merge (each view's
 answer), whether it opened as a draft and what it waits on, whether the stack

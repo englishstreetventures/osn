@@ -1,6 +1,6 @@
 {
   "name": "@musubi/billing-api",
-  "version": "0.0.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -33,6 +33,6 @@
     "@shared/typescript-config": "workspace:*",
     "drizzle-kit": "1.0.0-rc.5",
     "miniflare": "^4.20260730.0",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

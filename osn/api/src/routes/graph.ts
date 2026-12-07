@@ -39,10 +39,10 @@ function extractToken(authorization: string | undefined): string | null {
 }
 
 // Expose only tagged GraphError / NotFoundError messages; swallow DB internals.
-// FiberFailure-aware — see `makeSafeError` for why a plain `_tag` check fails.
+// Only a typed failure reaches the tag check — see `makeSafeError`.
 const safeError = makeSafeError(["GraphError", "NotFoundError"]);
 
-// TypeBox schema for validated handle params (M4)
+// TypeBox schema for validated handle params
 const HandleParam = t.Object({
   handle: t.String({ minLength: 1, maxLength: 30, pattern: "^[a-z0-9_]+$" }),
 });
@@ -549,7 +549,7 @@ export function createGraphRoutes(
         {
           params: HandleParam,
           response: {
-            // One direction only, per the M1 note above: `blocked` is true when
+            // One direction only, per the block-status note above: `blocked` is true when
             // the CALLER has blocked the target. A client can't learn from this
             // that it has been blocked.
             200: t.Object({ blocked: t.Boolean() }),

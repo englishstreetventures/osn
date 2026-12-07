@@ -123,6 +123,36 @@ const OrganiserDataRemoved = Schema.Struct({
   outcome: Schema.optionalKey(ErasureOutcome),
 });
 
+/**
+ * cire-api: a guest removed the links between their account and Cire's guest
+ * seats. A replay deletes the links naming `accountId` or one of
+ * `profileIds`, clearing first the "signed in" mark on the replies those
+ * seats sent; nothing else. No names, no counts.
+ */
+const GuestLinksRemoved = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("guest_links_removed"),
+  accountId: Id,
+  profileIds: ProfileIds,
+});
+
+/**
+ * cire-api: an operator erased the account's Cire data at the person's
+ * request, all but each owner seat that holds a live wedding's payout account
+ * beside another owner. A replay keeps those seats: they are never in the
+ * outcome's `removedSeats`.
+ */
+const CireDataErased = Schema.Struct({
+  ...head,
+  kind: Schema.Literal("cire_data_erased"),
+  accountId: Id,
+  profileIds: ProfileIds,
+  deleteEverything: Schema.Boolean,
+  /** The weddings the person alone owned and answered `delete` for, as action ids. */
+  deleteActions: Schema.Array(ActionId).check(Schema.isMaxLength(101)),
+  outcome: Schema.optionalKey(ErasureOutcome),
+});
+
 /** cire-api: an owner deleted a wedding. */
 const WeddingDeleted = Schema.Struct({
   ...head,
@@ -165,6 +195,8 @@ export const DeletionRecord = Schema.Union([
   AccountDeletionWithdrawn,
   ProfileDeleted,
   OrganiserDataRemoved,
+  GuestLinksRemoved,
+  CireDataErased,
   WeddingDeleted,
   WeddingRestored,
   GuestEmailRemoved,

@@ -196,6 +196,7 @@ describe("CORS preflight for the deployed portal origins", () => {
 const BEFORE_GUARD = new Set([
   "POST /api/csp-report/",
   "POST /internal/revoke-organiser-sessions",
+  "POST /internal/erase-cire-data",
   "POST /internal/account-deletion-preview",
   "POST /internal/account-deleted",
   "POST /internal/account-export",

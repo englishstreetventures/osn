@@ -35,6 +35,7 @@ import { drizzle } from "drizzle-orm/bun-sqlite";
 import {
   CIRE_OIDC,
   CLOCK_T0,
+  CIRE_GUEST_REMOVAL_PERSON,
   CIRE_REMOVAL_PERSON,
   DELETION_PERSON,
   MUSUBI_ORG,
@@ -136,8 +137,9 @@ function thirdPartyClient() {
  * `RECOVERY_PERSON` and `RECOVERY_LEAVE_PERSON` each with the passkey they
  * have lost, `DELETION_PERSON` with a
  * Pulse enrolment, a live session, a passkey and an organisation whose heir
- * holds a live session and a passkey too, and `CIRE_REMOVAL_PERSON` with a
- * live session, a passkey and a consent to cire.
+ * holds a live session and a passkey too, `CIRE_REMOVAL_PERSON` with a
+ * live session, a passkey and a consent to cire, and
+ * `CIRE_GUEST_REMOVAL_PERSON` with a live session and a passkey.
  */
 export function seedOsn(path: string, cireArc?: CireArcKey): void {
   const sqlite = freshDatabase(path);
@@ -357,6 +359,29 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
           .run();
       }
 
+      // `cire-guest-remove-data`'s guest, signed in to Musubi.
+      const guestRemover = CIRE_GUEST_REMOVAL_PERSON;
+      db.insert(accounts)
+        .values({
+          id: guestRemover.accountId,
+          email: guestRemover.email,
+          passkeyUserId: guestRemover.passkeyUserId,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+      db.insert(users)
+        .values({
+          id: guestRemover.profileId,
+          accountId: guestRemover.accountId,
+          handle: guestRemover.handle,
+          displayName: guestRemover.name,
+          isDefault: true,
+          createdAt: at,
+          updatedAt: at,
+        })
+        .run();
+
       // The remover has signed in to cire through Musubi, so Musubi's
       // Connected apps lists cire, with its link to the removal screen.
       db.insert(oauthConsents)
@@ -378,6 +403,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         [leaver.accountId, leaver.passkeyId],
         [leaver.heir.accountId, leaver.heir.passkeyId],
         [remover.accountId, remover.passkeyId],
+        [guestRemover.accountId, guestRemover.passkeyId],
       ] as const) {
         const { credentialId, publicKey } = seededPasskey(passkeyId);
         db.insert(passkeys)
@@ -400,6 +426,7 @@ export function seedOsn(path: string, cireArc?: CireArcKey): void {
         [leaver.accountId, leaver.session],
         [leaver.heir.accountId, leaver.heir.session],
         [remover.accountId, remover.session],
+        [guestRemover.accountId, guestRemover.session],
       ] as const) {
         db.insert(sessions)
           .values({

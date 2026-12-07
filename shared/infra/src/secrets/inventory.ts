@@ -164,10 +164,14 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
       dev: {
         scriptName: "cire-api-dev",
         source: "environment",
+        // CIRE_OWNER_NOTICE_MARK_SECRET: keys the HMAC each owner-notice mark
+        // keeps per owner told (cire/api/src/lib/owner-notice-markers.ts),
+        // held by cire-api alone; without it no mark is kept.
         secrets: [
           "CIRE_API_ARC_KEY_ID",
           "CIRE_API_ARC_PRIVATE_KEY",
           "CIRE_OIDC_CLIENT_SECRET",
+          "CIRE_OWNER_NOTICE_MARK_SECRET",
           "STRIPE_PLATFORM_WEBHOOK_SECRET",
           "STRIPE_SECRET_KEY",
           "STRIPE_WEBHOOK_SECRET",
@@ -201,6 +205,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_API_ARC_KEY_ID",
           "CIRE_API_ARC_PRIVATE_KEY",
           "CIRE_OIDC_CLIENT_SECRET",
+          "CIRE_OWNER_NOTICE_MARK_SECRET",
           "GROWTHBOOK_CLIENT_KEY",
           "OSN_API_URL",
         ],
@@ -212,7 +217,17 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_OPS_EMAIL",
           "OSN_ARC_KID_SECRET",
         ],
-        forbidden: ["RESEND_API_URL", "STRIPE_API_URL", "STRIPE_CONNECT_URL"],
+        // CIRE_OPERATOR_ERASURE_SECRET: the bearer for an operator's erasure of
+        // a payout account holder's Cire data, put on the Worker for one run
+        // and deleted after it. Forbidden here so a release that ships
+        // cire-api refuses while one is left behind: the route answers 503
+        // without it.
+        forbidden: [
+          "CIRE_OPERATOR_ERASURE_SECRET",
+          "RESEND_API_URL",
+          "STRIPE_API_URL",
+          "STRIPE_CONNECT_URL",
+        ],
       },
     },
   },

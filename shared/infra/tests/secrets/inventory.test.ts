@@ -131,6 +131,18 @@ describe("secret inventory", () => {
     expect(tierSecrets("cire-api", "dev").secrets).not.toContain("CIRE_OPS_EMAIL");
   });
 
+  test("a release refuses cire-api while an operator's erasure secret is left on it, which no tier needs", () => {
+    const name = "CIRE_OPERATOR_ERASURE_SECRET";
+    expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
+    for (const tier of TIERS) {
+      const row = tierSecrets("cire-api", tier);
+      expect({ tier, needed: row.secrets.includes(name) || row.optional.includes(name) }).toEqual({
+        tier,
+        needed: false,
+      });
+    }
+  });
+
   test("dev forbids the local mail emulator's address, which a deployed Worker refuses", () => {
     for (const worker of ["osn-api", "cire-api"] as const) {
       expect(tierSecrets(worker, "dev").forbidden).toContain("RESEND_API_URL");
@@ -181,6 +193,35 @@ describe("secret inventory", () => {
           optional: row.optional.includes(name),
           required: row.secrets.includes(name),
         }).toEqual({ worker, tier, optional: true, required: false });
+      }
+    }
+  });
+
+  test("cire-api needs the owner-notice mark key on both tiers, and no other Worker holds it", () => {
+    // Without it cire-api keeps no owner-notice mark, so a D1 restore could
+    // email an owner twice; the stacks refuse a deploy without it.
+    const name = "CIRE_OWNER_NOTICE_MARK_SECRET";
+    expect(reads("cire/api/src", name)).toBe(true);
+    // The Worker entry hands its own binding of it to the mark store, in code,
+    // not only in a comment.
+    const entry = read("cire/api/src/index.ts")
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    expect(entry).toMatch(
+      /ownerNoticeMarkersFor\(\s*env\.DELETION_RECORDS,\s*env\.CIRE_OWNER_NOTICE_MARK_SECRET,?\s*\)/,
+    );
+    for (const tier of TIERS) {
+      expect({ tier, required: tierSecrets("cire-api", tier).secrets.includes(name) }).toEqual({
+        tier,
+        required: true,
+      });
+      for (const worker of ["osn-api", "zap-api", "cire-invites"] as const) {
+        const row = tierSecrets(worker, tier);
+        expect({ worker, tier, held: [...row.secrets, ...row.optional].includes(name) }).toEqual({
+          worker,
+          tier,
+          held: false,
+        });
       }
     }
   });

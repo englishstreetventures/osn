@@ -317,15 +317,15 @@ export function parseTrustedProxyCount(raw: string | undefined): number {
 /**
  * The {@link AppDeps} struct `createApp` consumes, plus the runtime-handles a
  * composition root uses after the app is built (the ephemeral-key warning flag
- * + the W3.3 trusted-proxy startup-warning predicates). The Bun entry also
+ * + the trusted-proxy startup-warning predicates). The Bun entry also
  * threads its full observability layer back out for its startup banner.
  */
 export interface BuiltDeps {
   deps: AppDeps;
   jwtEphemeral: boolean | undefined;
-  /** True in a non-local deployment (drives W3.3 + key warnings). */
+  /** True in a non-local deployment (drives the trusted-proxy + key warnings). */
   envNonLocal: boolean;
-  /** True when TRUSTED_PROXY_COUNT was never set (W3.3 startup warning). */
+  /** True when TRUSTED_PROXY_COUNT was never set (trusted-proxy startup warning). */
   trustedProxyCountUnconfigured: boolean;
 }
 
@@ -571,7 +571,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
   // trustedProxyCount = 0). Unresolved IPs still deny (429) — never bucket-share
   // — at the call sites via `isUnresolvedIp`.
   const trustedProxyCount = trustCloudflare ? 0 : parseTrustedProxyCount(env.TRUSTED_PROXY_COUNT);
-  // The W3.3 startup warning only applies to the XFF/proxy path; under
+  // The trusted-proxy startup warning only applies to the XFF/proxy path; under
   // Cloudflare attribution the proxy count is irrelevant, so never warn there.
   const trustedProxyCountUnconfigured = !trustCloudflare && env.TRUSTED_PROXY_COUNT === undefined;
   const clientIpConfig = trustCloudflare

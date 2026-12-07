@@ -1,5 +1,77 @@
 # @osn/api
 
+## 0.30.20
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+  - @osn/db@0.32.4
+  - @pulse/db@0.20.31
+  - @zap/db@0.7.11
+  - @shared/crypto@0.17.15
+  - @shared/osn-auth-client@0.8.15
+
+## 0.30.19
+
+### Patch Changes
+
+- 8197309: pulse-api's leave-app ARC key (step-up verify, app-enrollment join and leave) is replaced before it expires: the Bun host registers each new key with osn-api, with the full pulse-api scope string, before it signs anything. A registration that fails, at boot or at a rotation, is retried in the background, 5 seconds then doubling up to 5 minutes, with a fresh key each time, while the current key keeps signing; a registration with no answer in 10 seconds counts as failed, and each failure logs a warning. `PULSE_LEAVE_ARC_KEY_TTL_HOURS` is read when each key is made and kept between 2 hours and about 24.8 days. The E2E launcher's comment says pulse-api retries a failed leave-app registration.
+
+## 0.30.18
+
+### Patch Changes
+
+- 895adb0: Leaving Pulse: the leave job records that osn-api has the leave only once osn-api answers 2xx, and each pass of `runLeaveSweeps` sends the notice again for jobs not yet recorded, each call bounded to 10 seconds, before the hard delete runs. The hard delete purges a job only while it still stands as read, and counts a job purged before osn-api confirmed it as `abandoned` on `pulse.account.deletion.enrollment_notify`. A restore is refused from the job's hard-delete date on. A second leave request that loses the insert to another answers that the leave is already pending. `pulse_deletion_jobs` doc comments state what each column and step does. An event or series whose creator has no display name and no handle records no creator name; the name never comes from the email address.
+- Updated dependencies [895adb0]
+  - @pulse/db@0.20.30
+
+## 0.30.17
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @osn/db@0.32.3
+  - @pulse/db@0.20.29
+  - @shared/crypto@0.17.14
+  - @shared/db-utils@0.12.1
+  - @shared/observability@0.28.3
+  - @shared/openapi-tools@0.1.11
+  - @shared/osn-auth-client@0.8.14
+  - @shared/rate-limit@0.4.3
+  - @zap/db@0.7.10
+
+## 0.30.16
+
+### Patch Changes
+
+- 20d219a: pulse-api calls osn-api through one function, `osnFetch()` (`lib/osn-api-url.ts`), from the graph bridge, the leave-Pulse bridge and both key registrations, the rotation included. It sets `redirect: "manual"` over whatever its caller passes: each request goes to `OSN_API_URL` alone, and a 3xx answer fails the call. Its comment and `wiki/pulse/pulse.md` state how a Worker bundle and the Bun host each meet the deployed-tier test.
+
+## 0.30.15
+
+### Patch Changes
+
+- c621f31: A new Pulse event or series stores its creator's name only after the display-name rule from `@osn/db/display-name` accepts it, the rule osn-api applies to its own column. Whether the name comes from osn-api or, when osn-api does not answer, from the caller's token, a refused name gives way to the next one the caller has (osn-api's display name, then `@handle`; or the token's display name, `@handle`, then the email's local part), the stored name is trimmed, and a row holds no name when none is left. `@pulse/api` now depends on `@osn/db` for that one module, which imports nothing; an oxlint override refuses every other `@osn/api` or `@osn/db` import in `pulse/api/src`.
+
+  pulse-api reads `OSN_API_URL` at each call through `osnApiUrl()` (`lib/osn-api-url.ts`), in the graph bridge, the leave-Pulse bridge and the leave-app key registration, instead of once at module load, where workerd's `process.env` is empty. Outside local development — `OSN_ENV` set to anything but `local`, or `NODE_ENV=production` — an origin that is not `https:` fails the call. `@shared/crypto/testing`'s `makeAccessTokenSigner` takes optional `handle` and `displayName` claims, as osn-api mints them.
+
+- Updated dependencies [c621f31]
+  - @osn/db@0.32.2
+  - @shared/crypto@0.17.13
+  - @shared/osn-auth-client@0.8.13
+
+## 0.30.14
+
+### Patch Changes
+
+- Updated dependencies [3615bbc]
+  - @shared/db-utils@0.12.0
+  - @pulse/db@0.20.28
+  - @zap/db@0.7.9
+  - @shared/crypto@0.17.12
+  - @shared/osn-auth-client@0.8.12
+
 ## 0.30.13
 
 ### Patch Changes

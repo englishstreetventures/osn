@@ -9,7 +9,7 @@ export function createProfileSwitchRoutes(ctx: AuthRouteContext) {
   return (
     new Elysia()
       // -------------------------------------------------------------------------
-      // Profile switching (P2 — multi-account)
+      // Profile switching (multi-account)
       //
       // These endpoints authenticate via Bearer access token (not
       // refresh token in body). The access token's `sub` is `profileId`;

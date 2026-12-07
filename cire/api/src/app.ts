@@ -22,6 +22,7 @@ import { deriveDigestStopKey } from "./lib/digest-stop";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
+import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -36,6 +37,7 @@ import {
 import { createCspReportRoutes } from "./routes/csp-report";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
 import {
   createInviteImageServeRoutes,
@@ -274,10 +276,11 @@ const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs:
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 
 /**
- * Default per-user limiter for a host's removal of their Cire data: its
- * preview, its confirmation and the removal share it. A person removes their
- * data once; a removal of more than three owned weddings calls again a few
- * times, and the screen reads its preview twice. Each call can reach osn-api.
+ * Default per-user limiter for the removal of a person's Cire data: the host
+ * removal's preview, its confirmation and the removal, and a guest's preview
+ * and removal of their links, share it. A person removes their data once; a
+ * removal of more than three owned weddings calls again a few times, and the
+ * screen reads both previews on each step. Each call can reach osn-api.
  */
 const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 
@@ -454,6 +457,11 @@ const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs:
  */
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 /**
+ * Default per-IP limiter for the operator's erasure route. As on the revoke,
+ * only a caller refused for a wrong or missing secret spends it.
+ */
+const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+/**
  * Default per-IP limiter for the digest's one-click stop link. A person clicks
  * once; a mail provider's one-click POSTs come from its own servers, so the
  * bucket is generous enough that several recipients behind one provider never
@@ -564,6 +572,15 @@ export interface AppOptions {
    * tests. Absent, every such route answers 503.
    */
   deletionRecords?: DeletionRecordStore;
+  /**
+   * Where the email to a wedding's remaining owners, when an account erasure
+   * takes their payout account's holder, is marked with each owner told, so a
+   * restore of the database cannot tell an owner twice
+   * (`lib/owner-notice-markers.ts`): the same
+   * bucket as `deletionRecords` on Workers, memory on the Bun entry. Absent,
+   * each such email goes unguarded and logs it.
+   */
+  ownerNoticeMarkers?: OwnerNoticeMarkerStore;
   /** R2 bucket binding for invite-builder images (separate from `r2`). */
   assets?: AssetsBucket;
   /**
@@ -619,6 +636,16 @@ export interface AppOptions {
   osnArcKidSecret?: string;
   /** Override the internal revoke rate limiter (useful for testing). */
   internalRevokeLimiter?: RateLimiterBackend;
+  /**
+   * The bearer an operator presents to erase a payout account holder's Cire
+   * data, all but the held seat (`POST /internal/erase-cire-data`). Built
+   * from `CIRE_OPERATOR_ERASURE_SECRET`, which the operator puts on the Worker
+   * for a run and deletes after. Absent, or shorter than 32 characters ⇒ the
+   * route answers 503.
+   */
+  operatorErasureSecret?: string | null;
+  /** Override the operator erasure's rate limiter (useful for testing). */
+  operatorErasureLimiter?: RateLimiterBackend;
   /**
    * The secret the digest's stop-link key is derived from — the OIDC client
    * secret (`CIRE_OIDC_CLIENT_SECRET`, read in `index.ts`), under its own HKDF
@@ -946,6 +973,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorBillingLimiter = defaultVendorBillingLimiter,
     r2,
     deletionRecords,
+    ownerNoticeMarkers,
     assets,
     images,
     oidc = null,
@@ -954,6 +982,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     internalRevokeSecret = null,
     osnArcKidSecret,
     internalRevokeLimiter = defaultInternalRevokeLimiter,
+    operatorErasureSecret = null,
+    operatorErasureLimiter = defaultOperatorErasureLimiter,
     digestStopSecret = null,
     digestStopLimiter = defaultDigestStopLimiter,
     resolveOsnAccountId,
@@ -1259,6 +1289,21 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           limiter: internalRevokeLimiter,
         }),
       )
+      // An operator's erasure of a payout account holder's Cire data, all but
+      // the held seat. Mounted BEFORE the origin guard for the same reason: a
+      // call from a terminal, with no browser `Origin`, authenticated by a
+      // bearer secret (constant-time compared) that a run puts on the Worker,
+      // and off (503) without one.
+      .use(
+        createInternalOperatorErasureRoutes(db, {
+          secret: operatorErasureSecret,
+          limiter: operatorErasureLimiter,
+          bridge: accountRemovalBridge,
+          organiserOrigin,
+          deletionRecords,
+          signals: weddingSignals,
+        }),
+      )
       // osn-api's account-deletion preview and erasure. Mounted BEFORE the
       // origin guard for the same reason: server-to-server, no browser
       // `Origin`. ARC authenticates each call (lib/osn-arc.ts). The owner
@@ -1270,6 +1315,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           organiserOrigin,
           ownerNotices,
           deletionRecords,
+          ownerNoticeMarkers,
         }),
       )
       // osn-api's account export, cire's section of it: the same reasons.

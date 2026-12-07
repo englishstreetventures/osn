@@ -1,5 +1,64 @@
 # @osn/pulse
 
+## 0.24.144
+
+### Patch Changes
+
+- @pulse/api@0.30.20
+
+## 0.24.143
+
+### Patch Changes
+
+- 71ab7b9: Drop `@vitest/coverage-istanbul` and the unit project's `coverage` block. Vitest reads `coverage` only from the root `test` block, so the provider never loaded and no script or CI step asked for coverage. In `@pulse/web`, also delete the unit project's `dangerouslyIgnoreUnhandledErrors`, which Vitest likewise reads only from the root config.
+
+## 0.24.142
+
+### Patch Changes
+
+- Updated dependencies [8197309]
+  - @pulse/api@0.30.19
+
+## 0.24.141
+
+### Patch Changes
+
+- Updated dependencies [895adb0]
+  - @pulse/api@0.30.18
+
+## 0.24.140
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @pulse/api@0.30.17
+  - @shared/design-tokens@0.12.2
+  - @shared/legal@0.2.2
+  - @shared/rp-auth@0.2.18
+  - @shared/toast@0.3.19
+  - @shared/ui@0.24.2
+
+## 0.24.139
+
+### Patch Changes
+
+- Updated dependencies [20d219a]
+  - @pulse/api@0.30.16
+
+## 0.24.138
+
+### Patch Changes
+
+- Updated dependencies [c621f31]
+  - @pulse/api@0.30.15
+
+## 0.24.137
+
+### Patch Changes
+
+- @pulse/api@0.30.14
+
 ## 0.24.136
 
 ### Patch Changes

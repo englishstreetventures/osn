@@ -2,6 +2,7 @@ import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared
 import { Data, Effect, Schema } from "effect";
 
 import { MAX_EVENT_GUESTS } from "../lib/limits";
+import { osnFetch } from "../lib/osn-api-url";
 
 /**
  * Single error type used by all graph-bridge functions. Wraps any failure
@@ -23,31 +24,17 @@ export interface ProfileDisplay {
 // Internal — key management and HTTP helpers
 // ---------------------------------------------------------------------------
 
-/**
- * Isolated bridge to the OSN social graph over ARC-authenticated HTTP.
- *
- * This is the only file in `pulse/api` that makes S2S calls to `@osn/api`.
- * Other services call through here so changes to the transport layer stay
- * local to this file — no touching of `rsvps.ts` or routes.
- *
- * Auth strategy (in priority order):
- *   1. `PULSE_API_ARC_PRIVATE_KEY` env var — use a pre-distributed stable
- *      key (production). The matching public key must already be in the
- *      osn/api service_accounts table (e.g. seeded or added via admin).
- *   2. Ephemeral key + self-registration — generate a fresh P-256 key pair
- *      on startup and register the public key via `registerWithOsnApi()`
- *      (which calls `POST /graph/internal/register-service` using the
- *      shared `INTERNAL_SERVICE_SECRET`). No private key in any file.
- */
-
-const OSN_API_URL = process.env.OSN_API_URL ?? "http://localhost:4000";
-
-// Validate the URL scheme in production to prevent ARC tokens being sent
-// over plaintext. The check runs once at module load; it never fires in
-// tests because NODE_ENV is "test".
-if (process.env.NODE_ENV === "production" && !OSN_API_URL.startsWith("https://")) {
-  throw new Error(`OSN_API_URL must use https:// in production (got: ${OSN_API_URL})`);
-}
+// The bridge to the OSN social graph over ARC-authenticated HTTP. Pulse's
+// services make their graph calls through here, so the transport stays in this
+// file; `lib/osn-bridge.ts` makes the leave-app calls, with its own key.
+//
+// Auth: an ephemeral key with self-registration. A fresh P-256 key pair is
+// generated per process, and `startKeyRotation()` (called by the Bun host,
+// `local.ts`) registers its public key via `registerWithOsnApi()`, which calls
+// `POST /graph/internal/register-service` with the shared
+// `INTERNAL_SERVICE_SECRET`. No private key in any file.
+//
+// Every call to osn-api goes through `osnFetch()` (`lib/osn-api-url.ts`).
 
 // ---------------------------------------------------------------------------
 // Key rotation config
@@ -120,16 +107,16 @@ async function arcAuthHeader(scope: string = "graph:read"): Promise<string> {
 // HTTP helpers
 // ---------------------------------------------------------------------------
 
-async function osGet<T>(path: string): Promise<T> {
-  const res = await fetch(`${OSN_API_URL}${path}`, {
+async function osGet<T>(path: `/${string}`): Promise<T> {
+  const res = await osnFetch(path, {
     headers: { authorization: await arcAuthHeader() },
   });
   if (!res.ok) throw new Error(`OSN API GET ${path} returned ${res.status}`);
   return res.json() as Promise<T>;
 }
 
-async function osPost<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(`${OSN_API_URL}${path}`, {
+async function osPost<T>(path: `/${string}`, body: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await osnFetch(path, {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -162,7 +149,7 @@ function isLocalEnv(): boolean {
  * environment — the caller logs a warning and the process continues so
  * developers can boot pulse-api without a fully wired osn/api. Throws in
  * any non-local environment so misconfiguration is caught immediately at
- * boot rather than failing silently on the first S2S call (S-L101).
+ * boot rather than failing silently on the first S2S call.
  */
 async function registerWithOsnApi(): Promise<boolean> {
   const secret = process.env.INTERNAL_SERVICE_SECRET;
@@ -175,7 +162,7 @@ async function registerWithOsnApi(): Promise<boolean> {
 
   const { publicKey, keyId, expiresAt } = await initKeys();
   const publicKeyJwk = await exportKeyToJwk(publicKey);
-  const res = await fetch(`${OSN_API_URL}/graph/internal/register-service`, {
+  const res = await osnFetch("/graph/internal/register-service", {
     method: "POST",
     headers: {
       "content-type": "application/json",
@@ -213,7 +200,7 @@ function scheduleRotation(expiresAtMs: number): void {
  * HTTP-status errors have no `code` field. Keeping this as an explicit
  * allowlist (rather than "any string code") makes the retry-vs-crash
  * decision auditable and prevents an unrelated `code`-bearing error from
- * accidentally landing in the retry bucket (S-L1).
+ * accidentally landing in the retry bucket.
  */
 const NETWORK_ERROR_CODES = new Set([
   "ConnectionRefused",
@@ -240,13 +227,13 @@ const REGISTRATION_RETRY_BASE_MS = 5_000;
  * Upper bound on the retry delay. Exponential backoff doubles the delay
  * on each failure and caps here — matches the 5-min cadence that
  * `rotateKey` uses for post-boot rotation failures so both retry paths
- * are pressure-consistent (P-I1).
+ * are pressure-consistent.
  */
 const REGISTRATION_RETRY_MAX_MS = 5 * 60 * 1000;
 /**
  * Symmetric jitter applied to each retry delay (±). Prevents retry
  * clustering if multiple pulse-api-like processes start against the
- * same osn/api restart window (P-I2).
+ * same osn/api restart window.
  */
 const REGISTRATION_RETRY_JITTER_MS = 1_000;
 
@@ -290,7 +277,7 @@ async function rotateKey(): Promise<void> {
     if (!secret) return; // rotation only works with shared secret
 
     const publicKeyJwk = await exportKeyToJwk(pair.publicKey);
-    const res = await fetch(`${OSN_API_URL}/graph/internal/register-service`, {
+    const res = await osnFetch("/graph/internal/register-service", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -318,7 +305,7 @@ async function rotateKey(): Promise<void> {
     scheduleRotation(expiresAt);
   } catch {
     // Back-off 5 min on failure with ±30 s jitter to avoid thundering-herd
-    // when multiple instances fail simultaneously (P-I100).
+    // when multiple instances fail simultaneously.
     setTimeout(() => void rotateKey(), 5 * 60 * 1000 + Math.random() * 30_000).unref?.();
   }
 }
@@ -414,10 +401,12 @@ export const getAccountIdForProfile = (
 ): Effect.Effect<string, ProfileNotFoundError | GraphBridgeError> =>
   Effect.tryPromise({
     try: async () => {
-      const res = await fetch(
-        `${OSN_API_URL}/graph/internal/profile-account?profileId=${encodeURIComponent(profileId)}`,
-        // Dedicated scope — /profile-account rejects plain graph:read (S-M1).
-        { headers: { authorization: await arcAuthHeader("graph:resolve-account") } },
+      const res = await osnFetch(
+        `/graph/internal/profile-account?profileId=${encodeURIComponent(profileId)}`,
+        // Dedicated scope — /profile-account rejects plain graph:read.
+        {
+          headers: { authorization: await arcAuthHeader("graph:resolve-account") },
+        },
       );
       if (res.status === 404) {
         // Distinguish "profile doesn't exist" from infra failures so the

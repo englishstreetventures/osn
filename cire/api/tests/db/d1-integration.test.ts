@@ -994,6 +994,115 @@ describe("cire/api over real D1 (Miniflare)", () => {
     MF_TIMEOUT_MS,
   );
 
+  it("a guest's link removal clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
+    const now = new Date();
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_rm",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_rm",
+      osnProfileId: "usr_d1_rm",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    await db.insert(rsvps).values({
+      id: "rsvp_d1_rm",
+      guestId: GUEST_1,
+      eventId: EVENT_A,
+      status: "attending",
+      submittedByGuestId: GUEST_1,
+      submittedViaLink: true,
+      createdAt: now,
+    });
+    const state = async () => ({
+      viaLink: (
+        await db
+          .select({ viaLink: rsvps.submittedViaLink })
+          .from(rsvps)
+          .where(eq(rsvps.id, "rsvp_d1_rm"))
+      )[0]?.viaLink,
+      links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+    });
+    const removal = accountLinkService.removeForAccount({
+      accountId: "acc_d1_rm",
+      profileIds: ["usr_d1_rm"],
+    });
+
+    // The mark's clear runs first; failing the link delete must take it down too.
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      const exit = await run(Effect.exit(removal));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(await state()).toEqual({ viaLink: true, links: 1 });
+    } finally {
+      // beforeEach clears rows, not triggers.
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
+    }
+
+    expect(await run(removal)).toEqual({ removedLinks: 1, clearedReplies: 1 });
+    expect(await state()).toEqual({ viaLink: false, links: 0 });
+  });
+
+  it("F39: unlinking a seat clears the signed-in mark and deletes the link together or not at all, on D1", async () => {
+    const now = new Date();
+    await db.insert(guestAccountLinks).values({
+      id: "gal_d1_unlink",
+      guestId: GUEST_1,
+      familyId: FAMILY_ID,
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      osnAccountId: "acc_d1_unlink",
+      osnProfileId: "usr_d1_unlink",
+      linkedAt: now,
+      updatedAt: now,
+    });
+    await db.insert(rsvps).values({
+      id: "rsvp_d1_unlink",
+      guestId: GUEST_1,
+      eventId: EVENT_A,
+      status: "attending",
+      submittedByGuestId: GUEST_1,
+      submittedViaLink: true,
+      createdAt: now,
+    });
+    const state = async () => ({
+      viaLink: (
+        await db
+          .select({ viaLink: rsvps.submittedViaLink })
+          .from(rsvps)
+          .where(eq(rsvps.id, "rsvp_d1_unlink"))
+      )[0]?.viaLink,
+      links: (await db.select({ id: guestAccountLinks.id }).from(guestAccountLinks)).length,
+    });
+    const unlink = accountLinkService.unlink({
+      familyId: FAMILY_ID,
+      guestId: GUEST_1,
+      osnAccountId: "acc_d1_unlink",
+    });
+
+    // The mark's clear runs first; failing the link delete must take it down too.
+    await d1
+      .prepare(
+        "CREATE TRIGGER fail_link_delete BEFORE DELETE ON guest_account_links BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      )
+      .run();
+    try {
+      const exit = await run(Effect.exit(unlink));
+      expect(Exit.isFailure(exit)).toBe(true);
+      expect(await state()).toEqual({ viaLink: true, links: 1 });
+    } finally {
+      // beforeEach clears rows, not triggers.
+      await d1.prepare("DROP TRIGGER IF EXISTS fail_link_delete").run();
+    }
+
+    await run(unlink);
+    expect(await state()).toEqual({ viaLink: false, links: 0 });
+  });
+
   it(
     "guest email save is atomic — a failed opt-out delete keeps the old address and records no correction",
     async () => {
@@ -7036,6 +7145,54 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+  it("an operator's erasure keeps the payout holder's seat and record on D1, and finishes", async () => {
+    // The first read, the deleter's guard and the seats-left count read the
+    // holder rule against an aliased seat inside a correlated sub-select,
+    // which D1 must bind to the outer row, not the inner table.
+    const held = "wed_d1_operator_held";
+    const shared = "wed_d1_operator_shared";
+    const holder = "usr_d1_operator_holder";
+    const other = "usr_d1_operator_other";
+    for (const statement of [
+      ...fullWeddingStatements(held, { owner: other }),
+      ...fullWeddingStatements(shared, { owner: other }),
+    ]) {
+      await db.run(statement);
+    }
+    for (const weddingId of [held, shared]) {
+      await db.insert(weddingHosts).values({
+        id: `whost_${weddingId}_holder`,
+        weddingId,
+        osnProfileId: holder,
+        addedByOsnProfileId: other,
+        role: "owner",
+        createdAt: new Date(),
+      });
+    }
+    await db
+      .update(registrySettings)
+      .set({ stripeAccountId: "acct_d1_operator_held", stripeConnectedByOsnProfileId: holder })
+      .where(eq(registrySettings.weddingId, held));
+
+    const { result } = await run(
+      accountErasureService.eraseWithOutcomes({
+        accountId: "acc_d1_operator",
+        profileIds: [holder],
+        scope: "all_but_payout",
+      }),
+    );
+    expect(result).toEqual({ status: "done", kept: [] });
+    const seats = await db
+      .select({ weddingId: weddingHosts.weddingId })
+      .from(weddingHosts)
+      .where(eq(weddingHosts.osnProfileId, holder));
+    expect(seats).toEqual([{ weddingId: held }]);
+    const [settings] = await db
+      .select({ connector: registrySettings.stripeConnectedByOsnProfileId })
+      .from(registrySettings)
+      .where(eq(registrySettings.weddingId, held));
+    expect(settings?.connector).toBe(holder);
+  });
   it(
     "erases an account on D1: the preview read, each owned wedding's batch, the clean-up and the purge",
     async () => {

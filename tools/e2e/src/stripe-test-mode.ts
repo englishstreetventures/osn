@@ -27,7 +27,7 @@ export const ACCOUNT_VAR = "STRIPE_TEST_CONNECTED_ACCOUNT";
  * (`STRIPE_API_VERSION` in `cire/api/src/services/stripe.ts`), which a test
  * holds this to.
  */
-export const STRIPE_TEST_API_VERSION = "2025-03-31.basil";
+export const STRIPE_TEST_API_VERSION = "2026-08-26.dahlia";
 
 /** Stripe's API origin, where every call of the test-mode run goes. */
 const STRIPE_API = "https://api.stripe.com";
@@ -300,10 +300,54 @@ export function stripeCaller(secretKey: string, fetchImpl: typeof fetch = fetch)
   };
 }
 
-/** Stripe's machine code for a refusal, never its message, which can quote the request. */
-export function stripeErrorCode(body: unknown): string {
-  const error = (body as { error?: { code?: unknown; type?: unknown } } | null)?.error;
-  if (typeof error?.code === "string") return error.code;
-  if (typeof error?.type === "string") return error.type;
-  return "none";
+/** What a Checkout page asks the guest to pay, read from Stripe's answer for the page. */
+export interface CheckoutPageDue {
+  /** `total_summary.due`, in the currency the page shows: what a confirm's `expected_amount` must be. */
+  readonly amount: number;
+  /** The session's own amount and currency, which Adaptive Pricing converts from: `7500 aud`. */
+  readonly integration: string;
+}
+
+/**
+ * The amount due on a Checkout page, from Stripe's answer to the browser's
+ * `POST /v1/payment_pages/<session>/init`. With Adaptive Pricing on, the page
+ * shows the guest their own currency, chosen from where the browser is, so the
+ * amount due is the converted one, and `adaptive_pricing_info` names the
+ * session's amount it was converted from. Null when the page names no whole,
+ * non-negative amount due: the flow then confirms nothing rather than guess.
+ */
+export function checkoutPageDue(page: unknown): CheckoutPageDue | null {
+  if (!isObject(page)) return null;
+  const summary = page.total_summary;
+  const due = isObject(summary) ? summary.due : undefined;
+  if (typeof due !== "number" || !Number.isInteger(due) || due < 0) return null;
+  const pricing = page.adaptive_pricing_info;
+  const integration =
+    isObject(pricing) &&
+    typeof pricing.integration_amount === "number" &&
+    typeof pricing.integration_currency === "string"
+      ? `${pricing.integration_amount} ${pricing.integration_currency}`
+      : `${due} ${String(page.currency)}`;
+  return { amount: due, integration };
+}
+
+/**
+ * A Stripe refusal as one line for a check's actual value: its code (else its
+ * type), the parameter it names and its message, or `none` when the body holds
+ * no refusal. The message goes through {@link redactStripeSecrets}, since
+ * Stripe quotes a key it refuses.
+ */
+export function stripeRefusal(body: unknown): string {
+  const error = isObject(body) ? body.error : undefined;
+  if (!isObject(error)) return "none";
+  const kind =
+    typeof error.code === "string"
+      ? error.code
+      : typeof error.type === "string"
+        ? error.type
+        : "error";
+  const param = typeof error.param === "string" ? ` param=${error.param}` : "";
+  const message =
+    typeof error.message === "string" ? `: ${redactStripeSecrets(error.message)}` : "";
+  return `${kind}${param}${message}`;
 }

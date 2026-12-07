@@ -40,13 +40,10 @@ export type AppRuntime = ManagedRuntime.ManagedRuntime<AppServices, never>;
  * `routes/recommendations.ts`, `routes/organisation.ts`) and a bare `throw`
  * inside `Effect.sync` all turn such an error into a DEFECT, and under Effect
  * v4 `Cause.squash` — what `ManagedRuntime.runPromise` rejects with — hands
- * that defect object straight back to the caller. (v3's `FiberFailure` +
- * `Cause.failureOption` collapsed it to `None` instead, which is why the
- * message-extraction helpers were written assuming a defect could never carry
- * a tag.)
+ * that defect object straight back to the caller.
  *
- * Wrapping it here is the structural fix: nothing downstream can read a tag
- * off a defect, because there is no longer a tag on the value it sees. The
+ * Wrapping it here means nothing downstream can read a tag off a defect: the
+ * value it sees carries none. The
  * full {@link Cause} is retained as the native `Error.cause` (and read back
  * typed via `effectCause`) so server-side diagnosis keeps every detail; only
  * the message is flattened, and to a constant.

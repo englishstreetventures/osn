@@ -11,9 +11,9 @@
  *     browser cache key, so two versions leave one job downloading its build on
  *     every run.
  *   - Vitest: `vitest` and every `@vitest/*` package. `@vitest/browser`,
- *     `@vitest/browser-playwright`, `@vitest/coverage-istanbul` and
- *     `@vitest/ui` each name an exact `vitest` as a peer, so a caret range that
- *     resolves a newer `vitest` breaks them.
+ *     `@vitest/browser-playwright` and `@vitest/ui` each name an exact
+ *     `vitest` as a peer, so a caret range that resolves a newer `vitest`
+ *     breaks them.
  *
  * Checked in `dependencies`, `devDependencies` and `optionalDependencies` of
  * the root `package.json` and of every workspace. Workspaces are the root's

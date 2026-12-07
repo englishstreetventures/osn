@@ -1,4 +1,7 @@
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
+import { Effect, Layer } from "effect";
+
+import { osnFetch } from "./osn-api-url";
 
 /**
  * Pulse-api outbound ARC issuer for the leave-app flow.
@@ -14,41 +17,96 @@ import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared
  * Tokens minted here still carry only the minimal per-call scope
  * (`arcAuthHeader(audience, scope)`).
  *
- * Key shape mirrors graphBridge so the rotation lifecycle is uniform.
+ * Lifecycle, once the Bun host (`local.ts`) calls
+ * `registerLeaveAppKeyWithOsnApi` at boot: the key is registered with osn-api
+ * and replaced before it expires, and a replacement signs nothing until
+ * osn-api has accepted it. A registration that fails, at boot or at a
+ * rotation, is tried again with backoff while the current key keeps signing.
+ * Unlike graphBridge's key: every failure is retried, in every tier; each try
+ * registers a fresh key, so a retry never sends a key whose life an outage
+ * has used up; a registration with no answer in 10 seconds counts as failed;
+ * and the key's life is clamped (`keyTtlMs`).
  */
 
-const OSN_API_URL = process.env.OSN_API_URL ?? "http://localhost:4000";
-const KEY_TTL_MS = parseFloat(process.env.PULSE_LEAVE_ARC_KEY_TTL_HOURS ?? "24") * 3_600 * 1_000;
+const SERVICE_ID = "pulse-api";
 // Full pulse-api scope union — see the header comment (must equal
 // graphBridge's REGISTERED_SCOPES).
 const ALLOWED_SCOPES = "graph:read,graph:resolve-account,step-up:verify,app-enrollment:write";
+
+const HOUR_MS = 3_600_000;
+const DEFAULT_KEY_TTL_HOURS = 24;
+/**
+ * Shortest key life. Its half, the shortest rotation interval and the shortest
+ * overlap after a rotation, is an hour: at most 24 registrations a day, each a
+ * key row osn-api keeps.
+ */
+const MIN_KEY_TTL_MS = 2 * HOUR_MS;
+/**
+ * Longest key life: the longest delay `setTimeout` keeps. A longer one fires
+ * at once, and each new key would then rotate at once again.
+ */
+const MAX_KEY_TTL_MS = 2 ** 31 - 1;
+/** A key is replaced this long before it ends, or half way through a shorter life. */
+const ROTATION_BUFFER_MS = 2 * HOUR_MS;
+/** A registration with no answer by then is abandoned and retried. */
+const REGISTRATION_TIMEOUT_MS = 10_000;
+/** Retry backoff: doubles from the base on each failure in a row, up to the cap, ± the jitter. */
+const RETRY_BASE_MS = 5_000;
+const RETRY_MAX_MS = 5 * 60_000;
+const RETRY_JITTER_MS = 1_000;
+
+/**
+ * The key's life, read when each key is made: workerd fills `process.env`
+ * only inside a handler. A value that is not a positive number of hours means
+ * the default; the result is clamped to [MIN_KEY_TTL_MS, MAX_KEY_TTL_MS].
+ */
+function keyTtlMs(): number {
+  const hours = Number.parseFloat(process.env.PULSE_LEAVE_ARC_KEY_TTL_HOURS ?? "");
+  const ms = (Number.isFinite(hours) && hours > 0 ? hours : DEFAULT_KEY_TTL_HOURS) * HOUR_MS;
+  return Math.min(Math.max(ms, MIN_KEY_TTL_MS), MAX_KEY_TTL_MS);
+}
 
 interface KeyInit {
   privateKey: CryptoKey;
   publicKey: CryptoKey;
   keyId: string;
+  /** Unix ms when osn-api stops accepting the key. */
   expiresAt: number;
+  /** Unix ms when it is replaced. */
+  rotateAt: number;
 }
 
+async function newKey(): Promise<KeyInit> {
+  const pair = await generateArcKeyPair();
+  const ttl = keyTtlMs();
+  const now = Date.now();
+  return {
+    privateKey: pair.privateKey,
+    publicKey: pair.publicKey,
+    keyId: crypto.randomUUID(),
+    expiresAt: now + ttl,
+    rotateAt: now + ttl - Math.min(ROTATION_BUFFER_MS, ttl / 2),
+  };
+}
+
+/** The key that signs. A new key takes its place only once osn-api has accepted it. */
 let _keyInitPromise: Promise<KeyInit> | null = null;
+/** The one pending rotation or retry; scheduling another replaces it. */
+let _timer: ReturnType<typeof setTimeout> | undefined;
+/** Registrations failed in a row, for the backoff. */
+let _failedAttempts = 0;
+/** The host's logger, for the lines the background lifecycle writes. */
+let _loggerLayer: Layer.Layer<never> = Layer.empty;
 
 function initKeys(): Promise<KeyInit> {
-  _keyInitPromise ??= (async (): Promise<KeyInit> => {
-    const pair = await generateArcKeyPair();
-    return {
-      privateKey: pair.privateKey,
-      publicKey: pair.publicKey,
-      keyId: crypto.randomUUID(),
-      expiresAt: Date.now() + KEY_TTL_MS,
-    };
-  })();
+  _keyInitPromise ??= newKey();
   return _keyInitPromise;
 }
 
 export async function arcAuthHeader(audience: string, scope: string): Promise<string> {
   const { privateKey, keyId } = await initKeys();
   const token = await getOrCreateArcToken(privateKey, {
-    iss: "pulse-api",
+    iss: SERVICE_ID,
     aud: audience,
     scope,
     kid: keyId,
@@ -56,37 +114,124 @@ export async function arcAuthHeader(audience: string, scope: string): Promise<st
   return `ARC ${token}`;
 }
 
+function report(log: Effect.Effect<void>): void {
+  void Effect.runPromise(
+    log.pipe(Effect.annotateLogs({ service: SERVICE_ID }), Effect.provide(_loggerLayer)),
+  ).catch(() => undefined);
+}
+
 /**
- * Registers the leave-app key with osn-api on startup. Returns false in
- * local dev when `INTERNAL_SERVICE_SECRET` is unset; throws in any
- * non-local environment.
+ * Registers `key` with osn-api under the full scope union. Throws on any
+ * failure, no answer within `REGISTRATION_TIMEOUT_MS` included.
  */
-export async function registerLeaveAppKeyWithOsnApi(): Promise<boolean> {
+async function register(secret: string, key: KeyInit): Promise<void> {
+  const publicKeyJwk = await exportKeyToJwk(key.publicKey);
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(new Error(`no answer in ${REGISTRATION_TIMEOUT_MS} ms`)),
+    REGISTRATION_TIMEOUT_MS,
+  );
+  try {
+    const res = await osnFetch("/graph/internal/register-service", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${secret}`,
+      },
+      body: JSON.stringify({
+        serviceId: SERVICE_ID,
+        keyId: key.keyId,
+        publicKeyJwk,
+        allowedScopes: ALLOWED_SCOPES,
+        expiresAt: Math.floor(key.expiresAt / 1_000),
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`pulse-api leave-app key registration failed: HTTP ${res.status}`);
+    }
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function schedule(delayMs: number): void {
+  clearTimeout(_timer);
+  _timer = setTimeout(() => void rotateKey(), Math.max(delayMs, 0));
+  _timer.unref?.();
+}
+
+function scheduleRetry(err: unknown): void {
+  const base = Math.min(RETRY_BASE_MS * 2 ** _failedAttempts, RETRY_MAX_MS);
+  const delay = base + (Math.random() - 0.5) * 2 * RETRY_JITTER_MS;
+  _failedAttempts += 1;
+  schedule(delay);
+  report(
+    Effect.logWarning("pulse-api: leave-app ARC key registration failed; retrying", err).pipe(
+      Effect.annotateLogs({ attempt: _failedAttempts, retry_in_ms: Math.round(delay) }),
+    ),
+  );
+}
+
+/**
+ * Makes and registers a new key, which then signs in place of the current one.
+ * On failure the current key keeps signing and a retry, with another new key,
+ * is scheduled.
+ */
+async function rotateKey(): Promise<void> {
+  const secret = process.env.INTERNAL_SERVICE_SECRET;
+  if (!secret) return;
+  try {
+    const key = await newKey();
+    await register(secret, key);
+    _keyInitPromise = Promise.resolve(key);
+    _failedAttempts = 0;
+    schedule(key.rotateAt - Date.now());
+    report(
+      Effect.logInfo("pulse-api: leave-app ARC key rotated").pipe(
+        Effect.annotateLogs({ expires_at: new Date(key.expiresAt).toISOString() }),
+      ),
+    );
+  } catch (err) {
+    scheduleRetry(err);
+  }
+}
+
+type LeaveAppKeyStatus = "registered" | "skipped-secret-unset" | "pending-retry";
+
+/**
+ * Registers the leave-app key with osn-api and keeps it registered. Call once,
+ * at boot; `loggerLayer` is the host's logger, for the lines written now and
+ * by the rotations and retries after.
+ *
+ *   - `"registered"`: osn-api accepted the key; its rotation is scheduled.
+ *   - `"skipped-secret-unset"`: `INTERNAL_SERVICE_SECRET` is unset in local
+ *     development; nothing is sent, then or later.
+ *   - `"pending-retry"`: the registration failed and is logged; a retry is
+ *     scheduled.
+ *
+ * Throws only when `INTERNAL_SERVICE_SECRET` is unset outside local
+ * development.
+ */
+export async function registerLeaveAppKeyWithOsnApi(
+  loggerLayer: Layer.Layer<never>,
+): Promise<LeaveAppKeyStatus> {
+  _loggerLayer = loggerLayer;
   const secret = process.env.INTERNAL_SERVICE_SECRET;
   if (!secret) {
-    if (!process.env.OSN_ENV || process.env.OSN_ENV === "local") return false;
+    if (!process.env.OSN_ENV || process.env.OSN_ENV === "local") return "skipped-secret-unset";
     throw new Error(
       "INTERNAL_SERVICE_SECRET must be set — pulse-api cannot register its leave-app ARC key",
     );
   }
-  const { publicKey, keyId, expiresAt } = await initKeys();
-  const publicKeyJwk = await exportKeyToJwk(publicKey);
-  const res = await fetch(`${OSN_API_URL}/graph/internal/register-service`, {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${secret}`,
-    },
-    body: JSON.stringify({
-      serviceId: "pulse-api",
-      keyId,
-      publicKeyJwk,
-      allowedScopes: ALLOWED_SCOPES,
-      expiresAt: Math.floor(expiresAt / 1_000),
-    }),
-  });
-  if (!res.ok) {
-    throw new Error(`pulse-api leave-app key registration failed: HTTP ${res.status}`);
+  _failedAttempts = 0;
+  try {
+    const key = await initKeys();
+    await register(secret, key);
+    schedule(key.rotateAt - Date.now());
+    return "registered";
+  } catch (err) {
+    scheduleRetry(err);
+    return "pending-retry";
   }
-  return true;
 }

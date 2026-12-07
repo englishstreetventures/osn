@@ -368,6 +368,10 @@ describe("legal pages", () => {
     );
     expect(text).toMatch(/hand money gifts to another owner or disconnect the account/);
     expect(text).toMatch(/until you do, Remove my Cire data will not run/);
+    // Asked by email, the operator's erasure keeps that one seat
+    // (`cire/api/src/routes/internal-operator-erasure.ts`).
+    expect(text).toMatch(/keep only your owner place on\s+that wedding/);
+    expect(text).toMatch(/you are still an owner there, and get the emails Cire sends/);
   });
 
   /**

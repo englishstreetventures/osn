@@ -603,6 +603,38 @@ describe("money gifts need both Stripe values on the Worker", () => {
   });
 });
 
+describe("the operator's erasure on the Worker", () => {
+  // Long and repeated, so it turns the route on and no scanner reads it as a key.
+  const SECRET = "operator-erasure-".repeat(3);
+
+  /** A call with a wrong bearer to a Worker built for `extra`, on a binding it has not seen. */
+  async function callThroughWorker(extra: Record<string, unknown>): Promise<number> {
+    const freshBinding = {
+      prepare: (query: string) => DB.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB.batch(statements),
+      withSession: (constraint: string) => DB.withSession(constraint),
+    };
+    const env = { ...BASE_ENV, ...extra, DB: freshBinding } as unknown as Parameters<
+      NonNullable<typeof handler.fetch>
+    >[1];
+    const request = new Request("https://api.example.com/internal/erase-cire-data", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: "Bearer not-the-operator-secret",
+        "cf-connecting-ip": "203.0.113.65",
+      },
+      body: JSON.stringify({ profileIds: ["usr_x"] }),
+    }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
+    return (await handler.fetch!(request, env, ctx)).status;
+  }
+
+  it("answers 503 until a run puts its secret, then checks the bearer", async () => {
+    expect(await callThroughWorker({})).toBe(503);
+    expect(await callThroughWorker({ CIRE_OPERATOR_ERASURE_SECRET: SECRET })).toBe(401);
+  });
+});
+
 describe("connecting an existing Stripe account needs the client id on the Worker", () => {
   // Distinctive values, so a log line that carried either would be found.
   const KEY = "stripe-key-under-test-oauth-7c1d";

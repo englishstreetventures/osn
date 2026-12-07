@@ -1,5 +1,54 @@
 # @zap/api
 
+## 0.12.12
+
+### Patch Changes
+
+- Updated dependencies [8c83c61]
+  - @shared/db-utils@0.13.0
+  - @zap/db@0.7.11
+  - @shared/crypto@0.17.15
+  - @shared/osn-auth-client@0.8.15
+
+## 0.12.11
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @shared/crypto@0.17.14
+  - @shared/db-utils@0.12.1
+  - @shared/observability@0.28.3
+  - @shared/osn-auth-client@0.8.14
+  - @shared/rate-limit@0.4.3
+  - @zap/db@0.7.10
+
+## 0.12.10
+
+### Patch Changes
+
+- 20d219a: zap-api refuses an `OSN_API_URL` that is not `https://` outside local development, before its connection-status or register-service request leaves and before registration makes a key. Local development means `ZAP_ENV ?? OSN_ENV` is unset or `local`, as `isNonLocalEnv` reads the tier, and `NODE_ENV` is not `production`, so either a deployed tier var or `NODE_ENV=production` alone turns the refusal on. The error reads `OSN_API_URL must use https:// outside local development`. Neither request follows a redirect: a 3xx answer fails the call, so consent fails closed and registration throws.
+
+  `registerWithOsnApi` reads local development the same way when `INTERNAL_SERVICE_SECRET` is unset: outside it, the call throws, and a deployed Worker without the secret logs an error and retries registration on each request.
+
+## 0.12.9
+
+### Patch Changes
+
+- Updated dependencies [c621f31]
+  - @shared/crypto@0.17.13
+  - @shared/osn-auth-client@0.8.13
+
+## 0.12.8
+
+### Patch Changes
+
+- Updated dependencies [3615bbc]
+  - @shared/db-utils@0.12.0
+  - @zap/db@0.7.9
+  - @shared/crypto@0.17.12
+  - @shared/osn-auth-client@0.8.12
+
 ## 0.12.7
 
 ### Patch Changes

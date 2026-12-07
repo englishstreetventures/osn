@@ -50,11 +50,12 @@ const reportUnanswered = (unmailed: number, weddings: number): Effect.Effect<voi
  * The `registry-gift-summary` template's data for one notice, every amount
  * printed with its own currency's minor unit (`formatMinor`).
  *
- * Nothing is converted: every gift is charged in the wedding's currency, so a
- * gift in another one was given before the couple changed it, and it stays in
- * its own. Each currency gets its own total with the gifts it adds — the
- * couple's first — and each listed gift names its currency when it is not the
- * couple's, so the email can say it sits outside their total.
+ * cire converts nothing: every gift is recorded in the wedding's currency,
+ * whatever currency the guest paid it in on Stripe's page, so a gift in another
+ * one was given before the couple changed it, and it stays in its own. Each
+ * currency gets its own total with the gifts it adds — the couple's first — and
+ * each listed gift names its currency when it is not the couple's, so the email
+ * can say it sits outside their total.
  */
 function summaryEmailData(notice: GiftSummaryNotice): RegistryGiftSummaryData {
   const couple = notice.currency.toUpperCase();

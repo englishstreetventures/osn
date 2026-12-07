@@ -598,8 +598,9 @@ describe("RegistryView — gifts received", () => {
   });
 
   it("states the cash total as given, never as an approximation", async () => {
-    // Every gift is charged in the wedding's currency and nothing is converted,
-    // so the figure is exact; calling it approximate would invent a doubt.
+    // Every gift is recorded in the wedding's currency, whatever the guest paid
+    // it in, and cire converts nothing, so the figure is exact; calling it
+    // approximate would invent a doubt.
     setCachedRegistry("wed_1", snapshot({ contributionsPrimaryMinor: 250_00 }));
     render(() => (
       <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="gifts" canEdit={true} />
@@ -1125,7 +1126,7 @@ describe("RegistryView — gifts received", () => {
 
   it("names each other currency as outside the couple's total, never adding them up", async () => {
     // A gift given before the couple changed their currency stays in its own:
-    // nothing is converted, and two currencies summed is not an amount.
+    // cire converts nothing, and two currencies summed is not an amount.
     setCachedRegistry(
       "wed_1",
       snapshot({

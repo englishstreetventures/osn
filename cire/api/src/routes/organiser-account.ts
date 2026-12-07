@@ -24,14 +24,19 @@ import {
 } from "../lib/deletion-records";
 import { dispatchNotice } from "../lib/owner-notice-email";
 import type { OwnerNotices } from "../lib/owner-notice-email";
-import { metricAccountRemoval } from "../metrics";
-import type { AccountRemovalResult } from "../metrics";
+import { metricAccountRemoval, metricGuestRemoval } from "../metrics";
+import type { AccountRemovalResult, GuestRemovalResult } from "../metrics";
 import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { runCire } from "../observability";
-import { accountErasureService, erasureProgress } from "../services/account-erasure";
+import {
+  accountErasureService,
+  answeredDeletes,
+  erasureProgress,
+} from "../services/account-erasure";
 import type { OpenAction } from "../services/account-erasure";
+import { accountLinkService } from "../services/account-link";
 import { accountRemovalService } from "../services/account-removal";
 import type { HeldPayoutWedding } from "../services/account-removal";
 import type { OsnRemovalBridge } from "../services/osn-bridge";
@@ -63,6 +68,22 @@ import type { WeddingSignals } from "../services/realtime";
  *   calls again with the same confirmation, which lasts five minutes. The
  *   other owners of each wedding the person leaves are emailed.
  *
+ * A guest removes the links between their Musubi account and Cire's guest
+ * seats, and keeps the account, through two more routes behind the same
+ * session, limiter and confirmation:
+ *
+ * - `POST /api/organiser/account/guest-removal/preview` — every wedding a link
+ *   names, by name, with its seat count. Before the person has confirmed, the
+ *   signed-in profile's links; after, with the code, every link of the
+ *   account, by its id or any profile's.
+ * - `DELETE /api/organiser/account/guest-links` — the removal, with the
+ *   confirmed request (the cookie, and the code in the body). Recorded
+ *   outside the database first when there is a link to remove; then every
+ *   link of the account goes, with the "signed in" mark on the replies its
+ *   seats sent. It answers the counts, ends no organiser session and touches
+ *   no seat, wedding or vendor claim. It clears the `cire_removal` cookie, so
+ *   the host removal asks for a confirmation of its own.
+ *
  * Someone holding a stolen organiser cookie can begin a request in their own
  * browser, but the code goes to the browser of whoever confirms on Musubi:
  * neither holds both the cookie's secret and the code.
@@ -92,6 +113,11 @@ const RemoveBody = Schema.Struct({
   ),
   /** Answers every open action `delete`. */
   deleteEverything: Schema.optional(Schema.Boolean),
+});
+
+/** A guest's removal of their links takes the confirmation's code and nothing else. */
+const GuestRemoveBody = Schema.Struct({
+  code: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64)),
 });
 
 const sha256Hex = (value: string): string => createHash("sha256").update(value).digest("hex");
@@ -184,6 +210,10 @@ export const createOrganiserAccountRoutes = (
   };
   const counted = <A>(result: AccountRemovalResult, answer: A): A => {
     metricAccountRemoval(result);
+    return answer;
+  };
+  const guestCounted = <A>(result: GuestRemovalResult, answer: A): A => {
+    metricGuestRemoval(result);
     return answer;
   };
   /**
@@ -423,7 +453,17 @@ export const createOrganiserAccountRoutes = (
             // outcome.
             const progress = erasureProgress();
             const erased = yield* accountErasureService
-              .eraseWithOutcomes({ accountId, profileIds, scope: "host" }, progress)
+              .eraseWithOutcomes(
+                {
+                  accountId,
+                  profileIds,
+                  scope: "host",
+                  // A wedding left to the account alone since the answers
+                  // were read keeps its seats, and the next call asks.
+                  answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
+                },
+                progress,
+              )
               .pipe(
                 // A failure, a defect or an interruption: what the call did
                 // before it stopped, and the batch it had sent.
@@ -505,6 +545,139 @@ export const createOrganiserAccountRoutes = (
               Effect.sync(() => {
                 set.status = 500;
                 return counted("error", { error: "Internal error" });
+              }),
+            ),
+          ),
+        );
+      },
+      { parse: () => ({}) },
+    )
+    .post(
+      "/account/guest-removal/preview",
+      async ({ osnProfileId, request, set }) => {
+        if (!osnProfileId) {
+          set.status = 500;
+          return { error: "Internal error" };
+        }
+        const raw: unknown = await request.json().catch(() => ({}));
+        const decoded = Schema.decodeUnknownOption(PreviewBody)(raw ?? {});
+        if (decoded._tag === "None") {
+          set.status = 400;
+          return { error: "invalid_body" };
+        }
+        // Before confirmation, the signed-in profile's links alone: no other
+        // profile of the account is named until the person has shown it is them.
+        let accountId: string | null = null;
+        let profileIds = [osnProfileId];
+        let confirmed = false;
+        if (decoded.value.code !== undefined) {
+          const found = await confirmedProfiles(
+            osnProfileId,
+            request.headers.get("cookie"),
+            decoded.value.code,
+          );
+          if (!found.ok && found.reason === "unavailable") return unavailable(set);
+          if (found.ok) {
+            ({ accountId, profileIds } = found);
+            confirmed = true;
+          }
+        }
+        return runCire(
+          accountRemovalService.guestPlan(accountId, profileIds).pipe(
+            Effect.provideService(DbService, db),
+            // Names and counts only: a guest holds no seat on these weddings,
+            // so their ids are of no use to the screen.
+            Effect.map(({ weddings, more }) => ({
+              weddings: weddings.map(({ name, seats }) => ({ name, seats })),
+              more,
+              confirmed,
+            })),
+            Effect.withSpan("cire.guest_removal.preview"),
+            Effect.catchDefect(() =>
+              Effect.sync(() => {
+                set.status = 500;
+                return { error: "Internal error" };
+              }),
+            ),
+          ),
+        );
+      },
+      { parse: () => ({}) },
+    )
+    .delete(
+      "/account/guest-links",
+      async ({ osnProfileId, request, set }) => {
+        if (!osnProfileId) {
+          set.status = 500;
+          return { error: "Internal error" };
+        }
+        const raw: unknown = await request.json().catch(() => null);
+        const decoded = Schema.decodeUnknownOption(GuestRemoveBody)(raw);
+        if (decoded._tag === "None") {
+          set.status = 400;
+          return { error: "invalid_body" };
+        }
+        // Before anything is read: a removal the person has not confirmed on
+        // Musubi, from this browser, goes no further.
+        const found = await confirmedProfiles(
+          osnProfileId,
+          request.headers.get("cookie"),
+          decoded.value.code,
+        );
+        if (!found.ok) {
+          if (found.reason === "unavailable") return guestCounted("unavailable", unavailable(set));
+          set.status = 403;
+          return guestCounted("confirmation_required", { error: "confirmation_required" });
+        }
+        const { accountId, profileIds } = found;
+        // Answered: the confirmation is spent, and the host removal asks for
+        // its own. A refusal or a failure keeps it, for a retry.
+        const spent = <A>(result: "done" | "none", answer: A): A => {
+          set.headers["set-cookie"] = clearRemovalCookie({ secure: secureCookies });
+          return guestCounted(result, answer);
+        };
+
+        return runCire(
+          Effect.gen(function* () {
+            // An account with no link has nothing to record or remove: a
+            // retry after a removal lands here too.
+            const linked = yield* accountLinkService.countForAccount({ accountId, profileIds });
+            if (linked === 0) return spent("none", { removedLinks: 0, clearedReplies: 0 });
+            // Recorded outside the database before anything is removed, or
+            // refused with nothing removed (lib/deletion-records.ts).
+            const recorded = yield* records
+              .write({ v: 1, kind: "guest_links_removed", at: Date.now(), accountId, profileIds })
+              .pipe(Effect.catchTag("DeletionRecordWriteError", () => Effect.succeed(null)));
+            if (!recorded) {
+              set.status = 503;
+              return guestCounted("error", { error: "deletion_not_recorded" });
+            }
+            const removed = yield* accountLinkService.removeForAccount({ accountId, profileIds });
+            // Another request removed the links after the count: this one
+            // removed nothing, so its record goes and it answers as a retry.
+            if (removed.removedLinks === 0) {
+              yield* settleDeletionRecord(records, recorded, null);
+              return spent("none", removed);
+            }
+            return spent("done", removed);
+          }).pipe(
+            Effect.provideService(DbService, db),
+            Effect.withSpan("cire.guest_removal.remove"),
+            Effect.catch((err) =>
+              Effect.logError("guest removal failed").pipe(
+                Effect.annotateLogs({ tag: err._tag }),
+                Effect.andThen(
+                  Effect.sync(() => {
+                    set.status = 500;
+                    return guestCounted("error", { error: "Internal error" });
+                  }),
+                ),
+              ),
+            ),
+            Effect.catchDefect(() =>
+              Effect.sync(() => {
+                set.status = 500;
+                return guestCounted("error", { error: "Internal error" });
               }),
             ),
           ),

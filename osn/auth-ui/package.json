@@ -1,6 +1,6 @@
 {
   "name": "@osn/auth-ui",
-  "version": "7.7.9",
+  "version": "7.7.10",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -53,7 +53,7 @@
     "solid-js": "^1.9.18",
     "vite": "8.3.8",
     "vite-plugin-solid": "^2.11.14",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "peerDependencies": {
     "solid-js": ">=1.9"

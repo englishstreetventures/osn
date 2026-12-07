@@ -18,6 +18,10 @@ import {
 import { localClientAddress } from "./lib/local-client-address";
 import { localStripeOrigins } from "./lib/local-stripe";
 import { oidcConfigFromEnv } from "./lib/oidc";
+import {
+  LOCAL_OWNER_NOTICE_MARK_SECRET,
+  memoryOwnerNoticeMarkers,
+} from "./lib/owner-notice-markers";
 import { localResendConfig } from "./lib/resend-email";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCireSync } from "./observability";
@@ -149,9 +153,15 @@ const appOptions: Parameters<typeof createApp>[1] = {
   allowedOrigins: origins,
   r2,
   assets,
-  // No bucket in a local run: the records of erasure requests are kept in
-  // this process and go with it.
+  // No bucket in a local run: the records of erasure requests, and the marks
+  // that an erased payout holder's co-owners were told, are kept in this
+  // process and go with it.
   deletionRecords: memoryDeletionRecordStore(),
+  // Digested under CIRE_OWNER_NOTICE_MARK_SECRET when set, else the fixed local
+  // key, which no deployed tier holds.
+  ownerNoticeMarkers: memoryOwnerNoticeMarkers(
+    process.env.CIRE_OWNER_NOTICE_MARK_SECRET || LOCAL_OWNER_NOTICE_MARK_SECRET,
+  ),
   osnJwksUrl: process.env.OSN_JWKS_URL,
   osnIssuerUrl: process.env.OSN_ISSUER_URL,
   osnAudience: process.env.OSN_AUDIENCE,
@@ -173,6 +183,8 @@ const appOptions: Parameters<typeof createApp>[1] = {
   // osn-api's organiser-session revoke, as the Worker reads it: unset, the route
   // answers 503. The E2E stack sets it, to the value it gives its osn-api.
   internalRevokeSecret: process.env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
+  // The operator's erasure route, as the Worker reads it: unset, it answers 503.
+  operatorErasureSecret: process.env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
   // osn-api's ARC kids, as the Worker checks them: unset, none is checked. The
   // E2E stack sets it, to the value it gives its osn-api.
   osnArcKidSecret: process.env.OSN_ARC_KID_SECRET,
