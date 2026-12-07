@@ -20,6 +20,7 @@ import type {
 } from "@shared/observability/metrics";
 import {
   and,
+  asc,
   eq,
   exists,
   inArray,
@@ -31,10 +32,12 @@ import {
   or,
   sql,
 } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import { Cause, Data, Effect } from "effect";
 
+import { notifyAppLeft } from "../lib/osn-bridge";
 import {
   metricPulseAccountDeletionCompleted,
+  metricPulseEnrollmentNotify,
   metricPulseHostCancelledHardDelete,
   withPulseAccountDeletion,
 } from "../metrics";
@@ -48,16 +51,20 @@ import {
  *   2. `cancelErasure` — clears the row + restores Pulse data WHERE
  *      possible (RSVPs / close-friends are gone forever; events come back
  *      since cancellation is non-destructive within the 14-day window).
- *   3. `runHardDeleteSweep` — purges residual rows after the 7-day window.
- *   4. `runEventCancellationSweep` — hard-deletes events whose
+ *   3. `notifyEnrollmentLeft` — tells osn-api the account has left Pulse
+ *      and, once osn-api answers, marks the job's `enrollment_notify_done_at`.
+ *   4. `runEnrollmentNotifyRetrySweep` — calls `notifyEnrollmentLeft` again
+ *      for every job still unmarked, until osn-api answers or the job goes.
+ *   5. `runHardDeleteSweep` — purges residual rows after the 7-day window.
+ *   6. `runEventCancellationSweep` — hard-deletes events whose
  *      `hard_delete_at` (14 days after the leave) has passed.
- *   5. `purgeAccount` — endpoint hit by osn-api's full-account-delete
+ *   7. `purgeAccount` — endpoint hit by osn-api's full-account-delete
  *      fan-out, with the person's answers. No grace of its own: OSN already
  *      enforced its 7-day window. Each upcoming hosted event is cancelled and
  *      kept 14 days for its guests, or deleted at once, as answered.
- *   6. `previewDeletion` — what an account deletion would leave open here:
+ *   8. `previewDeletion` — what an account deletion would leave open here:
  *      the upcoming events the person hosts, each with its two choices.
- *   7. `revokeWebSessions` — ends the person's Pulse web sessions when their
+ *   9. `revokeWebSessions` — ends the person's Pulse web sessions when their
  *      OSN account's deletion is requested.
  */
 
@@ -106,9 +113,9 @@ const recordCompletion = (result: DeletionCompletedResult, source: DeletionCompl
  * purges RSVPs, close-friends, comms, and `pulse_users` rows. If the
  * user cancels in the grace window, none of this data was ever lost.
  *
- * `enrollment_notify_done_at` is left NULL — the route handler runs the
- * ARC callback to osn-api (`/internal/app-enrollment/leave`) outside the
- * transaction. The retry sweeper picks it up if the callback failed.
+ * `enrollment_notify_done_at` is left NULL: the route handler then calls
+ * `notifyEnrollmentLeft`, which sets it once osn-api has recorded the leave,
+ * and `runEnrollmentNotifyRetrySweep` calls it again while it stays NULL.
  */
 export const requestErasure = (
   input: RequestErasureInput,
@@ -293,11 +300,25 @@ export const getDeletionStatus = (
     };
   });
 
+/** The leave job a notice to osn-api is for, as `pulse_deletion_jobs` holds it. */
+export interface EnrollmentNotifyJob {
+  readonly profileId: string;
+  readonly accountId: string;
+  readonly hardDeleteAt: number;
+}
+
 /**
- * Marks the enrollment-notify ARC callback as done.
+ * How long after a leave the retry sweep first calls osn-api again, so it
+ * does not race the leave request's own call.
  */
-export const markEnrollmentNotifyDone = (
-  profileId: string,
+export const ENROLLMENT_NOTIFY_RETRY_AFTER_SECONDS = 5 * 60;
+
+/**
+ * Records that osn-api has the leave, on `job` only: a job cancelled and asked
+ * for again has another `hard_delete_at`, and a time already set is kept.
+ */
+const markEnrollmentNotifyDone = (
+  job: EnrollmentNotifyJob,
 ): Effect.Effect<void, PulseErasureDbError, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -307,10 +328,75 @@ export const markEnrollmentNotifyDone = (
         db
           .update(pulseDeletionJobs)
           .set({ enrollmentNotifyDoneAt: now })
-          .where(eq(pulseDeletionJobs.profileId, profileId)),
+          .where(
+            and(
+              eq(pulseDeletionJobs.profileId, job.profileId),
+              eq(pulseDeletionJobs.hardDeleteAt, job.hardDeleteAt),
+              isNull(pulseDeletionJobs.enrollmentNotifyDoneAt),
+            ),
+          ),
       catch: (cause) => new PulseErasureDbError({ cause }),
     });
   });
+
+/**
+ * Tells osn-api (`/internal/app-enrollment/leave`) that `job`'s account has
+ * left Pulse, then marks the job's `enrollment_notify_done_at`. The mark is
+ * written only after osn-api answers 2xx, so a NULL column means osn-api may
+ * still count the account as a Pulse user. Never fails: a failed call or
+ * write is logged with no ids, counted, and leaves the column as it was, for
+ * `runEnrollmentNotifyRetrySweep` to try again.
+ */
+export const notifyEnrollmentLeft = (job: EnrollmentNotifyJob): Effect.Effect<void, never, Db> =>
+  notifyAppLeft(job.accountId).pipe(
+    Effect.andThen(markEnrollmentNotifyDone(job)),
+    Effect.andThen(Effect.sync(() => metricPulseEnrollmentNotify("ok"))),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("pulse.account_erasure enrollment leave notice failed", {
+        defect: Cause.hasDies(cause),
+      }).pipe(Effect.andThen(Effect.sync(() => metricPulseEnrollmentNotify("error")))),
+    ),
+  );
+
+/**
+ * Calls `notifyEnrollmentLeft` again for each leave job whose
+ * `enrollment_notify_done_at` is still NULL and that is at least
+ * {@link ENROLLMENT_NOTIFY_RETRY_AFTER_SECONDS} old, oldest first, at most
+ * `batchSize` a pass. A job is retried on every pass until osn-api answers or
+ * `runHardDeleteSweep` deletes it at `hard_delete_at`; a failed call never
+ * holds up that delete. Fails only when the jobs cannot be read.
+ */
+export const runEnrollmentNotifyRetrySweep = (
+  opts: { batchSize?: number; nowMs?: number } = {},
+): Effect.Effect<{ retried: number }, PulseErasureDbError, Db> =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const batchSize = opts.batchSize ?? 100;
+    const nowSec = Math.floor((opts.nowMs ?? Date.now()) / 1_000);
+
+    const pending = yield* Effect.tryPromise({
+      try: () =>
+        db
+          .select({
+            profileId: pulseDeletionJobs.profileId,
+            accountId: pulseDeletionJobs.accountId,
+            hardDeleteAt: pulseDeletionJobs.hardDeleteAt,
+          })
+          .from(pulseDeletionJobs)
+          .where(
+            and(
+              isNull(pulseDeletionJobs.enrollmentNotifyDoneAt),
+              lte(pulseDeletionJobs.softDeletedAt, nowSec - ENROLLMENT_NOTIFY_RETRY_AFTER_SECONDS),
+            ),
+          )
+          .orderBy(asc(pulseDeletionJobs.softDeletedAt))
+          .limit(batchSize),
+      catch: (cause) => new PulseErasureDbError({ cause }),
+    });
+
+    yield* Effect.forEach(pending, notifyEnrollmentLeft, { concurrency: 4, discard: true });
+    return { retried: pending.length };
+  }).pipe(Effect.withSpan("pulse.account_erasure.enrollment_notify_retry"));
 
 /**
  * Hard-delete sweeper for the Pulse-side leave-app jobs. Runs after the

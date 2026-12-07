@@ -1,5 +1,7 @@
+import { pulseDeletionJobs } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/testing";
+import { eq } from "drizzle-orm";
 import { Effect, ManagedRuntime } from "effect";
 import { describe, it, expect, beforeAll, vi } from "vitest";
 
@@ -16,7 +18,7 @@ vi.mock("../../src/lib/osn-bridge", () => ({
   notifyAppLeft: vi.fn(() => Effect.succeed({ closed: true } as const)),
 }));
 
-import { verifyStepUp } from "../../src/lib/osn-bridge";
+import { notifyAppLeft, verifyStepUp } from "../../src/lib/osn-bridge";
 import { createAccountRoutes } from "../../src/routes/account";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 import { TEST_VERIFICATION } from "../helpers/verification";
@@ -199,5 +201,36 @@ describe("account routes — runtime wiring (ManagedRuntime)", () => {
       }),
     );
     expect(((await status.json()) as { scheduled: boolean }).scheduled).toBe(true);
+  });
+
+  // The route tells osn-api after it answers; once osn-api answers, the job
+  // records it, so the retry sweep leaves it alone.
+  it("DELETE /account marks the leave job once osn-api confirms the leave", async () => {
+    const { app, runtime } = makeAppWithSharedDb();
+    const token = await makeToken("usr_notified");
+    const res = await app.handle(
+      new Request("http://localhost/account", {
+        method: "DELETE",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ step_up_token: "stub-step-up" }),
+      }),
+    );
+    expect(res.status).toBe(202);
+    expect(notifyAppLeft).toHaveBeenCalledWith("acc_test");
+
+    await vi.waitFor(async () => {
+      const [job] = await runtime.runPromise(
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          return yield* Effect.promise(() =>
+            db
+              .select({ doneAt: pulseDeletionJobs.enrollmentNotifyDoneAt })
+              .from(pulseDeletionJobs)
+              .where(eq(pulseDeletionJobs.profileId, "usr_notified")),
+          );
+        }),
+      );
+      expect(job?.doneAt).toEqual(expect.any(Number));
+    });
   });
 });

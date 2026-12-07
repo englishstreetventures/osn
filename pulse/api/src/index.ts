@@ -20,9 +20,10 @@ export { createApp } from "./app";
  * regenerate with `bunx wrangler types` when bindings change. `DB` is optional
  * so a misconfigured deployment fails at the edge with a 503, not a type lie.
  *
- * NOTE: the leave-app sweepers (`runHardDeleteSweep` /
- * `runEventCancellationSweep`) run on the long-lived `local` host (`local.ts`).
- * On Workers they belong on a Cron Trigger — tracked as an open issue.
+ * NOTE: the leave-app sweepers (`runEnrollmentNotifyRetrySweep`,
+ * `runHardDeleteSweep`, `runEventCancellationSweep`) run on the long-lived
+ * `local` host (`local.ts`) only; the Worker has no `scheduled` handler.
+ * Bounded until englishstreetventures/osn#644 lands.
  */
 export interface Env {
   DB?: D1Database;
