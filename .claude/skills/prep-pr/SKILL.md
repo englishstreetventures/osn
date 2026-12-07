@@ -306,18 +306,19 @@ The verdict still caps either tier: `trivial` runs no agent, and `trivial-tests`
 
 Otherwise, dispatch a **`reviewer`** agent (`.claude/agents/reviewer.md`) to run the `review-tests` skill (`.claude/skills/review-tests/SKILL.md`) — on the light tier, the other skills the table names as well, in the same dispatch — passing the list of affected workspace paths as arguments and stating that it is alone in the worktree, so it may build and run tests: the branch's worktree on the light tier and on `trivial-tests`, and one of its own on the full tier, as below. Pass no `model` or `effort`; the definition sets both. If the Agent tool rejects `reviewer` — a session started before the definition existed — dispatch `general-purpose` with the body of `reviewer.md` pasted into the brief; it carries the rules but not the tool limit. Open the dispatch prompt with `TASK-BRANCH: <branch>` on its own line — the collector reads it back out (`tools/pr-metrics/index.ts`, `resolveDispatchBranch`) to attribute this review's spend to the branch's card; without it the spend banks against whatever branch the dispatching session happened to be on.
 
-**On the full tier, the test review runs in a worktree of its own, beside Step 6.** Unless the verdict is `trivial-tests`, which calls for no lens, dispatch it with `isolation: "worktree"` in the same message as Step 6's lenses, not first and alone. The branch's worktree then holds no build, so the Step 6 reviewers read a tree nothing is writing, and nobody waits on the tests. That worktree starts from `origin/main`, not from this branch (Claude Code's default `worktree.baseRef`, which this repository keeps), and holds none of this worktree's uncommitted files. So the brief gives the reviewer, in this order:
+**On the full tier, the test review runs in a worktree of its own, beside Step 6.** Unless the verdict is `trivial-tests`, which calls for no lens, dispatch it with `isolation: "worktree"` in the same message as Step 6's lenses, not first and alone. The branch's worktree then holds no build, so the Step 6 reviewers read a tree nothing is writing, and nobody waits on the tests. Settle Step 5's question about unrelated changes before dispatching: a split decided after the lenses start wastes them.
 
-1. It is alone in *that* worktree: it builds and runs tests there and nowhere else.
-2. Before anything else, `git reset --hard <commit>`, where `<commit>` is what `git rev-parse HEAD` prints in this worktree. That moves its worktree onto this branch.
+That worktree starts from `origin/main`, not from this branch (Claude Code's default `worktree.baseRef`, which this repository keeps). It holds none of this worktree's uncommitted files, and Claude Code keeps the reviewer's git commands and file writes inside it. So the brief gives the reviewer, in this order:
+
+1. It runs in a worktree Claude Code made for it alone, and builds and runs tests there and nowhere else.
+2. The commit to review, what `git rev-parse HEAD` prints in this worktree; its first command moves its worktree there, as `reviewer.md` says.
 3. Then `bun install --frozen-lockfile` there, before any build.
 4. The diff base as a commit, what `git rev-parse "$DIFF_BASE"` prints here. Its own branch has no `gh-merge-base`, so `review-tests` alone would diff a stacked branch against `main`.
-5. The report path: `<this worktree's absolute path>/TEST-REVIEW.md`, not its own worktree, because the session-metrics card reads the report at this checkout's root.
-6. End its final message with its worktree's path and branch (`git rev-parse --show-toplevel`, `git branch --show-current`).
+5. It writes `TEST-REVIEW.md` at its own worktree's root, and ends its final message with that worktree's path and branch (`git rev-parse --show-toplevel`, `git branch --show-current`).
 
-When Step 3 left work uncommitted, the other worktree cannot see it: run the test review alone in this worktree instead, and start Step 6 once it returns.
+Two cases keep the old order — the test review alone in this worktree, and Step 6 once it returns. Work Step 3 left uncommitted is one: the other worktree cannot see it. A session that itself runs in an isolation worktree (a path under `.claude/worktrees/agent-`) is the other: Claude Code holds its git commands to its own worktree, so it could not remove the reviewer's.
 
-**Remove the test review's worktree as soon as the reviewer hands back**, before acting on any finding, not at the end of the run. A worktree left behind holds a `node_modules` and a branch nobody will look at again. Check first that `TEST-REVIEW.md` is in this worktree, and copy it across if the reviewer left it in its own; then, with the path and branch its final message names:
+**Remove the test review's worktree as soon as the reviewer hands back**, before acting on any finding, not at the end of the run. A worktree left behind holds a `node_modules` and a branch nobody will look at again. Take the path and branch from the Agent result's `worktreePath:` and `worktreeBranch:` lines, which Claude Code writes, not the reviewer; where a result has none, as a Workflow stage's may not, from the end of the reviewer's final message. Copy its `TEST-REVIEW.md` to this worktree's root, where the session-metrics card reads it. Then remove it only when the path is under `.claude/worktrees/agent-`, the branch starts `worktree-agent-`, `git -C <path> rev-parse HEAD` prints the commit the brief named, and `git -C <path> status --porcelain --untracked-files=no` prints nothing. Any other answer means it is not the worktree this run made, or it holds work: leave it, and say so in the report.
 
 ```bash
 git worktree remove --force <path>
@@ -770,15 +771,22 @@ Once the pull request is open, move each issue this branch's task claimed to In 
 ### A ready pull request is this session's until it merges
 
 **Queue it at once and watch its checks.** Once the merge check above finds no
-conflict, run `gh pr merge <n> --squash --auto` on the terms `orchestrate`
-Step 4 sets for queueing: its body check first, and never a draft or a pull
-request in a registered stack. Then watch its checks, not only whether it is
-open or merged: `bash scripts/wait-pr.sh <n> <minutes>`, in the background,
-stops on the first failed check, and `--until-merged` watches the queue once it
-holds the pull request. Fix a red check without being asked (`review-pr` Step 4
-says whether it is this branch's), and after the fix push confirm auto-merge is
-still set with `gh pr view <n> --json autoMergeRequest`, running `--auto` again
-when it is `null`. A watch that reads only the merged state leaves the owner to
+conflict, and this prints nothing, run `gh pr merge <n> --squash --auto`:
+
+```bash
+gh api repos/englishstreetventures/osn/pulls/<n> --jq .body | grep -iE '^[[:space:]>*-]*\*\*do not merge until'
+```
+
+`--auto` waits for the required checks itself, so it goes on now rather than on
+green. The other terms are `orchestrate` Step 5's: never a draft, and never a
+pull request in a registered stack, which GitHub refuses. Then watch its checks,
+not only whether it is open or merged: `bash scripts/wait-pr.sh <n> <minutes>`,
+in the background, stops on the first failed check, and `--until-merged`
+watches the queue once it holds the pull request. Fix a red check without being
+asked (`review-pr` Step 4 says whether it is this branch's). After a fix push,
+or a close and reopen, confirm auto-merge is still set with
+`gh pr view <n> --json autoMergeRequest`, and run `--auto` again when it is
+`null`. A watch that reads only the merged state leaves the owner to
 find the red check first; the owner's words: "These mistakes cost us
 productivity." A session that another dispatched — under `orchestrate`, or with
 a brief that says not to merge — leaves all of this to the session that

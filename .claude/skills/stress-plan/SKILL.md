@@ -156,9 +156,10 @@ each one. Three outcomes and no fourth:
   recommended option first, and record the answer under `## Decided` in the plan
   (`AGENTS.md` §How work runs). With nobody answering, label the issue
   `needs:decision` and write the body so they can decide from the issue alone
-  (the `write-issue` skill, §A `needs:decision` proposal). Under
-  `orchestrate`, return `NEEDS INPUT: <question> + options + recommendation` to
-  the coordinator instead. Close the other findings and finish the plan
+  (the `write-issue` skill, §A `needs:decision` proposal). A dispatched agent,
+  under `orchestrate` or not, has no `AskUserQuestion`: it returns
+  `NEEDS INPUT: <question> + options + recommendation` to the session that
+  dispatched it instead. Close the other findings and finish the plan
   meanwhile; no code starts until the answer comes back.
 
 **A finding whose facts stand is escalated, never rejected.** Disagreeing with

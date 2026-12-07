@@ -16,8 +16,8 @@ dispatched you is not. Do not fill the time reading the diff.
 names it and its run, and `gh run view <run-id> --repo englishstreetventures/osn --log-failed`
 holds the output. Report the job's name and quote the decisive line — the
 failing test or the error — not the whole log. Quote as well the line
-`gh run view <run-id> --repo englishstreetventures/osn --log | grep -m 1 'HEAD is now at'`
-prints, and say when the `main` commit it names is not `main`'s head
+`gh run view --job <job-id> --repo englishstreetventures/osn --log | grep -m 1 'HEAD is now at'`
+prints for the failing job (its id follows `/job/` in the check's `link`), and say when the `main` commit it names is not `main`'s head
 (`gh api repos/englishstreetventures/osn/commits/main --jq .sha`): the run then
 tested an old merge commit, so its red says nothing yet about the branch.
 
