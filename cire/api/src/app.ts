@@ -105,6 +105,7 @@ import { createStripeWebhookRoutes } from "./routes/stripe-webhook";
 import { createTaskReadRoutes, createTaskWriteRoutes } from "./routes/tasks";
 import { createUnlockCodeRoutes } from "./routes/unlock-code";
 import { createUpgradeRoutes } from "./routes/upgrade";
+import { createVendorBillingRoutes } from "./routes/vendor-billing";
 import {
   createVendorDirectoryReadRoutes,
   createVendorDirectoryWriteRoutes,
@@ -113,6 +114,7 @@ import { createVendorEnquiriesRoutes } from "./routes/vendor-enquiries";
 import { createVendorPortalRoutes } from "./routes/vendor-portal";
 import { createVendorReadRoutes, createVendorWriteRoutes } from "./routes/vendors";
 import { createWeddingArchiveRoutes } from "./routes/wedding-archive";
+import { type BillingBinding, createBillingClient } from "./services/billing";
 import { createDirectoryService } from "./services/directory";
 import { createEnquiryService } from "./services/enquiries";
 import type { AssetsBucket } from "./services/invite-assets";
@@ -301,6 +303,13 @@ const defaultHandleSearchLimiter = createRateLimiter({ maxRequests: 30, windowMs
  * endpoint; 20 req/min is generous for hand-use while bounding amplification.
  */
 const defaultVendorPortalLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
+/**
+ * Default per-profile limiter for the vendor billing routes. Each request
+ * costs one or two calls to the billing Worker, and a Checkout or portal
+ * session one Stripe call there; 10/min covers a vendor reloading the page
+ * and retrying a checkout.
+ */
+const defaultVendorBillingLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 /**
  * Default per-IP limiter for the PUBLIC CSP report collector. The endpoint is
  * unauthenticated (browsers POST here with no creds), so this is a generous
@@ -850,6 +859,21 @@ export interface AppOptions {
    * inject a stub or rely on the default.
    */
   flags?: FeatureFlags;
+  /**
+   * The `BILLING` service binding to the billing Worker
+   * (`@musubi/billing-api`). The app builds its billing client from it and
+   * the OSN issuer. KEY-OPTIONAL: omitted, the billing routes are not mounted,
+   * and the enquiry gate, when enforced, finds billing unavailable.
+   */
+  billingBinding?: BillingBinding;
+  /** `VENDOR_BILLING_CHECKOUT_ENABLED`: mount the vendor billing routes (with a binding). */
+  vendorBillingCheckoutEnabled?: boolean;
+  /** `VENDOR_BILLING_ENFORCED`: route each enquiry by whether its vendor holds `vendor_pro`. */
+  vendorBillingEnforced?: boolean;
+  /** `VENDOR_BILLING_INR_ENABLED`: list INR prices on the billing routes. */
+  vendorBillingInrEnabled?: boolean;
+  /** Override the vendor billing routes' per-profile limiter (useful for testing). */
+  vendorBillingLimiter?: RateLimiterBackend;
 }
 
 /** `[origin]` of a URL, or `[]` when it does not parse. */
@@ -915,6 +939,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     cspReportLimiter = defaultCspReportLimiter,
     vendorPortalLimiter = defaultVendorPortalLimiter,
     directoryLimiter = defaultDirectoryLimiter,
+    billingBinding,
+    vendorBillingCheckoutEnabled = false,
+    vendorBillingInrEnabled = false,
+    vendorBillingLimiter = defaultVendorBillingLimiter,
     r2,
     deletionRecords,
     assets,
@@ -1089,6 +1117,10 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   // browser authenticates now that the passkey ceremony lives on musubi.social.
   const osnAuthOptions = organiserAuthOptions(db, options);
   const osnIssuerUrl = osnAuthOptions.issuer;
+
+  // The billing client, keyed on the issuer the app trusts: a customer
+  // reference is `<issuer origin>:<organisation id>`. Null with no binding.
+  const billingClient = billingBinding ? createBillingClient(billingBinding, osnIssuerUrl) : null;
 
   // What decides whether a household is offered account linking. The claim and
   // restore responses report it, and a link can only complete with a resolver.
@@ -1591,6 +1623,20 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           osnAuthOptions,
           vendorPortalLimiter,
         ),
+      )
+      // Vendor billing: the organisation's billing state, Checkout and the
+      // customer portal, over the billing Worker. Mounted only while
+      // VENDOR_BILLING_CHECKOUT_ENABLED is on and the binding is bound.
+      .use(
+        vendorBillingCheckoutEnabled && billingClient
+          ? createVendorBillingRoutes(osnAuthOptions, {
+              billing: billingClient,
+              orgMembership: vendorOrgMembership,
+              vendorPortalOrigin,
+              inrEnabled: vendorBillingInrEnabled,
+              limiter: vendorBillingLimiter,
+            })
+          : new Elysia(),
       )
       // Vendor-side enquiry routes: list + thread + reply + quote,
       // mounted at /api/vendor. osnAuth()-gated; the per-enquiry org gate

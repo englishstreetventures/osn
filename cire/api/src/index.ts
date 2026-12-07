@@ -31,6 +31,7 @@ import { siteOriginOptions, webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
 import { assetReconcileService } from "./services/asset-reconcile";
+import type { BillingBinding } from "./services/billing";
 import { claimReviewService, type PendingClaimsSummary } from "./services/claim-review";
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
 import { organiserSessionService } from "./services/organiser-session";
@@ -132,6 +133,18 @@ export interface Env {
   // The ARC signing key is shared with the osn-api bridge above; no new key
   // env vars are introduced.
   ZAP_API_URL?: string;
+  // The billing Worker (`@musubi/billing-api`), over a service binding to its
+  // `BillingService` entrypoint. Bound on the dev tier only; absent ⇒ the
+  // vendor billing routes are not mounted, and an enforced enquiry gate finds
+  // billing unavailable and opens a thread.
+  BILLING?: BillingBinding;
+  // Vendor billing flags, each on only when exactly "true". CHECKOUT_ENABLED
+  // mounts the vendor billing routes (with the binding); ENFORCED routes each
+  // enquiry by whether its vendor holds `vendor_pro`; INR_ENABLED lists INR
+  // prices on those routes.
+  VENDOR_BILLING_CHECKOUT_ENABLED?: string;
+  VENDOR_BILLING_ENFORCED?: string;
+  VENDOR_BILLING_INR_ENABLED?: string;
   // Native Workers Rate Limiting binding. When present, the claim limiter is
   // the global, atomic edge limiter. Absent ⇒ the per-isolate in-memory
   // fallback, allowed ONLY on a local run (`OSN_ENV` exactly `local`). On any
@@ -640,6 +653,10 @@ const handler: ExportedHandler<Env> = {
         // (20/min); index.ts passes only the client + email layer.
         enquiryZapClient,
         enquiryEmailLayer: emailLayer,
+        billingBinding: env.BILLING,
+        vendorBillingCheckoutEnabled: env.VENDOR_BILLING_CHECKOUT_ENABLED === "true",
+        vendorBillingEnforced: env.VENDOR_BILLING_ENFORCED === "true",
+        vendorBillingInrEnabled: env.VENDOR_BILLING_INR_ENABLED === "true",
       };
       // WEB_ORIGIN is a comma-list: [guest invite, organiser host, vendor
       // portal]. Enquiry thread links live on the organiser origin; vendor

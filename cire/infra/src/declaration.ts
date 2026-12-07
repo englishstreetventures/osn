@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import type * as Cloudflare from "@alchemy.run/cloudflare";
 import {
+  BILLING_SERVICE,
   declaredDomains,
   adoptedBucketOf,
   deletionRecordsBucket,
@@ -28,6 +29,7 @@ import {
   type RetainedD1Input,
   type SiteMode,
   type SiteSurface,
+  type ServiceTarget,
   type SiteWorkerInput,
   type StageHosts,
   type StageNames,
@@ -45,7 +47,9 @@ export type BindingDescription =
       readonly namespaceId: number;
       readonly limit: number;
       readonly period: 10 | 60;
-    };
+    }
+  /** A service binding to an entrypoint of a Worker another stack deploys on the same stage. */
+  | { readonly kind: "service"; readonly target: ServiceTarget };
 
 /** cire-api's Worker input apart from the values only the stack holds: resources and secrets. */
 interface CireApiDeclaration extends Omit<ApiWorkerInput, "bindings" | "secrets"> {
@@ -603,6 +607,14 @@ export function cireDeclaration(input: {
         CIRE_R2_RECONCILE_DISABLED: "false",
         // A var on dev, derived from the dev domain; production holds it as a secret.
         OSN_API_URL: issuer,
+        // Vendor billing (cire/api/src/index.ts): the routes are mounted, so a
+        // vendor admin can read their organisation's billing state from the
+        // billing Worker; the enquiry gate stays off and INR prices hidden.
+        // Checkout itself answers checkout_disabled while the billing
+        // Worker's own BILLING_CHECKOUT_ENABLED is off.
+        VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+        VENDOR_BILLING_ENFORCED: "false",
+        VENDOR_BILLING_INR_ENABLED: "false",
       },
       bindings: {
         DB: { kind: "d1" },
@@ -616,6 +628,9 @@ export function cireDeclaration(input: {
         // first deploy in which no binding names it. Removing this entry is
         // not how push turns off: wiki/cire/cire.md §Turning realtime push off.
         REALTIME_HUB: { kind: "durable-object", className: "TopicHub" },
+        // The billing Worker's BillingService, which the musubi stack deploys
+        // on this stage: a stage it has not deployed fails this plan.
+        BILLING: { kind: "service", target: BILLING_SERVICE },
         ...Object.fromEntries(
           RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
