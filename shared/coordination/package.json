@@ -1,6 +1,6 @@
 {
   "name": "@shared/coordination",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -23,6 +23,6 @@
     "@cloudflare/workers-types": "5.20261128.1",
     "@shared/typescript-config": "workspace:*",
     "miniflare": "^4.20260730.0",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

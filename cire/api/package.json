@@ -1,5 +1,6 @@
 {
   "name": "@cire/api",
+  "version": "0.68.4",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -54,9 +55,9 @@
     "@opentelemetry/sdk-metrics": "2.12.1",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "jose": "6.2.18",
+    "jose": "6.2.19",
     "miniflare": "^4.20260730.0",
     "typescript": "7.1.0-beta",
-    "wrangler": "4.160.0"
+    "wrangler": "4.164.0"
   }
 }

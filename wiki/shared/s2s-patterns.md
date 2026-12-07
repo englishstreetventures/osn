@@ -18,11 +18,11 @@ packages:
   - "@pulse/api"
   - "@osn/api"
   - "@shared/crypto"
-last-reviewed: 2026-09-23
+last-reviewed: 2026-12-07
 ---
 # Cross-Package S2S Patterns
 
-When a Pulse service needs identity or graph data (RSVP visibility, profile displays, connection eligibility checks), **every call must go through `pulse/api/src/services/graphBridge.ts`**. That file is the single seam for all S2S calls from Pulse to `@osn/api`.
+When a Pulse service needs identity or graph data (RSVP visibility, profile displays, connection eligibility checks), **every call must go through `pulse/api/src/services/graphBridge.ts`**. The leave-Pulse calls (step-up verify, app-enrollment join and leave) go through `pulse/api/src/lib/osn-bridge.ts`, with their own ARC key (`lib/outbound-arc.ts`). Both call osn-api through `osnFetch()` (`lib/osn-api-url.ts`), which reads its origin at each call and never follows a redirect.
 
 ## Why a Bridge?
 
@@ -36,7 +36,7 @@ Three reasons for the indirection:
 
 ## Current Architecture
 
-`@pulse/api` calls `@osn/api`'s `/graph/internal/*` HTTP endpoints, authenticated with [[arc-tokens|ARC tokens]]. There is no direct package import of OSN code from Pulse.
+`@pulse/api` calls `@osn/api`'s `/graph/internal/*` HTTP endpoints, authenticated with [[arc-tokens|ARC tokens]]. The one OSN module Pulse imports is the display-name rule, `@osn/db/display-name`, which imports nothing: Pulse applies it to the creator name it copies into each event and series ([[pulse#Names from OSN]]), so the rule has one copy. An `oxlintrc.json` override refuses every other `@osn/api` or `@osn/db` import in `pulse/api/src`.
 
 ```
 pulse/api --[ARC token HTTP]--> osn/api /graph/internal/*
@@ -51,6 +51,7 @@ pulse/api --[ARC token HTTP]--> osn/api /graph/internal/*
 ```typescript
 getConnectionIds(profileId)                    // accepted connections set
 getProfileDisplays(profileIds[])               // batched profile metadata join
+getAccountIdForProfile(profileId)              // the owning account, for onboarding
 startKeyRotation()                             // startup: register key + schedule auto-rotation
 ```
 
@@ -69,7 +70,7 @@ Graph membership sets are bounded by `MAX_EVENT_GUESTS` (see [[platform-limits]]
 
 `pulse/api` uses **ephemeral key + auto-rotation** exclusively:
 
-1. On startup, `startKeyRotation()` generates a fresh P-256 key pair and registers the public key via `POST /graph/internal/register-service` (authenticated with `INTERNAL_SERVICE_SECRET`). Throws at startup if `INTERNAL_SERVICE_SECRET` is unset.
+1. On startup, the Bun host (`src/local.ts`) calls `startKeyRotation()`, which generates a fresh P-256 key pair and registers the public key via `POST /graph/internal/register-service` (authenticated with `INTERNAL_SERVICE_SECRET`). Outside a local environment it throws at startup if `INTERNAL_SERVICE_SECRET` is unset.
 2. Rotation fires `KEY_ROTATION_BUFFER_HOURS` (default 2h) before expiry. It registers the new key BEFORE it swaps the signing singleton — zero downtime.
 3. On rotation failure, it retries after 5 min with ±30 s jitter to prevent a thundering herd across horizontal instances.
 
@@ -89,7 +90,7 @@ See [[arc-tokens]] for the full ARC token system, `kid`-based key lookup, and `s
 2. Wrap in `Effect.tryPromise` catching to `GraphBridgeError`
 3. Export the function
 4. Consume in the Pulse service that needs the data
-5. Never import `@osn/api` or `@osn/db` directly from any other Pulse file (the bridge is the only seam)
+5. Never import `@osn/api` or `@osn/db` from any Pulse file; the one exception is `@osn/db/display-name`, the display-name rule (oxlint refuses the rest)
 
 ## Source Files
 

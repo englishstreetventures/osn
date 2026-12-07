@@ -15,7 +15,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[social-graph]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-07
 ---
 
 # Cire auth model
@@ -248,7 +248,7 @@ Each guard sits **inside the statement that writes**, as a `WHERE` over the rows
 
 **Owners are told when ownership changes.** Every owner, the one who acted included, is emailed when someone is added or promoted to owner, when an owner is removed or demoted (a step-down, and an owner leaving through `DELETE /hosts/me`, included), and when the wedding is deleted — the delete notice carries the restore deadline. Each email names who acted, so a change made from a session someone else is using reaches the real owner too. The person removed or demoted is emailed as well, unless the owner who removed them seated them less than a day before: any owner can seat any OSN user without asking, and mailing that seat would let an owner send Cire mail, carrying a wedding name they wrote, to anyone. A new owner is not emailed for the same reason. One email per distinct address, in one Resend batch call, sent after the write commits (through `waitUntil`) and never able to fail the request. A refused change and a co-host's change send nothing. A retire of the wedding's Stripe account mails every owner too (`registry-payout-retired`), naming who retired it and whom the holder asked to connect the next account; the holder of a replaced account is among them, and an owner the actor seated less than a day before is not, as for an owner change, unless they are that holder. When an account deletion's erasure takes the seat of the owner who connected the wedding's Stripe account, and the wedding stays live with another owner, every remaining owner is mailed once that money gifts need a new Stripe account (`registry-payout-holder-erased`). It names no one and has no actor: the person's identity is being erased, and osn-api answers no address for them ([[account-deletion#What each app does]]).
 
-The emails are budgeted per UTC day — 30 per wedding and 30 per acting owner, counted per email because one notice reaches every owner — in D1 (`owner_notice_budget`, migration 0081), so the cap holds across Worker isolates and a fresh wedding does not reset the actor's count. A delete notice spends only the actor's budget, so spending the wedding's first cannot hide a delete; an upgrade-refund notice, which has no actor, spends a budget of its own for the wedding (`refund:<wedding id>`, 30 a day), so refunds cannot use up the budget an owner change is told from, nor owner changes leave a refund untold. A retire notice spends a retire budget of the wedding's own (`retire:<wedding id>`), so a loop of owner changes cannot keep a replace from its holder; the replaced holder's copy is sent outside every budget, since each replace needs them to have connected an account again. The erased holder's notice spends the wedding's budget only, as the notice of an owner who removed their Cire data does: cire keeps no budget row naming the person, so no per-person cap bounds it. One erasure sends at most one such notice per wedding whose payout account the person held, each wedding needing a paid tier and a connected account of its own. The budget protects the Resend allowance the platform's sign-in codes share. No notice goes out unless the deployment has both the ARC key (for the address lookup) and `RESEND_API_KEY`. Code: [`lib/owner-notice-email.ts`](../../cire/api/src/lib/owner-notice-email.ts); templates `wedding-owner-change`, `wedding-delete-started`, `upgrade-refund`, `registry-payout-retired` and `registry-payout-holder-erased` ([[email]]).
+The emails are budgeted per UTC day — 30 per wedding and 30 per acting owner, counted per email because one notice reaches every owner — in D1 (`owner_notice_budget`, migration 0081), so the cap holds across Worker isolates and a fresh wedding does not reset the actor's count. A delete notice spends only the actor's budget, so spending the wedding's first cannot hide a delete; an upgrade-refund notice, which has no actor, spends a budget of its own for the wedding (`refund:<wedding id>`, 30 a day), so refunds cannot use up the budget an owner change is told from, nor owner changes leave a refund untold. A retire notice spends a retire budget of the wedding's own (`retire:<wedding id>`), so a loop of owner changes cannot keep a replace from its holder; the replaced holder's copy is sent outside every budget, since each replace needs them to have connected an account again. The erased holder's notice spends the wedding's budget only, as the notice of an owner who removed their Cire data does: cire keeps no budget row naming the person, so no per-person cap bounds it. One erasure sends at most one such notice per wedding whose payout account the person held, each wedding needing a paid tier and a connected account of its own, and a mark per wedding and account in the deletion-record bucket, holding a keyed digest of each owner told, keeps a database restore from telling an owner twice while the mark lasts, 31 days, within the limits in [[backup-dr#Deletion records outside the databases]] ([[account-deletion#What each app does]]). The budget protects the Resend allowance the platform's sign-in codes share. No notice goes out unless the deployment has both the ARC key (for the address lookup) and `RESEND_API_KEY`. Code: [`lib/owner-notice-email.ts`](../../cire/api/src/lib/owner-notice-email.ts); templates `wedding-owner-change`, `wedding-delete-started`, `upgrade-refund`, `registry-payout-retired` and `registry-payout-holder-erased` ([[email]]).
 
 **Mail meant for "the owner" goes to every owner**: the daily RSVP digest (every owner and editor, [[cire-rsvp-changes]]) and the retention sweep's parting gift summary, which is sent once per distinct address so two owners sharing an inbox get it once, each send isolated so one bounce costs no other owner their copy.
 
@@ -385,11 +385,19 @@ Both exclude tombstoned accounts (`deletedAt IS NULL`), so an account mid-deleti
 
 The same rule is why `GET /api/auth/session` answers **200 `{signedIn: false}`** rather than 401 — the probe would otherwise report "expired" to every signed-out visitor.
 
-`@shared/rp-auth` exports `isAuthExpired(err)` — Effect's FiberFailure wrapping defeats `instanceof`, so it checks the `_tag` discriminant instead.
+`@shared/rp-auth` exports `isAuthExpired(err)`: true for an `AuthExpiredError` instance, or for any object whose `_tag` is `"AuthExpiredError"`. The `_tag` arm covers a second copy of the package in one dependency tree, where `instanceof` fails.
 
-**Corrected 2026-07-30.** This paragraph used to claim nothing string-matches `"AuthExpiredError"` any more, and that the `@osn/client` debt was closed. Neither was true. `cire/host/src/lib/api.ts` keeps its own `isAuthExpired` with a printout-matching third arm on top of the `_tag` check, and `@osn/client` had no predicate at all until one shipped on 2026-07-30 (`isAuthExpiredError`, next to the error class). The two are **not** interchangeable and the organiser was deliberately left on its own: since the OIDC swap its errors come from `@shared/rp-auth`'s `AuthExpiredError`, a plain `Error` subclass, not `@osn/client`'s `Data.TaggedError` — same name, different class.
+Three predicates answer the same question, and they are **not** interchangeable:
 
-Both predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.test.ts` and `osn/client/tests/errors.test.ts`; the latter builds a **real** FiberFailure rather than a hand-written string, so an Effect upgrade that changes the printout fails a test instead of a redirect.
+| Predicate | Checks, in order |
+|---|---|
+| `isAuthExpired` in `@shared/rp-auth` | the class, then the `_tag` |
+| `isAuthExpired` in `cire/host/src/lib/api.ts` | the `_tag`, then the printout |
+| `isAuthExpiredError` in `@osn/client`, next to its error class | the class, then the `_tag`, then the printout |
+
+The printout arm reads `String(err)` and matches `AuthExpiredError` as the error name at its head, bare or behind a `(FiberFailure)` prefix. It is anchored, so an `EnquiryApiError` whose message is a server's error code verbatim cannot match and sign the organiser out. The organiser portal's errors come from `@shared/rp-auth`'s `AuthExpiredError`, a plain `Error` subclass, not `@osn/client`'s `Data.TaggedError` — same name, different class.
+
+Both printout predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.test.ts` and `osn/client/tests/errors.test.ts`; the latter fails a real `Effect.runPromise` and checks the rejection is the `AuthExpiredError` instance itself, so an Effect upgrade that wraps rejections fails a test instead of a redirect.
 
 ## osn-api's ARC calls (account deletion)
 
@@ -464,6 +472,54 @@ binding secret stays in the browser that asked. Tests:
 `cire/api/tests/services/account-removal.test.ts`; end to end,
 `tools/e2e/tests/flows/cire-remove-my-data.flow.ts`.
 
+## A guest removes their Cire data
+
+The same screen has a guest part, drawn above the host part when links to
+guest seats exist. A guest who linked a seat with Musubi
+([Guest account linking](#guest-account-linking-the-one-deliberate-dual-credential-route))
+removes every link between their account and Cire's guest seats, and the
+"signed in" mark (`rsvps.submitted_via_link`) on the replies those seats
+sent. Their Musubi account, the replies themselves, the household's names and
+notes, every wedding they host and their organiser sessions stay. Two more
+routes in
+[`cire/api/src/routes/organiser-account.ts`](../../cire/api/src/routes/organiser-account.ts),
+behind `osnAuth` and the host routes' per-user limiter (one load of the
+screen asks for both previews), the DELETE behind the origin guard. Neither
+reads `cire.account-linking` ([[feature-flags]]): links made while it was on
+can be removed after it goes off.
+
+| Route | What |
+|---|---|
+| `POST /api/organiser/account/guest-removal/preview` | Body `{ code? }`. Each wedding where a link names the person, by name, with the number of its seats linked, ordered by name, and no wedding id: the person holds no seat there; at most 200 seats listed and the rest counted (`more`). Without a code, links naming the signed-in profile; with the code and the cookie, every link naming the account or one of its profiles (`confirmed: true`). A code osn-api refuses reads as no code; 503 when osn-api cannot be reached |
+| `DELETE /api/organiser/account/guest-links` | Body `{ code }`, with the cookie. osn-api verifies the request as for the host removal (403 `confirmation_required`; 503 when it cannot be reached). With no link naming the account or one of its profiles: 200 with zero counts, nothing written. Otherwise a `guest_links_removed` deletion record first, ids only ([[backup-dr#Deletion records outside the databases]]; 503 `deletion_not_recorded` with nothing removed when the store refuses), then one batch clears the mark on the replies the linked seats sent and deletes the links. Answers 200 `{ removedLinks, clearedReplies }` and clears the removal cookie. When another request removed the links between the count and the batch, the batch deletes nothing: the record is deleted again and the answer is the zero counts, as for no link |
+
+One confirmation arms both parts. The guest removal spends it, so the host
+part asks for a fresh one afterwards; a refusal or a failure keeps it for a
+retry. The host removal leaves links alone and says where to remove them.
+
+Every path that deletes a link clears the mark first, in the same batch: this
+removal, the unlink on the invite (below) and an account deletion's erasure
+([[dsar#Cire (wedding-invite) data]]), so none of the three leaves a reply
+marked once its seat's link is gone. Marks left by link deletes before these
+cleared them, by a host deleting the guest who sent a reply, and by a reply
+racing a link delete still stay: englishstreetventures/osn#2689. Metric
+`cire.guest_removal.requests{result: done | none | confirmation_required | unavailable | error}`;
+spans `cire.guest_removal.preview`, `cire.guest_removal.remove`,
+`cire.account_removal.guest_plan` and `cire.accountLink.removeForAccount`.
+
+Both routes, and the erasure, find an account's links by `osn_account_id` or
+`osn_profile_id`. Each column has an index
+(`guest_account_links_account_idx`, `guest_account_links_profile_idx`), so
+SQLite reads the account's links through both rather than the whole table:
+an `OR` uses an index only when every branch has one.
+
+Tests: `cire/api/tests/routes/organiser-account.test.ts`,
+`cire/api/tests/services/account-link.test.ts`, the D1 batch in
+`cire/api/tests/db/d1-integration.test.ts`, the query plans in
+`cire/api/tests/db/guest-account-links-index.test.ts`,
+`cire/host/tests/components/RemoveCireData.test.tsx`; end to end,
+`tools/e2e/tests/flows/cire-guest-remove-data.flow.ts`.
+
 ## No overlap
 
 The two middlewares never run on the same route **except the account-link POST below**, and even there they are not a privilege ladder. `sessionAuth()` gates guest routes (`/api/rsvp`); `osnAuth()` (+ the role gates) gates `/api/organiser/*`. Outside the linking POST there is no route that accepts either credential, no privilege ladder from guest session to organiser, and no shared token format.
@@ -517,7 +573,7 @@ Organisers see the same stamp: `GET /api/organiser/weddings/:id/rsvps` gives eac
 
 3. **Every sign-in from the box sends `prompt=select_account`** (`startSignIn(..., { prompt: "select_account" })`). `GET /api/auth/oidc/start` forwards only `create` and `select_account`; musubi's authorize page then always shows the signed-in account with "Use another account", so a shared browser never re-grants silently as its last user.
 4. **"Not you?" ends both sign-ins.** It sends `DELETE /api/claim/member` and `POST /api/auth/signout` together and returns the panel to "Who are you?" only when both answer 2xx. If either fails the panel keeps the member and asks the guest to try again, since a reload would otherwise restore the last person. The guest box and the organiser portal share one cire musubi sign-in per browser, so this signs an organiser out of the portal on that browser too; they sign in again with a passkey.
-5. A 409 from the link POST is treated as linked; 409 `member_required` sends the panel back to "Who are you?". **Only the linked account can unlink a seat**: `DELETE /api/account/link/:guestId` needs the seat to be the session's member (else 403 `not_your_seat`) and, when a link exists, this browser's sign-in to match it (else 403 `not_linked_account`) — otherwise anyone holding the household code could unlink a member and relink the seat to their own account, and `submitted_via_link` would vouch for the wrong person. Signed out, the box offers "Sign in to manage". Idempotent: a seat with no link answers 200. While linking is off for the household (the enforcing flag read, as the link POST makes) the household can neither see nor manage its links: every unlink but the linked account's own, signed in with the profile it linked, answers 403 `not_your_seat`, whether the seat is linked or not, and osn-api is never asked.
+5. A 409 from the link POST is treated as linked; 409 `member_required` sends the panel back to "Who are you?". **Only the linked account can unlink a seat**: `DELETE /api/account/link/:guestId` needs the seat to be the session's member (else 403 `not_your_seat`) and, when a link exists, this browser's sign-in to match it (else 403 `not_linked_account`) — otherwise anyone holding the household code could unlink a member and relink the seat to their own account, and `submitted_via_link` would vouch for the wrong person. Signed out, the box offers "Sign in to manage". The unlink clears `submitted_via_link` on the replies that seat sent, in the same batch as the link's delete. Both statements name the account of the link the check matched, so a link another account writes after the check stays, with its marks. Idempotent: a seat with no link answers 200 and writes nothing. While linking is off for the household (the enforcing flag read, as the link POST makes) the household can neither see nor manage its links: every unlink but the linked account's own, signed in with the profile it linked, answers 403 `not_your_seat`, whether the seat is linked or not, and osn-api is never asked.
 6. Household sign-out ("Not the {name} family? Sign out") ends this sign-in too, except in host preview, where the same session is the organiser's portal sign-in.
 7. The picture URL reaches the page only when it is on musubi's own identity host (the OIDC issuer origin, `avatarOrigins` in `createApp`); cire-api drops any other, because the guest site's CSP is report-only and the viewer's browser would fetch from a host the profile chose. With none, or a failed load, the box shows the account's initial. A dedicated avatar host, and its CSP entry, is englishstreetventures/osn#1207.
 

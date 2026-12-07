@@ -1,0 +1,62 @@
+# @cire/waves
+
+## 0.1.4
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @shared/color@0.3.9
+
+## 0.1.3
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+
+## 0.1.2
+
+### Patch Changes
+
+- Dependency bumps past their waiting period: `effect` and the `@effect/*`
+  packages 4.1.7, `astro` 7.4.12, `@astrojs/cloudflare` 14.4.9,
+  `@astrojs/solid-js` 7.1.6, `vite` 8.3.8, `vitest` and the `@vitest/*` packages 5.1.0, `wrangler` 4.160.0,
+  `@cloudflare/vite-plugin` 1.69.1, `@cloudflare/workers-types` 5.20261128.1,
+  `oxlint` and `@oxlint/plugins` 1.94.0, `@growthbook/growthbook` 2.0.0,
+  `@shadcn/lint` 0.2.5, `lefthook` 2.2.4, `turbo` 2.11.13, `lucide-solid` 1.73.0, `portless` 0.18.0 and `jose` 6.2.18.
+
+  `vite`, `@cloudflare/vite-plugin`, `@cloudflare/workers-types`,
+  `@effect/platform-node-shared` and `@effect/sql-d1` are now declared by the
+  workspaces that use them, not pinned by root `overrides`. Each still resolves
+  to a single copy.
+
+  `@solidjs/start` stays on 2.1.0. 2.2 depends on `seroval ^1.8.0`, while
+  `solid-js` 1.9 depends on `~1.6.11`, so the root `seroval` override still keeps
+  one copy.
+
+  `astro` stops at 7.4.12: 7.4.13's dev toolbar calls
+  `performance.addEventListener` as it loads, which throws under Playwright's
+  fake clock in the E2E flows. `playwright` and `@playwright/test` stay on
+  1.64.1: the Chromium 159 that 1.65 drives loses the page in the `cire/host`
+  profile-menu cross-fade browser test.
+
+  `mime` stays on 4.0.7 in `@shared/infra`: the asset-upload patch must type
+  files exactly as the `mime` 4.0.7 bundled into Wrangler does.
+
+  `cire/api`'s boot test stubs the `Span`, `Tracing` and `ExecutionContext` members that the new `@cloudflare/workers-types` require.
+
+  `cross-spawn` moves to 7.1.0 in the lockfile, which fixes a critical command
+  injection advisory on Windows. It is reached only through Stryker (`execa`),
+  and `execa`'s `^7.0.6` range already admits 7.1.0.
+
+## 0.1.1
+
+### Patch Changes
+
+- Tests that polled a spy or a recorder now await the event itself: `claim-code` and `BudgetView`'s per-head mount await a promise their mock resolves when called, then check the call count once; the Gilded wave's deadline test awaits the frame request and moves fake time 50 ms on, as before; the cire nav flow arms `page.waitForEvent("dialog")` before the click that prompts. No shipped code changes.
+
+## 0.1.0
+
+### Minor Changes
+
+- The invite builder's Preview, below its wide layout, opens the composed invite preview with a wave instead of a modal. The default, the Gilded wave, hands a full-height frame over to the page through a View Transition cut by a feathered circle that grows from the Preview button, with the couple's gold drawn over the front, the frame's edges and a little dust; "Back to editing" runs it out again. `?preview-wave=distortion` swaps in Jakub Antalik's Distortion Waves (MIT, vendored in `@cire/waves`, its notice shipped in the bundle), which bends the form column into the preview. Both fade under reduced motion and where the browser lacks what they need; Escape goes back, and focus moves to the preview and back to the button.

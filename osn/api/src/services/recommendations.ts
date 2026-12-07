@@ -82,8 +82,7 @@ const MAX_FOF_FANOUT_ROWS = 10_000;
  * The split is per-organisation on purpose: one global `ORDER BY
  * (organisation_id, profile_id) LIMIT` spends the whole budget on the
  * lowest-id organisations the caller belongs to, and organisation ids are
- * random and fixed per caller, so the same few win every request. Do not
- * revert it.
+ * random and fixed per caller, so the same few win every request.
  */
 const MAX_ORG_COMEMBER_ROWS = 2_000;
 
@@ -314,9 +313,9 @@ function parseQuery(raw: string): ParsedQuery {
  * | 25 | handle infix | `@blacksmith` |
  * | 20 | name infix | `Blacksmith Ltd` |
  *
- * The name-token tier is the one that is new, and it is the tier that carries
- * most of the quality: before it, `"Roberta Smith"` scored as a name *infix* —
- * indistinguishable from `"Blacksmith Ltd"`, and below `@blacksmith`. Matching
+ * The name-token tier carries most of the quality: without it,
+ * `"Roberta Smith"` would score as a name *infix* — indistinguishable from
+ * `"Blacksmith Ltd"`, and below `@blacksmith`. Matching
  * any token of a name rather than only its first is what a name-based typeahead
  * has to do; surnames are not prefixes of full names.
  *
@@ -500,8 +499,8 @@ export function createRecommendationService() {
       // is an exclusion, so someone with a request already in flight is never
       // re-suggested — connecting to them would fail with "already exists".
       //
-      // This is no longer bound into the FOF query below — see that query
-      // for why — but step 3 still uses it (as `myConnectionIdSet`) to tell
+      // This is not bound into the FOF query below — see that query for
+      // why — but step 3 uses it (as `myConnectionIdSet`) to tell
       // "one of my connections" from "a candidate" on each fan-out row, so
       // this slice has to describe the same cap the query's own seed
       // subquery applies. They read the caller's edges independently and
@@ -551,13 +550,12 @@ export function createRecommendationService() {
             ? Effect.succeed([] as { requesterId: string; addresseeId: string }[])
             : Effect.tryPromise({
                 try: () => {
-                  // The old shape bound `myConnectionIds` into two `inArray`
-                  // calls — once per edge direction — so the bind count grew
-                  // with the caller's connection count and D1's 100-bound-
-                  // parameter cap turned into a production 500 past 50
-                  // accepted connections. This binds only `profileId`, a
-                  // fixed number of times, however large `myConnectionIds`
-                  // is.
+                  // This binds only `profileId`, a fixed number of times,
+                  // however large `myConnectionIds` is. Binding
+                  // `myConnectionIds` into two `inArray` calls — once per
+                  // edge direction — would grow the bind count with the
+                  // caller's connection count, and D1's 100-bound-parameter
+                  // cap would fail the request past 50 accepted connections.
                   //
                   // `IN (<subquery>)` rather than `IN (<literal list>)`: the
                   // subquery re-reads the caller's own accepted edges inside
@@ -578,9 +576,9 @@ export function createRecommendationService() {
                   // instead gets flattened by SQLite into a `LIST SUBQUERY` —
                   // one pass over `connections_requester_idx` /
                   // `connections_addressee_idx` to build a Bloom filter, then
-                  // the same `MULTI-INDEX OR` seek over those two indexes the
-                  // old query got. 484 rows read against the old query's 400,
-                  // for a caller with 40 accepted connections against the
+                  // the same `MULTI-INDEX OR` seek over those two indexes a
+                  // literal list gets. 484 rows read against a literal list's
+                  // 400, for a caller with 40 accepted connections and the
                   // identical 240-row result — the cost of materialising the
                   // seed set once rather than pasting it in as literals, and
                   // it does not grow with the size of the table.
@@ -730,7 +728,7 @@ export function createRecommendationService() {
         candidate.organisationCount += 1;
         // First organisation wins as the label — one is all a card can show,
         // and `organisationCount` already carries the "how many" signal.
-        // "First" is now well defined: the fan-out is ordered by
+        // "First" is well defined: the fan-out is ordered by
         // (organisation_id, profile_id), so the same caller gets the same
         // organisation on the card every time.
         candidate.sharedOrganisationId ??= row.organisationId;
@@ -785,7 +783,7 @@ export function createRecommendationService() {
                   // actually care about is applied in the OUTER query, so
                   // without a limit here the inner read walks every edge the
                   // caller has — 2,000 rows read to answer a question about
-                  // 50 — on a query that now runs on every request whether or
+                  // 50 — on a query that runs on every request whether or
                   // not anything raced. Same cap and same reasoning as step
                   // 1's read of this table: a candidate that appears among
                   // the caller's most recent MAX_MY_EDGE_ROWS edges is
@@ -849,15 +847,16 @@ export function createRecommendationService() {
       // Both reads depend only on `sorted`, so they run concurrently. Running
       // the organisations query after the profiles one would add a fourth
       // serial wave: on D1 every statement is a network round trip, worth
-      // milliseconds, while the row-building this change avoids is worth tens
-      // of microseconds. A serial hydration would have spent the saving
-      // several times over on latency for every caller.
+      // milliseconds, while the row-building that hydrating organisations
+      // here, not in the fan-out, saves is worth tens of microseconds. A
+      // serial hydration would spend that saving several times over on
+      // latency for every caller.
       //
       // The accounts join drops candidates whose account is tombstoned
       // (Art. 17 erasure pending) so a mid-deletion profile is never
       // suggested. At most `safeLimit` candidates reach here and they share
-      // organisations, so `survivingOrgIds` is a handful of ids — the set the
-      // fan-out used to read thousands of `organisations` rows to produce.
+      // organisations, so `survivingOrgIds` is a handful of ids, where a
+      // join in the fan-out would read thousands of `organisations` rows.
       const [profiles, organisationRows] = yield* Effect.all(
         [
           Effect.tryPromise({
@@ -908,9 +907,9 @@ export function createRecommendationService() {
           // A candidate whose only basis was a shared organisation, and whose
           // organisation no longer exists, has no basis left — drop them
           // rather than assert `shared_organisation` and name nothing. This
-          // restores exactly what the fan-out's old inner join to
-          // `organisations` did, at the point where both facts are already in
-          // hand and without paying for the join.
+          // gives the answer an inner join to `organisations` in the fan-out
+          // would, at the point where both facts are already in hand and
+          // without paying for the join.
           if (candidate.mutualCount === 0 && sharedOrganisation === null) return null;
           return {
             handle: p.handle,
@@ -958,7 +957,7 @@ export function createRecommendationService() {
    * **Ranking** then scores each candidate on text match plus social proximity
    * (`lexicalScore` + `PROXIMITY_SCORE`) and slices the page. Scoring the whole
    * candidate set before slicing — rather than slicing on text alone and
-   * annotating the survivors, as this did before — is what lets proximity
+   * annotating the survivors — is what lets proximity
    * change *which* results appear, not merely their order within a page that
    * had already been chosen without it.
    *
@@ -1077,8 +1076,7 @@ export function createRecommendationService() {
 
       // The three probes that turn candidates into ranked results. All scoped
       // to the candidate ids, all index-served, and all independent of each
-      // other — one concurrent step rather than the two sequential ones this
-      // took before.
+      // other, so they run as one concurrent step.
       const [blockRows, edgeRows, sharedOrgRows] = yield* Effect.all(
         [
           // Blocks are probed against the candidate ids, not read wholesale for
@@ -1212,7 +1210,7 @@ export function createRecommendationService() {
    * No exclusions beyond the query itself: organisations are public entities
    * with a handle in the same namespace as user handles, and the caller's own
    * organisations are *more* relevant in a search box, not less — they come
-   * back flagged `isMember: true` so the row can say so, and now rank above
+   * back flagged `isMember: true` so the row can say so, and rank above
    * strangers on the same lexical tier rather than merely being labelled.
    */
   const searchOrganisations = (

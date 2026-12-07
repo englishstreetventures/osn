@@ -168,6 +168,47 @@ describe("getProfileDisplays", () => {
   });
 });
 
+// ── osn-api's origin ────────────────────────────────────────────────────────
+
+// workerd fills `process.env` only inside a handler, so the origin is read at
+// each call: these set it after the module has loaded.
+describe("osn-api origin", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("calls the OSN_API_URL set after the module loaded", async () => {
+    vi.stubEnv("OSN_API_URL", "https://osn.after-load.test");
+    const spy = mockFetch({ profiles: [] });
+    await Effect.runPromise(getProfileDisplays(["usr_alice"]));
+    expect(spy.mock.calls[0]![0]).toBe(
+      "https://osn.after-load.test/graph/internal/profile-displays",
+    );
+  });
+
+  it.each([
+    ["NODE_ENV=production, as a Worker bundle compiles in", "NODE_ENV", "production"],
+    ["a deployed OSN_ENV, with NODE_ENV unset as on the Bun host", "OSN_ENV", "production"],
+  ])("refuses a plaintext origin under %s and sends nothing", async (_, name, value) => {
+    vi.stubEnv("NODE_ENV", undefined);
+    vi.stubEnv(name, value);
+    vi.stubEnv("OSN_API_URL", "http://osn.plaintext.test");
+    const spy = vi.spyOn(globalThis, "fetch");
+    const err = await Effect.runPromise(Effect.flip(getProfileDisplays(["usr_alice"])));
+    expect(err._tag).toBe("GraphBridgeError");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("allows a plaintext origin when OSN_ENV is local", async () => {
+    vi.stubEnv("NODE_ENV", undefined);
+    vi.stubEnv("OSN_ENV", "local");
+    vi.stubEnv("OSN_API_URL", "http://localhost:4000");
+    const spy = mockFetch({ profiles: [] });
+    await Effect.runPromise(getProfileDisplays(["usr_alice"]));
+    expect(spy.mock.calls[0]![0]).toBe("http://localhost:4000/graph/internal/profile-displays");
+  });
+});
+
 // ── getAccountIdForProfile ──────────────────────────────────────────────────
 
 describe("getAccountIdForProfile", () => {
@@ -324,6 +365,7 @@ describe("startKeyRotation", () => {
 
   it("rethrows a network error in non-local environments (no background retry)", async () => {
     vi.stubEnv("OSN_ENV", "production");
+    vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
     const netErr = Object.assign(new Error("Unable to connect"), { code: "ConnectionRefused" });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(netErr);
 
@@ -372,5 +414,68 @@ describe("startKeyRotation", () => {
     // Cross the threshold.
     await vi.advanceTimersByTimeAsync(2);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+});
+
+// ── redirects ───────────────────────────────────────────────────────────────
+
+// The ARC token or the service secret goes to osn-api's configured origin and
+// nowhere else: a redirect, to `http://` or anywhere, comes back as its 3xx
+// status and fails the call.
+function redirectOnce() {
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: "http://osn.plaintext.test/x" } }),
+    );
+}
+
+describe("a redirect from osn-api", () => {
+  beforeEach(() => {
+    vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it.each<readonly [string, () => Effect.Effect<unknown, { readonly _tag: string }>]>([
+    ["getConnectionIds", () => getConnectionIds("usr_alice")],
+    ["getProfileDisplays", () => getProfileDisplays(["usr_alice"])],
+    ["getAccountIdForProfile", () => getAccountIdForProfile("usr_alice")],
+  ])("is not followed by %s, which fails", async (_, call) => {
+    const spy = redirectOnce();
+    const err = await Effect.runPromise(Effect.flip(call()));
+    expect(err._tag).toBe("GraphBridgeError");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
+  });
+
+  it("is not followed by the key registration, which throws", async () => {
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
+    const spy = redirectOnce();
+    await expect(startKeyRotation()).rejects.toThrow("HTTP 302");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
+  });
+
+  it("is not followed by the key rotation", async () => {
+    vi.useFakeTimers();
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValue(new Error("no further request expected"))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "http://osn.plaintext.test/x" } }),
+      );
+    await expect(startKeyRotation()).resolves.toBe("registered");
+    // The rotation fires two hours before the 24-hour key expires; a failed
+    // rotation tries again five minutes later, past this window.
+    await vi.advanceTimersByTimeAsync(22 * 3600 * 1000 + 60_000);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1]![0]).toBe("https://osn.deployed.test/graph/internal/register-service");
+    expect(spy.mock.calls[1]![1]?.redirect).toBe("manual");
   });
 });

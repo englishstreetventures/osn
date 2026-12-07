@@ -26,11 +26,8 @@
  * Effect v4, `Cause.squash` — what a plain `ManagedRuntime.runPromise` rejects
  * with — hands that defect object back verbatim, so it would arrive here fully
  * dressed as an allow-listed failure and its message, an internal invariant
- * written for an operator, would be returned to a client. (Under v3 the
- * `FiberFailure` wrapper plus `Cause.failureOption` answered `None` for a
- * defect, which is why this module was once written as though the allowlist
- * were sufficient.) `OpaqueDefect` carries no `_tag` at all, so the check below
- * cannot match one.
+ * written for an operator, would be returned to a client. `OpaqueDefect`
+ * carries no `_tag` at all, so the check below cannot match one.
  */
 
 const GENERIC_MESSAGE = "Request failed";

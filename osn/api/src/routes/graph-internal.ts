@@ -35,7 +35,7 @@ const SCOPE_GRAPH_READ = "graph:read";
 /**
  * Dedicated scope for the profile → account resolution endpoint.
  * `profileId → accountId` dissolves the multi-account
- * privacy invariant ([[identity-model]] §"Privacy Rules") if it leaks, so it
+ * privacy invariant (wiki/osn/identity-model.md §Privacy Rules) if it leaks, so it
  * must not ride along with the general-purpose `graph:read` grant — only
  * services that genuinely key state by account (pulse-api onboarding,
  * cire-api account linking) are granted it.
@@ -104,7 +104,7 @@ const PERMITTED_SCOPES = new Set([
 // ---------------------------------------------------------------------------
 
 // Expose only tagged GraphError / NotFoundError messages; swallow DB internals.
-// FiberFailure-aware — see `makeSafeError` for why a plain `_tag` check fails.
+// Only a typed failure reaches the tag check — see `makeSafeError`.
 const safeError = makeSafeError(["GraphError", "NotFoundError"]);
 
 /**
@@ -117,9 +117,8 @@ const safeError = makeSafeError(["GraphError", "NotFoundError"]);
  *
  * The normalisation itself is `@shared/db-utils/search`'s, shared with the
  * people/organisation search service and cire's directory browse. This wrapper
- * adds only the `null`. Worth noting what moving to the shared version fixed:
- * the copy that lived here tested `raw.startsWith("@")` BEFORE trimming, so
- * `" @alice"` kept its sigil and resolved to nothing.
+ * adds only the `null`. It trims before it strips the `@`, so `" @alice"`
+ * resolves to `alice`.
  */
 function normaliseHandle(raw: string): string | null {
   const stripped = normaliseHandleQuery(raw);
@@ -276,7 +275,8 @@ export function createInternalGraphRoutes(
       // -----------------------------------------------------------------------
       // Symmetric block check
       // User-facing endpoint only exposes one-directional isBlocked;
-      // eitherBlocked is reserved for S2S callers (see graph.ts comment M1).
+      // eitherBlocked is reserved for S2S callers (see the block-status note
+      // in graph.ts).
       // -----------------------------------------------------------------------
       .get(
         "/either-blocked",

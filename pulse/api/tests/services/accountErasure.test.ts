@@ -210,6 +210,38 @@ describe("pulse account-erasure: requestErasure", () => {
   );
 });
 
+describe("pulse account-erasure: two leaves at once", () => {
+  it("the second leave to write answers that the first is already pending", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    await run(seedPulseData());
+
+    // This leave has read no job and is about to write; the other commits first.
+    const write = h.hold(/^update "events"/);
+    const second = run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+    await write.reached;
+    await db.insert(pulseDeletionJobs).values({
+      profileId: PROFILE_ID,
+      accountId: ACCOUNT_ID,
+      softDeletedAt: 1_000,
+      hardDeleteAt: 9_000,
+      enrollmentNotifyDoneAt: null,
+      reason: "user_request",
+    });
+    write.release();
+
+    expect(await second).toEqual({
+      profileId: PROFILE_ID,
+      scheduledFor: 9_000,
+      newlyScheduled: false,
+    });
+  });
+});
+
 describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
   const DAY = 86_400;
   const soon = () => new Date(Date.now() + DAY * 1_000);
@@ -810,6 +842,91 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     const [row] = await db.select().from(events).where(eq(events.id, event.id));
     expect(row).toMatchObject({ status: "cancelled", cancellationReason: "host_left" });
     expect(row!.hardDeleteAt).toBe(purged.kept[0]!.erasedOn);
+  });
+
+  // From its hard-delete date on, the sweep may already have read the job, so
+  // a cancel changes nothing, whether the date has passed when it reads the
+  // job or only by the time it writes.
+  it.effect("cancelErasure refuses once the job's hard-delete date has passed", () =>
+    Effect.gen(function* () {
+      yield* seedPulseData();
+      yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
+      const { db } = yield* Db;
+      const past = Math.floor(Date.now() / 1_000) - 10;
+      yield* Effect.promise(() =>
+        db
+          .update(pulseDeletionJobs)
+          .set({ hardDeleteAt: past })
+          .where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
+      );
+
+      expect(yield* accountErasure.cancelErasure(PROFILE_ID)).toEqual({ cancelled: false });
+
+      const jobs = yield* Effect.promise(() =>
+        db.select().from(pulseDeletionJobs).where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
+      );
+      expect(jobs).toHaveLength(1);
+      const [ev] = yield* Effect.promise(() =>
+        db.select().from(events).where(eq(events.createdByProfileId, PROFILE_ID)),
+      );
+      expect(ev).toMatchObject({ status: "cancelled", cancellationReason: "host_left" });
+      expect(ev!.hardDeleteAt).not.toBeNull();
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it("a cancel whose job reaches its hard-delete date before the writes run changes nothing", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    await run(seedPulseData());
+    await run(accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }));
+
+    // The cancel has read its job, still inside the window, and is about to write.
+    const write = h.hold(/^update "events"/);
+    const cancel = run(accountErasure.cancelErasure(PROFILE_ID));
+    await write.reached;
+    await db
+      .update(pulseDeletionJobs)
+      .set({ hardDeleteAt: Math.floor(Date.now() / 1_000) - 1 })
+      .where(eq(pulseDeletionJobs.profileId, PROFILE_ID));
+    write.release();
+    await cancel;
+
+    expect(
+      await db.select().from(pulseDeletionJobs).where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
+    ).toHaveLength(1);
+    const [ev] = await db.select().from(events).where(eq(events.createdByProfileId, PROFILE_ID));
+    expect(ev).toMatchObject({ status: "cancelled", cancellationReason: "host_left" });
+  });
+
+  it("a cancel that lands between the hard-delete sweep's read and its purge keeps the person's data", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    await run(seedPulseData());
+    const { scheduledFor } = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+
+    // The sweep has read the job as due and is about to purge it.
+    const purge = h.hold(/^delete from "event_rsvps"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
+    await purge.reached;
+    expect(await run(accountErasure.cancelErasure(PROFILE_ID))).toEqual({ cancelled: true });
+    purge.release();
+    await sweep;
+
+    expect(
+      await db.select().from(eventRsvps).where(eq(eventRsvps.profileId, PROFILE_ID)),
+    ).toHaveLength(1);
+    expect(
+      await db.select().from(pulseUsers).where(eq(pulseUsers.profileId, PROFILE_ID)),
+    ).toHaveLength(1);
+    expect(
+      await db.select().from(pulseCloseFriends).where(eq(pulseCloseFriends.profileId, PROFILE_ID)),
+    ).toHaveLength(1);
   });
 
   it.effect("event-cancellation sweeper hard-deletes events past hardDeleteAt", () =>

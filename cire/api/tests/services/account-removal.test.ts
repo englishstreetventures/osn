@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 
 import { weddingHosts } from "@cire/db";
+import { sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -124,5 +125,44 @@ describe("accountRemovalService.seats", () => {
       ["w_helper", "helper", false],
       ["w_host", "editor", false],
     ]);
+  });
+});
+
+describe("accountRemovalService.guestPlan", () => {
+  /** One household on `weddingId` with one seat linked to `accountId` and `profileId`. */
+  function linkedSeat(db: TestDb, weddingId: string, accountId: string, profileId: string) {
+    const s = Math.floor(Date.now() / 1000);
+    const id = `${weddingId}_${profileId}`;
+    db.run(
+      sql.raw(
+        `INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) VALUES ('fam_${id}', '${weddingId}', 'PUB-${id}', 'Family', ${s}, ${s})`,
+      ),
+    );
+    db.run(
+      sql.raw(
+        `INSERT INTO guests (id, family_id, first_name, created_at, updated_at) VALUES ('gst_${id}', 'fam_${id}', 'Ada', ${s}, ${s})`,
+      ),
+    );
+    db.run(
+      sql.raw(
+        `INSERT INTO guest_account_links (id, guest_id, family_id, wedding_id, osn_account_id, osn_profile_id, linked_at, updated_at) VALUES ('gal_${id}', 'gst_${id}', 'fam_${id}', '${weddingId}', '${accountId}', '${profileId}', ${s}, ${s})`,
+      ),
+    );
+  }
+
+  it("lists 200 weddings and counts the rest", async () => {
+    const db = createDb(":memory:");
+    for (let i = 0; i < MAX_LISTED_SEATS + 2; i += 1) {
+      const id = `w${String(i).padStart(3, "0")}`;
+      wedding(db, id, [O]);
+      linkedSeat(db, id, "acc_person", P);
+    }
+    wedding(db, "w_theirs", [O]);
+    linkedSeat(db, "w_theirs", "acc_other", O);
+
+    const plan = await run(db, accountRemovalService.guestPlan("acc_person", [P]));
+    expect(plan.weddings).toHaveLength(MAX_LISTED_SEATS);
+    expect(plan.weddings[0]).toEqual({ weddingId: "w000", name: "w000", seats: 1 });
+    expect(plan.more).toBe(2);
   });
 });

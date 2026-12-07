@@ -42,10 +42,10 @@ export function createTokenRoutes(ctx: AuthRouteContext) {
             return { error: "unsupported_grant_type" };
           }
 
-          // Session token lives exclusively in the HttpOnly cookie —
-          // body fallback was a defence-in-depth trap (rotated token never
-          // returned in body, so cookieless clients broke on second refresh)
-          // and was removed to reduce the log-leak surface.
+          // The session token is read only from the HttpOnly cookie, never
+          // the body: the rotated token is never returned in a body, so a
+          // cookieless client would break on its second refresh, and a token
+          // in a request body widens the log-leak surface.
           const refresh_token = readSessionCookie(headers.cookie, cookieConfig);
           if (!refresh_token) {
             set.status = 400;
@@ -113,10 +113,9 @@ export function createTokenRoutes(ctx: AuthRouteContext) {
       // -------------------------------------------------------------------------
       // Logout (server-side session destruction — Copenhagen Book C1 / C3)
       //
-      // Cookie-only. The refresh-token-in-body fallback was removed: no
-      // first-party flow sends a refresh token in the body any more, and
-      // accepting it here kept the server one accidental-logging incident
-      // away from a credential leak. Idempotent — always returns 200.
+      // Cookie-only: no first-party flow sends a refresh token in the body,
+      // and accepting one here would keep the server one accidental-logging
+      // incident away from a credential leak. Idempotent — always returns 200.
       // -------------------------------------------------------------------------
       .post(
         "/logout",

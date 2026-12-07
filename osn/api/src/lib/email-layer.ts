@@ -12,7 +12,7 @@
  *      Wins over every lower tier — even if Cloudflare creds and/or the degraded
  *      opt-in are also set — so a correctly-provisioned deploy is never
  *      accidentally downgraded. With Resend configured, `OSN_EMAIL_OPTIONAL` is
- *      no longer needed: a future Resend outage then fails closed like any other
+ *      not needed: a Resend outage then fails closed like any other
  *      transport misconfig (the no-op degraded path is opt-in only).
  *
  *      `RESEND_API_URL` points the transport at a local Resend emulator. It must

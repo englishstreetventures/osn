@@ -22,6 +22,7 @@ import { deriveDigestStopKey } from "./lib/digest-stop";
 import { DEFAULT_ORGANISER_ORIGIN } from "./lib/organiser-origin";
 import { originGuard } from "./lib/origin-guard";
 import { createOwnerNotices } from "./lib/owner-notice-email";
+import type { OwnerNoticeMarkerStore } from "./lib/owner-notice-markers";
 import type { OsnAuthOptions } from "./middleware/osn-auth";
 import { runCireSync } from "./observability";
 import { createAccountLinkPostRoute, createAccountLinkRoutes } from "./routes/account-link";
@@ -272,10 +273,11 @@ const defaultSeatingPlanLimiter = createRateLimiter({ maxRequests: 10, windowMs:
 const defaultWeddingLifecycleLimiter = createRateLimiter({ maxRequests: 5, windowMs: 60_000 });
 
 /**
- * Default per-user limiter for a host's removal of their Cire data: its
- * preview, its confirmation and the removal share it. A person removes their
- * data once; a removal of more than three owned weddings calls again a few
- * times, and the screen reads its preview twice. Each call can reach osn-api.
+ * Default per-user limiter for the removal of a person's Cire data: the host
+ * removal's preview, its confirmation and the removal, and a guest's preview
+ * and removal of their links, share it. A person removes their data once; a
+ * removal of more than three owned weddings calls again a few times, and the
+ * screen reads both previews on each step. Each call can reach osn-api.
  */
 const defaultAccountRemovalLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 
@@ -555,6 +557,15 @@ export interface AppOptions {
    * tests. Absent, every such route answers 503.
    */
   deletionRecords?: DeletionRecordStore;
+  /**
+   * Where the email to a wedding's remaining owners, when an account erasure
+   * takes their payout account's holder, is marked with each owner told, so a
+   * restore of the database cannot tell an owner twice
+   * (`lib/owner-notice-markers.ts`): the same
+   * bucket as `deletionRecords` on Workers, memory on the Bun entry. Absent,
+   * each such email goes unguarded and logs it.
+   */
+  ownerNoticeMarkers?: OwnerNoticeMarkerStore;
   /** R2 bucket binding for invite-builder images (separate from `r2`). */
   assets?: AssetsBucket;
   /**
@@ -917,6 +928,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     directoryLimiter = defaultDirectoryLimiter,
     r2,
     deletionRecords,
+    ownerNoticeMarkers,
     assets,
     images,
     oidc = null,
@@ -1230,6 +1242,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
           organiserOrigin,
           ownerNotices,
           deletionRecords,
+          ownerNoticeMarkers,
         }),
       )
       // osn-api's account export, cire's section of it: the same reasons.

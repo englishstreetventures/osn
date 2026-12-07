@@ -6,7 +6,7 @@ related:
   - "[[github-issues-setup]]"
   - "[[cire-platform-plan]]"
   - "[[cire]]"
-last-reviewed: 2026-11-25
+last-reviewed: 2026-12-07
 ---
 
 # Deferred decisions
@@ -71,7 +71,7 @@ A row graduates to an issue when its "Revisit When" lands.
 | iPhone AirDrop sharing | Web Share API + custom payload | After core invite is built |
 | Account-linking ARC key provisioning + rotation | Stable `CIRE_API_ARC_PRIVATE_KEY` secret pre-registered in osn-api `service_accounts` (shipped) vs. lazy self-registration per isolate vs. KV-persisted rotating key | Before production launch of linking — wire the secret + osn-side registration; decide rotation story (Workers have no startup hook) |
 | Workerd metric **export** | Workers Analytics Engine vs. an OTLP metrics push vs. stay no-op | cire defines `cire/api/src/metrics.ts` counters/histograms and osn-api its own; no factory metric reaches an exporter on any runtime (englishstreetventures/osn#501). Decide the reader before relying on dashboards. See `[[cire-workerd]]` |
-| `OSN_API_URL` https enforcement (linking) | Enforce `https://` for the ARC call in prod (like `graphBridge.ts` module-load guard) vs. trust deploy config | Before production launch — Workers has no module-load env, so guard must live in `index.ts` config wiring |
+| `OSN_API_URL` https enforcement (linking) | Enforce `https://` for the ARC call in prod (like pulse-api's `osnApiUrl()`, which checks at each call) vs. trust deploy config | Before production launch — Workers has no module-load env, so the guard runs in `index.ts` config wiring or at each call |
 | Invite builder draft→publish model | Today two persistence models coexist (text, theme and section switches via Save; images/crops/design instantly live — see `[[cire-invite-builder]]`), so a mid-redesign invite can go live half-updated. Options: draft columns + a Publish action on `wedding_invite_customisations` vs. a shadow draft row vs. keep the marked split (current, 2026-07-30 UX pass added badges + remove-confirm). | If an organiser reports a half-updated live invite, or when the builder next grows a surface that writes instantly |
 | Invite builder concurrent-edit guard | The organiser GET payload exposes no row version, so two co-editors are last-write-wins with no warning. Cheap fix: return `updatedAt` from `GET /invite`, compare on save, warn on mismatch. | With the first multi-editor wedding complaint, or alongside the draft→publish decision above |
 

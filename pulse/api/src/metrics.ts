@@ -987,6 +987,8 @@ type AccountDeletionCompletedAttrs = {
 };
 type AccountDeletionDurationAttrs = { phase: DeletionPhase; result: "ok" | "error" };
 type EnrollmentNotifyAttrs = { result: Result };
+/** `abandoned`: a leave job hard-deleted before osn-api confirmed the leave. */
+type LeaveNotifyAttrs = { result: Result | "abandoned" };
 type HostCancelledAttrs = { result: Result };
 
 const accountDeletionRequested = createCounter<AccountDeletionRequestedAttrs>({
@@ -1008,10 +1010,11 @@ const accountDeletionDuration = createHistogram<AccountDeletionDurationAttrs>({
   boundaries: LATENCY_BUCKETS_SECONDS,
 });
 
-const accountDeletionEnrollmentNotify = createCounter<EnrollmentNotifyAttrs>({
+const accountDeletionEnrollmentNotify = createCounter<LeaveNotifyAttrs>({
   name: PULSE_METRICS.accountDeletionEnrollmentNotify,
-  description: "Pulse → osn-api enrollment-leave callback outcomes",
-  unit: "{call}",
+  description:
+    "Pulse → osn-api enrollment-leave notices: each call ok or error, and each leave job hard-deleted before osn-api confirmed it (abandoned)",
+  unit: "{event}",
 });
 
 const hostCancelledEvents = createCounter<HostCancelledAttrs>({
@@ -1035,7 +1038,7 @@ export const metricPulseAccountDeletionCompleted = (
   source: DeletionCompletedSource,
 ): void => accountDeletionCompleted.inc({ result, source });
 
-export const metricPulseEnrollmentNotify = (result: Result): void =>
+export const metricPulseEnrollmentNotify = (result: LeaveNotifyAttrs["result"]): void =>
   accountDeletionEnrollmentNotify.inc({ result });
 
 export const metricPulseHostCancelled = (result: Result): void =>

@@ -445,9 +445,12 @@ describe("checkout.session.completed — settling the row, never inventing one",
   /**
    * Nothing in the checkout cire builds can charge an amount other than
    * the one on the row — one fixed line item, no promotion codes, no adjustable
-   * quantity — so a disagreement means something we do not model. The gift
-   * still settles, because the money moved; the log warns, and the as-given
-   * figure stays as given, because that is what the guest agreed to.
+   * quantity — so a disagreement means something we do not model. A guest who
+   * pays in their own currency is not one: Stripe keeps the session at the
+   * row's amount and currency, and puts what the guest paid in
+   * `presentment_details`. The gift still settles, because the money moved;
+   * the log warns, and the as-given figure stays as given, because that is the
+   * gift the guest chose.
    */
   it("settles a gift Stripe charged differently, without rewriting what was agreed", async () => {
     const { app, db, familyId } = buildApp();

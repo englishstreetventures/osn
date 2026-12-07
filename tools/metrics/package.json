@@ -1,6 +1,6 @@
 {
   "name": "@tools/metrics",
-  "version": "0.2.70",
+  "version": "0.2.71",
   "private": true,
   "description": "Session-metrics dashboard — charts over the pull-request cards in .claude/metrics, local only",
   "type": "module",
@@ -36,6 +36,6 @@
     "typescript": "7.1.0-beta",
     "vite": "8.3.8",
     "vite-plugin-solid": "^2.11.14",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

@@ -50,7 +50,7 @@ function orgSummary(o: {
 }
 
 // Expose only tagged OrgError / NotFoundError messages; swallow DB internals.
-// FiberFailure-aware — see `makeSafeError` for why a plain `_tag` check fails.
+// Only a typed failure reaches the tag check — see `makeSafeError`.
 const safeError = makeSafeError(["OrgError", "NotFoundError"]);
 
 // ---------------------------------------------------------------------------

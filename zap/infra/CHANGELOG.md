@@ -1,5 +1,26 @@
 # @zap/infra
 
+## 0.4.5
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @shared/infra@0.13.4
+
+## 0.4.4
+
+### Patch Changes
+
+- 20d219a: The K10 bundle test checks that zap-api's Worker bundle carries `NODE_ENV` compiled in as `production`: no module reads `process.env.NODE_ENV`, and the osn-api origin check's `isLocalEnv` compiles to the tier test alone.
+
+## 0.4.3
+
+### Patch Changes
+
+- Updated dependencies [89a664e]
+  - @shared/infra@0.13.3
+
 ## 0.4.2
 
 ### Patch Changes

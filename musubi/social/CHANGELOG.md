@@ -1,5 +1,26 @@
 # @osn/social
 
+## 0.35.4
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @osn/auth-ui@7.7.10
+  - @osn/client@5.1.3
+  - @shared/design-tokens@0.12.2
+  - @shared/legal@0.2.2
+  - @shared/toast@0.3.19
+  - @shared/ui@0.24.2
+
+## 0.35.3
+
+### Patch Changes
+
+- 3615bbc: `@shared/db-utils`: a new deletion-record kind, `guest_links_removed`, for a guest's removal of the links between their account and Cire's guest seats. It holds the account id and the profile ids and nothing else; the encoder refuses a name, a count or any other field.
+
+  `@musubi/social`: the confirm page's `cire_app_delete` copy names both removals that request now arms. Before: "On Cire, removing it takes every profile of this account off its weddings and signs you out of Cire. Your Musubi account stays." After: "On Cire, you then remove your guest links, or leave the weddings you host and sign out, or both. Your Musubi account stays."
+
 ## 0.35.2
 
 ### Patch Changes

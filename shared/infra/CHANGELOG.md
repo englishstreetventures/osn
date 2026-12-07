@@ -1,5 +1,17 @@
 # @shared/infra
 
+## 0.13.4
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+
+## 0.13.3
+
+### Patch Changes
+
+- 89a664e: The secret inventory requires `CIRE_OWNER_NOTICE_MARK_SECRET` of cire-api on dev and production, and the dev rules refuse a value under 32 characters. It keys the HMAC cire-api's owner-notice marks keep per owner told; the dev stack refuses to deploy without it, and a production release refuses to deploy cire-api while its Worker lacks it.
+
 ## 0.13.2
 
 ### Patch Changes

@@ -2,9 +2,11 @@
  * TOTP (RFC 6238) — enrolment, verification and removal.
  *
  * A second factor that depends on neither the account's mailbox nor its passkey
- * device, and works offline. In this phase it is a step-up factor only; it is
- * never a login factor, and [[passkey-primary]]'s "passkeys are the only
- * primary factor" rule is untouched.
+ * device, and works offline. It is a step-up factor at named purposes and a
+ * recovery factor at `POST /login/recovery/totp/complete`, which mints a
+ * restricted recovery session. It is never a login factor:
+ * wiki/osn/passkey-primary.md's "passkeys are the only primary factor" rule
+ * holds.
  *
  * Three properties carry the security of this module, and each is enforced in
  * one place rather than at every call site:
@@ -18,7 +20,7 @@
  *   verification, so the route is not an oracle for whether an account has a
  *   second factor.
  *
- * See `[[wiki/osn/totp]]`.
+ * See wiki/osn/totp.md.
  */
 
 import { accounts, securityEvents, totpCredentials } from "@osn/db/schema";
@@ -265,9 +267,10 @@ export function createTotpModule(
       // `null` for an absent credential, and also for a row no configured key
       // opens — a stamp naming a key nobody installed, a wrong key installed as
       // the previous one, a tampered row. Unreadable is NOT a server fault
-      // here: it used to raise a DatabaseError and answer 500, which told an
-      // unauthenticated caller at `POST /login/recovery/totp/complete` that the
-      // account has a credential at all. It now joins every other rejection.
+      // here: it joins every other rejection, because a DatabaseError and a
+      // 500 would tell an unauthenticated caller at
+      // `POST /login/recovery/totp/complete` that the account has a
+      // credential at all.
       const opened = credential
         ? yield* Effect.promise(() =>
             decryptTotpSecret(ring, accountId, credential).catch(() => null),

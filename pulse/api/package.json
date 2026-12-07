@@ -1,6 +1,6 @@
 {
   "name": "@pulse/api",
-  "version": "0.30.13",
+  "version": "0.30.18",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -36,6 +36,7 @@
     "@elysiajs/cors": "^1.4.2",
     "@elysiajs/eden": "^1.4.9",
     "@elysiajs/openapi": "1.4.17",
+    "@osn/db": "workspace:*",
     "@pulse/db": "workspace:*",
     "@shared/crypto": "workspace:*",
     "@shared/db-utils": "workspace:*",
@@ -54,7 +55,7 @@
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
     "miniflare": "^4.20260730.0",
-    "vitest": "5.1.0",
-    "wrangler": "4.160.0"
+    "vitest": "5.1.2",
+    "wrangler": "4.164.0"
   }
 }

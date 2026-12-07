@@ -79,7 +79,7 @@ packages:
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-07
 ---
 
 # Monorepo Structure
@@ -192,13 +192,13 @@ tools/                 # local-only developer tooling, never shipped
 
 The dependency flow is strictly directional:
 
-- `shared/*` packages have no intra-workspace dependencies (they are consumed by everything)
+- `shared/*` packages depend on other `shared/*` packages and on no product package, with one exception: `@shared/crypto`'s ARC verifier reads osn-db's service-account tables through `@osn/db`
 - `osn/*` packages depend on `shared/*` but never on `musubi/*`, `pulse/*`, `zap/*` or `cire/*`
 - `musubi/*` packages depend on `osn/*` and `shared/*` — Musubi is a consumer of OSN, never the reverse
-- `pulse/*` packages may depend on `osn/*` (through `graphBridge`) and `shared/*`
+- `pulse/*` packages may depend on `osn/*` and `shared/*`: `pulse/api` calls osn-api over HTTP (`graphBridge`, `lib/osn-bridge.ts`) and imports one OSN module, the display-name rule `@osn/db/display-name` ([[s2s-patterns]])
 - `zap/*` packages may depend on `osn/*` (for identity verification) and `shared/*`
 - `cire/*` packages depend on `shared/*` and on other `cire/*` packages, but never on `pulse/*` or `zap/*`
-- `pulse/*` and `zap/*` never depend on each other directly
+- `zap/*` never depends on `pulse/*`; `pulse/api` depends on `@zap/db` to provision event chats (`services/zapBridge.ts`)
 
 Cross-domain access (e.g. Pulse reading OSN's social graph) goes through a bridge module — see [[s2s-patterns]].
 

@@ -12,7 +12,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[cire-plus-ones]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-05
 ---
 
 # DPIA — Cire guest data (special-category dietary)
@@ -59,6 +59,9 @@ final sign-off now turns only on the residual retention gaps below.
   {first name}" under each reply; the organisers see the same rows, each with
   "Answered by {first name}", and a "linked musubi" mark where
   `submitted_via_link` is set. Ids only, kept as long as the row they sit on.
+  The mark goes when the seat's account link goes (the guest's unlink, their
+  removal from "Remove my Cire data", or an account deletion's erasure); the
+  cases where a mark outlives its link are englishstreetventures/osn#2689.
   Deleting a member nulls the id on `rsvps` and `sessions`; on `rsvp_changes`
   it stays, with no foreign key, until the row ages out at 90 days
   ([[retention]]). Basis Art. 6(1)(f), wedding administration, as

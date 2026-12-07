@@ -24,6 +24,7 @@ import { sendGiftSummaryEmails } from "./lib/gift-summary-email";
 import { oidcConfigFromEnv } from "./lib/oidc";
 import { organiserOriginFrom } from "./lib/organiser-origin";
 import { createOwnerNotices } from "./lib/owner-notice-email";
+import { ownerNoticeMarkersFor } from "./lib/owner-notice-markers";
 import { sendReconcileAlert, type OperatorReconcileAlert } from "./lib/reconcile-alert-email";
 import { registryOutboundLimiters } from "./lib/registry-limiters";
 import { resendEmailConfig, workerEmailLayer } from "./lib/resend-email";
@@ -81,8 +82,15 @@ export interface Env {
   ASSETS?: R2Bucket;
   // The `cire-deletion-records` R2 bucket: each erasure request and withdrawal
   // cire accepts is recorded here before it is written, so a D1 restore cannot
-  // lose it. Absent ⇒ those routes answer 503, on every tier.
+  // lose it, beside the marks that an erased payout holder's co-owners were
+  // told (lib/owner-notice-markers.ts). Absent ⇒ those routes answer 503, on
+  // every tier.
   DELETION_RECORDS?: R2Bucket;
+  // Keys the HMAC each owner-notice mark keeps per owner told
+  // (lib/owner-notice-markers.ts). Required by the stacks on every deployed
+  // tier; absent or under 32 characters ⇒ the payout-holder email goes to every
+  // owner and no mark is read or written.
+  CIRE_OWNER_NOTICE_MARK_SECRET?: string;
   // Cloudflare Workers Images binding — transforms the R2 originals into
   // responsive, modern-format variants on the public serve path. Absent (local
   // `wrangler dev` / miniflare / unit tests, or an account without the Images
@@ -573,6 +581,13 @@ const handler: ExportedHandler<Env> = {
         deletionRecords: env.DELETION_RECORDS
           ? r2DeletionRecordStore(env.DELETION_RECORDS)
           : missingDeletionRecordStore(),
+        // The same bucket keeps, per wedding, a mark of each co-owner told that
+        // an erased account held the payout account, so a D1 restore cannot
+        // tell any of them twice.
+        ownerNoticeMarkers: ownerNoticeMarkersFor(
+          env.DELETION_RECORDS,
+          env.CIRE_OWNER_NOTICE_MARK_SECRET,
+        ),
         // A deployed tier never serves a shop's bytes un-encoded: with no
         // Images binding the thumbnail route answers 503 instead.
         registryThumbRequireTransform: isDeployedTier(env),

@@ -1025,13 +1025,19 @@ describe("the cire stack on production", () => {
 });
 
 describe("the cire stack's deletion-record bucket", () => {
+  let production: Evaluation;
+
+  beforeAll(async () => {
+    production = await evaluateCire({ stage: "production", env: productionEnv() });
+  });
+
   // Where cire-api records each erasure request it accepts, outside cire-db.
   // It holds the ids of people who asked to be erased: private, bound to
   // cire-api alone, and each record deleted 31 days after it is written.
-  test("KD1: on dev and production it is private, expires its records at 31 days, and is bound to cire-api alone as DELETION_RECORDS", async () => {
+  test("KD1: on dev and production it is private, expires its records at 31 days, and is bound to cire-api alone as DELETION_RECORDS", () => {
     for (const [evaluation, name] of [
-      [await evaluateCire({ stage: "dev", env: stackEnv() }), "cire-deletion-records-dev"],
-      [await evaluateCire({ stage: "production", env: productionEnv() }), "cire-deletion-records"],
+      [dev, "cire-deletion-records-dev"],
+      [production, "cire-deletion-records"],
     ] as const) {
       const resources = resourcesOf(evaluation);
       const bucket = resources.CireDeletionRecords;
@@ -1048,6 +1054,35 @@ describe("the cire stack's deletion-record bucket", () => {
         ),
       );
       expect(boundTo).toEqual(["CireApi.DELETION_RECORDS"]);
+    }
+  });
+
+  // cire-api keeps two kinds of object there: the records (`records/`,
+  // shared/db-utils/src/deletion-records.ts) and the marker that a wedding's
+  // remaining owners were told an erasure took their payout account's holder
+  // (`owner-notices/`, cire/api/src/lib/owner-notice-markers.ts). Both hold an
+  // erased person's ids, so a rule narrowed to one prefix must not leave the
+  // other kept for ever.
+  test("KD2: every prefix cire-api writes there is deleted within 31 days", async () => {
+    // Loaded when the test runs, as `reconcileBucketName` is, so a renamed
+    // prefix is the one checked.
+    const markers = (await import(join(repoRoot, "cire/api/src/lib/owner-notice-markers.ts"))) as {
+      readonly OWNER_NOTICE_MARKER_PREFIX: string;
+    };
+    for (const evaluation of [dev, production]) {
+      const rules = resourcesOf(evaluation).CireDeletionRecords?.Props.lifecycleRules ?? [];
+      for (const prefix of ["records/", markers.OWNER_NOTICE_MARKER_PREFIX]) {
+        const deleted = rules.some((rule) => {
+          const condition = rule.deleteObjectsTransition?.condition;
+          return (
+            rule.enabled === true &&
+            prefix.startsWith(rule.prefix ?? "") &&
+            condition?.type === "Age" &&
+            condition.maxAge <= 31 * 24 * 60 * 60
+          );
+        });
+        expect({ prefix, deleted }).toEqual({ prefix, deleted: true });
+      }
     }
   });
 });

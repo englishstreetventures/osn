@@ -472,10 +472,10 @@ export function createOidcRoutes(ctx: AuthRouteContext) {
 
             const session = await resolveSession(headers.cookie);
             const accountId = session?.accountId ?? null;
-            // The profiles are listed as before even while the account's
-            // deletion is pending, so a page that predates `pendingDeletion`
-            // still has a profile to refuse with; the page that reads the
-            // flag shows the deletion screen and ignores them.
+            // The profiles are listed even while the account's deletion is
+            // pending, so a page that does not read `pendingDeletion` still
+            // has a profile to refuse with; the page that reads the flag
+            // shows the deletion screen and ignores them.
             const [profiles, account] =
               accountId === null
                 ? [[], null]

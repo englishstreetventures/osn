@@ -112,6 +112,35 @@ describe("deletion records: only ids reach storage", () => {
   });
 });
 
+describe("deletion records: a guest's removal of their links", () => {
+  const removed = (over: Record<string, unknown> = {}): DeletionRecord =>
+    ({
+      v: 1,
+      kind: "guest_links_removed",
+      at: 1_764_000_000_000,
+      accountId: "acc_0123456789ab",
+      profileIds: ["usr_0123456789ab", "usr_ba9876543210"],
+      ...over,
+    }) as DeletionRecord;
+
+  it("keeps the account and its profiles by id", async () => {
+    const store = memoryDeletionRecordStore();
+    await Effect.runPromise(store.write(removed()));
+    expect(store.records()).toEqual([removed()]);
+  });
+
+  it.each([
+    ["a wedding's name", { weddings: ["Ann & Bo"] }],
+    ["a count", { removedLinks: 2 }],
+    ["a profile id that is a name", { profileIds: ["Ann Lee"] }],
+  ])("refuses %s, and keeps nothing", async (_name, over) => {
+    const store = memoryDeletionRecordStore();
+    const error = await failureOf(store.write(removed(over)));
+    expect(error).toBeInstanceOf(DeletionRecordRefused);
+    expect(store.records()).toEqual([]);
+  });
+});
+
 describe("deletion records: keys", () => {
   it("sort by time across a change in the number of digits", () => {
     const earlier = recordKey(erased({ at: 999_999_999_999 }));

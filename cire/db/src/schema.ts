@@ -1365,13 +1365,16 @@ export const registryContributions = sqliteTable(
     // four are NULL when the gift was already in the primary currency — the
     // common case — and the UI then shows a single figure.
     //
-    // NULL for every gift today. A gift is charged in the wedding's currency,
+    // NULL for every gift today. A gift is priced in the wedding's currency,
     // and money gifts are only taken while the couple's Stripe account settles
-    // in that same currency, so Stripe applies no rate. The columns are for a
-    // gift a guest pays in their own currency, which the checkout does not
-    // offer; its rate would be Stripe's balance-transaction `exchange_rate`
-    // (whose `amount` is gross, before Stripe's fee), written ONCE. A gift log
-    // that re-values itself whenever rates move is not a record of anything.
+    // in that same currency, so no rate reaches the couple's side. A guest who
+    // pays in their own currency through Stripe's Adaptive Pricing is
+    // converted on Stripe's page, and the charge stays in the wedding's
+    // currency. The columns are for a gift charged in another currency and
+    // converted at settlement, which cire never creates; its rate would be
+    // Stripe's balance-transaction `exchange_rate` (whose `amount` is gross,
+    // before Stripe's fee), written ONCE. A gift log that re-values itself
+    // whenever rates move is not a record of anything.
     primaryAmountMinor: integer("primary_amount_minor"),
     primaryCurrency: text("primary_currency"),
     // Stored as text, not a float: an exchange rate is a decimal we only ever
@@ -1379,7 +1382,8 @@ export const registryContributions = sqliteTable(
     fxRate: text("fx_rate"),
     fxRateAt: integer("fx_rate_at", { mode: "timestamp" }),
     // What Stripe sent back, in the charge's own currency — `currency`, since
-    // Stripe's `amount_refunded` is denominated in what the guest was charged.
+    // Stripe's `amount_refunded` is in the charge's currency, the wedding's,
+    // even when the guest paid in their own and is refunded in it.
     // NULL until a refund is seen. A
     // PARTIAL refund records the amount and leaves the status at `succeeded`,
     // because the couple did keep the rest; a full refund records the whole
@@ -1841,6 +1845,11 @@ export const guestAccountLinks = sqliteTable(
     // The `ON DELETE cascade` from `weddings`: a purge searches this table on
     // `wedding_id`, which without an index is a scan of every wedding's links.
     index("guest_account_links_wedding_idx").on(t.weddingId),
+    // A guest's links are found by account id OR profile id (the guest
+    // removal, its preview, the account erasure). SQLite uses an index for an
+    // OR only when each side has one, so without this the account's index goes
+    // unused too and each lookup reads every link.
+    index("guest_account_links_profile_idx").on(t.osnProfileId),
   ],
 );
 

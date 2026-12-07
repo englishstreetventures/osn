@@ -1,3 +1,4 @@
+import { displayNameRefusal, trimDisplayName } from "@osn/db/display-name";
 import type { Claims } from "@shared/osn-auth-client/verify";
 import { Effect } from "effect";
 
@@ -17,11 +18,30 @@ export interface Creator {
  */
 const CREATOR_LOOKUP_WAIT = "1 second";
 
-/** The name the claims carry: a bearer token's own (five minutes old at most), then the handle, then the address's local part. */
-const nameFromClaims = (claims: Claims): string | null =>
-  claims.displayName ??
-  (claims.handle ? `@${claims.handle}` : null) ??
-  (claims.email ? (claims.email.split("@")[0] ?? null) : null);
+/**
+ * The names the claims carry, in order: a bearer token's own (five minutes old
+ * at most), then the handle. Never any part of the email address: the stored
+ * name is shown to everyone who can see the event.
+ */
+const namesFromClaims = (claims: Claims): readonly (string | null)[] => [
+  claims.displayName,
+  claims.handle ? `@${claims.handle}` : null,
+];
+
+/**
+ * The first of `names` the display-name rule lets a row hold, trimmed as the
+ * rule stores it (`@osn/db/display-name`, which osn-api applies to its own
+ * column). A refused name, or one of spaces alone, gives way to the next; null
+ * when none is left.
+ */
+const firstStorable = (names: readonly (string | null)[]): string | null => {
+  for (const name of names) {
+    if (name === null || displayNameRefusal(name) !== undefined) continue;
+    const stored = trimDisplayName(name);
+    if (stored !== null) return stored;
+  }
+  return null;
+};
 
 /**
  * The creator a new event or series records, with the name OSN has for the
@@ -29,7 +49,10 @@ const nameFromClaims = (claims: Claims): string | null =>
  * event, so it is read from OSN at the write rather than from anything the
  * request carries: a web session's stored name can be days old, and its
  * claims carry none (`lib/caller.ts`). When OSN does not answer, the claims'
- * name stands in. Never fails.
+ * names stand in. Whichever source answers, its first name the display-name
+ * rule accepts is stored, trimmed: the display name, then the `@handle`. When
+ * it accepts neither, the row records no name; the email address is never used.
+ * Never fails.
  */
 export function creatorFor(claims: Claims): Effect.Effect<Creator> {
   return getProfileDisplays([claims.profileId]).pipe(
@@ -44,9 +67,9 @@ export function creatorFor(claims: Claims): Effect.Effect<Creator> {
     ),
     Effect.map((display) => ({
       createdByProfileId: claims.profileId,
-      createdByName: display
-        ? (display.displayName ?? `@${display.handle}`)
-        : nameFromClaims(claims),
+      createdByName: firstStorable(
+        display ? [display.displayName, `@${display.handle}`] : namesFromClaims(claims),
+      ),
       createdByAvatar: null,
     })),
     Effect.withSpan("pulse.creator.resolve"),

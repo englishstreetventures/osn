@@ -1,5 +1,5 @@
 /**
- * Step-up (sudo) tokens — M-PK1. Short-lived ES256 JWTs minted by a fresh
+ * Step-up (sudo) tokens. Short-lived ES256 JWTs minted by a fresh
  * authentication ceremony (a passkey, a link to the account's own address, or
  * an authenticator code) and required by the most sensitive endpoints. Signed
  * with the same ES256 key as access tokens but with a distinct audience claim

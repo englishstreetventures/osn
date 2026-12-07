@@ -25,7 +25,7 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[cire-rsvp-changes]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-05
 ---
 
 # Cire
@@ -65,7 +65,7 @@ Two separate systems by design — full contract in [[cire-auth]]:
 - **Google Maps Embed preview (#146)** — venue/location previews use the Maps Embed API, key-optional with a CSS-card fallback when no key is set (same graceful-degradation pattern as Turnstile and the optional email).
 - **Turnstile bot protection (#154)** — the guest claim is gated by Cloudflare Turnstile, key-optional and fail-closed; **inert until a widget is created**. RSVP carries no challenge, since the claim already gates it. See [[turnstile]].
 - **Organiser Security / Devices section (#155)** — the portal's `SecurityPanel` ("Your devices & passkeys") links to Musubi instead of mounting `@osn/auth-ui`'s `PasskeysView`. Passkeys are bound to `musubi.social`, so `host.cireweddings.com` cannot run the ceremony, and under the OIDC redirect the portal holds no OSN token to manage them with. "Manage on musubi" opens Musubi's Settings → Security (`/settings#security`) in a new tab, and says that signing out of Cire leaves the Musubi account signed in. See [[passkey-primary]], [[sessions]].
-- **Remove my Cire data** — the portal's account menu opens a screen (`#/remove-data`, `RemoveCireData`) where a host removes their Cire data and keeps their Musubi account: it lists each wedding they hold a seat on and what removal does to it, offers each wedding they alone own its download and a way to add another owner, sends them to Money gifts to hand over any wedding's payout account they hold, takes an answer for each, sends them to Musubi to confirm it's them, and removes everything at once ([[cire-auth#A host removes their Cire data]], [[dsar#Cire (wedding-invite) data]]). A wedding's download page (`#/w/<id>/settings/export`) also offers an owner the way to add another owner; Musubi's account deletion links each wedding the person alone owns there.
+- **Remove my Cire data** — the portal's account menu opens a screen (`#/remove-data`, `RemoveCireData`) where a host removes their Cire data and keeps their Musubi account: it lists each wedding they hold a seat on and what removal does to it, offers each wedding they alone own its download and a way to add another owner, sends them to Money gifts to hand over any wedding's payout account they hold, takes an answer for each, sends them to Musubi to confirm it's them, and removes everything at once ([[cire-auth#A host removes their Cire data]], [[dsar#Cire (wedding-invite) data]]). Above that, when the account is linked to guest seats, a guest part lists those weddings by name and, after the same confirmation, removes the links and the "signed in" mark on the replies their seats sent, and nothing else ([[cire-auth#A guest removes their Cire data]]). A wedding's download page (`#/w/<id>/settings/export`) also offers an owner the way to add another owner; Musubi's account deletion links each wedding the person alone owns there.
 
 ## Data model
 

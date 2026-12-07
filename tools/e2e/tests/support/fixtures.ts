@@ -867,15 +867,19 @@ export async function cookieNamed(context: BrowserContext, url: string, name: st
  * The code an authenticator app shows for `secret` (the base32 setup key) at
  * the suite clock's now, which is the servers' now: RFC 6238 with SHA-1, six
  * digits and a 30-second step, as `@shared/crypto/totp` verifies it.
+ *
+ * `stepsAhead` moves it that many steps on. osn-api refuses a code from a step
+ * the account has already spent, and accepts one step either side of its own,
+ * so a second code within the same 30 seconds is the next step's.
  */
-export function totpCode(secret: string): string {
+export function totpCode(secret: string, stepsAhead = 0): string {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   const bits = [...secret.replace(/[\s=]/g, "").toUpperCase()]
     .map((c) => alphabet.indexOf(c).toString(2).padStart(5, "0"))
     .join("");
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => Number.parseInt(b, 2)));
   const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(Math.floor(suiteNow() / 30_000)));
+  counter.writeBigUInt64BE(BigInt(Math.floor(suiteNow() / 30_000) + stepsAhead));
   const mac = createHmac("sha1", key).update(counter).digest();
   const at = mac[mac.length - 1]! & 0xf;
   const value = (mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000;

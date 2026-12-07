@@ -10,7 +10,7 @@ related:
   - "[[cire]]"
   - "[[cire-auth]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-05
 ---
 
 # DSAR Runbook
@@ -157,6 +157,17 @@ owners, each with an `owner` seat. Two consequences:
   its R2 objects — 7 to 8 days after the delete, later if the purge's daily cap
   or a payment still settling defers it ([[cire-auth#Soft-deleted weddings]],
   [[retention]]).
+- **Owner-email marks are out of reach of a request, for 31 days at most.**
+  When an account erasure takes a wedding's payout account holder, cire keeps
+  in its deletion-record bucket a mark holding each remaining owner it told
+  only as an HMAC-SHA-256 of the wedding and their profile id, under a
+  cire-api key the bucket does not hold ([[data-map]], the owner-email
+  marks row; [[backup-dr#Deletion records outside the databases]]). Neither an
+  owner's account export nor their own later erasure reaches those digests:
+  finding them would mean reading every mark and digesting the person's id
+  with each mark's wedding, which no route does, and the marks hold nothing
+  else of theirs. The bucket's lifecycle rule deletes each mark 31 days after its
+  last write ([[retention]]).
 - **OSN account deletion reaches cire** over ARC
   (`cire/api/src/routes/internal-account-deletion.ts`,
   `cire/api/src/services/account-erasure.ts`), audience `cire-api`
@@ -194,7 +205,8 @@ owners, each with an `owner` seat. Two consequences:
     seats below owner, at most 200 a call (a call that leaves more answers not
     finished, and the next call goes on), and the notice rows left; guest
     account links (by the account or a
-    profile); `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
+    profile), first clearing `submitted_via_link` on the replies their seats
+    sent; `registry_stripe_oauth_states`, `realtime_subscribe_budget` and
     the `actor:` rows of `owner_notice_budget`; an enquiry the person opened
     that never reached a chat; and every column that names a profile, cleared
     as the entries below say (`'deleted'` where the column cannot be NULL, or
@@ -242,6 +254,15 @@ owners, each with an `owner` seat. Two consequences:
     its deleter, counts nothing and answers no kept item, since the removal
     screen says this before the person confirms. They can sign in
     to cire again later and start with no weddings.
+  - *A guest removing their Cire data* and keeping the account
+    ([[cire-auth#A guest removes their Cire data]]): after the same
+    confirmation on Musubi, every guest account link naming the account or
+    one of its profiles goes, and the replies those seats sent lose
+    `submitted_via_link`, in one batch, recorded first as
+    `guest_links_removed` ([[backup-dr#Deletion records outside the databases]]).
+    Nothing else changes: the replies, the household's names and notes, any
+    wedding they host and their organiser sessions stay. The guest data is
+    the wedding's, so a guest who wants it changed asks the couple.
   - A host who cannot sign in to the organiser portal can still ask by email.
     An operator handles that request by hand, as an erasure request from an
     organiser, by the sole-owner rules of the removal above, which the hosts'

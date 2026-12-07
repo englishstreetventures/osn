@@ -1,5 +1,7 @@
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
 
+import { osnFetch } from "./osn-api-url";
+
 /**
  * Pulse-api outbound ARC issuer for the leave-app flow.
  *
@@ -17,7 +19,6 @@ import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared
  * Key shape mirrors graphBridge so the rotation lifecycle is uniform.
  */
 
-const OSN_API_URL = process.env.OSN_API_URL ?? "http://localhost:4000";
 const KEY_TTL_MS = parseFloat(process.env.PULSE_LEAVE_ARC_KEY_TTL_HOURS ?? "24") * 3_600 * 1_000;
 // Full pulse-api scope union — see the header comment (must equal
 // graphBridge's REGISTERED_SCOPES).
@@ -71,7 +72,7 @@ export async function registerLeaveAppKeyWithOsnApi(): Promise<boolean> {
   }
   const { publicKey, keyId, expiresAt } = await initKeys();
   const publicKeyJwk = await exportKeyToJwk(publicKey);
-  const res = await fetch(`${OSN_API_URL}/graph/internal/register-service`, {
+  const res = await osnFetch("/graph/internal/register-service", {
     method: "POST",
     headers: {
       "content-type": "application/json",

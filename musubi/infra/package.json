@@ -1,6 +1,6 @@
 {
   "name": "@musubi/infra",
-  "version": "0.8.3",
+  "version": "0.8.5",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -31,6 +31,6 @@
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
