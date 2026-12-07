@@ -206,6 +206,7 @@ describe("account routes — runtime wiring (ManagedRuntime)", () => {
   // The route tells osn-api after it answers; once osn-api answers, the job
   // records it, so the retry sweep leaves it alone.
   it("DELETE /account marks the leave job once osn-api confirms the leave", async () => {
+    vi.mocked(notifyAppLeft).mockClear();
     const { app, runtime } = makeAppWithSharedDb();
     const token = await makeToken("usr_notified");
     const res = await app.handle(

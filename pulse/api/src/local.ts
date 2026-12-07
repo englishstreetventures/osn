@@ -173,22 +173,18 @@ void Effect.runPromise(
 // dev; throws in non-local environments via the helper itself.
 void registerLeaveAppKeyWithOsnApi().catch(() => undefined);
 
-// Sweepers, in order: the leave notices osn-api has not confirmed are sent
-// again, then leave jobs past their window are hard-deleted, then hosted
-// events past their cancellation window. The notice sweep fails only when it
-// cannot read the jobs, so a notice that keeps failing never holds up the
-// hard delete. Single-instance for now; single-pod ops are fine because the
-// writes are idempotent and per-row. Running several would need a lock
-// between them.
+// Sweepers (`runLeaveSweeps` says what runs, in which order). Single-instance
+// for now; single-pod ops are fine because the writes are idempotent and
+// per-row. Running several would need a lock between them.
 const SWEEPER_INTERVAL_MS =
   Number(process.env.PULSE_DELETION_SWEEPER_INTERVAL_MS) || 6 * 60 * 60 * 1_000;
 const runSweep = (): void => {
   void Effect.runPromise(
-    Effect.gen(function* () {
-      yield* accountErasure.runEnrollmentNotifyRetrySweep();
-      yield* accountErasure.runHardDeleteSweep();
-      yield* accountErasure.runEventCancellationSweep();
-    }).pipe(Effect.provide(DbLive)) as Effect.Effect<unknown, never, never>,
+    accountErasure.runLeaveSweeps().pipe(Effect.provide(DbLive)) as Effect.Effect<
+      unknown,
+      never,
+      never
+    >,
   ).catch(() => undefined);
 };
 setInterval(runSweep, SWEEPER_INTERVAL_MS).unref?.();

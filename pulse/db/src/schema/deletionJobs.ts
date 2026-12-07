@@ -12,15 +12,15 @@ import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
  *   1. Soft-delete: insert row; hosted events are cancelled with a 14-day
  *      public-cancellation window. RSVPs, close friends, comms and
  *      `pulse_users` stay, so a cancel inside the window loses nothing.
- *   2. Cancel: the row is deleted; hosted events the leave cancelled are
- *      restored.
+ *   2. Cancel, only before `hard_delete_at`: the row is deleted; hosted
+ *      events the leave cancelled are restored.
  *   3. After `hard_delete_at`, the sweeper purges the person's Pulse data
  *      and removes the deletion_jobs row.
  *
- * `enrollment_notify_done_at` records when osn-api confirmed the leave (it
- * sets `app_enrollments.left_at`). NULL means it has not: the retry sweep
- * calls osn-api again for the row on every pass until it does, or until the
- * row is deleted.
+ * `enrollment_notify_done_at` records when osn-api confirmed the leave
+ * (answered 2xx; it sets `app_enrollments.left_at`). NULL means it has not:
+ * the retry sweep calls osn-api again for the row on every pass until it
+ * does, or until the row is deleted.
  */
 export const pulseDeletionJobs = sqliteTable(
   "pulse_deletion_jobs",
@@ -35,7 +35,7 @@ export const pulseDeletionJobs = sqliteTable(
     hardDeleteAt: integer("hard_delete_at").notNull(),
     /** Unix seconds. Set once, when osn-api confirms it set `app_enrollments.left_at`. */
     enrollmentNotifyDoneAt: integer("enrollment_notify_done_at"),
-    /** "user_request" | "osn_account_delete" | "admin". */
+    /** Why the leave was asked for; the leave route writes the default, "user_request". */
     reason: text("reason").notNull().default("user_request"),
   },
   (t) => [
