@@ -9,7 +9,7 @@
  * status never settable. This file owns HTTP shape validation, auth, and
  * rate limiting only.
  *
- * See [[wiki/osn/oidc-provider]].
+ * See wiki/osn/oidc-provider.md.
  */
 
 import { Elysia, t } from "elysia";

@@ -23,7 +23,7 @@ packages:
   - "@osn/api"
   - "@zap/api"
   - "@cire/api"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-07
 ---
 
 # Backend Code Patterns
@@ -94,7 +94,8 @@ const appRuntime = ManagedRuntime.make(Layer.merge(dbAndEmailLayer, observabilit
 
 // route factory — reuse per request (see osn/api/src/lib/route-runtime.ts → makeAppRunner)
 const { run } = makeAppRunner(appRuntime, Layer.merge(dbLayer, loggerLayer));
-//   run(eff)  ⇒  appRuntime.runPromise(eff)   — no per-request layer rebuild
+//   run(eff)  ⇒  appRuntime.runPromiseExit(eff), rejecting with the typed failure
+//   or an OpaqueDefect — no per-request layer rebuild
 
 // handler
 const result = await run(createEvent(body));
@@ -106,9 +107,7 @@ Route factories keep accepting `dbLayer` / `loggerLayer` for tests (where `makeA
 
 `cire/api` (`cire/api/src/observability.ts`) builds its `ManagedRuntime` at **module scope**, not per route factory: one `const cireRuntime = ManagedRuntime.make(cireLoggerLayer)` for the whole file, and both `runCire`/`runCireSync` delegate to it. The layer it wraps (`cireLoggerLayer`) stays behind `Layer.suspend` even though the runtime is built eagerly at module load — `ManagedRuntime.make` only allocates a scope at construction (pure, no env access), it does not force the layer, so the suspended `loadConfig` still only runs on the first `runPromise`/`runSync`, inside a request or cron handler. That deferral is load-bearing on workerd: `nodejs_compat_populate_process_env` fills `process.env` from wrangler `[vars]`/secrets only on first access, so a config read during module evaluation would silently pin every deployed tier to `local` (pretty logs, debug level) with no error. Do not drop `Layer.suspend` to "simplify" this.
 
-**Catching errors from `runPromise`:** Effect v4 has no `FiberFailure`. The promise rejects with `Cause.squash(cause)`, which for a typed failure is the tagged error itself — so `catch (e) { if ("_tag" in e) … }` does match. Use `makeSafeError` (`osn/api/src/lib/safe-error.ts`) anyway when the goal is a client-safe message; it is the allow-list, not just the unwrapper.
-
-The one thing `squash` changes for the worse: where v3's `Cause.failureOption` returned `None` for a **defect**, `squash` hands you the defect object, which can carry an internal message. `makeSafeError` still gates on the tag, so a defect is not a match and does not reach a client. Anywhere reading a rejection by hand must make the same check rather than assuming a rejection is a typed failure.
+**Catching errors from `runPromise`:** Effect v4 has no `FiberFailure`. A raw `runPromise` rejects with `Cause.squash(cause)`. For a typed failure that is the tagged error itself, so `catch (e) { if ("_tag" in e) … }` does match. For a **defect** it is the defect object, which can carry an internal message — and, when `Effect.die` or `Effect.orDie` made the defect from a `Data.TaggedError`, a `_tag` as well. `makeSafeError` (`osn/api/src/lib/safe-error.ts`) cannot tell such a defect from a typed failure, so it would forward its message whenever the tag is allow-listed. Route handlers therefore run effects through `makeAppRunner`'s `run` (`osn/api/src/lib/route-runtime.ts`), which uses `runPromiseExit` and rejects with the typed failure or a tagless `OpaqueDefect`, and only that value reaches `makeSafeError`. Anywhere reading a raw `runPromise` rejection by hand must not assume it is a typed failure.
 
 Reading an error out of a `Cause` directly (in a test, say) is `Cause.findErrorOption` — v4's `Cause` is a flat list of reasons, so there is no `Fail` node to match on:
 
@@ -154,7 +153,7 @@ Key points:
 
 When a service outgrows a single file, split it into a directory of domain modules composed by an `index.ts` factory — the canonical example is `osn/api/src/services/auth/`:
 
-- `index.ts` — `createAuthService(config)` builds a shared context once, wires the domain module factories in dependency order, and returns the flat method surface. It also re-exports the public types and helpers consumers need, so they import from `services/auth` alone.
+- `index.ts` — `createAuthService(config)` builds a shared context once, wires the domain module factories in dependency order, and returns the flat method surface. It also re-exports the service type and a few public types and helpers; code that needs a module's own helpers or constants imports that module directly.
 - `context.ts` — `createAuthContext(config)`: config defaults resolved once + injected stores + cross-cutting helpers (e.g. `hashIp`). Every module factory takes this as its first argument.
 - One file per domain (`tokens.ts`, `passkeys.ts`, `recovery.ts`, `step-up.ts`, …). A module that needs another module's methods takes it as a factory parameter (`createTokensModule(ctx, profiles)`) and destructures what it uses — the layering stays acyclic and explicit.
 - Stateless building blocks live beside them: `errors.ts`, `types.ts` (public DTOs), `helpers.ts` (pure functions), `constants.ts` (tunables + rationale), `stores.ts` (store contracts + in-memory defaults), `config.ts`.

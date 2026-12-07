@@ -22,7 +22,7 @@ packages:
   - "@cire/api"
   - "@shared/rate-limit"
   - "@shared/coordination"
-last-reviewed: 2026-12-04
+last-reviewed: 2026-12-07
 ---
 # Rate Limiting
 
@@ -243,7 +243,7 @@ The limiter evicts expired entries on every `check()` call when at least one win
 > (`pulse/api`'s public venue limiter still uses it; its own hardening is
 > tracked separately).
 
-**`@osn/api` wiring (now behind Cloudflare):** osn-api is deployed on Cloudflare Workers serving `id.musubi.social`, so every **non-local** tier now keys per-IP rate limiting on `cf-connecting-ip` **exclusively** (`trustCloudflare: true`), closing the XFF-spoof bypass. The Workers entry (`osn/api/src/index.ts` `buildAll`) sets `trustCloudflare: isNonLocal(env)`; `buildAppDeps` (`build-deps.ts`) then builds `clientIpConfig = { trustCloudflare: true }` for deployed tiers. `TRUSTED_PROXY_COUNT` is **ignored** in deployed tiers (it only feeds the legacy XFF/socket path on the local Bun dev server, where `trustCloudflare` is `false` and the per-request `socketIp` comes from Bun's `server.requestIP`). Under Cloudflare, the trusted-proxy startup warning about the proxy count stays suppressed. Unresolved IPs still deny (429) at the call sites via `isUnresolvedIp`. Pulse / Zap still use their own options; Cire is CF-aware in its own surface.
+**`@osn/api` wiring (behind Cloudflare):** osn-api is deployed on Cloudflare Workers serving `id.musubi.social`, so every **non-local** tier keys per-IP rate limiting on `cf-connecting-ip` **exclusively** (`trustCloudflare: true`); a spoofed `X-Forwarded-For` never sets the key. The Workers entry (`osn/api/src/index.ts` `buildAll`) sets `trustCloudflare: isNonLocal(env)`; `buildAppDeps` (`build-deps.ts`) then builds `clientIpConfig = { trustCloudflare: true }` for deployed tiers. `TRUSTED_PROXY_COUNT` is **ignored** in deployed tiers (it only feeds the legacy XFF/socket path on the local Bun dev server, where `trustCloudflare` is `false` and the per-request `socketIp` comes from Bun's `server.requestIP`). Under Cloudflare, the trusted-proxy startup warning about the proxy count stays suppressed. Unresolved IPs still deny (429) at the call sites via `isUnresolvedIp`. Pulse / Zap still use their own options; Cire is CF-aware in its own surface.
 
 ## Integration Notes — adopting the hardened policy
 
@@ -257,7 +257,7 @@ A consuming service migrates off the deprecated default by:
 
 ## Known Limitations
 
-- **`X-Forwarded-For` trust is now policy-gated** -- see Client-IP Trust Policy above. The residual caveat is operational: each service must declare its proxy topology (`TRUSTED_PROXY_COUNT` for `@osn/api`) or it falls back to socket-peer / unresolved-deny.
+- **`X-Forwarded-For` trust is policy-gated** -- see Client-IP Trust Policy above. The residual caveat is operational: each service must declare its proxy topology (`TRUSTED_PROXY_COUNT` for `@osn/api`) or it falls back to socket-peer / unresolved-deny.
 - **Fixed window** -- a burst at the window boundary can allow 2x the limit. Acceptable for auth endpoints; sliding window is overkill for current traffic.
 - **In-memory on the Bun dev server** -- osn-api's Bun entry, and every Pulse entry, keep limits in process memory: process-local, reset on restart. A deployed osn-api never falls back to them; it answers 503 without its bindings.
 - **Per-colo native counting** -- a per-user native limit can be looser than its budget for a user whose devices reach several colos (above).

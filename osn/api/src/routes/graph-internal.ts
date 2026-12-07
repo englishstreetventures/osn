@@ -35,7 +35,7 @@ const SCOPE_GRAPH_READ = "graph:read";
 /**
  * Dedicated scope for the profile → account resolution endpoint.
  * `profileId → accountId` dissolves the multi-account
- * privacy invariant ([[identity-model]] §"Privacy Rules") if it leaks, so it
+ * privacy invariant (wiki/osn/identity-model.md §Privacy Rules) if it leaks, so it
  * must not ride along with the general-purpose `graph:read` grant — only
  * services that genuinely key state by account (pulse-api onboarding,
  * cire-api account linking) are granted it.

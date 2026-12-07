@@ -4,7 +4,7 @@
  * `createAuthRoutes` builds a shared {@link AuthRouteContext} (auth
  * service, app runner, rate-limit / Turnstile gates, cookie + IP plumbing)
  * once, then mounts one Elysia route group per auth domain. The rate-limiter
- * factory is re-exported below, so callers import it from `routes/auth`.
+ * factory and its type are re-exported below.
  */
 
 import { DbLive, type Db } from "@osn/db/service";

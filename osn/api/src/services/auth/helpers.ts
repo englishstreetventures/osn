@@ -266,9 +266,10 @@ export const JWT_CLOCK_TOLERANCE_S = 30;
  * benign clock skew between the signer and verifier without materially
  * widening the effective TTL.
  *
- * A verifier that pins `issuer` refuses every token minted under any other
- * value, so a change to the issuer must deploy to the verifiers before the
- * signer.
+ * Each verifier pins one issuer value, so changing the issuer is safe in
+ * neither deploy order: until no token minted under the old value is live,
+ * downstream verifiers must skip the check (`@shared/osn-auth-client` skips it
+ * when no `issuer` is passed), and only then pin the new value.
  */
 export async function verifyJwt(
   token: string,
