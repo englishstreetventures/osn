@@ -917,6 +917,11 @@ export const vendorEnquiries = sqliteTable(
     routing: text("routing", { enum: ["thread", "email"] })
       .notNull()
       .default("thread"),
+    // An `email` enquiry whose email the transport has not accepted yet: the
+    // time it may next be tried. A writer sets it to claim the send and clears
+    // it once the transport accepts, so a failed send is tried again by the
+    // daily sweep, never lost. Null once sent, and always on a thread.
+    emailDueAt: integer("email_due_at", { mode: "timestamp" }),
     createdBy: text("created_by").notNull(), // osn profile id of the organiser
     quotedMinor: integer("quoted_minor"), // latest quote; mirrors vendors.quoted_minor
     lastMessageAt: integer("last_message_at", { mode: "timestamp" }).notNull(),
@@ -945,7 +950,12 @@ export const vendorEnquiries = sqliteTable(
       .where(
         sql`status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL`,
       ),
+    // The daily sweep's queue of emails still owed, soonest due first.
+    index("vendor_enquiries_email_due_idx")
+      .on(t.emailDueAt, t.id)
+      .where(sql`email_due_at IS NOT NULL`),
     check("vendor_enquiries_routing_ck", sql`routing in ('thread','email')`),
+    check("vendor_enquiries_email_due_ck", sql`email_due_at IS NULL OR routing = 'email'`),
   ],
 );
 

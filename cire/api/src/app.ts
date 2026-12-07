@@ -1082,23 +1082,26 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
   // are injected (tests) or built from env (index.ts). The email layer reuses the
   // vendor email layer unless a dedicated one is supplied. `sendEmail` is
   // pre-wrapped with error channel `never`: an `EmailError` is caught, logged as
-  // a warning, and swallowed so a broken transport never fails an enquiry.
+  // a warning, and swallowed so a broken transport never fails an enquiry. It
+  // answers `true` only when the transport accepted the email, so an email
+  // enquiry can stay owed when it did not.
   const enquiryEmailLayer = enquiryEmailLayerOption ?? vendorEmailLayer;
-  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<void, never, never> =>
+  const enquirySendEmail = (msg: SendEmailInput): Effect.Effect<boolean, never, never> =>
     EmailService.pipe(
       Effect.flatMap((email) => email.send(msg)),
+      Effect.as(true),
       Effect.provide(enquiryEmailLayer),
       Effect.catch((error) =>
         Effect.logWarning("[enquiries] email send failed — swallowing", {
           template: msg.template,
           reason: error.reason,
-        }),
+        }).pipe(Effect.as(false)),
       ),
       Effect.catchDefect((cause) =>
         Effect.logWarning("[enquiries] email send defected — swallowing", {
           template: msg.template,
           reason: String(cause),
-        }),
+        }).pipe(Effect.as(false)),
       ),
     );
   const enquiryService = createEnquiryService({

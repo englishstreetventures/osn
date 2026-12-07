@@ -11,9 +11,10 @@ import {
   vendors,
   weddingHosts,
 } from "@cire/db";
-import { makeLogEmailLive } from "@shared/email";
+import { EmailError, EmailService, makeLogEmailLive } from "@shared/email";
 import { createRateLimiter } from "@shared/rate-limit";
 import { eq } from "drizzle-orm";
+import { Effect, Layer } from "effect";
 
 import { type AppOptions, createApp } from "../../src/app";
 import type { Db } from "../../src/db";
@@ -599,6 +600,28 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     expect(email.recorded().map((sent) => [sent.to, sent.replyTo])).toEqual([
       ["claimed@vendor.test", COUPLE_EMAIL],
     ]);
+  });
+
+  it("answers 201 routed by email and keeps the email owed when the transport refuses it", async () => {
+    const refusing = Layer.succeed(EmailService, {
+      send: () => Effect.fail(new EmailError({ reason: "api_unreachable" })),
+    });
+    const { app, db } = buildApp({
+      app: {
+        billingBinding: fakeBillingBinding(vendorProAnswer(false)).binding,
+        vendorBillingEnforced: true,
+        organiserEmailLookup: withAddress,
+        enquiryEmailLayer: refusing,
+      },
+      // Its own budget: the default limiter is shared by every case in the file.
+      enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+    });
+    const res = await open(app);
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe("email");
+    const [row] = db.select().from(vendorEnquiries).all();
+    expect(row).toMatchObject({ routing: "email", pendingBody: "Are you free on our date?" });
+    expect(row!.emailDueAt).not.toBeNull();
   });
 
   it("opens a thread, asking billing nothing, while VENDOR_BILLING_ENFORCED is unset", async () => {

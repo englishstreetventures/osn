@@ -13,7 +13,9 @@ import { listMigrations, migrationStatements } from "../../../../scripts/migrati
 // and so is every row a Worker from before it inserts, which names no
 // `routing`. The buffered hand-off's partial index is rebuilt to cover threads
 // only, so the daily sweep never reads an email enquiry's stored message as
-// one waiting for a chat.
+// one waiting for a chat. `email_due_at` marks an email enquiry whose email
+// the transport has not accepted yet; a CHECK keeps it off threads, and a
+// partial index holds the owed ones for the sweep.
 
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations");
 const MIG = "20261207130156_enquiry_routing.sql";
@@ -75,6 +77,35 @@ describe("migration 20261207130156_enquiry_routing", () => {
     expect(() =>
       db.query("UPDATE vendor_enquiries SET routing = 'sms' WHERE id = 'enq_1'").run(),
     ).toThrow("CHECK constraint failed: vendor_enquiries_routing_ck");
+  });
+
+  it("owes no email for an enquiry from before it, and refuses one owed on a thread", () => {
+    const db = databaseBefore();
+    enquiryBefore(db, "enq_buffered", "wed_b", "hello");
+    apply(db, MIG);
+    expect(db.query("SELECT email_due_at FROM vendor_enquiries").all()).toEqual([
+      { email_due_at: null },
+    ]);
+    expect(() =>
+      db.query("UPDATE vendor_enquiries SET email_due_at = 1 WHERE id = 'enq_buffered'").run(),
+    ).toThrow("CHECK constraint failed: vendor_enquiries_email_due_ck");
+    db.query(
+      "UPDATE vendor_enquiries SET routing = 'email', email_due_at = 1 WHERE id = 'enq_buffered'",
+    ).run();
+    expect(db.query("SELECT routing, email_due_at FROM vendor_enquiries").all()).toEqual([
+      { routing: "email", email_due_at: 1 },
+    ]);
+  });
+
+  it("indexes only the enquiries whose email is still owed", () => {
+    const db = databaseBefore();
+    apply(db, MIG);
+    const index = db
+      .query(
+        "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = 'vendor_enquiries_email_due_idx'",
+      )
+      .get() as { sql: string } | null;
+    expect(index?.sql.replaceAll(/\s+/g, " ")).toContain("WHERE email_due_at IS NOT NULL");
   });
 
   it("keeps an email enquiry out of the buffered hand-off's index", () => {

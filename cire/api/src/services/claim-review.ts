@@ -26,10 +26,17 @@
  *    address, the couple's address (one osn-api lookup a run for every such
  *    couple) and a real transport; without any of them the enquiry stays
  *    buffered, moved to the back of the queue, with one warning a run.
+ *  - Owed emails. An email enquiry whose email the transport did not accept
+ *    keeps `email_due_at`; once that time has passed the sweep sends it
+ *    again, up to `OWED_EMAILS_PER_RUN` a run, so a failed send is retried,
+ *    never lost. Every send first claims its row with an UPDATE that matches
+ *    only the state the sweep read, then clears the claim once the transport
+ *    accepts the email, so two runs never send one enquiry twice.
  *
  * Each hand-off costs two zap-api calls (provision and send, or on a retry
  * that reuses its chat, list and send) and one D1 write; an email instead
- * costs one D1 write and one Resend call. The gate adds at most one billing
+ * costs two D1 writes (the claim and its clear) and one Resend call. The
+ * owed-email read adds one D1 query. The gate adds at most one billing
  * call per organisation and the address lookup one osn-api call. The
  * reminder adds one Resend call. The cron's one
  * invocation shares the Free plan's per-invocation ceilings (50 external
@@ -39,14 +46,15 @@
  */
 import { directoryVendors, vendorEnquiries, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
-import { DbService, dbQuery } from "../db";
+import { type Db, DbService, dbQuery } from "../db";
 import { weddingIdIsLive } from "../db/live-wedding";
 import { metricEnquiryRouting, metricVendorClaimReview } from "../metrics";
 import {
   coupleEmails,
+  emailClaimUntil,
   type EmailOnlyDelivery,
   emailOnlyEnquiry,
   type EnquiryGate,
@@ -62,6 +70,9 @@ class ClaimReviewSweepError extends Data.TaggedError("ClaimReviewSweepError")<{
 
 /** Buffered enquiries handed off per cron run: 20 zap calls, 10 D1 writes. */
 const HANDOFFS_PER_RUN = 10;
+
+/** Owed emails tried again per cron run: 10 D1 writes and 5 Resend calls. */
+const OWED_EMAILS_PER_RUN = 5;
 
 interface ClaimReviewSweepResult {
   handedOff: number;
@@ -88,7 +99,7 @@ export interface ClaimReviewSweepOptions {
   emailOnly?: EmailOnlyDelivery;
 }
 
-/** A buffered enquiry the sweep takes, with what routing and sending it need. */
+/** An enquiry the sweep takes, with what routing and sending it need. */
 interface DueEnquiry {
   id: string;
   createdBy: string;
@@ -99,52 +110,114 @@ interface DueEnquiry {
   vendorName: string;
   vendorEmail: string | null;
   weddingName: string;
+  /** `null`: a buffered thread. Otherwise an owed email, due at this time as the sweep read it. */
+  emailDueAt: Date | null;
 }
+
+/** The columns {@link DueEnquiry} is read from. */
+const dueColumns = {
+  id: vendorEnquiries.id,
+  createdBy: vendorEnquiries.createdBy,
+  pendingBody: vendorEnquiries.pendingBody,
+  handoffChatId: vendorEnquiries.handoffChatId,
+  vendorProfileId: directoryVendors.claimedByProfileId,
+  ownerOrgId: directoryVendors.ownerOrgId,
+  vendorName: directoryVendors.name,
+  vendorEmail: directoryVendors.email,
+  weddingName: weddings.displayName,
+  emailDueAt: vendorEnquiries.emailDueAt,
+};
+
+/**
+ * The open email enquiries whose email is still owed and due by `now`,
+ * soonest due first, on live weddings. Reads `vendor_enquiries_email_due_idx`.
+ */
+export const owedEmailsQuery = (db: Db, now: Date, limit: number) =>
+  db
+    .select(dueColumns)
+    .from(vendorEnquiries)
+    .innerJoin(directoryVendors, eq(directoryVendors.id, vendorEnquiries.directoryVendorId))
+    .innerJoin(weddings, eq(weddings.id, vendorEnquiries.weddingId))
+    .where(
+      and(
+        lte(vendorEnquiries.emailDueAt, now),
+        sql`${vendorEnquiries.status} = 'open'`,
+        weddingIdIsLive(vendorEnquiries.weddingId),
+      ),
+    )
+    .orderBy(asc(vendorEnquiries.emailDueAt), asc(vendorEnquiries.id))
+    .limit(limit);
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Sends each of `free`'s buffered enquiries as an email: the whole message to
- * the listing's address, with Reply going to the couple. Each is first marked
- * `email` by an UPDATE that matches only an open thread with no chat, so an
- * enquiry is sent at most once. One that cannot be sent (no delivery wired,
- * no listing address, no couple address) stays buffered and moves to the
- * back of the queue, with one warning for all of them. Answers how many were
- * sent.
+ * Sends each of `rows` as an email: the whole message to the listing's
+ * address, with Reply going to the couple. A buffered thread (a free
+ * vendor's) becomes an email here; an owed email is tried again. Each row is
+ * first claimed by an UPDATE that matches only the state the sweep read (an
+ * open thread with no chat, or an email still due at the time read), which
+ * marks it `email` and owed until the claim runs out; the claim is cleared
+ * once the transport accepts the email. So no enquiry is sent twice, and one
+ * the transport refused stays owed for a later run. One that cannot be sent
+ * (no delivery wired, no listing address, no couple address) is moved to the
+ * back of its queue, with one warning for all of them. Answers how many the
+ * transport accepted.
  */
 const sendAsEmail = (
-  free: readonly DueEnquiry[],
+  rows: readonly DueEnquiry[],
   delivery: EmailOnlyDelivery | undefined,
 ): Effect.Effect<number, never, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const addresses = delivery
-      ? yield* coupleEmails(delivery.lookup, [...new Set(free.map((row) => row.createdBy))])
+      ? yield* coupleEmails(delivery.lookup, [...new Set(rows.map((row) => row.createdBy))])
       : null;
-    const sendable = free.flatMap((row) => {
+    const sendable = rows.flatMap((row) => {
       const coupleEmail = addresses?.get(row.createdBy);
       return row.vendorEmail && row.pendingBody !== null && coupleEmail
         ? [{ row, to: row.vendorEmail, message: row.pendingBody, coupleEmail }]
         : [];
     });
-    const stuck = free.filter((row) => !sendable.some((s) => s.row.id === row.id));
+    const stuck = rows.filter((row) => !sendable.some((s) => s.row.id === row.id));
 
     if (stuck.length > 0) {
-      yield* dbQuery(() =>
-        db
-          .update(vendorEnquiries)
-          .set({ updatedAt: new Date() })
-          .where(
-            and(
-              inArray(vendorEnquiries.id, jsonEachIn(stuck.map((row) => row.id))),
-              eq(vendorEnquiries.routing, "thread"),
-              isNull(vendorEnquiries.zapChatId),
-            ),
-          )
-          .run(),
-      ).pipe(Effect.catchDefect(() => Effect.void));
+      const now = new Date();
+      const threads = stuck.filter((row) => row.emailDueAt === null).map((row) => row.id);
+      const owed = stuck.filter((row) => row.emailDueAt !== null).map((row) => row.id);
+      yield* Effect.all([
+        threads.length > 0
+          ? dbQuery(() =>
+              db
+                .update(vendorEnquiries)
+                .set({ updatedAt: now })
+                .where(
+                  and(
+                    inArray(vendorEnquiries.id, jsonEachIn(threads)),
+                    eq(vendorEnquiries.routing, "thread"),
+                    isNull(vendorEnquiries.zapChatId),
+                  ),
+                )
+                .run(),
+            )
+          : Effect.void,
+        owed.length > 0
+          ? dbQuery(() =>
+              db
+                .update(vendorEnquiries)
+                .set({ emailDueAt: emailClaimUntil(now) })
+                .where(
+                  and(
+                    inArray(vendorEnquiries.id, jsonEachIn(owed)),
+                    eq(vendorEnquiries.routing, "email"),
+                    lte(vendorEnquiries.emailDueAt, now),
+                  ),
+                )
+                .run(),
+            )
+          : Effect.void,
+      ]).pipe(Effect.catchDefect(() => Effect.void));
       yield* Effect.logWarning(
-        "vendor enquiries to organisations without vendor_pro cannot be sent as an email yet; left buffered",
+        "vendor enquiries cannot be sent as an email yet; left for a later run",
         { enquiries: stuck.length, deliveryWired: delivery !== undefined },
       );
     }
@@ -154,23 +227,29 @@ const sendAsEmail = (
       sendable,
       ({ row, to, message, coupleEmail }) =>
         Effect.gen(function* () {
-          const marked = yield* dbQuery(() =>
+          const now = new Date();
+          const claimUntil = emailClaimUntil(now);
+          const readState =
+            row.emailDueAt === null
+              ? and(eq(vendorEnquiries.routing, "thread"), isNull(vendorEnquiries.zapChatId))
+              : and(
+                  eq(vendorEnquiries.routing, "email"),
+                  eq(vendorEnquiries.emailDueAt, row.emailDueAt),
+                );
+          const claimed = yield* dbQuery(() =>
             db
               .update(vendorEnquiries)
-              .set({ routing: "email", updatedAt: new Date() })
+              .set({ routing: "email", emailDueAt: claimUntil, updatedAt: now })
               .where(
-                and(
-                  eq(vendorEnquiries.id, row.id),
-                  eq(vendorEnquiries.status, "open"),
-                  eq(vendorEnquiries.routing, "thread"),
-                  isNull(vendorEnquiries.zapChatId),
-                ),
+                and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.status, "open"), readState),
               )
               .run(),
           );
-          if (rowsChanged(marked) !== 1) return false;
-          yield* Effect.sync(() => metricEnquiryRouting("email", "handoff"));
-          yield* delivery.sendEmail(
+          if (rowsChanged(claimed) !== 1) return false;
+          if (row.emailDueAt === null) {
+            yield* Effect.sync(() => metricEnquiryRouting("email", "handoff"));
+          }
+          const accepted = yield* delivery.sendEmail(
             emailOnlyEnquiry({
               to,
               vendorName: row.vendorName,
@@ -178,6 +257,16 @@ const sendAsEmail = (
               message,
               coupleEmail,
             }),
+          );
+          if (!accepted) return false;
+          yield* dbQuery(() =>
+            db
+              .update(vendorEnquiries)
+              .set({ emailDueAt: null })
+              .where(
+                and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)),
+              )
+              .run(),
           );
           return true;
         }).pipe(
@@ -205,21 +294,12 @@ export const claimReviewService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      const [due, [counted]] = yield* Effect.all(
+      const now = new Date();
+      const [due, [counted], owed] = yield* Effect.all(
         [
           dbQuery(() =>
             db
-              .select({
-                id: vendorEnquiries.id,
-                createdBy: vendorEnquiries.createdBy,
-                pendingBody: vendorEnquiries.pendingBody,
-                handoffChatId: vendorEnquiries.handoffChatId,
-                vendorProfileId: directoryVendors.claimedByProfileId,
-                ownerOrgId: directoryVendors.ownerOrgId,
-                vendorName: directoryVendors.name,
-                vendorEmail: directoryVendors.email,
-                weddingName: weddings.displayName,
-              })
+              .select(dueColumns)
               .from(vendorEnquiries)
               .innerJoin(
                 directoryVendors,
@@ -261,8 +341,9 @@ export const claimReviewService = {
               .where(isNotNull(directoryVendors.reviewOrgId))
               .all(),
           ),
+          dbQuery(() => owedEmailsQuery(db, now, OWED_EMAILS_PER_RUN).all()),
         ],
-        { concurrency: 2 },
+        { concurrency: 3 },
       ).pipe(
         Effect.catchDefect((e) => Effect.fail(new ClaimReviewSweepError({ reason: String(e) }))),
       );
@@ -305,7 +386,8 @@ export const claimReviewService = {
         );
       }
 
-      const emailed = free.length > 0 ? yield* sendAsEmail(free, options.emailOnly) : 0;
+      const emailing = [...free, ...owed];
+      const emailed = emailing.length > 0 ? yield* sendAsEmail(emailing, options.emailOnly) : 0;
 
       if (!zap) {
         if (threads.length > 0) {

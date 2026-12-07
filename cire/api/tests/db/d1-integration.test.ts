@@ -6222,7 +6222,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   describe("enquiry inboxes over D1", () => {
     const inboxes = createEnquiryService({
       zap: null,
-      sendEmail: () => Effect.void,
+      sendEmail: () => Effect.succeed(true),
       threadBaseUrl: "https://host.test/enquiries",
     });
 
@@ -7222,5 +7222,17 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
       .from(vendorEnquiries)
       .where(eq(vendorEnquiries.id, "enq_email"));
     expect(stored).toEqual({ routing: "email" });
+
+    // An email may be owed only on an email enquiry.
+    await d1.prepare("UPDATE vendor_enquiries SET email_due_at = 1 WHERE id = 'enq_email'").run();
+    let owedThread = "accepted";
+    try {
+      await d1
+        .prepare("UPDATE vendor_enquiries SET routing = 'thread' WHERE id = 'enq_email'")
+        .run();
+    } catch (error) {
+      owedThread = String(error);
+    }
+    expect(owedThread).toContain("CHECK constraint failed: vendor_enquiries_email_due_ck");
   });
 });

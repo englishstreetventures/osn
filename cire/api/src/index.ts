@@ -951,8 +951,9 @@ const handler: ExportedHandler<Env> = {
             )
         : undefined;
     // The vendor gate, as `fetch` builds it: a non-subscriber's buffered
-    // enquiry is sent as an email, which needs the couple's address and a
-    // real transport; without them it stays buffered and the sweep warns.
+    // enquiry is sent as an email, and an email the transport refused before
+    // is tried again. Both need the couple's address and a real transport;
+    // without them the enquiry waits for a later run and the sweep warns.
     const sweepOptions: ClaimReviewSweepOptions = {
       gate: {
         billing: env.BILLING ? createBillingClient(env.BILLING, env.OSN_ISSUER_URL) : null,
@@ -967,11 +968,12 @@ const handler: ExportedHandler<Env> = {
         sendEmail: (msg) =>
           EmailService.pipe(
             Effect.flatMap((email) => email.send(msg)),
+            Effect.as(true),
             Effect.provide(transport),
             Effect.catch((error) =>
               Effect.logWarning("cire.claimReview: an email enquiry was not sent", {
                 reason: error.reason,
-              }),
+              }).pipe(Effect.as(false)),
             ),
           ),
       };

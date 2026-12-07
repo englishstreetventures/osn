@@ -141,13 +141,16 @@ function fakeZap() {
   return { client, provisionCalls, sendCalls, listCalls };
 }
 
-function fakeEmail() {
+/** An email sender that accepts every email, or refuses every one when `refuses` is set. */
+function fakeEmail(refuses = false) {
   const sent: SendEmailInput[] = [];
-  const sendEmail = (msg: SendEmailInput): Effect.Effect<void, never, never> => {
-    sent.push(msg);
-    return Effect.void;
-  };
-  return { sendEmail, sent };
+  const refused: SendEmailInput[] = [];
+  const sendEmail = (msg: SendEmailInput): Effect.Effect<boolean, never, never> =>
+    Effect.sync(() => {
+      (refuses ? refused : sent).push(msg);
+      return !refuses;
+    });
+  return { sendEmail, sent, refused };
 }
 
 const THREAD_BASE = "https://host.cireweddings.test/enquiries";
@@ -1243,12 +1246,14 @@ interface RoutedOptions {
   /** No Zap client. */
   noZap?: boolean;
   lookup?: "address" | "down" | "no_address" | "absent";
+  /** The email transport refuses every email. */
+  emailRefused?: boolean;
 }
 
 /** An enquiry service with the vendor gate wired as `options` says, and every fake it calls. */
 function routedService(options: RoutedOptions = {}) {
   const zap = fakeZap();
-  const email = fakeEmail();
+  const email = fakeEmail(options.emailRefused);
   const billing = fakeBillingBinding(options.answers ? checkAnswers(...options.answers) : {});
   const lookup = fakeLookup(options.lookup === "absent" ? "address" : options.lookup);
   const svc = createEnquiryService({
@@ -1322,6 +1327,8 @@ describe("enquiryService.open: the vendor gate", () => {
       zapChatId: null,
       pendingBody: "Are you free on our date?",
       status: "open",
+      // Sent: nothing is owed.
+      emailDueAt: null,
     });
     expect(email.sent).toEqual([
       {
@@ -1337,6 +1344,26 @@ describe("enquiryService.open: the vendor gate", () => {
         },
       },
     ]);
+  });
+
+  it("keeps the enquiry and owes its email when the transport refuses it, and still answers it routed by email", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, zap, email } = routedService({ answers: ["no"], emailRefused: true });
+    const before = Date.now();
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
+    expect(email.refused).toHaveLength(1);
+    const [row] = enquiryRows(db);
+    expect(row).toMatchObject({
+      routing: "email",
+      zapChatId: null,
+      pendingBody: "Are you free on our date?",
+      status: "open",
+    });
+    // Owed, and not before the claim this open took has run out.
+    expect(row!.emailDueAt!.getTime()).toBeGreaterThan(before);
+    expect(zap.provisionCalls).toEqual([]);
   });
 
   it("asks twice when billing cannot answer, then opens a thread and writes one error line", async () => {
@@ -1547,10 +1574,10 @@ describe("enquiryService.open: a claimant with no owner organisation", () => {
 
 describe("enquiryService.open: an email enquiry opened again", () => {
   /** One email enquiry to an owned listing, opened while its organisation did not subscribe. */
-  async function emailEnquiry(claimant: string | null = VENDOR_PROFILE_ID) {
+  async function emailEnquiry(claimant: string | null = VENDOR_PROFILE_ID, emailRefused = false) {
     const db = db0();
     const listing = ownedListing(db, "dv_owned", { claimant });
-    const first = routedService({ answers: ["no"] });
+    const first = routedService({ answers: ["no"], emailRefused });
     await run(db, first.svc.open(openInput({ directoryVendorId: listing.id, listing })));
     expect(enquiryRows(db)[0]?.routing).toBe("email");
     return { db, listing };
@@ -1674,6 +1701,34 @@ describe("enquiryService.open: an email enquiry opened again", () => {
     expect(zap.provisionCalls).toEqual([]);
     expect(zap.sendCalls).toEqual([]);
     expect(await routedAs("thread", "reopen")).toBe(threads);
+  });
+
+  it("opens its thread for an email still owed once its due time has passed, posts the message once, and owes nothing", async () => {
+    const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
+    db.update(vendorEnquiries)
+      .set({ emailDueAt: new Date(Date.now() - 60_000) })
+      .run();
+    const { svc, zap } = routedService({ answers: ["yes"] });
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(enquiryRows(db)[0]).toMatchObject({
+      routing: "thread",
+      zapChatId: "chat_1",
+      pendingBody: null,
+      emailDueAt: null,
+    });
+    expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);
+  });
+
+  it("returns an owed email enquiry as it is while a send may still be in flight", async () => {
+    const { db, listing } = await emailEnquiry(VENDOR_PROFILE_ID, true);
+    const before = enquiryRows(db);
+    expect(before[0]!.emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+    const { svc, zap, billing } = routedService({ answers: ["yes"] });
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value.routing).toBe("email");
+    expect(enquiryRows(db)).toEqual(before);
+    expect(billing.calls).toEqual([]);
+    expect(zap.provisionCalls).toEqual([]);
   });
 
   it("opens its thread once the gate is no longer enforced", async () => {
