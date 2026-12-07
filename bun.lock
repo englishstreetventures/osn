@@ -155,7 +155,7 @@
     },
     "cire/infra": {
       "name": "@cire/infra",
-      "version": "0.5.13",
+      "version": "0.5.14",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -339,7 +339,7 @@
     },
     "musubi/billing-api": {
       "name": "@musubi/billing-api",
-      "version": "0.0.0",
+      "version": "0.1.0",
       "dependencies": {
         "@shared/billing": "workspace:*",
         "@shared/db-utils": "workspace:*",
@@ -358,7 +358,7 @@
     },
     "musubi/infra": {
       "name": "@musubi/infra",
-      "version": "0.8.5",
+      "version": "0.9.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -564,7 +564,7 @@
     },
     "pulse/infra": {
       "name": "@pulse/infra",
-      "version": "0.1.39",
+      "version": "0.1.40",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -639,7 +639,7 @@
     },
     "shared/billing": {
       "name": "@shared/billing",
-      "version": "0.1.34",
+      "version": "0.2.0",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "@shared/observability": "workspace:*",
@@ -751,7 +751,7 @@
     },
     "shared/infra": {
       "name": "@shared/infra",
-      "version": "0.13.4",
+      "version": "0.14.0",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
@@ -1076,7 +1076,7 @@
     },
     "zap/infra": {
       "name": "@zap/infra",
-      "version": "0.4.5",
+      "version": "0.4.6",
       "dependencies": {
         "@alchemy.run/cloudflare": "2.0.0-beta.85",
         "@effect/platform-bun": "4.1.7",
