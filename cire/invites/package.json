@@ -49,7 +49,7 @@
     "@shared/typescript-config": "workspace:*",
     "@solidjs/testing-library": "^0.8.10",
     "@vitest/browser-playwright": "5.1.2",
-    "jsdom": "^31.0.0",
+    "jsdom": "^30.0.1",
     "playwright": "1.64.1",
     "typescript": "7.1.0-beta",
     "vite-plugin-solid": "^2.11.14",
