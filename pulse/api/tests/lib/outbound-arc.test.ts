@@ -364,14 +364,14 @@ describe("with INTERNAL_SERVICE_SECRET unset", () => {
 // PULSE_LEAVE_ARC_KEY_TTL_HOURS is read when each key is made, so each test
 // sets it after the module has loaded.
 describe("the key's lifetime", () => {
-  it("is at least 10 minutes, rotating 5 minutes in", async () => {
+  it("is at least 2 hours, rotating 1 hour in", async () => {
     const arc = await load();
     vi.stubEnv("PULSE_LEAVE_ARC_KEY_TTL_HOURS", "0.001");
     const { sent } = osnApi(() => 200);
     await arc.registerLeaveAppKeyWithOsnApi(silent);
-    expect(sent[0]!.expiresAt).toBe(Math.floor((sent[0]!.sentAt + 10 * MINUTE) / 1_000));
+    expect(sent[0]!.expiresAt).toBe(Math.floor((sent[0]!.sentAt + 2 * HOUR) / 1_000));
 
-    await vi.advanceTimersByTimeAsync(5 * MINUTE - 1_000);
+    await vi.advanceTimersByTimeAsync(HOUR - 1_000);
     expect(sent).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(sent).toHaveLength(2);

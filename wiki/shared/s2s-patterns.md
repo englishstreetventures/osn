@@ -79,7 +79,7 @@ Graph membership sets are bounded by `MAX_EVENT_GUESTS` (see [[platform-limits]]
 **The leave-app key** (`lib/outbound-arc.ts`), which signs the step-up verify and the app-enrollment join and leave calls:
 
 1. On startup, the Bun host calls `registerLeaveAppKeyWithOsnApi()`, which registers it the same way, with the same scope string. Outside a local environment it throws if `INTERNAL_SERVICE_SECRET` is unset.
-2. The key lives `PULSE_LEAVE_ARC_KEY_TTL_HOURS` (default 24, kept between 10 minutes and about 24.8 days, the longest timer a process keeps), read when each key is made. It is replaced 2 h before its end, or half way through a life under 4 h, and the new key signs nothing until osn-api has accepted it.
+2. The key lives `PULSE_LEAVE_ARC_KEY_TTL_HOURS` (default 24, kept between 2 hours and about 24.8 days, the longest timer a process keeps), read when each key is made. It is replaced 2 h before its end, or half way through a life under 4 h, and the new key signs nothing until osn-api has accepted it.
 3. A registration that fails, at startup or at a rotation, in any environment, is tried again 5 s later, then 10 s, 20 s and so on, doubling up to 5 min, ±1 s, while the current key keeps signing. Each try registers a fresh key, and a try with no answer in 10 s counts as failed. Each failure writes a warning, `pulse-api: leave-app ARC key registration failed; retrying`, and each rotation an info line, `pulse-api: leave-app ARC key rotated`.
 
 No private key in any file. No manual key management needed.

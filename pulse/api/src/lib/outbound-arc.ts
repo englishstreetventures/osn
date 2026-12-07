@@ -37,9 +37,10 @@ const HOUR_MS = 3_600_000;
 const DEFAULT_KEY_TTL_HOURS = 24;
 /**
  * Shortest key life. Its half, the shortest rotation interval and the shortest
- * overlap after a rotation, is 5 minutes: no less than a token's life.
+ * overlap after a rotation, is an hour: at most 24 registrations a day, each a
+ * key row osn-api keeps.
  */
-const MIN_KEY_TTL_MS = 10 * 60_000;
+const MIN_KEY_TTL_MS = 2 * HOUR_MS;
 /**
  * Longest key life: the longest delay `setTimeout` keeps. A longer one fires
  * at once, and each new key would then rotate at once again.
