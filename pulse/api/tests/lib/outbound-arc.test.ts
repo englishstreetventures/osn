@@ -56,19 +56,26 @@ function osnApi(answer: (n: number) => Answer) {
 const networkError = () =>
   Object.assign(new Error("Unable to connect"), { code: "ConnectionRefused" });
 
-/** The Warn lines a registration writes, read back as text with their annotations. */
-function captureWarnings() {
-  const warnings: Array<{ text: string; annotations: Record<string, unknown> }> = [];
+interface LogLine {
+  level: string;
+  text: string;
+  annotations: Record<string, unknown>;
+}
+
+/** The lines the lifecycle writes, read back as text with their annotations. */
+function captureLogs() {
+  const lines: LogLine[] = [];
   const layer = Logger.layer([
     Logger.make(({ logLevel, message, fiber }) => {
-      if (logLevel !== "Warn") return;
-      warnings.push({
+      lines.push({
+        level: logLevel,
         text: (Array.isArray(message) ? message : [message]).map(String).join(" "),
         annotations: { ...fiber.getRef(References.CurrentLogAnnotations) },
       });
     }),
   ]);
-  return { warnings, layer };
+  const warnings = (): LogLine[] => lines.filter((line) => line.level === "Warn");
+  return { lines, warnings, layer };
 }
 
 const silent = Logger.layer([]);
@@ -127,11 +134,11 @@ it("refuses a plain-http OSN_API_URL on a deployed tier before any request leave
   vi.stubEnv("OSN_API_URL", "http://osn.plain.test");
   const arc = await load();
   const { spy } = osnApi(() => 200);
-  const { warnings, layer } = captureWarnings();
+  const { warnings, layer } = captureLogs();
   expect(await arc.registerLeaveAppKeyWithOsnApi(layer)).toBe("pending-retry");
   await vi.advanceTimersByTimeAsync(10 * MINUTE);
   expect(spy).not.toHaveBeenCalled();
-  expect(warnings[0]!.text).toContain("must use https://");
+  expect(warnings()[0]!.text).toContain("must use https://");
 });
 
 // The service secret goes to osn-api's configured origin and nowhere else: a
@@ -145,18 +152,19 @@ it("does not follow a redirect when it registers the leave-app key", async () =>
         )
       : 200,
   );
-  const { warnings, layer } = captureWarnings();
+  const { warnings, layer } = captureLogs();
   expect(await arc.registerLeaveAppKeyWithOsnApi(layer)).toBe("pending-retry");
   expect(spy).toHaveBeenCalledTimes(1);
   expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
-  expect(warnings[0]!.text).toContain("HTTP 302");
+  expect(warnings()[0]!.text).toContain("HTTP 302");
 });
 
 describe("rotation", () => {
   it("signs with a new key once the clock passes the rotation point, after registering it", async () => {
     const arc = await load();
     const { sent } = osnApi(() => 200);
-    expect(await arc.registerLeaveAppKeyWithOsnApi(silent)).toBe("registered");
+    const { lines, layer } = captureLogs();
+    expect(await arc.registerLeaveAppKeyWithOsnApi(layer)).toBe("registered");
     const first = await signingKid(arc);
     expect(sent.map((r) => r.keyId)).toEqual([first]);
 
@@ -170,6 +178,16 @@ describe("rotation", () => {
     expect(second).not.toBe(first);
     expect(sent[1]).toMatchObject({ serviceId: "pulse-api", keyId: second, allowedScopes: SCOPES });
     expect(sent[1]!.expiresAt).toBe(Math.floor((sent[1]!.sentAt + 24 * HOUR) / 1_000));
+    expect(lines).toEqual([
+      {
+        level: "Info",
+        text: "pulse-api: leave-app ARC key rotated",
+        annotations: {
+          service: "pulse-api",
+          expires_at: new Date(sent[1]!.sentAt + 24 * HOUR).toISOString(),
+        },
+      },
+    ]);
   });
 
   it("keeps signing with the old key until osn-api accepts the new one", async () => {
@@ -217,12 +235,16 @@ describe("a failed registration", () => {
     vi.stubEnv("OSN_ENV", "production");
     const arc = await load();
     const { sent } = osnApi((n) => (n === 0 ? networkError() : 200));
-    const { warnings, layer } = captureWarnings();
+    const { warnings, layer } = captureLogs();
 
     expect(await arc.registerLeaveAppKeyWithOsnApi(layer)).toBe("pending-retry");
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]!.text).toContain("Unable to connect");
-    expect(warnings[0]!.annotations).toMatchObject({ service: "pulse-api", attempt: 1 });
+    expect(warnings()).toHaveLength(1);
+    expect(warnings()[0]!.text).toContain("Unable to connect");
+    expect(warnings()[0]!.annotations).toEqual({
+      service: "pulse-api",
+      attempt: 1,
+      retry_in_ms: 5_000,
+    });
 
     await vi.advanceTimersByTimeAsync(4_999);
     expect(sent).toHaveLength(1);
@@ -255,18 +277,60 @@ describe("a failed registration", () => {
     expect(Math.max(...gaps)).toBe(300_000);
   });
 
+  it("after a success, backs off from 5 seconds again", async () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    const arc = await load();
+    const { sent } = osnApi((n) => (n < 2 || n === 3 ? 503 : 200));
+    const { warnings, layer } = captureLogs();
+    expect(await arc.registerLeaveAppKeyWithOsnApi(layer)).toBe("pending-retry");
+
+    // Fails at 0 s and 5 s; the third try, 10 s later, is accepted.
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(sent).toHaveLength(3);
+    expect(await signingKid(arc)).toBe(sent[2]!.keyId);
+
+    // That key's rotation fails, and is tried again 5 s later as attempt 1.
+    await vi.advanceTimersByTimeAsync(22 * HOUR);
+    expect(sent).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(sent).toHaveLength(5);
+    expect(sent[4]!.sentAt - sent[3]!.sentAt).toBe(5_000);
+    expect(warnings().at(-1)!.annotations).toMatchObject({ attempt: 1, retry_in_ms: 5_000 });
+  });
+
+  // Hosts that fail together would otherwise retry together.
+  it("spreads each wait by up to a second either way", async () => {
+    vi.spyOn(Math, "random").mockReturnValueOnce(0).mockReturnValueOnce(0.9995);
+    const arc = await load();
+    const { sent } = osnApi((n) => (n < 2 ? 503 : 200));
+    await arc.registerLeaveAppKeyWithOsnApi(silent);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(sent.slice(1).map((r, i) => r.sentAt - sent[i]!.sentAt)).toEqual([4_000, 10_999]);
+  });
+
+  it("sends nothing more once INTERNAL_SERVICE_SECRET is unset", async () => {
+    const arc = await load();
+    const { sent } = osnApi((n) => (n === 0 ? 200 : 503));
+    await arc.registerLeaveAppKeyWithOsnApi(silent);
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
+
+    await vi.advanceTimersByTimeAsync(48 * HOUR);
+    expect(sent).toHaveLength(1);
+  });
+
   it("is abandoned after 10 seconds without an answer, then retried", async () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5);
     const arc = await load();
     const { sent } = osnApi((n) => (n === 0 ? "hang" : 200));
-    const { warnings, layer } = captureWarnings();
+    const { warnings, layer } = captureLogs();
 
     const status = arc.registerLeaveAppKeyWithOsnApi(layer);
     await vi.advanceTimersByTimeAsync(9_999);
-    expect(warnings).toHaveLength(0);
+    expect(warnings()).toHaveLength(0);
     await vi.advanceTimersByTimeAsync(1);
     expect(await status).toBe("pending-retry");
-    expect(warnings).toHaveLength(1);
+    expect(warnings()).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(5_000);
     expect(sent).toHaveLength(2);
@@ -326,7 +390,7 @@ describe("the key's lifetime", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it.each(["abc", "0", "-3"])("is 24 hours when the setting is %j", async (setting) => {
+  it.each(["abc", "0", "-3", "Infinity"])("is 24 hours when the setting is %j", async (setting) => {
     const arc = await load();
     vi.stubEnv("PULSE_LEAVE_ARC_KEY_TTL_HOURS", setting);
     const { sent } = osnApi(() => 200);
