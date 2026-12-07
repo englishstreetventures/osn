@@ -1,4 +1,4 @@
-import { pulseDeletionJobs } from "@pulse/db/schema";
+import { pulseEnrollmentNotices } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { makeAccessTokenSigner, type AccessTokenSigner } from "@shared/crypto/testing";
 import { eq } from "drizzle-orm";
@@ -16,9 +16,10 @@ import { createTestLayer } from "../helpers/db";
 vi.mock("../../src/lib/osn-bridge", () => ({
   verifyStepUp: vi.fn(() => Effect.succeed({ ok: true, accountId: "acc_test" } as const)),
   notifyAppLeft: vi.fn(() => Effect.succeed({ closed: true } as const)),
+  notifyAppJoined: vi.fn(() => Effect.succeed({ enrolled: true } as const)),
 }));
 
-import { notifyAppLeft, verifyStepUp } from "../../src/lib/osn-bridge";
+import { notifyAppJoined, notifyAppLeft, verifyStepUp } from "../../src/lib/osn-bridge";
 import { createAccountRoutes } from "../../src/routes/account";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 import { TEST_VERIFICATION } from "../helpers/verification";
@@ -203,35 +204,90 @@ describe("account routes — runtime wiring (ManagedRuntime)", () => {
     expect(((await status.json()) as { scheduled: boolean }).scheduled).toBe(true);
   });
 
-  // The route tells osn-api after it answers; once osn-api answers, the job
-  // records it, so the retry sweep leaves it alone.
-  it("DELETE /account marks the leave job once osn-api confirms the leave", async () => {
-    vi.mocked(notifyAppLeft).mockClear();
-    const { app, runtime } = makeAppWithSharedDb();
-    const token = await makeToken("usr_notified");
-    const res = await app.handle(
+  const noticeOf = (runtime: ManagedRuntime.ManagedRuntime<Db, never>, accountId: string) =>
+    runtime.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        const rows = yield* Effect.promise(() =>
+          db
+            .select({ state: pulseEnrollmentNotices.state, sentAt: pulseEnrollmentNotices.sentAt })
+            .from(pulseEnrollmentNotices)
+            .where(eq(pulseEnrollmentNotices.accountId, accountId)),
+        );
+        return rows[0];
+      }),
+    );
+
+  // The routes send in the background, so a send from an earlier case can
+  // still be running: each case uses its own account, and waits for the call
+  // made for it.
+  const stepUpFor = (accountId: string) =>
+    vi.mocked(verifyStepUp).mockReturnValueOnce(Effect.succeed({ ok: true, accountId }));
+
+  /** Resolves once the route's background send calls osn-api for `accountId`. */
+  const leaveSentFor = (accountId: string) => {
+    const called = Promise.withResolvers<void>();
+    vi.mocked(notifyAppLeft).mockImplementation((id) => {
+      if (id === accountId) called.resolve();
+      return Effect.succeed({ closed: true });
+    });
+    return called.promise;
+  };
+  const joinSentFor = (accountId: string) => {
+    const called = Promise.withResolvers<void>();
+    vi.mocked(notifyAppJoined).mockImplementation((id) => {
+      if (id === accountId) called.resolve();
+      return Effect.succeed({ enrolled: true });
+    });
+    return called.promise;
+  };
+
+  const leave = (app: ReturnType<typeof createAccountRoutes>, token: string) =>
+    app.handle(
       new Request("http://localhost/account", {
         method: "DELETE",
         headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
         body: JSON.stringify({ step_up_token: "stub-step-up" }),
       }),
     );
-    expect(res.status).toBe(202);
-    expect(notifyAppLeft).toHaveBeenCalledWith("acc_test");
 
-    await vi.waitFor(async () => {
-      const [job] = await runtime.runPromise(
-        Effect.gen(function* () {
-          const { db } = yield* Db;
-          return yield* Effect.promise(() =>
-            db
-              .select({ doneAt: pulseDeletionJobs.enrollmentNotifyDoneAt })
-              .from(pulseDeletionJobs)
-              .where(eq(pulseDeletionJobs.profileId, "usr_notified")),
-          );
-        }),
-      );
-      expect(job?.doneAt).toEqual(expect.any(Number));
-    });
+  // The route tells osn-api after it answers. That call delivers the leave at
+  // once; only a sweep call made well after the ask settles it.
+  it("DELETE /account sends the leave to osn-api at once and leaves its ask unsettled", async () => {
+    const { app, runtime } = makeAppWithSharedDb();
+    stepUpFor("acc_notified");
+    const sent = leaveSentFor("acc_notified");
+    const res = await leave(app, await makeToken("usr_notified"));
+    expect(res.status).toBe(202);
+
+    await sent;
+    expect(await noticeOf(runtime, "acc_notified")).toEqual({ state: "left", sentAt: null });
+  });
+
+  // The account id is server-side only: the restore asks osn-api to reopen the
+  // account's enrolment, and answers the caller whether it cancelled, nothing
+  // more.
+  it("POST /account/restore answers { cancelled } alone and sends the join in the background", async () => {
+    const { app, runtime } = makeAppWithSharedDb();
+    const token = await makeToken("usr_back");
+    stepUpFor("acc_back");
+    const left = leaveSentFor("acc_back");
+    expect((await leave(app, token)).status).toBe(202);
+    await left;
+
+    const joined = joinSentFor("acc_back");
+    const res = await app.handle(
+      new Request("http://localhost/account/restore", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}` },
+      }),
+    );
+    expect(res.status).toBe(200);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ cancelled: true });
+    expect(text).not.toContain("acc_back");
+
+    await joined;
+    expect(await noticeOf(runtime, "acc_back")).toEqual({ state: "joined", sentAt: null });
   });
 });

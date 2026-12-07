@@ -19,6 +19,7 @@ vi.mock("../../src/services/graphBridge", () => ({
 
 vi.mock("../../src/lib/osn-bridge", () => ({
   notifyAppJoined: vi.fn(() => Effect.succeed({ enrolled: true } as const)),
+  notifyAppLeft: vi.fn(() => Effect.succeed({ closed: true } as const)),
 }));
 
 import * as bridge from "../../src/services/graphBridge";

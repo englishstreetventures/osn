@@ -18,7 +18,8 @@ import { Data, Effect } from "effect";
  *   - `pulse.events_hosted` — events the account created.
  *   - `pulse.close_friends` — the account's Pulse close-friends edges.
  *
- * The correlation cache (`pulse_profile_accounts`) and onboarding opt-ins
+ * The correlation cache (`pulse_profile_accounts`), onboarding opt-ins and
+ * the enrolment notice Pulse keeps for osn-api (`pulse_enrollment_notices`)
  * are intentionally excluded — they are not user-facing personal records.
  */
 

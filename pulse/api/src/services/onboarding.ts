@@ -4,16 +4,16 @@ import {
   type PulseAccountOnboarding,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
+import { commitBatch } from "@shared/db-utils";
 import { eq } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
-import { notifyAppJoined } from "../lib/osn-bridge";
 import {
   metricOnboardingCompleted,
-  metricOnboardingEnrollmentNotify,
   metricOnboardingProfileAccountResolved,
   metricOnboardingStatusFetched,
 } from "../metrics";
+import { askJoinedOnOnboarding, sendPendingEnrollmentNotice } from "./enrollmentNotices";
 import { getAccountIdForProfile, GraphBridgeError, ProfileNotFoundError } from "./graphBridge";
 
 // ---------------------------------------------------------------------------
@@ -211,6 +211,11 @@ export const getOnboardingStatus = (
  * without overwriting it, so reloading the finish step or a duplicate
  * client submission doesn't reset captured preferences. Updating
  * preferences after completion is a separate (future) settings flow.
+ *
+ * A first completion also asks osn-api to open the account's Pulse enrolment
+ * (`askJoinedOnOnboarding`, in the batch that stores the row) and sends the
+ * ask in the background; the enrolment-notice sweep sends it again until
+ * osn-api has it. A second call asks nothing.
  */
 export const completeOnboarding = (
   profileId: string,
@@ -257,19 +262,24 @@ export const completeOnboarding = (
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
     const interestsJson = JSON.stringify(validated.interests);
     yield* Effect.tryPromise({
+      // Atomic batch (D1) / sequential (bun:sqlite). The join ask reads the
+      // onboarding row, so it comes after the insert.
       try: () =>
-        db
-          .insert(pulseAccountOnboarding)
-          .values({
-            accountId,
-            completedAt: now,
-            interests: interestsJson,
-            notificationsOptIn: validated.notificationsOptIn,
-            eventRemindersOptIn: validated.eventRemindersOptIn,
-            notificationsPerm: validated.notificationsPerm,
-            locationPerm: validated.locationPerm,
-          })
-          .onConflictDoNothing(),
+        commitBatch(db, [
+          db
+            .insert(pulseAccountOnboarding)
+            .values({
+              accountId,
+              completedAt: now,
+              interests: interestsJson,
+              notificationsOptIn: validated.notificationsOptIn,
+              eventRemindersOptIn: validated.eventRemindersOptIn,
+              notificationsPerm: validated.notificationsPerm,
+              locationPerm: validated.locationPerm,
+            })
+            .onConflictDoNothing(),
+          askJoinedOnOnboarding(db, accountId, Math.floor(now.getTime() / 1_000)),
+        ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
 
@@ -302,28 +312,13 @@ export const completeOnboarding = (
       interestsCount: finalStatus.interests.length,
     });
 
-    // First onboarding completion for this account ⇒ signal osn-api that the
-    // account has JOINED Pulse (mirrors the leave-side `notifyAppLeft`). This
-    // inserts the `app_enrollments` row that osn-api's full-account-delete
-    // fan-out reads to know it must reach Pulse — without it, deleting an OSN
-    // account would silently skip the user's Pulse data. `joinApp` is
-    // idempotent, so a retry (or a stray double-fire) is harmless.
-    //
-    // Fired as a best-effort daemon so a slow/unavailable osn-api never blocks
-    // onboarding completion; errors are swallowed to a metric. `forkDaemon`
-    // (not `fork`) so the call outlives this request's fiber on the shared
-    // ManagedRuntime. Residual gap: there is no join-side retry sweeper yet
-    // (unlike the leave side), so a transient failure here leaves the
-    // enrollment row uncreated until the next completion — acceptable for a
-    // first wiring; see [[s2s-patterns]].
-    yield* notifyAppJoined(accountId).pipe(
-      Effect.tap(() => Effect.sync(() => metricOnboardingEnrollmentNotify("ok"))),
-      Effect.catch(() => {
-        metricOnboardingEnrollmentNotify("error");
-        return Effect.void;
-      }),
-      Effect.forkDetach,
-    );
+    // Sends the account's ask to osn-api, which opens the `app_enrollments`
+    // row its full-account-delete fan-out reads to know it must reach Pulse:
+    // without it, deleting an OSN account would skip the person's Pulse data.
+    // Detached so a slow or unavailable osn-api never holds up completion and
+    // the call outlives this request's fiber; it never fails, and the
+    // enrolment-notice sweep sends the ask again until osn-api has it.
+    yield* Effect.forkDetach(sendPendingEnrollmentNotice(accountId));
 
     return finalStatus;
   }).pipe(

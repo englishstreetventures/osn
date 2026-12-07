@@ -7,15 +7,18 @@ import { DEFAULT_VERIFICATION, type OsnTokenVerification } from "../lib/jwks";
 import { verifyStepUp } from "../lib/osn-bridge";
 import { metricPulseAccountDeletionRequested, metricPulseHostCancelled } from "../metrics";
 import * as accountErasure from "../services/accountErasure";
+import { sendPendingEnrollmentNotice } from "../services/enrollmentNotices";
 
 /**
  * Flow B — leave Pulse routes.
  *
  *   DELETE /account             — soft-delete this profile's Pulse data,
  *                                 cancel hosted events for 14 days, schedule
- *                                 hard-delete at +7 days.
+ *                                 hard-delete at +7 days, and tell osn-api
+ *                                 the account left Pulse.
  *   POST   /account/restore     — cancel a pending leave (un-cancels events
- *                                 still in their cancellation window).
+ *                                 still in their cancellation window), and
+ *                                 tell osn-api the account is back.
  *   GET    /account/deletion-status
  *                                — UI banner support.
  *
@@ -85,21 +88,12 @@ export const createAccountRoutes = (
           // events; counts the user-visible side-effect even when 0.
           metricPulseHostCancelled("ok");
 
-          // Tells osn-api to close the account's Pulse enrolment
-          // (app_enrollments.left_at) without holding up the 202. The job
-          // is marked only once osn-api answers; until then
-          // runEnrollmentNotifyRetrySweep calls it again. accountId is the
+          // Sends the account's ask (the leave, written in requestErasure's
+          // batch) to osn-api without holding up the 202; the enrolment-notice
+          // sweep sends it again until it settles. accountId is the
           // server-derived value from the verifyStepUp response above —
           // never client-controlled (P6 invariant).
-          void runtime
-            .runPromise(
-              accountErasure.notifyEnrollmentLeft({
-                profileId: claims.profileId,
-                accountId,
-                hardDeleteAt: result.scheduledFor,
-              }),
-            )
-            .catch(() => undefined);
+          void runtime.runPromise(sendPendingEnrollmentNotice(accountId)).catch(() => undefined);
 
           set.status = 202;
           return {
@@ -143,11 +137,20 @@ export const createAccountRoutes = (
         try {
           const result = await runtime.runPromise(
             accountErasure.cancelErasure(claims.profileId) as Effect.Effect<
-              { cancelled: boolean },
+              { cancelled: false } | { cancelled: true; accountId: string },
               accountErasure.PulseErasureDbError,
               Db
             >,
           );
+          // The restore asked osn-api to reopen the account's enrolment in
+          // its batch; this sends the ask without holding up the answer. The
+          // account id stays server-side: the caller learns only whether the
+          // leave was cancelled.
+          if (result.cancelled) {
+            void runtime
+              .runPromise(sendPendingEnrollmentNotice(result.accountId))
+              .catch(() => undefined);
+          }
           return { cancelled: result.cancelled };
         } catch {
           set.status = 500;
