@@ -28,11 +28,12 @@ function mockFetch(response: unknown, status = 200) {
   );
 }
 
-// The tier vars and the stable-key pair decide what the bridge refuses and
-// whether it registers, so the shell's own decide nothing here: each test
-// starts local, with vitest's NODE_ENV=test and no stable key.
+// The tier vars, NODE_ENV and the stable-key pair decide what the bridge
+// refuses and whether it registers, so the shell's own decide nothing here:
+// each test starts local, with NODE_ENV=test and no stable key.
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.stubEnv("NODE_ENV", "test");
   vi.stubEnv("ZAP_ENV", undefined);
   vi.stubEnv("OSN_ENV", undefined);
   vi.stubEnv("ZAP_API_ARC_PRIVATE_KEY", undefined);
@@ -90,6 +91,10 @@ describe("areConnected", () => {
 const DEPLOYED_TIERS = [
   ["OSN_ENV=dev, with NODE_ENV unset", { NODE_ENV: undefined, OSN_ENV: "dev" }],
   ["ZAP_ENV=staging, with NODE_ENV unset", { NODE_ENV: undefined, ZAP_ENV: "staging" }],
+  [
+    "ZAP_ENV=staging over OSN_ENV=local, with NODE_ENV unset",
+    { NODE_ENV: undefined, ZAP_ENV: "staging", OSN_ENV: "local" },
+  ],
   ["NODE_ENV=production, with no tier var", { NODE_ENV: "production" }],
 ] as const satisfies readonly (readonly [string, Readonly<Record<string, string | undefined>>])[];
 
