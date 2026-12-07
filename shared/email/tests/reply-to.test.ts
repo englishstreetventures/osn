@@ -93,6 +93,12 @@ describe("reply-to", () => {
     ["a second address", "sam@couple.example, x@evil.example"],
     ["no @", "sam.couple.example"],
     ["nothing", ""],
+    ["a control character", "sam\u0000@couple.example"],
+    ["a format character", "sam\u200b@couple.example"],
+    ["a display name", "Couple <sam@couple.example>"],
+    ["a semicolon list", "sam@couple.example; x@evil.example"],
+    ["a second @", "sam@couple@evil.example"],
+    ["a trailing space", "sam@couple.example "],
   ])("refuses a reply-to holding %s before any request", async (_label, replyTo) => {
     const log = makeLogEmailLive();
     for (const layer of [resend(), cloudflare(), log.layer]) {
@@ -101,7 +107,25 @@ describe("reply-to", () => {
       expect(failure).toBeInstanceOf(EmailError);
       expect(failure?.reason).toBe("render_failed");
     }
+    // Resend's batch has its own copy of the check: one bad address fails the
+    // whole batch, and nothing is sent.
+    const batch = await Effect.runPromise(
+      Effect.gen(function* () {
+        const email = yield* EmailService;
+        return yield* Effect.result(
+          email.sendBatch!([enquiry("sam@couple.example"), enquiry(replyTo)]),
+        );
+      }).pipe(Effect.provide(resend())),
+    );
+    const batchFailure = Result.isFailure(batch) ? batch.failure : null;
+    expect(batchFailure).toBeInstanceOf(EmailError);
+    expect(batchFailure?.reason).toBe("render_failed");
     expect(bodies).toEqual([]);
     expect(log.recorded()).toEqual([]);
+  });
+
+  it("accepts an address with a plus tag and a subdomain", async () => {
+    await send(resend(), enquiry("sam+cire@mail.couple.example"));
+    expect(bodies[0]).toMatchObject({ reply_to: "sam+cire@mail.couple.example" });
   });
 });
