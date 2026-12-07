@@ -96,10 +96,13 @@ export const claimReviewService = {
               )
               .where(
                 and(
-                  // A literal, not a bound 'open': SQLite uses the partial
+                  // Literals, not bound values: SQLite uses the partial
                   // `vendor_enquiries_buffered_idx` only when the query's
-                  // WHERE visibly implies the index's own.
+                  // WHERE visibly implies the index's own. An `email`
+                  // enquiry keeps its message with no chat for good, and is
+                  // never handed off.
                   sql`${vendorEnquiries.status} = 'open'`,
+                  sql`${vendorEnquiries.routing} = 'thread'`,
                   isNull(vendorEnquiries.zapChatId),
                   isNotNull(vendorEnquiries.pendingBody),
                   isNotNull(directoryVendors.claimedByProfileId),

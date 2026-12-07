@@ -7186,4 +7186,41 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("D1 refuses an enquiry routing other than thread or email", async () => {
+    const now = new Date();
+    await db.insert(vendors).values({
+      id: "ven_routing",
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      directoryVendorId: "dv_routing",
+      name: "Bloom",
+      category: "florist",
+      createdAt: now,
+      updatedAt: now,
+    });
+    const row = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      directoryVendorId: "dv_routing",
+      vendorId: "ven_routing",
+      pendingBody: "hello",
+      status: "open" as const,
+      createdBy: "usr_test",
+      lastMessageAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.insert(vendorEnquiries).values({ ...row, id: "enq_email", routing: "email" });
+    let refusal = "accepted";
+    try {
+      await d1.prepare("UPDATE vendor_enquiries SET routing = 'sms' WHERE id = 'enq_email'").run();
+    } catch (error) {
+      refusal = String(error);
+    }
+    expect(refusal).toContain("CHECK constraint failed: vendor_enquiries_routing_ck");
+    const [stored] = await db
+      .select({ routing: vendorEnquiries.routing })
+      .from(vendorEnquiries)
+      .where(eq(vendorEnquiries.id, "enq_email"));
+    expect(stored).toEqual({ routing: "email" });
+  });
 });

@@ -194,6 +194,25 @@ describe("claimReviewService.sweep", () => {
     expect(zap.provisions).toHaveLength(0);
   });
 
+  it("leaves an email enquiry alone: its stored message is never handed to Zap", async () => {
+    const db = db0();
+    listing(db, "dv_confirmed", VENDOR, null);
+    const [emailed] = buffer(db, "dv_confirmed", 1);
+    db.update(vendorEnquiries)
+      .set({ routing: "email" })
+      .where(eq(vendorEnquiries.id, emailed!))
+      .run();
+    const zap = fakeZap();
+
+    expect((await sweep(db, zap.client)).handedOff).toBe(0);
+    expect(zap.provisions).toHaveLength(0);
+    expect(enquiry(db, emailed!)).toMatchObject({
+      routing: "email",
+      zapChatId: null,
+      pendingBody: "body dv_confirmed 0",
+    });
+  });
+
   it("takes at most `limit` enquiries a run, oldest first, and the rest the next run", async () => {
     const db = db0();
     listing(db, "dv_busy", VENDOR, null);
