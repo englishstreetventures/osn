@@ -35,9 +35,10 @@ const STRIPE_API_BASE = "https://api.stripe.com";
 
 /**
  * The API version this code is written against, pinned per request. It sets
- * the shape of Stripe's answers to these calls and nothing else: a webhook
- * event arrives in the version of the endpoint Stripe delivers it to, fixed
- * when that endpoint was created (wiki/cire/stripe-webhooks.md §API version).
+ * which parameters these calls may send and the shape of Stripe's answers to
+ * them. It does not set the version of any webhook event: an event arrives in
+ * its endpoint's version, or the account's default for an endpoint created
+ * without one (wiki/cire/stripe-webhooks.md §API version).
  */
 export const STRIPE_API_VERSION = "2026-08-26.dahlia";
 
