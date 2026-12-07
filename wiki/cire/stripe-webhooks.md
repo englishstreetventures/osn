@@ -8,7 +8,7 @@ related:
   - "[[cire-registry]]"
   - "[[cire-entitlements]]"
   - "[[subprocessors]]"
-last-reviewed: 2026-11-27
+last-reviewed: 2026-12-07
 ---
 
 # Stripe webhooks (cire-api)
@@ -63,6 +63,63 @@ Dashboard. `Settings → Developers` does not hold it.
 
 ---
 
+## API version
+
+cire-api pins `2026-08-26.dahlia` on every call it makes (`STRIPE_API_VERSION`
+in [`cire/api/src/services/stripe.ts`](../../cire/api/src/services/stripe.ts)).
+That shapes Stripe's answers to those calls and nothing else. An event arrives
+in the API version of the endpoint Stripe delivers it to, fixed when the
+endpoint was created; Stripe does not let it change after that
+([Stripe: webhook versioning](https://docs.stripe.com/webhooks/versioning)).
+
+The two handlers read the same event types, fields and refusal codes in every
+version from `2025-03-31.basil` through `2026-08-26.dahlia`, so an endpoint on
+any of them works. Versions after dahlia are not checked. Create new endpoints
+at the pinned version:
+
+- In Workbench, **Create new destination** asks for an API version first.
+  Choose `2026-08-26.dahlia` when it is offered.
+- Otherwise use the API, which takes any version, through the Stripe CLI
+  signed in to that tier's account (`stripe login`; it makes sandbox requests
+  for dev, and `--live` ones for production). `connect=true` makes the Connect
+  endpoint; leave it out for the platform one. Add one `enabled_events[]` per
+  event in that endpoint's table below:
+
+  ```bash
+  stripe post /v1/webhook_endpoints --live \
+    -d url=https://api.cireweddings.com/api/stripe/webhook \
+    -d connect=true \
+    -d api_version=2026-08-26.dahlia \
+    -d "enabled_events[]=account.updated"
+  ```
+
+  The answer carries the endpoint's signing secret as `secret`, and Stripe
+  returns it only this once.
+
+To see which version an endpoint is on, open it in Workbench, or run
+`stripe get /v1/webhook_endpoints` (with `--live` for production) and read
+each one's `url` and `api_version`.
+
+To move an endpoint to another version, create a new one at the same URL and
+version you want, set its secret on the tier and deploy (as step 5 of its
+Recreate section says), then delete the old endpoint. Until the deploy, the
+new endpoint's deliveries fail their signature check and Stripe retries them;
+after it, the old one's do. Each event goes to both, and every handler already
+takes a repeat, since Stripe delivers each event at least once, so none is lost
+as long as the old endpoint goes only after the deploy, inside the retry
+window.
+
+The nightly Stripe test-mode run needs its sandbox's default version to equal
+the pin ([[testing-patterns#A gift against Stripe's test mode]]).
+
+**Before moving the pin past dahlia**, read Stripe's changelog for every
+version in between, as for this one. `2026-09-30.endive` removes
+`payment_method_types` from Checkout Sessions, which
+`createPlatformCheckoutSession` sends to keep upgrades card-only, so that call
+has to change first.
+
+---
+
 ## Recreate — the Connect endpoint (gifts)
 
 Needed for the registry's card contributions. Without its secret cire-api
@@ -73,7 +130,8 @@ A couple's Connect capabilities then change only when the portal's refresh
 reads them, and a revoked account is never noticed. With the secret set but
 the endpoint missing at Stripe, gifts are offered and each stays `pending`.
 
-1. Workbench → Webhooks → **Create new destination**.
+1. Workbench → Webhooks → **Create new destination**, at the API version
+   cire-api pins ([[#API version]]).
 2. URL:
    - dev — `https://api.cire.<DEV_DOMAIN>/api/stripe/webhook`, the dev cire-api host derived from the `dev` Environment's `DEV_DOMAIN` ([[infrastructure-as-code#Dev hosts]]); every dev stack run prints it in its summary as `stripe_webhook_url`
    - production — `https://api.cireweddings.com/api/stripe/webhook`
@@ -191,7 +249,8 @@ upgrades are not available — and, where `STRIPE_SECRET_KEY` and a
 set without STRIPE_PLATFORM_WEBHOOK_SECRET` when it builds the app. With the
 secret set but the endpoint missing at Stripe, a paid purchase stays `pending`.
 
-1. Workbench → Webhooks → **Create new destination**.
+1. Workbench → Webhooks → **Create new destination**, at the API version
+   cire-api pins ([[#API version]]).
 2. URL:
    - dev — `https://api.cire.<DEV_DOMAIN>/api/stripe/platform-webhook` (`stripe_platform_webhook_url` in the run summary)
    - production — `https://api.cireweddings.com/api/stripe/platform-webhook`
