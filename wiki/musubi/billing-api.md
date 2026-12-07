@@ -19,7 +19,8 @@ related:
   - "[[retention]]"
   - "[[subprocessors]]"
   - "[[metrics]]"
-last-reviewed: 2026-12-05
+  - "[[cire-vendors]]"
+last-reviewed: 2026-12-08
 ---
 
 # The billing Worker
@@ -57,14 +58,32 @@ Every call answers `{ ok: true, ... }` or `{ ok: false, error }` and never
 throws. `error` is one of `invalid_ref`, `unknown_feature`, `unknown_plan`,
 `checkout_disabled`, `currency_refused`, `return_url_refused`,
 `already_subscribed`, `checkout_in_flight`, `plan_unavailable`,
-`no_billing_customer` and `unavailable`. A product treats `unavailable`, and a
-binding call that fails outright, as "no": an outage drops a vendor to free and
-never opens paid tools to a free one.
+`no_billing_customer` and `unavailable`. A product never opens paid tools on
+`unavailable`, or on a binding call that fails outright: an outage drops a
+vendor to free for them. Where "free" would cost a paying vendor something
+else, the product decides; Cire's enquiry routing treats it as a subscriber
+([[#Consumers]]).
 
 Every call that takes a reference decodes it first, so a malformed one is
 refused before any read. `checkout` then refuses, before Stripe is called and before any row is
 written: while `BILLING_CHECKOUT_ENABLED` is not exactly `true`; for any
 currency but AUD or INR; for a return URL off `BILLING_RETURN_ORIGINS`.
+
+## Consumers
+
+**Cire.** cire-api binds `BillingService` as `BILLING` on dev and on every
+investigation stage (`cireDeclaration` in
+[`cire/infra/src/declaration.ts`](../../cire/infra/src/declaration.ts)); no
+production cire stack binds it. The binding names the Worker by its logical id
+in the musubi stack, so a cire plan on a stage the musubi stack has not
+deployed fails: an investigation stage of cire needs musubi deployed on the
+same stage first, and the dev binding needs the musubi dev stack to have
+deployed `BillingApi`. cire-api builds each reference from its
+`OSN_ISSUER_URL`'s origin and a listing's `owner_org_id`, calls `check`,
+`status`, `checkout`, `portal` and `catalogue`, and bounds each call at
+3 seconds. It does not call `forget`. What it does with the answers — the
+vendor billing routes and the enquiry gate — is in
+[[cire-vendors#Vendor billing]].
 
 ## Erasure
 
