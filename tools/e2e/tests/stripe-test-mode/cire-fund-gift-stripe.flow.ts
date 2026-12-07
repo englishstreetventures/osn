@@ -217,6 +217,13 @@ test(FLOW, async ({ page, browser, flow }) => {
     );
     flow.check("guest: the browser opens Stripe's Checkout page", true, handedOff.document < 400);
     flow.check("stripe: Stripe's Checkout page loads the session", 200, handedOff.init);
+    // Before paying: a page asking for anything but the gift is not paid, and
+    // a refused confirm below has this recorded beside it.
+    flow.check(
+      "stripe: the page asks for the amount given, from the wedding's currency",
+      `${GIFT.amountMinor} aud`,
+      handedOff.due?.integration ?? "absent",
+    );
     flow.check(
       "guest: the page sends the amount, the fund, the name and the note",
       `${GIFT.amountMinor}/true/${GIFT.name}/${GIFT.note}`,
@@ -348,21 +355,23 @@ test(FLOW, async ({ page, browser, flow }) => {
             },
           },
         );
+        // A refusal also names the amount sent and the amount due in the
+        // page's state as read above, so a read that disagrees with `init`
+        // shows in the check.
+        const read = checkoutPageDue(state.body)?.amount ?? "no total_summary.due";
         return {
           state: state.status,
           method: method.status,
-          confirm: `${confirm.status} ${stripeRefusal(confirm.body)}`,
+          confirm:
+            confirm.status === 200
+              ? `200 ${stripeRefusal(confirm.body)}`
+              : `${confirm.status} ${stripeRefusal(confirm.body)} (sent ${due.amount}; the page's state reads ${read})`,
         };
       },
     );
     flow.check("stripe: the Checkout page's state reads", 200, payment.state);
     flow.check("stripe: the test card becomes a payment method", 200, payment.method);
     flow.check("stripe: the session is paid", "200 none", payment.confirm);
-    flow.check(
-      "stripe: the page asked for the amount given, from the wedding's currency",
-      `${GIFT.amountMinor} aud`,
-      handedOff.due?.integration ?? "absent",
-    );
 
     const event = await flow.step(
       "stripe: Stripe signs checkout.session.completed, and stripe listen forwards it",

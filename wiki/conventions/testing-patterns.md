@@ -245,7 +245,7 @@ It reads two values, from the `stripe-test-mode` GitHub Environment in CI and fr
 | `STRIPE_TEST_SECRET_KEY` | Environment secret | The sandbox's test-mode key: `sk_test_` (or `rk_test_`, untested) followed by letters and digits, nothing around it |
 | `STRIPE_TEST_CONNECTED_ACCOUNT` | Environment variable | The sandbox's Australian connected account, `acct_…`, that can take card charges and settles in AUD |
 
-The flow's last check needs the sandbox's default API version to be the one cire-api pins on its requests (`STRIPE_API_VERSION`, `2025-03-31.basil`, in [`cire/api/src/services/stripe.ts`](../../cire/api/src/services/stripe.ts)): `stripe listen` delivers events in the sandbox's default version, which its `Ready!` line in `logs/stripe-listen.log` names, and has no flag to ask for another. The sandbox the nightly job runs against defaults to `2026-08-26.dahlia`, so that check fails until the two agree (englishstreetventures/osn#2382).
+The flow's check `stripe: the event is in the API version cire-api pins` needs the sandbox's default API version to be the one cire-api pins on its requests (`STRIPE_API_VERSION`, `2025-03-31.basil`, in [`cire/api/src/services/stripe.ts`](../../cire/api/src/services/stripe.ts)): `stripe listen` delivers events in the sandbox's default version, which its `Ready!` line in `logs/stripe-listen.log` names, and has no flag to ask for another. The sandbox the nightly job runs against defaults to `2026-08-26.dahlia`, so that check fails until the two agree (englishstreetventures/osn#2382).
 
 *Measured 2026-12-07 — the `Ready!` line of `logs/stripe-listen.log` in that day's `E2E Stripe test mode` artifacts*
 
