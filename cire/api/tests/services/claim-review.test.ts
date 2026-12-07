@@ -1055,6 +1055,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     });
     const mail = delivery();
     const zap = fakeZap();
+    const emailed = await handedTo("email");
 
     const logs = await captureLogs(async () => {
       await sweepWith(db, zap.client, {
@@ -1065,6 +1066,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
         emailOnly: mail.emailOnly,
       });
     });
+    expect(await handedTo("email")).toBe(emailed);
     expect(enquiry(db, paid!).zapChatId).toBe("chat_1");
     expect(enquiry(db, free!)).toMatchObject({
       routing: "thread",
