@@ -5,10 +5,14 @@
  * sign back in with the passkey (a rate-limited try first), keep the session
  * across a reload, add a second profile from the account menu's "Add a
  * profile" and switch to it and back from the same menu, keep the shell when the profile list or a page
- * fails to load, add and remove an authenticator app behind passkey step-ups,
- * keep the session past its access token's expiry, list the connected apps
- * (then authorise Pulse through the API and revoke it there), sign the
- * page out — and say so — when the issuer refuses to renew it, sign out a
+ * fails to load, add an authenticator app behind a passkey step-up and remove
+ * it behind a step-up with the app's own code, keep the session past its
+ * access token's expiry, list the connected apps (then authorise Pulse
+ * through the API and revoke it there), approve a phone's cross-device
+ * sign-in through the API, sign the page out — and say so — when the issuer
+ * refuses to renew it; signed in again, sign the phone out from its row in
+ * Settings' sessions and every other device after it, and acknowledge the
+ * security banner's events behind a passkey step-up; sign out a
  * reload that has no cookie, sign in to Pulse through Musubi's `/authorize` —
  * the profile picker, with none chosen until a pick, then consent, Change
  * back to the picker for the other profile, and Allow as it, busy while its
@@ -67,7 +71,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Request, Response, Route } from "@playwright/test";
+import { devices, type Locator, type Request, type Response, type Route } from "@playwright/test";
 
 import {
   DB_FILES,
@@ -124,6 +128,13 @@ import {
 const ada = PEOPLE.musubi;
 /** The profile Settings adds to Ada's account part-way through. */
 const second = MUSUBI_SECOND_PROFILE;
+
+/**
+ * The device name osn-api gives a session begun from a Pixel 7's browser
+ * (`deriveUaLabel`, `osn/api/src/lib/ua-label.ts`): the phone that signs in
+ * through a cross-device request.
+ */
+const PHONE = "Chrome on Android";
 
 /** Where `@osn/client` keeps the stored account: never a token. */
 const ACCOUNT_KEY = "@osn/client:account_session";
@@ -1031,9 +1042,10 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     /^Chrome on (Linux|macOS|Windows)$/.test(passkeyName),
   );
 
-  // Each step-up below is a passkey assertion the virtual authenticator
-  // answers. The code is computed from the setup key the page shows, on the
-  // suite clock the servers run on.
+  // The enrolment's step-up is a passkey assertion the virtual authenticator
+  // answers; the removal's is a code from the app itself. Each code is
+  // computed from the setup key the page shows, on the suite clock the
+  // servers run on.
   // The step-up's first begin is never answered: the page clock is moved
   // past the client's deadline, and the step-up then passes on the next try.
   // The enrolment's confirm is held until the button that started it has
@@ -1236,11 +1248,25 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     page.waitForResponse(
       (response) => response.url() === url && response.request().method() === "GET",
     );
+  // The app authorises its own removal. The sheet offers it once its own read
+  // of `/totp/status` has landed, and its code is the next step's, since the
+  // enrolment spent this one.
+  await flow.step("remove the authenticator app: step up with its code", async () => {
+    await removal.getByRole("button", { name: "Use your authenticator app" }).click();
+    // The code's first box takes focus as it mounts; typing before that loses
+    // the first digits to the move.
+    const firstDigit = removal.getByRole("textbox", {
+      name: "Code from your authenticator app Digit 1",
+    });
+    await expect(firstDigit).toBeFocused();
+    await firstDigit.pressSequentially(totpCode(secret, 1));
+  });
   await flow.step("remove the authenticator app", async () => {
     // The write reads the three factors again; each is waited for here, so no
-    // later step's hold or count meets one of them.
+    // later step's hold or count meets one of them. Armed after the sheet's
+    // own status read, which the factor above waited for.
     const reread = Promise.all(factorReads.map(answered));
-    await removal.getByRole("button", { name: "Use passkey" }).click();
+    await removal.getByRole("button", { name: "Confirm" }).click();
     await expect(page.getByRole("button", { name: "Add an authenticator app" })).toBeVisible();
     await reread;
     // Leave the Security tab, so the next step's visit mounts its views again.
@@ -1248,9 +1274,14 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   });
   flow.check("the authenticator app was removed", true, flow.saw("DELETE osn-api /totp 200"));
   flow.check(
-    "each step-up passed with the passkey",
-    2,
+    "the enrolment's step-up passed with the passkey",
+    1,
     flow.count("POST osn-api /step-up/passkey/complete 200"),
+  );
+  flow.check(
+    "the removal's step-up passed with the authenticator app",
+    1,
+    flow.count("POST osn-api /step-up/totp/complete 200"),
   );
 
   // Musubi's page cache holds the tab (`musubi/social/src/lib/security-data.ts`).
@@ -1545,9 +1576,18 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     expect(location.startsWith(`${PULSE_OIDC.redirectUri}?`), location).toBe(true);
     expect(new URL(location).searchParams.has("code"), location).toBe(true);
   });
+  // The page's own access token, read off the list's request, approves a phone's
+  // sign-in below: the token lives only in the page's memory, and a grant of
+  // its own would renew the session once more.
+  let pageBearer = "";
   await flow.step("Connected apps lists Pulse", async () => {
+    const listed = page.waitForRequest(
+      (request) =>
+        request.url() === `${ORIGINS.osnApi}/oidc/connections` && request.method() === "GET",
+    );
     await settingsTab("Profile").click();
     await settingsTab("Connected apps").click();
+    pageBearer = (await (await listed).headerValue("authorization")) ?? "";
     await expect(page.getByText("Pulse", { exact: true })).toBeVisible();
   });
   const pulseConnection = `${ORIGINS.osnApi}/oidc/connections/${PULSE_OIDC.clientId}`;
@@ -1602,6 +1642,89 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     1,
     flow.count(`DELETE osn-api /oidc/connections/${PULSE_OIDC.clientId} `),
   );
+
+  // A phone signs in with no passkey of its own: it asks osn-api for a
+  // cross-device sign-in, this browser approves it from its live session, and
+  // the phone's next poll gets a session of its own. No app starts this
+  // sign-in, so the flow drives it through the API, from a context that
+  // loads no page and so lists no profiles. The phone's session is the third
+  // the sessions list shows below, which signs it out from its own row, and
+  // its sign-in is an event the security banner names. osn-api's origin guard
+  // refuses a POST that names no `Origin`, so each call names Musubi's.
+  const crossDevicePhone = await browser.newContext({ userAgent: devices["Pixel 7"].userAgent });
+  const crossDevice = `${ORIGINS.osnApi}/login/cross-device`;
+  const fromMusubi = { origin: ORIGINS.musubi };
+  type Poll = { status: string; uaLabel?: string | null; profile?: { handle: string } };
+  const phonePoll = async (requestId: string, cdlSecret: string): Promise<Poll> => {
+    const url = `${crossDevice}/${requestId}/status`;
+    const response = await crossDevicePhone.request.post(url, {
+      headers: fromMusubi,
+      data: { secret: cdlSecret },
+    });
+    flow.recordRequest("POST", url, response.status());
+    expect(response.status(), "cross-device poll").toBe(200);
+    return (await response.json()) as Poll;
+  };
+  /**
+   * The phone renews its session with the cookie it holds: the status osn-api
+   * answers, and the error it names when it refuses.
+   */
+  const phoneGrant = async (): Promise<string> => {
+    const url = `${ORIGINS.osnApi}/token`;
+    const response = await crossDevicePhone.request.post(url, {
+      headers: fromMusubi,
+      form: { grant_type: "refresh_token" },
+    });
+    flow.recordRequest("POST", url, response.status());
+    const { error } = (await response.json()) as { error?: string };
+    return error === undefined ? `${response.status()}` : `${response.status()} ${error}`;
+  };
+  const asked = await flow.step("cross-device: the phone asks to sign in", async () => {
+    const url = `${crossDevice}/begin`;
+    const response = await crossDevicePhone.request.post(url, { headers: fromMusubi });
+    flow.recordRequest("POST", url, response.status());
+    expect(response.status(), "cross-device begin").toBe(200);
+    const begun = (await response.json()) as { requestId: string; cdlSecret: string };
+    return {
+      requestId: begun.requestId,
+      secret: begun.cdlSecret,
+      waiting: await phonePoll(begun.requestId, begun.cdlSecret),
+    };
+  });
+  flow.check(
+    "cross-device: the phone's poll waits, naming the phone",
+    `pending ${PHONE}`,
+    `${asked.waiting.status} ${asked.waiting.uaLabel}`,
+  );
+  const approval = await flow.step("cross-device: this browser approves the phone", async () => {
+    const url = `${crossDevice}/${asked.requestId}/approve`;
+    const response = await context.request.post(url, {
+      headers: { ...fromMusubi, authorization: pageBearer },
+      data: { secret: asked.secret },
+    });
+    flow.recordRequest("POST", url, response.status());
+    return response.status();
+  });
+  flow.check("cross-device: osn-api takes the approval from this browser", 200, approval);
+  const signedIn = await flow.step("cross-device: the phone's next poll signs it in", () =>
+    phonePoll(asked.requestId, asked.secret),
+  );
+  flow.check(
+    "cross-device: the phone signs in as the account's first profile",
+    `approved @${ada.handle}`,
+    `${signedIn.status} @${signedIn.profile?.handle}`,
+  );
+  flow.check(
+    "cross-device: the poll set the phone's session cookie",
+    true,
+    (await cookieNamed(crossDevicePhone, ORIGINS.osnApi, "osn_session")) !== undefined,
+  );
+  const pollAgain = await flow.step("cross-device: a second poll gets no session", () =>
+    phonePoll(asked.requestId, asked.secret),
+  );
+  flow.check("cross-device: the session is handed out once", "expired", pollAgain.status);
+  const phoneRenews = await flow.step("cross-device: the phone renews with its cookie", phoneGrant);
+  flow.check("cross-device: the phone's session renews", "200", phoneRenews);
 
   const refusedGrantsBefore = flow.count("POST osn-api /token 400");
   const sentBefore = sum(securityGets());
@@ -1671,7 +1794,12 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
 
   // The session list osn-api answers once signed in again, read for its
   // dates in the sessions step below.
-  type Listed = { isCurrent: boolean; signedInAt?: number; lastUsedAt: number | null };
+  type Listed = {
+    isCurrent: boolean;
+    uaLabel: string | null;
+    signedInAt?: number;
+    lastUsedAt: number | null;
+  };
   let listed: Promise<{ sessions: Listed[] }> | undefined;
   const onSessionList = (response: Response) => {
     if (response.url() === securityReads[3] && response.request().method() === "GET") {
@@ -1724,17 +1852,25 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(page.getByRole("button", { name: `Rename ${newName}` })).toBeVisible();
   });
 
-  // Two sessions now: this sign-in's, and the one the refused renewal left on
-  // osn-api, since only the browser's cookie was cleared. Settings → Security
-  // lists them after Recovery codes, this device first, tagged and with no
-  // Sign out, the other with a Sign out named by its device. "Sign out
-  // everywhere else" asks in the confirm sheet, never the browser's own
-  // dialog, and the list osn-api answers after it holds this device alone. A
-  // row's own Sign out is held by `SessionsView.test.tsx` and
-  // `SecurityCache.test.tsx`: the account has no third session to spend on it.
+  // Three sessions now: this sign-in's; the one the refused renewal left on
+  // osn-api, since only the browser's cookie was cleared; and the phone's.
+  // Settings → Security lists them after Recovery codes, this device first,
+  // tagged and with no Sign out, each other row with a Sign out named by its
+  // device. The other two follow in osn-api's order, most recently used
+  // first, and their times can fall in one second, so each is found by its
+  // name. The phone's own Sign out asks nothing and signs only the phone out.
+  // "Sign out everywhere else" asks in the confirm sheet, never the browser's
+  // own dialog, and the list osn-api answers after it holds this device alone.
   const sessionsHeading = page.getByRole("heading", { name: "Active sessions" });
   const sessionsPanel = sessionsHeading.locator("xpath=../..");
   const sessionRows = sessionsPanel.getByRole("listitem");
+  // A filter reads its inner locator inside each row, so this one starts at
+  // the page, not the panel.
+  const phoneSignOut = page.getByRole("button", { name: `Sign out ${PHONE}`, exact: true });
+  const phoneRow = sessionRows.filter({ has: phoneSignOut });
+  const leftoverRow = sessionRows
+    .filter({ hasNotText: "This device" })
+    .filter({ hasNot: phoneSignOut });
   const browserDialogs: string[] = [];
   const onBrowserDialog = (dialog: { type: () => string; dismiss: () => Promise<void> }) => {
     browserDialogs.push(dialog.type());
@@ -1746,28 +1882,25 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   let otherDevice = "";
   let keptSignIn = false;
   let rowDates = "";
-  await flow.step("sessions: two, after Recovery codes, this device first", async () => {
-    await expect(sessionRows).toHaveCount(2);
+  await flow.step("sessions: three, after Recovery codes, this device first", async () => {
+    await expect(sessionRows).toHaveCount(3);
     page.off("response", onSessionList);
-    // The other device is the sign-in the refused renewal left, renewed once
-    // since it signed in: its sign-in time stays before that renewal.
-    const other = (await listed)?.sessions.find((s) => !s.isCurrent);
+    // The leftover is the sign-in the refused renewal left, renewed since it
+    // signed in: its sign-in time stays before those renewals.
+    const other = (await listed)?.sessions.find((s) => !s.isCurrent && s.uaLabel !== PHONE);
     keptSignIn =
       typeof other?.signedInAt === "number" &&
       other.lastUsedAt !== null &&
       other.signedInAt < other.lastUsedAt;
     // Each row's dates, the time of day written as {time}: the clocks tick in
     // real time, so the minutes differ from run to run.
-    const datesOf = async (row: number) =>
-      (
-        await sessionRows
-          .nth(row)
-          .getByText(/^(Signed in|Last used|Never used)/)
-          .allTextContents()
-      )
+    const datesOf = async (row: Locator) =>
+      (await row.getByText(/^(Signed in|Last used|Never used)/).allTextContents())
         .map((line) => line.replace(/\d{1,2}:\d{2}[\s\u202f]*[ap]\.?m\.?/gi, "{time}"))
         .join(" · ");
-    rowDates = `${await datesOf(0)} | ${await datesOf(1)}`;
+    rowDates = (await Promise.all([sessionRows.nth(0), leftoverRow, phoneRow].map(datesOf))).join(
+      " | ",
+    );
     sessionsAfterRecovery = await page
       .getByRole("heading", { name: "Recovery codes" })
       .evaluate(
@@ -1777,7 +1910,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       );
     firstRow = `${(await sessionRows.nth(0).textContent())?.includes("This device")} ${await sessionRows.nth(0).getByRole("button").count()}`;
     otherDevice = (
-      (await sessionRows.nth(1).getByRole("button").getAttribute("aria-label")) ?? ""
+      (await leftoverRow.getByRole("button").getAttribute("aria-label")) ?? ""
     ).replace(/^Sign out /, "");
   });
   flow.check("sessions: the list follows Recovery codes", true, sessionsAfterRecovery);
@@ -1789,10 +1922,73 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   flow.check(
     "sessions: each row says when it signed in and was last used, in days with the time",
-    "Signed in today at {time} · Last used today at {time} | Signed in today at {time} · Last used today at {time}",
+    [1, 2, 3].map(() => "Signed in today at {time} · Last used today at {time}").join(" | "),
     rowDates,
   );
   await sessionsSurfaces(flow, page, sessionsPanel);
+
+  // The phone's Sign out sends its handle at once. The write reads the list
+  // again, which is waited for here, so it cannot land inside "Sign out
+  // everywhere else" below.
+  let listedAfterPhone = "";
+  let headingFocused = false;
+  await flow.step("sessions: the phone's Sign out signs it out, asking nothing", async () => {
+    const signedOut = page.waitForResponse(
+      (response) =>
+        response.request().method() === "DELETE" &&
+        new URL(response.url()).pathname.startsWith("/sessions/"),
+    );
+    const reread = answered(securityReads[3]!);
+    await phoneRow.getByRole("button").click();
+    await signedOut;
+    const body = (await (await reread).json()) as { sessions?: Listed[] };
+    listedAfterPhone = (body.sessions ?? [])
+      .map((s) => (s.isCurrent ? "this device" : s.uaLabel === PHONE ? PHONE : "other"))
+      .toSorted()
+      .join(", ");
+    await expect(sessionRows).toHaveCount(2);
+    await expect(phoneRow).toHaveCount(0);
+    headingFocused = await sessionsHeading.evaluate((el) => el === document.activeElement);
+  });
+  flow.check(
+    "sessions: the phone's Sign out sent one DELETE",
+    1,
+    flow.count("DELETE osn-api /sessions/:id 200"),
+  );
+  flow.check(
+    "sessions: osn-api lists this device and the other after the phone's Sign out",
+    "other, this device",
+    listedAfterPhone,
+  );
+  flow.check(
+    "sessions: after the phone's Sign out, focus is on the list's heading",
+    true,
+    headingFocused,
+  );
+  flow.check(
+    "sessions: osn-api holds no session of the phone",
+    0,
+    queryOne<{ n: number }>(
+      DB_FILES.osn,
+      "SELECT COUNT(*) AS n FROM sessions WHERE ua_label = ? AND account_id = (SELECT account_id FROM users WHERE handle = ?)",
+      PHONE,
+      ada.handle,
+    )?.n ?? -1,
+  );
+  // The phone still sends a cookie, so the refusal is the session's end, not
+  // a missing cookie.
+  flow.check(
+    "cross-device: the phone, signed out, still holds its cookie",
+    true,
+    (await cookieNamed(crossDevicePhone, ORIGINS.osnApi, "osn_session")) !== undefined,
+  );
+  const phoneAfter = await flow.step("cross-device: the phone's cookie renews nothing", phoneGrant);
+  flow.check(
+    "cross-device: the phone, signed out, renews no session",
+    "400 invalid_grant",
+    phoneAfter,
+  );
+  await crossDevicePhone.close();
 
   const confirmSheet = page.getByRole("dialog", { name: "Sign out every other device?" });
   await flow.step(
@@ -1859,25 +2055,37 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   flow.check("sessions: no browser dialog asked anything", "", browserDialogs.join(", "));
 
-  // The authenticator added and removed above left two events unacknowledged.
-  // The banner gives each its own headline and links to Settings → Security,
-  // which the router opens in this tab.
+  // The account's events so far are all unacknowledged: its first passkey,
+  // the authenticator added and removed, the recovery codes and the phone's
+  // sign-in. The banner gives each its own headline and links to Settings →
+  // Security, which the router opens in this tab. No check reads the device
+  // line under a headline: it names a browser, which differs between the
+  // machines the suite runs on.
   const added = page.getByText("An authenticator app was added to your Musubi account", {
     exact: true,
   });
   const removedApp = page.getByText("The authenticator app on your Musubi account was removed", {
     exact: true,
   });
+  // The phone's headline is also the subject of the mail osn-api sends.
+  const newDeviceSubject = "A new device signed in to your Musubi account";
+  const newDevice = page.getByText(newDeviceSubject, { exact: true });
+  const headlines = page.getByTestId("security-event-headline");
   const securityLink = page.getByRole("link", { name: "your security settings" });
   let securityHref = "";
   await flow.step("the security banner names each event and links to Security", async () => {
     await settingsTab("Profile").click();
     await expect(added).toBeVisible();
     await expect(removedApp).toBeVisible();
+    await expect(newDevice).toBeVisible();
     await securityBannerSurfaces(flow, page, securityLink);
     securityHref = (await securityLink.getAttribute("href")) ?? "";
+    // The tab draws from the page cache at once and reads all four behind
+    // it; each is waited for, so the next step's wait meets none of them.
+    const tabReads = Promise.all(securityReads.map(answered));
     await securityLink.click();
     await expect(sessionsHeading).toBeVisible();
+    await tabReads;
   });
   flow.check(
     "security banner: its link goes to Settings → Security",
@@ -1889,6 +2097,56 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     "/settings#security",
     where(),
   );
+  flow.check("security banner: one headline for each event", 5, await headlines.count());
+
+  // Acknowledge puts every event away behind a step-up, here the passkey. The
+  // banner then reads the list again, and with none left the shell's
+  // recovery-code prompt reads the account's codes; both are waited for, so
+  // neither is in flight when the reload below clears the cookies.
+  const unacknowledged = () =>
+    queryOne<{ n: number }>(
+      DB_FILES.osn,
+      "SELECT COUNT(*) AS n FROM security_events WHERE acknowledged_at IS NULL AND account_id = (SELECT account_id FROM users WHERE handle = ?)",
+      ada.handle,
+    )?.n ?? -1;
+  const eventsList = `${ORIGINS.osnApi}/account/security-events`;
+  await flow.step("security banner: Acknowledge, behind a passkey step-up", async () => {
+    const listedAgain = answered(eventsList);
+    const codesRead = answered(securityReads[2]!);
+    await page.getByRole("button", { name: "Acknowledge" }).click();
+    await page
+      .getByRole("dialog", { name: "Confirm it's you" })
+      .getByRole("button", { name: "Use passkey" })
+      .click();
+    await listedAgain;
+    await codesRead;
+    await expect(headlines).toHaveCount(0);
+  });
+  flow.check(
+    "security banner: every event acknowledged once",
+    1,
+    flow.count("POST osn-api /account/security-events/ack-all 200"),
+  );
+  flow.check("security banner: osn-api holds no event unacknowledged", 0, unacknowledged());
+  flow.check(
+    "security banner: the events acknowledged, by kind",
+    "cross_device_login passkey_register recovery_code_generate totp_disabled totp_enrolled",
+    queryOne<{ kinds: string }>(
+      DB_FILES.osn,
+      `SELECT group_concat(kind, ' ') AS kinds FROM (
+         SELECT kind FROM security_events
+         WHERE acknowledged_at IS NOT NULL
+           AND account_id = (SELECT account_id FROM users WHERE handle = ?)
+         ORDER BY kind
+       )`,
+      ada.handle,
+    )?.kinds ?? "",
+  );
+  // osn-api also mails the account about the phone's sign-in.
+  const newDeviceMail = (await mailFor(ada.email, (m) => m.subject === newDeviceSubject)).filter(
+    (m) => m.subject === newDeviceSubject,
+  );
+  flow.check("cross-device: the account is mailed about the phone once", 1, newDeviceMail.length);
 
   const refusedBeforeReload = flow.count("POST osn-api /token 400");
   await flow.step(

@@ -1,6 +1,6 @@
 {
   "name": "@shared/email",
-  "version": "0.24.5",
+  "version": "0.24.6",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -26,6 +26,6 @@
   "devDependencies": {
     "@effect/vitest": "4.1.7",
     "@shared/typescript-config": "workspace:*",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }

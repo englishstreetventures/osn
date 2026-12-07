@@ -205,6 +205,82 @@ describe("cross-device login routes", () => {
     expect(body.status).toBe("rejected");
   });
 
+  it("reject returns 401 without access token, and the request stays pending", async () => {
+    const base = createTestLayer();
+    const { layer } = buildEmailCapture(base);
+    const app = createAuthRoutes(config, layer);
+
+    const beginRes = await app.handle(
+      new Request("http://localhost/login/cross-device/begin", { method: "POST" }),
+    );
+    const { requestId, cdlSecret: secret } = (await beginRes.json()) as {
+      requestId: string;
+      cdlSecret: string;
+    };
+
+    const rejectRes = await app.handle(
+      new Request(`http://localhost/login/cross-device/${requestId}/reject`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret }),
+      }),
+    );
+    expect(rejectRes.status).toBe(401);
+
+    const statusRes = await app.handle(
+      new Request(`http://localhost/login/cross-device/${requestId}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret }),
+      }),
+    );
+    const body = (await statusRes.json()) as { status: string };
+    expect(body.status).toBe("pending");
+  });
+
+  it("reject refuses a wrong secret with 400, and the request stays pending", async () => {
+    const base = createTestLayer();
+    const cap = buildEmailCapture(base);
+    const app = createAuthRoutes(config, cap.layer);
+
+    const accessToken = await registerAndGetAccessToken(
+      app,
+      cap,
+      "cdl-reject-secret@example.com",
+      "cdl_reject_secret",
+    );
+
+    const beginRes = await app.handle(
+      new Request("http://localhost/login/cross-device/begin", { method: "POST" }),
+    );
+    const { requestId, cdlSecret: secret } = (await beginRes.json()) as {
+      requestId: string;
+      cdlSecret: string;
+    };
+
+    const rejectRes = await app.handle(
+      new Request(`http://localhost/login/cross-device/${requestId}/reject`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${accessToken}`,
+        },
+        body: JSON.stringify({ secret: "0".repeat(64) }),
+      }),
+    );
+    expect(rejectRes.status).toBe(400);
+
+    const statusRes = await app.handle(
+      new Request(`http://localhost/login/cross-device/${requestId}/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ secret }),
+      }),
+    );
+    const body = (await statusRes.json()) as { status: string };
+    expect(body.status).toBe("pending");
+  });
+
   it("rate limits begin endpoint", async () => {
     const base = createTestLayer();
     const { layer } = buildEmailCapture(base);

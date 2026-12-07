@@ -1,5 +1,11 @@
 # @cire/db
 
+## 0.45.14
+
+### Patch Changes
+
+- a324a9a: Comments only. They now say that a guest may pay a gift in their own currency through Stripe's Adaptive Pricing, which cire does not turn off, and that the gift is still priced, settled and recorded in the wedding's currency, with no rate on the couple's side. No code path changes.
+
 ## 0.45.13
 
 ### Patch Changes

@@ -38,7 +38,7 @@ describe("skill files that routers open by path", () => {
 });
 
 describe("modern-web-guidance routing", () => {
-  const PINNED = "DISABLE_TELEMETRY=1 npx -y modern-web-guidance@1.0.1";
+  const PINNED = "DISABLE_TELEMETRY=1 npx -y modern-web-guidance@1.0.2";
 
   test("the design-system row holds the pinned, telemetry-off command", () => {
     const text = readFileSync(join(ROOT, ".claude/skills/design-system/SKILL.md"), "utf8");
@@ -68,6 +68,7 @@ describe("modern-web-guidance CLI matches the installed skill", () => {
   // release's bundled skill-version.txt says that version.
   const REVIEWED: Record<string, string> = {
     "1.0.1": "2026_11_10-47b4c80e",
+    "1.0.2": "2026_11_16-268fb9ea",
   };
 
   test("the pinned CLI release bundles the guides the installed skill names", () => {

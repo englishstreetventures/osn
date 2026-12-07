@@ -1,5 +1,33 @@
 # @tools/e2e
 
+## 0.0.161
+
+### Patch Changes
+
+- Updated dependencies [895adb0]
+  - @pulse/db@0.20.30
+
+## 0.0.160
+
+### Patch Changes
+
+- 15894a1: The `musubi-passkey` flow now reaches four identity areas no flow reached. A phone signs in through a cross-device request this browser approves over the API, and once the page is signed in again its row's Sign out in Settings signs it out, after which its cookie renews nothing. The security banner's Acknowledge puts every event away behind a passkey step-up, and osn-api mails the account about the phone. The authenticator app authorises its own removal with its next code. `totpCode` takes how many steps ahead to compute.
+
+## 0.0.159
+
+### Patch Changes
+
+- Updated dependencies [bd38f01]
+  - @osn/db@0.32.3
+  - @pulse/db@0.20.29
+  - @shared/dev-urls@0.2.3
+
+## 0.0.158
+
+### Patch Changes
+
+- bca6b44: The Stripe test-mode run calls Stripe in `2026-08-26.dahlia`, cire-api's new pin, and its check `stripe: the event is in the API version cire-api pins` expects that version, the default of the sandbox the nightly job runs against.
+
 ## 0.0.157
 
 ### Patch Changes

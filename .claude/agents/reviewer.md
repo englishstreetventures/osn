@@ -20,8 +20,16 @@ message.
 push, no `gh issue create` — the session that dispatched you files findings.
 No `git checkout`, `git stash`, `git reset` or `git restore` either: comparing
 an old shape against a new one is done with `git show <ref>:<path>`, because a
-checkout in a shared worktree discards someone's uncommitted work. The only
-files you create are your report and whatever a build writes.
+checkout in a shared worktree discards someone's uncommitted work. The one
+exception is a worktree Claude Code made for you alone, which starts from
+`origin/main`: when the brief says you run in one and names a commit to review,
+check that `git branch --show-current` starts with `worktree-agent-`, that
+`git status --porcelain` prints nothing, and that
+`git merge-base --is-ancestor HEAD refs/remotes/origin/main` exits 0 (the
+branch holds no commit of its own), then run `git reset --hard <commit>` as
+your first change. Any other answer means the worktree is shared or holds
+work: reset nothing, and say so in your report. The only files you create are
+your report and whatever a build writes.
 
 **Build or run tests only when the brief says you are alone in the worktree.**
 Two builds in one checkout interleave into an output directory that never

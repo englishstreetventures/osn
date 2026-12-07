@@ -1,5 +1,39 @@
 # @cire/api
 
+## 0.68.4
+
+### Patch Changes
+
+- bd38f01: Bump dependencies past their waiting period: vitest 5.1.2, wrangler 4.164.0 with @cloudflare/vite-plugin 1.70.1, jose 6.2.19, @growthbook/growthbook 2.2.0, @tanstack/solid-virtual 3.13.59, lucide-solid 1.77.0, and the OpenTelemetry exporters and sdk-logs 0.223.2.
+- Updated dependencies [bd38f01]
+  - @cire/envelope@0.1.8
+  - @cire/invite-designs@0.2.14
+  - @shared/crypto@0.17.14
+  - @shared/db-utils@0.12.1
+  - @shared/email@0.24.6
+  - @shared/feature-flags@0.3.19
+  - @shared/legal@0.2.2
+  - @shared/observability@0.28.3
+  - @shared/osn-auth-client@0.8.14
+  - @shared/rate-limit@0.4.3
+  - @shared/realtime@0.2.36
+  - @shared/turnstile@0.2.45
+  - @cire/theme@0.3.11
+
+## 0.68.3
+
+### Patch Changes
+
+- bca6b44: cire-api sends `Stripe-Version: 2026-08-26.dahlia` on every Stripe call, in place of `2025-03-31.basil`. No response field, request parameter or refusal code cire-api uses changes between the two versions, so no request, schema or handler changes with it. Webhook events do not follow this header: each arrives in its endpoint's version, or the account's default for an endpoint created without one, and the handlers read the same fields in basil, clover and dahlia.
+
+## 0.68.2
+
+### Patch Changes
+
+- a324a9a: Comments only. They now say that a guest may pay a gift in their own currency through Stripe's Adaptive Pricing, which cire does not turn off, and that the gift is still priced, settled and recorded in the wedding's currency, with no rate on the couple's side. No code path changes.
+- Updated dependencies [a324a9a]
+  - @cire/db@0.45.14
+
 ## 0.68.1
 
 ### Patch Changes

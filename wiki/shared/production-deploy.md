@@ -17,7 +17,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-08
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -73,6 +73,29 @@ cire-api and zap-api are all Workers). No stack uploads a production secret (§5
 > guest linking — now runs through the OIDC redirect**, not a local passkey ceremony.
 > Bearer-token verification is unaffected. Full reasoning + cutover order in
 > **[[musubi-identity-migration]]**; the client registration and its secret are §3.5.
+
+## How a production move cuts over
+
+A production move — a domain, an API, a migrator — cuts straight over while
+traffic is this low: no dual run, no resource-by-resource rollout, and no
+rehearsal for its own sake. A first release that fails is fixed forward, and a
+short outage is acceptable. The owner set this on 2026-11-12: "we got very
+little traffic right now so don't worry too much about doing the safe
+transition. We just gotta cut to the alchemy stacks, you did well with the
+cautiousness we just don't need it right now". Raise it with the owner again
+once traffic grows.
+
+Two things never relax, because they are data, not traffic, and no fix forward
+brings them back:
+
+- No stack and no agent creates, replaces or deletes a production database or
+  bucket: the owner creates one by hand (§2.4), and a stack adopts each under
+  its live name ([[infrastructure-as-code#Production API Workers and storage]]).
+  Never delete a Durable Object class either, since that deletes the data its
+  objects hold.
+- Never delete or overwrite a live secret that has no other copy (§5.9).
+
+The production approvals stay as they are (§5.5).
 
 ---
 
@@ -843,7 +866,7 @@ The registry's card contributions. **Both this and §3.9 are needed**, and they 
 **One-time, in the Stripe dashboard:**
 
 1. Enable **Connect** on the platform account and complete the platform profile, or Stripe will not mint the Express accounts `POST …/registry/stripe/session` asks for.
-2. Add a webhook endpoint at `https://api.cireweddings.com/api/stripe/webhook`, scoped to **connected accounts**, subscribed to the nine events [[stripe-webhooks]] lists (`account.updated`, `account.application.deauthorized`, and the seven gift events). An account-scoped endpoint here hears nothing a couple's account does.
+2. Add a webhook endpoint at `https://api.cireweddings.com/api/stripe/webhook`, at the API version cire-api pins ([[stripe-webhooks#API version]]), scoped to **connected accounts**, subscribed to the nine events [[stripe-webhooks]] lists (`account.updated`, `account.application.deauthorized`, and the seven gift events). An account-scoped endpoint here hears nothing a couple's account does.
 
 **Then:**
 
@@ -872,7 +895,7 @@ Separate from the Connect integration in §3.8, and the two must not be confused
 **One-time, in the Stripe dashboard:**
 
 1. Create one product per paid plan tier — **Gold** and **Crimson** — each with a one-off **Price**, plus a **second Price on Crimson** for a wedding upgrading from Gold. Use **test-mode** Prices for the dev tier and **live-mode** ones for production: a test id in production fails at checkout.
-2. Add a **second webhook endpoint** pointed at `https://api.cireweddings.com/api/stripe/platform-webhook`, scoped to the **platform account** (not Connect), subscribed to `checkout.session.completed`, `checkout.session.expired` and `checkout.session.async_payment_failed`. Copy its signing secret — it is **not** the same as the Connect endpoint's.
+2. Add a **second webhook endpoint** pointed at `https://api.cireweddings.com/api/stripe/platform-webhook`, at the same API version, scoped to the **platform account** (not Connect), subscribed to the four events [[stripe-webhooks]] lists: `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_failed` and `refund.failed`. Copy its signing secret — it is **not** the same as the Connect endpoint's.
 
 **Then:**
 

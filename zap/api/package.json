@@ -1,6 +1,6 @@
 {
   "name": "@zap/api",
-  "version": "0.12.10",
+  "version": "0.12.11",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -47,9 +47,9 @@
     "@effect/vitest": "4.1.7",
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
-    "jose": "6.2.18",
+    "jose": "6.2.19",
     "miniflare": "^4.20260730.0",
-    "vitest": "5.1.0",
-    "wrangler": "4.160.0"
+    "vitest": "5.1.2",
+    "wrangler": "4.164.0"
   }
 }
