@@ -13,6 +13,8 @@ vi.mock("@shared/crypto", () => ({
   getOrCreateArcToken: vi.fn().mockResolvedValue("test-arc-token"),
 }));
 
+import { generateArcKeyPair } from "@shared/crypto";
+
 import {
   areConnected,
   GraphBridgeError,
@@ -121,9 +123,11 @@ describe("osn-api origin", () => {
       stubEnvs(tier);
       vi.stubEnv("OSN_API_URL", "http://osn.plaintext.test");
       vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
+      vi.mocked(generateArcKeyPair).mockClear();
       const spy = vi.spyOn(globalThis, "fetch");
       await expect(registerWithOsnApi()).rejects.toThrow("must use https://");
       expect(spy).not.toHaveBeenCalled();
+      expect(generateArcKeyPair).not.toHaveBeenCalled();
     },
   );
 
@@ -151,6 +155,39 @@ describe("osn-api origin", () => {
     expect(spy.mock.calls[0]![0]).toBe(
       "https://osn.deployed.test/graph/internal/connection-status?viewerId=usr_alice&targetId=usr_bob",
     );
+  });
+});
+
+// ── redirects ───────────────────────────────────────────────────────────────
+
+// The credential goes to the configured origin and nowhere else: a redirect,
+// to `http://` or anywhere, comes back as its 3xx status and fails the call.
+describe("a redirect from osn-api", () => {
+  function redirectOnce() {
+    return vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(null, {
+        status: 302,
+        headers: { location: "http://osn.plaintext.test/elsewhere" },
+      }),
+    );
+  }
+
+  it("is not followed by areConnected, which fails closed", async () => {
+    vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
+    const spy = redirectOnce();
+    const err = await Effect.runPromise(Effect.flip(areConnected("usr_alice", "usr_bob")));
+    expect(err).toBeInstanceOf(GraphBridgeError);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
+  });
+
+  it("is not followed by registerWithOsnApi, which throws", async () => {
+    vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
+    const spy = redirectOnce();
+    await expect(registerWithOsnApi()).rejects.toThrow("HTTP 302");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
   });
 });
 

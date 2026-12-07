@@ -44,9 +44,9 @@ function isLocalEnv(): boolean {
  *
  * Throws for an origin that is not `https:` outside local development
  * (`isLocalEnv`), so neither an ARC token nor `INTERNAL_SERVICE_SECRET` crosses
- * in the clear. The caller's own error type carries the throw: `areConnected`
- * fails with `GraphBridgeError`, and `registerWithOsnApi` rejects before its
- * request.
+ * in the clear; neither call follows a redirect, so neither leaves this origin.
+ * The caller's own error type carries the throw: `areConnected` fails with
+ * `GraphBridgeError`, and `registerWithOsnApi` rejects before it makes a key.
  */
 function getOsnApiUrl(): string {
   const url = process.env.OSN_API_URL ?? "http://localhost:4000";
@@ -119,9 +119,9 @@ async function arcAuthHeader(): Promise<string> {
  * Registers the current public key with osn/api so its ARC tokens verify.
  * Returns `false` when `INTERNAL_SERVICE_SECRET` is unset in local development
  * (`isLocalEnv`; the caller logs a warning and boots anyway). Outside it, an
- * unset secret or an origin that is not `https:` throws before any request,
- * so a misconfigured deploy is caught at boot rather than on the first S2S
- * call.
+ * unset secret or an origin that is not `https:` throws before a key is made
+ * or a request sent, so a misconfigured deploy is caught at boot rather than
+ * on the first S2S call.
  */
 export async function registerWithOsnApi(): Promise<boolean> {
   // Stable pre-distributed key: nothing to self-register — the public key is
@@ -136,14 +136,16 @@ export async function registerWithOsnApi(): Promise<boolean> {
     );
   }
 
+  const osnApiUrl = getOsnApiUrl();
   const pair = await generateArcKeyPair();
   const keyId = crypto.randomUUID();
   _keyInitPromise = Promise.resolve({ privateKey: pair.privateKey, keyId });
 
   const publicKeyJwk = await exportKeyToJwk(pair.publicKey);
-  const res = await fetch(`${getOsnApiUrl()}/graph/internal/register-service`, {
+  const res = await fetch(`${osnApiUrl}/graph/internal/register-service`, {
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
+    redirect: "manual",
     body: JSON.stringify({
       serviceId: "zap-api",
       keyId,
@@ -184,7 +186,7 @@ export const areConnected = (
           });
           const res = await fetch(
             `${getOsnApiUrl()}/graph/internal/connection-status?${qs.toString()}`,
-            { headers: { authorization: await arcAuthHeader() } },
+            { headers: { authorization: await arcAuthHeader() }, redirect: "manual" },
           );
           if (!res.ok) {
             throw new Error(`OSN API GET /graph/internal/connection-status returned ${res.status}`);

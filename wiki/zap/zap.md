@@ -150,9 +150,11 @@ add-member) when the two share a permitted OSN social-graph relationship.
   before any request leaves. Local means `ZAP_ENV ?? OSN_ENV` is unset or
   `local`, as `isNonLocalEnv` in `zap/api/src/lib/cors-config.ts` reads the
   tier, and `NODE_ENV` is not `production`. A deployed Worker is never local:
-  the zap stack's Alchemy bundle compiles `NODE_ENV` in as `production`, as
-  `wrangler deploy` does when the shell sets none. The Bun host
-  (`src/local.ts`) is local unless a tier var names another tier. A refused
+  the zap stack's Alchemy bundle compiles `NODE_ENV` in as `production`
+  (K10 in `zap/infra/tests/bundle.test.ts` checks it), as `wrangler deploy`
+  does when the shell sets none. The Bun host (`src/local.ts`) is local
+  unless a tier var names another tier. Neither call follows a redirect, so
+  the credential goes to that origin alone. A refused or redirected
   `connection-status` call fails consent closed, as an unreachable graph does
   (next point).
 - `zap/api/src/services/consent.ts` wraps that bridge in `checkConsent`, which
