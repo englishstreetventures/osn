@@ -33,6 +33,7 @@ import { notifyAppJoined, notifyAppLeft } from "../../src/lib/osn-bridge";
 import { metricPulseEnrollmentNotice } from "../../src/metrics";
 import * as accountErasure from "../../src/services/accountErasure";
 import {
+  askLeft,
   ENROLLMENT_NOTICE_SETTLE_SECONDS as SETTLE,
   ENROLLMENT_NOTICE_TIMEOUT_SECONDS as TIMEOUT,
   runEnrollmentNoticeSweep,
@@ -190,6 +191,54 @@ describe("sendPendingEnrollmentNotice", () => {
       // A settled ask is not sent again.
       yield* sendPendingEnrollmentNotice("acc_young");
       expect(notifyAppJoined).toHaveBeenCalledTimes(2);
+
+      // The call's start counts, not its answer: one that starts 5 s short of
+      // SETTLE and answers 6 s later does not settle.
+      yield* seed({ accountId: "acc_edge", state: "joined", requestedAt: T0 });
+      vi.mocked(notifyAppJoined).mockImplementation(() =>
+        TestClock.adjust("6 seconds").pipe(Effect.as({ enrolled: true })),
+      );
+      yield* at(T0 + SETTLE - 5);
+      yield* sendPendingEnrollmentNotice("acc_edge");
+      expect(notifyAppJoined).toHaveBeenLastCalledWith("acc_edge");
+      expect((yield* noticeOf("acc_edge"))?.sentAt).toBeNull();
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("never moves the settled time of an ask another send settled first", () => {
+    const { layer } = createCapturingTestLayer((statement, sqlite) => {
+      // Another sweep's send settles the ask while this one's call is answered.
+      if (statement.startsWith('update "pulse_enrollment_notices"')) {
+        sqlite.run(
+          "UPDATE pulse_enrollment_notices SET sent_at = ? WHERE account_id = 'acc_twice'",
+          [T0 - 5],
+        );
+      }
+    });
+    return Effect.gen(function* () {
+      yield* at(T0);
+      yield* seed({ accountId: "acc_twice", state: "left", requestedAt: T0 - SETTLE - 100 });
+      leaveAnswers();
+
+      yield* sendPendingEnrollmentNotice("acc_twice");
+
+      expect(notifyAppLeft).toHaveBeenCalledTimes(1);
+      expect((yield* noticeOf("acc_twice"))?.sentAt).toBe(T0 - 5);
+    }).pipe(Effect.provide(layer));
+  });
+
+  it.effect("an ask written behind the row's own ask time still comes after it", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* seed({ accountId: "acc_ahead", state: "joined", requestedAt: T0 + 100 });
+
+      yield* Effect.promise(() => askLeft(db, "acc_ahead", T0));
+
+      expect(yield* noticeOf("acc_ahead")).toEqual({
+        state: "left",
+        requestedAt: T0 + 101,
+        sentAt: null,
+      });
     }).pipe(Effect.provide(createTestLayer())),
   );
 
@@ -248,11 +297,42 @@ describe("sendPendingEnrollmentNotice", () => {
       ).pipe(Effect.provide(createTestLayer())),
   );
 
+  it.effect(
+    "sends no follow-up when the row turns back to the call's own state during the wait",
+    () =>
+      countingSleeps((asleep) =>
+        Effect.gen(function* () {
+          const { db } = yield* Db;
+          yield* at(T0 + 1);
+          yield* seed({ accountId: "acc_back", state: "left", requestedAt: T0 });
+          // A restore lands while the leave is in flight.
+          leaveAnswers(() =>
+            askOn(db, { accountId: "acc_back", state: "joined", requestedAt: T0 + 1 }),
+          );
+          joinAnswers();
+
+          const send = yield* Effect.forkChild(sendPendingEnrollmentNotice("acc_back"));
+          // The leave's timeout, then the follow-up's wait for the join's own call.
+          yield* asleep(2);
+          // A new leave lands during the wait; its own send carries it.
+          yield* Effect.promise(() =>
+            askOn(db, { accountId: "acc_back", state: "left", requestedAt: T0 + 5 }),
+          );
+          yield* TestClock.adjust(`${TIMEOUT} seconds`);
+          yield* Fiber.join(send);
+
+          expect(notifyAppJoined).not.toHaveBeenCalled();
+          expect(notifyAppLeft).toHaveBeenCalledTimes(1);
+        }),
+      ).pipe(Effect.provide(createTestLayer())),
+  );
+
   it.effect("sends no follow-up for an ask written after the call answered", () => {
+    let reads = 0;
     const { layer } = createCapturingTestLayer((statement, sqlite) => {
-      // The settling mark runs once the call has answered: an ask written now
-      // came after the answer, and its own send follows it.
-      if (statement.startsWith('update "pulse_enrollment_notices"')) {
+      // The second read of the row comes once the call has answered: an ask
+      // written now came after the answer, and its own send follows it.
+      if (statement.startsWith('select "state", "requested_at", "sent_at"') && ++reads === 2) {
         sqlite.run(
           "UPDATE pulse_enrollment_notices SET state = 'joined', requested_at = ?, sent_at = NULL WHERE account_id = 'acc_later'",
           [T0 + 50],
@@ -368,4 +448,27 @@ describe("runLeaveSweeps", () => {
       expect(metricPulseEnrollmentNotice).toHaveBeenCalledWith("left", "abandoned");
     }).pipe(Effect.provide(createTestLayer())),
   );
+
+  // The notices cannot hold up an erasure: a notice sweep that cannot read its
+  // asks is logged, and the hard delete still runs.
+  it.effect("hard-deletes even when the notice sweep cannot read the asks", () => {
+    const { layer } = createCapturingTestLayer((statement) => {
+      if (statement.startsWith('select "account_id" from "pulse_enrollment_notices"')) {
+        throw new Error("disk I/O error");
+      }
+    });
+    return Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* at(T0);
+      const due = job("usr_due", {});
+      yield* Effect.promise(() => db.insert(pulseDeletionJobs).values(due));
+      yield* seed({ accountId: due.accountId, state: "left", requestedAt: T0 - WEEK - 10 });
+
+      yield* accountErasure.runLeaveSweeps({ nowMs: T0 * 1_000 });
+
+      expect(notifyAppLeft).not.toHaveBeenCalled();
+      expect(yield* Effect.promise(() => db.select().from(pulseDeletionJobs))).toEqual([]);
+      expect(yield* noticeOf(due.accountId)).toBeUndefined();
+    }).pipe(Effect.provide(layer));
+  });
 });

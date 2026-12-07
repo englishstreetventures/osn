@@ -26,6 +26,7 @@
  */
 import {
   pulseAccountOnboarding,
+  pulseAccountPurges,
   pulseDeletionJobs,
   pulseEnrollmentNotices,
   type EnrollmentState,
@@ -103,9 +104,10 @@ export const askJoinedOnRestore = (db: Handle, profileId: string, now: number) =
 
 /**
  * Asks osn-api to open the account's Pulse enrolment once its onboarding row
- * is stored, unless a leave is pending for the account: completing onboarding
- * does not cancel the leave, so it must not undo the leave's ask. For
- * onboarding's batch, after the onboarding insert.
+ * is stored, unless a leave is pending for the account (completing onboarding
+ * does not cancel the leave, so it must not undo the leave's ask) or the
+ * account has been erased here (`pulse_account_purges`). For onboarding's
+ * batch, after the onboarding insert.
  */
 export const askJoinedOnOnboarding = (db: Handle, accountId: string, now: number) =>
   db
@@ -126,6 +128,12 @@ export const askJoinedOnOnboarding = (db: Handle, accountId: string, now: number
                 .select({ one: sql`1` })
                 .from(pulseDeletionJobs)
                 .where(eq(pulseDeletionJobs.accountId, accountId)),
+            ),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(pulseAccountPurges)
+                .where(eq(pulseAccountPurges.accountId, accountId)),
             ),
           ),
         ),
@@ -243,7 +251,11 @@ const sendAsk = (
     if (answer !== "ok") return undefined;
 
     const answeredAt = yield* nowSeconds;
-    const settled = yield* settle(accountId, ask, callStart, answeredAt);
+    // Only a call old enough to settle tries to; `settle` checks again in its WHERE.
+    const settled =
+      ask.requestedAt <= callStart - ENROLLMENT_NOTICE_SETTLE_SECONDS
+        ? yield* settle(accountId, ask, callStart, answeredAt)
+        : false;
     return { state: ask.state, answeredAt, settled };
   });
 

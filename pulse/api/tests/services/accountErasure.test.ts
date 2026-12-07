@@ -332,6 +332,86 @@ describe("pulse account-erasure: the leave notice at the hard delete", () => {
   );
 });
 
+describe("pulse account-erasure: the leave notice when another write lands mid-sweep", () => {
+  const harness = () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    return { db, h, run };
+  };
+  const now = () => Math.floor(Date.now() / 1_000);
+
+  it("counts the leave it deleted as abandoned, though a new ask lands after the delete", async () => {
+    const { db, h, run } = harness();
+    await run(seedPulseData());
+    const { scheduledFor } = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+
+    // The notice is deleted; the job's own delete, last in the batch, waits.
+    const last = h.hold(/^delete from "pulse_deletion_jobs"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
+    await last.reached;
+    await db
+      .insert(pulseEnrollmentNotices)
+      .values({ accountId: ACCOUNT_ID, state: "joined", requestedAt: now(), sentAt: null });
+    last.release();
+    await sweep;
+
+    expect(vi.mocked(metricPulseEnrollmentNotice).mock.calls).toEqual([["left", "abandoned"]]);
+  });
+
+  it("counts nothing when an account erasure deleted the leave first", async () => {
+    const { h, run } = harness();
+    await run(seedPulseData());
+    const { scheduledFor } = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+
+    // The sweep has read the job and its unsettled leave; the account erasure lands.
+    const purge = h.hold(/^delete from "event_rsvps"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
+    await purge.reached;
+    await run(accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]));
+    purge.release();
+    await sweep;
+
+    expect(await run(noticeOf(ACCOUNT_ID))).toBeUndefined();
+    expect(metricPulseEnrollmentNotice).not.toHaveBeenCalled();
+  });
+
+  it("keeps the ask of a new leave that lands, after a restore, between the sweep's read and its purge", async () => {
+    const { db, h, run } = harness();
+    await run(seedPulseData());
+    const first = now() + 100;
+    await db.insert(pulseDeletionJobs).values({
+      profileId: PROFILE_ID,
+      accountId: ACCOUNT_ID,
+      softDeletedAt: first - 7 * 86_400,
+      hardDeleteAt: first,
+      reason: "user_request",
+    });
+    await run(seedNotice(ACCOUNT_ID, "left"));
+
+    // The sweep has read the first job as due; the person restores, then leaves again.
+    const purge = h.hold(/^delete from "event_rsvps"/);
+    const sweep = run(accountErasure.runHardDeleteSweep({ nowMs: (first + 1) * 1_000 }));
+    await purge.reached;
+    expect(await run(accountErasure.cancelErasure(PROFILE_ID))).toMatchObject({ cancelled: true });
+    const again = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+    purge.release();
+    expect(await sweep).toEqual({ purged: 1 });
+
+    const jobs = await db.select().from(pulseDeletionJobs);
+    expect(jobs).toEqual([expect.objectContaining({ hardDeleteAt: again.scheduledFor })]);
+    expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "left", sentAt: null });
+    expect(metricPulseEnrollmentNotice).not.toHaveBeenCalled();
+  });
+});
+
 describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
   const DAY = 86_400;
   const soon = () => new Date(Date.now() + DAY * 1_000);
@@ -994,7 +1074,7 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       .set({ hardDeleteAt: Math.floor(Date.now() / 1_000) - 1 })
       .where(eq(pulseDeletionJobs.profileId, PROFILE_ID));
     write.release();
-    await cancel;
+    expect(await cancel).toEqual({ cancelled: false });
 
     expect(
       await db.select().from(pulseDeletionJobs).where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
@@ -1035,6 +1115,30 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
     expect(
       await db.select().from(pulseCloseFriends).where(eq(pulseCloseFriends.profileId, PROFILE_ID)),
     ).toHaveLength(1);
+    // The restore's join stays, and the leave it replaced was not abandoned.
+    expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "joined", sentAt: null });
+    expect(metricPulseEnrollmentNotice).not.toHaveBeenCalled();
+  });
+
+  it("a cancel the hard-delete sweep beats to the job answers that nothing was cancelled", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    await run(seedPulseData());
+    const { scheduledFor } = await run(
+      accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
+    );
+
+    // The cancel has read its job and is about to write; the sweep purges first.
+    const write = h.hold(/^update "events"/);
+    const cancel = run(accountErasure.cancelErasure(PROFILE_ID));
+    await write.reached;
+    await run(accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }));
+    write.release();
+
+    expect(await cancel).toEqual({ cancelled: false });
+    expect(await run(noticeOf(ACCOUNT_ID))).toBeUndefined();
   });
 
   it.effect("event-cancellation sweeper hard-deletes events past hardDeleteAt", () =>

@@ -14,7 +14,13 @@ import {
   pulseWebSessions,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
-import { commitBatch, driverErrorText, jsonEachIn, rowsChanged } from "@shared/db-utils";
+import {
+  commitBatch,
+  commitBatchResults,
+  driverErrorText,
+  jsonEachIn,
+  rowsChanged,
+} from "@shared/db-utils";
 import type {
   DeletionCompletedResult,
   DeletionCompletedSource,
@@ -247,7 +253,8 @@ export const requestErasure = (
  * Only before the job's `hard_delete_at`: from then on the hard-delete
  * sweep may already have read the job, so a cancel answers
  * `{ cancelled: false }` and writes nothing. Every write checks the deadline
- * again when it runs.
+ * again when it runs, and the answer is `cancelled: true` only when the job's
+ * own delete matched it.
  */
 export const cancelErasure = (
   profileId: string,
@@ -272,10 +279,10 @@ export const cancelErasure = (
     if (!job || job.hardDeleteAt <= now) return { cancelled: false } as const;
     const beforeDeadline = gt(pulseDeletionJobs.hardDeleteAt, now);
 
-    yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       // Atomic batch (D1) / sequential (bun:sqlite) — pure writes, no read.
       try: () =>
-        commitBatch(db, [
+        commitBatchResults(db, [
           // Every hosted event the leave scheduled for hard delete is
           // unscheduled, whatever its status, while the leave's job still
           // stands before its deadline. The leave and the account erasure both set
@@ -313,15 +320,21 @@ export const cancelErasure = (
           // The join is asked from the job's own row, so only while it still
           // stands before its deadline; before the job delete, which it reads.
           askJoinedOnRestore(db, profileId, now),
+          // Last, and read back: the restore happened only if this deleted
+          // the job, which the hard delete or the deadline may have taken
+          // since the read above.
           db
             .delete(pulseDeletionJobs)
-            .where(and(eq(pulseDeletionJobs.profileId, profileId), beforeDeadline)),
+            .where(and(eq(pulseDeletionJobs.profileId, profileId), beforeDeadline))
+            .returning({ accountId: pulseDeletionJobs.accountId }),
         ]),
       catch: (cause) => new PulseErasureDbError({ cause }),
     });
+    const deleted = results.at(-1) as readonly { accountId: string }[];
+    if (deleted.length === 0) return { cancelled: false } as const;
 
     yield* recordCompletion("cancelled", "user");
-    return { cancelled: true, accountId: job.accountId } as const;
+    return { cancelled: true, accountId: deleted[0]!.accountId } as const;
   });
 
 /**
@@ -392,14 +405,8 @@ export const runHardDeleteSweep = (
             profileId: pulseDeletionJobs.profileId,
             accountId: pulseDeletionJobs.accountId,
             hardDeleteAt: pulseDeletionJobs.hardDeleteAt,
-            noticeState: pulseEnrollmentNotices.state,
-            noticeSentAt: pulseEnrollmentNotices.sentAt,
           })
           .from(pulseDeletionJobs)
-          .leftJoin(
-            pulseEnrollmentNotices,
-            eq(pulseEnrollmentNotices.accountId, pulseDeletionJobs.accountId),
-          )
           .where(lte(pulseDeletionJobs.hardDeleteAt, nowSec))
           .limit(batchSize),
       catch: (cause) => new PulseErasureDbError({ cause }),
@@ -417,12 +424,12 @@ export const runHardDeleteSweep = (
           .from(pulseDeletionJobs)
           .where(thisJob),
       );
-      yield* Effect.tryPromise({
+      const results = yield* Effect.tryPromise({
         // Atomic batch (D1) / sequential (bun:sqlite). Personal-data purge (the
         // work that requestErasure deferred) — all pure writes, each while the
         // job read above stands; the job's own delete is last.
         try: () =>
-          commitBatch(db, [
+          commitBatchResults(db, [
             db.delete(eventRsvps).where(and(eq(eventRsvps.profileId, row.profileId), jobStands)),
             db
               .delete(pulseCloseFriends)
@@ -452,45 +459,38 @@ export const runHardDeleteSweep = (
               .where(and(eq(pulseProfileAccounts.profileId, row.profileId), jobStands)),
             // The account's leave ask, once no other leave job of the account
             // stands. Only a `left` ask: a `joined` one another profile's
-            // restore wrote stays, whatever the read above saw.
-            db.delete(pulseEnrollmentNotices).where(
-              and(
-                eq(pulseEnrollmentNotices.accountId, row.accountId),
-                eq(pulseEnrollmentNotices.state, "left"),
-                jobStands,
-                notExists(
-                  db
-                    .select({ one: sql`1` })
-                    .from(pulseDeletionJobs)
-                    .where(
-                      and(
-                        eq(pulseDeletionJobs.accountId, row.accountId),
-                        ne(pulseDeletionJobs.profileId, row.profileId),
+            // restore wrote stays. Read back, so `abandoned` counts what this
+            // statement deleted, whatever another request writes after it.
+            db
+              .delete(pulseEnrollmentNotices)
+              .where(
+                and(
+                  eq(pulseEnrollmentNotices.accountId, row.accountId),
+                  eq(pulseEnrollmentNotices.state, "left"),
+                  jobStands,
+                  notExists(
+                    db
+                      .select({ one: sql`1` })
+                      .from(pulseDeletionJobs)
+                      .where(
+                        and(
+                          eq(pulseDeletionJobs.accountId, row.accountId),
+                          ne(pulseDeletionJobs.profileId, row.profileId),
+                        ),
                       ),
-                    ),
+                  ),
                 ),
-              ),
-            ),
+              )
+              .returning({ sentAt: pulseEnrollmentNotices.sentAt }),
             db.delete(pulseDeletionJobs).where(thisJob),
           ]),
         catch: (cause) => new PulseErasureDbError({ cause }),
       });
       yield* recordCompletion("hard", "sweeper");
-      // Counted from what the batch did: an unsettled leave read above, gone now.
-      if (row.noticeState === "left" && row.noticeSentAt === null) {
-        const after = yield* Effect.tryPromise({
-          try: () =>
-            db
-              .select({ one: sql`1` })
-              .from(pulseEnrollmentNotices)
-              .where(eq(pulseEnrollmentNotices.accountId, row.accountId))
-              .limit(1),
-          catch: (cause) => new PulseErasureDbError({ cause }),
-        });
-        if (after.length === 0) {
-          yield* Effect.logWarning("pulse.account_erasure leave deleted before it settled");
-          metricPulseEnrollmentNotice("left", "abandoned");
-        }
+      const notice = results.at(-2) as readonly { sentAt: number | null }[];
+      if (notice.some((deleted) => deleted.sentAt === null)) {
+        yield* Effect.logWarning("pulse.account_erasure leave deleted before it settled");
+        metricPulseEnrollmentNotice("left", "abandoned");
       }
       purged += 1;
     }
@@ -544,16 +544,18 @@ export const runEventCancellationSweep = (
  * One pass of the leave sweeps, in order: enrolment notices not yet settled
  * are sent again (`runEnrollmentNoticeSweep`, on Effect's clock), then leave
  * jobs past their window are hard-deleted, then hosted events past their
- * cancellation window. The notice sweep fails only when it cannot read the
- * notices, and each of its calls is bounded, so a notice osn-api keeps
- * refusing, or never answers, never holds up the hard delete.
+ * cancellation window. Each notice call is bounded, and a notice sweep that
+ * cannot read the asks is logged and passed over, so neither osn-api nor the
+ * notices table ever holds up the hard delete.
  */
 export const runLeaveSweeps = (
   opts: { nowMs?: number } = {},
 ): Effect.Effect<void, PulseErasureDbError, Db> =>
   Effect.gen(function* () {
     yield* runEnrollmentNoticeSweep().pipe(
-      Effect.mapError((error) => new PulseErasureDbError({ cause: error.cause })),
+      Effect.catch(() =>
+        Effect.logWarning("pulse.enrollment_notice sweep could not read the asks"),
+      ),
     );
     yield* runHardDeleteSweep(opts);
     yield* runEventCancellationSweep(opts);

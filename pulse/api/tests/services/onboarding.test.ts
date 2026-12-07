@@ -1,6 +1,7 @@
 import { it, expect } from "@effect/vitest";
 import {
   pulseAccountOnboarding,
+  pulseAccountPurges,
   pulseDeletionJobs,
   pulseEnrollmentNotices,
 } from "@pulse/db/schema";
@@ -178,22 +179,46 @@ describe("getOnboardingStatus", () => {
 
 describe("completeOnboarding", () => {
   // The join is asked in the batch that stores the completion and sent at
-  // once; a refused call leaves the ask for the sweep to send again.
-  it.effect("a first completion whose join osn-api refuses leaves the join asked", () =>
+  // once; the answer to that send does not settle it, so the sweep sends it
+  // again later.
+  it.effect("a first completion asks the join, sends it at once and leaves it for the sweep", () =>
     Effect.gen(function* () {
-      const sent = joinSentFor(
-        "acc_refused_join",
-        Effect.fail(new Error("enrollment-join returned 503")) as unknown as ReturnType<
-          typeof osnBridge.notifyAppJoined
-        >,
-      );
-      yield* completeOnboarding("usr_refused_join", NO_PREFERENCES);
+      const sent = joinSentFor("acc_first_join", Effect.succeed({ enrolled: true }));
+      yield* completeOnboarding("usr_first_join", NO_PREFERENCES);
 
       yield* sent;
-      expect(yield* noticeOf("acc_refused_join")).toMatchObject({
+      expect(yield* noticeOf("acc_first_join")).toMatchObject({
         state: "joined",
         sentAt: null,
       });
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  // An account Pulse has erased stays erased: a completion that resolved it
+  // before the erasure ran stores nothing and asks nothing.
+  it.effect("a completion for an erased account stores nothing and asks no join", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_erased"));
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseAccountPurges)
+          .values({ accountId: "acc_erased", processedAt: 1_000, profileCount: 1 }),
+      );
+
+      const error = yield* Effect.flip(completeOnboarding("usr_erased", NO_PREFERENCES));
+
+      expect(error._tag).toBe("ProfileNotFoundError");
+      expect(yield* noticeOf("acc_erased")).toBeUndefined();
+      expect(
+        yield* Effect.promise(() =>
+          db
+            .select()
+            .from(pulseAccountOnboarding)
+            .where(eq(pulseAccountOnboarding.accountId, "acc_erased")),
+        ),
+      ).toEqual([]);
+      expect(vi.mocked(osnBridge.notifyAppJoined)).not.toHaveBeenCalledWith("acc_erased");
     }).pipe(Effect.provide(createTestLayer())),
   );
 

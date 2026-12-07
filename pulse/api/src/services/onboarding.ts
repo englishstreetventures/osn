@@ -1,11 +1,12 @@
 import {
   pulseAccountOnboarding,
+  pulseAccountPurges,
   pulseProfileAccounts,
   type PulseAccountOnboarding,
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { commitBatch } from "@shared/db-utils";
-import { eq } from "drizzle-orm";
+import { and, eq, exists, sql } from "drizzle-orm";
 import { Data, Effect, Schema } from "effect";
 
 import {
@@ -215,7 +216,8 @@ export const getOnboardingStatus = (
  * A first completion also asks osn-api to open the account's Pulse enrolment
  * (`askJoinedOnOnboarding`, in the batch that stores the row) and sends the
  * ask in the background; the enrolment-notice sweep sends it again until
- * osn-api has it. A second call asks nothing.
+ * osn-api has it. A second call asks nothing. An account this Pulse has
+ * erased stores nothing and fails `ProfileNotFoundError`.
  */
 export const completeOnboarding = (
   profileId: string,
@@ -263,7 +265,9 @@ export const completeOnboarding = (
     const interestsJson = JSON.stringify(validated.interests);
     yield* Effect.tryPromise({
       // Atomic batch (D1) / sequential (bun:sqlite). The join ask reads the
-      // onboarding row, so it comes after the insert.
+      // onboarding row, so it comes after the insert. An account this Pulse
+      // has erased (`pulse_account_purges`) keeps neither: the ask checks the
+      // ledger, and the last statement takes the row back out.
       try: () =>
         commitBatch(db, [
           db
@@ -279,6 +283,17 @@ export const completeOnboarding = (
             })
             .onConflictDoNothing(),
           askJoinedOnOnboarding(db, accountId, Math.floor(now.getTime() / 1_000)),
+          db.delete(pulseAccountOnboarding).where(
+            and(
+              eq(pulseAccountOnboarding.accountId, accountId),
+              exists(
+                db
+                  .select({ one: sql`1` })
+                  .from(pulseAccountPurges)
+                  .where(eq(pulseAccountPurges.accountId, accountId)),
+              ),
+            ),
+          ),
         ]),
       catch: (cause) => new DatabaseError({ cause }),
     });
@@ -299,8 +314,10 @@ export const completeOnboarding = (
           .limit(1),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    // The insert just ran with `onConflictDoNothing`, so a row must exist.
-    const finalRow = finalRows[0]!;
+    // The insert just ran with `onConflictDoNothing`, so a row exists unless
+    // the account has been erased here.
+    const finalRow = finalRows[0];
+    if (!finalRow) return yield* Effect.fail(new ProfileNotFoundError({ profileId }));
     const finalStatus = rowToStatus(finalRow);
 
     metricOnboardingCompleted({
@@ -312,9 +329,8 @@ export const completeOnboarding = (
       interestsCount: finalStatus.interests.length,
     });
 
-    // Sends the account's ask to osn-api, which opens the `app_enrollments`
-    // row its full-account-delete fan-out reads to know it must reach Pulse:
-    // without it, deleting an OSN account would skip the person's Pulse data.
+    // Sends the account's ask to osn-api, which opens the account's Pulse row
+    // in `app_enrollments`, its record of the apps the account uses.
     // Detached so a slow or unavailable osn-api never holds up completion and
     // the call outlives this request's fiber; it never fails, and the
     // enrolment-notice sweep sends the ask again until osn-api has it.
