@@ -1,5 +1,13 @@
 # @cire/api
 
+## 0.68.1
+
+### Patch Changes
+
+- Updated dependencies [c621f31]
+  - @shared/crypto@0.17.13
+  - @shared/osn-auth-client@0.8.13
+
 ## 0.68.0
 
 ### Minor Changes

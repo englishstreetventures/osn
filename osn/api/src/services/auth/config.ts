@@ -46,7 +46,7 @@ export interface AuthConfig {
    * Access token TTL in seconds. Default: 300 (5 minutes).
    *
    * Short TTL caps the XSS blast radius on the access token — the one
-   * auth secret that still lives in localStorage after C3. The refresh
+   * auth secret that lives in localStorage. The refresh
    * token is in an HttpOnly cookie so transparent silent-refresh works
    * without the user noticing the rotation.
    */

@@ -1,12 +1,10 @@
 /**
  * Auth routes — composition root.
  *
- * `createAuthRoutes` keeps its original signature; it builds a shared
- * {@link AuthRouteContext} (auth service, app runner, rate-limit /
- * Turnstile gates, cookie + IP plumbing) once, then mounts one Elysia
- * route group per auth domain. Everything previously importable from
- * `routes/auth` is re-exported below, so external import paths are
- * unchanged.
+ * `createAuthRoutes` builds a shared {@link AuthRouteContext} (auth
+ * service, app runner, rate-limit / Turnstile gates, cookie + IP plumbing)
+ * once, then mounts one Elysia route group per auth domain. The rate-limiter
+ * factory and its type are re-exported below.
  */
 
 import { DbLive, type Db } from "@osn/db/service";
@@ -102,8 +100,8 @@ export function createAuthRoutes(
    *
    *  - `null` / omitted ⇒ Turnstile is NOT configured (the `TURNSTILE_SECRET_KEY`
    *    secret is unset). The credential-abuse gates below are skipped entirely
-   *    and the register / passkey-login flows behave exactly as before — this is
-   *    what makes the feature safe to ship before the widget is created.
+   *    and the register / passkey-login flows run without them, so a tier with
+   *    no widget created still serves sign-up and sign-in.
    *  - a verifier ⇒ Turnstile IS configured. `/register/begin` and
    *    `/login/passkey/begin` REQUIRE a valid `turnstileToken` in the body and
    *    fail CLOSED (400 `turnstile_failed`) on a missing/invalid/duplicate

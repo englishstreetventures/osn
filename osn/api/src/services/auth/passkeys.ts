@@ -372,12 +372,12 @@ export function createPasskeysModule(
     attestation: RegistrationResponseJSON,
     /**
      * Hashed session id of the caller, so all OTHER sessions for this
-     * account can be revoked (H1) while the caller survives. The route
+     * account can be revoked while the caller survives. The route
      * resolves it via `classifyCallerSession` — from the HttpOnly cookie
      * when one names a live row, otherwise from the access token's
      * `osn_sid` binding. Either way it is server-derived, never
      * user-supplied body input, so an attacker holding only an access
-     * token cannot skip H1 invalidation by omitting a field.
+     * token cannot skip that invalidation by omitting a field.
      */
     callerSessionHash: string | null,
     /** IP + UA for the security_events row. Best-effort; omitted in tests. */
@@ -667,12 +667,12 @@ export function createPasskeysModule(
       } else {
         // The caller has no identifiable session at all — no cookie, and
         // either no `osn_sid` in the access token or one that matches no live
-        // session row. Previously this branch was a silent no-op — H1
-        // invalidation was skipped entirely, so a stolen session survived the
-        // very enrolment that is supposed to evict it. Nuke EVERY session on
-        // the account (there is genuinely no "self" to preserve), log the
-        // anomaly out-of-band, and emit the canonical invalidation metric so
-        // the H1 dashboard still records the event.
+        // session row. Skipping the invalidation here would let a stolen
+        // session survive the very enrolment that is supposed to evict it.
+        // Nuke EVERY session on the account (there is genuinely no "self" to
+        // preserve), log the anomaly out-of-band, and emit the canonical
+        // invalidation metric so the session-invalidation dashboard still
+        // records the event.
         yield* Effect.logWarning("auth.passkey.register: nuking all sessions (no caller session)");
         yield* Effect.tryPromise({
           try: () => db.delete(sessions).where(eq(sessions.accountId, accountId)),
@@ -716,7 +716,7 @@ export function createPasskeysModule(
   // -------------------------------------------------------------------------
 
   /**
-   * M-PK: passkey login `begin` supports two flows:
+   * Passkey login `begin` supports two flows:
    *
    *  1. **Identifier-bound** (legacy + explicit). The caller knows which
    *     account they want and supplies the handle or email. We look up the
@@ -925,7 +925,7 @@ export function createPasskeysModule(
 
       let profile: ProfileWithEmail | null;
       if (context.kind === "identified") {
-        // P-I5b: the identifier lookup below is load-bearing (it selects the
+        // The identifier lookup below is load-bearing (it selects the
         // profile to log into AND anchors the accountId binding check), but
         // the separate `accounts` row read is not — `resolveIdentifier`
         // inner-joins accounts, so a matching profile with

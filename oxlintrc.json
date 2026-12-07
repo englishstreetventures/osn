@@ -503,6 +503,31 @@
       }
     },
     {
+      // pulse-api reaches OSN only over HTTP, through services/graphBridge.ts
+      // and lib/osn-bridge.ts. The one OSN module it imports is the
+      // display-name rule, which imports nothing, so the rule has one copy
+      // (wiki/shared/s2s-patterns.md). A later override's options replace an
+      // earlier one's, so the law-set pattern above is repeated here.
+      "files": ["pulse/api/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/laws/**"],
+                "message": "A Bend law set ships in nothing; import its model only from tests (wiki/osn/account-deletion-laws.md)."
+              },
+              {
+                "group": ["@osn/api", "@osn/api/**", "@osn/db", "@osn/db/**", "!@osn/db/display-name"],
+                "message": "pulse-api calls osn-api over HTTP (services/graphBridge.ts); of OSN's packages it imports only @osn/db/display-name (wiki/shared/s2s-patterns.md)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       // The two token-contract browser tests assert that a component's `base:`
       // default is zero-specificity and a call-site class beats it. That call
       // site IS the violation `no-restyle` exists to report, so any class

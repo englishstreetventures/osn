@@ -67,7 +67,7 @@ export function createProfilesModule() {
   /**
    * The profile a sign-in or recovery email names: of the account stored with
    * the address exactly as typed, else of the one stored with it lower-cased,
-   * and of that account its default profile. Every email is now written
+   * and of that account its default profile. Every email is written
    * lower-cased, and the database refuses a capital; the typed match keeps an
    * account stored with capitals before that rule signing in by the address
    * as stored, and tells it apart from one whose address differs only in case.

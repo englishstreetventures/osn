@@ -30,6 +30,10 @@ export const LOCAL_TEST_ISSUER = "http://localhost:4000";
 export interface AccessTokenClaims {
   /** Optional `email` claim — some routes read it for profile bootstrapping. */
   email?: string;
+  /** Optional `handle` claim, without the leading `@`, as osn-api mints it. */
+  handle?: string;
+  /** Optional `displayName` claim, written into the token exactly as given. */
+  displayName?: string;
   /** Override the audience to exercise audience-rejection paths. */
   audience?: string;
   /**
@@ -75,6 +79,8 @@ export async function makeAccessTokenSigner(): Promise<AccessTokenSigner> {
       const payload: Record<string, string> = {};
       payload.sub = profileId;
       if (claims.email !== undefined) payload.email = claims.email;
+      if (claims.handle !== undefined) payload.handle = claims.handle;
+      if (claims.displayName !== undefined) payload.displayName = claims.displayName;
 
       let jwt = new SignJWT(payload)
         .setProtectedHeader({ alg: "ES256", kid: claims.kid ?? "test-kid" })

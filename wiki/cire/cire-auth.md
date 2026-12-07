@@ -15,7 +15,7 @@ related:
   - "[[cire-entitlements]]"
   - "[[social-graph]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-07
 ---
 
 # Cire auth model
@@ -385,11 +385,19 @@ Both exclude tombstoned accounts (`deletedAt IS NULL`), so an account mid-deleti
 
 The same rule is why `GET /api/auth/session` answers **200 `{signedIn: false}`** rather than 401 — the probe would otherwise report "expired" to every signed-out visitor.
 
-`@shared/rp-auth` exports `isAuthExpired(err)` — Effect's FiberFailure wrapping defeats `instanceof`, so it checks the `_tag` discriminant instead.
+`@shared/rp-auth` exports `isAuthExpired(err)`: true for an `AuthExpiredError` instance, or for any object whose `_tag` is `"AuthExpiredError"`. The `_tag` arm covers a second copy of the package in one dependency tree, where `instanceof` fails.
 
-**Corrected 2026-07-30.** This paragraph used to claim nothing string-matches `"AuthExpiredError"` any more, and that the `@osn/client` debt was closed. Neither was true. `cire/host/src/lib/api.ts` keeps its own `isAuthExpired` with a printout-matching third arm on top of the `_tag` check, and `@osn/client` had no predicate at all until one shipped on 2026-07-30 (`isAuthExpiredError`, next to the error class). The two are **not** interchangeable and the organiser was deliberately left on its own: since the OIDC swap its errors come from `@shared/rp-auth`'s `AuthExpiredError`, a plain `Error` subclass, not `@osn/client`'s `Data.TaggedError` — same name, different class.
+Three predicates answer the same question, and they are **not** interchangeable:
 
-Both predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.test.ts` and `osn/client/tests/errors.test.ts`; the latter builds a **real** FiberFailure rather than a hand-written string, so an Effect upgrade that changes the printout fails a test instead of a redirect.
+| Predicate | Checks, in order |
+|---|---|
+| `isAuthExpired` in `@shared/rp-auth` | the class, then the `_tag` |
+| `isAuthExpired` in `cire/host/src/lib/api.ts` | the `_tag`, then the printout |
+| `isAuthExpiredError` in `@osn/client`, next to its error class | the class, then the `_tag`, then the printout |
+
+The printout arm reads `String(err)` and matches `AuthExpiredError` as the error name at its head, bare or behind a `(FiberFailure)` prefix. It is anchored, so an `EnquiryApiError` whose message is a server's error code verbatim cannot match and sign the organiser out. The organiser portal's errors come from `@shared/rp-auth`'s `AuthExpiredError`, a plain `Error` subclass, not `@osn/client`'s `Data.TaggedError` — same name, different class.
+
+Both printout predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.test.ts` and `osn/client/tests/errors.test.ts`; the latter fails a real `Effect.runPromise` and checks the rejection is the `AuthExpiredError` instance itself, so an Effect upgrade that wraps rejections fails a test instead of a redirect.
 
 ## osn-api's ARC calls (account deletion)
 

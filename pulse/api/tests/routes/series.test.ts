@@ -113,6 +113,48 @@ describe("series routes", () => {
     expect(body.instances.map((i) => i.createdByName)).toEqual(["Alice Renamed", "Alice Renamed"]);
   });
 
+  // The series row and every instance hold the name after the display-name
+  // rule: OSN's @handle when OSN's name is refused (its handle differs from
+  // the token's, so the source shows), and the token's name trimmed when OSN
+  // is silent.
+  const createAs = async (token: string) => {
+    const res = await post(
+      app,
+      "/series",
+      { title: "W", rrule: "FREQ=WEEKLY;COUNT=2", dtstart: futureIso(5) },
+      token,
+    );
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as {
+      series: { createdByName: string | null };
+      instances: { createdByName: string | null }[];
+    };
+    return [body.series.createdByName, ...body.instances.map((i) => i.createdByName)];
+  };
+
+  it("POST /series records OSN's @handle on the series and its instances when OSN's name is refused", async () => {
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(
+      Effect.succeed(
+        new Map([
+          [
+            "usr_alice",
+            { id: "usr_alice", handle: "alice_osn", displayName: "‮Grace", avatarUrl: null },
+          ],
+        ]),
+      ),
+    );
+    const token = await signer.sign("usr_alice", { handle: "alice", displayName: "Bearer Alice" });
+    expect(await createAs(token)).toEqual(["@alice_osn", "@alice_osn", "@alice_osn"]);
+  });
+
+  it("POST /series records the token's name trimmed on the series and its instances when OSN is silent", async () => {
+    vi.mocked(bridge.getProfileDisplays).mockReturnValue(
+      Effect.fail(new bridge.GraphBridgeError({ cause: "down" })),
+    );
+    const token = await signer.sign("usr_alice", { handle: "alice", displayName: "  Grace  " });
+    expect(await createAs(token)).toEqual(["Grace", "Grace", "Grace"]);
+  });
+
   it("POST /series returns 401 without a token", async () => {
     const res = await post(app, "/series", {
       title: "W",

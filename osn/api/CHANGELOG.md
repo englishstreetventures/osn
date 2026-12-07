@@ -1,5 +1,19 @@
 # @osn/osn
 
+## 3.61.3
+
+### Patch Changes
+
+- Updated dependencies [c621f31]
+  - @osn/db@0.32.2
+  - @shared/crypto@0.17.13
+
+## 3.61.2
+
+### Patch Changes
+
+- 82a26f8: Source comments state what the code does now. The passkey routes' header says a rename needs a step-up token, as the handler already requires, and that delete takes `passkeyDeleteAllowedAmr` (passkey-only by default). The TOTP module's header names its recovery role beside step-up. The graph and organisation routes no longer call `makeSafeError` `FiberFailure`-aware. Review-finding tags and plan codes are gone from comments under `src/`, and so is the history wording in the comments this change touches. No behaviour changes.
+
 ## 3.61.1
 
 ### Patch Changes

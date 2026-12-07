@@ -1,5 +1,5 @@
 /**
- * Passkey management (M-PK) — the Settings surface over an account's
+ * Passkey management — the Settings surface over an account's
  * existing credentials: list (public-safe summary), rename (label only),
  * delete (last-passkey guarded, revokes other sessions, audited). None of
  * these methods accept or emit secret material.
@@ -252,7 +252,8 @@ export function createPasskeyManagementModule(
       // passkey shouldn't keep working after the credential goes away.
       yield* invalidateOtherAccountSessions(accountId, currentSessionHash, "passkey_delete");
 
-      // M-PK1b: fire-and-forget email notification (codes never included).
+      // Fire-and-forget email notification; a slow or failed send never
+      // fails the delete.
       yield* forkBackground(
         notifyPasskeyDeletedByAccountId(accountId).pipe(
           Effect.timeout("10 seconds"),

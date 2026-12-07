@@ -64,7 +64,7 @@ export function createPasskeyLoginRoutes(ctx: AuthRouteContext) {
             }
           }
           try {
-            // M-PK: identifier is optional. Omitting it kicks off the
+            // The identifier is optional. Omitting it kicks off the
             // discoverable-credential / conditional-UI flow and the
             // response carries a `challengeId` the client must round-trip
             // to /login/passkey/complete.
