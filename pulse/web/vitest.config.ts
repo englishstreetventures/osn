@@ -46,12 +46,6 @@ export default defineConfig({
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
-          // Allow async event handlers to throw unhandled rejections without
-          // failing the suite — this mirrors real browser behaviour where
-          // onSubmit rejection is silently swallowed. Required to test the
-          // `if (error) throw error` path in CreateEventForm without the test
-          // runner flagging the resulting rejection.
-          dangerouslyIgnoreUnhandledErrors: true,
         },
       },
       {
