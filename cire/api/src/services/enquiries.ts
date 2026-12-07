@@ -668,74 +668,26 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         ),
       );
 
-  /**
-   * A new enquiry to an organisation without `vendor_pro`: the whole message
-   * sent to the listing's address, with Reply going to the couple, and kept
-   * in `pending_body` with no chat. Refused before any write when the
-   * listing has no address, or the couple's address cannot be had. The row is
-   * written owing its email, claimed by this request; the claim is cleared
-   * once the transport accepts the email, and a refused send leaves it owed
-   * for the daily sweep.
-   */
-  const openByEmail = (
-    input: OpenEnquiryInput,
-    listing: DirectoryVendorRow,
-  ): Effect.Effect<EnquiryDto, OpenError, DbService> =>
+  /** The enquiry stored for a (wedding, listing) pair, if any. */
+  const storedEnquiry = (
+    weddingId: string,
+    directoryVendorId: string,
+  ): Effect.Effect<EnquiryRow | undefined, never, DbService> =>
     Effect.gen(function* () {
-      const to = listing.email;
-      if (!to) return yield* Effect.fail(new EnquiryNoReplyAddress());
-      const addresses = yield* coupleEmails(deps.organiserEmail, [input.createdBy]);
-      if (addresses === null) return yield* Effect.fail(new CoupleEmailUnavailable());
-      const coupleEmail = addresses.get(input.createdBy);
-      if (!coupleEmail) return yield* Effect.fail(new CoupleEmailMissing());
-
       const db = yield* DbService;
-      const vendorId = yield* ensureVendorRow(
-        input.weddingId,
-        input.directoryVendorId,
-        listing,
-        input.category,
+      const [row] = yield* dbQuery(() =>
+        db
+          .select()
+          .from(vendorEnquiries)
+          .where(
+            and(
+              eq(vendorEnquiries.weddingId, weddingId),
+              eq(vendorEnquiries.directoryVendorId, directoryVendorId),
+            ),
+          )
+          .all(),
       );
-      const now = new Date();
-      const claimUntil = emailClaimUntil(now);
-      const row: EnquiryRow = {
-        id: `enq_${crypto.randomUUID()}`,
-        weddingId: input.weddingId,
-        directoryVendorId: input.directoryVendorId,
-        vendorId,
-        zapChatId: null,
-        pendingBody: input.message,
-        handoffChatId: null,
-        routing: "email",
-        emailDueAt: claimUntil,
-        status: "open",
-        createdBy: input.createdBy,
-        quotedMinor: null,
-        lastMessageAt: now,
-        createdAt: now,
-        updatedAt: now,
-      };
-      yield* dbQuery(() => db.insert(vendorEnquiries).values(row).run());
-      yield* Effect.sync(() => metricEnquiryRouting("email", "open"));
-      const sent = yield* deps.sendEmail(
-        emailOnlyEnquiry({
-          to,
-          vendorName: listing.name,
-          weddingName: input.weddingName,
-          message: input.message,
-          coupleEmail,
-        }),
-      );
-      if (sent) {
-        yield* dbQuery(() =>
-          db
-            .update(vendorEnquiries)
-            .set({ emailDueAt: null })
-            .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
-            .run(),
-        );
-      }
-      return toDto(row);
+      return row as EnquiryRow | undefined;
     });
 
   /**
@@ -797,6 +749,110 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       return toDto(current ?? row);
     }).pipe(Effect.withSpan("cire.enquiries.reopen"));
 
+  /**
+   * Writes `row`, unless another open of the same (wedding, listing) stored its
+   * enquiry first, as `vendor_enquiries_wedding_directory_uniq` decides on
+   * both drivers. Answers null when `row` was written; otherwise the stored
+   * enquiry, opened again, and the caller sends nothing.
+   */
+  const insertUnlessStored = (
+    row: EnquiryRow,
+    listing: DirectoryVendorRow,
+  ): Effect.Effect<EnquiryDto | null, never, DbService> =>
+    Effect.gen(function* () {
+      const db = yield* DbService;
+      const written = yield* dbQuery(() =>
+        db
+          .insert(vendorEnquiries)
+          .values(row)
+          .onConflictDoNothing({
+            target: [vendorEnquiries.weddingId, vendorEnquiries.directoryVendorId],
+          })
+          .returning({ id: vendorEnquiries.id })
+          .all(),
+      );
+      if (written.length > 0) return null;
+      const stored = yield* storedEnquiry(row.weddingId, row.directoryVendorId);
+      if (!stored) {
+        return yield* Effect.die(
+          new Error("vendor_enquiries: the row that won the insert is gone"),
+        );
+      }
+      return yield* reopen(stored, listing);
+    });
+
+  /**
+   * A new enquiry to an organisation without `vendor_pro`: the whole message
+   * sent to the listing's address, with Reply going to the couple, and kept
+   * in `pending_body` with no chat. Refused before any write when the
+   * listing has no address, or the couple's address cannot be had. The row is
+   * written owing its email, claimed by this request; the claim is cleared
+   * once the transport accepts the email, and a refused send leaves it owed
+   * for the daily sweep. Another open that stored the enquiry first wins: this
+   * one answers that enquiry and sends nothing.
+   */
+  const openByEmail = (
+    input: OpenEnquiryInput,
+    listing: DirectoryVendorRow,
+  ): Effect.Effect<EnquiryDto, OpenError, DbService> =>
+    Effect.gen(function* () {
+      const to = listing.email;
+      if (!to) return yield* Effect.fail(new EnquiryNoReplyAddress());
+      const addresses = yield* coupleEmails(deps.organiserEmail, [input.createdBy]);
+      if (addresses === null) return yield* Effect.fail(new CoupleEmailUnavailable());
+      const coupleEmail = addresses.get(input.createdBy);
+      if (!coupleEmail) return yield* Effect.fail(new CoupleEmailMissing());
+
+      const db = yield* DbService;
+      const vendorId = yield* ensureVendorRow(
+        input.weddingId,
+        input.directoryVendorId,
+        listing,
+        input.category,
+      );
+      const now = new Date();
+      const claimUntil = emailClaimUntil(now);
+      const row: EnquiryRow = {
+        id: `enq_${crypto.randomUUID()}`,
+        weddingId: input.weddingId,
+        directoryVendorId: input.directoryVendorId,
+        vendorId,
+        zapChatId: null,
+        pendingBody: input.message,
+        handoffChatId: null,
+        routing: "email",
+        emailDueAt: claimUntil,
+        status: "open",
+        createdBy: input.createdBy,
+        quotedMinor: null,
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const stored = yield* insertUnlessStored(row, listing);
+      if (stored) return stored;
+      yield* Effect.sync(() => metricEnquiryRouting("email", "open"));
+      const sent = yield* deps.sendEmail(
+        emailOnlyEnquiry({
+          to,
+          vendorName: listing.name,
+          weddingName: input.weddingName,
+          message: input.message,
+          coupleEmail,
+        }),
+      );
+      if (sent) {
+        yield* dbQuery(() =>
+          db
+            .update(vendorEnquiries)
+            .set({ emailDueAt: null })
+            .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
+            .run(),
+        );
+      }
+      return toDto(row);
+    });
+
   return {
     /**
      * Open (or reuse) the enquiry for a (wedding, listing) pair — spec §5. The
@@ -805,8 +861,6 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
      */
     open(input: OpenEnquiryInput): Effect.Effect<EnquiryDto, OpenError, DbService> {
       return Effect.gen(function* () {
-        const db = yield* DbService;
-
         // Listing (name/email/phone for the CRM row + its claim state) is
         // resolved once by the caller and passed down.
         const listing = input.listing;
@@ -815,19 +869,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         // (2) Idempotency: an existing enquiry for (wedding, listing) is
         // returned as-is — no re-provision, no second email — unless it is an
         // email enquiry the gate would now route to a thread.
-        const [existing] = yield* dbQuery(() =>
-          db
-            .select()
-            .from(vendorEnquiries)
-            .where(
-              and(
-                eq(vendorEnquiries.weddingId, input.weddingId),
-                eq(vendorEnquiries.directoryVendorId, input.directoryVendorId),
-              ),
-            )
-            .all(),
-        );
-        if (existing) return yield* reopen(existing as EnquiryRow, listing);
+        const existing = yield* storedEnquiry(input.weddingId, input.directoryVendorId);
+        if (existing) return yield* reopen(existing, listing);
 
         const claimedBy = listing.claimedByProfileId;
         // A confirm writes the owner organisation and the claimant together,
@@ -904,7 +947,10 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           createdAt: now,
           updatedAt: now,
         };
-        yield* dbQuery(() => db.insert(vendorEnquiries).values(row).run());
+        // A claimed listing's loser has already posted into a chat of its own
+        // above; the stored enquiry keeps the winner's.
+        const stored = yield* insertUnlessStored(row, listing);
+        if (stored) return stored;
         yield* Effect.sync(() =>
           metricEnquiryRouting(
             gate === "unavailable" ? "fallback" : claimedBy ? "thread" : "buffered",

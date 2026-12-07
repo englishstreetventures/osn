@@ -41,7 +41,7 @@ import {
 } from "../../src/services/enquiries";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import { type ZapChatClient, ZapChatRejected } from "../../src/services/zap-bridge";
-import { recordStatements } from "../test-helpers";
+import { beforeStatement, recordStatements } from "../test-helpers";
 import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -1556,6 +1556,67 @@ describe("enquiryService.open: the vendor gate", () => {
     expect(zap.provisionCalls).toHaveLength(1);
     expect(billing.calls).toEqual([]);
     expect(logs).toContain("no owner organisation");
+  });
+});
+
+describe("enquiryService.open: two opens of one listing at once", () => {
+  /**
+   * The row another open of the same (wedding, listing) writes between this
+   * open's read and its insert: an email whose send that open still holds,
+   * or a thread waiting for its vendor.
+   */
+  const rivalOpens = (db: TestDb, directoryVendorId: string, routing: "email" | "thread") =>
+    beforeStatement(db, /^insert into "vendor_enquiries"/, () => {
+      const [crm] = crmRows(db, directoryVendorId);
+      const now = new Date();
+      db.insert(vendorEnquiries)
+        .values({
+          id: "enq_rival",
+          weddingId: BOOTSTRAP_WEDDING_ID,
+          directoryVendorId,
+          vendorId: crm!.id,
+          zapChatId: null,
+          pendingBody: "Are you free on our date?",
+          routing,
+          emailDueAt: routing === "email" ? new Date(now.getTime() + 15 * 60 * 1000) : null,
+          status: "open",
+          createdBy: ORGANISER_PROFILE_ID,
+          lastMessageAt: now,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    });
+
+  it("answers the enquiry the other open stored, sending no email, when both route it by email", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned");
+    const { svc, email } = routedService({ answers: ["no"] });
+    const emailed = await routedAs("email", "open");
+    rivalOpens(db, listing.id, "email");
+
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value).toMatchObject({ id: "enq_rival", routing: "email" });
+    expect(enquiryRows(db).map((row) => row.id)).toEqual(["enq_rival"]);
+    expect(email.sent).toEqual([]);
+    expect(await routedAs("email", "open")).toBe(emailed);
+  });
+
+  it("answers the enquiry the other open stored, sending no email, when both buffer it for its vendor", async () => {
+    const db = db0();
+    const listing = ownedListing(db, "dv_owned_open", { claimant: null });
+    const { svc, email } = routedService({ enforced: false });
+    const buffered = await routedAs("buffered", "open");
+    rivalOpens(db, listing.id, "thread");
+
+    const exit = await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(Exit.isSuccess(exit) && exit.value).toMatchObject({
+      id: "enq_rival",
+      routing: "thread",
+    });
+    expect(enquiryRows(db).map((row) => row.id)).toEqual(["enq_rival"]);
+    expect(email.sent).toEqual([]);
+    expect(await routedAs("buffered", "open")).toBe(buffered);
   });
 });
 
