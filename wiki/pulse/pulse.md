@@ -16,7 +16,7 @@ related:
   - "[[event-access]]"
   - "[[devloop-urls]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-08
 ---
 
 # Pulse
@@ -163,7 +163,7 @@ Event group chats are planned on the Zap messaging backend. Users will not need 
 
 ### Graph Bridge
 
-Pulse's reads of OSN identity and graph data go through one file, `pulse/api/src/services/graphBridge.ts`; the leave-Pulse calls (step-up verify, app-enrollment join and leave) go through [`lib/osn-bridge.ts`](../../pulse/api/src/lib/osn-bridge.ts). Every call is HTTP + [[arc-tokens|ARC token]].
+Pulse's reads of OSN identity and graph data go through one file, `pulse/api/src/services/graphBridge.ts`; the leave-Pulse calls (step-up verify) and the enrolment calls (app-enrollment join and leave, [[#Enrolment notices]]) go through [`lib/osn-bridge.ts`](../../pulse/api/src/lib/osn-bridge.ts). Every call is HTTP + [[arc-tokens|ARC token]].
 
 Exports:
 
@@ -202,9 +202,35 @@ pulse-api takes ARC calls from osn-api only, verified against the keys osn-api p
 |---|---|---|
 | `POST /internal/account-deletion-preview` | `account:deletion-preview` | `{ profileIds, deletesAt }`: the upcoming events the person hosts, grouped in one read of at most 101 rows: one action per series and per other event, soonest first, or one `pulse:events:all` past 100. Choices `cancel` (default: cancelled, `host_left`, and kept 14 days for its guests) and `delete`. |
 | `POST /internal/account-sessions/revoke` | `account:sessions-revoke` | `{ profileIds }`: ends the person's web sessions when the deletion is asked for. |
-| `POST /internal/account-deleted` | `account:erase` | At the end of the window, with the answers ([`services/accountErasure.ts`](../../pulse/api/src/services/accountErasure.ts), `purgeAccount`): each upcoming hosted event takes its own answer, else its series', else `pulse:events:all`'s, else `cancel`, and every one is deleted under `deleteEverything`; a kept event leaves its series. Finished and cancelled events, the person's series, RSVPs, close friends, messages sent, Pulse profile, onboarding and web sessions go. Each write checks the event when it runs: one a guest's visit marked finished since the read is deleted, one cancelled since keeps that cancellation. Answers one kept item, read back from the events as written: how many events stay and the date the last is deleted. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
+| `POST /internal/account-deleted` | `account:erase` | At the end of the window, with the answers ([`services/accountErasure.ts`](../../pulse/api/src/services/accountErasure.ts), `purgeAccount`): each upcoming hosted event takes its own answer, else its series', else `pulse:events:all`'s, else `cancel`, and every one is deleted under `deleteEverything`; a kept event leaves its series. Finished and cancelled events, the person's series, RSVPs, close friends, messages sent, Pulse profile, onboarding, the enrolment notice and web sessions go. Each write checks the event when it runs: one a guest's visit marked finished since the read is deleted, one cancelled since keeps that cancellation. Answers one kept item, read back from the events as written: how many events stay and the date the last is deleted. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
 
 A leave-Pulse cancel unschedules the host's events only while its leave job still stands, before it deletes that job; the account erasure deletes the job in the batch that keeps events for their guests, so a cancel never puts those back.
+
+### Enrolment notices
+
+osn-api keeps an `app_enrollments` row for each app an account uses, and its account-deletion fan-out reads them ([[account-deletion]]). Pulse tells it the account joined (the first onboarding completion, a restore) or left (a leave), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
+
+| Column | Holds |
+|---|---|
+| `account_id` | The OSN account; server-side only, never in a response |
+| `state` | `joined` or `left`: the enrolment osn-api should hold |
+| `requested_at` | When the ask was written, unix seconds; each ask for the account writes a greater value than the last |
+| `sent_at` | When osn-api answered a call that settles the ask; NULL until then |
+
+- **Asking.** Each ask is written in the batch of the change it reports and replaces the row's last ask, so a leave sent late cannot undo a later restore. Onboarding asks only when it stores the account's first onboarding row and no leave job of the account stands; a restore asks only while its leave job stands before its hard-delete date.
+- **Sending.** The route, or onboarding, sends the ask at once in the background. Every send reads the row just before it calls osn-api and gives up after 10 seconds, aborting the request.
+- **Settling.** osn-api records whichever call reaches it last, and a call Pulse gave up on can still land. So an ask is settled only by a 2xx to a call that started at least 15 minutes after it (`ENROLLMENT_NOTICE_SETTLE_SECONDS`); the immediate send delivers the state but does not settle it. A settling call lands after every older call unless osn-api takes about 14 minutes to finish one it has received.
+- **A turn during a call.** When osn-api answers and the row now holds the other state, asked before the answer, Pulse sends the row's ask once more, after that ask's own call has had its 10 seconds, so the two are never in flight together.
+- **The sweep.** `runLeaveSweeps` first sends up to 100 unsettled asks at least 15 minutes old, oldest first, four at a time; a refused ask is sent again on each pass. Then the hard delete runs.
+- **Retention.** A `left` row goes with the account's last leave job, settled or not; a `joined` row stays while the account uses Pulse, like its onboarding row. The account erasure (`purgeAccount`) deletes the row ([[retention]]).
+- **Signals.** `pulse.enrollment.notice.outcome` counts each call by `state` and `result` (`ok`, `error`, `timeout`), and each `left` row the hard delete removed before it settled (`abandoned`). Warnings name the state, never an id.
+
+Limits:
+
+- Only the Bun host runs the sweep, every six hours by default and not at boot; the Worker runs none (englishstreetventures/osn#644). A host restarted more often than that settles nothing, and its leaves reach the hard delete unsettled and count as `abandoned` though osn-api may have them.
+- osn-api answers a join for an account whose OSN deletion is pending with 2xx and `enrolled: false`, and Pulse settles it. A cancel of that deletion reopens only the enrolments the deletion closed.
+- A leave is per profile and the ask per account: one profile's leave closes the account's Pulse enrolment while another of its profiles still uses Pulse (englishstreetventures/osn#2726). Two joins at once can open two osn-api rows (englishstreetventures/osn#2727).
+- On bun:sqlite a batch runs one statement at a time, so a crash between a leave job's write and its ask can leave them apart; a D1 batch is atomic.
 
 ### Close Friends UI
 
@@ -240,7 +266,7 @@ bun run --cwd tools/e2e e2e pulse-event-rsvp  # The Pulse end-to-end flow
 
 Route tests use `createEventsRoutes(createTestLayer())` in `beforeEach` for full isolation.
 
-The web app's screens are proved end to end by `pulse-event-rsvp` ([[testing-patterns#The end-to-end suite]]), on its host's and guest's sign-ins: onboarding (the host skips, the guest walks all six steps), the explore page's layout, search, chips and More filters, creating events through the form (open, guest-list and private), an RSVP from a shared link with its counts and guest list, the calendar, a refused RSVP on a guest-list event, a private event hidden from a stranger, cancelling events and a series, and the attendance setting; each write is read back from pulse-api's database. A web unit test stays only for what that flow cannot reach: refusals and role gates, error and denied-permission paths, the venue pages (no production code writes a venue, so the suite seeds none), close friends and the map.
+The web app's screens are proved end to end by `pulse-event-rsvp` ([[testing-patterns#The end-to-end suite]]), on its host's and guest's sign-ins: onboarding (the host skips, the guest walks all six steps, and osn-api then holds the account's Pulse enrolment), the explore page's layout, search, chips and More filters, creating events through the form (open, guest-list and private), an RSVP from a shared link with its counts and guest list, the calendar, a refused RSVP on a guest-list event, a private event hidden from a stranger, cancelling events and a series, a restore that reopens the guest's enrolment at osn-api, and the attendance setting; each write is read back from pulse-api's database. A web unit test stays only for what that flow cannot reach: refusals and role gates, error and denied-permission paths, the venue pages (no production code writes a venue, so the suite seeds none), close friends and the map.
 
 ## Related
 
