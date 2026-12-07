@@ -235,13 +235,7 @@ The limiter evicts expired entries on every `check()` call when at least one win
 
 **Backward compatibility:** the no-options form `getClientIp(headers)` is `@deprecated` but preserved — it keeps the legacy left-most-XFF / `"unknown"` behaviour so un-migrated services still build. Hardening is opt-in per service via the options argument.
 
-> **Fixed 2026-07-03.** The last residual call site,
-> `osn/api/src/routes/account-erasure.ts`, now threads `clientIpConfig` from
-> `app.ts` and keys via `getClientIp(headers, { ...clientIpConfig, socketIp })`
-> with the `isUnresolvedIp` → 429 deny, matching the auth + profile routes.
-> No deprecated no-args `getClientIp(headers)` call remains in `osn/api`
-> (`pulse/api`'s public venue limiter still uses it; its own hardening is
-> tracked separately).
+Every `osn/api` route that keys per IP passes `clientIpConfig` to `getClientIp` (`getClientIp(headers, { ...clientIpConfig, socketIp })` in the auth, profile and account-erasure routes) and refuses an unresolved IP rather than bucketing it; none calls the no-options form. `pulse/api`'s onboarding and venue limiters still do (see Integration Notes below).
 
 **`@osn/api` wiring (behind Cloudflare):** osn-api is deployed on Cloudflare Workers serving `id.musubi.social`, so every **non-local** tier keys per-IP rate limiting on `cf-connecting-ip` **exclusively** (`trustCloudflare: true`); a spoofed `X-Forwarded-For` never sets the key. The Workers entry (`osn/api/src/index.ts` `buildAll`) sets `trustCloudflare: isNonLocal(env)`; `buildAppDeps` (`build-deps.ts`) then builds `clientIpConfig = { trustCloudflare: true }` for deployed tiers. `TRUSTED_PROXY_COUNT` is **ignored** in deployed tiers (it only feeds the legacy XFF/socket path on the local Bun dev server, where `trustCloudflare` is `false` and the per-request `socketIp` comes from Bun's `server.requestIP`). Under Cloudflare, the trusted-proxy startup warning about the proxy count stays suppressed. Unresolved IPs still deny (429) at the call sites via `isUnresolvedIp`. Pulse / Zap still use their own options; Cire is CF-aware in its own surface.
 
@@ -261,18 +255,6 @@ A consuming service migrates off the deprecated default by:
 - **Fixed window** -- a burst at the window boundary can allow 2x the limit. Acceptable for auth endpoints; sliding window is overkill for current traffic.
 - **In-memory on the Bun dev server** -- osn-api's Bun entry, and every Pulse entry, keep limits in process memory: process-local, reset on restart. A deployed osn-api never falls back to them; it answers 503 without its bindings.
 - **Per-colo native counting** -- a per-user native limit can be looser than its budget for a user whose devices reach several colos (above).
-
-## Security Finding History
-
-| Status | Description |
-| -------- | ------------- |
-| Fixed | Rate limit all auth endpoints (per-IP fixed-window) |
-| Fixed | `/handle/:handle` rate limited at 10 req/IP/min |
-| Fixed | In-memory rate limiter resets on restart -- deployed tiers count on native bindings and the coordination store |
-| Fixed | Trusted `X-Forwarded-For` without a reverse-proxy guarantee. `getClientIp` now takes a fail-closed `ClientIpOptions` trust policy (`trustCloudflare` / `trustedProxyCount` / `socketIp`); unresolved IPs are denied, not bucketed. `@osn/api` opts in via `TRUSTED_PROXY_COUNT`. Legacy no-options form kept `@deprecated` for incremental rollout. |
-| Fixed | Async backend rejection was fail-open (now fail-closed) |
-| Fixed | Graph rate-limit store grew without bound (now uses shared limiter) |
-| Fixed | Auth rate limiter Maps swept proactively |
 
 ## Source Files
 

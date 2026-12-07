@@ -4,8 +4,8 @@
     "number": null,
     "branch": "chore/osn-api-comment-tags",
     "base_sha": "fe0edac0422bfe770d934e6d0d9b067d3fb292a9",
-    "head_sha": "281543ededb16ccde6b8029e58cc484952095d03",
-    "generated_at": "2026-12-07T07:41:54.156Z",
+    "head_sha": "635ad6fe3355c748e156d1019bdf22b4dc7ed4d5",
+    "generated_at": "2026-12-07T08:08:02.961Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -25,33 +25,33 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-04T17:43:04.260Z",
-    "last_ts": "2026-12-07T07:41:47.443Z",
-    "span_seconds": 223123,
-    "active_seconds": 1756,
+    "last_ts": "2026-12-07T08:07:55.290Z",
+    "span_seconds": 224691,
+    "active_seconds": 2206,
     "compactions": 0
   },
   "spend": {
-    "usd_equivalent": 26.03908220000001,
+    "usd_equivalent": 30.969719600000012,
     "tokens": {
-      "input": 542,
-      "output": 153261,
-      "thinking": 48786,
-      "cache_write_5m": 1073621,
+      "input": 590,
+      "output": 167632,
+      "thinking": 53054,
+      "cache_write_5m": 1425142,
       "cache_write_1h": 0,
-      "cache_read": 44008973
+      "cache_read": 51222524
     },
     "by_model": {
       "claude-opus-5-5": {
         "tokens": {
-          "input": 542,
-          "output": 153261,
-          "thinking": 48786,
-          "cache_write_5m": 1073621,
+          "input": 590,
+          "output": 167632,
+          "thinking": 53054,
+          "cache_write_5m": 1425142,
           "cache_write_1h": 0,
-          "cache_read": 44008973
+          "cache_read": 51222524
         },
-        "usd_equivalent": 26.03908220000001,
-        "messages": 262
+        "usd_equivalent": 30.969719600000012,
+        "messages": 284
       },
       "<synthetic>": {
         "tokens": {
@@ -81,19 +81,19 @@
       },
       "subagent": {
         "tokens": {
-          "input": 542,
-          "output": 153261,
-          "thinking": 48786,
-          "cache_write_5m": 1073621,
+          "input": 590,
+          "output": 167632,
+          "thinking": 53054,
+          "cache_write_5m": 1425142,
           "cache_write_1h": 0,
-          "cache_read": 44008973
+          "cache_read": 51222524
         },
-        "usd_equivalent": 26.03908220000001,
-        "messages": 264
+        "usd_equivalent": 30.969719600000012,
+        "messages": 286
       }
     },
     "effort": {
-      "xhigh": 170,
+      "xhigh": 192,
       "high": 92
     },
     "unpriced_models": []
@@ -102,8 +102,8 @@
     "files": {
       "generated": 1,
       "test": 0,
-      "docs": 3,
-      "config": 0,
+      "docs": 4,
+      "config": 1,
       "source": 39
     },
     "loc": {
@@ -116,11 +116,11 @@
         "deleted": 0
       },
       "docs": {
-        "added": 46,
-        "deleted": 50
+        "added": 59,
+        "deleted": 73
       },
       "config": {
-        "added": 0,
+        "added": 189,
         "deleted": 0
       },
       "source": {
@@ -132,7 +132,7 @@
       "osn/api"
     ],
     "touches_migration": false,
-    "commits": 2
+    "commits": 4
   },
   "interaction": {
     "user_turns": 0,
@@ -140,14 +140,15 @@
     "tokens_before_first_edit": null,
     "sessions_with_observed_edit": 0,
     "tool_calls": {
-      "Bash": 235,
+      "Bash": 255,
       "Edit": 40,
       "Read": 16,
-      "Skill": 8,
+      "Skill": 9,
       "Write": 3,
       "ToolSearch": 2,
       "Agent": 1,
-      "TaskStop": 1
+      "TaskStop": 1,
+      "SubagentHandback": 1
     },
     "edit_churn": {
       "files_edited_3plus": 6,
@@ -155,7 +156,7 @@
     },
     "skills": {
       "new-feat": 1,
-      "write-wiki": 1,
+      "write-wiki": 2,
       "obsidian:obsidian-markdown": 1,
       "prep-pr": 1,
       "review-tests": 1,
@@ -168,11 +169,11 @@
     },
     "requests": {
       "main": 0,
-      "subagent": 262,
-      "with_tools": 261,
-      "with_one_tool": 240,
-      "context_median": 162386,
-      "context_p90": 299810
+      "subagent": 284,
+      "with_tools": 283,
+      "with_one_tool": 262,
+      "context_median": 170599,
+      "context_p90": 316817
     }
   },
   "review": {
