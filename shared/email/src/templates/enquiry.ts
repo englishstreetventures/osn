@@ -30,22 +30,36 @@ export interface EnquiryNewThreadData {
 
 /**
  * An enquiry to a vendor without a Cire subscription: the whole enquiry is
- * this email. It carries the couple's name (the wedding's display name), their
- * address and their message, so the vendor can answer them directly, and no
- * link into Cire.
+ * this email, with no link into Cire. It carries the couple's name (the
+ * wedding's display name) and their message. With `coupleEmail` it also
+ * carries their address, so the vendor can answer them directly; without it
+ * the email says their contact details are not included and asks the vendor
+ * to subscribe, to reply in Cire.
  */
 export interface EnquiryNewEmailOnlyData {
   readonly emailOnly: true;
   readonly vendorName: string;
   readonly weddingName: string;
   readonly message: string;
-  readonly coupleEmail: string;
+  readonly coupleEmail?: string;
 }
 
 export type EnquiryNewData = EnquiryNewThreadData | EnquiryNewEmailOnlyData;
 
+const NO_ADDRESS_LINE =
+  "This email does not include their contact details. Subscribe to Cire Vendor Pro to reply to couples in Cire: their enquiries then open as conversations there.";
+
 function renderEnquiryNewEmailOnly(data: EnquiryNewEmailOnlyData): RenderedEmail {
   const subject = `New enquiry from ${data.weddingName}`;
+  const address = data.coupleEmail;
+  const replyText =
+    address === undefined
+      ? [NO_ADDRESS_LINE]
+      : [
+          `Reply to them at ${address}. Replying to this email reaches them too.`,
+          ``,
+          `With a Cire Vendor Pro subscription, enquiries like this one open as conversations in Cire.`,
+        ];
   const text = [
     `Hi ${data.vendorName},`,
     ``,
@@ -53,19 +67,21 @@ function renderEnquiryNewEmailOnly(data: EnquiryNewEmailOnlyData): RenderedEmail
     ``,
     data.message,
     ``,
-    `Reply to them at ${data.coupleEmail}. Replying to this email reaches them too.`,
-    ``,
-    `With a Cire Vendor Pro subscription, enquiries like this one open as conversations in Cire.`,
+    ...replyText,
     ``,
     `— Cire Weddings`,
   ].join("\n");
+  const replyHtml =
+    address === undefined
+      ? `<p>${esc(NO_ADDRESS_LINE)}</p>`
+      : `<p>Reply to them at <strong>${esc(address)}</strong>. Replying to this email reaches them too.</p>` +
+        `<p style="color:#666;font-size:13px">With a Cire Vendor Pro subscription, enquiries like this one open as conversations in Cire.</p>`;
   const html = wrap(
     `<h2>New enquiry from ${esc(data.weddingName)}</h2>` +
       `<p>Hi ${esc(data.vendorName)},</p>` +
       `<p>${esc(data.weddingName)} sent you an enquiry on Cire Weddings:</p>` +
       `<blockquote>${esc(data.message)}</blockquote>` +
-      `<p>Reply to them at <strong>${esc(data.coupleEmail)}</strong>. Replying to this email reaches them too.</p>` +
-      `<p style="color:#666;font-size:13px">With a Cire Vendor Pro subscription, enquiries like this one open as conversations in Cire.</p>`,
+      replyHtml,
   );
   return { subject, text, html };
 }

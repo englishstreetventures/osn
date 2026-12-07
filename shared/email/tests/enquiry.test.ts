@@ -61,6 +61,36 @@ describe("enquiry email templates", () => {
     expect(r.html).not.toContain("a<b>@");
   });
 
+  it("enquiry-new (email only, without the couple's address) names no address and asks the vendor to subscribe to reply in Cire", () => {
+    const r = renderTemplate("enquiry-new", {
+      emailOnly: true,
+      vendorName: "Bloom Co",
+      weddingName: "Sam and Alex",
+      message: "Are you free June 2027?",
+    });
+    expect(r.subject).toContain("Sam and Alex");
+    for (const body of [r.text, r.html]) {
+      expect(body).toContain("Sam and Alex");
+      expect(body).toContain("Are you free June 2027?");
+      expect(body).toContain("does not include their contact details");
+      expect(body).toContain("Subscribe to Cire Vendor Pro");
+      expect(body).not.toContain("@");
+      expect(body).not.toContain("Reply to them");
+      expect(body).not.toContain("/enquiries/");
+    }
+  });
+
+  it("enquiry-new (email only, without the couple's address) escapes every value in the HTML", () => {
+    const r = renderTemplate("enquiry-new", {
+      emailOnly: true,
+      vendorName: "<i>Bloom</i>",
+      weddingName: "<u>Sam</u>",
+      message: "<b>hi</b>",
+    });
+    for (const raw of ["<i>Bloom</i>", "<u>Sam</u>", "<b>hi</b>"])
+      expect(r.html).not.toContain(raw);
+  });
+
   it("enquiry-quote formats the amount + optional note", () => {
     const r = renderTemplate("enquiry-quote", {
       vendorName: "Bloom Co",
