@@ -26,10 +26,10 @@
   },
   "dependencies": {
     "@shared/crypto": "workspace:*",
-    "jose": "6.2.18"
+    "jose": "6.2.19"
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   }
 }
