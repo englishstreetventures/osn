@@ -1,5 +1,5 @@
 import { DbLive } from "@pulse/db/service";
-import { initObservability, PrettyLoggerLive } from "@shared/observability";
+import { initObservability, makeLoggerLayer, PrettyLoggerLive } from "@shared/observability";
 import type { ClientIpOptions } from "@shared/rate-limit";
 import { Effect } from "effect";
 
@@ -17,7 +17,9 @@ import { startKeyRotation } from "./services/graphBridge";
 // the deletion sweepers). The `dev` / `staging` / `prod` environments run the
 // Workers entry (`index.ts`) over D1; sweepers there move to a Cron trigger
 // (tracked as an open issue).
-const { layer: observabilityLayer } = initObservability({ serviceName: SERVICE_NAME });
+const { config: observabilityConfig, layer: observabilityLayer } = initObservability({
+  serviceName: SERVICE_NAME,
+});
 
 const nonLocal = process.env.OSN_ENV && process.env.OSN_ENV !== "local";
 
@@ -169,9 +171,19 @@ void Effect.runPromise(
 );
 
 // Register the leave-app outbound key with osn-api so step-up verify +
-// enrollment-leave callbacks can be ARC-authenticated. Best-effort in local
-// dev; throws in non-local environments via the helper itself.
-void registerLeaveAppKeyWithOsnApi().catch(() => undefined);
+// enrollment-leave callbacks can be ARC-authenticated, and keep it registered:
+// the helper rotates the key before it expires and retries a failed
+// registration in the background, logging each failure through this logger.
+// It throws only when INTERNAL_SERVICE_SECRET is unset outside local dev.
+void registerLeaveAppKeyWithOsnApi(makeLoggerLayer(observabilityConfig)).catch((err: unknown) => {
+  void Effect.runPromise(
+    Effect.logError("pulse-api: failed to register the leave-app ARC key", err).pipe(
+      Effect.annotateLogs({ service: SERVICE_NAME }),
+      Effect.provide(PrettyLoggerLive),
+      Effect.provide(observabilityLayer),
+    ),
+  ).catch(() => undefined);
+});
 
 // Sweepers (`runLeaveSweeps` says what runs, in which order). Single-instance
 // for now; single-pod ops are fine because the writes are idempotent and

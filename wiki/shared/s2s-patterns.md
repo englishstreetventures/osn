@@ -18,7 +18,7 @@ packages:
   - "@pulse/api"
   - "@osn/api"
   - "@shared/crypto"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-08
 ---
 # Cross-Package S2S Patterns
 
@@ -68,11 +68,19 @@ Graph membership sets are bounded by `MAX_EVENT_GUESTS` (see [[platform-limits]]
 
 ## ARC Key Management
 
-`pulse/api` uses **ephemeral key + auto-rotation** exclusively:
+`pulse/api` uses **ephemeral key + auto-rotation** exclusively, for two keys: the graph bridge's and the leave-Pulse calls'. Only the Bun host (`src/local.ts`) registers them; the Worker entry (`src/index.ts`) registers neither (englishstreetventures/osn#2721).
+
+**The graph-bridge key** (`services/graphBridge.ts`):
 
 1. On startup, the Bun host (`src/local.ts`) calls `startKeyRotation()`, which generates a fresh P-256 key pair and registers the public key via `POST /graph/internal/register-service` (authenticated with `INTERNAL_SERVICE_SECRET`). Outside a local environment it throws at startup if `INTERNAL_SERVICE_SECRET` is unset.
 2. Rotation fires `KEY_ROTATION_BUFFER_HOURS` (default 2h) before expiry. It registers the new key BEFORE it swaps the signing singleton — zero downtime.
 3. On rotation failure, it retries after 5 min with ±30 s jitter to prevent a thundering herd across horizontal instances.
+
+**The leave-app key** (`lib/outbound-arc.ts`), which signs the step-up verify and the app-enrollment join and leave calls:
+
+1. On startup, the Bun host calls `registerLeaveAppKeyWithOsnApi()`, which registers it the same way, with the same scope string. Outside a local environment it throws if `INTERNAL_SERVICE_SECRET` is unset.
+2. The key lives `PULSE_LEAVE_ARC_KEY_TTL_HOURS` (default 24, kept between 2 hours and about 24.8 days, the longest timer a process keeps), read when each key is made. It is replaced 2 h before its end, or half way through a life under 4 h, and the new key signs nothing until osn-api has accepted it.
+3. A registration that fails, at startup or at a rotation, in any environment, is tried again 5 s later, then 10 s, 20 s and so on, doubling up to 5 min, ±1 s, while the current key keeps signing. Each try registers a fresh key, and a try with no answer in 10 s counts as failed. Each failure writes a warning, `pulse-api: leave-app ARC key registration failed; retrying`, and each rotation an info line, `pulse-api: leave-app ARC key rotated`.
 
 No private key in any file. No manual key management needed.
 
@@ -95,4 +103,5 @@ See [[arc-tokens]] for the full ARC token system, `kid`-based key lookup, and `s
 ## Source Files
 
 - [pulse/api/src/services/graphBridge.ts](../../pulse/api/src/services/graphBridge.ts) — the bridge module
+- [pulse/api/src/lib/outbound-arc.ts](../../pulse/api/src/lib/outbound-arc.ts) — the leave-app key: signing, registration, rotation
 - [osn/api/src/routes/graph-internal.ts](../../osn/api/src/routes/graph-internal.ts) — internal graph routes (`/register-service` + graph reads)
