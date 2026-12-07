@@ -52,3 +52,31 @@ Source of the findings: 22 from the plan, 4 inherited from the spec or the issue
 None of the 26 is rejected outright. The attacker's side note under finding 6 — that Bun's `overrides` "cannot hold the reason comment" — is moot once neither library takes the override branch.
 
 The attacker's "checked and found correct" list stands: 19 Solid packages; the 7 tsconfigs; cited lines `tsconfig.json:7`, `vitest.config.ts:62-63`, `pulse-explore.ts:166`, `ExploreNav.tsx:97`, `lefthook.yml:110`/`:117`; `seedPulse` at `tools/e2e/src/seed.ts:449` (448 is its doc comment); 471 test files; `renderHook` never imported; `pulse/web` not deployed, so no infra change.
+
+## Round 2
+
+A second `attacker` run on the reshaped plan (commit 012efc086): 19 findings, 1 high, 7 medium, 11 low. 18 fixed in the plan, 0 rejected, 1 escalated and answered. Source: 15 from the round-1 fixes or the plan, 4 that round 1 missed.
+
+| # | Sev | Finding | Outcome |
+|---|---|---|---|
+| 1 | high | Round 1's fix put node-only unit tests in a `node` project, which the new plugin gives Solid's server build: `createEffect` computes once (`solid-js` 2.0.5 `dist/server.js:1207-1283`). Today `vite-plugin-solid` adds the `browser` condition in every test project (`dist/esm/index.mjs:152`). 170 test files have no DOM docblock. | **Fixed.** Task 2 Step 3 classifies by "needs the server build": every unit project takes `happy-dom`; only real SSR tests keep `node`. |
+| 2 | med | New vitest projects drop out of `--project unit` filters in `test`/`test:run` scripts and differ from Stryker's set. | **Fixed.** Project names kept; any added or renamed project updates the filters and `cire/*/stryker/vitest.config.ts`; per-project counts compared. |
+| 3 | med | `renderAt` had no history handle (69 `history.get/set` calls) and no `root` (18 uses; `wrapper` sits outside the router). | **Fixed.** `renderAt(path, routes, { root, ...render }) => RenderResult & { history }`, with test cases before Step 5. |
+| 4 | med | `cire/invites`' `ssr` test project uses `renderToStringAsync` (gone in `@solidjs/web` 2.0.5) and the plugin forces `hydratable: false` in test mode. | **Fixed.** Task 4 Step 4. |
+| 5 | med | Task 7's patch toggle restored nothing: a frozen install does not rewrite an existing package directory under the isolated linker. | **Fixed.** Copy aside and back, `diff` to prove it, both packages. |
+| 6 | med | No push until Task 7 across sessions, with `main` moving under the branch. | **Escalated, answered:** the owner keeps one branch, one pull request (2026-12-08). Task 7 Step 6 catches up with `main` once, on the owner's word, then re-runs the swap script and greps. |
+| 7 | med | `@osn/client`'s session resource (`osn/client/src/solid/context.tsx:158,205`) is the same first-paint case, with Resource-API readers in Musubi; three more `mutate` sites unnamed. | **Fixed.** Session first paint covers both providers; Task 3 Step 4 tests both; every `mutate` site named. |
+| 8 | med | Review Focus 6 promised a drag-reorder E2E flow none writes. | **Fixed.** Task 4 Step 7 writes `cire-reorder.flow.ts`. |
+| 9 | low | Inventory covered only the plan's subset of the removal map (`on:`, `attr:`/`prop:`/`bool:`, `renderToStringAsync`). | **Fixed.** Task 3 Step 1 inventories the whole map. |
+| 10 | low | "Past" must mean before the suite clock's `CLOCK_T0`, not today. | **Fixed.** |
+| 11 | low | Icon pins taken on `lucide-solid` 1.77.0 would fail on `lucide` 1.88's paths; four tests import `lucide-solid/icons/*`. | **Fixed.** `lucide@1.77.0`; the four files listed. |
+| 12 | low | Task 7 omitted `bun run test:e2e:perf`, the only timing of the virtualized views. | **Fixed.** Task 7 Step 4. |
+| 13 | low | Task 2 Step 2's grep hits wiki and README pages Task 8 updates. | **Fixed.** Excluded there; Task 8 repeats it. |
+| 14 | low | New package wiring: root `fmt` scripts, `test`/`typecheck` scripts, `bun add -d`. | **Fixed.** |
+| 15 | low | `@solidjs/router` must be a peer of `@tools/solid-testing` so the app and `renderAt` share one instance. | **Fixed.** |
+| 16 | low | `/welcome` signed out redirects to `/`. | **Fixed.** The flow asserts the redirect. |
+| 17 | low | Round 1's fix asked the owner to approve a re-dated audit marker; `lefthook.yml:89-121` needs approval only for a new ignore. | **Fixed.** Re-check; stop only if it fails. |
+| 18 | low | Kobalte's 2.0.0 changelog lists no renames. | **Fixed.** Cite its migration guide. |
+| 19 | low | Client mode renders into `document.body`; `<div id="root">` goes. | **Fixed.** Task 6 Files, with a grep before deleting. |
+
+No third run: these fixes add steps inside existing tasks and change no task order or approach.
