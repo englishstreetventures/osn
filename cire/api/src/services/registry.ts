@@ -1473,7 +1473,11 @@ interface WebhookContributionRow {
    * row by `client_reference_id` is the first news of which session it was.
    */
   sessionId: string | null;
-  /** What the guest was shown and agreed to, for the settle-time check. */
+  /**
+   * The gift the guest chose, for the settle-time check. Stripe's session keeps
+   * this amount and currency even when its page shows the guest a converted
+   * price in their own currency.
+   */
   amountMinor: number;
   currency: string;
   /**
@@ -3373,10 +3377,12 @@ export const registryService = {
    * the row is not written and the caller is told, rather than a gift being
    * recorded against a household that never gave one.
    *
-   * FX IS LEFT NULL. Every gift is charged in the wedding's currency, and
-   * money gifts are only taken while the account settles in that same currency
-   * (`takesMoney`), so Stripe applies no rate and there is no other-currency
-   * figure to record.
+   * FX IS LEFT NULL. Every gift is priced in the wedding's currency, and money
+   * gifts are only taken while the account settles in that same currency
+   * (`takesMoney`), so no rate reaches the couple's side. A guest who pays in
+   * their own currency through Stripe's Adaptive Pricing is converted on
+   * Stripe's page, and the session and charge still carry the wedding's
+   * currency and amount, so there is no other-currency figure to record.
    */
   /**
    * The gift this guest already has a payment page open for, if there is one.
@@ -3666,10 +3672,12 @@ export const registryService = {
    *    row recorded, or its wedding's for a row with none (so an account
    *    cannot settle another couple's gift, nor a gift paid into another).
    *
-   * FX IS LEFT NULL. Every gift is charged in the wedding's currency, and
-   * money gifts are only taken while the account settles in that same currency
-   * (`takesMoney`), so Stripe applies no rate and there is no other-currency
-   * figure to record.
+   * FX IS LEFT NULL. Every gift is priced in the wedding's currency, and money
+   * gifts are only taken while the account settles in that same currency
+   * (`takesMoney`), so no rate reaches the couple's side. A guest who pays in
+   * their own currency through Stripe's Adaptive Pricing is converted on
+   * Stripe's page, and the session and charge still carry the wedding's
+   * currency and amount, so there is no other-currency figure to record.
    */
   settleContribution(input: {
     contributionId: string;
@@ -3712,16 +3720,19 @@ export const registryService = {
       }
       if (pending.status !== "pending") return "duplicate";
 
-      // The row's amount is what the guest was shown; the session's is
-      // what Stripe charged. Nothing in the checkout we build can make them
-      // disagree — one fixed line item, no promotion codes, no adjustable
+      // The row's amount is the gift the guest chose; the session's is what
+      // Stripe charged. Stripe's page may show the guest a converted price in
+      // their own currency (Adaptive Pricing), but the session keeps the gift's
+      // amount and currency, and nothing in the checkout we build can make
+      // them disagree — one fixed line item, no promotion codes, no adjustable
       // quantity — so a disagreement means something changed that we do not
-      // model, and the gift log would quietly record a figure nobody paid.
+      // model, and the gift log would quietly record a figure Stripe never
+      // charged.
       //
       // It is logged, not corrected and not refused. The money has moved
       // either way, and a row the couple can see beats a webhook we keep
       // rejecting; the as-given figure stays as given, because that is the
-      // number the guest agreed to.
+      // gift the guest chose.
       const amountDiffers =
         input.paidAmountMinor !== null && input.paidAmountMinor !== pending.amountMinor;
       const currencyDiffers =
