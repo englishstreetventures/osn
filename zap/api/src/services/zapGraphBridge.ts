@@ -6,6 +6,8 @@ import {
 } from "@shared/crypto";
 import { Data, Effect } from "effect";
 
+import { isNonLocalEnv } from "../lib/cors-config";
+
 /**
  * Isolated bridge to the OSN social graph over ARC-authenticated HTTP.
  *
@@ -23,18 +25,33 @@ export class GraphBridgeError extends Data.TaggedError("GraphBridgeError")<{
   readonly cause: unknown;
 }> {}
 
-// Resolve + validate the osn-api base URL LAZILY (at call time), NOT at module
-// load. On Cloudflare Workers, `[vars]` populate `process.env` only at runtime;
-// wrangler's deploy-time module evaluation runs top-level code with an EMPTY
-// process.env, so a module-load read would see the localhost default and the
-// https guard below would abort the deploy. Reading it inside a function defers
-// both the read and the guard to the first real request (env is populated), and
-// tests (NODE_ENV=test) never trip the guard.
+/**
+ * True only in local development: `ZAP_ENV ?? OSN_ENV` is unset or `"local"`,
+ * as `isNonLocalEnv` reads the tier, and `NODE_ENV` is not `"production"`.
+ * Either one alone marks a deployed tier: the Bun host knows its tier by the
+ * var, and a deployed Worker by `NODE_ENV`, which the zap stack's Alchemy
+ * bundle compiles in as `"production"`, as `wrangler deploy` does when the
+ * shell sets none.
+ */
+function isLocalEnv(): boolean {
+  return !isNonLocalEnv(process.env) && process.env.NODE_ENV !== "production";
+}
+
+/**
+ * osn-api's origin, for both calls this bridge makes. Read at each call, never
+ * while the module loads: workerd fills `process.env` only inside a handler, so
+ * a value read at load is always the local default there.
+ *
+ * Throws for an origin that is not `https:` outside local development
+ * (`isLocalEnv`), so neither an ARC token nor `INTERNAL_SERVICE_SECRET` crosses
+ * in the clear. The caller's own error type carries the throw: `areConnected`
+ * fails with `GraphBridgeError`, and `registerWithOsnApi` rejects before its
+ * request.
+ */
 function getOsnApiUrl(): string {
   const url = process.env.OSN_API_URL ?? "http://localhost:4000";
-  // Prevent ARC tokens being sent over plaintext in production.
-  if (process.env.NODE_ENV === "production" && !url.startsWith("https://")) {
-    throw new Error(`OSN_API_URL must use https:// in production (got: ${url})`);
+  if (!isLocalEnv() && !url.startsWith("https://")) {
+    throw new Error(`OSN_API_URL must use https:// outside local development (got: ${url})`);
   }
   return url;
 }
@@ -98,15 +115,13 @@ async function arcAuthHeader(): Promise<string> {
 // Startup self-registration (ephemeral key path)
 // ---------------------------------------------------------------------------
 
-function isLocalEnv(): boolean {
-  return !process.env.OSN_ENV || process.env.OSN_ENV === "local";
-}
-
 /**
  * Registers the current public key with osn/api so its ARC tokens verify.
- * Returns `false` when `INTERNAL_SERVICE_SECRET` is unset in local dev (the
- * caller logs a warning and boots anyway); throws in any non-local env so a
- * misconfigured deploy is caught at boot rather than on the first S2S call.
+ * Returns `false` when `INTERNAL_SERVICE_SECRET` is unset in local development
+ * (`isLocalEnv`; the caller logs a warning and boots anyway). Outside it, an
+ * unset secret or an origin that is not `https:` throws before any request,
+ * so a misconfigured deploy is caught at boot rather than on the first S2S
+ * call.
  */
 export async function registerWithOsnApi(): Promise<boolean> {
   // Stable pre-distributed key: nothing to self-register — the public key is
