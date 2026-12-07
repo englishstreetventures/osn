@@ -515,7 +515,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.18",
+      "version": "0.30.19",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -601,7 +601,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.141",
+      "version": "0.24.142",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -938,7 +938,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.0.161",
+      "version": "0.0.162",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
