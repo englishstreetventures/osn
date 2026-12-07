@@ -28,6 +28,7 @@ packages:
   - "@musubi/landing"
   - "@musubi/social"
   - "@musubi/infra"
+  - "@musubi/billing-api"
   - "@pulse/web"
   - "@pulse/api"
   - "@pulse/db"
@@ -90,7 +91,7 @@ The monorepo is organised by **domain**. Six top-level directories, six workspac
 | Dir | Prefix | What lives here |
 |-----|--------|-----------------|
 | `osn/` | `@osn/*` | OSN the system — auth, social graph, organisations, recommendations, SDK, DB, and the auth views paired with its named ceremonies |
-| `musubi/` | `@musubi/*` | Musubi, our implementation — the identity/social app and its marketing site |
+| `musubi/` | `@musubi/*` | Musubi, our implementation — the identity/social app, its marketing site and the billing Worker |
 | `pulse/` | `@pulse/*` | Events stack — client, events API (port 3001), DB |
 | `zap/` | `@zap/*` | Messaging stack — API (port 3002), DB. App is planned |
 | `cire/` | `@cire/*` | Wedding-invite stack — guest site, organiser portal, vendor portal, API, DB, theme validators, house components, marketing site |
@@ -109,7 +110,8 @@ osn/                   # OSN the system — headless, plus the views of its own 
 musubi/                # Musubi — our implementation of OSN
   social/              # @musubi/social — SolidJS web app for identity + graph management (port 1422; prod musubi.social)
   landing/             # @musubi/landing — Astro + Solid marketing site (port 4324)
-  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, musubi social, musubi landing (dev only today)
+  billing-api/         # @musubi/billing-api — the billing Worker: every product's Stripe subscriptions, asked over a service binding (dev only today)
+  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, musubi social, musubi landing; on dev and investigation stages only, the billing Worker and its D1
 pulse/
   web/                 # @pulse/web — SolidStart app, client-rendered
     src/               #   SolidJS frontend

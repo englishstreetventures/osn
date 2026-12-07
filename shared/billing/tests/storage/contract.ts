@@ -619,17 +619,25 @@ export function storageContract(
           ),
         );
       }
+      const forget = (token: Date, providerCustomerId: string | null) =>
+        run(storage.forgetCustomer({ customerRef: "org_1", token, providerCustomerId }));
+      const left = async () => [
+        (await run(storage.listGrants("org_1"))).length,
+        (await run(storage.listSubscriptions("org_1"))).length,
+        (await run(storage.findCustomer("org_1"))) !== null,
+      ];
       // A token that is not the lease's deletes nothing.
-      expect(
-        await run(storage.forgetCustomer({ customerRef: "org_1", token: at(60_000) })),
-      ).toBeNull();
-      expect((await run(storage.listGrants("org_1"))).length).toBe(1);
-      expect((await run(storage.listSubscriptions("org_1"))).length).toBe(1);
+      expect(await forget(at(60_000), "cus_1")).toBe(false);
+      expect(await left()).toEqual([1, 1, true]);
 
       await run(storage.acquireAccess({ customerRef: "org_1", now: at(3), until: at(60_003) }));
-      expect(
-        await run(storage.forgetCustomer({ customerRef: "org_1", token: at(60_003) })),
-      ).toEqual({ providerCustomerId: "cus_1" });
+      // Under the lease, a Stripe customer other than the row's deletes nothing:
+      // the row's own was never deleted at Stripe.
+      expect(await forget(at(60_003), null)).toBe(false);
+      expect(await forget(at(60_003), "cus_other")).toBe(false);
+      expect(await left()).toEqual([1, 1, true]);
+
+      expect(await forget(at(60_003), "cus_1")).toBe(true);
       expect([
         await run(storage.findCustomer("org_1")),
         await run(storage.findCustomerByProviderId("cus_1")),
@@ -649,7 +657,13 @@ export function storageContract(
       const lease = await run(
         storage.acquireAccess({ customerRef: "org_1", now: at(10), until: at(60_010) }),
       );
-      await run(storage.forgetCustomer({ customerRef: "org_1", token: at(60_010) }));
+      await run(
+        storage.forgetCustomer({
+          customerRef: "org_1",
+          token: at(60_010),
+          providerCustomerId: null,
+        }),
+      );
       await run(storage.ensureCustomer("org_1", at(1_000)));
       const again = await run(
         storage.acquireAccess({ customerRef: "org_1", now: at(1_000), until: at(61_000) }),

@@ -220,12 +220,14 @@ export interface BillingStorage {
 
   /**
    * Deletes the customer's grants, subscriptions and row together, children
-   * first, only while `token` still holds its access lease. Answers the
-   * provider customer id the row held; `null` when the lease does not hold
-   * (nothing is deleted).
+   * first, only while `token` still holds its access lease and the row's
+   * provider customer id is still `providerCustomerId` (`null`: none), the one
+   * the caller deleted at the provider. Otherwise nothing is deleted. Answers
+   * whether no row is left for the ref.
    */
   forgetCustomer(input: {
     readonly customerRef: string;
     readonly token: Date;
-  }): Effect.Effect<{ readonly providerCustomerId: string | null } | null, E>;
+    readonly providerCustomerId: string | null;
+  }): Effect.Effect<boolean, E>;
 }

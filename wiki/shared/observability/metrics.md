@@ -8,8 +8,8 @@ related:
   - "[[logging]]"
   - "[[tracing]]"
   - "[[feature-checklist]]"
-packages: ["@shared/observability", "@osn/api", "@pulse/api", "@shared/crypto", "@shared/realtime", "@shared/billing"]
-last-reviewed: 2026-11-05
+packages: ["@shared/observability", "@osn/api", "@pulse/api", "@shared/crypto", "@shared/realtime", "@shared/billing", "@musubi/billing-api"]
+last-reviewed: 2026-12-05
 ---
 # Metrics
 
@@ -32,7 +32,7 @@ Follow [OTel semantic conventions](https://opentelemetry.io/docs/specs/semconv/g
 {namespace}.{domain}.{subject}.{measurement}
 ```
 
-- **namespace**: `osn`, `pulse`, `zap`, `arc`, `realtime`, `db`, `http`, `process` -- identifies the owner
+- **namespace**: `osn`, `musubi`, `pulse`, `zap`, `cire`, `arc`, `realtime`, `db`, `http`, `process` -- identifies the owner
 - **domain** + **subject**: lowercase, `snake_case` inside each segment, dots between
 - No `_total` / `_count` suffix (OTel prometheus exporter adds `_total` for counters automatically)
 - Unit lives in the metric's `unit` field, not the name
@@ -62,6 +62,7 @@ Declare every metric **exactly once**, in a `metrics.ts` file that sits with its
 | `osn/api/src/metrics.ts` | OSN auth + graph metrics |
 | `shared/crypto/src/arc-metrics.ts` | ARC token metrics |
 | `shared/billing/src/metrics.ts` | Billing: checkouts, portal sessions, webhook deliveries by event type, subscription status changes, access checks and applications, Stripe call duration, reconcile outcomes — see [[billing]] |
+| `musubi/billing-api/src/metrics.ts` | The billing Worker: binding calls by method and outcome (`musubi.billing_api.calls`) and cron steps by step and outcome (`musubi.billing_api.cron.steps`) — see [[billing-api]] |
 | `shared/observability/src/metrics/http.ts` | Shared HTTP RED metrics (used by Elysia plugin) |
 | `shared/realtime/src/server/metrics.ts` | Realtime push: subscribe outcomes, signals published, hub capacity refusals, and client fallbacks (`realtime.client.fallbacks`, from the product's fallback beacon, by `product` and `outcome`) — see [[realtime]] |
 

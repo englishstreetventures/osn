@@ -11,7 +11,8 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 
-import { type Change, parseNameStatus, refusals } from "../guard-migration-history";
+import { LIVE_DIRS } from "../check-migration-orders";
+import { type Change, MIGRATION_DIRS, parseNameStatus, refusals } from "../guard-migration-history";
 
 const FILES: Record<string, string> = {
   "cire/db/migrations/20261021031500_add_bio.sql": "ALTER TABLE `weddings` ADD `bio` text;",
@@ -34,6 +35,12 @@ const onlyReason = (changes: Change[], allowRewrite = false): string => {
   expect(reasons).toHaveLength(1);
   return reasons[0]!;
 };
+
+// ── which directories it guards ──────────────────────────────────────────────
+
+test("guards every directory wrangler applies migrations from", () => {
+  expect(MIGRATION_DIRS).toEqual(expect.arrayContaining(LIVE_DIRS));
+});
 
 // ── what an ordinary migration pull request does ─────────────────────────────
 

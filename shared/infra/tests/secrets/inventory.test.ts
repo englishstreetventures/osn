@@ -220,6 +220,13 @@ describe("secret inventory", () => {
     expect(tierSecrets("cire-api", "production").secrets).toContain("GROWTHBOOK_CLIENT_KEY");
   });
 
+  test("the billing Worker holds its own Stripe key and webhook secret on dev, never cire-api's platform key, and has no production Worker yet", () => {
+    const dev = tierSecrets("billing-api", "dev");
+    expect(dev.secrets).toEqual(["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"]);
+    expect(dev.forbidden).toContain("STRIPE_SECRET_KEY");
+    expect(() => tierSecrets("billing-api", "production")).toThrow(NoWorkerOnTierError);
+  });
+
   test("no name collides with what Alchemy or the deploy job sets", () => {
     for (const row of rows) {
       const collisions = [...row.secrets, ...row.optional].filter(
