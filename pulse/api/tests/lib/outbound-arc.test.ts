@@ -29,8 +29,9 @@ it("registers the leave-app key with the OSN_API_URL set after the module loaded
   expect(spy.mock.calls[0]![0]).toBe("https://osn.after-load.test/graph/internal/register-service");
 });
 
-it("refuses a plain-http OSN_API_URL in production before any request leaves", async () => {
-  vi.stubEnv("NODE_ENV", "production");
+it("refuses a plain-http OSN_API_URL on a deployed tier before any request leaves", async () => {
+  vi.stubEnv("NODE_ENV", undefined);
+  vi.stubEnv("OSN_ENV", "production");
   vi.stubEnv("OSN_API_URL", "http://osn.plain.test");
   vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
   const spy = vi.spyOn(globalThis, "fetch");

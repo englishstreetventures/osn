@@ -186,13 +186,26 @@ describe("osn-api origin", () => {
     );
   });
 
-  it("refuses a plaintext origin in production and sends nothing", async () => {
-    vi.stubEnv("NODE_ENV", "production");
+  it.each([
+    ["NODE_ENV=production", "NODE_ENV", "production"],
+    ["a deployed OSN_ENV, with NODE_ENV unset as on a Worker", "OSN_ENV", "production"],
+  ])("refuses a plaintext origin under %s and sends nothing", async (_, name, value) => {
+    vi.stubEnv("NODE_ENV", undefined);
+    vi.stubEnv(name, value);
     vi.stubEnv("OSN_API_URL", "http://osn.plaintext.test");
     const spy = vi.spyOn(globalThis, "fetch");
     const err = await Effect.runPromise(Effect.flip(getProfileDisplays(["usr_alice"])));
     expect(err._tag).toBe("GraphBridgeError");
     expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("allows a plaintext origin when OSN_ENV is local", async () => {
+    vi.stubEnv("NODE_ENV", undefined);
+    vi.stubEnv("OSN_ENV", "local");
+    vi.stubEnv("OSN_API_URL", "http://localhost:4000");
+    const spy = mockFetch({ profiles: [] });
+    await Effect.runPromise(getProfileDisplays(["usr_alice"]));
+    expect(spy.mock.calls[0]![0]).toBe("http://localhost:4000/graph/internal/profile-displays");
   });
 });
 
@@ -352,6 +365,7 @@ describe("startKeyRotation", () => {
 
   it("rethrows a network error in non-local environments (no background retry)", async () => {
     vi.stubEnv("OSN_ENV", "production");
+    vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
     const netErr = Object.assign(new Error("Unable to connect"), { code: "ConnectionRefused" });
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValueOnce(netErr);
 
