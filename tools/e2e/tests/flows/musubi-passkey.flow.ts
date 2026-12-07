@@ -2064,8 +2064,12 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     await expect(newDevice).toBeVisible();
     await securityBannerSurfaces(flow, page, securityLink);
     securityHref = (await securityLink.getAttribute("href")) ?? "";
+    // The tab draws from the page cache at once and reads all four behind
+    // it; each is waited for, so the next step's wait meets none of them.
+    const tabReads = Promise.all(securityReads.map(answered));
     await securityLink.click();
     await expect(sessionsHeading).toBeVisible();
+    await tabReads;
   });
   flow.check(
     "security banner: its link goes to Settings → Security",
