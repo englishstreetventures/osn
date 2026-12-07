@@ -9,6 +9,7 @@ import type { OsnOrgMembershipResolver } from "../../src/services/osn-bridge";
 import { appRequest } from "../test-helpers";
 import { type BillingBindingCall, fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
+import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth, OSN_TEST_ISSUER } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 
@@ -125,10 +126,11 @@ beforeAll(async () => {
 
 type App = ReturnType<typeof createApp>;
 
-function build(options: Partial<AppOptions> = {}): App {
+/** The app over a fresh database, with the database too, for a case that seeds a session. */
+function buildWithDb(options: Partial<AppOptions> = {}) {
   const db = createDb(":memory:");
   seedDb(db);
-  return createApp(db, {
+  const app = createApp(db, {
     osnTestKey: auth.key,
     orgMembership: membership,
     vendorPortalOrigin: PORTAL,
@@ -136,6 +138,11 @@ function build(options: Partial<AppOptions> = {}): App {
     vendorBillingLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     ...options,
   });
+  return { app, db };
+}
+
+function build(options: Partial<AppOptions> = {}): App {
+  return buildWithDb(options).app;
 }
 
 async function req(
@@ -188,6 +195,48 @@ describe("vendor billing routes: when they exist", () => {
 });
 
 describe("vendor billing routes: who may call them", () => {
+  /** A portal-session POST carrying exactly `headers`, as a browser would send it. */
+  const portalWith = (app: App, headers: Record<string, string>) =>
+    appRequest(app, PORTAL_SESSION, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...headers },
+      body: JSON.stringify({}),
+    });
+
+  it("lets an admin signed in by the portal's session cookie open the billing portal", async () => {
+    const { binding, calls } = answering();
+    const { app, db } = buildWithDb({ billingBinding: binding });
+    const session = await seedOrganiserSession(db, ADMIN);
+    const res = await portalWith(app, { cookie: `cire_org_session=${session}` });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ url: "https://billing.stripe.test/p" });
+    expect(methodsOf(calls)).toEqual(["portal"]);
+  });
+
+  it("refuses a session cookie that names no live session, 401, before any Worker call", async () => {
+    const { binding, calls } = answering();
+    const res = await portalWith(build({ billingBinding: binding }), {
+      cookie: "cire_org_session=no-such-session",
+    });
+    expect(res.status).toBe(401);
+    expect(calls).toEqual([]);
+  });
+
+  it("refuses a bearer it cannot trust, 401, before any Worker call: another key, another issuer, expired", async () => {
+    const stranger = await makeOsnTestAuth();
+    const tokens = [
+      await stranger.sign(ADMIN),
+      await auth.sign(ADMIN, { issuer: "https://id.elsewhere.test" }),
+      await auth.sign(ADMIN, { expiresIn: "-120s" }),
+    ];
+    const { binding, calls } = answering();
+    const app = build({ billingBinding: binding });
+    for (const token of tokens) {
+      expect((await portalWith(app, { Authorization: `Bearer ${token}` })).status).toBe(401);
+    }
+    expect(calls).toEqual([]);
+  });
+
   it("refuses a caller with no session, 401, before any Worker call", async () => {
     const { binding, calls } = answering();
     const app = build({ billingBinding: binding });
@@ -412,6 +461,28 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "currency_refused" });
     expect(calls).toEqual([]);
+  });
+
+  it("forwards a plan id of 64 characters and refuses one of 65, 400 unknown_plan, before any Worker call", async () => {
+    const { binding, calls } = answering({
+      checkout: async () => ({ ok: false, error: "unknown_plan" }),
+    });
+    const app = build({ billingBinding: binding });
+    const longest = await req(app, "POST", CHECKOUT, ADMIN, {
+      plan: "p".repeat(64),
+      currency: "AUD",
+    });
+    expect(longest.status).toBe(400);
+    expect(methodsOf(calls)).toEqual(["checkout"]);
+    expect(calls[0]).toMatchObject({ input: { plan: "p".repeat(64) } });
+
+    const tooLong = await req(app, "POST", CHECKOUT, ADMIN, {
+      plan: "p".repeat(65),
+      currency: "AUD",
+    });
+    expect(tooLong.status).toBe(400);
+    expect(await tooLong.json()).toEqual({ error: "unknown_plan" });
+    expect(methodsOf(calls)).toEqual(["checkout"]);
   });
 
   it("forwards a plan id it does not know, and answers the Worker's unknown_plan as 400", async () => {
