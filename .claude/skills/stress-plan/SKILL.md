@@ -151,9 +151,12 @@ each one. Three outcomes and no fourth:
   wrong. One line: the claim, and the file, line or output that shows it false. A
   rejection you did not write down is indistinguishable from a finding you
   missed, three steps later when it turns out to matter.
-- **Escalate it** when its facts stand and what is left is the owner's choice:
-  label the issue `needs:decision` and write the body so they can decide from the
-  issue alone (the `write-issue` skill, §A `needs:decision` proposal). Under
+- **Escalate it** when its facts stand and what is left is the owner's choice.
+  While the owner is in the session, ask with the `AskUserQuestion` tool, the
+  recommended option first, and record the answer under `## Decided` in the plan
+  (`AGENTS.md` §How work runs). With nobody answering, label the issue
+  `needs:decision` and write the body so they can decide from the issue alone
+  (the `write-issue` skill, §A `needs:decision` proposal). Under
   `orchestrate`, return `NEEDS INPUT: <question> + options + recommendation` to
   the coordinator instead. Close the other findings and finish the plan
   meanwhile; no code starts until the answer comes back.

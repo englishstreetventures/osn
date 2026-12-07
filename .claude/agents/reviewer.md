@@ -20,8 +20,12 @@ message.
 push, no `gh issue create` — the session that dispatched you files findings.
 No `git checkout`, `git stash`, `git reset` or `git restore` either: comparing
 an old shape against a new one is done with `git show <ref>:<path>`, because a
-checkout in a shared worktree discards someone's uncommitted work. The only
-files you create are your report and whatever a build writes.
+checkout in a shared worktree discards someone's uncommitted work. The one
+exception is a worktree made for you alone (`isolation: "worktree"`), which
+starts from `origin/main`: when the brief names a commit, run
+`git reset --hard <commit>` there first, since nobody else works in it. The only
+files you create are your report, wherever the brief puts it, and whatever a
+build writes.
 
 **Build or run tests only when the brief says you are alone in the worktree.**
 Two builds in one checkout interleave into an output directory that never

@@ -268,6 +268,27 @@ gh run view <main-run-id> --repo englishstreetventures/osn --log-failed | grep -
 git diff --name-only refs/remotes/origin/main...HEAD -- <the failing package's directory>
 ```
 
+**Check which `main` the run tested.** CI checks out `refs/pull/<n>/merge`, and
+GitHub rebuilds that merge commit in its own time, so a rerun, or a close and
+reopen, soon after `main` moves can still test the old `main`, and go red on a
+check `main` has already fixed. The job's log names the commit it tested:
+
+```bash
+gh run view <run-id> --repo englishstreetventures/osn --log | grep -m 1 'HEAD is now at'
+# HEAD is now at <sha> Merge <head> into <main sha>
+gh api repos/englishstreetventures/osn/commits/main --jq .sha
+```
+
+When `<main sha>` is not `main`'s head, the run says nothing yet about whose the
+red is: change nothing on the branch, and get a run on today's `main`. Read
+`gh api repos/englishstreetventures/osn/pulls/<n> --jq .merge_commit_sha`, a
+minute or more apart, until that commit's first parent
+(`gh api repos/englishstreetventures/osn/commits/<sha> --jq '.parents[0].sha'`)
+is `main`'s head. Then close and reopen the pull request
+(`gh api -X PATCH repos/englishstreetventures/osn/pulls/<n> -f state=closed`,
+then `-f state=open`), which runs CI on the new merge commit. Rerunning the
+failed job reuses the old merge commit and does not help.
+
 **Match the failing test or the decisive error line, never the job or step name
 alone.** One step can fail on `main` for one reason and on the branch for
 another: an audit-ignore or release-age check goes red on `main` when a dated

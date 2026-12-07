@@ -366,17 +366,16 @@ its brief, and the `agent:` line changes to say so.
 
 For a **large phase** — a plan with many independent tasks — tell the subagent to run `superpowers:subagent-driven-development` against the plan file instead of `new-feat`: a fresh implementer per task, a review per task, a review of the whole branch, all inside the one branch. Still one PR; `prep-pr` runs once at the end. That plugin's templates dispatch `general-purpose` with a `model`; tell the subagent to route them as `pick-agent` §Never `general-purpose` says — cheapest-tier implementer prompts to `mechanic`, the rest to `implementer`, the final whole-branch review to `reviewer`, per-task reviews left as the plugin dispatches them.
 
-**A builder that a Workflow script starts has no `Agent` tool.** It cannot dispatch `stress-plan`'s `attacker` or `prep-pr`'s `reviewer` agents, so its plan attack and its reviews would be its own. When a script runs the task, the script runs those passes as stages of their own, each an agent with its definition set, and splits the builder around them. Each builder stage picks up from the worktree's `NEW-FEAT.md`. The stages keep `prep-pr`'s order, so the Step 6 reviewers read the tests `review-tests` asked for:
+**A builder that a Workflow script starts has no `Agent` tool.** It cannot dispatch `stress-plan`'s `attacker` or `prep-pr`'s `reviewer` agents, so its plan attack and its reviews would be its own. When a script runs the task, the script runs those passes as stages of their own, each an agent with its definition set, and splits the builder around them. Each builder stage picks up from the worktree's `NEW-FEAT.md`. The stages keep `prep-pr`'s order:
 
 1. The builder runs `new-feat` up to its Step 3 and returns once `NEW-FEAT.md` holds the plan.
 2. An `attacker` stage attacks `NEW-FEAT.md` with `stress-plan` Step 2's prompt.
-3. The builder writes that report to `PLAN-REVIEW.md`, closes each finding as `stress-plan` Step 3 says, builds, and runs `prep-pr` Steps 0 to 5 without dispatching Step 4's review. It returns the verdict `scripts/review-scope.ts` printed. On `trivial` it runs the gates inline, as `prep-pr` Step 4 says, and the task goes to stage 7.
-4. A `reviewer` stage, alone in the worktree, runs `review-tests` as `prep-pr` Step 4 dispatches it.
-5. The builder writes the tests it reports missing and re-runs the gates they touch, as `prep-pr` Step 4 says. With none missing, this stage is skipped.
-6. `reviewer` stages run the Step 6 reviews the verdict calls for, together and not alone in the worktree, each with the effort `prep-pr` Step 6 gives it. `trivial-tests` calls for none.
-7. The builder runs the design review's `unmeasured` checks and fixes every finding, as `prep-pr` Step 6 says, then runs `prep-pr` from Step 7, pushing and opening the pull request itself.
+3. The builder writes that report to `PLAN-REVIEW.md`, closes each finding as `stress-plan` Step 3 says, builds, and runs `prep-pr` Steps 0 to 5 without dispatching Step 4's review. It returns the verdict `scripts/review-scope.ts` printed. On `trivial` it runs the gates inline, as `prep-pr` Step 4 says, and the task goes to stage 6.
+4. A `reviewer` stage runs `review-tests` as `prep-pr` Step 4 dispatches it: on the full tier in a worktree of its own (`opts.isolation: 'worktree'`) with the brief that step gives it, and otherwise alone in the task's worktree.
+5. `reviewer` stages run the Step 6 reviews the verdict calls for, at the same time as stage 4 and not alone in the task's worktree, each with the effort `prep-pr` Step 6 gives it. `trivial-tests` calls for none.
+6. The builder first removes stage 4's worktree and its branch, as `prep-pr` Step 4 says, from the path and branch that stage's final message ends with, which the script passes on. It then writes the tests the test review reports missing, runs the design review's `unmeasured` checks and fixes every finding, as `prep-pr` Steps 4 and 6 say, and runs `prep-pr` from Step 7, pushing and opening the pull request itself.
 
-On the light tier there is no stage 2, stage 4 is the one combined review, and stage 6 does not run.
+On the light tier there is no stage 2, stage 4 is the one combined review, and stage 5 does not run.
 
 Each builder brief names the passes that run outside it, so it neither skips them nor runs them on itself; `prep-pr` takes the task's word that its reviews have run. The split stands in for this step's no-push rule and for Step 4's `prep-pr` run, for that task only.
 

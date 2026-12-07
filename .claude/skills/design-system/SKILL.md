@@ -52,7 +52,14 @@ names — a font, colour, radius, type step, duration, easing or motion rule —
 `DESIGN.md` does not win by default: the owner chooses. Show both rendered
 side by side (an artifact page in a session that has the `Artifact` tool,
 otherwise a lab story or scratch page kept out of the diff, or two screenshots
-through the Chrome tools), say which file and line holds today's value, and ask. A dispatched agent
+through the Chrome tools), say which file and line holds today's value, and ask.
+**A choice about motion or interaction** — press feedback, a transition, a
+scroll effect — is shown as a live page with working controls, built from the
+real tokens and components, with a toggle between today and the idea side by
+side. The owner judges it by pressing it: still frames of a small motion change
+show nothing to judge, and the owner has said so ("these frame by frames don't
+help much at all the changes are so minor and there's no functional button to
+tap"). Stills are for static look only: colour and layout. A dispatched agent
 has nobody to ask: it builds with the `DESIGN.md` value, returns both options as
 `NEEDS INPUT`, and neither applies the skill's value nor writes it into the
 `DESIGN.md` until the owner has chosen it. The owner's answer goes into the

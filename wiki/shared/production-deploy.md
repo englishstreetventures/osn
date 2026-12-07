@@ -17,7 +17,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-08
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -52,6 +52,28 @@ last-reviewed: 2026-12-07
 ⚠️ **Never put real secret values in this file or any committed file.** Set every
 production secret below on the Worker itself, with `wrangler secret put` (osn-api,
 cire-api and zap-api are all Workers). No stack uploads a production secret (§5.9).
+
+## How a production move cuts over
+
+A production move — a domain, an API, a migrator — cuts straight over while
+traffic is this low: no dual run, no resource-by-resource rollout, and no
+rehearsal for its own sake. A first release that fails is fixed forward, and a
+short outage is acceptable. The owner set this on 2026-11-12: "we got very
+little traffic right now so don't worry too much about doing the safe
+transition. We just gotta cut to the alchemy stacks, you did well with the
+cautiousness we just don't need it right now". Raise it with the owner again
+once traffic grows.
+
+Two things never relax, because they are data, not traffic, and no fix forward
+brings them back:
+
+- Never create, replace or delete a production database or bucket: a stack
+  adopts each under its live name
+  ([[infrastructure-as-code#Production API Workers and storage]]). Never delete
+  a Durable Object class either, since that deletes the data its objects hold.
+- Never delete or overwrite a live secret that has no other copy (§5.9).
+
+The production approvals stay as they are (§5.5).
 
 > **🔀 Domain reshuffle (2026-07-16) — end-state supersedes older `app.`/apex
 > framing below.** Apex `cireweddings.com` → marketing **landing** site;
