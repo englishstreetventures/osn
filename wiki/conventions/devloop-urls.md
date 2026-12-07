@@ -7,7 +7,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[contributing]]"
   - "[[passkey-primary]]"
-last-reviewed: 2026-10-16
+last-reviewed: 2026-12-08
 ---
 
 # Devloop URLs
@@ -27,7 +27,7 @@ bunx portless clean              # undo it all: state, CA trust entry, hosts blo
 ```
 
 > [!warning] That CA is a machine-level change
-> A trusted root CA can sign a certificate for any host the machine talks to, production dashboards included. `portless` is therefore pinned with a tilde (`~0.15.5`), not a caret — it is pre-1.0, and a version bump is a change to review rather than a lockfile refresh. Nothing installs or starts it for you: the package has no lifecycle scripts, and the proxy refuses to start without a TTY or under `CI`. `portless clean` reverses the whole footprint.
+> A trusted root CA can sign a certificate for any host the machine talks to, production dashboards included. `portless` is therefore pinned to an exact version in the root `package.json`, never a range — it is pre-1.0, and a version bump is a change to review rather than a lockfile refresh. Nothing installs or starts it for you: the package has no lifecycle scripts, and the proxy refuses to start without a TTY or under `CI`. `portless clean` reverses the whole footprint.
 
 ## The names
 
