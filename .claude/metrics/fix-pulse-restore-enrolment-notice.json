@@ -1,0 +1,186 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/pulse-restore-enrolment-notice",
+    "base_sha": "ab5f63c841d2cf5f1f47b9b9089d33fe73ed5ca0",
+    "head_sha": "4360547b37f4e5a4298b7a7b35c418f11cae74cb",
+    "generated_at": "2026-12-07T16:38:16.869Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2708,
+    "type": null,
+    "labels": [
+      "product:pulse",
+      "severity:low",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-07T15:11:40.819Z",
+    "last_ts": "2026-12-07T16:38:10.861Z",
+    "span_seconds": 5190,
+    "active_seconds": 5190,
+    "compactions": 2
+  },
+  "spend": {
+    "usd_equivalent": 68.19340879999994,
+    "tokens": {
+      "input": 1288,
+      "output": 635853,
+      "thinking": 324276,
+      "cache_write_5m": 2562232,
+      "cache_write_1h": 0,
+      "cache_read": 106650092
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1288,
+          "output": 635853,
+          "thinking": 324276,
+          "cache_write_5m": 2562232,
+          "cache_write_1h": 0,
+          "cache_read": 106650092
+        },
+        "usd_equivalent": 68.19340879999994,
+        "messages": 631
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1288,
+          "output": 635853,
+          "thinking": 324276,
+          "cache_write_5m": 2562232,
+          "cache_write_1h": 0,
+          "cache_read": 106650092
+        },
+        "usd_equivalent": 68.19340879999994,
+        "messages": 631
+      }
+    },
+    "effort": {
+      "high": 222,
+      "xhigh": 409
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 2,
+      "test": 12,
+      "docs": 5,
+      "config": 0,
+      "source": 11
+    },
+    "loc": {
+      "generated": {
+        "added": 17,
+        "deleted": 0
+      },
+      "test": {
+        "added": 1158,
+        "deleted": 323
+      },
+      "docs": {
+        "added": 39,
+        "deleted": 11
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 626,
+        "deleted": 250
+      }
+    },
+    "packages": [
+      "pulse/api",
+      "pulse/db",
+      "shared/db-utils",
+      "tools/e2e"
+    ],
+    "touches_migration": true,
+    "commits": 8
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 575,
+      "Read": 34,
+      "Write": 18,
+      "Edit": 15,
+      "Skill": 14,
+      "Agent": 6,
+      "SubagentHandback": 6,
+      "ToolSearch": 3
+    },
+    "edit_churn": {
+      "files_edited_3plus": 4,
+      "max_edits_one_file": 6
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-issue": 2,
+      "rate-complexity": 2,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "prep-pr": 1,
+      "review-state": 1,
+      "review-security": 1,
+      "review-performance": 1,
+      "write-pr": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 2,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 631,
+      "with_tools": 628,
+      "with_one_tool": 594,
+      "context_median": 156416,
+      "context_p90": 297449
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 8,
+    "located": 8,
+    "acted_on": 5,
+    "paired": 8,
+    "acted_on_paired": 5,
+    "control_changed": 1,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}
