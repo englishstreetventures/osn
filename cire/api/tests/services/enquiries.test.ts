@@ -23,6 +23,7 @@ import {
 } from "../../src/lib/enquiry-page";
 import { CIRE_METRICS, type EnquiryRouting, type EnquiryRoutingAt } from "../../src/metrics";
 import { type BillingBinding, createBillingClient } from "../../src/services/billing";
+import { claimReviewService } from "../../src/services/claim-review";
 import type { DirectoryVendorRow } from "../../src/services/directory";
 import {
   coupleEmails,
@@ -1329,7 +1330,11 @@ describe("enquiryService.open: the vendor gate", () => {
       status: "open",
       // Sent: nothing is owed.
       emailDueAt: null,
+      emailCarriesAddress: true,
+      emailAttempts: 1,
+      emailFailedAt: null,
     });
+    expect(row!.emailedAt).not.toBeNull();
     expect(email.sent).toEqual([
       {
         template: "enquiry-new",
@@ -1360,6 +1365,9 @@ describe("enquiryService.open: the vendor gate", () => {
       zapChatId: null,
       pendingBody: "Are you free on our date?",
       status: "open",
+      emailCarriesAddress: true,
+      emailAttempts: 1,
+      emailedAt: null,
     });
     // Owed, and not tried again for the 15 minutes this open's claim holds.
     expect(row!.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
@@ -1671,7 +1679,13 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       [ORGANISER_PROFILE_ID, VENDOR_PROFILE_ID],
     ]);
     expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);
-    expect(enquiryRows(db)[0]).toMatchObject({ routing: "thread", pendingBody: null });
+    expect(enquiryRows(db)[0]).toMatchObject({
+      routing: "thread",
+      pendingBody: null,
+      handoffUntil: null,
+    });
+    // The email went out before the thread: that stays on the row.
+    expect(enquiryRows(db)[0]!.emailedAt).not.toBeNull();
     expect(email.sent).toEqual([]);
 
     // Opened again: the thread exists, so billing is not asked and nothing is
@@ -1838,6 +1852,64 @@ describe("enquiryService.open: an email enquiry opened again", () => {
       "Are you free on our date?",
     ]);
     expect(billing.calls).toEqual([]);
+  });
+
+  it("is handed off once when the daily sweep runs while the re-open hands it off", async () => {
+    const { db, listing } = await emailEnquiry();
+    const zap = fakeZap();
+    let swept = false;
+    // The sweep runs after the re-open made the enquiry a thread and before
+    // it recorded the chat.
+    const racing: ZapChatClient = {
+      ...zap.client,
+      async provisionC2bChat(input) {
+        if (!swept) {
+          swept = true;
+          await Effect.runPromise(
+            claimReviewService.sweep(zap.client).pipe(Effect.provideService(DbService, db)),
+          );
+        }
+        return zap.client.provisionC2bChat(input);
+      },
+    };
+    const billing = fakeBillingBinding(checkAnswers("yes"));
+    const svc = createEnquiryService({
+      zap: racing,
+      sendEmail: fakeEmail().sendEmail,
+      threadBaseUrl: THREAD_BASE,
+      gate: { billing: createBillingClient(billing.binding, BILLING_ISSUER), enforced: true },
+      organiserEmail: fakeLookup().lookup,
+    });
+
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(swept).toBe(true);
+    expect(zap.provisionCalls).toHaveLength(1);
+    expect(zap.sendCalls.map((s) => s.body)).toEqual(["Are you free on our date?"]);
+    expect(enquiryRows(db)[0]).toMatchObject({
+      routing: "thread",
+      zapChatId: "chat_1",
+      handoffUntil: null,
+    });
+  });
+
+  it("reuses the chat an earlier hand-off left, and posts nothing that chat already holds", async () => {
+    const { db, listing } = await emailEnquiry();
+    db.update(vendorEnquiries).set({ handoffChatId: "chat_kept" }).run();
+    const { svc, zap } = routedService({ answers: ["yes"] });
+    await zap.client.sendC2bMessage("chat_kept", {
+      senderProfileId: ORGANISER_PROFILE_ID,
+      body: "Are you free on our date?",
+    });
+
+    await run(db, svc.open(openInput({ directoryVendorId: listing.id, listing })));
+    expect(zap.provisionCalls).toEqual([]);
+    expect(zap.sendCalls).toHaveLength(1);
+    expect(enquiryRows(db)[0]).toMatchObject({
+      routing: "thread",
+      zapChatId: "chat_kept",
+      handoffChatId: null,
+      pendingBody: null,
+    });
   });
 
   it("never gets a chat recorded by a buffered hand-off, which records threads only", async () => {

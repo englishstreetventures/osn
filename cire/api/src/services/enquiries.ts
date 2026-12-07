@@ -27,7 +27,8 @@
  * `email`): the whole message, with Reply going to the couple's address, and
  * no thread in Cire; the message stays in `pending_body`. Until the transport
  * accepts that email the row holds `email_due_at`, and the daily sweep tries
- * it again (`claim-review.ts`). Every other answer
+ * it again (`claim-review.ts`), a few times at most. `routesByEmail` is the one
+ * test of whether an answer routes by email. Every other answer
  * routes as before, a thread with a claimant and a buffer without; when
  * billing cannot answer, that is one error line, so a paying vendor is never
  * sent to email by an outage. Not enforced, or a listing with no owner
@@ -50,7 +51,7 @@ import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, type Types } from "effect";
 
 import { commitBatch, type Db, DbService, dbQuery } from "../db";
-import { weddingIsLive } from "../db/live-wedding";
+import { epochSeconds, weddingIsLive } from "../db/live-wedding";
 import {
   encodeEnquiryCursor,
   type EnquiryCursor,
@@ -107,6 +108,16 @@ export interface EnquiryRow {
   routing: EnquiryRouting;
   /** An email enquiry whose email is still owed: when it may next be tried. Null once sent, and on a thread. */
   emailDueAt: Date | null;
+  /** Whether its email carries the couple's address and reply-to: only one routed to email as the couple sent it. */
+  emailCarriesAddress: boolean;
+  /** When the transport first accepted its email. Written once. */
+  emailedAt: Date | null;
+  /** Sends of its email tried. */
+  emailAttempts: number;
+  /** When the sweep stopped trying an email it could not send. */
+  emailFailedAt: Date | null;
+  /** A hand-off to Zap in flight until this time. */
+  handoffUntil: Date | null;
   status: "open" | "quoted" | "closed";
   createdBy: string;
   quotedMinor: number | null;
@@ -157,7 +168,17 @@ export interface MessageDto {
 }
 
 /** The columns a DTO is built from — the row without its hand-off staging. */
-type EnquiryDtoSource = Omit<EnquiryRow, "pendingBody" | "handoffChatId" | "emailDueAt">;
+type EnquiryDtoSource = Omit<
+  EnquiryRow,
+  | "pendingBody"
+  | "handoffChatId"
+  | "emailDueAt"
+  | "emailCarriesAddress"
+  | "emailedAt"
+  | "emailAttempts"
+  | "emailFailedAt"
+  | "handoffUntil"
+>;
 
 const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
   id: r.id,
@@ -232,6 +253,14 @@ export const vendorGate = (
   );
 };
 
+/**
+ * Whether the gate's answer routes a new enquiry by email: only when billing
+ * says the listing's organisation does not hold `vendor_pro`. `open` and the
+ * daily sweep route by it, and the composer's notice that the vendor will
+ * get the couple's address shows exactly when it holds.
+ */
+export const routesByEmail = (answer: VendorGateAnswer): boolean => answer === "free";
+
 /** How long the couple's address lookup may take before it counts as unanswered. */
 const COUPLE_EMAIL_TIMEOUT = "3 seconds";
 
@@ -256,27 +285,35 @@ export const coupleEmails = (
         Effect.catch(() => Effect.succeed(null)),
       );
 
-/** An enquiry sent as an email: the whole message, with Reply going to the couple. */
+/**
+ * An enquiry sent as an email: the whole message, and with `coupleEmail` the
+ * couple's address, with Reply going to them. Without it the email names no
+ * address and asks the vendor to subscribe to reply in Cire.
+ */
 export interface EmailOnlyEnquiry {
   readonly to: string;
   readonly vendorName: string;
   readonly weddingName: string;
   readonly message: string;
-  readonly coupleEmail: string;
+  readonly coupleEmail: string | null;
 }
 
-export const emailOnlyEnquiry = (enquiry: EmailOnlyEnquiry): SendEmailInput => ({
-  template: "enquiry-new",
-  to: enquiry.to,
-  replyTo: enquiry.coupleEmail,
-  data: {
+export const emailOnlyEnquiry = (enquiry: EmailOnlyEnquiry): SendEmailInput => {
+  const data = {
     emailOnly: true,
     vendorName: enquiry.vendorName,
     weddingName: enquiry.weddingName,
     message: enquiry.message,
-    coupleEmail: enquiry.coupleEmail,
-  },
-});
+  } as const;
+  return enquiry.coupleEmail === null
+    ? { template: "enquiry-new", to: enquiry.to, data }
+    : {
+        template: "enquiry-new",
+        to: enquiry.to,
+        replyTo: enquiry.coupleEmail,
+        data: { ...data, coupleEmail: enquiry.coupleEmail },
+      };
+};
 
 /** What the daily hand-off needs to send a non-subscriber's buffered enquiry as an email. */
 export interface EmailOnlyDelivery {
@@ -292,9 +329,29 @@ export interface EmailOnlyDelivery {
  */
 export const EMAIL_CLAIM_MS = 15 * 60 * 1000;
 
-/** The end of a claim taken at `now`, in whole seconds as the column stores it. */
-export const emailClaimUntil = (now: Date): Date =>
-  new Date(Math.ceil((now.getTime() + EMAIL_CLAIM_MS) / 1000) * 1000);
+/** The end of a claim of `ms` taken at `now`, in whole seconds as the columns store it. */
+const claimEnd = (now: Date, ms: number): Date =>
+  new Date(Math.ceil((now.getTime() + ms) / 1000) * 1000);
+
+/** The end of an email claim taken at `now`. */
+export const emailClaimUntil = (now: Date): Date => claimEnd(now, EMAIL_CLAIM_MS);
+
+/**
+ * Sends of one email tried before the sweep gives it up: the open's, and four
+ * daily retries. An email still refused after them is not going to be
+ * accepted; trying it every day would only take a slot from one that would.
+ */
+export const EMAIL_ATTEMPTS = 5;
+
+/**
+ * How long a writer's claim on a hand-off to Zap holds (`handoff_until`): no
+ * other writer provisions a chat for the enquiry before it runs out, and one
+ * whose writer died is handed off by the first sweep after.
+ */
+export const HANDOFF_CLAIM_MS = 15 * 60 * 1000;
+
+/** The end of a hand-off claim taken at `now`. */
+export const handoffClaimUntil = (now: Date): Date => claimEnd(now, HANDOFF_CLAIM_MS);
 
 interface OpenEnquiryInput {
   weddingId: string;
@@ -512,8 +569,11 @@ const threadUrl = (base: string, enquiryId: string): string =>
  * thread exists, and it is set only once the body is delivered, so an open
  * enquiry never shows a chat while its first message waits.
  *
- * The daily cron calls this (`claimReviewService.sweep`) for listings an
- * operator has confirmed; nothing in the request path does.
+ * Only the writer that holds the enquiry's hand-off claim (`handoff_until`)
+ * calls this, so no two writers provision a chat for one enquiry: the daily
+ * sweep (`claimReviewService.sweep`) after its claim, for listings an operator
+ * has confirmed, and a re-open whose flip to a thread took the claim. Both the
+ * record and the failure path release it.
  */
 export function flushBufferedEnquiry(
   zap: ZapChatClient,
@@ -565,6 +625,7 @@ function flushOnce(
           zapChatId: deliverTo,
           handoffChatId: null,
           pendingBody: null,
+          handoffUntil: null,
           lastMessageAt: now,
           updatedAt: now,
         })
@@ -597,6 +658,7 @@ function flushOnce(
             .set({
               updatedAt: new Date(),
               handoffChatId: sql`CASE WHEN ${vendorEnquiries.zapChatId} IS NULL THEN ${kept} ELSE NULL END`,
+              handoffUntil: null,
             })
             .where(eq(vendorEnquiries.id, enq.id))
             .run(),
@@ -700,7 +762,9 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
    * send in flight is not doubled by a thread. Anything else is returned as
    * it is, unwritten; so is an email enquiry with a claimant and no Zap,
    * which nothing could deliver. The flip clears an owed email: the thread
-   * delivers the message instead.
+   * delivers the message instead. With a claimant it also takes the hand-off
+   * claim, so the daily sweep does not hand the enquiry off at the same time.
+   * It keeps `emailed_at`: an email that went out stays sent.
    */
   const reopen = (
     row: EnquiryRow,
@@ -721,13 +785,18 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
       const zap = deps.zap;
       if (claimant && !zap) return toDto(row);
       const gate = yield* vendorGate(deps.gate, listing.ownerOrgId, true);
-      if (gate === "free" || gate === "unavailable") return toDto(row);
+      if (routesByEmail(gate) || gate === "unavailable") return toDto(row);
 
       const db = yield* DbService;
       const flipped = yield* dbQuery(() =>
         db
           .update(vendorEnquiries)
-          .set({ routing: "thread", emailDueAt: null, updatedAt: now })
+          .set({
+            routing: "thread",
+            emailDueAt: null,
+            handoffUntil: claimant && zap ? handoffClaimUntil(now) : null,
+            updatedAt: now,
+          })
           .where(
             and(
               eq(vendorEnquiries.id, row.id),
@@ -822,6 +891,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         handoffChatId: null,
         routing: "email",
         emailDueAt: claimUntil,
+        emailCarriesAddress: true,
+        emailedAt: null,
+        emailAttempts: 1,
+        emailFailedAt: null,
+        handoffUntil: null,
         status: "open",
         createdBy: input.createdBy,
         quotedMinor: null,
@@ -845,7 +919,10 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         yield* dbQuery(() =>
           db
             .update(vendorEnquiries)
-            .set({ emailDueAt: null })
+            .set({
+              emailDueAt: null,
+              emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
+            })
             .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
             .run(),
         );
@@ -882,7 +959,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         }
         const gate = yield* vendorGate(deps.gate, listing.ownerOrgId, true);
         yield* Effect.annotateCurrentSpan("gate", gate);
-        if (gate === "free") return yield* openByEmail(input, listing);
+        if (routesByEmail(gate)) return yield* openByEmail(input, listing);
         if (gate === "unavailable") {
           yield* Effect.logError(
             "cire.enquiries: billing could not answer; routed as for a subscriber",
@@ -940,6 +1017,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           handoffChatId: null,
           routing: "thread",
           emailDueAt: null,
+          emailCarriesAddress: false,
+          emailedAt: null,
+          emailAttempts: 0,
+          emailFailedAt: null,
+          handoffUntil: null,
           status: "open",
           createdBy: input.createdBy,
           quotedMinor: null,

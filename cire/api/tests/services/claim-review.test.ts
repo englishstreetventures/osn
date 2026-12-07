@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
 
-import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import type { SendEmailInput } from "@shared/email";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
 import { DbService } from "../../src/db";
@@ -18,6 +18,7 @@ import {
 } from "../../src/services/claim-review";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
+import { beforeStatement, recordStatements } from "../test-helpers";
 import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -324,6 +325,19 @@ describe("claimReviewService.sweep: the vendor gate", () => {
   const FALLBACK_LINE = "billing could not answer";
   const CANNOT_EMAIL_LINE = "cannot be sent as an email";
   const NO_CHAT_LINE = "vendor chat is not configured";
+  const ENDED_LINE = "could not be sent and are no longer tried";
+
+  /** The email a conversion sends: the whole enquiry, without the couple's address or a reply-to. */
+  const withoutAddress = (dv: string, i = 0): SendEmailInput => ({
+    template: "enquiry-new",
+    to: `${dv}@vendor.test`,
+    data: {
+      emailOnly: true,
+      vendorName: dv,
+      weddingName: `wed_${dv}_${i}`,
+      message: `body ${dv} ${i}`,
+    },
+  });
 
   /** How many enquiries the sweep has counted as routed `routing`, so far in this run of the suite. */
   const handedTo = (routing: EnquiryRouting) =>
@@ -377,7 +391,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     return enquiry(db, id).updatedAt.getTime();
   };
 
-  it("turns a non-subscriber's buffered enquiry into an email replying to the couple, with no Zap call", async () => {
+  it("turns a non-subscriber's buffered enquiry into an email without the couple's address, with no Zap call and no lookup", async () => {
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
@@ -406,22 +420,16 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       routing: "email",
       zapChatId: null,
       pendingBody: "body dv_free 0",
+      emailDueAt: null,
+      emailCarriesAddress: false,
+      emailAttempts: 1,
+      emailFailedAt: null,
     });
-    expect(mail.asked).toEqual([[COUPLE]]);
-    expect(mail.sent).toEqual([
-      {
-        template: "enquiry-new",
-        to: "dv_free@vendor.test",
-        replyTo: COUPLE_EMAIL,
-        data: {
-          emailOnly: true,
-          vendorName: "dv_free",
-          weddingName: "wed_dv_free_0",
-          message: "body dv_free 0",
-          coupleEmail: COUPLE_EMAIL,
-        },
-      },
-    ]);
+    expect(enquiry(db, id!).emailedAt).not.toBeNull();
+    // The couple sent it before anything could tell them a vendor would get
+    // their address, so the email goes without it.
+    expect(mail.asked).toEqual([]);
+    expect(mail.sent).toEqual([withoutAddress("dv_free")]);
 
     // Done once: the next run finds nothing to hand off or send.
     await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
@@ -483,7 +491,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
     await sweepWith(db, fakeZap().client, { gate, emailOnly: mail.emailOnly });
     expect(calls).toHaveLength(1);
-    expect(mail.asked).toEqual([[COUPLE]]);
+    expect(mail.asked).toEqual([]);
     expect(mail.sent).toHaveLength(3);
   });
 
@@ -538,25 +546,20 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(mail.sent).toEqual([]);
   });
 
-  it("sends nothing for an enquiry handed to its thread while the sweep looked up the couple", async () => {
+  it("sends nothing for an enquiry handed to its thread between the sweep's read and its claim", async () => {
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
     const mail = delivery();
-    // Another writer hands the enquiry over between the sweep's read and its write.
-    const lookup: OsnOrganiserEmailLookup = async (ids) => {
+    beforeStatement(db, /^update "vendor_enquiries" set "routing"/, () => {
       db.update(vendorEnquiries)
         .set({ zapChatId: "chat_elsewhere", pendingBody: null })
         .where(eq(vendorEnquiries.id, id!))
         .run();
-      return mail.emailOnly.lookup(ids);
-    };
+    });
     const emailed = await handedTo("email");
 
-    await sweepWith(db, fakeZap().client, {
-      gate: gated("no").gate,
-      emailOnly: { ...mail.emailOnly, lookup },
-    });
+    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
     expect(mail.sent).toEqual([]);
     expect(await handedTo("email")).toBe(emailed);
     expect(enquiry(db, id!)).toMatchObject({ routing: "thread", zapChatId: "chat_elsewhere" });
@@ -587,8 +590,6 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
   it.each([
     ["no email delivery is wired", "absent"],
-    ["osn-api does not answer", "down"],
-    ["the couple's account holds no address", "no_address"],
     ["the listing has no address", "no_listing_email"],
   ] as const)(
     "leaves a non-subscriber's enquiry buffered and moved back, with one warning, when %s",
@@ -603,7 +604,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
           .run();
       }
       const before = age(db, id!);
-      const mail = delivery(problem === "down" || problem === "no_address" ? problem : "address");
+      const mail = delivery();
       const zap = fakeZap();
 
       const logs = await captureLogs(async () => {
@@ -628,15 +629,36 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
   // -- An email still owed: the send failed, so the enquiry waits for a later run.
 
-  /** Makes `id` an email enquiry whose email is owed, due at `dueAt`. */
-  const owe = (db: TestDb, id: string, dueAt: Date) =>
+  /**
+   * Makes `id` an email enquiry whose email is owed, due at `dueAt`: by
+   * default one routed to email as the couple sent it (so it carries their
+   * address), tried once.
+   */
+  const owe = (
+    db: TestDb,
+    id: string,
+    dueAt: Date,
+    over: { carriesAddress?: boolean; attempts?: number } = {},
+  ) =>
     db
       .update(vendorEnquiries)
-      .set({ routing: "email", emailDueAt: dueAt })
+      .set({
+        routing: "email",
+        emailDueAt: dueAt,
+        emailCarriesAddress: over.carriesAddress ?? true,
+        emailAttempts: over.attempts ?? 1,
+      })
       .where(eq(vendorEnquiries.id, id))
       .run();
   const hourAgo = () => new Date(Date.now() - 60 * 60 * 1000);
   const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
+  /** Lets an owed email's claim run out, as the next day's run finds it. */
+  const expire = (db: TestDb, id: string) =>
+    db
+      .update(vendorEnquiries)
+      .set({ emailDueAt: hourAgo() })
+      .where(eq(vendorEnquiries.id, id))
+      .run();
 
   it("sends an owed email once its due time has passed, replying to the couple, and owes nothing after", async () => {
     const db = db0();
@@ -670,7 +692,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailDueAt: null,
       zapChatId: null,
       pendingBody: "body dv_free 0",
+      emailAttempts: 2,
     });
+    expect(enquiry(db, id!).emailedAt).not.toBeNull();
     // The gate chose email when the enquiry was routed; a retry does not ask again.
     expect(calls).toEqual([]);
     expect(zap.provisions).toEqual([]);
@@ -712,26 +736,153 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(owed.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
     expect(zap.provisions).toEqual([]);
 
-    // A later run, once the claim has run out.
-    owe(db, id!, hourAgo());
+    // A later run, once the claim has run out, sends it in the form the
+    // conversion chose: without the couple's address.
+    expire(db, id!);
     const up = delivery();
     await sweepWith(db, zap.client, { gate: gated("no").gate, emailOnly: up.emailOnly });
-    expect(up.sent.map((m) => m.to)).toEqual(["dv_free@vendor.test"]);
-    expect(enquiry(db, id!).emailDueAt).toBeNull();
+    expect(up.sent).toEqual([withoutAddress("dv_free")]);
+    expect(up.asked).toEqual([]);
+    expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailAttempts: 2 });
     expect(zap.provisions).toEqual([]);
   });
 
-  it("moves an owed email's due time later when its retry fails again", async () => {
+  it("moves an owed email's due time later and counts the try when its retry fails before its last try", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    owe(db, id!, hourAgo(), { attempts: 3 });
+    const down = delivery("address", true);
+
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: down.emailOnly });
+    });
+    expect(down.refused).toHaveLength(1);
+    expect(enquiry(db, id!)).toMatchObject({
+      routing: "email",
+      emailAttempts: 4,
+      emailFailedAt: null,
+    });
+    expect(enquiry(db, id!).emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(logs).not.toContain(ENDED_LINE);
+  });
+
+  it("gives an owed email up when its last allowed try is refused, and never tries it again", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    owe(db, id!, hourAgo(), { attempts: 4 });
+    const down = delivery("address", true);
+
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: down.emailOnly });
+    });
+    expect(down.refused).toHaveLength(1);
+    const ended = enquiry(db, id!);
+    expect(ended).toMatchObject({
+      routing: "email",
+      emailDueAt: null,
+      emailedAt: null,
+      emailAttempts: 5,
+      pendingBody: "body dv_free 0",
+    });
+    expect(ended.emailFailedAt).not.toBeNull();
+    expect(logs.split("\n").filter((line) => line.includes(ENDED_LINE))).toHaveLength(1);
+    expect(logs).not.toContain(COUPLE_EMAIL);
+
+    const again = delivery();
+    const later = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: again.emailOnly });
+    });
+    expect(again.sent).toEqual([]);
+    expect(later).not.toContain(ENDED_LINE);
+  });
+
+  it("gives an owed email up at once when its listing has no address, without a send or a lookup", async () => {
     const db = db0();
     listing(db, "dv_free", VENDOR, null);
     const [id] = buffer(db, "dv_free", 1);
     owe(db, id!, hourAgo());
-    const down = delivery("address", true);
+    db.update(directoryVendors)
+      .set({ email: null })
+      .where(eq(directoryVendors.id, "dv_free"))
+      .run();
+    const mail = delivery();
 
-    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: down.emailOnly });
-    expect(down.refused).toHaveLength(1);
-    expect(enquiry(db, id!).routing).toBe("email");
-    expect(enquiry(db, id!).emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+    const logs = await captureLogs(async () => {
+      await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    });
+    expect(mail.sent).toEqual([]);
+    expect(mail.asked).toEqual([]);
+    expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailAttempts: 1 });
+    expect(enquiry(db, id!).emailFailedAt).not.toBeNull();
+    expect(logs.split("\n").filter((line) => line.includes(ENDED_LINE))).toHaveLength(1);
+  });
+
+  it("does not give up an owed email another run claimed before this one could", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    owe(db, id!, hourAgo());
+    db.update(directoryVendors)
+      .set({ email: null })
+      .where(eq(directoryVendors.id, "dv_free"))
+      .run();
+    const claimed = inAnHour();
+    beforeStatement(db, /set "email_due_at" = \?, "email_failed_at" = \?/, () => {
+      owe(db, id!, claimed);
+    });
+
+    await sweepWith(db, fakeZap().client, {
+      gate: gated("no").gate,
+      emailOnly: delivery().emailOnly,
+    });
+    expect(enquiry(db, id!)).toMatchObject({ emailFailedAt: null });
+    expect(enquiry(db, id!).emailDueAt!.getTime()).toBe(
+      Math.floor(claimed.getTime() / 1000) * 1000,
+    );
+  });
+
+  it("tries the owed email tried least recently first, so emails that keep failing cannot hold every slot", async () => {
+    const db = db0();
+    for (const dv of ["dv_a", "dv_b", "dv_c", "dv_d", "dv_e", "dv_ok"])
+      listing(db, dv, VENDOR, null);
+    const failing = ["dv_a", "dv_b", "dv_c", "dv_d", "dv_e"].map((dv) => buffer(db, dv, 1)[0]!);
+    const [waiting] = buffer(db, "dv_ok", 1);
+    for (const id of failing) owe(db, id, hourAgo());
+    // Due after the failing ones will be once they are moved: the old order
+    // (soonest due first) would leave it behind them.
+    owe(db, waiting!, new Date(Date.now() - 60 * 1000));
+    db.update(vendorEnquiries)
+      .set({ updatedAt: new Date(Date.now() - 2 * 60 * 60 * 1000) })
+      .where(eq(vendorEnquiries.id, waiting!))
+      .run();
+    const sent: string[] = [];
+    const refusing = {
+      lookup: delivery().emailOnly.lookup,
+      sendEmail: (msg: SendEmailInput) =>
+        Effect.sync(() => {
+          sent.push(msg.to);
+          return msg.to === "dv_ok@vendor.test";
+        }),
+    };
+    // The five that fail are the ones tried last time, an hour ago at most.
+    for (const id of failing) {
+      db.update(vendorEnquiries)
+        .set({ updatedAt: new Date(Date.now() - 30 * 60 * 1000) })
+        .where(eq(vendorEnquiries.id, id))
+        .run();
+    }
+    // This run takes the one not tried since, and four of the five.
+    await sweepWith(db, null, { gate: gated("no").gate, emailOnly: refusing });
+    expect(sent).toHaveLength(5);
+    expect(sent).toContain("dv_ok@vendor.test");
+    expect(enquiry(db, waiting!).emailDueAt).toBeNull();
+    // The one left out is the next run's first, ahead of the four just tried.
+    const left = failing.filter((id) => enquiry(db, id).emailAttempts === 1);
+    expect(left).toHaveLength(1);
+    const [first] = await owedEmailsQuery(db, new Date(Date.now() + 60 * 60 * 1000), 1).all();
+    expect(first?.id).toBe(left[0]);
   });
 
   it("sends nothing for an owed email another run claimed after this one read it", async () => {
@@ -755,23 +906,17 @@ describe("claimReviewService.sweep: the vendor gate", () => {
 
   it.each([
     ["no email delivery is wired", "absent"],
-    ["osn-api does not answer", "down"],
-    ["the couple's account holds no address", "no_address"],
-    ["the listing has no address", "no_listing_email"],
+    ["osn-api does not answer, for an email that carries the couple's address", "down"],
   ] as const)(
-    "keeps an owed email owed and moves it back, with one warning, when %s",
+    "keeps an owed email owed and moves it back, with its due time and tries as they were and one warning, when %s",
     async (_label, problem) => {
       const db = db0();
       listing(db, "dv_free", VENDOR, null);
       const [id] = buffer(db, "dv_free", 1);
       owe(db, id!, hourAgo());
-      if (problem === "no_listing_email") {
-        db.update(directoryVendors)
-          .set({ email: null })
-          .where(eq(directoryVendors.id, "dv_free"))
-          .run();
-      }
-      const mail = delivery(problem === "down" || problem === "no_address" ? problem : "address");
+      const was = enquiry(db, id!).emailDueAt;
+      const before = age(db, id!);
+      const mail = delivery(problem === "down" ? "down" : "address");
 
       const logs = await captureLogs(async () => {
         await sweepWith(db, fakeZap().client, {
@@ -780,12 +925,62 @@ describe("claimReviewService.sweep: the vendor gate", () => {
         });
       });
       const after = enquiry(db, id!);
-      expect(after).toMatchObject({ routing: "email", pendingBody: "body dv_free 0" });
-      expect(after.emailDueAt!.getTime()).toBeGreaterThan(Date.now());
+      expect(after).toMatchObject({
+        routing: "email",
+        pendingBody: "body dv_free 0",
+        emailDueAt: was,
+        emailAttempts: 1,
+        emailFailedAt: null,
+      });
+      expect(after.updatedAt.getTime()).toBeGreaterThan(before);
+      // Never sent without the address it should carry while osn-api is down.
       expect(mail.sent).toEqual([]);
       expect(logs.split("\n").filter((line) => line.includes(CANNOT_EMAIL_LINE))).toHaveLength(1);
     },
   );
+
+  it("sends an owed email routed by the sweep without the couple's address, and asks osn-api nothing", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    owe(db, id!, hourAgo(), { carriesAddress: false });
+    const mail = delivery();
+
+    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(mail.sent).toEqual([withoutAddress("dv_free")]);
+    expect(mail.asked).toEqual([]);
+    expect(enquiry(db, id!).emailDueAt).toBeNull();
+  });
+
+  it("sends an owed email without the couple's address once its creator holds no seat on the wedding, and asks osn-api nothing for them", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    owe(db, id!, hourAgo());
+    const weddingId = enquiry(db, id!).weddingId;
+    db.delete(weddingHosts)
+      .where(and(eq(weddingHosts.weddingId, weddingId), eq(weddingHosts.osnProfileId, COUPLE)))
+      .run();
+    const mail = delivery();
+
+    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(mail.sent).toEqual([withoutAddress("dv_free")]);
+    expect(mail.asked).toEqual([]);
+    expect(enquiry(db, id!).emailDueAt).toBeNull();
+  });
+
+  it("sends an owed email without the couple's address when their account no longer holds one", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    owe(db, id!, hourAgo());
+    const mail = delivery("no_address");
+
+    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(mail.asked).toEqual([[COUPLE]]);
+    expect(mail.sent).toEqual([withoutAddress("dv_free")]);
+    expect(enquiry(db, id!).emailDueAt).toBeNull();
+  });
 
   it("sends no owed email for a closed enquiry or a soft-deleted wedding", async () => {
     const db = db0();
@@ -807,7 +1002,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(mail.sent).toEqual([]);
   });
 
-  it("reads the owed emails through their partial index, with no scan of the table", () => {
+  it("reads the owed emails in order from their partial index, with no scan of the table and no sort", () => {
     const db = db0();
     const { sql: text, params } = owedEmailsQuery(db, new Date(), 50).toSQL();
     const plan = (
@@ -817,8 +1012,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     )
       .map((row) => row.detail)
       .join("\n");
-    expect(plan).toMatch(/SEARCH vendor_enquiries USING INDEX vendor_enquiries_email_due_idx/);
-    expect(plan).not.toMatch(/SCAN vendor_enquiries/);
+    expect(plan).toMatch(/vendor_enquiries USING INDEX vendor_enquiries_email_due_idx/);
+    expect(plan).not.toMatch(/SCAN vendor_enquiries\b(?! USING INDEX)/);
+    expect(plan).not.toMatch(/TEMP B-TREE/);
   });
 
   it("hands the other vendors' enquiries off when a database write for one of the emails fails", async () => {
@@ -875,5 +1071,143 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     expect(
       logs.split("\n").filter((line) => line.includes("could not be sent as an email")),
     ).toHaveLength(1);
+  });
+
+  it("folds its email writes: two claims and one clear for three conversions and two owed emails", async () => {
+    const db = db0();
+    for (const dv of ["dv_a", "dv_b", "dv_c", "dv_d", "dv_e"]) listing(db, dv, VENDOR, null);
+    buffer(db, "dv_a", 1);
+    buffer(db, "dv_b", 1);
+    buffer(db, "dv_c", 1);
+    const [owedOne] = buffer(db, "dv_d", 1);
+    const [owedTwo] = buffer(db, "dv_e", 1);
+    owe(db, owedOne!, hourAgo(), { carriesAddress: false });
+    owe(db, owedTwo!, hourAgo(), { carriesAddress: false });
+    // The three buffered enquiries are free vendors' (gate "no"); the owed ones need no gate.
+    const mail = delivery();
+    const recorded = recordStatements(db);
+
+    await sweepWith(db, null, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(mail.sent).toHaveLength(5);
+    const writes = recorded.filter((r) => r.sql.startsWith('update "vendor_enquiries"'));
+    expect(writes).toHaveLength(3);
+    expect(writes.filter((r) => / returning /.test(r.sql))).toHaveLength(2);
+  });
+
+  it("clears only the claims this run still holds after its sends", async () => {
+    const db = db0();
+    listing(db, "dv_a", VENDOR, null);
+    listing(db, "dv_b", VENDOR, null);
+    const [kept] = buffer(db, "dv_a", 1);
+    const [taken] = buffer(db, "dv_b", 1);
+    owe(db, kept!, hourAgo(), { carriesAddress: false });
+    owe(db, taken!, hourAgo(), { carriesAddress: false });
+    const later = inAnHour();
+    beforeStatement(db, /set "email_due_at" = \?, "emailed_at"/, () => {
+      owe(db, taken!, later, { carriesAddress: false });
+    });
+
+    await sweepWith(db, null, { gate: gated("no").gate, emailOnly: delivery().emailOnly });
+    expect(enquiry(db, kept!).emailDueAt).toBeNull();
+    expect(enquiry(db, taken!).emailDueAt!.getTime()).toBe(
+      Math.floor(later.getTime() / 1000) * 1000,
+    );
+  });
+
+  it("records a sent email's enquiry routed to email again without sending it twice", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    // Sent as an email, then a re-open while its vendor subscribed made it a
+    // thread waiting for a claimant; the vendor has since stopped paying.
+    const sentAt = hourAgo();
+    db.update(vendorEnquiries)
+      .set({ emailedAt: sentAt, emailAttempts: 1, emailCarriesAddress: true })
+      .where(eq(vendorEnquiries.id, id!))
+      .run();
+    const mail = delivery();
+    const emailed = await handedTo("email");
+
+    await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
+    expect(mail.sent).toEqual([]);
+    expect(await handedTo("email")).toBe(emailed + 1);
+    expect(enquiry(db, id!)).toMatchObject({
+      routing: "email",
+      emailDueAt: null,
+      emailedAt: new Date(Math.floor(sentAt.getTime() / 1000) * 1000),
+      emailFailedAt: null,
+    });
+  });
+
+  it("keeps the chat an earlier hand-off left when it turns the thread into an email", async () => {
+    const db = db0();
+    listing(db, "dv_free", VENDOR, null);
+    const [id] = buffer(db, "dv_free", 1);
+    db.update(vendorEnquiries)
+      .set({ handoffChatId: "chat_left" })
+      .where(eq(vendorEnquiries.id, id!))
+      .run();
+
+    await sweepWith(db, fakeZap().client, {
+      gate: gated("no").gate,
+      emailOnly: delivery().emailOnly,
+    });
+    expect(enquiry(db, id!)).toMatchObject({ routing: "email", handoffChatId: "chat_left" });
+  });
+});
+
+describe("claimReviewService.sweep: one hand-off at a time", () => {
+  it("leaves an enquiry alone while another writer's hand-off claim holds", async () => {
+    const db = db0();
+    listing(db, "dv_confirmed", VENDOR, null);
+    const [id] = buffer(db, "dv_confirmed", 1);
+    db.update(vendorEnquiries)
+      .set({ handoffUntil: new Date(Date.now() + 15 * 60 * 1000) })
+      .where(eq(vendorEnquiries.id, id!))
+      .run();
+    const zap = fakeZap();
+
+    const res = await sweep(db, zap.client);
+    expect(res.handedOff).toBe(0);
+    expect(zap.provisions).toEqual([]);
+    expect(enquiry(db, id!).zapChatId).toBeNull();
+  });
+
+  it("hands an enquiry off once a claim another writer left has run out", async () => {
+    const db = db0();
+    listing(db, "dv_confirmed", VENDOR, null);
+    const [id] = buffer(db, "dv_confirmed", 1);
+    db.update(vendorEnquiries)
+      .set({ handoffUntil: new Date(Date.now() - 60 * 1000) })
+      .where(eq(vendorEnquiries.id, id!))
+      .run();
+    const zap = fakeZap();
+
+    await sweep(db, zap.client);
+    expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", handoffUntil: null });
+  });
+
+  it("hands an enquiry off once when two runs overlap", async () => {
+    const db = db0();
+    listing(db, "dv_confirmed", VENDOR, null);
+    const [id] = buffer(db, "dv_confirmed", 1);
+    const zap = fakeZap();
+    let overlapped = false;
+    const overlapping: ZapChatClient = {
+      ...zap.client,
+      async provisionC2bChat(input) {
+        if (!overlapped) {
+          overlapped = true;
+          await sweep(db, zap.client);
+        }
+        return zap.client.provisionC2bChat(input);
+      },
+    };
+
+    await sweep(db, overlapping);
+    expect(overlapped).toBe(true);
+    expect(zap.provisions).toHaveLength(1);
+    expect(zap.sent).toEqual(["body dv_confirmed 0"]);
+    expect(enquiry(db, id!)).toMatchObject({ zapChatId: "chat_1", handoffUntil: null });
   });
 });

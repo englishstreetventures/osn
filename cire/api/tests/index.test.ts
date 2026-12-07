@@ -1689,13 +1689,15 @@ describe("D1 session routing at the entry points", () => {
       .onConflictDoNothing();
 
     const billing = fakeBillingBinding(vendorProAnswer(false));
-    const mail: { to: string[]; subject: string; reply_to?: string }[] = [];
+    const mail: { to: string[]; subject: string; reply_to?: string; text?: string }[] = [];
+    const lookedUp: string[] = [];
     const spy = spyOn(globalThis, "fetch").mockImplementation(((
       input: string | URL | Request,
       init?: RequestInit,
     ) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url === "https://osn.example.test/internal/accounts/emails") {
+        lookedUp.push(String(init?.body));
         return Promise.resolve(
           Response.json({ emails: [{ profile_id: couple, email: `${id}@couple.example.test` }] }),
         );
@@ -1703,7 +1705,7 @@ describe("D1 session routing at the entry points", () => {
       if (url.startsWith("https://api.resend.com/")) {
         const body = JSON.parse(String(init?.body)) as unknown;
         for (const one of Array.isArray(body) ? body : [body]) {
-          mail.push(one as { to: string[]; subject: string; reply_to?: string });
+          mail.push(one as { to: string[]; subject: string; reply_to?: string; text?: string });
         }
         return Promise.resolve(
           resendRefuses
@@ -1737,12 +1739,13 @@ describe("D1 session routing at the entry points", () => {
     const checks = billing.calls.filter(
       (c) => c.method === "check" && c.input.ref.endsWith(`:org_${id}`),
     );
-    return { checks, toVendor, reminders, row };
+    const coupleLookedUp = lookedUp.some((body) => body.includes(couple));
+    return { checks, toVendor, reminders, row, coupleLookedUp };
   }
 
   // The cron builds the vendor gate from BILLING and VENDOR_BILLING_ENFORCED,
   // and the email-only delivery from osn-api and Resend.
-  it("sends a free vendor's buffered enquiry as an email from the daily run, replying to the couple", async () => {
+  it("sends a free vendor's buffered enquiry as an email from the daily run, without the couple's address", async () => {
     const swept = await sweepGatedEnquiryThroughCron("gate_cron", {
       VENDOR_BILLING_ENFORCED: "true",
       CIRE_OPS_EMAIL: "ops@example.test",
@@ -1755,11 +1758,13 @@ describe("D1 session routing at the entry points", () => {
       },
     ]);
     expect(swept.toVendor).toEqual([
-      expect.objectContaining({
-        to: ["gate_cron@vendor.example.test"],
-        reply_to: "gate_cron@couple.example.test",
-      }),
+      expect.objectContaining({ to: ["gate_cron@vendor.example.test"] }),
     ]);
+    // The couple sent it before anything could tell them a vendor would get
+    // their address: no reply-to, no address in the body, no lookup.
+    expect(swept.toVendor[0]?.reply_to).toBeUndefined();
+    expect(JSON.stringify(swept.toVendor)).not.toContain("gate_cron@couple.example.test");
+    expect(swept.coupleLookedUp).toBe(false);
     expect(swept.row).toEqual({
       routing: "email",
       email_due_at: null,
