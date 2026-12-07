@@ -921,7 +921,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.0.156",
+      "version": "0.0.157",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
