@@ -15,9 +15,15 @@
  * The erasure's one email — to the remaining owners of a wedding whose payout
  * account holder it took — is sent from here, through the hook the service
  * calls as each wedding's batch commits, and after the response where the
- * request has `waitUntil`. A caller of the service that passes no hook mails
- * no one, which is how a replay of recorded erasures after a database restore
- * must call it (englishstreetventures/osn#2541, `services/account-erasure.ts`).
+ * request has `waitUntil`. It goes once to each owner, per wedding and
+ * account: a mark in the deletion-record bucket, read before the send and
+ * written after it with a keyed digest of each owner told, outlasts for its
+ * 31 days a restore of this database that puts the seat back for the next call
+ * (`lib/owner-notice-markers.ts`). A caller of the service that
+ * passes no hook mails no one, which is how a replay of recorded erasures after
+ * a database restore, not built yet, and an operator's later run of an
+ * erasure must call it (englishstreetventures/osn#2541,
+ * `services/account-erasure.ts`).
  */
 import {
   type DeletionRecord,
@@ -36,6 +42,10 @@ import {
 } from "../lib/deletion-records";
 import { osnArcAdmits, OSN_ARC_SCOPES, type CireOsnArc } from "../lib/osn-arc";
 import { dispatchNotice, type OwnerNotices } from "../lib/owner-notice-email";
+import {
+  missingOwnerNoticeMarkers,
+  type OwnerNoticeMarkerStore,
+} from "../lib/owner-notice-markers";
 import { metricAccountDeletionErasure, metricAccountDeletionPreview } from "../metrics";
 import { runCire } from "../observability";
 import { accountErasureService, erasureProgress } from "../services/account-erasure";
@@ -85,6 +95,12 @@ export interface InternalAccountDeletionOptions {
    * (`lib/deletion-records.ts`). Absent, every erasure answers 503.
    */
   readonly deletionRecords?: DeletionRecordStore;
+  /**
+   * Where the owners' email is marked sent, per wedding and account, so a
+   * restore cannot send it twice: the same bucket as `deletionRecords`.
+   * Absent, every mark fails, and each email goes unguarded and logs it.
+   */
+  readonly ownerNoticeMarkers?: OwnerNoticeMarkerStore;
 }
 
 const refused = (set: { status?: number | string }) => {
@@ -104,6 +120,7 @@ export const createInternalAccountDeletionRoutes = (
     organiserOrigin,
     ownerNotices,
     deletionRecords = missingDeletionRecordStore(),
+    ownerNoticeMarkers = missingOwnerNoticeMarkers(),
   }: InternalAccountDeletionOptions,
 ) => {
   const records = instrumentDeletionRecords(deletionRecords);
@@ -170,14 +187,20 @@ export const createInternalAccountDeletionRoutes = (
         if (Object.keys(body.choices ?? {}).length > MAX_CHOICES) return badRequest(set);
 
         // The remaining owners of a wedding whose payout account holder this
-        // call takes are told as that wedding's batch commits. The email
-        // never fails the call and never touches its record.
+        // call takes are told as that wedding's batch commits, once per
+        // wedding and account. The email and its mark never fail the call and
+        // never touch its record.
         const onPayoutHolderLeft = ownerNotices
           ? (weddingId: string) =>
               dispatchNotice(
                 request,
                 ownerNotices
-                  .payoutHolderErased({ weddingId, erasedProfileIds: body.profileIds })
+                  .payoutHolderErased({
+                    weddingId,
+                    accountId: body.accountId,
+                    erasedProfileIds: body.profileIds,
+                    markers: ownerNoticeMarkers,
+                  })
                   .pipe(Effect.provideService(DbService, db)),
               )
           : undefined;

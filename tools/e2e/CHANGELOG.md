@@ -1,0 +1,1395 @@
+# @tools/e2e
+
+## 0.0.155
+
+### Patch Changes
+
+- 3615bbc: New flow `cire-guest-remove-data`: a person who is both a host and a guest, with a link and a signed-in reply on one household seat and a bystander's on another, confirms on Musubi with a passkey from the guest part and removes their guest links. It checks their link and mark are gone while the reply, the bystander's link and mark, the wedding they host, their cire session and their Musubi account stay. `CIRE_GUEST_REMOVAL_PERSON` and its client address `192.0.2.14` join the config, and `seedOsn` seeds its account, profile, session and passkey.
+- @osn/db@0.32.1
+  - @pulse/db@0.20.28
+
+## 0.0.154
+
+### Patch Changes
+
+- 7383fc6: Every `@cire/*` package and four `@tools/*` packages now have a `version` field and a `CHANGELOG.md`, rebuilt from the 869 changesets that sat unreleased in `.changeset/` because these packages had no version. `changeset version` now writes their changelogs and deletes their changesets.
+
+## 0.0.153
+
+### Patch Changes
+
+- The E2E launcher counts pulse-api as ready once both of its boot keys are in osn-api's database, and a wait that runs out says how many arrived. cire-api's local database waits for another process's read lock as the other APIs' do. `musubi-account-deletion` waits for the window screen's buttons, not only its heading, and `cire-checklist-holders` waits the earlier toasts out before it clicks Restore.
+
+## 0.0.152
+
+### Patch Changes
+
+- `musubi-passkey` lowers its account's cap to one under a list that still offers "Add a profile", and checks that the create is refused in the sheet with "You've reached this account's limit of profiles.", the handle not marked wrong and no profile list read, shot into `screenshots/musubi-profile-cap/`; then raises the cap to two and makes the second profile from the same sheet.
+
+## 0.0.151
+
+### Patch Changes
+
+- `musubi-passkey` changes the account's display name on Settings' Profile tab and checks that the new name shows in the card and the account menu with one `PATCH` and no profile list read again.
+
+## 0.0.150
+
+### Patch Changes
+
+- `pulse-event-rsvp` ends by changing the host's display name in osn-api's database and checking that the next page load shows it: in Pulse's session probe, the header's menu and the web session row.
+
+## 0.0.149
+
+### Patch Changes
+
+- An on-demand and nightly flow times each move between the Guests views, and their interactions, from a browser trace on a production build.
+
+## 0.0.148
+
+### Patch Changes
+
+- Bump `ws` to 8.23.0.
+
+## 0.0.147
+
+### Patch Changes
+
+- The comment on `CIRE_OIDC.manageDataUrl` names the file that now holds `cireManageDataUrl`, `musubi/infra/src/manage-data-links.ts`.
+
+## 0.0.146
+
+### Patch Changes
+
+- `musubi-passkey` sets its account's profile cap to two before it adds the second profile, then checks that the account menu offers no "Add a profile" and says the account has reached its limit.
+
+## 0.0.145
+
+### Patch Changes
+
+- Dependency bumps past their waiting period: `effect` and the `@effect/*`
+  packages 4.1.7, `astro` 7.4.12, `@astrojs/cloudflare` 14.4.9,
+  `@astrojs/solid-js` 7.1.6, `vite` 8.3.8, `vitest` and the `@vitest/*` packages 5.1.0, `wrangler` 4.160.0,
+  `@cloudflare/vite-plugin` 1.69.1, `@cloudflare/workers-types` 5.20261128.1,
+  `oxlint` and `@oxlint/plugins` 1.94.0, `@growthbook/growthbook` 2.0.0,
+  `@shadcn/lint` 0.2.5, `lefthook` 2.2.4, `turbo` 2.11.13, `lucide-solid` 1.73.0, `portless` 0.18.0 and `jose` 6.2.18.
+
+  `vite`, `@cloudflare/vite-plugin`, `@cloudflare/workers-types`,
+  `@effect/platform-node-shared` and `@effect/sql-d1` are now declared by the
+  workspaces that use them, not pinned by root `overrides`. Each still resolves
+  to a single copy.
+
+  `@solidjs/start` stays on 2.1.0. 2.2 depends on `seroval ^1.8.0`, while
+  `solid-js` 1.9 depends on `~1.6.11`, so the root `seroval` override still keeps
+  one copy.
+
+  `astro` stops at 7.4.12: 7.4.13's dev toolbar calls
+  `performance.addEventListener` as it loads, which throws under Playwright's
+  fake clock in the E2E flows. `playwright` and `@playwright/test` stay on
+  1.64.1: the Chromium 159 that 1.65 drives loses the page in the `cire/host`
+  profile-menu cross-fade browser test.
+
+  `mime` stays on 4.0.7 in `@shared/infra`: the asset-upload patch must type
+  files exactly as the `mime` 4.0.7 bundled into Wrangler does.
+
+  `cire/api`'s boot test stubs the `Span`, `Tracing` and `ExecutionContext` members that the new `@cloudflare/workers-types` require.
+
+  `cross-spawn` moves to 7.1.0 in the lockfile, which fixes a critical command
+  injection advisory on Windows. It is reached only through Stryker (`execa`),
+  and `execa`'s `^7.0.6` range already admits 7.1.0.
+
+## 0.0.144
+
+### Patch Changes
+
+- `musubi-passkey` checks that osn-api lists a renewed device's sign-in time before its last use, and that each session row gives its sign-in and its last use in days with the time.
+
+## 0.0.143
+
+### Patch Changes
+
+- `totpSetupSurfaces` records Settings → Security's authenticator code row at 262px with 40.3px boxes on a 320px screen, and 332px with 48px boxes at 390px.
+
+## 0.0.142
+
+### Patch Changes
+
+- The `cire-soft-shapes` flow also switches the guest editor to Spreadsheet import and back at each width, and checks that the view bar's mode switch does not move, the bar keeps its height, and Add household is in the bar, left of its divider. It still signs in once.
+
+## 0.0.141
+
+### Patch Changes
+
+- `musubi-passkey` reads the setup key from the group its label names, and checks the key reads in groups of four.
+
+## 0.0.140
+
+### Patch Changes
+
+- `cire-checklist-starter` drags the phone menu down to close it, and finds the Overview's figure by its paragraph.
+
+## 0.0.139
+
+### Patch Changes
+
+- `musubi-step-up-email` changes the email on the Security tab of Musubi's Settings, from an osn-api client address of its own (`EMAIL_CHANGE_ADDRESS`). osn-api refuses the first complete, which carries a step-up token minted for another ceremony; the form steps up again in a new sheet and completes with a new token. Each screen of the change is shot at 320 and 768px, light and dark (`changeEmailShots`), checking nothing runs past the screen or the section.
+
+## 0.0.138
+
+### Patch Changes
+
+- `musubi-org-detail` removes the member through the confirmation sheet: Cancel first, which removes nobody and gives focus back to Remove, then the sheet's Remove; it checks that no browser dialog asks anything through the removal and the organisation's deletion.
+
+## 0.0.137
+
+### Patch Changes
+
+- `musubi-passkey` walks Settings' Security session list: this device tagged, the other device signed out from its row, every other device through the confirm sheet, shots at 320 and 768px; the banner's link to Security; one toast on sign-out. The request record writes a session handle as `:id`.
+
+## 0.0.136
+
+### Patch Changes
+
+- Tests that polled a spy or a recorder now await the event itself: `claim-code` and `BudgetView`'s per-head mount await a promise their mock resolves when called, then check the call count once; the Gilded wave's deadline test awaits the frame request and moves fake time 50 ms on, as before; the cire nav flow arms `page.waitForEvent("dialog")` before the click that prompts. No shipped code changes.
+
+## 0.0.135
+
+### Patch Changes
+
+- The `cire-seating` flow also drives the seating plan controls: at the reception it duplicates the plan in use, moves a guest in the copy, adds a table to it, renames it, records a decline from the page, checks both plans list it for review and neither moves a seat, puts the copy in use, downloads the venue file, deletes the original plan and starts a blank plan, checking the rows cire-api holds after each step, that the blank plan is drawn with no read and matches a real read of it, and where the keyboard focus lands after Duplicate, Rename, Use this plan and Delete plan. Last, on a wedding below Gold that kept two plans (`CIRE_ORGANISER.seatingLocked`), it downloads the file Settings offers and checks it holds every plan. It still signs in once.
+
+## 0.0.134
+
+### Patch Changes
+
+- `musubi-passkey`'s Security surfaces check that the one passkey's Remove is disabled and described by the line under the list, and reach the summary by keyboard from Rename. The flow checks the sign-up's passkey is named after the browser that added it.
+
+## 0.0.133
+
+### Patch Changes
+
+- `musubi-passkey` generates recovery codes on Settings' Security tab, presses Back with them unsaved, finds "Leave without saving your codes?", and checks that Cancel keeps the codes and the address; Back again and Leave runs the move to Profile with the codes gone, and Forward returns to Security, asking nothing, with ten of ten codes unused.
+
+## 0.0.132
+
+### Patch Changes
+
+- New flow `musubi-authorize` walks `/authorize` signed out: osn-api's error page against Musubi's colours, sign-in and sign-up, a refused and a taken Cancel back to Pulse with `access_denied`, and the spent request's ending. `musubi-passkey` adds the account screen, Allow held busy and each screen's title, and `musubi-account-deletion` the deletion screen's title. Every `/authorize` screen is shot at 320, 768 and 1440px in light and dark.
+
+## 0.0.131
+
+### Patch Changes
+
+- The `musubi-recovery-leave` flow gets a recovery session through an emailed link for an account of its own, leaves it without a passkey, and checks the end call, the cleared session cookie, that no `/logout` is sent, and that the cookie put back renews nothing. The recovery link budget test counts links per account, with each recovery flow recovering its own.
+
+## 0.0.130
+
+### Patch Changes
+
+- `musubi-passkey` adds its second profile from the account menu's "Add a profile", finds the phone's account trigger by its name, and reads every button and link in the shell and each Settings tab at 390px. The Security tab's focus-ring check pins the colour scheme after a phone-width read, so it reads the probe and the summary in the same scheme.
+
+## 0.0.129
+
+### Patch Changes
+
+- `musubi-recovery` reads "Passkey added" once the passkey is in, and checks that sign-in opens with the recovered address already in its field and focus on Continue.
+
+## 0.0.128
+
+### Patch Changes
+
+- Seeded people whose sessions the flows use hold seeded passkeys, whose keys derive from the passkey's id (`src/passkey.ts`); `addVirtualAuthenticator(page).hold` gives a page's authenticator one. `musubi-account-deletion`, `cire-remove-my-data` and `musubi-step-up-email` hold such a passkey instead of enrolling a first one from an ordinary session.
+
+## 0.0.127
+
+### Patch Changes
+
+- The account deletion flow checks the payout line in the preview, its words under "Delete everything", and the remaining owner's email after the erasure.
+
+## 0.0.126
+
+### Patch Changes
+
+- `musubi-change-notice` sends a change notice of the suite's own to every account the stack's osn-api holds, and checks each got it once. The mail stand-in answers an armed address in a permissive batch's `errors`, records each batch's idempotency key and validation mode, keeps each message's HTML, and lists every message at `GET /__e2e/mail/all`.
+
+## 0.0.125
+
+### Patch Changes
+
+- The Stripe stand-in makes Express accounts and their onboarding links (`POST /v1/accounts`, `POST /v1/account_links`), and answers an account it made as not yet able to take charges. `cire-registry-money` gains three sections: the payout account's holder marked in the hosts panel, whose Remove and Leave reach cire-api and are refused there; a hand-over from the Money gifts panel, sent at the generation the panel read, that frees the holder to step down; and an owner replacing the account of a holder who is no owner now, through a new Express account at the stand-in, after the Stripe routes' limiter has opened a window of its own.
+
+## 0.0.124
+
+### Patch Changes
+
+- `cire-registry-claimed` and `cire-registry-money` check that an owner of the wedding holds its Stripe account, beside the switch, the charges flag and the account, before they read what the portal or the guest list says about money gifts: cire-api offers no money while the account's holder holds no owner seat. So the claimed flow's closed money is the key-only deployment's doing, and the money flow's open money is the couple's.
+
+## 0.0.123
+
+### Patch Changes
+
+- `musubi-passkey` reads a row of Musubi's theme menu at 8px, the menu-row corner Musubi maps, and `musubi-account-deletion` reads the drawn "Delete everything" box at 6px, Musubi's small corner, so a fix that rounded the rows by raising the small corner fails there.
+
+## 0.0.122
+
+### Patch Changes
+
+- cire's radius test holds the new `--ui-radius-menu-row` role unmapped in all four cire stylesheets, so every cire menu row takes `--ui-radius-sm`, the 6px the test already holds; a stylesheet that mapped it fails there. The host portal's `DESIGN.md` §4 names the role behind its portal menu rows. `pulse-event-rsvp` reads a row of each of pulse's avatar menus at 6px under pulse's own stylesheet.
+
+## 0.0.121
+
+### Patch Changes
+
+- The end-to-end API sign-up adds the account's first passkey, and two flows reload mid-sign-up: `musubi-register-retry` keeps every field across a real reload, and `musubi-passkey` reopens on "Add a passkey" after one and finishes.
+
+## 0.0.120
+
+### Patch Changes
+
+- `musubi-org-detail` reads each organisation's avatar as a square with 8px corners beside a person's circle. The owner makes the member an admin and removes them, with Remove held busy while its DELETE is held. Edit and Delete stay after a rename. A non-member is offered no Edit, Delete or Remove. `musubi-passkey` reads the theme menu's `aria-checked` and finds no profile rows in a one-profile account menu. It holds the slide, the drag to close and the shape of the "Create a new profile" sheet, which replaces the removed switcher dialog. It then adds a second profile through that sheet and switches to it and back from the account menu. On `/authorize` it chooses in the picker, goes on to consent, uses Change to pick the other profile and allows Pulse, and checks that the decision names that profile. It reaches `/terms` inside the app, so it still lists profiles no more than eight times.
+
+## 0.0.119
+
+### Patch Changes
+
+- The E2E stack gives osn-api, pulse-api and cire-api one `OSN_ARC_KID_SECRET`, so the account deletion and export flows run with every app checking osn-api's key ids under it.
+
+## 0.0.118
+
+### Patch Changes
+
+- The Musubi surfaces flow drags the profile switcher closed by its title row at 390px and shoots it half way down.
+
+## 0.0.117
+
+### Patch Changes
+
+- `cire-remove-my-data` checks that Musubi's step-up sheet offers no emailed link when removing an app's data, and that the confirm card links a person with no passkey to Settings.
+
+## 0.0.116
+
+### Patch Changes
+
+- `cire-remove-my-data` opens Musubi's Connected apps, checks cire's "Remove my data from Cire" link (its address, a tab of its own, no opener or referrer) and follows it to cire's removal screen. The seed gives cire's client its link and the removal person a cire consent; the stack's osn-api gains `CIRE_ORGANISER_ORIGIN`.
+
+## 0.0.115
+
+### Patch Changes
+
+- Harness tests and flow checks that could not fail now can. A prefixed id or a 43-character token whose random part has no digit is recorded as `:id`, so such a draw no longer changes `results.json`. The hub stand-in's keepalive is held equal to `@shared/realtime`'s, a crashed process's early exit is checked inside the test timeout, and the Stripe CLI's error line is checked present and redacted before its key is checked absent.
+
+## 0.0.114
+
+### Patch Changes
+
+- The stack starts Musubi's `wrangler dev` with `--inspector-port 0`, so workerd binds the devtools socket on a port the kernel picks. Wrangler and cire invites' `astro dev` no longer both pick from 9229 and race for it, which made Musubi exit with `Address already in use (socket "direct:1:default")`.
+
+## 0.0.113
+
+### Patch Changes
+
+- `cire-checklist-starter` finds the Ceremony's count on the host Overview the way the page now draws it: the row named "Ceremony" in the list named "Attending by event", whose figure stands alone, since each row there no longer repeats the word "attending". The check records that figure against "2", so a failing run shows what the row counted.
+
+## 0.0.112
+
+### Patch Changes
+
+- The registry and fund-gift flows find the budget's and gift list's empty states by their titles, which no longer end in a full stop.
+
+## 0.0.111
+
+### Patch Changes
+
+- The invite builder's narrow-preview checks expect the frame to stand on the host portal's phone bottom bar, and scroll the page in whichever direction moves the view bar.
+
+## 0.0.110
+
+### Patch Changes
+
+- `cire-checklist-starter` logs what the organiser portal reads from cire-api for each view it opens on a wedding of its own (`tests/support/request-log.ts`), checks that a second visit reads nothing before it draws (Settings › Profile and the invite builder read on every visit), and writes the whole log to `e2e-artifacts/request-logs/`.
+
+## 0.0.109
+
+### Patch Changes
+
+- `queryOne` waits up to five seconds for a stack server's write lock instead of failing at once with `database is locked`; `writeRow` opens through the same helper and keeps the same wait. `tests/fixtures.test.ts` holds a write transaction open while a second process calls each helper, and requires the committed row. `musubi-account-deletion` closes the heir's context only once the organisation list the decline lands on has answered its read, so every run records that read.
+
+## 0.0.108
+
+### Patch Changes
+
+- The Musubi surfaces check that the sign-in dialog's and the step-up sheet's title row is sticky with no line and no fade under it at rest, and `animationsSettled` skips the scroll-driven fade under a dialog's title, which ends only when the dialog scrolls.
+
+## 0.0.107
+
+### Patch Changes
+
+- `musubi-account-deletion` starts sign-ins from apps during the window: from Pulse signed out, Musubi's `/authorize` signs the person in and shows the deletion screen naming Pulse, issues no code, and "Back to Pulse" sends Pulse its refusal; from cire's organiser portal while signed in, the screen shows at once, and "Keep my account" carries the sign-in on to consent and into cire. A third deletion then ends that cire session before the sweep. `routeOidcLegsFrom` sends an app's OIDC legs, and the `/authorize` they lead to, from a flow's own address, and counts them.
+
+## 0.0.106
+
+### Patch Changes
+
+- `musubi-account-deletion` disputes a gift on the leaver's wedding before the final deletion, and checks the `account-deleted` email lists the wedding cire holds and that the wedding names no profile of the person's afterwards.
+
+## 0.0.105
+
+### Patch Changes
+
+- `musubi-account-deletion` checks that the window screen, the confirm step and the scheduled email name the day the window ends on, with no clock time, and offer the keep before that day.
+
+## 0.0.104
+
+### Patch Changes
+
+- `cire-event-details` reads the portal's guest-data warning on two seeded weddings close to three years old (`CIRE_BOUND`): near, past (after moving the wedding's creation in cire's database), cleared by dating the Ceremony from the warning's button, and for a wedding with no events.
+
+## 0.0.103
+
+### Patch Changes
+
+- `cire-soft-shapes` checks the invite builder's narrow preview on a phone (`builderPreviewWave`): the Gilded wave held at three points through the page's development hook and shot, opened with the builder inert and focus on the preview, held on its way back, run both ways and turned mid-run; Distortion's wave paused on the page clock mid-run and shot, run to the preview and back to the scroll it left, closed at once by a section, and its form column taken out of the wave and back by a wide window and by Codes; either wave's module refused; each once under reduced motion, Gilded's opened from the keyboard with the focus ring checked. Shots go to `screenshots/cire-invite-preview-wave/`. It joins that flow's sign-in, so the run signs in no more often than it did.
+
+## 0.0.102
+
+### Patch Changes
+
+- `bun run test:e2e:stripe` runs the guest's gift to a cash fund against a Stripe sandbox instead of the stand-in: cire-api opens the Checkout session at Stripe, the flow pays it with Stripe's test card, `stripe listen` forwards the event Stripe signs to the Connect webhook, the gift settles, the stand-in's answers are compared with Stripe's field by field, and the payment is refunded. The run starts the suite clock at the real now and refuses any key that is not a test-mode one. `cire-registry-money`'s fund journey shares its owner and guest steps with it and records the same.
+
+## 0.0.101
+
+### Patch Changes
+
+- `musubi-passkey` opens the sign-up form's "Terms of Service" with the address typed: the terms open at `/terms` in a new tab, headed "Terms of Service", and once that tab closes the form still holds the address.
+
+## 0.0.100
+
+### Patch Changes
+
+- New flow `cire-remove-my-data`: a host removes their Cire data while another person's wedding stays, after following cire's open action from Musubi's account deletion to the wedding's download. The stack's cire-api is registered with `step-up:verify` and `graph:resolve-account`, and the host portal sends people to the stack's Musubi.
+
+## 0.0.99
+
+### Patch Changes
+
+- The E2E stack starts both osn-apis and pulse-api on `127.0.0.1` alone, as it starts both cire-apis and the stand-ins. Once the stack is up, the launcher stops the run if any API accepts a connection at the machine's network address, and skips that check, saying so, on a machine with none. `tests/stack.test.ts` holds every API spec to loopback and each package's `src/local.ts` to reading its address variable.
+
+## 0.0.98
+
+### Patch Changes
+
+- `pulse-event-rsvp` now walks the guest through all six onboarding steps, searches and filters the explore feed, opens the event from a WhatsApp link and reads its counts and guest list, finds it on the guest's calendar, proves a guest-list event refuses an uninvited RSVP and a private event stays hidden, and saves the host's attendance setting, checking each write in pulse-api's database.
+
+## 0.0.97
+
+### Patch Changes
+
+- A guest gives money to a cash fund end to end on the E2E stack. The stack's cire-api now holds the Connect webhook's secret, so it takes money gifts, and the Stripe stand-in serves a Checkout session on a connected account and signs its `checkout.session.completed` with the account and that secret. `cire-registry-money` adds a fund through the portal's form on a new wedding, a guest chooses it on the gift page and pays through the stand-in, and the flow checks the gift row reads `succeeded` under the fund's name. A second cire-api with the key and no secret keeps the deployment that offers no money gift under test: `cire-registry-claimed` and `cire-registry-preview` run against it through `throughKeyOnlyCireApi`.
+
+## 0.0.96
+
+### Patch Changes
+
+- New flow `musubi-account-deletion`: a person mails themselves a link to their data, deletes their Musubi account with their sole-owned cire wedding answered, downloads their data from the window screen, signs back in to that screen with their passkey, keeps the account (handle, passkey, Pulse enrolment back, wedding untouched), deletes everything, and the sweeps erase the account, hold the handle, delete the wedding and send the deleted email; the organisation they owned passes to its admin, who declines it from the email's link, and it passes to the next member. The osn seed adds `DELETION_PERSON` — an account, its profile, an open Pulse enrolment, a live session, and an organisation whose heir holds a live session too — and the stack's osn-api sweeps every 2 s and keeps a sent client address, so the flow reaches osn-api from its own (`callOsnApiFrom`, `ACCOUNT_DELETION_ADDRESS`) and leaves the suite's limiter windows to the other flows. `musubi-org-detail` deletes its organisation through Musubi's own dialog. The flow moves its deletion job past its window with the fixtures' `writeRow`.
+
+## 0.0.95
+
+### Patch Changes
+
+- `musubi-passkey` holds Settings' Security tab to Musubi's page cache: shown again with its three reads held, the tab's first frame holds the passkey, "Add an authenticator app" and the recovery line, with no placeholder; a passkey renamed with its read again held, then the tab left and shown again, draws only the new name; no stored value holds the name; signed in again after the session ended, the tab is a first load. The return is shot as `screenshots/musubi-page-cache/security-return.png`. `tests/support/draw-watch.ts` records what a page draws between an action and a read, and `musubi-org-detail` uses it.
+
+## 0.0.94
+
+### Patch Changes
+
+- Every page download in the host portal is now one button: the download icon
+  and "Download <what> CSV", the events page's outlined 28px pill, from one
+  component, `CsvExportButton.tsx`. Events, the Households tab, RSVPs and the
+  gift log fetch their file through it, so each one reads "Exporting <what>…"
+  and is `aria-disabled` while the file is fetched, keeping the keyboard focus
+  on it, and reports through a toast; the seating chart takes the same look and
+  now ignores a second press while its file is fetched.
+
+  The Households tab offers the guest list alone; its RSVP download, an
+  unlabelled icon beside an identical one, is gone, and the RSVP sheet stays on
+  the RSVPs tab. There the download ends the view bar's first row, where its
+  words fit, and on a phone ends the search row as the bar's icon button, named
+  by its hidden words.
+
+  `@cire/ui`: the `bar` variant's doc comment lists the controls that draw it.
+  `@tools/e2e`: the `cire-seating` flow clicks the RSVP download by its new name.
+
+## 0.0.93
+
+### Patch Changes
+
+- Each automatic upgrade refund now has a record outside the wedding's cascade
+  (`platform_refunds` in `@cire/db`: the purchase id, product, PaymentIntent,
+  amount, reason, status, Stripe refund id and when the owners were mailed),
+  written in the refund claim's batch. The purge no longer holds a deleted
+  wedding for a refund cire owes: the daily reconciliation and `refund.failed`
+  work from the record once the purchase row is gone. Once Stripe accepts a
+  refund cire made, every owner of the wedding is emailed once (`upgrade-refund`),
+  after the webhook has answered Stripe, on a daily refund budget of the
+  wedding's own, and `owners_notified_at` is written only when the mail went out.
+  The table's migration gives a record to any purchase already in a refund. The daily
+  reconciliation works one queue, oldest first, across refunds and stale
+  checkouts. The local cire-api resolves owners' addresses through osn-api when
+  it has an ARC key and a local Resend, and the E2E stack now sells Gold: a flow
+  buys it through a Stripe stand-in that serves Checkout and refunds, and a
+  second checkout, on a wedding deleted while it was open, is refunded and its
+  owners mailed.
+
+## 0.0.92
+
+### Patch Changes
+
+- The seating flow downloads the whole wedding from Settings › Export and checks the archive's file list, its RSVP sheet and venue file, its invite picture and its manifest (`fflate` reads the ZIP). The account-export flow checks that cire's section arrives whole and names the dev profile an owner of the seating wedding, with that wedding's download page.
+
+## 0.0.91
+
+### Patch Changes
+
+- Three cire organiser flows cover more of the portal on the sign-ins they already make. `cire-registry-money` drives the Budget module (a line, its actual cost, a total it runs over, a paid deposit, a delete whose Undo toast runs out) and the vendor directory and Enquiries (an enquiry to a listing with no vendor profile on it, which waits on the listing and mints no claim link, and a seeded quote added to the budget). `cire-seating` reverts a household-adding sheet from Change history. `cire-checklist-holders` redeems unlock codes on its own wedding (refused unknown, refused for the tier held, accepted to Crimson), re-mints its family codes, and deletes and restores it. Each step ends in checks against cire's database.
+
+## 0.0.90
+
+### Patch Changes
+
+- The E2E stack gives osn-api cire-api's origin as `CIRE_API_URL`, the name osn-api now reads for both the organiser-session revoke and the account deletion.
+
+## 0.0.89
+
+### Patch Changes
+
+- The Musubi surface checks (`musubi-surfaces.ts`: `at()` and `gapBetween`) wait out every animation that ends but two: a loading pulse, and the fill behind `CheckEmailView`'s "Resend in …s", which runs for the whole wait, so a flow on the "Check your email" screen never stalls for 30 or 120 seconds.
+
+## 0.0.88
+
+### Patch Changes
+
+- `musubi-passkey` holds the profile switcher, a sheet at 390 px, sliding: its own height below the bottom edge as it opens and part-way down half-way out, at full opacity and unscaled. `holdOverlay` pauses every animation and transition on a panel and its scrim together, catches a sheet's `ui-sheet-enter` and `ui-sheet-exit` runs, and reads how far the panel sits below the bottom edge and how tall it is.
+
+## 0.0.87
+
+### Patch Changes
+
+- `musubi-step-up-email` checks that the account export carries Pulse's section undegraded: osn-api's published key and kid MAC, verified by Pulse's own verifier.
+
+## 0.0.86
+
+### Patch Changes
+
+- `musubi-passkey` starts the sign-up again from a new tab of the same browser rather than with "Start again": it checks the browser's shared entry holds only the request, its retire secret and its expiry, that the new tab's begin sends that as `previous`, that the first request reads pending before and expired after, and that the entry goes once the account is made. It still begins two sign-ups.
+
+## 0.0.85
+
+### Patch Changes
+
+- `musubi-passkey` leaves the step-up's first passkey begin unanswered and moves the page clock past the client's deadline: Cancel still waits a second before it, then the page aborts the begin, the step-up says it could not connect, Cancel works again, and the next try passes. A test holds the flow's copy of the deadline equal to the client's.
+
+## 0.0.84
+
+### Patch Changes
+
+- `musubi-org-detail` holds Musubi's page cache: hovering Discover reads its suggestions before the click and the visit reads them once more; the organisations list, coming back to it with its read held, draws the renamed row at once with no placeholder, and so does the organisation; a deleted organisation's stale link is a first load with a placeholder. The return is shot as `screenshots/musubi-page-cache/organisations-return.png`.
+
+## 0.0.83
+
+### Patch Changes
+
+- The Musubi surface checks read the new dialog shape: the sign-in, profile switcher, organisation and removal sheets each with the title alone in the header and centred, and a footer reading Cancel then the action (Cancel alone in the switcher); "Lost your passkey?" centred under the field; the switcher opening on its row, Tab reaching Cancel and Shift+Tab coming back; the removal sheet's one line with none of the old step-up wording.
+
+## 0.0.82
+
+### Patch Changes
+
+- `musubi-passkey` reads Settings → Security against probes (panel headings, a passkey row as a nested `Card`, its meta line, its actions on a phone, the disclosure's focus ring), takes the step-up's emailed link as far as its wait and back, removes the authenticator app through the step-up sheet with no browser dialog, and checks `/authorize`'s unframed panel and the app's name, then opens the create-account view there and goes back with its "Sign in instead". The dialogs are found by their new names. `flows.test.ts` tells recovery flows by "Send the link" and caps step-up email begins at osn-api's five a minute.
+
+## 0.0.81
+
+### Patch Changes
+
+- `musubi-passkey`, `musubi-register-retry` and `musubi-recovery` check that the waiting tab keeps waiting after a wrong number or a decline on the link's page, then start again from the waiting screen; `musubi-passkey` and `musubi-recovery` send a new link from there and confirm it. `musubi-email-verification` presses "Start again".
+
+## 0.0.80
+
+### Patch Changes
+
+- A checklist task's, a budget line's and a gift's ✕ can now be taken back. The
+  row leaves the list at once and a toast offers Undo for five seconds; the
+  delete is sent only once that toast has gone without Undo, or as the page is
+  left, so Undo puts back the very row, with its holders, payments, claims and
+  picture, and a second toast says so. The row lands where it stood unless the
+  list was reordered while the toast was up. Several deletes stack, and each
+  Undo names the row it restores. The shared helper is `src/lib/undo-delete.ts`.
+
+  A ✕ pressed from the keyboard or by a screen reader moves focus to its Undo,
+  and the toast waits while focus stays there; Undo hands focus back to the
+  restored row's ✕. A delete that meets an expired session sends the organiser
+  to sign in, the row still on the server.
+
+  The undo toast arrives on the `--dur-slow` rung and the portal's ease-out
+  (provisional, until the owner picks the rung by eye), and leaves at once since
+  it holds a live button; every other toast keeps the package's arrival. A
+  restored row fades in where it stood; under reduced motion all of it is
+  immediate. A toast's action is drawn as a portal button: its label as
+  written, on a pill.
+
+  The `cire-checklist-starter` E2E flow now ends by deleting three starter
+  tasks against the real API: one taken back with Undo, which never leaves
+  cire's database; one whose toast runs out, which does; and one deleted as the
+  page is left, whose `DELETE`, sent on `pagehide`, still lands.
+
+## 0.0.79
+
+### Patch Changes
+
+- The cire stack declares a site whose production host `PRODUCTION_HOST_HOLDS` holds with no custom domain, keeping its Worker and build. `PRODUCTION_SITE_DOMAINS` is the host the production declaration gives each cire site's Worker, which `plan:guard` hands the guard in place of the site logical ids. A site is `off` or `worker`; the `staged` mode and its spare hosts are gone. `scripts/d1-latency-probe.ts` names what `scripts/smoke-check.ts` now imports. The `musubi-passkey` E2E flow expects Musubi's served policy to hash one inline script, the theme script.
+
+## 0.0.78
+
+### Patch Changes
+
+- `musubi-passkey` and `musubi-org-detail` read what Musubi maps onto the shared overlays and titles: the account menu's separator as a 1px hairline fill with no border at 390 and 1440 px in both schemes; the first frame of the account menu, the profile switcher, the create-account dialog's email popover and the create-organisation dialog, and the half-way frame of the menu, the switcher and the popover closing, with no transform (`overlay-frames.ts` holds a run in the page from its `animationstart`); the switcher's, the add-a-profile card's and the organisation dialogs' titles at Musubi's title size and 500; and the authenticator setup's code-box digits at the title size from 768 px and 16px at 390 px. `pulse-event-rsvp` reads pulse's two avatar menus' separators the same way at 390 and 1440 px in both schemes, and finds them and the "More filters" dialog still opening from the contract's 96% (`pulse-menus.ts`), on two page loads after the host's sign-in. Both flows read a separator through one helper, `menu-separator.ts`, in one round trip. Shots go to `e2e-artifacts/screenshots/musubi-surfaces/` and `e2e-artifacts/screenshots/pulse-menus/`.
+
+## 0.0.77
+
+### Patch Changes
+
+- The Playwright config's comment says why a flow is never retried within a run: CI now runs the suite once and reruns a failed run whole, on a fresh stack.
+
+## 0.0.76
+
+### Patch Changes
+
+- `musubi-step-up-email` steps up for an account export through a link to the dev profile's own address, typed on a second browser's `/verify` page, exports with the token the first browser's poll receives once, then moves the account to a new address through a link picked at that address and a passkey step-up for `email_change`, and checks the account row holds it. Its tab takes the dev profile's token through `signInToMusubiAsDevWithoutApp`, on an empty page at Musubi's origin, so it lists no profiles and leaves osn-api's per-minute list budget to the flows that load Musubi. `linkFor` reads step-up and email-change links, and the source guards count the new confirms and the second Musubi sign-in.
+
+## 0.0.75
+
+### Patch Changes
+
+- The E2E stack boots a second osn-api with the Email Verification API flag on and an issuer stand-in, and the `musubi-email-verification` flow signs up through it with a token: no email, then the passkey step. The begin budget guard counts that osn-api's begins apart.
+
+## 0.0.74
+
+### Patch Changes
+
+- Chrome origin-trial tokens for `cireweddings.com`. Every server-rendered
+  guest-site response carries the `HTMLInCanvas` token, so the invite envelope
+  runs in stable Chrome without a flag; the organiser portal carries the `WebMCP`
+  token on every path. `@cire/build-tools/origin-trial` holds the tokens and a
+  decoder, and its tests fail within 14 days of a token's expiry. The notes that
+  said Chrome 157 turns HTML-in-Canvas on now say the date is not confirmed.
+
+## 0.0.73
+
+### Patch Changes
+
+- `musubi-recovery` gets back into a seeded account whose only passkey is lost through an emailed link: a reload keeps the wait, a `GET` on the link's routes approves nothing, a wrong typed number ends the first request, the second is turned down, and the number typed on the third confirms; the first browser gets the restricted session, adds a passkey and signs in with it, and the second never holds a session. `linkFor` reads recovery links too, `typeNumberOnPage` types a number on the link's page, and the source guards hold the flows to three recovery links from the run's address and count typed confirms.
+
+## 0.0.72
+
+### Patch Changes
+
+- The Musubi sign-up flows sign up through the emailed link: `linkFor` reads the link from the mail stand-in, `waitingScreenNumber` reads the number the first browser shows, and a second browser context opens the link and taps it (`confirmLinkOnPage`), and the first reaches the passkey step. `musubi-passkey` first spends a link on a wrong number (`pickWrongNumberOnPage`) and checks a `GET` on the link's routes approves nothing; `musubi-register-retry` declines its resent link (`declineLinkOnPage`). `registerThroughApi` confirms and claims over the API, and the budget guards count begins, resends and confirms.
+
+## 0.0.71
+
+### Patch Changes
+
+- `musubi-passkey` refuses two sign-up codes with a `429` in the page before the wrong code: sent by a click, focus stays on Verify email; sent with Enter in a box, it is back in box 1. It holds `GET /passkeys` on Settings' Security tab and reads the passkey list's own `Skeleton` in a busy region (the sunk well, an 8px corner, the pulse, still under reduced motion), shot at 390 and 1440px under reduced motion in both schemes, then checks the passkey row that replaces it is as tall. On the authenticator setup it finds the code boxes as a group named "Code from the app", reads box 1 focused after the step-up, records the row and box widths at 320 and 390px and shoots the panel at 320px, and types the code into the box named "Code from the app Digit 1". Revoking Pulse in Connected apps also holds the list's re-read after the `DELETE`, and checks the row and its busy Revoke stay with no placeholder in their place. `musubi-org-detail` leaves the organisations placeholder's height to `@musubi/social`'s `LoadingShapes` browser test, which measures the drawn block against the cards at 320 and 1440px.
+
+## 0.0.70
+
+### Patch Changes
+
+- `pulse-event-rsvp` measures the explore page at 320, 390, 768 and 1440px, signed in on the host's page and signed out on the guest's (`tests/support/pulse-explore.ts`): no sideways scroll, the whole search field on screen with its placeholder unclipped and its accessible name, the header's three phone lines and its one desktop line, the active tab's underline and `aria-current`, the hero's stats, the greeting's date and "View all"'s chevron, where the header pins, and the create form's two times, stacked on a phone and side by side from 768px. It shoots the page into `screenshots/pulse-explore/` at 320, 390 and 1440px in light and dark. On the host's page it also reads the header's motion and focus: the tab and search box fade their colours on `--ui-dur-fast` and `--ui-ease-out` and never the focus mark, the focused search draws a 2px outline, and the two loops stop under reduced motion. It spends no sign-in of its own.
+
+## 0.0.69
+
+### Patch Changes
+
+- `musubi-passkey` reads the shared parts the auth views draw, on steps it already takes: the create-account dialog's plain field labels and the date of birth's hint, the sign-in dialog's label and its standalone "Lost your passkey?" link, Continue busy while `/login/passkey/begin` is held (focus kept, one 20px orb, shot under reduced motion), `/authorize`'s "Create one" inside its sentence, and the contact address on `/privacy` and `/terms` as an inline link. It holds Register's send, verify and enrol calls, the step-up's passkey begin, the authenticator's confirm and a revoke of Pulse on Connected apps (authorised through the API first, with no page load), reading each button busy with focus kept and Cancel disabled beside it; it reads Discover's empty note's "Search for someone" link and the authenticator setup's span labels. `musubi-org-detail` reads the create-organisation dialog's plain labels and the handle's hint, holds the create's POST and the rename's PATCH to read Create and Save busy with focus kept, and holds a connection request from Discover and from `/search` to read each Connect busy, 40px tall at 390px. `holdMethod` moves into the shared fixtures. The surface helpers put back the motion preference as well as the viewport and scheme. No flow spends a sign-in more.
+
+## 0.0.68
+
+### Patch Changes
+
+- `musubi-org-detail` now measures and shoots the surfaces its pages draw from shared parts (`tests/support/musubi-surfaces.ts`): the create and edit dialogs' padded bodies and footers, the organisations list's rows on `Card` in both themes and under the pointer, a member's name at title size, the role `Chip`'s shape and the owner's "Admin", a row's height against its loading placeholder, a search result's name and the rail field's height, and, after its token and profile checks, `/authorize`'s dead-end box on `Card`, with screenshots at 390px and 1440px in light and dark. `musubi-passkey` checks the signed-out note's Sign in (outside the live region, opening the dialog and taking focus back when it closes), names the profile switcher, reads Settings' profile name, the consent screen's "Verified by Musubi" line and the chosen profile's name, opens a third-party client's consent screen (the seed registers one, `THIRD_PARTY_OIDC`) to check its "Third-party app" chip and its scope rows on `Card`, then leaves it undecided, and finds the shell's own Sign in in the rail or top bar. Neither flow spends a sign-in more.
+
+## 0.0.67
+
+### Patch Changes
+
+- `musubi-passkey` checks the error lines and the shell's notices in Chromium: a wrong sign-up code, a rate-limited passkey sign-in, a failed profile list and a rate-limited retry of it, a page that fails to render, and the signed-out notice after a refused renewal — opened from a phone's top bar as well as the notice, and cleared by signing in again — each notice's ink measured and shot at 390 and 1440 px in both schemes (`musubiNotice`). The Turnstile stand-in's `reset` now hands back a fresh token, as Cloudflare's does.
+
+## 0.0.66
+
+### Patch Changes
+
+- New rule `house/no-literal-motion`, at `error` in product `src/`: a written duration, delay or easing in a `transition` or `animation` (class strings, style objects, injected stylesheets, vendor-prefixed properties included), Tailwind's `duration-*`, `delay-*` and `ease-linear` and their arbitrary forms, Tailwind's `ease-in`, `ease-out` and `ease-in-out` wherever they read Tailwind's own curve rather than an app's theme token (everywhere but cire, and `ease-in` in cire too), and `transition-all` are reported, so a motion reads the token for its job. Its matcher, `scripts/lib/motion-literals.ts`, also runs over `.css` and `.astro` files through `scripts/check-motion-literals.ts`, which CI runs. In cire, the hero fades, the scroll cue, the closing band, the marketing site's reveal, fan and cross-fades and the envelope's prompt now scale their durations by `--motion-scale` like every other cire duration, which changes nothing on screen; the envelope's prompt fades in on cire's `--ease-out`. The RSVP fill's sweep and the envelope's cover keep their written times, each with its reason: both are timed with script. The `cire-invite-envelope` flow now checks that a phone lays out only the hero's narrow crop layer and a desk only the wide one, each fading on 0.7s.
+
+## 0.0.65
+
+### Patch Changes
+
+- `musubi-passkey` waits for the Connections heading on `/`, then checks the tab reads "Connections · Musubi", the title `@musubi/social` gives each page. `musubi-org-detail` checks the tab on the organisation list, on an organisation's page, and after the rename.
+
+## 0.0.64
+
+### Patch Changes
+
+- The `musubi-passkey` flow adds an authenticator app in the Security section of Settings and removes it again, each behind a passkey step-up, with the code computed from the setup key the page shows (`totpCode` in the fixtures, on the suite clock). It then moves the page's clock past the access token's expiry and opens Security: one `/token` grant renews the token before any of the three authenticated reads leaves the page, and none is refused. It lists the connected apps and sees the empty state. Then it drops the session cookie and does it again: the refused grant is sent once, no read goes out, and the page shows the signed-out Settings note with the stored account gone.
+
+  The stack now builds Musubi and serves the build through Wrangler's local asset server, which applies its `_headers` as the deployed Worker does, so every Musubi page in the flows runs under the Content-Security-Policy that ships. The build carries Turnstile's always-pass test sitekey, and a flow that sets the `turnstile` fixture option gets a stand-in for Turnstile at its real script and frame URLs. The fixtures record every Content-Security-Policy refusal, from the browser's `securitypolicyviolation` event by the document it happened in and from its console line, and each Musubi flow checks that none happened on a Musubi page. `musubi-passkey` checks the policy it is served; that no stored value holds a token once signed in and once renewed; that a reload keeping storage is signed in by one grant; that a reload with the stored account and no cookie is signed out by one refused grant and forgets the account; and it ends by signing in to Pulse through Musubi's `/authorize`, which loads Turnstile and the consent screen.
+
+## 0.0.63
+
+### Patch Changes
+
+- `musubi-passkey` now measures and shoots Musubi's base styles once signed in (`tests/support/musubi-surfaces.ts`): the hairline a bare border draws and the ink edge a bare field keeps, the colour fade that leaves the focus outline out, the focus outline on the rail, the account-menu triggers, the section tabs, the bottom bar and the profile switcher, the theme menu's radio rows, the resting tab's ink and the current tab's bar, Settings' hint ink, 8px field corner and Security rows, and the legal pages' head and prose, with screenshots at 390px and 1440px in light and dark. It spends no sign-in of its own.
+
+## 0.0.62
+
+### Patch Changes
+
+- Once a wedding's RSVP deadline has passed, a guest cannot add or change their own email address: `PUT /api/claim/member/email` answers 403 `rsvp_closed`, except for an address the same guest removed, which they can put back. The invite shows a stored address with its Remove button alone and no form, and offers a removed address back in one read-only form. Removing an address stays open, and the hosts' own import and change routes are not affected. The guest privacy notice says so.
+
+## 0.0.61
+
+### Patch Changes
+
+- An editor schedule save refuses an event name, Start, End or timezone it sets to a value the spreadsheet upload would not store: a blank name, a Start or End that is not a date and time ending in a UTC offset (`Z` or `±HH:MM`) with no space around it, or a zone the Worker does not resolve. A field the save leaves as stored passes as stored, so an event saved before these checks never keeps its wedding's editors from saving; a new event is held to every check, and a Start or End the save sets holds the zone as well. A guests save holds only the name of an event it adds. The checks run at preview and again at apply, and a refused preview stores nothing. `POST /api/rsvp` refuses a body with no reply in it. The time-zone lookup cache keys on the ASCII-lower-cased name, so every casing of a zone shares one entry. The organiser portal shows a stored value these checks refuse as a warning on the event and in its drawer, without keeping Save shut, and sends Start and End as held. The end-to-end event-details flow saves around, and fixes, an event saved before these checks.
+
+## 0.0.60
+
+### Patch Changes
+
+- New flow `musubi-org-detail`: the dev profile signs in to Musubi (`signInToMusubiAsDev`), creates an organisation, adds a seeded member through the API, opens, renames and empties it, opens an organisation it does not belong to from the search box, deletes its own and follows the stale link back. The seed adds that member profile and the organisation it owns, and `flows.test.ts` counts Musubi dev sign-ins against the ten dev logins a minute.
+
+## 0.0.59
+
+### Patch Changes
+
+- `cire-soft-shapes` checks that the invite builder's Hero card shows its "Show on the invite" switch with no state pill, that the state's words sit only in a visually hidden live region, and that the image field's "Applies immediately" marker is an outlined pill, shot as `host-builder-instant-marker`.
+
+## 0.0.58
+
+### Patch Changes
+
+- An owner can connect a Stripe account they already have to a wedding's gift registry, through Stripe Connect OAuth. The account question gains a third answer, "Connect a Stripe account you already have", which says that Stripe's fees come out of each gift at the account's own rates and that refunds and disputes are the couple's, in their own Stripe Dashboard. `POST …/registry/stripe/oauth` sends the owner to Stripe's authorize page with a state bound to them and the wedding. It is single-use, lasts 30 minutes and is kept only as its SHA-256 in the new `registry_stripe_oauth_states` table. `GET /api/organiser/stripe/oauth/callback` exchanges the code on the organiser session cookie, stores only the account id, and always answers a redirect to the portal with `?stripe_connect=<outcome>`.
+
+  `registry_settings.stripe_account_type` (`express` or `standard`, NULL read as `express`) tells the two apart. A Standard account gets no onboarding link: `…/stripe/session` answers 409 `stripe_standard_account`, and the panel links its connector to their Stripe Dashboard. A completed Checkout Session on one settles only a gift that stored its id. Unmatched refunds and disputes on one are counted, not raised. An account another wedding names joins only under the reuse rules. An account cire connects and cannot use is handed back unless a wedding names it, and so is a purged wedding's. A deauthorization clears only rows that knew the account before Stripe's event.
+
+  Off unless `STRIPE_CONNECT_CLIENT_ID`, `STRIPE_SECRET_KEY` and `CIRE_API_ORIGIN` are all set. The E2E suite gains a Stripe stand-in and checks the connect in `cire-registry-money`.
+
+## 0.0.57
+
+### Patch Changes
+
+- A couple can list a group gift — one item several households give money towards, which the couple buy themselves. Its target is soft: gifts may pass it, and nothing caps or refunds them. Guests see its name, picture and words and that it is a group gift, never its target, its total or who gave.
+
+  - `@cire/api`: `POST /registry/items` takes `allowPartial: true` on a cash fund with a `targetMinor`, and refuses it on a gift to reserve or with no target with `400 invalid_item_fields`; an edit cannot clear a group gift's target. Every organiser read of an item carries `raised` — what a group gift has received, in the wedding's currency, and how many gifts — from the same statement as the wedding's total, and an edit learns it in its own `RETURNING`. The guest list marks a group gift `groupGift: true` among the funds. `cire.registry.item.write` counts `kind: group_gift`. The settle, fail and refund webhook writes carry the status they read in their `WHERE`, so two deliveries for one gift cannot put a received gift back to pending, close it as failed, or lower what was refunded. A settle or expiry that finds the gift already moved while attaching its session logs a warning that says so, kept apart from the error for a session another gift holds.
+  - `@cire/db`: migration `20261105014325` adds two triggers that refuse `allow_partial` on anything but a cash fund with a target. The dev seed lists a group gift.
+  - `@cire/host`: the gift list adds and edits group gifts. A group gift's row shows what has come in against its target, what is left, and whether the target is reached or passed; the gifts tab lists every group gift together. After the yearly sweep only the target shows. A group gift an older API saves as a plain fund is deleted at once. The settings tab names group gifts beside cash funds where it says why they do not count towards publishing, and where it says guests are offered none.
+  - `@cire/invites`: the money panel marks a group gift and says the couple buy it with what comes in. A closed one is said in its own words.
+  - `@tools/e2e`: the money wedding has a group gift past its target and one at it; the money flow reads both rows, adds a third through the form, edits its target, and finds all three on the gifts tab.
+
+## 0.0.56
+
+### Patch Changes
+
+- An owner can give a second wedding the Stripe account they connected on another, so two weddings take their gifts through one account, and pressing "Connect an account" asks which account to use.
+
+  - `@cire/db`: a partial index on `registry_settings.stripe_account_id` (migration `20261105010837_registry_stripe_account_idx`), for the webhook writes that update every wedding naming an account.
+  - `@cire/api`: `GET …/registry/stripe/accounts` lists the accounts the caller connected on other weddings they own, by wedding name, with no account id or currency. `POST …/registry/stripe/reuse` takes a wedding id, never an account id, and gives this wedding that wedding's account in one statement, only when the caller is on record as its connector there and still owns that wedding, every owner here owns it too, and the account settles in this wedding's currency; any other source is one 404. No Stripe call. A create that loses a race to a reuse keeps the reused row's Stripe timestamp.
+  - `@cire/host`: pressing "Connect an account" on a wedding with no account asks which account should take its gifts, with nothing chosen, when the owner has one on another wedding; "Use this account" stays in the portal. The delete dialog says a connected account keeps taking gifts for any other wedding that uses it.
+  - `@tools/e2e`: `cire-registry-money` refuses another owner's account, shows the question on a second wedding and gives it the owner's own account.
+
+## 0.0.55
+
+### Patch Changes
+
+- Cire's own links reach each page of its sites in one request. The marketing site's footer, privacy row and legal pages, the guest site's privacy and terms links, the portals' sign-in redirects and the claim page, and cire-api's vendor claim email and sign-in failure landings all name the page with its trailing slash (`/privacy/`, `/login/`, `/claim/?token=…`), the address the sites serve it at, rather than the slash-less address that Cloudflare's asset server redirects. A check after the build fails on any such link that drops the slash.
+
+## 0.0.54
+
+### Patch Changes
+
+- The cire soft-shapes flow's header names the `Button` sizes the guest editor's buttons and Add household take.
+
+## 0.0.53
+
+### Patch Changes
+
+- The cire buttons checks read the RSVP page's reply key as the bar's icon button: a grounded 28px circle that stands on the raised surface in its hairline while its popover is open.
+
+## 0.0.52
+
+### Patch Changes
+
+- Both portals draw `@cire/ui`'s parts for their chrome: the top bar's wordmark and its boot-bar copy, which now land in the same place; one sign-in page, "Cire · Host portal" and "Cire · Vendor portal" over a roman heading and the opaque card, which shows "Connecting to musubi…" after the press and resumes on the page a sign-in bounced someone off; and one avatar for the faces on a task, both account triggers and the guest site's account card. A declined or failed sign-in on a portal now lands on that portal's sign-in page with its notice, and a sign-out goes to a plain sign-in page.
+
+## 0.0.51
+
+### Patch Changes
+
+- `cire-soft-shapes` checks the portal's navigation and shoots it into `screenshots/cire-nav/`: the account menu's radio theme rows and haptics switch, the 28px glass strips on Guests and Edit with the chosen word at medium weight, and the invite builder's tiers — one row at a desktop width, a draft kept with no prompt across a move between its views, and on a phone one pill whose menu moves to a section. The builder steps in `cire-feedback`, `cire-forms` and `cire-surfaces` move through the new views.
+
+## 0.0.50
+
+### Patch Changes
+
+- `cire-soft-shapes` reads cire's form parts from computed style and shoots them into `screenshots/cire-forms/`: the gift-list settings' visibility radios and money box, with nothing saved; the import picker; the claim panel's code field, opened with no code so no claim is spent; the RSVP sheet's ink field and dietary consent box in both designs; and the demo's ink field. `cire-registry-money` finds the Published radio by its role.
+
+## 0.0.49
+
+### Patch Changes
+
+- `cire-soft-shapes` reads cire's buttons and links from computed style and shoots them into `screenshots/cire-buttons/`. A colour or shape read that waits on a transition the pointer cancels takes the settled paint instead of failing the flow.
+
+## 0.0.48
+
+### Patch Changes
+
+- `cire-soft-shapes` reads the marketing demo's error line and preview note and the invite builder's section badge from computed style, and shoots them into `screenshots/cire-feedback/`. `cire-member-step` finds the email box's failure by its alert. `cire-event-details` reads the invitation's preview note from computed style and shoots it.
+
+## 0.0.47
+
+### Patch Changes
+
+- `cire-soft-shapes` reads and pictures cire's shared cards, labels and disclosures in the host portal, the marketing site and the guest site, into `screenshots/cire-surfaces/`. Its guest FAQ checks add two FAQ entries through the organiser API and remove them at the end.
+
+## 0.0.46
+
+### Patch Changes
+
+- Every cire surface takes the softer shapes: action buttons are pills with sentence-case labels, text fields and tiles have 14px corners, cards and centred dialogs 16px, popovers, menus, tooltips and toasts 10px, and small marks 6px or 2px. The four app stylesheets map one radius scale and one motion ladder, and a test holds them equal.
+
+  - `@cire/host`, `@cire/vendor`, `@cire/invites`, `@cire/landing`: each stylesheet maps the `control`, `field` and `lg` radius roles (pill, 14px, 16px) and raises `sm` to 6px and `md` to 10px. The guest site and the marketing site gain the host's `--dur-*` ladder, its `pointer: fine` block and its easings. Hand-written corners move onto the roles, raw buttons that match a `Button` variant become one, uppercase button and link labels become sentence case, and literal UI durations move onto `--dur-*`. Invitation designs' frames soften with the rest; their type, ornament and colour are unchanged.
+  - `@cire/invites`: "Event details", "Open invitation" and "Enter your code" are sentence case in the source, and the tests and flows that find them by name moved with them.
+  - `@cire/vendor`: a browser test project, a dashboard screenshot test, and a test that the four cire stylesheets carry the same radius scale, motion ladder and unchecked-checkbox rule; `turbo.json` re-runs it when another app's stylesheet changes. `DESIGN.md` names where `Chip`, `Checkbox` and `Loading` live now.
+  - `@cire/host`, `@cire/vendor`, `@cire/invites`, `@cire/landing`: a control that takes focus fades only its text, background, border and underline colours on hover, so its focus ring shows the moment focus lands rather than fading in.
+  - `@cire/host`: `DESIGN.md` §4 states the radius roles, every small step that remains, and that a colour hover on a focusable control names its properties rather than `transition-colors`; §7 names `Button`'s sixteen variants by group and their corner rule.
+  - `@cire/host`: every form field is 34px, whatever its size — the forms and modals, the event drawer, the guest editor's cells, the budget, the registry, the co-host form and the vendor list — so its 14px corner leaves a straight side, and a boxed button in a row with one is 34px too: Add item, Add payment, Add guest, Delete household, Add host and the like. A filter — the guest-list and RSVP search boxes, the RSVP sort select, and now the vendor directory's Category, Keyword and Location and the seating chart's Event select — is 28px with round ends, and so are the buttons beside one: Add household, Clear filters, Print and Download seating CSV.
+  - `@cire/vendor`: every form field in the listing editor and the enquiry thread's quote form is 34px, the host portal's one form-field height, and the dashboard's browser test measures each.
+  - `@cire/host`, `@cire/vendor`, `@cire/invites`, `@cire/landing`: an unchecked checkbox or radio sits on its surface — no fill, a strong hairline edge, the native box's size — and a checked one keeps the browser's own fill and tick. In the host portal and on the guest site no box carries an accent colour any more, so every ticked one is the browser's blue, and a test in each fails on one that does.
+  - `@cire/landing`: the hero and closing calls to action are pills with sentence-case labels.
+  - `@cire/invites`, `@cire/landing`: the favicon fills the page background colour, and a test holds it to `--color-bg`.
+  - `@cire/api`: the daily RSVP summary's stop page draws its button as a pill.
+  - `@cire/host`, `@cire/vendor`, `@cire/invites`, `@cire/landing`: markup that duplicated a shared part uses it — `Loading`, `Notice`, `Select`, `Textarea`, `cardClass` and `Chip` in the host portal — and values that bypassed the tokens read them: line heights, type sizes, focus rings, durations and the display face. Display lines take `leading-ui-none`, so descenders draw whole.
+  - `@tools/e2e`: a `cire-soft-shapes` flow measures the corners on the host guest list, guest editor and RSVP table and on both invitation designs and their RSVP sheet, at phone and desktop widths in light and dark, and keeps the screenshots. It checks the search boxes and the RSVP sort select are 28px filters with round ends, the guest editor's fields, Delete household and Add guest 34px, and Add household 28px. The organiser sign-in cap rises from six to seven.
+
+## 0.0.45
+
+### Patch Changes
+
+- The `pulse-event-rsvp` flow goes on past the guest's RSVP: the host cancels the event through pulse-api, the cancelled row records its cancel time on the suite clock and the organiser reason, the guest's attempt to change their reply is refused with 422 and the reply is kept, the guest's event page shows the cancel and no RSVP buttons, `maybe_finished` is refused, and a three-instance series cancelled twice reports 3 and then 0. `signInToPulse` moves into the shared fixtures, and the sign-in budget test counts its `/authorize` calls.
+
+## 0.0.44
+
+### Patch Changes
+
+- Once a wedding's Stripe account is connected, only the owner who connected it can open its onboarding links; the wedding's other owners see its status.
+
+  - `@cire/db`: `registry_settings.stripe_connected_by_osn_profile_id`, the OSN profile of the owner who connected the account (migration `20261104040827_registry_stripe_connected_by`, an added column with no back-fill).
+  - `@cire/api`: `POST …/registry/stripe/session` records the owner who connects a wedding's first account, in the write that fills `stripe_account_id`, and answers any other owner 403 `stripe_connector_only` before it calls Stripe — including an owner whose connect lost to another's, and every owner of an account with nobody on record. An account a losing connect minted is logged by id. `POST …/registry/stripe/refresh` stays open to every owner. Stripe deauthorizing the account clears the connector with the id. The registry settings carry `stripeConnectedByOsnProfileId` to owners only (`GET /registry`, `PUT /registry/settings` and its refusals); an editor or a viewer gets `null`. The guest gate does not read the column.
+  - `@cire/host`: the Money gifts panel offers "Continue on Stripe" only to the owner who connected the account; another owner sees the status, worded as the account of the person who connected it, the button disabled with a note that only that person can continue it, and can still check again. A refusal from a page loaded before someone else connected the account switches the panel to that view.
+  - `@tools/e2e`: `cire-registry-money` signs in as an owner of a wedding whose other owner connected its account, and checks the status-only panel, the 403 from the onboarding route and the unchanged row.
+
+## 0.0.43
+
+### Patch Changes
+
+- The envelope flow pauses the page clock in a way that cannot fail on a slow runner: it freezes `Date` at the time it read from the page, pauses 16 ms past that, then lets `Date` move again, so `pauseAt` is never asked for a time the running clock has passed.
+
+## 0.0.42
+
+### Patch Changes
+
+- cire-api sells a plan tier only where the platform webhook can grant it: the upgrade routes mount only with both `STRIPE_SECRET_KEY` and a non-blank `STRIPE_PLATFORM_WEBHOOK_SECRET`, and with the key and a Price id but no platform secret the Worker logs `upgrades disabled: STRIPE_SECRET_KEY is set without STRIPE_PLATFORM_WEBHOOK_SECRET` once when it builds the app. On a deployed tier, a platform secret equal to `STRIPE_WEBHOOK_SECRET` mounts no upgrade route either, and logs `upgrades disabled: STRIPE_PLATFORM_WEBHOOK_SECRET is the same value as STRIPE_WEBHOOK_SECRET`. The portal already reads the missing routes as nothing for sale; its comments now say so. The E2E stack carries a placeholder Gold Price, and the checklist flow presses a locked module's Upgrade to find nothing for sale.
+
+## 0.0.41
+
+### Patch Changes
+
+- The organiser portal says guests can give money, and counts a cash fund towards publishing, only where the guest list really offers money — including when the couple's Stripe account pays out in a currency other than the wedding's, or has not said which.
+
+  - `@cire/api`: the registry settings carry `moneyGiftsBlockedBy`, `null` when the guest list offers money and cash funds, otherwise the first reason it does not: `payments_unavailable`, `stripe_not_ready`, `stripe_currency_unknown`, `currency_mismatch` or `cash_gifts_off`. One function decides it for the guest list, a fund's picture and the contribute route alike. `GET /registry`, `PUT /registry/settings` (its answer, an empty save, the `settings_changed` refusal and the three money refusals, which now carry the settings too) and `POST …/registry/stripe/refresh` send it; the refresh answers from the row its write returned. A member who cannot edit is sent `cash_gifts_off` or `not_offered` in place of the two currency reasons, and the settlement currency itself is in no response.
+  - `@cire/host`: the gift list's hidden-funds notice and the publish notice name that reason, the currency included; the Money gifts panel says when the payout currency keeps guests from giving; "Check again" calls an account ready only when its currency lets guests give; an owner whose Stripe has not named its payout currency gets the one live Stripe read on load; a refused money save shows the reason its refusal carries; and saving the wedding in a new currency re-reads the gift list.
+  - `@tools/e2e`: `cire-registry-money` checks the registry read names `payments_unavailable` on the stack's site, which takes no money gifts.
+
+## 0.0.40
+
+### Patch Changes
+
+- A guest whose couple chose an envelope opens the invite from it. On a first
+  visit in a browser with HTML-in-Canvas (Chrome, on production through an
+  origin trial), the page waits
+  behind a Three.js envelope sealed with wax; a tap fires a haptic, breaks the
+  seal one of three ways (split, peel, crumble), and the card, drawn live from the
+  invite's own hero, slides out and grows until it is the hero, where the page
+  takes over. Further taps speed it up. A second visit goes straight to the hero,
+  and "Open the envelope again" above the footer plays it again. Other browsers,
+  reduced motion, a `?code=` link and any failure show the invite as it is.
+
+  - `@cire/envelope` gains `./boot` (the head boot script and stylesheet, the seen
+    flag, the server's key), `./hero` (the card's inputs, readied while the scene
+    downloads: the hero image as a `blob:` copy and the display font) and
+    `./scene` (the scene, the card texture, the tap timeline and a placeholder
+    wax seal behind `buildSeal`), with `three` and `web-haptics`. While the page
+    is covered, everything under it is inert to the keyboard; when the cover
+    goes, focus moves to the hero.
+  - `@cire/invites` renders the key and boot script in both design packs, loads
+    the scene and the consent store only for a sealed page, waits for the
+    consent answer, bounds readiness (3 s), the hero's backdrop (1.5 s) and the
+    opening (6 s), and fails the build if the scene reaches `dist/server`. On a
+    page with an envelope the hero image loads in anonymous CORS mode, crop
+    layers included, so it is downloaded once. On every invite, a hero image
+    that fails before the page hydrates now drops to the gradient instead of
+    leaving a hidden image over it.
+  - `@cire/ui` lists the seen flag in the guest notice as strictly necessary
+    storage ("Your opened envelope"), and the notice's date moves to
+    2 November 2026.
+  - `@cire/host`: the envelope picker's note says who sees the envelope.
+  - `@cire/api`: the E2E seed gives the envelope wedding a hero image with both
+    crops, and adds a plain-hero envelope wedding in the gala pack and a wedding
+    with none.
+  - `@tools/e2e`: the `cire-invite-envelope` flow, and an `envelope` fixture
+    option, off by default, that takes HTML-in-Canvas away from every other flow.
+
+## 0.0.39
+
+### Patch Changes
+
+- Move `playwright` from 1.62.1 to 1.64.1 in `@cire/host` and `@cire/invites`,
+  and `@playwright/test` from 1.62.1 to 1.64.1 in `@tools/e2e`. The browser-test
+  tier and the E2E suite both drive Chromium 156.0.8078.4 (revision 1248).
+
+  Chromium 156 serialises a one-value `background-size` with its implied `auto`
+  height, so the `InviteClosing` crop-layer browser test accepts `200%` or
+  `200% auto`, and still fails on a second length.
+
+  The `InviteHeader` scroll-cue browser tests scroll only after the resize has
+  landed and two frames have drawn the mounted hero. Scrolled straight after the
+  mount, the page moved with no `scroll` event, and the gala first-scroll test
+  failed in most full runs of the tier on Chromium 156.
+
+  `bun run check:playwright-pins` runs in CI and fails on a `playwright`,
+  `@playwright/test`, `vitest` or `@vitest/*` specifier that is not an exact
+  version or differs from the rest of its group.
+
+## 0.0.38
+
+### Patch Changes
+
+- Organisers can choose their wedding's envelope in the invite builder. An envelope picker sits under the design cards: "None" by default, or the Wax seal, saved at once. Every envelope is premium, so a wedding without Crimson or the `premium_templates` entitlement sees the Wax seal locked, and a stored envelope the wedding may not use shows as switched off. The picker stays hidden on an API older than envelopes. While an envelope is chosen, a note says when the hero is switched off or empty, since the envelope opens onto it. Guests do not see envelopes yet. "Preview invite" now adds `envelope=1` to the preview address. The E2E stack gives the holders wedding a comped `premium_templates` row, and the `cire-checklist-holders` flow picks the Wax seal, reloads to see it held, and sets None again.
+
+## 0.0.37
+
+### Patch Changes
+
+- The host and vendor privacy pages on cire's marketing site name Cloudflare as the provider that holds rate-limit state. The privacy summary, the host, vendor and guest notices say where Cloudflare keeps the data: the databases, which hold sign-in sessions too, have their primary in Oceania, with read-only copies in other regions Cloudflare chooses; uploaded files are stored in Eastern North America (the summary, the host notice, and the guest notice for the spreadsheets hosts upload); rate limits are counted wherever a request arrives. The privacy summary and the host notice say copies of images are cached where they are viewed, for up to a year (link thumbnails 30 days), and the host notice says removing a file or deleting a wedding leaves cached copies that can still be served until they expire. The host notice adds that the portal's live updates run on a server placed near the first request for each wedding. The guest notice gives Oceania as its primary region, as the database's primary is, and names no city. A comment in cire-api and the end-to-end suite's comments and environment test name the coordination store, and the suite's sign-up retry flow waits for the refused send before it counts it.
+
+## 0.0.36
+
+### Patch Changes
+
+- The cireweddings.com home page leads with the invitation itself. The first
+  screen is a fan of five phones: the middle one is a finished invitation for a
+  sample wedding, and four chips switch it between sealed, opened, the RSVP and
+  the day itself. Below it come the no-op RSVP demo and a five-tab journey that
+  shows each step from the guest's phone and the couple's dashboard. Then the
+  three plans: Ivory free for 100 guests, Gold A$79 for 500, Crimson A$149 for
+  1,000, and A$70 from Gold to Crimson. The page closes on the message a guest
+  receives and a "Your names" field that previews the couple's link.
+
+  `@cire/landing`: the chips and tabs are radios switched by CSS, so they work
+  without JavaScript. The product is drawn in the site's tokens with synthetic
+  data, with no screenshots. The Three.js seal, `three` and `@types/three` are
+  gone, and the bundle threshold drops to 52,425 bytes. The published plans and
+  the slug preview are held to cire-api by tests that run as a new `repo` vitest
+  project (`test:repo`). The FAQ's cost answer is built from the same plans, so
+  it gives each plan's price and guest cap as the cards do; the footer links
+  `#journey` and `#pricing`. The craft photograph is self-hosted under
+  `public/images/` (cached for a day) instead of loading from Unsplash's CDN, and
+  the CSP's `img-src` allows this origin and `data:` only.
+
+  `@cire/host`: arriving at `/?name=<names>` opens the create form with the
+  names in its field, for any organiser, and drops the parameter from the
+  address. The value is stripped of control, direction and invisible characters
+  (the zero-width joiner and non-joiner stay), has each run of whitespace made
+  one space, is trimmed, and is cut to the 120 UTF-16 units cire-api accepts; it
+  never submits on its own.
+
+  `@cire/api`: `slugifyDisplayName` and `MAX_DISPLAY_NAME` move to
+  `src/lib/slug.ts`, which imports nothing. Comments now say cire-api holds no
+  money amount and that the marketing site's published offer is checked against
+  the Stripe Prices by hand.
+
+  `@tools/e2e`: a `cire-landing-home` flow. `cire-checklist-starter` now signs
+  in from the claim link's address, `/?name=…`, and checks the create form opens
+  with the names; `signInToCireHost` takes that starting address.
+
+## 0.0.35
+
+### Patch Changes
+
+- Host portal: one stuck stack. Every module with sub-tabs draws a compact view bar that sticks under the top bar — the sub-tabs, then the open view's controls — and on Guests each view's own layer sticks under it: the RSVP table's head row, the households' head strip and each household's bar, the editor's card header. The RSVP and household tables scroll with the page, and below the width their columns need their rows stack. A search, filter, sort or sub-tab change made deep in a list brings it back to the stack's foot. The section intro paragraphs on the Guests tabs are gone. The E2E seating flow checks the view bar holds under the top bar. On Guests, a reply's status is a filled mark and a word, a plus-one reads "+1 · Kai", names keep one line, provenance badges are icons, and the RSVP page's events and reply filters are chips that fill green when chosen and show the focus ring from the keyboard. Icon-only controls and the household marks share one tooltip panel for the page, the household list's "⋯" opens one shared menu, and the editor's cut-short event heads one shared popover, so a long guest list mounts no popup per household. A "What the reply icons mean" key in the RSVP bar explains the provenance icons to a host on a phone or at the keyboard. The owner's RSVP download on the RSVPs page is a download icon beside the title, as on the Households tab. The bundle guard moves to the new measured size. The vendor portal carries the same five reply-mark colour tokens, so its ramps stay identical to the host portal's.
+
+## 0.0.34
+
+### Patch Changes
+
+- An owner downloads the RSVP sheet from the RSVPs page as well as the Guests tab. Editors and viewers get no button, and the viewer's intro no longer points to a download they cannot use. The cire-seating E2E flow downloads the sheet from the RSVPs page and checks its name and every row.
+
+## 0.0.33
+
+### Patch Changes
+
+- An old-style `#/weddings/<id>/<tab>` dashboard link resolves its tab name only
+  to one of the seven legacy tabs; any other name opens the wedding's default
+  module.
+
+  Returning to a hidden organiser tab reads the wedding list once. When the
+  socket the hidden tab closed reopens within a second of the tab being shown,
+  its reconnect relies on the list read the return started: it sends none once
+  that read has landed, waits on it while it is in flight, and reads only if no
+  read started since the show lands. A slower reopening still reads again.
+
+  The `cire-checklist-starter` E2E flow ends by hiding its page until the
+  socket closes and showing it again, and checks the return reads the list once.
+
+## 0.0.32
+
+### Patch Changes
+
+- Organisers can collapse the module rail to its icons and back, from a toggle at its top, and the browser remembers the choice.
+
+  - `@cire/host`: collapsed, the rail is 2.625rem and the panel takes the width it gives up; no icon or row moves, and each icon reads at 3:1 or more. The rail slides on a press only; a container width step lands at once. Each row keeps its label as its accessible name and shows it, with the module's hint, in a tooltip on hover after 300ms or at once on keyboard focus. A locked row's tooltip names the tier; its card opens on a press and closes on a second press of the same row, and the collapsed rail has no three-second dwell. The toggle sits first in the tab order, as it is first on screen. The choice lives in `localStorage` under `cire.host.rail`, read before the first paint, so a collapsed page never slides on load. The phone's sheet ignores it. The sticky rail sticks below the sticky top bar, so its first rows stay in view however far the page scrolls.
+  - `@tools/e2e`: `cire-checklist-starter` collapses the rail, reads a row's label from the keyboard, reloads to find the rail still collapsed with no slide on load, opens and closes the locked Vendors card from the narrow rail, expands it again and scrolls to check it sticks below the top bar. A focused row on the expanded rail shows no label.
+
+## 0.0.31
+
+### Patch Changes
+
+- Guests can have an email address, each tagged with who supplied it and the consent behind it, and stored trimmed, lower-cased and in printable ASCII only, so one mailbox has one stored form. On the invite, the member a household says is answering can add, change or remove their own address after ticking a consent box, and the save button says what is missing until both are there; removing or replacing an address the hosts added puts it on the wedding's suppression list, which only that seat can clear, while removing an address the guest typed themselves withdraws it for that seat alone, and the hosts are warned before they put it back there. In the organiser portal, owners and editors add or change addresses in the guest editor or a spreadsheet's optional `Guest Email` column, and applying such a change asks them to confirm each guest agreed and to pass on the guest privacy notice; an apply whose addresses, or the guests' withdrawals among them, differ from what its preview showed is refused for a fresh preview. A host cannot change an address a guest gave themselves, only remove it; a spreadsheet or revert never touches one, and a revert never restores an address a guest withdrew. The guest list shows each address, who added it and any opt-out. Migration `20261026144244_guest_emails` adds the columns and the `email_suppressions` table, which the yearly guest-data sweep and the wedding purge delete with the rest. Both privacy notices describe the new data. No email is sent yet. cire/infra's tests rerun when `@cire/guest-email` changes, as they do for cire-api's other workspace sources.
+
+## 0.0.30
+
+### Patch Changes
+
+- The organiser sign-ins send the dev secret in a form body, never a URL. `signInToCireHost` posts it to osn-api's `/dev/login/form`, and `cire-event-details` opens the form at `/dev/login?return_to=…`, types the secret and waits for the portal's own `/login` page.
+
+## 0.0.29
+
+### Patch Changes
+
+- cire's organiser sessions now end when the OSN account signs out everywhere else or revokes cire's connection: osn-api calls cire-api's `POST /internal/revoke-organiser-sessions` with the `CIRE_INTERNAL_REVOKE_SECRET` both hold. The route checks the secret before its per-IP limiter, which only refused callers spend, so osn-api is never limited; it answers 503 while the secret is unset or shorter than 32 characters, and decodes its body with Effect Schema (`osnProfileId`, a `usr_` id of at most 64 characters). cire-api's Bun dev server now reads the secret as the Worker does, so the route works locally. The cire stack declares the secret as optional, and a cross-stack test holds osn-api's cire client id and URL equal to cire-api's own. The E2E suite gives both APIs the secret, and the `cire-registry-money` flow now ends by signing the account out everywhere else and checking cire-api holds none of the organiser's sessions and refuses the old cookie.
+
+## 0.0.28
+
+### Patch Changes
+
+- Bump drizzle-orm to 1.0.0-rc.5. rc.5 qualifies the columns of a `UNION ALL`
+  that is ordered or limited, and those queries then failed on the gift log, gift
+  export and registry. The union members now alias each column by its database
+  name, so the wrapper refers to names it exposes.
+
+## 0.0.27
+
+### Patch Changes
+
+- The mail stand-in can refuse one send to an address the way Resend refuses an unverified sender, and a new flow signs up through that refusal: the resent code creates the account, and osn-api's log names why the first send failed without the recipient or the key. A source test holds the flows to osn-api's five sign-up begins a minute.
+
+## 0.0.26
+
+### Patch Changes
+
+- The end-to-end suite runs the cire seating chart in the organiser portal. `CIRE_E2E_ORGANISER=1` adds a sixth Gold wedding, `CIRE_ORGANISER.seating`: a reception whose one plan, in use, seats three guests, and an after party with no plan. The `cire-seating` flow reads the reception's plan in use, adds the after party's first table, which makes that event's one plan, seats a guest there, and downloads the venue file, checking the rows cire-api holds after each step. It is the sixth organiser sign-in; `tests/flows.test.ts` now allows six, which spend 12 of cire-api's 15 OIDC redirect legs a minute.
+
+## 0.0.25
+
+### Patch Changes
+
+- - `@cire/invites`: the invitation's gift band island now holds only the gift-list read. The band and its display helpers download the first time that read answers with a list, and the client that claims, releases and gives is not part of the invitation at all. A guest of a wedding without a list (below Gold, unpublished, or none) downloads 2,329 B gzip less on each design pack's invitation; a Gold wedding's guests 656 B less, the band arriving as a second request. The read and the list's types are in `src/lib/gift-registry-read.ts`, the shared display helpers in `src/lib/gift-registry-display.ts`; `GiftRegistryTeaserIsland` is the island both packs mount, and `GiftRegistryTeaser` is the band alone. The server build leaves the band out, since it never renders it.
+  - `@tools/e2e`: `cire-rsvp-after-deadline` opens the Ivory sample wedding's invitation in a second tab and checks the list read answers 404 and the tab requests none of the gift list's band, display or client modules; `cire-registry-claimed` checks the Gold wedding's invitation requests the band and its display helpers, and not the client.
+
+## 0.0.24
+
+### Patch Changes
+
+- Move to TypeScript 7.1 (`typescript@7.1.0-beta`). The cire Astro sites drop `astro check` and `@astrojs/check` and type-check with `tsc -p . --runExternalCode` and `@astrojs/ts-content-mapper`, which also checks the shared `@cire/ui` privacy notice that `astro check` never reached; `astro` moves to 7.4.2 and `@astrojs/cloudflare` to 14.4.2, the adapter release built for it; the Astro builds in CI and deploy jobs now run on Node 24, since astro 7.4 needs Node 22.23.4 or later. The tests that used TypeScript 6's compiler API use TypeScript 7.1's API, and Stryker runs without it.
+
+## 0.0.23
+
+### Patch Changes
+
+- Guests are offered money gifts only where cire-api holds both the Stripe key and the Connect webhook secret that records each gift. With the key alone a guest could pay for a gift that stayed "Not cleared yet" in the couple's log for good.
+
+  - `@cire/api`: the contribute route, money and cash funds on the guest list, and a fund's picture all need `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`. A signing secret of only whitespace counts as unset for both Stripe webhook routes, Connect and platform. With the key and no secret, building the app logs one warning, "money gifts disabled: STRIPE_SECRET_KEY is set without STRIPE_WEBHOOK_SECRET", naming the variables and never their values. `GET /registry` gains a top-level `takesPayments` saying whether this deployment can take a money gift at all.
+  - `@cire/host`: where `takesPayments` is false, the money-gifts panel says money gifts aren't available on this site yet; the switch cannot be turned on, but one saved on can still be turned off while Stripe can charge; a cash fund does not count towards publishing; and the gift list's hidden-funds notice names the site as the reason.
+  - `@cire/invites`: the organiser's preview note says guests give money here only when the list offers it.
+  - `@tools/e2e`: the stack's cire-api holds a placeholder Stripe key and no webhook secret, so the gift-list flows check that a key alone offers guests no money, and that cire-api logged its warning once; the preview flow checks the note leaves money out; and a new organiser flow, `cire-registry-money`, checks the portal says this site cannot take a money gift. cire-api's E2E seed adds the wedding it uses.
+
+## 0.0.22
+
+### Patch Changes
+
+- Type-check with Bun's built-in checker. Each package's `check` script is now `typecheck` and runs `bun check` in place of `tsc --noEmit`, with the test tsconfigs checked the same way. The Astro packages keep `astro check`. Cold `turbo typecheck` across the workspaces takes 15.8 s, down from 42.3 s with `tsc`, and a deliberate type error still fails with exit 1.
+
+  Three test files are reformatted by `bun fmt`, which the repo now uses in place of oxfmt.
+
+## 0.0.21
+
+### Patch Changes
+
+- The flow fixture stands in for cire's realtime hub, so no organiser portal subscription gives up and the fallback beacon no longer lands in one run's results.json and not the next.
+
+## 0.0.20
+
+### Patch Changes
+
+- The first-party sign-in e2e check asserts that the consent page makes no context read.
+
+## 0.0.19
+
+### Patch Changes
+
+- Mobile Safari: the invite guest site draws its top and bottom edge colours behind the status bar and toolbar, on devices with a safe-area inset. The invite shells opt into `viewport-fit=cover`, the hero marks its root for the edge logic, and the scroll cue sits above the bottom strip.
+
+## 0.0.18
+
+### Patch Changes
+
+- The day-of run sheet. A checklist task can be given a time on the day: a fixed
+  time in a zone, or a link to an event counted in minutes from its start, which
+  follows the event wherever it moves (migration `20261021153838_task_run_time`,
+  `PATCH …/tasks/:taskId` `runTime`; every task answer carries the derived time).
+  `GET …/run-sheet` lists the wedding's events, each with its run of show, with
+  every timed or day-of task, by instant, narrowed on the server to a helper's
+  scope, Gold and 120 a minute per organiser; a person on it is their seat and
+  the name and photo OSN gives them, looked up at most once in five minutes per
+  Worker isolate. A schedule change lists the tasks
+  linked to an event it removes, removes the ones the organiser chose and keeps
+  the rest unlinked at their time; an apply or revert that touches events, a
+  change to a run of show alone included, tells the open tabs. In the portal: a
+  Gold "Run sheet" module, loaded on demand, showing each event's run of show
+  inside its band in the order guests read it, a helper's seat that opens onto the run sheet in its own
+  cache scope, "Helper (needs Gold)" below Gold, the change preview's choice, and
+  the checklist's and the run sheet's caches built on one shared re-read factory.
+  The end-to-end suite reads the run sheet as an owner and as a helper scoped to
+  their own tasks, and moves and removes its events.
+
+## 0.0.17
+
+### Patch Changes
+
+- The event sheet gains a frosted bar that stays put while the panel scrolls under it, keeps its "Give RSVP →" / "← See details" badge, and the guest site's footer prints its build's version.
+
+  - `@cire/invites`: the top of the event sheet is a bar holding the event's name, the badge to the other panel and the close button. It stays at the top of the sheet while the details or the form scroll underneath it, frosted so the content shows through as it passes. The event's name is always shown whole: a long one wraps between its words onto more lines, a size smaller on a phone narrower than 380px, and the bar grows to hold it, and a control reached by Shift+Tab is never left hidden under the bar, however tall it gets.
+  - `@cire/invites`: the badge reads "Give RSVP →" on the details ("View your RSVP →" past the deadline for a household that has replied) and "← See details" on the form, as before the two-segment switch, which is gone. During a swipe its words move through it with the finger like a ticker, the old ones leaving by one side as the new come in from the other, rather than changing once the panels land, and it keeps one width throughout.
+  - `@cire/invites`: the panels lose their own "Details" and "Respond" headings; each panel now starts with its first content. Screen readers still hear "Details, Mehndi" or "Respond, Mehndi" as the sheet's name, and on every switch.
+  - `@cire/invites`: a swipe draws the arriving panel where it will rest, under the bar, at its full height, so the RSVP form's Save bar no longer lands past the sheet's bottom edge.
+  - `@cire/invites`: while the sheet is open, a drag that reaches the end of its scroll no longer rubber-bands or scrolls the invite behind it, and iOS no longer flashes grey over the sheet on a tap.
+  - `@cire/invites`: the footer prints "Version" and the first seven characters of the commit the site was built from, on its own line under Privacy Notice, Terms and Privacy Choices, or "Version local" for a build with none.
+  - `@cire/ui`: `Button`'s `chip` variant is back, for a control in a sheet's own chrome: a pill on the surface fill in accent ink.
+  - `@tools/e2e`: the `cire-rsvp` flow starts its swipes on the panels' content, drags on the sheet's bar, checks that a sideways flick on the bar's title leaves the details on screen, that the bar stays put while the details scroll 200px under it, that the badge shows part of each of its words side by side under a held swipe, and that the footer reads "Version local", with screenshots of the scrolled bar, the mid-swipe and the footer at 390 and 320px. `cire-rsvp-partial-after-deadline` opens the reply through "View your RSVP".
+
+## 0.0.16
+
+### Patch Changes
+
+- Organisers can give each event a run of show, getting-there notes and a guest policy, and guests see them
+
+  - **The organiser's event drawer** gains a **Run of show**: a list of items,
+    each a time and a name, added, removed and reordered by drag or from the
+    keyboard (the grip's Arrow keys, or the move buttons a screen reader
+    reaches). Add item focuses the new item's name; Remove moves focus to the
+    next item, else the previous one, else Add item (a dress-code swatch's
+    Remove now does the same). An item's error is said under it once it is
+    left ("Item 4 needs a name."). An item earlier on the clock than the
+    event's start is marked as reading after midnight. The drawer also gains
+    **Getting there** notes and a **Guest policy**: Children (not stated, Adults
+    only, Children welcome), Plus-ones (not stated, By invitation, Welcome) and
+    an optional note. The Events list shows all three, the run of show in the
+    order guests read it. Against an API that does not send them yet, the
+    drawer leaves the three out.
+  - **The events spreadsheet** gains five optional columns: **Run of Show** (one
+    item per line, a 24-hour time then the name, `16:00 Tea is poured`),
+    **Getting There**, **Children**, **Plus-Ones** and **Guest Policy Note**. A
+    sheet without one of them leaves what each event already has; a blank cell
+    clears it, and the preview warns, per event, before a save clears any of
+    them. A line without a time or without a name, or with a 12-hour time
+    (`4:00 pm`), is refused with its row named. Both re-importable downloads
+    carry the columns, so do the restore points a revert reads, and the
+    reporting `events.csv` gains them before Invited Guests.
+  - **Storage.** Migration `20261021132850_event_run_of_show.sql` adds a
+    `run_of_show_items` table (event, wedding, sort order, time, label; deleted
+    with its event) and four nullable `events` columns: `getting_there`,
+    `children_policy`, `plus_one_policy` and `guest_policy_note`. A run of show
+    holds at most 40 items of at most 200 characters; the notes are capped at
+    10,000 characters, as every other value. A save rewrites only the lists
+    that changed, and the editor door trims labels and reads blank notes, venue
+    names and descriptions as a sheet does, so a download of an editor save
+    re-imports unchanged.
+  - **The guest invite's details sheet** shows the guest policy last among the
+    key facts, then the run of show in time order from the event's start, then
+    About, Dress Code and Inspiration, then Getting there; each is hidden when
+    empty. The policy is wording only: the claim sends "welcome" only to a
+    household with a member invited to the event who may bring a plus-one, and
+    the sheet says "Plus-ones welcome" only to such a household; who may bring
+    a plus-one is still each guest's own permission.
+  - The claim response and the organiser's `GET /events` carry the five fields,
+    read with the events in one statement; the claim's events are held to the
+    household's wedding; the public invite read carries none of them. The guest
+    site and the portal treat them as optional, so either can deploy before the
+    API. An older API drops them from a save: deploy `cire-api` first.
+  - The end-to-end flow `cire-event-details` now also builds a run of show
+    (moving an item from the keyboard), sets the notes and the policy, clears
+    two of them in a later save and reverts it, round-trips the events sheet,
+    reads the event back in the Events list, and checks the guest sheet and the
+    claim for two households: the organiser's preview, which may bring no
+    plus-one, and one that may.
+
+## 0.0.15
+
+### Patch Changes
+
+- The Musubi passkey flow now checks that the tab title is "Musubi", that the registration email's subject is "Verify your Musubi email", that the passkey-added notice's subject is "A passkey was added to your Musubi account", and that the signed-out top bar's "Create account" button fits a 320px screen. A new `mailFor(email, until)` fixture waits until a message matching `until` reaches an address, then returns every message the mail stand-in has received for it.
+
+## 0.0.14
+
+### Patch Changes
+
+- Move to drizzle-orm and drizzle-kit 1.0.0-rc.4, and make a database migration
+  one flat timestamped file.
+
+  `@cire/db`: `db:generate --name <snake_case>` writes the next migration as
+  `migrations/<YYYYMMDDHHMMSS>_<name>.sql`, diffing the working tree's schema
+  against `HEAD`'s; `migrations/meta/` is gone. `@cire/api`: the shared
+  `driverErrorText` replaces its own, and the test hooks follow drizzle 1.0's
+  bun:sqlite session. `@tools/e2e`: seeds through drizzle 1.0's client option.
+
+## 0.0.13
+
+### Patch Changes
+
+- The event sheet keeps the page still behind it, and moves between its panels with a switch that follows the finger.
+
+  - `@cire/invites`: the event sheet now locks the page behind it on the root element, so a wheel or a touch on the sheet's chrome or backdrop no longer scrolls the invite underneath. A page showing a classic scrollbar keeps its width while the sheet is open, and a page showing none (a short invite, a phone) is left as wide as it was.
+  - `@cire/invites`: after a swipe or a tap between the details and the RSVP form, the arriving panel's heading no longer shows a focus ring that reads as "selected"; a key press still shows it. A drag no longer carries a text selection across the sheet.
+  - `@cire/invites`: the badge beside the close button is now a two-segment switch, Details and Respond ("Your RSVP" past the deadline), with the panel on screen filled gold. Its gold pill slides with a swipe and the words change ink as it crosses them, instead of the label flashing to new text once the panels land.
+  - `@cire/invites`: tapping "Add to calendar" no longer opens the menu with Google Calendar already filled gold, as if chosen. A tap or click opens it on the menu itself; an item fills gold under the pointer, while a finger presses it, or when the keyboard reaches it, and opening the menu by keyboard still lands on the first item.
+  - `@cire/invites`: "Open in maps" offers Google Maps, Apple Maps and Waze. An organiser's own maps link takes the place of the app it belongs to (for Google Maps, a link from `google.com` or one of a fixed list of Google's country domains, or a `goo.gl` or `g.page` share link), or comes first as "Venue map" when it is from another site; when it is the only place to go, the row keeps its plain link.
+  - `@cire/ui`: `Button` loses its `chip` variant, which nothing uses any more.
+  - `@tools/e2e`: the `cire-rsvp` flow names the switch's segments, checks that the page behind the sheet had room to scroll, that a drag on the sheet's chrome or backdrop leaves it where it was, and that the switch stands part-way under a held swipe, and writes a mid-swipe screenshot. `cire-rsvp-partial-after-deadline` opens the reply from the "Your RSVP" segment.
+
+## 0.0.12
+
+### Patch Changes
+
+- The end-to-end suite's organiser portal flows get weddings of their own and a shared sign-in. The stack starts cire-api with `CIRE_E2E_ORGANISER=1`, which adds three Gold weddings the dev profile owns (`CIRE_ORGANISER`), and `signInToCireHost` signs that profile in: a session from osn-api's `/dev/login`, then the portal's real OIDC hop, checking that Musubi's `/authorize` page never loads and that cire-api writes one organiser session. Three flows run on it: `cire-checklist-starter` applies the starter checklist, `cire-checklist-holders` puts people on a task and takes them off, and removes a holder from the wedding, and `cire-helper-scope` widens, narrows and resets what a helper sees on the run sheet. Each checks the rows cire-api wrote. `tests/flows.test.ts` fails above five organiser sign-ins a run, counting a flow that signs in through `/dev/login` itself as well as the fixture's callers.
+
+## 0.0.11
+
+### Patch Changes
+
+- Organisers can give an event a description and a venue name, and guests see both
+
+  - **The organiser's event drawer** gains **Venue name** and **Description**
+    fields. The events table shows both, and each is capped at 10,000
+    characters, as the server caps it.
+  - **The events spreadsheet** gains a **Description** column. Its **Location**
+    column is now the venue's name and fills the new `events.venue_name` column
+    (migration `0090_event_venue_name.sql`). It no longer stands in for a blank
+    Address, which stays blank. A sheet without a Location or Description column
+    leaves what each event already has; a blank cell in one clears it, and the
+    preview warns, per event, before a save clears a venue name or a
+    description. Both re-importable downloads carry the two columns, so do the
+    restore points a revert reads, and the reporting `events.csv` gains a Venue
+    column.
+  - **The 10,000-character cap** applies to a sheet's cell once the download's
+    formula guard is off, so a dash-list description at the cap re-imports from
+    its own download, and the editor door now applies it to every value it
+    stores, as a sheet does. The portal checks the Pinterest and maps links and
+    swatch names against it too.
+  - **The guest invite** shows the venue's name above its address in the
+    details sheet (the address alone when it already starts with the name),
+    puts it before the address in calendar entries (the `.ics` file and the
+    Google Calendar link), and names the venue on the event card.
+    The map searches for the address, or for the name when there is no address.
+    About shows the organiser's description with its line breaks, and the card
+    shows its first three lines. A link or one long word in the organiser's text
+    breaks rather than widening the card or the sheet.
+  - The claim response and the organiser's `GET /events` carry `venueName`. The
+    guest site and the portal treat it as optional, so either can deploy before
+    the API. The portal still sends `location: null` for an older API, which
+    then drops the two new fields: deploy `cire-api` first. The API keeps that
+    key in the change a preview stores, so the change still applies after a
+    rollback. The guests editor's save leaves both fields out.
+  - The bun dev server (`src/local.ts`) now builds the organiser sign-in client
+    from `OSN_ISSUER_URL`, `CIRE_API_ORIGIN`, `CIRE_OIDC_CLIENT_ID` and
+    `CIRE_OIDC_CLIENT_SECRET` when all four are set.
+  - The end-to-end suite boots the organiser portal and signs an organiser in
+    through osn-api's dev sign-in and a first-party cire client. A new flow,
+    `cire-event-details`, sets a venue name and a description in the drawer,
+    checks them in the preview's sheet, its claim response and its `.ics` file,
+    and proves a later save of another field keeps both.
+
+## 0.0.10
+
+### Patch Changes
+
+- A couple can list named cash funds — a honeymoon, a house deposit — and guests choose one when they give money through Stripe Checkout. Guests see a fund's name, picture and description, never its goal or what has come in.
+
+  - `@cire/db`: migration 0088 adds `registry_contributions.item_title`, the fund's name as the guest saw it, and copies the current title onto every gift that names a listing. The dev seed has a fund.
+  - `@cire/api`: `POST /registry/items` takes `kind: "cash_fund"` and a `targetMinor` goal, and refuses a field of the other kind with `400 invalid_item_fields` on create and edit. The guest list carries funds in their own `funds` array, offered only while money can be taken, a deployment's Stripe key included; without one, `cashGiftsEnabled` is false too. A fund's picture serves only while the fund is offered. A gift whose `itemId` is not a cash fund of this wedding is refused `409 fund_unavailable` before any row is written or Stripe is asked, and a fund cannot be reserved. A gift keeps its fund's name, so the gift log and `gifts.csv` still name it after the fund is renamed or deleted. `cire.registry.item.write` gains a `kind` attribute.
+  - `@cire/invites`: the money panel asks what the gift is for — the couple's choice, or one of their funds. A fund that closed while the page was open is said so and the list re-read. The teaser band's picture row includes fund pictures.
+  - `@cire/host`: the gift list adds and edits cash funds, with the goal shown to the couple only. Publishing counts a fund only while money gifts are on. A fund an older API saved as a gift is deleted at once.
+  - `@tools/e2e`: the gift-list wedding has a cash fund and Stripe-ready settings; the claimed flow checks that neither money nor the fund is offered on a stack that cannot take a payment.
+
+## 0.0.9
+
+### Patch Changes
+
+- The vendors' privacy notice (cireweddings.com/privacy/vendors) gains a "Your
+  vendor account" section: what a supplier's vendor-portal account holds, why,
+  who sees it and how long it is kept. The E2E privacy flow checks the section is
+  there.
+
+## 0.0.8
+
+### Patch Changes
+
+- The organiser's invite preview reads the gift list and never writes to it, as it never writes an RSVP.
+
+  - `@cire/api`: every guest gift-list write — reserving, marking bought, releasing and giving money — admits only a `guest` household and answers `403 preview_read_only` to the wedding's host preview household. Giving money is refused before Stripe is asked anything. The checks ride in the statements that already check the household against the wedding, so no D1 round trip is added. The list read stays open to the preview, and `GET …/registry/mine` carries `preview: true` for it. The local dev server keeps a client address a request sends only when the E2E stack asks it to (`CIRE_E2E_CLIENT_ADDRESS=1`); otherwise the socket peer is the address. The E2E gift-list wedding has its host preview household.
+  - `@cire/db`: migration 0085 sets every live claim a host preview household holds to `released`. The rows stay.
+  - `@cire/invites`: in a preview, the gift page says "Preview mode", shows each Reserve button and the payment button disabled, and offers no Change or Release. A `403 preview_read_only` gets its own "Preview mode." message, and any other 403 a generic failure.
+  - `@tools/e2e`: a `cire-registry-preview` flow opens the invitation at the preview code, sees the list with every Reserve disabled, and is refused `403` on a reservation sent anyway, with no claim row written. The organiser's claim goes out from its own client address, and the claim-budget test counts `code=` links as well as presses.
+
+## 0.0.7
+
+### Patch Changes
+
+- cireweddings.com/privacy is a common privacy page that links to three notices,
+  each its own page: `/privacy/hosts`, `/privacy/guests` and `/privacy/vendors`.
+  The guests' notice is the guest site's own, from one shared source.
+
+  `@cire/ui`: the guest privacy notice is one Astro component,
+  `guest-privacy-notice.astro`, with a `level` prop for its heading levels and a
+  `choices` slot for the guest site's privacy-choices button. The consent
+  categories and vendor registry it is built from move here
+  (`consent-categories`, `consent-vendors`), with the registry's shape tests.
+  The notice now defines "the site" in its first paragraph, says a host may also
+  record a plus-one's RSVP and dietary requirements with the host's confirmation
+  stored, and is dated 2026-10-20. `@shared/legal` becomes a dependency.
+
+  `@cire/landing`: `/privacy` introduces Cire's privacy stance, drawn from the
+  notices, and who to contact. `/privacy/hosts` is the couples' and organisers'
+  notice, `/privacy/vendors` a new notice for wedding suppliers holding the
+  vendor parts of it, and `/privacy/guests` the shared guest notice. A row of
+  plain links (`PrivacyNav.astro`) crosses all four pages and marks the current
+  one with `aria-current="page"`; no JavaScript. Legal pages draw `h3` as the
+  guest site does.
+
+  `@cire/invites`: `/privacy` renders the shared notice with its
+  privacy-choices button; the consent framework imports the registry from
+  `@cire/ui`.
+
+  `@cire/api`: comments name the notices' new paths.
+
+  `@tools/e2e`: the stack boots cire landing on port 4323, and the
+  `cire-privacy-pages` flow follows the row of links through the four pages,
+  compares the guests' notice with the guest site's, and screenshots each page
+  at 390 and 1280 px.
+
+## 0.0.6
+
+### Patch Changes
+
+- Move between an event's details and its RSVP form with one matching badge, or a swipe.
+
+  - `@cire/invites`: the event sheet's way between its two panels moves into the sheet's chrome, beside the close button. It is a pill reading "Give RSVP →" on the details ("View your RSVP →" past the deadline for a household with a reply on file) and "← See details" on the form. It replaces the details' call-to-action button and the form's text link. On a touch screen the panel follows a sideways drag toward the other one: it carries on past three tenths of the width or after a flick, and springs back otherwise. Vertical scroll, a drag in a text field and a drag on the dietary chips stay theirs. A double tap on the badge neither goes straight back nor closes the sheet.
+  - `@cire/ui`: `Button` gains a `chip` variant, a control in a sheet's chrome.
+  - `@tools/e2e`: the `cire-rsvp` flow opens the ceremony's details on a phone and checks four things: that a vertical drag scrolls, that a short drag springs back, that swipes go to the form and back, and that the badge returns with the unsaved answer intact before it saves. It writes screenshots of both panels.
+
+## 0.0.5
+
+### Patch Changes
+
+- Prove end to end that a couple's gift list stays behind the household's claim code.
+
+  - `@tools/e2e`: two flows. `cire-registry-locked` opens the gift list with no code, on both page addresses, asks the API directly, reads the public invite payload, opens the invitation, and comes back with a stale `cire_claimed` hint beside a session the API never issued: every list read answers 401 and none of the gifts, the couple's headline or their message reaches the visitor. `cire-registry-claimed` follows the locked page to the invitation, enters the household's code, sees the band and then the whole list, and signs out to find it locked again. A source test fails when the flows claim more codes than cire-api's claim limiter allows in a minute.
+  - `@cire/api`: the local server adds a second wedding, on Gold with a published list, when it boots with `CIRE_E2E_REGISTRY=1`, which only the E2E stack sets. The comment on the invite payload's gift-section copy now says that copy is public.
+
+## 0.0.4
+
+### Patch Changes
+
+- The household member step reaches every guest household, not only those with `cire.account-linking` on. After a claim, a household of several is asked "Who are you?", `POST /api/rsvp` answers 409 `member_required` until it says, and every reply records its sender for "Answered by"; a household of one is chosen for. The musubi link box, and the `submitted_via_link` mark, stay behind the flag: with it off, `POST /api/claim/member` answers `accountLink: { enabled: false }`. A wedding listed in the new `CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS` secret (comma-separated wedding ids; unset ⇒ none) keeps the step behind the flag. A save from a page showing a member the session no longer holds (another tab chose someone else) now answers 409 `member_changed`, and the page asks "Who are you?" again. While linking is off, unlinking is refused for all but the linked account itself. The guest privacy notice now lists which member sent each reply. A new E2E flow, `cire-member-step`, proves the flag-off household's path end to end.
+
+## 0.0.3
+
+### Patch Changes
+
+- Name the GitHub organisation `englishstreetventures` in the `repository` URL and in the comments and tests that cite a repository or issue.
+
+  Comments and tests that pointed at an issue in the private tracker now state the constraint without the reference.
+
+## 0.0.2
+
+### Patch Changes
+
+- An answered event's button reads "RSVP given" and stays usable after the RSVP
+  deadline, opening the reply read-only; an event nobody answered loses its
+  button, and every card carries an "RSVPs closed" badge.
+
+  `@cire/invites`: the card shows "RSVP given" (bloom fill and tick once every
+  invited member has answered; plain gold for a part reply after the deadline)
+  and no answer button once closed with no reply. The details panel offers "View
+  your RSVP" to a household with a reply after the deadline. The read-only sheet
+  is titled "Your RSVP", writes each member's answer on file as words
+  ("Attending", "Not attending", "Not decided", "No reply") in place of the
+  answer buttons, shows the dietary choices on file for every reply but a
+  decline, and replaces the consent boxes with one line saying dietary
+  requirements on file are shared with the caterers. It reads the replies on
+  file alone, so edits left unsaved when the deadline passes are dropped. Focus moves to Event
+  Details when the answer button unmounts under it. Every gold button's label
+  uses the new `--color-on-gold` ink, and the RSVP button's hover underlines
+  rather than easing the gold.
+
+  `@cire/theme`: `derivePalette` emits `--color-on-gold`, held to 4.5:1 on the
+  gold by walking toward whichever of black or white contrasts more, and kept
+  inside sRGB; bloom is held to 4.5:1 against the page; garden's bloom seed is
+  `oklch(50% 0.068 128)`; `RESIDUAL_PAIRS` gains `label-on-bloom` and
+  `label-on-gold`.
+
+  `@cire/host`: the palette and invite previews paint their sample gold button's
+  label in `--color-on-gold`.
+
+  `@cire/api`: the local server sets the sample wedding's RSVP deadline from
+  `CIRE_E2E_RSVP_DEADLINE` (`applyE2eRsvpDeadline`), refusing a malformed date.
+
+  `@tools/e2e`: the stack sets that deadline to 2099-01-01, and two new flows,
+  `cire-rsvp-after-deadline` and `cire-rsvp-partial-after-deadline`, move the
+  browser past it.
+
+## 0.0.1
+
+### Patch Changes
+
+- Add the end-to-end suite (`bun run test:e2e`): it boots osn-api, pulse-api,
+  cire-api and the Musubi, Pulse and cire invite frontends on fixed ports, seeds
+  fixed data on a fixed clock, drives Chromium through three flows (Musubi passkey
+  sign-in, a cire guest RSVP, a Pulse event and RSVP) and writes traces,
+  screenshots and a byte-reproducible `results.json` to `e2e-artifacts/`.
+
+  `@cire/api`: the local server keeps its database in the file `CIRE_LOCAL_DB_PATH`
+  names, when set, instead of in memory, and applies its schema and its seed in
+  one transaction each.
+
+  `@cire/invites`: `astro dev` no longer exits on its first request (two SSR
+  dependencies are pre-bundled), and the consent prompt appears even when the
+  footer's preferences link hydrates first.

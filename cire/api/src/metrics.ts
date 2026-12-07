@@ -168,6 +168,9 @@ export const CIRE_METRICS = {
   // A host removing their own Cire data and keeping their Musubi account:
   // each removal request, by how it ended.
   accountRemovalRequests: "cire.account_removal.requests",
+  // A guest removing the links between their Musubi account and cire's guest
+  // seats: each removal request, by how it ended.
+  guestRemovalRequests: "cire.guest_removal.requests",
   // osn-api's account export: each call for a person's cire section.
   accountExportRequests: "cire.account_export.requests",
   // The whole-wedding archive: each download, and what became of each file
@@ -177,6 +180,10 @@ export const CIRE_METRICS = {
   // The email to a wedding's owners when one is removed or demoted, or the
   // wedding is deleted: one count per notice, not per recipient.
   ownerNotice: "cire.owner_notice.dispatched",
+  // The mark, in the deletion-record bucket, that a wedding's remaining owners
+  // were told an erasure took their payout account's holder
+  // (lib/owner-notice-markers.ts): each read and write, by how it ended.
+  ownerNoticeMarkerCalls: "cire.owner_notice.marker.calls",
   // A Stripe Connect refund or dispute whose gift cire cannot find — the gift
   // was never recorded here, or its wedding was purged.
   registryStripeUnmatched: "cire.registry.stripe.unmatched",
@@ -355,6 +362,16 @@ export type AccountRemovalResult =
   | "confirmation_required"
   | "unavailable"
   | "error";
+/**
+ * How a guest's removal of their links ended: `done` removed at least one,
+ * `none` found none to remove.
+ */
+export type GuestRemovalResult =
+  | "done"
+  | "none"
+  | "confirmation_required"
+  | "unavailable"
+  | "error";
 /** How osn-api's account-export call for a person's cire section ended. */
 export type AccountExportResult = "ok" | "error";
 /** How a whole-wedding archive download ended: written to its end, or failed. */
@@ -375,8 +392,11 @@ export type OwnerNoticeKind =
   | "payout_retired"
   | "payout_holder_erased";
 /** How an owner notice ended: mailed, nobody to mail, held by the per-wedding
- *  throttle, or the lookup or send failed. */
-export type OwnerNoticeResult = "sent" | "no_recipients" | "throttled" | "failed";
+ *  throttle, the lookup or send failed, or its mark says it went already. */
+export type OwnerNoticeResult = "sent" | "no_recipients" | "throttled" | "failed" | "already_sent";
+/** Which call to the owner-notice marks, and whether the bucket answered. */
+export type OwnerNoticeMarkerOp = "read" | "write";
+export type OwnerNoticeMarkerResult = "ok" | "failed";
 export type StripeUnmatchedEvent = "refund" | "dispute";
 
 /**
@@ -902,6 +922,7 @@ type AccountDeletionPreviewAttrs = { result: AccountDeletionPreviewResult };
 type AccountDeletionErasureAttrs = { result: AccountDeletionErasureResult };
 type AccountDeletionWeddingAttrs = { outcome: AccountDeletionWeddingOutcome };
 type AccountRemovalAttrs = { result: AccountRemovalResult };
+type GuestRemovalAttrs = { result: GuestRemovalResult };
 type AccountExportAttrs = { result: AccountExportResult };
 type WeddingArchiveDownloadAttrs = { result: WeddingArchiveDownloadResult };
 type WeddingArchiveFileAttrs = { status: WeddingArchiveFileStatus };
@@ -1389,6 +1410,15 @@ const ownerNotice = createCounter<OwnerNoticeAttrs>({
   unit: "{notice}",
 });
 
+const ownerNoticeMarkerCalls = createCounter<{
+  op: OwnerNoticeMarkerOp;
+  result: OwnerNoticeMarkerResult;
+}>({
+  name: CIRE_METRICS.ownerNoticeMarkerCalls,
+  description: "Reads and writes of the marks that an erased payout holder's owners were told",
+  unit: "{call}",
+});
+
 const weddingRestored = createCounter<WeddingRestoredAttrs>({
   name: CIRE_METRICS.weddingRestored,
   description: "Owner restores of a soft-deleted wedding, by outcome",
@@ -1424,6 +1454,13 @@ const accountRemovalRequests = createCounter<AccountRemovalAttrs>({
   name: CIRE_METRICS.accountRemovalRequests,
   description:
     "Hosts' requests to remove their Cire data and keep their Musubi account, by outcome",
+  unit: "{request}",
+});
+
+const guestRemovalRequests = createCounter<GuestRemovalAttrs>({
+  name: CIRE_METRICS.guestRemovalRequests,
+  description:
+    "Guests' requests to remove the links between their Musubi account and Cire's guest seats, by outcome",
   unit: "{request}",
 });
 
@@ -1840,6 +1877,11 @@ export const metricWeddingDeleted = (result: WeddingDeletedResult): void =>
 export const metricOwnerNotice = (kind: OwnerNoticeKind, result: OwnerNoticeResult): void =>
   ownerNotice.inc({ kind, result });
 
+export const metricOwnerNoticeMarkerCall = (
+  op: OwnerNoticeMarkerOp,
+  result: OwnerNoticeMarkerResult,
+): void => ownerNoticeMarkerCalls.inc({ op, result });
+
 export const metricWeddingRestored = (result: WeddingRestoredResult): void =>
   weddingRestored.inc({ result });
 
@@ -1859,6 +1901,9 @@ export const metricAccountDeletionWedding = (outcome: AccountDeletionWeddingOutc
 
 export const metricAccountRemoval = (result: AccountRemovalResult): void =>
   accountRemovalRequests.inc({ result });
+
+export const metricGuestRemoval = (result: GuestRemovalResult): void =>
+  guestRemovalRequests.inc({ result });
 
 export const metricAccountExport = (result: AccountExportResult): void =>
   accountExportRequests.inc({ result });

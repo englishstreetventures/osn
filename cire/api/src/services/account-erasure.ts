@@ -20,7 +20,8 @@
  *
  * **Everything else, once per account.** Seats below owner, notice rows,
  * guest account links, Stripe OAuth states and the profile's budget rows are
- * deleted; every column that names one of the profiles is cleared
+ * deleted, and the "signed in" mark on the replies the linked seats sent is
+ * cleared; every column that names one of the profiles is cleared
  * ({@link DELETED_PROFILE}). Organiser sessions end before the weddings, on
  * every call, for an account's erasure; for a host's removal, in this
  * clean-up once no seat of theirs is left.
@@ -46,11 +47,14 @@
  * a hook only its caller passes (`onPayoutHolderLeft`), as each wedding's batch
  * commits. The service never mails on its own: a repeated call removes no
  * seat, so it mails no one, and a caller that passes no hook mails no one,
- * which is how a replay of recorded erasures after a database restore must
- * call it (englishstreetventures/osn#2541). After a restore of both osn-api's
- * and cire's databases, osn-api's next deletion sweep calls the route again,
- * hook and all, and mails the remaining owners once more unless their
- * wedding's seats are already gone.
+ * which is how a replay of recorded erasures after a database restore, not
+ * built yet, and an operator's later run of an erasure must call it
+ * (englishstreetventures/osn#2541).
+ * After a restore of both osn-api's and cire's databases, osn-api's next
+ * deletion sweep calls the route again and takes the restored seat; the
+ * route's hook then finds the mark it left in the deletion-record bucket and,
+ * while the mark lasts, tells no owner it already told
+ * (`lib/owner-notice-markers.ts`).
  *
  * **A payout account's holder, removing their Cire data.** The `host` scope
  * keeps an owner seat whose profile holds the Stripe account the wedding's
@@ -96,6 +100,7 @@ import type { Db } from "../db";
 import { epochSeconds } from "../db/live-wedding";
 import { metricAccountDeletionWedding } from "../metrics";
 import { archivePageOf, linkOrigin } from "./account-export";
+import { accountLinksWhere, clearViaLinkFor } from "./account-link";
 import { noOwnerLeft, purgeHeld } from "./maintenance-sweeps";
 import { holdsPayoutAccountSql } from "./payout-holder";
 
@@ -116,7 +121,7 @@ export const DELETED_PROFILE = "deleted";
 /**
  * Weddings the person owns that one erasure call takes, each its own batch.
  * Counting every statement singly, a call makes at most 1 (the read of owned
- * weddings) + 1 (ending the person's organiser sessions) + 3 per wedding + 21
+ * weddings) + 1 (ending the person's organiser sessions) + 3 per wedding + 22
  * (the account's clean-up), inside the 50 D1 queries one Worker invocation may
  * make on Workers Free; a host's removal, 1 + 3 per wedding + 19.
  */
@@ -540,8 +545,8 @@ interface EraseInput {
    * Called as each wedding's batch commits, when it took the owner seat of the
    * profile holding that wedding's payout account and another owner remains
    * ({@link OwnedOutcome.payoutHolderLeft}): the internal route's notice to the
-   * remaining owners. Absent, nothing is sent, as a replay of recorded
-   * erasures after a database restore must call it
+   * remaining owners, once to each per wedding and account. Absent, nothing is sent,
+   * as a replay of recorded erasures after a database restore must call it
    * (englishstreetventures/osn#2541).
    */
   readonly onPayoutHolderLeft?: (weddingId: string) => Effect.Effect<void>;
@@ -678,8 +683,9 @@ const clearedIn = (column: AnySQLiteColumn, profiles: ReadonlyArray<string>, to:
  * Everything of the account outside the weddings it owns, in one batch: seats
  * below owner and every notice row with no owner seat behind it, organiser
  * sessions (the `host` scope's only: an account's erasure ended them before
- * its weddings), guest account links (by the account or a profile; not for the
- * `host` scope), Stripe OAuth states, the profiles' budget rows, and every
+ * its weddings), guest account links (by the account or a profile, with the
+ * "signed in" mark on their seats' replies; not for the `host` scope), Stripe
+ * OAuth states, the profiles' budget rows, and every
  * column that names a profile (a vendor listing's claim columns not for the
  * `host` scope),
  * nullable ones to NULL (or {@link DELETED_PROFILE} where NULL means
@@ -766,18 +772,13 @@ function eraseAccountRows(input: EraseInput, now: Date) {
               ]
             : []),
           // A guest's link to their account: guest data, not the host's, so a
-          // host leaving cire keeps it.
+          // host leaving cire keeps it. The "signed in" mark on the replies
+          // those seats sent goes first, while the links it reads stand.
           ...(host
             ? []
             : [
-                db
-                  .delete(guestAccountLinks)
-                  .where(
-                    or(
-                      eq(guestAccountLinks.osnAccountId, input.accountId),
-                      inProfiles(guestAccountLinks.osnProfileId, p),
-                    ),
-                  ),
+                clearViaLinkFor(db, accountLinksWhere(input.accountId, p)),
+                db.delete(guestAccountLinks).where(accountLinksWhere(input.accountId, p)),
               ]),
           db
             .delete(registryStripeOAuthStates)

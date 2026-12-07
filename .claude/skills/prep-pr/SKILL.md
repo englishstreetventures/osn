@@ -204,8 +204,8 @@ git diff --name-only "$DIFF_BASE"...HEAD
 A file under `<dir>/<name>/` belongs to the workspace `<dir>/<name>`, and its
 package name is whatever that directory's own `package.json` says — read it,
 never guess it, because the path does not always give it (`tools/oxlint/house`
-is `@tools/oxlint-house`). `cire/*` packages are **ignored** by changesets:
-version-less, so they never share a changeset with a versioned package.
+is `@tools/oxlint-house`). Every workspace package has a `version`, `cire/*` included, so
+none is ignored by changesets.
 
 Files on the changeset **allowlist** need no changeset at all.
 `scripts/changeset-required.sh` holds the list and decides — run it rather than

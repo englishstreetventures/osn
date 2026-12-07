@@ -1,5 +1,12 @@
 # @zap/db
 
+## 0.7.9
+
+### Patch Changes
+
+- Updated dependencies [3615bbc]
+  - @shared/db-utils@0.12.0
+
 ## 0.7.8
 
 ### Patch Changes
