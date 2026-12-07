@@ -408,7 +408,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.61.4",
+      "version": "3.61.5",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -921,7 +921,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.0.159",
+      "version": "0.0.160",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",
