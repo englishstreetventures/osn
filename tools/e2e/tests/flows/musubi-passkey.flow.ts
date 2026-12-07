@@ -1665,15 +1665,19 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
     expect(response.status(), "cross-device poll").toBe(200);
     return (await response.json()) as Poll;
   };
-  /** The phone renews its session with the cookie it holds: the status osn-api answers. */
-  const phoneGrant = async (): Promise<number> => {
+  /**
+   * The phone renews its session with the cookie it holds: the status osn-api
+   * answers, and the error it names when it refuses.
+   */
+  const phoneGrant = async (): Promise<string> => {
     const url = `${ORIGINS.osnApi}/token`;
     const response = await crossDevicePhone.request.post(url, {
       headers: fromMusubi,
       form: { grant_type: "refresh_token" },
     });
     flow.recordRequest("POST", url, response.status());
-    return response.status();
+    const { error } = (await response.json()) as { error?: string };
+    return error === undefined ? `${response.status()}` : `${response.status()} ${error}`;
   };
   const asked = await flow.step("cross-device: the phone asks to sign in", async () => {
     const url = `${crossDevice}/begin`;
@@ -1720,7 +1724,7 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   );
   flow.check("cross-device: the session is handed out once", "expired", pollAgain.status);
   const phoneRenews = await flow.step("cross-device: the phone renews with its cookie", phoneGrant);
-  flow.check("cross-device: the phone's session renews", 200, phoneRenews);
+  flow.check("cross-device: the phone's session renews", "200", phoneRenews);
 
   const refusedGrantsBefore = flow.count("POST osn-api /token 400");
   const sentBefore = sum(securityGets());
@@ -1971,8 +1975,19 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
       ada.handle,
     )?.n ?? -1,
   );
+  // The phone still sends a cookie, so the refusal is the session's end, not
+  // a missing cookie.
+  flow.check(
+    "cross-device: the phone, signed out, still holds its cookie",
+    true,
+    (await cookieNamed(crossDevicePhone, ORIGINS.osnApi, "osn_session")) !== undefined,
+  );
   const phoneAfter = await flow.step("cross-device: the phone's cookie renews nothing", phoneGrant);
-  flow.check("cross-device: the phone, signed out, renews no session", 400, phoneAfter);
+  flow.check(
+    "cross-device: the phone, signed out, renews no session",
+    "400 invalid_grant",
+    phoneAfter,
+  );
   await crossDevicePhone.close();
 
   const confirmSheet = page.getByRole("dialog", { name: "Sign out every other device?" });
@@ -2043,8 +2058,9 @@ test("musubi-passkey", async ({ page, context, browser, flow }) => {
   // The account's events so far are all unacknowledged: its first passkey,
   // the authenticator added and removed, the recovery codes and the phone's
   // sign-in. The banner gives each its own headline and links to Settings →
-  // Security, which the router opens in this tab. The line under the phone's
-  // headline names the browser that approved it, so no check reads it.
+  // Security, which the router opens in this tab. No check reads the device
+  // line under a headline: it names a browser, which differs between the
+  // machines the suite runs on.
   const added = page.getByText("An authenticator app was added to your Musubi account", {
     exact: true,
   });
