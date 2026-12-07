@@ -483,6 +483,64 @@ describe("events routes", () => {
     expect(body.event.createdByName).toBe("@alice");
   });
 
+  // The copied name passes the display-name rule before it is stored: a
+  // refused name gives way to the caller's next one, and an accepted one is
+  // stored trimmed. OSN's handle differs from the token's, so each test shows
+  // which source the stored name came from.
+  const osnAnswers = (displayName: string | null) =>
+    vi
+      .mocked(bridge.getProfileDisplays)
+      .mockReturnValue(
+        Effect.succeed(
+          new Map([
+            ["usr_alice", { id: "usr_alice", handle: "alice_osn", displayName, avatarUrl: null }],
+          ]),
+        ),
+      );
+  const osnSilent = () =>
+    vi
+      .mocked(bridge.getProfileDisplays)
+      .mockReturnValue(Effect.fail(new bridge.GraphBridgeError({ cause: "down" })));
+  const createAs = async (token: string) => {
+    const res = await post(app, "/events", { title: "Named", startTime: FUTURE }, token);
+    expect(res.status).toBe(201);
+    return ((await res.json()) as { event: { createdByName: string | null } }).event.createdByName;
+  };
+
+  it("POST /events records OSN's @handle, not the token's name, when OSN's name is refused", async () => {
+    osnAnswers("‮Grace");
+    const token = await signer.sign("usr_alice", { handle: "alice", displayName: "Bearer Alice" });
+    expect(await createAs(token)).toBe("@alice_osn");
+  });
+
+  it("POST /events records OSN's @handle when OSN's name is spaces alone", async () => {
+    osnAnswers("   ");
+    const token = await signer.sign("usr_alice", { handle: "alice", displayName: "Bearer Alice" });
+    expect(await createAs(token)).toBe("@alice_osn");
+  });
+
+  it("POST /events records the token's @handle when OSN is silent and the token's name is refused", async () => {
+    osnSilent();
+    const token = await signer.sign("usr_alice", {
+      email: "alice@example.com",
+      handle: "alice",
+      displayName: "‮Grace",
+    });
+    expect(await createAs(token)).toBe("@alice");
+  });
+
+  it("POST /events records the token's name trimmed when OSN is silent", async () => {
+    osnSilent();
+    const token = await signer.sign("usr_alice", { handle: "alice", displayName: "  Grace  " });
+    expect(await createAs(token)).toBe("Grace");
+  });
+
+  it("POST /events records no name when nothing the token carries passes the rule", async () => {
+    osnSilent();
+    const token = await signer.sign("usr_alice", { email: "‮eve@example.com" });
+    expect(await createAs(token)).toBeNull();
+  });
+
   it("DELETE /events/:id returns 403 when requester does not own the event", async () => {
     const localAliceToken = await makeToken("usr_alice");
     const bobToken = await makeToken("usr_bob");

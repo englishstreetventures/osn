@@ -314,3 +314,4 @@ shared/infra/d1-artifacts/
 
 # The probes tools/oxlint/house/tests/law-set-imports.test.ts writes into real workspaces for a moment, kept out of git and of turbo's hashes
 __law-set-import-probe.ts
+__osn-import-probe.ts

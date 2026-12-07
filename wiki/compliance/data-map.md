@@ -11,7 +11,7 @@ related:
   - "[[cire-auth]]"
   - "[[dpia/cire-guest-data]]"
   - "[[backup-dr]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-07
 ---
 
 # Data Map (Article 30 Records of Processing)
@@ -102,7 +102,7 @@ the compliance checklist.
 | Field | Purpose | Lawful basis | Retention | Recipients | System page |
 |---|---|---|---|---|---|
 | `events.title`, `description`, `startTime`, `endTime`, `location` (lat/lng + free text) | Event listing | Art. 6(1)(b)+(f) | While event active + 90 d after end (host control) | `@pulse/api` + visibility-gated consumers; ICS export | [[event-access]] |
-| `events.createdByProfileId`, `createdByName` (and the same on `event_series`) | Host attribution. The name is the creator's musubi display name, else `@handle`, read from osn-api when the event or series is created | Art. 6(1)(b) | Same | Same | [[event-access]] |
+| `events.createdByProfileId`, `createdByName` (and the same on `event_series`) | Host attribution. The name is copied when the event or series is created: the first candidate the display-name rule accepts, trimmed — the creator's musubi display name, else `@handle`, read from osn-api; when osn-api does not answer, the caller's token display name, else `@handle`, else the local part of the account's email address. Shown to anyone who can see the event, public venue pages included | Art. 6(1)(b) | Same | Same | [[event-access]] |
 | `events.attendanceVisibility` | Privacy control | Art. 6(1)(a) — explicit consent for the choice | Same | `@pulse/api` only | [[event-access]] |
 | `event_rsvps.profileId`, `status` (going/interested/not_going) | RSVP tracking | Art. 6(1)(b) | While event active + 90 d | Visibility-gated | [[event-access]] |
 | `event_rsvps.shareSourceFirst` / `shareSourceLast` (+ `*SeenAt`) | Share attribution — which platform (instagram/facebook/tiktok/x/whatsapp/copy_link/other) the attendee discovered the event through, first- and last-touch | Art. 6(1)(f) — legitimate interest. Balancing note: value is a **platform name only**, never a third-party identifier, cookie, or cross-site token; the attendee is not tracked off-platform; data is visible to the organiser of *this* event only. Organiser self-RSVPs are excluded. | Deleted alongside the parent RSVP row (while event active + 90 d) | Organiser of the event only (via planned attribution analytics) | [[event-access]] |
