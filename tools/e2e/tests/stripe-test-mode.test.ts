@@ -4,6 +4,7 @@ import { join } from "node:path";
 
 import {
   branchPolicyRefusal,
+  checkoutPageDue,
   driftLine,
   fieldTypes,
   forwardedEvent,
@@ -11,7 +12,7 @@ import {
   redactStripeSecrets,
   STRIPE_TEST_API_VERSION,
   stripeCaller,
-  stripeErrorCode,
+  stripeRefusal,
   stripeTestMode,
   webhookAnswer,
   webhookSecretIn,
@@ -342,20 +343,84 @@ describe("reading the listen log", () => {
   });
 });
 
-describe("stripeErrorCode: what of a Stripe refusal reaches the public results", () => {
-  test("is Stripe's code, else its type, and never its message", () => {
-    const message = "No such payment_page: cs_test_abc; a similar object exists in live mode";
+describe("checkoutPageDue: the amount a Checkout page asks the guest for", () => {
+  // The fields of Stripe's `POST /v1/payment_pages/<id>/init` answer the
+  // nightly run read when the runner's browser, in the US, opened a session
+  // priced at 7500 aud.
+  const converted = {
+    currency: "usd",
+    total_summary: { due: 5140, subtotal: 5140, total: 5140 },
+    adaptive_pricing_info: {
+      active_presentment_currency: "usd",
+      integration_amount: 7500,
+      integration_currency: "aud",
+    },
+  };
+
+  test("under Adaptive Pricing, the converted amount due, and the amount it converts", () => {
+    expect(checkoutPageDue(converted)).toEqual({ amount: 5140, integration: "7500 aud" });
+  });
+
+  test("with no conversion, the session's own amount and currency", () => {
+    expect(checkoutPageDue({ currency: "aud", total_summary: { due: 7500 } })).toEqual({
+      amount: 7500,
+      integration: "7500 aud",
+    });
+  });
+
+  // No amount is guessed: with none, the flow sends no confirm at all.
+  test("is null for a page that names no whole, non-negative amount due", () => {
+    expect(checkoutPageDue(null)).toBeNull();
+    expect(checkoutPageDue({ error: { code: "resource_missing" } })).toBeNull();
+    expect(checkoutPageDue({ currency: "usd", line_item_group: { due: 5140 } })).toBeNull();
+    for (const due of ["5140", -1, 51.4, null]) {
+      expect(checkoutPageDue({ ...converted, total_summary: { due } })).toBeNull();
+    }
+  });
+});
+
+describe("stripeRefusal: what of a Stripe refusal reaches the public results", () => {
+  test("is Stripe's code, the parameter it names and its message", () => {
+    const mismatch = "The expected amount 7500 does not match the amount due, 5140.";
     expect(
-      stripeErrorCode({
-        error: { code: "resource_missing", type: "invalid_request_error", message },
+      stripeRefusal({
+        error: {
+          code: "checkout_amount_mismatch",
+          param: "expected_amount",
+          type: "invalid_request_error",
+          message: mismatch,
+        },
       }),
-    ).toBe("resource_missing");
-    expect(stripeErrorCode({ error: { type: "invalid_request_error", message } })).toBe(
-      "invalid_request_error",
+    ).toBe(`checkout_amount_mismatch param=expected_amount: ${mismatch}`);
+    const missing = "No such payment_page: cs_test_abc; a similar object exists in live mode";
+    expect(
+      stripeRefusal({
+        error: { code: "resource_missing", type: "invalid_request_error", message: missing },
+      }),
+    ).toBe(`resource_missing: ${missing}`);
+  });
+
+  test("never carries a key or a signing secret the message quotes", () => {
+    const refusal = stripeRefusal({
+      error: {
+        type: "invalid_request_error",
+        message: `Invalid API Key provided: ${key("sk", "test", "****1234")}; also ${key("rk", "live")} and ${["whsec", "abc123"].join("_")}`,
+      },
+    });
+    expect(refusal).toBe(
+      "invalid_request_error: Invalid API Key provided: sk_test_[redacted]; also rk_live_[redacted] and whsec_[redacted]",
     );
-    expect(stripeErrorCode({ error: { message } })).toBe("none");
-    expect(stripeErrorCode({ id: "cs_test_abc", status: "complete" })).toBe("none");
-    expect(stripeErrorCode(null)).toBe("none");
+    expect(refusal).not.toContain("1234");
+    expect(refusal).not.toContain("4eC39HqLyjWDarjtT1zdp7dc");
+  });
+
+  test("is its type with no code, `error` with neither, and `none` with no refusal", () => {
+    expect(stripeRefusal({ error: { type: "api_error" } })).toBe("api_error");
+    expect(stripeRefusal({ error: { message: "Something went wrong." } })).toBe(
+      "error: Something went wrong.",
+    );
+    expect(stripeRefusal({ id: "cs_test_abc", status: "complete" })).toBe("none");
+    expect(stripeRefusal(null)).toBe("none");
   });
 });
 

@@ -111,8 +111,9 @@ bucket_name = "zap-deletion-records"
 [env.production.vars]
 OSN_JWKS_URL = "https://id.musubi.social/.well-known/jwks.json"
 OSN_ISSUER_URL = "https://id.musubi.social"
-# zapGraphBridge validates OSN_API_URL is https at module load in production
-# (it sends ARC tokens to osn-api's graph). osn-api serves on id.musubi.social.
+# zapGraphBridge sends ARC tokens and INTERNAL_SERVICE_SECRET to this origin,
+# and refuses one that is not https:// outside local development, at each call.
+# osn-api serves on id.musubi.social.
 OSN_API_URL = "https://id.musubi.social"
 
 [env.production.observability]

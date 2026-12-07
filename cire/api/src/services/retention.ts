@@ -982,9 +982,10 @@ export interface GiftSummaryGift {
  * what they wrote, so a summary carrying any of those would be the deletion
  * undone in the row next door. It keeps the counts, the per-currency totals and
  * — so the couple can still see each gift they were given — the amount,
- * currency and day of each money gift. Money is never converted: every gift is
- * charged in the wedding's currency, and one given before the couple changed
- * that currency stays in its own.
+ * currency and day of each money gift. cire never converts money: every gift is
+ * recorded in the wedding's currency, whatever currency the guest paid it in on
+ * Stripe's page, and one given before the couple changed that currency stays in
+ * its own.
  */
 export interface GiftSummary {
   /** When the detail was deleted, ISO date. */

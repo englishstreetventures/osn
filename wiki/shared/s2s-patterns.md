@@ -22,7 +22,7 @@ last-reviewed: 2026-12-07
 ---
 # Cross-Package S2S Patterns
 
-When a Pulse service needs identity or graph data (RSVP visibility, profile displays, connection eligibility checks), **every call must go through `pulse/api/src/services/graphBridge.ts`**. The leave-Pulse calls (step-up verify, app-enrollment join and leave) go through `pulse/api/src/lib/osn-bridge.ts`, with their own ARC key (`lib/outbound-arc.ts`). Both take osn-api's origin from `osnApiUrl()` (`lib/osn-api-url.ts`) at each call.
+When a Pulse service needs identity or graph data (RSVP visibility, profile displays, connection eligibility checks), **every call must go through `pulse/api/src/services/graphBridge.ts`**. The leave-Pulse calls (step-up verify, app-enrollment join and leave) go through `pulse/api/src/lib/osn-bridge.ts`, with their own ARC key (`lib/outbound-arc.ts`). Both call osn-api through `osnFetch()` (`lib/osn-api-url.ts`), which reads its origin at each call and never follows a redirect.
 
 ## Why a Bridge?
 

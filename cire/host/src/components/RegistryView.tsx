@@ -854,8 +854,9 @@ export default function RegistryView(props: RegistryViewProps) {
   const summaryBand = createMemo(() => {
     const summary = giftSummary();
     if (!summary) return null;
-    // Nothing is converted: every gift is charged in the wedding's currency,
-    // so one in another currency was given before the couple changed it. The
+    // cire converts nothing: every gift is recorded in the wedding's currency,
+    // whatever currency the guest paid it in on Stripe's page, so one in
+    // another currency was given before the couple changed it. The
     // couple's own currency gets the headline total; each other currency is
     // named as outside it, with the gifts it adds where the record knows.
     const couple = coupleCurrency();
@@ -1589,7 +1590,7 @@ export default function RegistryView(props: RegistryViewProps) {
                   )}
                 </For>
                 {/* Each gift as given, oldest first — the gift-log rule, with
-                    no converted line because nothing is converted. */}
+                    no converted line because cire records no conversion. */}
                 <Show when={band().gifts.length > 0 || band().unlisted > 0}>
                   <ul class="m-0 flex list-none flex-col gap-1 p-0" aria-label="Each cash gift">
                     <For each={band().gifts}>
@@ -1642,8 +1643,9 @@ export default function RegistryView(props: RegistryViewProps) {
                 <span class="text-text text-ui-md">
                   {formatMinor(snap().contributionsPrimaryMinor, snap().currency)}
                 </span>
-                {/* Exact: every gift is charged in the wedding's currency and
-                    nothing is converted. Adding two currencies together gives a
+                {/* Exact: every gift is recorded in the wedding's currency,
+                    whatever currency the guest paid it in on Stripe's page, and
+                    cire converts nothing. Adding two currencies together gives a
                     number that is not an amount of anything, so a gift given
                     before the couple changed currency is counted here instead
                     of being folded into the figure above. */}

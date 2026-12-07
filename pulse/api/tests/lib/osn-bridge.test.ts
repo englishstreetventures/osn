@@ -66,3 +66,30 @@ describe("osn-bridge refuses a plain-http OSN_API_URL on a deployed tier", () =>
     expect(spy).not.toHaveBeenCalled();
   });
 });
+
+// The ARC token goes to osn-api's configured origin and nowhere else: a
+// redirect, to `http://` or anywhere, comes back as its 3xx status and fails
+// the call.
+describe("osn-bridge does not follow a redirect from osn-api", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each<readonly [string, () => Effect.Effect<unknown, unknown>]>([
+    ["verifyStepUp", () => verifyStepUp("tok", "pulse_app_delete", "usr_alice")],
+    ["notifyAppLeft", () => notifyAppLeft("acc_alice")],
+    ["notifyAppJoined", () => notifyAppJoined("acc_alice")],
+  ])("%s fails on a 302 and sends nothing further", async (_, call) => {
+    vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "http://osn.plaintext.test/x" } }),
+      );
+    const exit = await Effect.runPromiseExit(call());
+    expect(exit._tag).toBe("Failure");
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
+  });
+});

@@ -1,6 +1,6 @@
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
 
-import { osnApiUrl } from "./osn-api-url";
+import { osnFetch } from "./osn-api-url";
 
 /**
  * Pulse-api outbound ARC issuer for the leave-app flow.
@@ -72,7 +72,7 @@ export async function registerLeaveAppKeyWithOsnApi(): Promise<boolean> {
   }
   const { publicKey, keyId, expiresAt } = await initKeys();
   const publicKeyJwk = await exportKeyToJwk(publicKey);
-  const res = await fetch(`${osnApiUrl()}/graph/internal/register-service`, {
+  const res = await osnFetch("/graph/internal/register-service", {
     method: "POST",
     headers: {
       "content-type": "application/json",
