@@ -592,7 +592,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     });
 
   it("sends the enquiry as an email replying to the couple, and answers it routed by email", async () => {
-    const { app, email, fakeZap } = gated(withAddress);
+    const { app, db, email, fakeZap } = gated(withAddress);
     const res = await open(app);
     expect(res.status).toBe(201);
     expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe("email");
@@ -600,29 +600,42 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     expect(email.recorded().map((sent) => [sent.to, sent.replyTo])).toEqual([
       ["claimed@vendor.test", COUPLE_EMAIL],
     ]);
+    // Sent: nothing is owed.
+    expect(
+      db
+        .select()
+        .from(vendorEnquiries)
+        .all()
+        .map((row) => row.emailDueAt),
+    ).toEqual([null]);
   });
 
-  it("answers 201 routed by email and keeps the email owed when the transport refuses it", async () => {
-    const refusing = Layer.succeed(EmailService, {
-      send: () => Effect.fail(new EmailError({ reason: "api_unreachable" })),
-    });
-    const { app, db } = buildApp({
-      app: {
-        billingBinding: fakeBillingBinding(vendorProAnswer(false)).binding,
-        vendorBillingEnforced: true,
-        organiserEmailLookup: withAddress,
-        enquiryEmailLayer: refusing,
-      },
-      // Its own budget: the default limiter is shared by every case in the file.
-      enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
-    });
-    const res = await open(app);
-    expect(res.status).toBe(201);
-    expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe("email");
-    const [row] = db.select().from(vendorEnquiries).all();
-    expect(row).toMatchObject({ routing: "email", pendingBody: "Are you free on our date?" });
-    expect(row!.emailDueAt).not.toBeNull();
-  });
+  it.each([
+    ["refuses it", () => Effect.fail(new EmailError({ reason: "api_unreachable" }))],
+    ["dies sending it", () => Effect.die(new Error("transport crashed"))],
+  ] as const)(
+    "answers 201 routed by email and keeps the email owed when the transport %s",
+    async (_label, send) => {
+      const { app, db } = buildApp({
+        app: {
+          billingBinding: fakeBillingBinding(vendorProAnswer(false)).binding,
+          vendorBillingEnforced: true,
+          organiserEmailLookup: withAddress,
+          enquiryEmailLayer: Layer.succeed(EmailService, { send }),
+        },
+        // Its own budget: the default limiter is shared by every case in the file.
+        enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+      });
+      const res = await open(app);
+      expect(res.status).toBe(201);
+      expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe(
+        "email",
+      );
+      const [row] = db.select().from(vendorEnquiries).all();
+      expect(row).toMatchObject({ routing: "email", pendingBody: "Are you free on our date?" });
+      expect(row!.emailDueAt).not.toBeNull();
+    },
+  );
 
   it("opens a thread, asking billing nothing, while VENDOR_BILLING_ENFORCED is unset", async () => {
     const billing = fakeBillingBinding(vendorProAnswer(false));

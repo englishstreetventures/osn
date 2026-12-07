@@ -1361,8 +1361,8 @@ describe("enquiryService.open: the vendor gate", () => {
       pendingBody: "Are you free on our date?",
       status: "open",
     });
-    // Owed, and not before the claim this open took has run out.
-    expect(row!.emailDueAt!.getTime()).toBeGreaterThan(before);
+    // Owed, and not tried again for the 15 minutes this open's claim holds.
+    expect(row!.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
     expect(zap.provisionCalls).toEqual([]);
   });
 

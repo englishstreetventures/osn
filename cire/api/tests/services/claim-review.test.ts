@@ -646,8 +646,11 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     const { gate, calls } = gated("no");
     const mail = delivery();
     const zap = fakeZap();
+    const emailed = await handedTo("email");
 
     await sweepWith(db, zap.client, { gate, emailOnly: mail.emailOnly });
+    // A retry is not a new routing: the enquiry was counted when it became an email.
+    expect(await handedTo("email")).toBe(emailed);
     expect(mail.sent).toEqual([
       {
         template: "enquiry-new",
@@ -705,7 +708,8 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       zapChatId: null,
       pendingBody: "body dv_free 0",
     });
-    expect(owed.emailDueAt!.getTime()).toBeGreaterThan(before);
+    // Not tried again for the 15 minutes the claim holds.
+    expect(owed.emailDueAt!.getTime()).toBeGreaterThanOrEqual(before + 15 * 60 * 1000);
     expect(zap.provisions).toEqual([]);
 
     // A later run, once the claim has run out.
