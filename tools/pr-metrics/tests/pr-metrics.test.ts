@@ -51,8 +51,6 @@ function toolUse(name: string, input: Record<string, unknown> = {}) {
   return { type: "tool_use", name, input };
 }
 
-// --- usage parsing ----------------------------------------------------------
-
 test("readUsage splits cache creation by TTL", () => {
   const tokens = readUsage(
     usage({
@@ -75,9 +73,6 @@ test("readUsage splits cache creation by TTL", () => {
   });
 });
 
-// A transcript written before the TTL breakdown existed still has a total. The
-// whole amount has to land in one bucket, and 5m is the cheaper multiplier —
-// so an old card under-reports rather than inflating a cost nobody can check.
 test("readUsage treats an absent TTL breakdown as all 5m", () => {
   const tokens = readUsage(usage({ cache_creation_input_tokens: 900 }));
 
@@ -88,8 +83,6 @@ test("readUsage treats an absent TTL breakdown as all 5m", () => {
 test("readUsage of a missing usage object is all zeroes", () => {
   expect(readUsage(undefined)).toEqual(emptyTokens());
 });
-
-// --- cost -------------------------------------------------------------------
 
 test("costOf applies the input, output and cache multipliers", () => {
   const cost = costOf(
@@ -104,12 +97,9 @@ test("costOf applies the input, output and cache multipliers", () => {
     "claude-opus-5",
   );
 
-  // 5 (input) + 25 (output) + 6.25 (5m write) + 10 (1h write) + 0.5 (read)
   expect(cost).toBeCloseTo(46.75, 6);
 });
 
-// Thinking tokens are already inside output_tokens on the wire — billing them
-// again would silently inflate every card that used adaptive thinking.
 test("costOf does not bill thinking tokens on top of output", () => {
   const withThinking = costOf(
     { ...emptyTokens(), output: 1_000_000, thinking: 900_000 },
@@ -123,9 +113,6 @@ test("costOf rates an unknown model at zero rather than guessing", () => {
   expect(costOf({ ...emptyTokens(), output: 5_000_000 }, "claude-nextgen-9")).toBe(0);
 });
 
-// Transcripts name Haiku with its snapshot date appended and the other models
-// without. Keying the table bare and dropping the suffix is what stops a real
-// session costing $0 — three backfilled cards read that way before this.
 test("costOf prices a dated model id at its bare rates", () => {
   const tokens = { ...emptyTokens(), output: 1_000_000 };
 
@@ -174,8 +161,6 @@ test("aggregateSpend ignores user records", () => {
   expect(spend.tokens.output).toBe(0);
 });
 
-// --- window -----------------------------------------------------------------
-
 test("aggregateWindow caps each idle gap but keeps the raw span", () => {
   const window = aggregateWindow([
     assistant({ timestamp: "2026-09-07T10:00:00.000Z" }),
@@ -184,13 +169,9 @@ test("aggregateWindow caps each idle gap but keeps the raw span", () => {
   ]);
 
   expect(window.span_seconds).toBe(7200);
-  // 60s worked, then a two-hour gap that counts as one capped interval.
   expect(window.active_seconds).toBe(60 + IDLE_CAP_SECONDS);
 });
 
-// Two sessions a day apart are two bursts of work. Sorting every timestamp
-// into one list would charge the gap between them to a single capped interval,
-// which is a real interval of work that never happened.
 test("aggregateWindow sums active time per session, not across them", () => {
   const window = aggregateWindow([
     assistant({ sessionId: "a", timestamp: "2026-09-07T10:00:00.000Z" }),
@@ -210,8 +191,6 @@ test("aggregateWindow survives records with no timestamps", () => {
   expect(window.active_seconds).toBe(0);
 });
 
-// --- interaction ------------------------------------------------------------
-
 test("isHumanTurn rejects the machinery that also arrives as role user", () => {
   expect(isHumanTurn({ type: "user", message: { content: "fix the auth bug" } })).toBe(true);
   expect(isHumanTurn({ type: "user", message: { content: "<system-reminder>x" } })).toBe(false);
@@ -222,10 +201,6 @@ test("isHumanTurn rejects the machinery that also arrives as role user", () => {
   );
 });
 
-// A prompt typed while the agent is working never becomes a `user` record — it
-// lands as a `queued_command` attachment. That shape is the whole of what
-// `corrective_turns` counts, so reading only `user` records scored every
-// interruption as zero.
 test("isHumanTurn reads a prompt queued while the agent was working", () => {
   expect(
     isHumanTurn({
@@ -242,11 +217,6 @@ test("isHumanTurn reads a prompt queued while the agent was working", () => {
   ).toBe(false);
 });
 
-// The harness labels who queued a record. Only a person's typed prompt is a
-// human turn: a background task's report or another agent's message in the
-// same shape is not, even when it opens with no tag. Older transcripts carry no
-// `origin`; there `commandMode` decides, and with neither the previous answer
-// stands.
 test("isHumanTurn reads a queued record as a person's only when the harness says so", () => {
   const queued = (fields: Record<string, unknown>): SessionRecord => ({
     type: "attachment",
@@ -257,11 +227,9 @@ test("isHumanTurn reads a queued record as a person's only when the harness says
   expect(isHumanTurn(queued({ origin: { kind: "task-notification" } }))).toBe(false);
   expect(isHumanTurn(queued({ origin: { kind: "peer" }, commandMode: "prompt" }))).toBe(false);
   expect(isHumanTurn(queued({ origin: {} }))).toBe(false);
-  // An allow-list, not a deny-list: a kind nobody has seen yet is not a person…
   expect(isHumanTurn(queued({ origin: { kind: "some-later-kind" }, commandMode: "prompt" }))).toBe(
     false,
   );
-  // …unless the harness also marks the record as a person's turn.
   expect(isHumanTurn(queued({ origin: { kind: "some-later-kind" }, humanTurn: true }))).toBe(true);
 
   expect(isHumanTurn(queued({ commandMode: "task-notification" }))).toBe(false);
@@ -270,9 +238,6 @@ test("isHumanTurn reads a queued record as a person's only when the harness says
   expect(isHumanTurn(queued({}))).toBe(true);
 });
 
-// A queued record from a sender the collector does not know is dropped, which
-// would read as "no interruptions" on a version-4 card. The CLI warns with the
-// kinds this returns, so a new sender is seen rather than silently zeroed.
 test("unknownQueuedOrigins names a sender outside the known set, once", () => {
   const queued = (kind: string, extra: Record<string, unknown> = {}): SessionRecord => ({
     type: "attachment",
@@ -316,10 +281,6 @@ test("aggregateInteraction counts a harness notice queued mid-turn as no turn at
   expect(interaction.corrective_turns).toBe(0);
 });
 
-// Hook feedback and a subagent's hand-back can also arrive as plain-text `user`
-// records with no opening tag: "Stop hook feedback: …", "Another Claude session
-// sent a message: …". Nine of them scored as corrective on one branch here,
-// where the person sent one prompt. The harness marks them `isMeta`.
 test("isHumanTurn rejects harness-injected user records", () => {
   for (const content of [
     "Stop hook feedback:\n[~/.claude/stop-hook-git-check.sh]: There are untracked files",
@@ -330,11 +291,6 @@ test("isHumanTurn rejects harness-injected user records", () => {
   expect(isHumanTurn({ type: "user", message: { content: "Build the harness" } })).toBe(true);
 });
 
-// A subagent hand-back and a background task notification are delivered as
-// queued commands too, and they are not prompts. Nine of them landed on one
-// branch here against three turns the person actually sent, so the card read
-// 11 corrective turns on a session with no correction in it. Every one opens
-// with a tag, which is the same thing the `user` branch has always rejected.
 test("isHumanTurn rejects a queued record that is machinery, not a prompt", () => {
   expect(
     isHumanTurn({
@@ -353,7 +309,6 @@ test("isHumanTurn rejects a queued record that is machinery, not a prompt", () =
     }),
   ).toBe(false);
 
-  // …and a prompt that merely mentions one is still a prompt.
   expect(
     isHumanTurn({
       type: "attachment",
@@ -362,10 +317,6 @@ test("isHumanTurn rejects a queued record that is machinery, not a prompt", () =
   ).toBe(true);
 });
 
-// `~/.claude/projects` keys transcripts by working directory, so a headless
-// tool run against a worktree writes into the same directory as the person
-// working there. Its opening instruction is an ordinary `user` record — not a
-// sidechain, and no tag to reject it by.
 test("isHumanTurn rejects a turn from a session a program drove", () => {
   const prompt = "Review this change for security vulnerabilities.";
 
@@ -376,14 +327,10 @@ test("isHumanTurn rejects a turn from a session a program drove", () => {
     false,
   );
   expect(isHumanTurn({ type: "user", entrypoint: "cli", message: { content: prompt } })).toBe(true);
-  // Absent on transcripts older than the field: keep the previous answer rather
-  // than guess. This check only ever removes a false positive.
   expect(isHumanTurn({ type: "user", message: { content: prompt } })).toBe(true);
 });
 
 test("aggregateInteraction does not score background notifications as corrections", () => {
-  // The shape that produced the wrong reading: one opening brief, then work,
-  // then a subagent reporting back twice. One human turn, zero corrections.
   const interaction = aggregateInteraction([
     { type: "user", sessionId: "s1", timestamp: "…01", message: { content: "run the reviews" } },
     assistant({
@@ -431,8 +378,6 @@ test("aggregateInteraction ignores a headless session sharing the directory", ()
   expect(interaction.corrective_turns).toBe(0);
 });
 
-// A dequeued prompt is sometimes echoed back as a `user` record. Both copies
-// are one instruction and must not count twice.
 test("aggregateInteraction collapses a queued prompt echoed as a user record", () => {
   const interaction = aggregateInteraction([
     assistant({
@@ -452,8 +397,6 @@ test("aggregateInteraction collapses a queued prompt echoed as a user record", (
   expect(interaction.corrective_turns).toBe(1);
 });
 
-// The collapse looks forward only. An idle "continue" typed before a queued
-// "continue" is its own turn, not the queued one's echo.
 test("aggregateInteraction collapses only a user record that follows its queued twin", () => {
   const interaction = aggregateInteraction([
     { type: "user", sessionId: "s1", timestamp: "…01", message: { content: "build it" } },
@@ -474,7 +417,6 @@ test("aggregateInteraction collapses only a user record that follows its queued 
   expect(interaction.corrective_turns).toBe(1);
 });
 
-// ...but two genuine `user` turns with the same text are two acts of steering.
 test("aggregateInteraction does not collapse two identical typed turns", () => {
   const interaction = aggregateInteraction([
     { type: "user", sessionId: "s1", timestamp: "…01", message: { content: "continue" } },
@@ -488,8 +430,6 @@ test("aggregateInteraction does not collapse two identical typed turns", () => {
   expect(interaction.user_turns).toBe(2);
 });
 
-// An echo comes straight after its queued prompt. A queued "continue" that was
-// never echoed must not swallow a "continue" typed hours later.
 test("aggregateInteraction collapses only the next human record after a queued prompt", () => {
   const interaction = aggregateInteraction([
     { type: "user", sessionId: "s1", timestamp: "…01", message: { content: "build it" } },
@@ -511,8 +451,6 @@ test("aggregateInteraction collapses only the next human record after a queued p
   expect(interaction.corrective_turns).toBe(1);
 });
 
-// A prompt queued before the agent's first tool call still arrived mid-turn:
-// the agent was working, it had just not called a tool yet.
 test("aggregateInteraction counts a queued prompt that lands before any tool call", () => {
   const interaction = aggregateInteraction([
     { type: "user", sessionId: "s1", timestamp: "…01", message: { content: "build the thing" } },
@@ -528,12 +466,6 @@ test("aggregateInteraction counts a queued prompt that lands before any tool cal
   expect(interaction.corrective_turns).toBe(1);
 });
 
-// A second session re-reading the same files to find its feet is exactly the
-// waste this field exists to surface, so it is charged again rather than being
-// hidden behind the first session's answer — but only once that session shows
-// an edit of its own. Session `b` below never edits anything, so its boundary
-// is unknown and its tokens are not banked. Counting them would assert that
-// every token it spent was exploration, which is a different claim entirely.
 test("aggregateInteraction banks a session's exploration only once it edits", () => {
   const interaction = aggregateInteraction([
     assistant({
@@ -585,8 +517,6 @@ test("aggregateInteraction records skills, subagents and edit churn", () => {
   expect(interaction.tool_calls.Edit).toBe(4);
 });
 
-// --- diff -------------------------------------------------------------------
-
 test("classifyPath puts generated files ahead of every other bucket", () => {
   expect(classifyPath("bun.lock")).toBe("generated");
   expect(classifyPath(".changeset/nervous-pugs-cheer.md")).toBe("generated");
@@ -631,8 +561,6 @@ test("parseNumstat flags a migration", () => {
   expect(parseNumstat("5\t0\tosn/api/src/a.ts", 1).touches_migration).toBe(false);
 });
 
-// --- declared complexity ----------------------------------------------------
-
 test("declaredFromLabels marks an unconfirmed rating", () => {
   expect(declaredFromLabels(["complexity:5", "complexity:unconfirmed"])).toEqual({
     declared: 5,
@@ -647,16 +575,11 @@ test("declaredFromLabels returns none when no rating is present", () => {
   });
 });
 
-// The scale is 1/2/3/5/8. A `complexity:4` is somebody inventing a value, and
-// silently honouring it would put a number in the denominator that the rubric
-// never defined.
 test("declaredFromLabels rejects a rating outside the Fibonacci scale", () => {
   expect(declaredFromLabels(["complexity:4"]).declared).toBeNull();
   expect(declaredFromLabels(["complexity:13"]).declared).toBeNull();
 });
 
-// Two ratings is a labelling mistake, not a value to average. Reading it as
-// unrated makes the mistake visible instead of quietly resolving it.
 test("declaredFromLabels treats two ratings as unrated", () => {
   expect(declaredFromLabels(["complexity:2", "complexity:5"]).declared).toBeNull();
 });
@@ -668,42 +591,28 @@ test("declaredFromLabels ignores the unconfirmed marker on its own", () => {
   });
 });
 
-// --- slug -------------------------------------------------------------------
-
 test("branchSlug flattens a branch into one filename", () => {
   expect(branchSlug("feat/pr-session-metrics")).toBe("feat-pr-session-metrics");
   expect(branchSlug("fix/osn-api/bot~traffic")).toBe("fix-osn-api-bot-traffic");
   expect(branchSlug("///")).toBe("unknown");
 });
 
-// --- whose card is on disk --------------------------------------------------
-
-/** Only `pr.number` is read, so a card needs nothing else here. */
 function cardFor(number: unknown): Card {
   return { pr: { number } } as unknown as Card;
 }
 
-// A card names one pull request. Transcripts join a card by branch name alone,
-// so a branch name reused from an earlier pull request would otherwise write
-// both pieces of work into one card over the earlier one's committed record.
 test("otherPullRequest names the pull request that owns a card it must not replace", () => {
   expect(otherPullRequest(cardFor(984), 1375)).toBe(984);
-  // A run that resolved no pull request (a failed `gh` lookup, or the
-  // `SessionEnd` fallback before one exists) cannot prove the card is its own.
   expect(otherPullRequest(cardFor(984), null)).toBe(984);
 });
 
 test("otherPullRequest lets a run replace a card that is its own or names nobody", () => {
   expect(otherPullRequest(null, 1375)).toBeNull();
   expect(otherPullRequest(cardFor(1375), 1375)).toBeNull();
-  // The identity-less card the fallback writes is there to be replaced.
   expect(otherPullRequest(cardFor(null), 1375)).toBeNull();
   expect(otherPullRequest(cardFor(null), null)).toBeNull();
-  // A card whose number is not a number names no pull request either.
   expect(otherPullRequest(cardFor("984"), 1375)).toBeNull();
 });
-
-// --- reused branch names ----------------------------------------------------
 
 test("branchCards reads this branch name's cards and leaves a slug neighbour's out", () => {
   const dir = require("node:fs").mkdtempSync(
@@ -718,7 +627,6 @@ test("branchCards reads this branch name's cards and leaves a slug neighbour's o
   try {
     write("feat-x.json", "feat/x", 1);
     write("feat-x-2.json", "feat/x", 2);
-    // `feat/x-12` flattens to this file name too, and is another branch.
     write("feat-x-12.json", "feat/x-12", 12);
     write("feat-xy.json", "feat/xy", 3);
     require("node:fs").writeFileSync(`${dir}/feat-x-3.json`, "{ truncated");
@@ -759,8 +667,6 @@ test("recordWindow takes the nearest merge on each side of a middle pull request
   });
 });
 
-// A third pull request on a reused name starts after the second merge, never
-// the first, whatever order the others arrive in.
 test("recordWindow starts after the latest earlier merge", () => {
   const first = { number: 1, mergedAt: "2026-09-01T00:00:00Z", state: "MERGED" as const };
   const second = { number: 2, mergedAt: "2026-09-10T00:00:00Z", state: "MERGED" as const };
@@ -770,7 +676,6 @@ test("recordWindow starts after the latest earlier merge", () => {
   expect(recordWindow({ mergedAt: null }, [second, first])).toEqual(expected);
 });
 
-// A typed `--merged-at` or junk on the card must not open the window both ways.
 test("recordWindow will not place this pull request when its own merge time is not a date", () => {
   expect(recordWindow({ mergedAt: "yesterday" }, [MERGED_984])).toEqual({
     kind: "unplaceable",
@@ -799,13 +704,8 @@ test("recordsInWindow returns every record when the window is open", () => {
   expect(recordsInWindow(records, { after: null, until: null })).toBe(records);
 });
 
-// GitHub writes `…:00Z` and transcripts `…:00.000Z`; as strings the second
-// sorts before the first for the same instant.
 test("recordsInWindow compares instants, not strings, and drops what it cannot place", () => {
   const at = (timestamp: string | undefined) => assistant({ timestamp, uuid: timestamp });
-  // The `.500Z` records sit where the two orders disagree: as strings,
-  // `10:00:45.500Z` sorts before `10:00:45Z` and `10:02:00.500Z` before
-  // `10:02:00Z`, so a string comparison would drop the first and keep the second.
   const records = [
     at("2026-09-07T10:00:00.000Z"),
     at("2026-09-07T10:00:45.000Z"),
@@ -828,12 +728,6 @@ test("recordsInWindow compares instants, not strings, and drops what it cannot p
   ]);
 });
 
-// --- edits made through the shell ------------------------------------------
-
-// This repository's own agent instructions tell agents to change files "with
-// sed, heredocs, or short scripts, rather than using the dedicated Edit tool".
-// Counting only Edit/Write meant 15 of the first 34 pull requests changed real
-// source with no observed edit at all, and each reported 100% exploration.
 test("isFileWritingCommand sees the shell forms that write files", () => {
   expect(isFileWritingCommand("sed -i '' 's/a/b/' src/x.ts")).toBe(true);
   expect(isFileWritingCommand("cat > src/x.ts <<'EOF'")).toBe(true);
@@ -842,9 +736,6 @@ test("isFileWritingCommand sees the shell forms that write files", () => {
   expect(isFileWritingCommand("mv old.ts new.ts")).toBe(true);
 });
 
-// A false positive moves the boundary too early and under-reports exploration,
-// which is the more misleading direction — so the read-only shapes that appear
-// in almost every command must not count.
 test("isFileWritingCommand ignores redirects that write nothing", () => {
   expect(isFileWritingCommand("bun test 2>&1 | tail -5")).toBe(false);
   expect(isFileWritingCommand("command -v gh >/dev/null")).toBe(false);
@@ -883,9 +774,6 @@ test("aggregateInteraction treats a shell write as the first edit", () => {
   expect(interaction.tokens_before_first_edit).toBe(120);
 });
 
-// "We never saw the boundary" and "every token was exploration" are different
-// claims. Reporting the second when only the first is true is what broke the
-// per-package ranking.
 test("aggregateInteraction reports null when no edit was ever observed", () => {
   const interaction = aggregateInteraction([
     assistant({
@@ -902,11 +790,6 @@ test("aggregateInteraction reports null when no edit was ever observed", () => {
   expect(interaction.sessions_with_observed_edit).toBe(0);
 });
 
-// --- skills invoked as slash commands ---------------------------------------
-
-// `/compact` outnumbers every skill invocation in these transcripts combined.
-// Counting the built-ins as skills would bury the signal under housekeeping —
-// and `/compact` already means something as `window.compactions`.
 test("skillCommandsIn ignores the CLI's own commands", () => {
   for (const name of ["/compact", "/clear", "/config", "/exit", "/login", "/model"]) {
     expect(
@@ -934,9 +817,6 @@ test("skillCommandsIn returns nothing for an ordinary turn", () => {
   ).toEqual([]);
 });
 
-// Both routes are real invocations, so a skill used each way ran twice. This is
-// the opposite of the queued-prompt case, where two records are one instruction
-// and get collapsed.
 test("aggregateInteraction counts both invocation routes", () => {
   const interaction = aggregateInteraction([
     {
@@ -972,12 +852,6 @@ test("aggregateInteraction does not count a slash command as a turn", () => {
   expect(interaction.skills).toEqual({ "review-deps": 1 });
 });
 
-// --- split responses --------------------------------------------------------
-
-// Claude Code writes one API response as several records — a thinking block, a
-// text block, one per `tool_use` — all carrying the same `requestId` and the
-// same `usage`. The usage belongs to the response, so summing it per record
-// multiplies a response's cost by the number of blocks it was split across.
 test("aggregateSpend prices a split response once, not once per block", () => {
   const split = (content: ContentBlock[]) =>
     assistant({
@@ -996,9 +870,6 @@ test("aggregateSpend prices a split response once, not once per block", () => {
   expect(spend.by_actor.main.messages).toBe(1);
 });
 
-// The blocks the old record dedupe threw away: every `tool_use` after the
-// first one of a response. On one branch here that lost all three `Agent`
-// dispatches, and the card then said the session used no subagents at all.
 test("aggregateInteraction counts every block of a split response", () => {
   const split = (content: ContentBlock[]) =>
     assistant({
@@ -1022,7 +893,5 @@ test("aggregateInteraction counts every block of a split response", () => {
 
   expect(interaction.tool_calls.Bash).toBe(2);
   expect(interaction.subagents.implementer).toBe(1);
-  // One response, so the exploration that led to the edit is 300 tokens — not
-  // 1200, which is what reading `usage` off each of the four blocks would give.
   expect(interaction.tokens_before_first_edit).toBe(300);
 });

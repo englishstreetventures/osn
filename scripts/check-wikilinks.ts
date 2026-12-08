@@ -1,33 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Lists every wikilink in the wiki that resolves to no page, and exits 1 when
- * there is one. Run it from the repository root: `bun scripts/check-wikilinks.ts`.
- *
- * It checks the whole vault, not a branch's diff, because the usual break is a
- * page renamed or deleted on the branch while the links into it sit in pages
- * the branch never touched.
- *
- * A page is a file `git ls-files` reports under `wiki/`, tracked or new, minus
- * what `.gitignore` excludes: a link to a private, ignored page resolves on one
- * machine and is broken for everyone else.
- *
- * A target resolves the way Obsidian's own resolver does it, with the vault
- * root at `wiki/`: case-insensitively, the basename exactly (`.md` implied),
- * and any folder part as the tail of the page's folder. Obsidian matches that
- * tail as a plain string suffix; this matches it only at a `/`, so a typo like
- * `[[ared/component-library]]` is reported too. A target written from the
- * repository root, `[[wiki/shared/component-library]]`, names `wiki/wiki/…`
- * and resolves to nothing.
- *
- * Text inside fenced code blocks and inline code spans is not read: a TOML
- * array header such as `[[env.production.d1_databases]]` has a wikilink's
- * shape, and Obsidian renders neither as a link. A fence inside a blockquote
- * or callout counts, and ends where its quote ends if nothing closes it first.
- * Relative `./` and `../` targets are not resolved and are reported.
- *
- * Exit codes: 0 every link resolves, 1 at least one does not, 2 the check
- * could not run (no `wiki/` folder under the working directory, or git failed).
- */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
 
@@ -47,7 +18,6 @@ const CODE_SPAN = /(`+).*?\1/g;
 const FENCE = /^\s*(`{3,}|~{3,})/;
 const QUOTE_PREFIX = /^(?:[ \t]*>)*/;
 
-/** How many blockquote `>` markers open a line, and the line without them. */
 type QuotedLine = {
   readonly depth: number;
   readonly body: string;
@@ -67,14 +37,12 @@ function folderOf(path: string): string {
   return slash === -1 ? "" : path.slice(0, slash);
 }
 
-/** The target part of a link's inner text: no heading, block, alias or table escape. */
 function targetOf(inner: string): string {
   const cut = inner.search(/[#|]/);
   const head = cut === -1 ? inner : inner.slice(0, cut);
   return head.replace(/\\$/, "").trim();
 }
 
-/** Lower-cased basename to the lower-cased folders that hold a file of that name. */
 function indexVault(vaultFiles: readonly string[]): Map<string, string[]> {
   const index = new Map<string, string[]>();
   for (const file of vaultFiles) {
@@ -115,7 +83,6 @@ export function findBrokenWikilinks(
     for (const [i, line] of page.text.split("\n").entries()) {
       const { depth, body } = unquote(line);
       const marker = FENCE.exec(body)?.[1];
-      // A line with fewer `>` than the fence opened behind ends the quote, and the fence with it.
       if (fence !== null && depth < fence.depth) fence = null;
       if (fence !== null) {
         const closes =
@@ -159,7 +126,6 @@ if (import.meta.main) {
   );
   if (listed.exitCode !== 0) fail(`git ls-files failed: ${listed.stderr.toString().trim()}`);
 
-  // A tracked file deleted from the working tree is still listed by `--cached`.
   const files = [...new Set(listed.stdout.toString().split("\0"))].filter(
     (file) => file !== "" && existsSync(file),
   );

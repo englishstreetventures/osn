@@ -63,8 +63,6 @@ test("the root is pinned at start: after the session moves elsewhere every spawn
 });
 
 test("a reload keeps the root and verdict it stored and asks git for them no more", async ($, on) => {
-  // What a load before this one stored. Git now names another repository,
-  // so a mod that asked again would turn itself off.
   on("state.get", { key: "repo" }, () => ({
     value: { value: { shape: "repo-2", value: { verdict: "on", root: ROOT } }, version: 1 },
   }));
@@ -80,7 +78,6 @@ test("a reload keeps the root and verdict it stored and asks git for them no mor
   expect(await texts(ui)).toContain("feat/example");
   await ui.unmount();
 
-  // `/gates` stays available after the reload too.
   const ran = await $.command.run(GATES);
   expect(ran.text).toMatch(/^Ran this checkout's/);
 });

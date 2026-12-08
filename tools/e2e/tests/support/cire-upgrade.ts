@@ -1,23 +1,3 @@
-/**
- * Buying Gold for an Ivory wedding through the stack: the portal's Upgrade
- * dialog, cire-api's Checkout session at the Stripe stand-in, the buyer paying
- * there, and the signed `checkout.session.completed` delivered to cire-api's
- * platform webhook, as Stripe would.
- *
- * `buyGold` ends with the tier granted: the portal's return poll says so and
- * the wedding's row reads `gold`. `refundGold` deletes the wedding while its
- * checkout is open, which the portal refuses (a payable checkout holds the
- * delete), so it writes the delete into cire-api's database itself: the race a
- * browser cannot make, between a delete and a session being opened. The
- * payment then cannot upgrade the wedding, so cire-api refunds it at the
- * stand-in, keeps the refund's record, and mails the wedding's owner.
- *
- * Both run on a signed-in owner's page, so neither spends a sign-in, and on
- * that one page, so no other tab of the context sits hidden long enough to
- * close its push socket. `refundGold` runs first: `buyGold` ends on the
- * portal's grant, the flow's final screenshot.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -34,7 +14,6 @@ import { expect, mailFor, queryOne, suiteNow, writeRow, type Flow } from "./fixt
 
 const PLATFORM_WEBHOOK = `${ORIGINS.cireApi}/api/stripe/platform-webhook`;
 
-/** The refund mail's subject (`renderUpgradeRefund` in @shared/email). */
 const REFUND_SUBJECT = "Your Cire upgrade payment has been refunded";
 
 interface Purchase {
@@ -53,7 +32,6 @@ const purchaseOf = (weddingId: string): Purchase | undefined =>
     weddingId,
   );
 
-/** The dialog's price line: the Price's amount, sold once. */
 const isGoldPrice = (text: string): boolean =>
   text.includes((STRIPE_STANDIN_GOLD_PRICE.amountMinor / 100).toFixed(2)) &&
   text.toLowerCase().includes("one-off");
@@ -62,15 +40,8 @@ const tierOf = (weddingId: string): string =>
   queryOne<{ tier: string }>(DB_FILES.cire, "SELECT tier FROM weddings WHERE id = ?", weddingId)
     ?.tier ?? "none";
 
-/** Each page's waiter for the next Checkout session its browser is sent to. */
 const checkoutWaiters = new WeakMap<Page, (sessionId: string) => void>();
 
-/**
- * Stripe's Checkout host is not this stack's: the page answers it with a
- * blank one that says where the buyer is, and hands the session id to the
- * step waiting for it. Installed once per page and never removed, since
- * removing a route mid-load strands the request it paused.
- */
 async function routeCheckout(page: Page): Promise<void> {
   if (checkoutWaiters.has(page)) return;
   checkoutWaiters.set(page, () => {});
@@ -83,19 +54,9 @@ async function routeCheckout(page: Page): Promise<void> {
   });
 }
 
-/**
- * The id of the next Checkout session the page is sent to. Not `async`: an
- * `async` function that returns this promise waits for it to settle, and it
- * settles only once the page reaches Checkout.
- */
 const nextCheckout = (page: Page): Promise<string> =>
   new Promise<string>((resolveSession) => checkoutWaiters.set(page, resolveSession));
 
-/**
- * Opens the wedding's Upgrade dialog for Gold from a locked module on the
- * rail, and presses "Continue to payment". Resolves with the Checkout session
- * the browser was sent to; the page is left on the stand-in's checkout page.
- */
 async function openCheckout(
   flow: Flow,
   page: Page,
@@ -108,8 +69,6 @@ async function openCheckout(
       (res) =>
         res.url() === `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/upgrade/catalogue`,
     );
-    // A new document: from the portal itself, a change of the hash alone
-    // leaves it on the wedding it was showing.
     await page.goto("about:blank");
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/overview`);
     await expect(page.getByRole("button", { name: "Switch wedding" })).toContainText(name);
@@ -131,7 +90,6 @@ async function openCheckout(
   });
 }
 
-/** The buyer pays at the stand-in; answers what Stripe would send cire-api. */
 async function pay(sessionId: string): Promise<PaidCheckout> {
   const response = await fetch(`${ORIGINS.stripe}/__e2e/stripe/checkout/${sessionId}/pay`, {
     method: "POST",
@@ -140,7 +98,6 @@ async function pay(sessionId: string): Promise<PaidCheckout> {
   return (await response.json()) as PaidCheckout;
 }
 
-/** Delivers the signed event to cire-api's platform webhook, as Stripe does. */
 async function deliver(
   flow: Flow,
   paid: PaidCheckout,

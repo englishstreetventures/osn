@@ -66,16 +66,12 @@ export function Lab() {
     return list.find((entry) => entry.id === hash()) ?? list[0];
   });
 
-  // A bare load, or a hash pointing at a story that has since been renamed,
-  // lands on the first story — and the URL is corrected to say so.
   createEffect(() => {
     const entry = current();
     if (entry && hash() !== entry.id) selectStory(entry.id);
   });
 
   const [args, setArgs] = createStore<StoryArgs>({});
-  // Swapping stories has to clear the previous story's keys as well as add
-  // the new ones, so this rewrites the object rather than merging into it.
   const resetArgs = () => {
     const defaults = { ...current()?.story.args };
     setArgs(
@@ -109,22 +105,11 @@ export function Lab() {
     return [...map.entries()];
   });
 
-  // Arrow keys step through the flat list, but only when the focus is not in
-  // a control — otherwise a number input becomes unusable.
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    // A story that owns the arrows has already said so. `@shared/sortable`'s
-    // grip moves a row on Arrow Up/Down and calls `preventDefault()`; this
-    // listener is on `window`, so it runs after Solid's delegated handler on
-    // `document` and sees that flag. Without this check the lab stepped to the
-    // NEXT STORY on every attempted row move, which made the keyboard half of
-    // that package — the half with no other way to be exercised — untestable
-    // here. Any story that handles the arrows itself gets the same protection.
     if (event.defaultPrevented) return;
     const target = event.target as HTMLElement | null;
     if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-    // A CSS3D story renders live, editable DOM inside the preview; stepping
-    // the story list out from under someone mid-edit is the same papercut.
     if (target?.isContentEditable) return;
     const list = entries();
     const index = list.findIndex((entry) => entry.id === current()?.id);
@@ -137,9 +122,6 @@ export function Lab() {
   window.addEventListener("keydown", onKeyDown);
   onCleanup(() => window.removeEventListener("keydown", onKeyDown));
 
-  // Identity changes on every recompute, so a keyed <Show> tears the story
-  // down and builds it again — which is what "remount" has to mean for a
-  // canvas holding a WebGL context.
   const previewKey = createMemo(() => {
     const entry = current();
     nonce();

@@ -117,7 +117,6 @@ export async function checkCommittedConfigs(): Promise<readonly Finding[]> {
   ];
 }
 
-/** One line of output. A CLI's own output, not a log record, so no logger. */
 function say(stream: NodeJS.WriteStream, line: string): void {
   stream.write(`${line}\n`);
 }

@@ -3,8 +3,6 @@ import type { EngineInterface, Register } from "claude-code";
 
 import type { Effort, EffortLevel } from "../types";
 
-// One colour per model family, matched against the model id or alias that
-// `/model` shows.
 export const FAMILIES = [
   { match: /fable/i, name: "Fable", color: "#3B82F6" },
   { match: /opus/i, name: "Opus", color: "#D9481C" },
@@ -16,9 +14,7 @@ export const familyOf = (model: string) => FAMILIES.find((f) => f.match.test(mod
 
 const LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
 
-// The main thread's last request: its model and effort level. Held by the
-// host for the session so a hot reload keeps it; a value stored under another
-// tag reads as absent.
+// WARNING: the host keeps this atom across a hot reload, so a change to its value's fields needs a new shape tag.
 // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- `shape` is the engine's own name for an atom's tag
 const effort = atom({ plugin: "prompt-row", key: "effort" } as const, null, { shape: "effort-1" });
 
@@ -26,21 +22,14 @@ const BAR_CELLS = 10;
 
 const currentFamily = async ($: EngineInterface) => familyOf(await $.session.model());
 
-// A text with its control characters removed. Another plugin can rewrite
-// every text the row draws, and the engine refuses a tree holding one, which
-// would lose the whole row.
 // oxlint-disable-next-line no-control-regex -- the point is to remove them
 const printable = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
 
-// The session's id, which `claude --resume` takes; null when the read is
-// refused.
 const sessionIdOf = async ($: EngineInterface) => {
   const id = await $.session.id().catch(() => null);
   return id === null ? null : printable(id) || null;
 };
 
-// The context window's fill as a whole percentage, null before the first
-// reading of the live window or when the read is refused.
 const percentOf = async ($: EngineInterface) => {
   const usage = await $.session.usage().catch(() => null);
   return usage?.context.percent ?? null;
@@ -51,23 +40,15 @@ const levelOf = (value: unknown): EffortLevel | null =>
 
 const redraw = ($: EngineInterface) => $.ui.invalidate("ui.render");
 
-// Keeps the main thread's model and level, writing only when either changed;
-// a failed read or write leaves the row without the level.
 const record = async ($: EngineInterface, seen: Effort) => {
   try {
     const held = await read($, effort);
     if (held?.model !== seen.model || held.level !== seen.level) {
       await update($, effort, () => seen);
     }
-  } catch {
-    // The level goes undrawn until the next request records it.
-  }
+  } catch {}
 };
 
-// The parts of the engine's hint text, which arrives as one string read the
-// way a screen reader reads it: the agents count, and what is left once the
-// permission mode's key hint is dropped. The terminal draws the mode's pill
-// itself, ahead of the row.
 const AGENTS = /←\s*\d+\s+agents?/;
 const KEY_HINT = /\(shift\+tab to cycle\)/i;
 
@@ -85,8 +66,6 @@ const hintParts = (raw: string) => {
 };
 
 export const register: Register = (on) => {
-  // A model switch redraws the tags; a new prompt catches any switch made
-  // some other way.
   on("config.set", { key: "model" }, async ($, e, next) => {
     const set = await next(e);
     redraw($);
@@ -98,15 +77,12 @@ export const register: Register = (on) => {
     return next(e);
   });
 
-  // A /clear, /resume or logout ends the session; the process may go on
-  // under another id, with no `session.start`.
   on("session.end", async ($, e, next) => {
     const ended = await next(e);
     redraw($);
     return ended;
   });
 
-  // A compaction empties the reading until the next response.
   on("session.compact", async ($, e, next) => {
     const compacted = await next(e);
     redraw($);
@@ -119,11 +95,6 @@ export const register: Register = (on) => {
     return measured;
   });
 
-  // Every model request, main and subagent, passes through untouched, and the
-  // hook waits on nothing of its own: a main-thread request's model and level
-  // are recorded beside it, never ahead of it, so a slow or failing state
-  // call costs the row its level and never holds the request. After the
-  // response, the row is drawn again for the new reading.
   on("turn.step", async function* ($, e, next) {
     const isMain = e.agentId === undefined;
     if (isMain) void record($, { model: e.model, level: levelOf(e.effort) });
@@ -132,11 +103,6 @@ export const register: Register = (on) => {
     return result;
   });
 
-  // One row, drawn by the mod in place of the engine's hint text: the agents
-  // count, the model's tag with its effort level, the context bar, the
-  // session id, then whatever else the hint held. The engine's own line is a
-  // block, so drawing beside it would put the mod's parts on a row of their
-  // own.
   on("ui.render", { component: "PromptHint" }, async ($, e) => {
     const [family, session, percent, held] = await Promise.all([
       currentFamily($),
@@ -147,8 +113,6 @@ export const register: Register = (on) => {
     const { agents, rest } = hintParts(e.props.hint);
     const level =
       family && held && familyOf(held.model)?.name === family.name ? levelOf(held.level) : null;
-    // A reading outside 0..100 fills the bar to an end rather than throwing,
-    // which would lose the whole row.
     const full = Math.min(BAR_CELLS, Math.max(0, Math.floor((percent ?? 0) / 10)));
     const cells = "▰".repeat(full) + "▱".repeat(BAR_CELLS - full);
 

@@ -1,25 +1,4 @@
 #!/usr/bin/env bun
-/**
- * CI guard: fail if a `playwright`, `@playwright/test`, `vitest` or
- * `@vitest/*` specifier in any workspace is not an exact version, or differs
- * from the others in its group.
- *
- * Two groups, each held to one version across the repo:
- *
- *   - Playwright: `playwright` and `@playwright/test`. Each Playwright version
- *     wants its own Chromium build, and the browser-test and E2E jobs share one
- *     browser cache key, so two versions leave one job downloading its build on
- *     every run.
- *   - Vitest: `vitest` and every `@vitest/*` package. `@vitest/browser`,
- *     `@vitest/browser-playwright` and `@vitest/ui` each name an exact
- *     `vitest` as a peer, so a caret range that resolves a newer `vitest`
- *     breaks them.
- *
- * Checked in `dependencies`, `devDependencies` and `optionalDependencies` of
- * the root `package.json` and of every workspace. Workspaces are the root's
- * `workspaces` patterns, each expanded to the directories holding a
- * `package.json`.
- */
 
 import { join } from "node:path";
 
@@ -85,7 +64,6 @@ export function checkPlaywrightPins(manifests: readonly Manifest[]): readonly Fi
     const exact = pins.filter((pin) => EXACT_VERSION.test(pin.specifier));
     const versions = [...new Set(exact.map((pin) => pin.specifier))];
     if (versions.length > 1) {
-      // The most common version is the one the repo means; the rest drifted.
       const counts = new Map(
         versions.map((v) => [v, exact.filter((p) => p.specifier === v).length]),
       );
@@ -108,8 +86,6 @@ const err = (line: string): void => void process.stderr.write(`${line}\n`);
 const out = (line: string): void => void process.stdout.write(`${line}\n`);
 
 if (import.meta.main) {
-  // Test-only override, the same idiom as check-tests-outside-src.ts. `||`, so
-  // an empty value falls back to the repository root.
   const root = Bun.env.PLAYWRIGHT_PINS_ROOT || join(import.meta.dir, "..");
 
   const rootJson: unknown = await Bun.file(join(root, "package.json")).json();

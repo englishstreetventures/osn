@@ -451,7 +451,7 @@
           "shared/realtime/tests/d1/hub.test.ts": 14,
           "shared/ui/tests/orb.browser.test.tsx": 1,
           "tools/e2e/tests/fixtures.test.ts": 2,
-          "tools/lab/tests/stories.test.tsx": 1,
+          "tools/lab/tests/stories.dom.test.tsx": 1,
           "tools/oxlint/house/tests/no-literal-motion.test.ts": 3,
           "tools/oxlint/house/tests/no-module-scope-process-env.test.ts": 3,
           "tools/oxlint/house/tests/no-unbounded-in-array.test.ts": 2,

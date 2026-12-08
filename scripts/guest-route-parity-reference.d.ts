@@ -1,7 +1,3 @@
-// Types for scripts/guest-route-parity-reference.js, which stays JavaScript
-// because it runs on Node: scripts/tsconfig.json type-checks only `.ts`
-// files, and the tests and scripts/guest-route-parity.ts import it under Bun.
-
 /** Whether the Worker's own request to cire-api carried a user agent: `present` or `absent`. */
 export declare const WORKER_UA_HEADER: "x-parity-worker-ua";
 

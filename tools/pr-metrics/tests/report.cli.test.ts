@@ -1,21 +1,3 @@
-// `report.ts` as its own entry point, which is the only way to reach the
-// `import.meta.main` block.
-//
-// That block holds the line this file exists for:
-//
-//     const { defaultMetricsDir } = require("./index.ts") as typeof import("./index.ts");
-//
-// `index.ts` reads `node:fs` at module scope, and `@tools/metrics` imports
-// `report.ts` into a browser, so the import had to become lazy. Nothing else
-// tests it: `report.test.ts` imports `report.ts`'s named exports as a library,
-// which never sets `import.meta.main`. A wrong path, a renamed export, or a
-// future edit dropping `defaultMetricsDir` from `index.ts` would type-check and
-// then fail the first time somebody ran the CLI by hand.
-//
-// Subprocess rather than import, for that reason — the same seam
-// `pr-metrics.cli.test.ts` and `backfill.test.ts` use for their own entry
-// points.
-
 import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -128,9 +110,6 @@ test("the report CLI runs end to end over a directory of cards", async () => {
   }
 });
 
-// The `--dir` path above never calls `defaultMetricsDir`, so it would still pass
-// if the lazy require resolved nothing. Omitting `--dir` is what forces the
-// required binding to be called.
 test("the report CLI resolves its default directory through the lazy require", async () => {
   const { code, stdout } = await runReport(["--coverage", "--json"]);
 

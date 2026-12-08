@@ -61,8 +61,6 @@ export function Chart(props: ChartProps) {
     const theme = readTheme(host);
     const node = Plot.plot({
       width: w,
-      // Explicit, not inherited: Plot's own default is a white figure with
-      // black text, and it sets both inline.
       style: { background: "transparent", color: theme.ink },
       ...props.options(w, theme),
     });
@@ -70,9 +68,5 @@ export function Chart(props: ChartProps) {
     onCleanup(() => node.remove());
   });
 
-  // `min-w-0` lets the host shrink inside a flex/grid parent, so the observed
-  // width is the real one and the figure is drawn to fit rather than overflow.
-  // `overflow-x-auto` is the repo's rule for anything wide: it scrolls in its
-  // own box, never the page.
   return <div ref={host} class="w-full min-w-0 overflow-x-auto" />;
 }

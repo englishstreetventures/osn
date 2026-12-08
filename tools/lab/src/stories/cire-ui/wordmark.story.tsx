@@ -15,16 +15,11 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/**
- * The portals' motion clock, which `cireStyle` leaves out: the wash fades on
- * `--dur-fast` and `--ease-out` (`cire/host/src/styles/global.css`).
- */
 const PORTAL_MOTION: JSX.CSSProperties = {
   "--dur-fast": "120ms",
   "--ease-out": "cubic-bezier(0.23, 1, 0.32, 1)",
 };
 
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div
@@ -53,11 +48,6 @@ interface ThemeArgs extends StoryArgs {
 
 const themeControl = { cireTheme: { kind: "select" as const, options: THEME_OPTIONS } };
 
-/**
- * The host top bar's left end, as `TopBar.tsx` lays it out: a hairline-bottomed
- * row, `gap-2`, the mark, a 1px divider, the section's label. The 16px padding
- * stands in for the page frame's gutter.
- */
 function Bar(props: { mark: JSX.Element; class?: string; ref?: (el: HTMLDivElement) => void }) {
   return (
     <div
@@ -73,7 +63,6 @@ function Bar(props: { mark: JSX.Element; class?: string; ref?: (el: HTMLDivEleme
   );
 }
 
-/** The mark at rest in its bar, with the star's painted ink. */
 function AtRestBar() {
   let row: HTMLDivElement | undefined;
   const star = () => row?.querySelector("button > span") ?? undefined;
@@ -123,7 +112,6 @@ export const AtRest: Story<ThemeArgs> = {
   ),
 };
 
-/** The mark live: point at it for the wash, Tab to it for the ring and its gap. */
 function LiveBar() {
   let row: HTMLDivElement | undefined;
   const [gap, setGap] = createSignal("Tab to the mark to measure its ring");
@@ -192,7 +180,6 @@ export const States: Story<ThemeArgs> = {
   ),
 };
 
-/** The boot bar's still copy over the real bar, with both left edges. */
 function Overlay() {
   let real: HTMLDivElement | undefined;
   let boot: HTMLDivElement | undefined;

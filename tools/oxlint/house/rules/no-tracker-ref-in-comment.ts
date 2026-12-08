@@ -1,45 +1,17 @@
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree } from "@oxlint/plugins";
 
-/**
- * Standards that number their clauses the way an internal plan numbers its
- * phases. A citation to one of these is a stable external reference and the
- * kind of pointer this rule exists to encourage, so it is not a match.
- */
 const normativeCitation = /\b(?:Copenhagen Book|RFC|NIST|OWASP|WCAG|ISO|FIPS|SP)\s*$/;
 
 type CommentPattern = {
   readonly messageId: "trackerRef" | "findingId" | "phaseCode" | "narrativePhrase";
   readonly regex: RegExp;
-  /** Given the comment's text and a match offset, whether to let the match pass. */
   readonly skip?: (value: string, index: number) => boolean;
 };
 
-/**
- * The reference shapes that rot, each reported under its own message.
- *
- * `createOnce` builds the visitor once and reuses it for every file, so nothing
- * here may hold per-file state. `matchAll` clones the regex rather than
- * advancing `lastIndex` on the shared object, which is what keeps these safe to
- * hoist to module scope.
- */
 const patterns: readonly CommentPattern[] = [
-  // Both the `osn-` prefix and the space before `#` are optional, because the
-  // repo writes this reference all four ways and every one of them is the same
-  // private-issue disclosure. Each variant was found live only after the
-  // narrower pattern had already shipped and been declared clean, so the
-  // pattern covers the shape rather than the spellings one audit sampled.
-  //
-  // A BARE `#N` is deliberately still not matched: that is an ordinary public
-  // cross-reference, and flagging it would fire on healthy comments. Dropping
-  // only the `tracker` from a reference therefore silences the rule while
-  // leaving a number that now resolves to an unrelated public issue — so a
-  // rewrite removes the whole reference, never just its prefix.
   { messageId: "trackerRef", regex: /\b(?:osn-)?tracker[ \t]*#\d+/gi },
   { messageId: "findingId", regex: /\b[CDGPSTU]-[A-Z]\d+\b/g },
-  // The lookbehind rejects a hyphen as well as a word character. A finding tag
-  // used as a label ends in a colon too, and without that its own tail would
-  // report a second time as a plan code that was never there.
   {
     messageId: "phaseCode",
     regex: /(?<![-\w])[A-Z]\d+:/g,
@@ -51,13 +23,10 @@ const patterns: readonly CommentPattern[] = [
   },
 ];
 
-/** Where a match inside a comment's text sits in the file's own coordinates. */
 function locateMatch(comment: ESTree.Comment, index: number, length: number) {
   const before = comment.value.slice(0, index);
   const lastBreak = before.lastIndexOf("\n");
   const line = comment.loc.start.line + before.split("\n").length - 1;
-  // `value` excludes the two-character opening marker that `loc.start` counts,
-  // so only a match on the comment's own first line has to add it back.
   const column = lastBreak === -1 ? comment.loc.start.column + 2 + index : index - lastBreak - 1;
   return { start: { line, column }, end: { line, column: column + length } };
 }

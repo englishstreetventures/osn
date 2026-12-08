@@ -1,10 +1,3 @@
-// The counting half of scripts/comment-delta.ts, exercised against literal
-// diff text so no repository state is involved. The CLI half is a `git diff`
-// and two `console.log`s, which is why only the counter is exported.
-//
-// No `bun install`: this imports `bun:test` and the script under test, matching
-// every other file under scripts/.
-
 import { expect, test } from "bun:test";
 
 import { countCommentDelta, isCommentLine } from "../comment-delta";
@@ -15,8 +8,6 @@ test("classifies the three comment openers and nothing else", () => {
   expect(isCommentLine(" * continuation")).toBe(true);
   expect(isCommentLine("const x = 1;")).toBe(false);
   expect(isCommentLine("")).toBe(false);
-  // `*` as a bare operator or a glob in a string is not comment text, but a
-  // line-oriented check cannot tell — documented as accepted imprecision.
   expect(isCommentLine("  * 2;")).toBe(true);
 });
 

@@ -16,7 +16,6 @@ function themesFor(choice: ThemeChoice): CireTheme[] {
   return choice === "both" ? ["dark", "light"] : [choice];
 }
 
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div
@@ -50,7 +49,6 @@ const TONE_USE = {
   muted: "Neutral grey: a label over a figure, a group of fields.",
 } satisfies Record<EyebrowTone, string>;
 
-/** One eyebrow over the line it leads, captioned with what the browser painted. */
 function Measured(props: { tone: EyebrowTone }) {
   let wrap: HTMLDivElement | undefined;
   return (

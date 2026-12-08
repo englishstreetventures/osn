@@ -1,29 +1,3 @@
-/**
- * A guest removes the links between their Musubi account and cire's guest
- * seats, keeps their Musubi account and everything they host, while another
- * person linked to a seat of the same household comes through untouched.
- *
- * `CIRE_GUEST_REMOVAL_PERSON` is seeded in osn-api: an account signed in to
- * Musubi with a passkey the page's virtual authenticator holds. The flow
- * writes its cire rows: an organiser session (so it spends none of the run's
- * sign-in windows), a wedding the person owns, and a wedding where one
- * household holds two seats, the person's and a bystander's, each linked to
- * its account and each with a reply sent signed in. The E2E stack runs with
- * `cire.account-linking` off, so no page draws the link box; the rows are
- * written as a link and a signed-in reply leave them. It reaches osn-api from
- * `CIRE_GUEST_REMOVAL_ADDRESS`, so its grants and step-up spend their own
- * windows.
- *
- * On cire's "Remove my Cire data", the guest part lists the invited wedding
- * before the host part. The person confirms on Musubi from the guest part,
- * with the passkey, comes back and removes their guest links. Their link is
- * gone and their reply has lost its "signed in" mark, while the reply itself,
- * the bystander's link and mark, the wedding they host, their cire session and
- * their Musubi account all stay. The host part asks for a fresh confirmation:
- * the one the guest removal spent arms nothing else. Screenshots of the screen
- * before and after are the artifacts.
- */
-
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
 
@@ -47,12 +21,6 @@ import {
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 
-/**
- * The cire rows the flow starts from: the person's organiser session (the
- * token's SHA-256, as cire's sign-in leaves it), the wedding they own, and
- * the invited wedding's one household, whose two seats each hold a link and a
- * reply sent signed in.
- */
 function writeCireRows() {
   const now = Math.floor(Date.now() / 1000);
   const { invited, bystander } = P;
@@ -164,7 +132,6 @@ const replyOf = (seat: string) =>
     seat,
   );
 
-/** The whole page, without the dev toolbar the E2E stack's Astro draws over it. */
 async function shot(page: Page, name: string): Promise<void> {
   await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   await page.screenshot({
@@ -175,7 +142,6 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 test("cire-guest-remove-data", async ({ page, context, flow }) => {
-  // A step-up and the removal.
   test.slow();
   await callOsnApiFrom(context, CIRE_GUEST_REMOVAL_ADDRESS);
   const authenticator = await addVirtualAuthenticator(page);
@@ -216,7 +182,6 @@ test("cire-guest-remove-data", async ({ page, context, flow }) => {
     ).toBeVisible();
     await expect(guestPart.getByText(P.invited.name, { exact: true })).toBeVisible();
     await shot(page, "before.png");
-    // Headings in page order: the guest part comes before the host part.
     return page.getByRole("heading", { level: 3 }).allTextContents();
   });
   flow.check(

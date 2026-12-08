@@ -1,14 +1,3 @@
-// A subagent's own `gitBranch` is fixed to whatever its parent's was at the
-// moment of dispatch and never re-derived afterward, so a subagent working in
-// a task worktree records the branch its PARENT started on. These tests cover
-// the resolver that reads the branch back out of the dispatch prompt instead
-// (`resolveDispatchBranch`), and its main-thread counterpart
-// (`resolveSessionBranch`) for a session that never itself leaves `main/`
-// because it only dispatches.
-//
-// They live in their own file rather than at the end of `pr-metrics.test.ts`
-// because #931 appends there; a separate file has no conflict to resolve.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -24,15 +13,12 @@ import {
   unattributedSubagentFiles,
 } from "../index";
 
-/** A sessions tree shaped like `~/.claude/projects`. Returns the root. */
 async function tree(): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "pr-metrics-dispatch-"));
   await mkdir(join(dir, "proj/sess-1/subagents"), { recursive: true });
   return dir;
 }
 
-/** The parent's assistant record carrying the dispatch. The tool is named
- * `Agent` in real transcripts — never `Task`. */
 function dispatch(toolUseId: string, prompt: string, gitBranch = "main"): string {
   return JSON.stringify({
     type: "assistant",
@@ -46,9 +32,6 @@ function dispatch(toolUseId: string, prompt: string, gitBranch = "main"): string
   });
 }
 
-/** A main-thread assistant record running a Bash command — the shape
- * `resolveSessionBranch` scans for a `worktree add … -b <branch>` or
- * `checkout -B <branch>` command. */
 function bashRecord(command: string, gitBranch = "main", requestId?: string): string {
   return JSON.stringify({
     type: "assistant",
@@ -65,7 +48,6 @@ function bashRecord(command: string, gitBranch = "main", requestId?: string): st
   });
 }
 
-/** A plain main-thread text record — no tool call, just spend. */
 function textRecord(gitBranch = "main", requestId?: string, outputTokens = 5): string {
   return JSON.stringify({
     type: "assistant",
@@ -78,9 +60,6 @@ function textRecord(gitBranch = "main", requestId?: string, outputTokens = 5): s
   });
 }
 
-// 79 of this machine's 363 subagent transcripts are `spawnDepth: 2`, and every
-// one of their parents is a sibling `subagents/*.jsonl` rather than the session
-// file. Searching only the session file finds nothing for 8.3% of subagent spend.
 test("finds the dispatch in a sibling subagent transcript, not just the session file", async () => {
   const dir = await tree();
   try {
@@ -90,8 +69,6 @@ test("finds the dispatch in a sibling subagent transcript, not just the session 
       `${dispatch("toolu_parent", "TASK-BRANCH: feat/x\n\nOuter.")}\n`,
     );
 
-    // The depth-1 agent dispatches the depth-2 one; its transcript holds the
-    // `tool_use`, and it carries a marker of its own.
     await writeFile(
       join(dir, "proj/sess-1/subagents/agent-parent.jsonl"),
       `${dispatch("toolu_child", "TASK-BRANCH: feat/x\n\nInner.")}\n`,
@@ -111,11 +88,6 @@ test("finds the dispatch in a sibling subagent transcript, not just the session 
   }
 });
 
-// The depth-2 prompts are written by `stress-plan`, `prep-pr` and
-// `superpowers:subagent-driven-development` — the last a plugin nobody in this
-// repository can edit — so requiring a marker on every dispatch would lose
-// their spend for good. A child with no marker inherits the branch of whatever
-// dispatched it.
 test("a child with no marker inherits the branch of the transcript that dispatched it", async () => {
   const dir = await tree();
   try {
@@ -129,7 +101,6 @@ test("a child with no marker inherits the branch of the transcript that dispatch
       join(dir, "proj/sess-1/subagents/agent-parent.meta.json"),
       JSON.stringify({ toolUseId: "toolu_parent", spawnDepth: 1 }),
     );
-    // No marker in the inner dispatch — this is the real shape.
     await writeFile(
       join(dir, "proj/sess-1/subagents/agent-parent.jsonl"),
       `${dispatch("toolu_child", "Attack the plan at NEW-FEAT.md. Report findings.")}\n`,
@@ -172,8 +143,6 @@ test("returns null when no marker appears anywhere in the chain", async () => {
   }
 });
 
-// `backfill.ts` had its own reader grouping on `gitBranch`, so a backfilled card
-// and a live card disagreed on the same branch. Both now go through this.
 test("recordsByBranch groups a marker-resolved subagent file under the marked branch", async () => {
   const dir = await tree();
   try {
@@ -200,16 +169,12 @@ test("recordsByBranch groups a marker-resolved subagent file under the marked br
     const byBranch = recordsByBranch(dir);
 
     expect(byBranch.get("feat/x")).toHaveLength(1);
-    // `main` is not a task branch and never gets a card.
     expect(byBranch.has("main")).toBe(false);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-// Nothing enforces the marker — it is a line a skill tells an agent to write.
-// So a forgotten one has to be visible, or it silently reproduces the bug this
-// whole change exists to fix.
 test("counts subagent files that resolve to nothing under a main or HEAD session", async () => {
   const dir = await tree();
   try {
@@ -254,13 +219,6 @@ test("a resolved subagent file is not counted as unattributed", async () => {
   }
 });
 
-// The exclusion is the only thing keeping one branch's delegated spend
-// off another branch's card, and a positive-only suite cannot see it: with the
-// guard deleted every test above still passed, while every marked transcript
-// would land on every card. Its subagent lines are stamped `main` and name
-// `feat/x` nowhere, so it also fails if the cheap `line.includes(branch)`
-// reject drops them before the parse, or if the equality after it compares the
-// stamped branch rather than the resolved one.
 test("readRecordsForBranch excludes a subagent marked for a different branch", async () => {
   const dir = await tree();
   try {
@@ -292,8 +250,6 @@ test("readRecordsForBranch excludes a subagent marked for a different branch", a
       );
     }
 
-    // An equality, not an absence: this fails whether feat/y leaks in or
-    // feat/x drops out.
     const output = readRecordsForBranch(dir, "feat/x").map(
       (r) => r.message?.usage?.output_tokens ?? 0,
     );
@@ -306,20 +262,15 @@ test("readRecordsForBranch excludes a subagent marked for a different branch", a
   }
 });
 
-// The third arm of the warning's condition: an unmarked subagent whose
-// own gitBranch is already a real task branch is fine, and counting it would
-// make the warning cry wolf on a healthy run.
 test("unattributedSubagentFiles ignores an unmarked subagent already on a task branch", async () => {
   const dir = await tree();
   try {
-    // No meta file at all, so the resolver returns null.
     await writeFile(
       join(dir, "proj/sess-1/subagents/agent-fine.jsonl"),
       `${JSON.stringify({ type: "assistant", gitBranch: "feat/already-right", isSidechain: true })}\n`,
     );
     expect(unattributedSubagentFiles(dir)).toBe(0);
 
-    // A record with no branch at all is the other arm, and does count.
     await writeFile(
       join(dir, "proj/sess-1/subagents/agent-nobranch.jsonl"),
       `${JSON.stringify({ type: "assistant", isSidechain: true })}\n`,
@@ -330,9 +281,6 @@ test("unattributedSubagentFiles ignores an unmarked subagent already on a task b
   }
 });
 
-// Both readers call the resolver on every subagent file they see, so one
-// bad sidecar escaping the catch would abort the whole card rather than
-// degrade it.
 test("resolveDispatchBranch survives a missing, empty or unparseable sidecar", async () => {
   const dir = await tree();
   try {
@@ -355,9 +303,6 @@ test("resolveDispatchBranch survives a missing, empty or unparseable sidecar", a
   }
 });
 
-// `parentCandidates` returns every sibling, so two files each
-// naming the other's tool_use id recurse until the guard stops them. This test
-// fails by hanging or overflowing the stack, not by asserting.
 test("resolveDispatchBranch terminates when two siblings dispatch each other", async () => {
   const dir = await tree();
   try {
@@ -375,10 +320,6 @@ test("resolveDispatchBranch terminates when two siblings dispatch each other", a
   }
 });
 
-// `uuid` is what a cross-file duplicate repeats, on the assistant side
-// and on the `user` and queued records `user_turns` and `corrective_turns` are
-// counted from alike. If the dedupe never fires those numbers double on a
-// duplicated conversation.
 test("a record present in two files is dropped on its uuid, assistant or user", async () => {
   const dir = await tree();
   try {
@@ -395,18 +336,12 @@ test("a record present in two files is dropped on its uuid, assistant or user", 
     await writeFile(join(dir, "proj/sess-1.jsonl"), [assistant, user, other].join("\n"));
     await writeFile(join(dir, "proj/sess-2.jsonl"), [assistant, user].join("\n"));
 
-    // One assistant, one deduped user, one near-neighbour that must survive —
-    // deduping and dropping look the same from a single length assertion.
     expect(readRecordsForBranch(dir, "feat/x")).toHaveLength(3);
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
 });
 
-// One API response reaches the transcript as several records — a thinking
-// block, a text block, one per `tool_use` — sharing a `requestId` and each
-// carrying its own `uuid`. Keying the dedupe on `requestId` kept the first and
-// threw the rest away, which is every tool call the response made bar one.
 test("the blocks of one split response all survive the dedupe", async () => {
   const dir = await tree();
   try {
@@ -434,8 +369,6 @@ test("the blocks of one split response all survive the dedupe", async () => {
   }
 });
 
-// `backfill` reads through `recordsByBranch`, so an un-deduped pass here
-// is the live-card/backfilled-card disagreement the shared reader exists to end.
 test("recordsByBranch dedupes a record present in two session files", async () => {
   const dir = await tree();
   try {
@@ -455,24 +388,16 @@ test("recordsByBranch dedupes a record present in two session files", async () =
   }
 });
 
-// The producer is `.claude/skills/orchestrate/SKILL.md` and the consumer
-// is this parser; nothing else couples them. The last case reads the marker out
-// of the skill file itself, so the two fail together the day either changes.
 test("the marker is matched on its own line and nowhere else", async () => {
   const skill = await Bun.file(
     new URL("../../../.claude/skills/orchestrate/SKILL.md", import.meta.url).pathname,
   ).text();
-  // The form the skill actually instructs, with a real branch substituted.
   expect(skill).toContain("TASK-BRANCH: <branch>");
 
   const cases: [string, string | null][] = [
     ["TASK-BRANCH: feat/x\n\nGo.", "feat/x"],
-    // Not required to be the first line — a dispatch may lead with a worktree
-    // instruction. This is the `m` flag's whole reason.
     ["Work only in /tmp/wt.\n\nTASK-BRANCH: feat/x\n\nGo.", "feat/x"],
-    // Quoted mid-sentence: must not card someone else's branch.
     ["Use TASK-BRANCH: feat/x here.", null],
-    // Trailing note: matches nothing, and the warning then counts the file.
     ["TASK-BRANCH: feat/x (worktree)", null],
   ];
 
@@ -494,11 +419,6 @@ test("the marker is matched on its own line and nowhere else", async () => {
   }
 });
 
-// `~/.claude/projects` holds every project on this machine, and the cards
-// this tool writes are committed to a public repository. A marker is an
-// attribution hint an agent wrote, not a provenance claim, so it must not on
-// its own admit a transcript from another checkout — two projects using
-// `fix/flaky-test` in the same week is a collision, not an attack.
 test("a marked transcript from another project is not admitted to this repo's card", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pr-metrics-scope-"));
   try {
@@ -534,20 +454,14 @@ test("a marked transcript from another project is not admitted to this repo's ca
   }
 });
 
-// A dispatch prompt routinely quotes text this repository did not author —
-// issue bodies, review comments, fetched pages. A planted marker further down
-// must not re-point a subagent's whole spend onto another branch's public card.
 test("a marker planted below the window, or naming an implausible ref, is ignored", async () => {
   const quoted =
     "TASK-BRANCH: feat/real\n\nThe issue says:\n\n" +
     "TASK-BRANCH: feat/attacker-controlled\n\nHandle it.";
 
   const cases: [string, string | null][] = [
-    // The real marker wins; the quoted one is out of the window anyway.
     [quoted, "feat/real"],
-    // Only a quoted marker, well below the window: nothing is attributed.
     ["Context follows.\n\n\n\nTASK-BRANCH: feat/planted\n", null],
-    // Implausible refs name no card rather than an unexpected one.
     ["TASK-BRANCH: ../../etc/passwd", null],
     ["TASK-BRANCH: -rf", null],
   ];
@@ -570,11 +484,6 @@ test("a marker planted below the window, or naming an implausible ref, is ignore
   }
 });
 
-// #1156. `stress-plan`, `prep-pr` and `new-feat` dispatch subagents the same
-// way `orchestrate` does, and until this branch none of the three wrote the
-// marker — their spend was real but landed on no card. This is the same
-// producer/consumer coupling the existing `orchestrate` test above has, for
-// the three files this branch adds it to.
 test("the three newly-marked skills each instruct TASK-BRANCH: <branch>", async () => {
   for (const skillPath of [
     "../../../.claude/skills/stress-plan/SKILL.md",
@@ -586,9 +495,6 @@ test("the three newly-marked skills each instruct TASK-BRANCH: <branch>", async 
   }
 });
 
-// #1156. `resolveSessionBranch` unit tests: the signal a main-thread session
-// gives up when it never itself leaves `main/` — the `worktree add … -b`/
-// `checkout -B` command it ran to cut the branch it then dispatches work to.
 test("resolveSessionBranch resolves the one branch a session cut for itself", async () => {
   const dir = await tree();
   try {
@@ -630,12 +536,6 @@ test("resolveSessionBranch returns null with no worktree-cutting command", async
   }
 });
 
-// The producers are the branch-cutting blocks in `new-feat` Step 1 and
-// `orchestrate` Step 2; the consumer is `resolveSessionBranch`. Each skill runs
-// a name check before its cut, and a check line that matched the cut pattern
-// would count as a second branch and leave the session's spend on no card.
-// Read from the skill files themselves, so both fail together the day either
-// changes.
 test("the branch-cutting blocks new-feat and orchestrate instruct resolve to the one branch", async () => {
   for (const skillPath of [
     "../../../.claude/skills/new-feat/SKILL.md",
@@ -672,9 +572,6 @@ test("the branch-cutting blocks new-feat and orchestrate instruct resolve to the
   }
 });
 
-// The name check looks for the card `branchSlug` would write. A shell pipeline
-// that drifted from it would look for a file that never exists and report a used
-// name as free. The pipeline is read out of each skill and run as written.
 test("the name check's shell slug names the file branchSlug writes", async () => {
   for (const skillPath of [
     "../../../.claude/skills/new-feat/SKILL.md",
@@ -706,8 +603,6 @@ test("the name check's shell slug names the file branchSlug writes", async () =>
   }
 });
 
-// The `orchestrate` case: a session driving several tasks cuts more than one
-// branch, and resolving to either would misattribute the other's work.
 test("resolveSessionBranch returns null when the session cuts more than one branch", async () => {
   const dir = await tree();
   try {
@@ -738,7 +633,6 @@ test("resolveSessionBranch does not count main or HEAD as a cut branch", async (
       ].join("\n"),
     );
 
-    // One real cut plus a `main` checkout — still resolves to the one real branch.
     expect(resolveSessionBranch(file)).toBe("feat/x");
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -760,10 +654,6 @@ test("resolveSessionBranch rejects an implausible captured ref", async () => {
   }
 });
 
-// #1156, gap 1. The motivating shape: a session that cuts a worktree and then
-// only dispatches subagents into it, so every one of its own records stays
-// stamped `main` — `readRecordsForBranch`/`recordsByBranch` must still
-// attribute them via `resolveSessionBranch`.
 test("readRecordsForBranch attributes a main-stamped session that cut exactly one branch", async () => {
   const dir = await tree();
   try {
@@ -782,7 +672,6 @@ test("readRecordsForBranch attributes a main-stamped session that cut exactly on
     const records = readRecordsForBranch(dir, "feat/x");
     expect(records.map((r) => r.requestId).toSorted()).toEqual(["req-cut", "req-later"]);
 
-    // `main` itself never gets a card, regardless of the fallback.
     expect(recordsByBranch(dir).has("main")).toBe(false);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -817,9 +706,6 @@ test("recordsByBranch attributes a main-stamped session that cut exactly one bra
   }
 });
 
-// A record that already carries a real, different branch is never
-// reattributed by the session fallback, even in a session that also cut the
-// target branch.
 test("the session fallback never overrides a record's own real, different branch", async () => {
   const dir = await tree();
   try {
@@ -844,10 +730,6 @@ test("the session fallback never overrides a record's own real, different branch
   }
 });
 
-// #1156, gap 2's retroactive close (finding 8). An unmarked subagent dispatch
-// whose parent is the session file itself — not another subagent — resolves
-// through the same single-branch-cut signal, so a transcript already on disk
-// with no `TASK-BRANCH:` line is no longer stuck unattributed forever.
 test("resolveDispatchBranch falls back to the session's own cut branch when the parent has no marker", async () => {
   const dir = await tree();
   try {
@@ -901,15 +783,6 @@ test("resolveDispatchBranch does not fall back to an ambiguous (multi-branch) se
   }
 });
 
-// A session that starts in `main/` or the bare-repo root and then enters a
-// worktree with the `EnterWorktree` tool runs no `git worktree add`, so the
-// Bash scan above finds nothing and every record before the move — the
-// opening request and the work that led to the branch — lands on no card.
-// Claude Code writes a `worktree-state` record naming the branch it entered;
-// that record is the signal. `+` is in the fixture on purpose: a worktree
-// name `feat/x` becomes the branch `worktree-feat+x`. The two shapes are the
-// ones Claude Code writes: a worktree the session made names the commit it
-// was made from; one it only entered says `enteredExisting: true`.
 function worktreeState(branch: string, { existing = false } = {}): string {
   return JSON.stringify({
     type: "worktree-state",
@@ -943,9 +816,6 @@ function stampedRecord(gitBranch: string, requestId: string, timestamp: string):
   });
 }
 
-// A session that steps into a worktree another session made — a review, or
-// an orchestrator checking on a task — did its earlier work for something
-// else. Only the records stamped with that branch are its.
 test("a session that entered a worktree it did not make keeps its earlier records off that branch", async () => {
   const dir = await tree();
   try {
@@ -1031,10 +901,6 @@ test("an EnterWorktree call that failed attributes nothing", async () => {
   }
 });
 
-// Claude Code also writes bookkeeping records into a session file — file
-// history among them — with a timestamp but no session id and no branch. The
-// session fallback must not admit them: each one would count as a session of
-// its own, named "unknown", on the card.
 test("the session fallback admits no record that belongs to no session", async () => {
   const dir = await tree();
   try {
@@ -1065,33 +931,21 @@ test("the session fallback admits no record that belongs to no session", async (
   }
 });
 
-// A Workflow run starts its agents from a script, not from an `Agent` tool
-// call, so a workflow agent's sidecar has no `toolUseId` and no parent
-// `tool_use` holds its prompt. Its marker is in its own transcript, which the
-// builders below copy from a real run, anonymised: the harness's relay of the
-// user's request, then the task the script computed, each under a header line
-// of the harness's own with every relayed line indented by two spaces; then
-// the attachments and request bookkeeping the harness writes; then the agent's
-// first reply.
 const RELAY_HEADER =
   "[Workflow harness — user request] The harness relays, verbatim and indented below, the user request that triggered this workflow run. Where the computed task conflicts with this request, this request wins:";
 const TASK_HEADER =
   "[Workflow harness — computed task] The task text below was computed at runtime by a workflow script. The harness indents every line of it. The computed task text follows:";
 
-/** The harness's relay of the user's request that started the run. */
 function relay(...lines: string[]): string {
   return [RELAY_HEADER, ...lines.map((line) => `  ${line}`)].join("\n");
 }
 
-/** The task text a workflow script computed for one agent, as the harness
- * hands it over. */
 function task(...lines: string[]): string {
   return [TASK_HEADER, ...lines.map((line) => `  ${line}`)].join("\n");
 }
 
 const WORKFLOW_RUN = "proj/sess-1/subagents/workflows/wf_x";
 
-/** Fields every record in a workflow agent's transcript carries. */
 function agentFields(agentId: string, uuid: string, parentUuid: string | null) {
   return {
     parentUuid,
@@ -1109,7 +963,6 @@ function agentFields(agentId: string, uuid: string, parentUuid: string | null) {
   };
 }
 
-/** The sidecar the harness writes beside a workflow agent: no `toolUseId`. */
 const WORKFLOW_META = {
   agentType: "implementer",
   isBuiltIn: false,
@@ -1120,11 +973,6 @@ const WORKFLOW_META = {
   requestNonInteractive: false,
 };
 
-/**
- * One workflow agent's transcript, written to `<dir>/<at>/agent-<id>.jsonl`
- * with its sidecar. `opening` is the user messages the harness opens with, in
- * order; `after` holds raw records that follow the agent's first reply.
- */
 async function workflowAgent(
   dir: string,
   agentId: string,
@@ -1197,7 +1045,6 @@ async function workflowAgent(
   return file;
 }
 
-/** The run's own log, which sits beside its agents. */
 async function workflowJournal(dir: string, agentId: string): Promise<void> {
   await mkdir(join(dir, WORKFLOW_RUN), { recursive: true });
   const records = [
@@ -1211,7 +1058,6 @@ async function workflowJournal(dir: string, agentId: string): Promise<void> {
   );
 }
 
-/** Eight lines of task text that carry no marker. */
 const FILLER = [
   "",
   "Work only in /work/x.",
@@ -1225,25 +1071,18 @@ const FILLER = [
 
 test("a workflow agent's branch comes from the marker in its computed task", async () => {
   const cases: [string, string[], string | null][] = [
-    // The real shape: the relay, then the task with the marker on its line 2.
     ["relay then task", [relay("continue"), task("TASK-BRANCH: feat/x", ...FILLER)], "feat/x"],
-    // The task as the first user message.
     ["task alone", [task("TASK-BRANCH: feat/x", ...FILLER)], "feat/x"],
-    // On line 10 of the prompt the marker is quoted text, not the dispatch.
     ["marker on line 10", [relay("continue"), task(...FILLER, "TASK-BRANCH: feat/x")], null],
-    // Indentation is allowed; any other text before the marker is not.
     ["marker mid-line", [task("Use TASK-BRANCH: feat/x here.")], null],
     ["implausible ref", [task("TASK-BRANCH: ../../etc/passwd")], null],
     ["leading dash", [task("TASK-BRANCH: -rf")], null],
-    // The relay is the same for every agent of a run that drives several
-    // branches, and it can quote whatever the user pasted. It never names one.
     [
       "relay and task disagree",
       [relay("TASK-BRANCH: feat/a"), task("TASK-BRANCH: feat/b")],
       "feat/b",
     ],
     ["only the relay is marked", [relay("TASK-BRANCH: feat/a"), task("Go.", ...FILLER)], null],
-    // Text the harness or a hook adds is not the task either.
     ["a hook's record is marked", [relay("continue"), "TASK-BRANCH: feat/a", task("Go.")], null],
   ];
 
@@ -1259,10 +1098,6 @@ test("a workflow agent's branch comes from the marker in its computed task", asy
   }
 });
 
-// After its first reply an agent's transcript holds tool results and later
-// prompts — fetched pages, issue bodies, command output. A marker there is text
-// nobody here wrote, and must not move the agent's spend onto a public card —
-// not even text shaped like the harness's own task.
 test("a marker after a workflow agent's first reply is ignored", async () => {
   const dir = await tree();
   try {
@@ -1293,12 +1128,9 @@ test("a marker after a workflow agent's first reply is ignored", async () => {
   }
 });
 
-// The indented form is the workflow harness's. Everywhere else the marker is
-// a line an agent wrote, and keeps the column-0 rule.
 test("an indented marker outside a workflow run is ignored", async () => {
   const dir = await tree();
   try {
-    // An `Agent` dispatch.
     await writeFile(
       join(dir, "proj/sess-1.jsonl"),
       `${dispatch("toolu_1", "  TASK-BRANCH: feat/x\n\nGo.")}\n`,
@@ -1310,7 +1142,6 @@ test("an indented marker outside a workflow run is ignored", async () => {
     const dispatched = join(dir, "proj/sess-1/subagents/agent-aaa.jsonl");
     await writeFile(dispatched, `${JSON.stringify({ type: "assistant", isSidechain: true })}\n`);
 
-    // A subagent with no `toolUseId` whose own opening looks like a workflow task.
     const lookalike = await workflowAgent(dir, "bbb", [task("TASK-BRANCH: feat/x")], {
       at: "proj/sess-1/subagents",
       meta: { agentType: "general-purpose", spawnDepth: 1 },
@@ -1323,9 +1154,6 @@ test("an indented marker outside a workflow run is ignored", async () => {
   }
 });
 
-// Where the transcript sits decides the path, not what the sidecar holds: the
-// `Agent` path looks for the dispatch in the session file and the agent's
-// siblings, and a workflow agent's task is in neither.
 test("a workflow agent whose sidecar carries a toolUseId still reads its own task", async () => {
   const dir = await tree();
   try {
@@ -1357,8 +1185,6 @@ test("a workflow agent's spend reaches its branch's card, and the run's journal 
   }
 });
 
-// The journal is the run's log, not a transcript: it has no `gitBranch` and no
-// marker, so counting it would warn about spend that does not exist.
 test("the unattributed count skips a run's journal and keeps an unmarked workflow agent", async () => {
   const dir = await tree();
   try {

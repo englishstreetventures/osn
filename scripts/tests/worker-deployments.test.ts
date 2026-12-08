@@ -1,9 +1,3 @@
-// scripts/worker-deployments.ts runs on each side of a dev stack deploy: its
-// `snapshot` records each Worker's newest deployment before the deploy, and its
-// `compare` tells each smoke step which deployment the deploy made, or that it
-// made none. These drive it with an injected fetch standing in for the
-// Cloudflare API, and real files for the snapshot and $GITHUB_OUTPUT.
-
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -30,7 +24,6 @@ const domainList = (worker: string, ...hosts: string[]) =>
     result: hosts.map((hostname) => ({ hostname, service: worker, zone_name: "x" })),
   });
 
-// Deployment ids in the form the Cloudflare deployments API returns them.
 const DEP_NEW = "0c9e2f4a-7b1d-4e3a-8c5f-6a2d9b1e0f73";
 const DEP_SAME = "3a7d1e9c-2b4f-4a6e-9d0c-8e1f5b2a7c46";
 const DEP_OLD = "6e4b2a1c-9d7f-4c3e-b8a5-1f0d2e3c4b59";
@@ -54,7 +47,6 @@ const NOT_FOUND = () => apiError(10_007, "This Worker does not exist on your acc
 
 type Answer = () => Response | Error;
 
-/** Each Worker's deployments endpoint; any other URL is a test bug. */
 function fakeApi(answers: Record<string, Answer>) {
   const calls: string[] = [];
   const fetch = async (input: string | URL | Request) => {
@@ -101,7 +93,6 @@ async function run(
   return { code, calls: api.calls, sleeps, output: lines.join("") };
 }
 
-/** Each answer in turn, one per request, the last one repeating. */
 function inTurn(...answers: readonly Answer[]): Answer {
   let call = 0;
   return () => {

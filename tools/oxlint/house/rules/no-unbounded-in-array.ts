@@ -1,57 +1,14 @@
-/**
- * drizzle's `inArray(column, list)` and `notInArray(column, list)` bind one SQL
- * parameter per element of a JavaScript array. Cloudflare D1 allows 100 bound
- * parameters in one statement (developers.cloudflare.com/d1/platform/limits/),
- * counting every other value the statement binds. `bun:sqlite`, which runs
- * every test tier except the Miniflare one, allows 999, so a list that grows
- * past the cap passes the whole suite and fails only in production, with
- * `D1_ERROR: too many SQL variables`.
- *
- * The rule reports the list argument unless its bind count is fixed by the
- * source or is a single parameter:
- *
- *  - an array literal, spreading nothing but a same-file `as const` tuple;
- *  - `jsonEachIn(…)` imported from `@shared/db-utils` (or its own `jsonEach`
- *    module), which binds the whole array as one JSON parameter;
- *  - a query-builder chain that starts with `.select(` / `.selectDistinct(` /
- *    `.selectDistinctOn(` and calls only builder steps after it (`.from(`,
- *    `.where(`, a join, `.limit(`, `.as(` …) — a subquery, which binds no list.
- *    A chain that runs the query (`.all()`, `.then(`, `.map(` …) is reported;
- *  - a `sql` template, unless it interpolates, at any depth, `sql.join(…)` over
- *    anything but an array literal;
- *  - a conditional whose two branches both pass;
- *  - a same-file `const` bound to one of the above or to an `as const` tuple
- *    (a plain `const ids = []` can still be pushed to);
- *  - a call to a same-file `const` arrow function whose expression body passes.
- *
- * A name is followed through at most four `const` bindings or helpers; a list
- * further away than that is reported. Everything else — a parameter, a `let`,
- * `body.ids`, `[...set]`, a call — is reported. Where a cap the code enforces keeps the whole statement under 100,
- * suppress the line with a reason that states the maximum and names the cap.
- *
- * It cannot see a list built in another module, an array interpolated into a
- * `sql` template by name, or a namespace import (`drizzle.inArray`). The other
- * way to reach the cap, a multi-row `.values(rows)` insert, is not this rule's.
- */
-
 import { defineRule } from "@oxlint/plugins";
 import type { ESTree, Scope, Variable } from "@oxlint/plugins";
 
-/** The drizzle functions that bind one parameter per element. */
 const CHECKED: ReadonlySet<string> = new Set(["inArray", "notInArray"]);
 
-/** Query-builder methods that start a subquery. */
 const SUBQUERY_METHODS: ReadonlySet<string> = new Set([
   "select",
   "selectDistinct",
   "selectDistinctOn",
 ]);
 
-/**
- * Builder steps that leave a select a query rather than running it. A chain
- * with any other call between the select and the list argument — `.all()`,
- * `.then(`, `.map(` — has already read the rows into an array.
- */
 const BUILDER_STEPS: ReadonlySet<string> = new Set([
   "from",
   "where",
@@ -73,10 +30,8 @@ const BUILDER_STEPS: ReadonlySet<string> = new Set([
   "except",
 ]);
 
-/** Where `jsonEachIn` may come from: the package, or its own module inside it. */
 const JSON_EACH_SOURCE = /^@shared\/db-utils(\/|$)|(^|\/)jsonEach(\.ts)?$/;
 
-/** How many `const` hops a list is followed through before it counts as unknown. */
 const MAX_DEPTH = 4;
 
 const DRIZZLE = /^drizzle-orm(\/|$)/;
@@ -85,7 +40,6 @@ type Node = ESTree.Node;
 type Identifier = Extract<Node, { type: "Identifier" }>;
 type GetScope = (node: Node) => Scope;
 
-/** Strip `as`, `satisfies`, `!`, `<T>` and parentheses. */
 function unwrap(node: Node): Node {
   let current = node;
   for (;;) {
@@ -103,7 +57,6 @@ function unwrap(node: Node): Node {
   }
 }
 
-/** True when an `as const` sits anywhere in the wrapper chain around a value. */
 function hasConstAssertion(node: Node): boolean {
   let current = node;
   for (;;) {
@@ -132,7 +85,6 @@ function hasConstAssertion(node: Node): boolean {
   }
 }
 
-/** The variable an identifier refers to, walking out from the scope it sits in. */
 function resolve(identifier: Identifier, getScope: GetScope): Variable | null {
   for (let scope: Scope | null = getScope(identifier); scope !== null; scope = scope.upper) {
     const variable = scope.set.get(identifier.name);
@@ -141,7 +93,6 @@ function resolve(identifier: Identifier, getScope: GetScope): Variable | null {
   return null;
 }
 
-/** The initialiser of a same-file `const name = …`, or null for anything else. */
 function constInitialiser(node: Node, getScope: GetScope): Node | null {
   if (node.type !== "Identifier") return null;
   const variable = resolve(node, getScope);
@@ -154,7 +105,6 @@ function constInitialiser(node: Node, getScope: GetScope): Node | null {
   return declarator.init ?? null;
 }
 
-/** A spread source whose length is written in the source: an `as const` tuple. */
 function isFixedTuple(node: Node, depth: number, getScope: GetScope): boolean {
   const inner = unwrap(node);
   if (inner.type === "ArrayExpression") return isBounded(inner, depth + 1, getScope);
@@ -167,7 +117,6 @@ function isFixedTuple(node: Node, depth: number, getScope: GetScope): boolean {
   );
 }
 
-/** A call to `jsonEachIn` imported from `@shared/db-utils`. */
 function isJsonEachIn(call: ESTree.CallExpression, getScope: GetScope): boolean {
   const { callee } = call;
   if (callee.type !== "Identifier") return false;
@@ -184,10 +133,6 @@ function isJsonEachIn(call: ESTree.CallExpression, getScope: GetScope): boolean 
   );
 }
 
-/**
- * A select still being built: the outermost call and every call down to the
- * `.select(`-family call that starts it are builder steps.
- */
 function isSubqueryChain(call: ESTree.CallExpression): boolean {
   let current: Node = call;
   while (current.type === "CallExpression") {
@@ -201,10 +146,6 @@ function isSubqueryChain(call: ESTree.CallExpression): boolean {
   return false;
 }
 
-/**
- * `sql.join(x, …)` where `x` is not an array literal — one parameter per
- * element of `x` — anywhere inside an interpolation, nested templates included.
- */
 function hasUnboundedJoin(node: Node): boolean {
   switch (node.type) {
     case "CallExpression": {
@@ -232,7 +173,6 @@ function hasUnboundedJoin(node: Node): boolean {
   }
 }
 
-/** A call to a same-file `const` arrow function whose expression body is bounded. */
 function isBoundedHelperCall(call: ESTree.CallExpression, depth: number, getScope: GetScope) {
   const init = constInitialiser(call.callee, getScope);
   if (init === null) return false;
@@ -241,7 +181,6 @@ function isBoundedHelperCall(call: ESTree.CallExpression, depth: number, getScop
   return isBounded(fn.body, depth + 1, getScope);
 }
 
-/** Whether `node`, as the list argument, binds a number of parameters the source fixes. */
 function isBounded(node: Node, depth: number, getScope: GetScope): boolean {
   if (depth > MAX_DEPTH) return false;
   const inner = unwrap(node);
@@ -279,7 +218,6 @@ function isBounded(node: Node, depth: number, getScope: GetScope): boolean {
   }
 }
 
-/** The drizzle function a callee names, when it is an import of one from drizzle-orm. */
 function drizzleFunction(callee: Node, getScope: GetScope): string | null {
   if (callee.type !== "Identifier") return null;
   const variable = resolve(callee, getScope);
@@ -293,7 +231,6 @@ function drizzleFunction(callee: Node, getScope: GetScope): string | null {
   return CHECKED.has(imported) ? imported : null;
 }
 
-/** The list as the message quotes it: one line, at most 60 characters. */
 function quote(text: string): string {
   const flat = text.replace(/\s+/g, " ").trim();
   return flat.length > 60 ? `${flat.slice(0, 57)}...` : flat;

@@ -1,11 +1,3 @@
-// The two tables and the `--split-at` comparison this branch adds, through the
-// report's own entry point. `--split-at` asks git for a commit's time, so it
-// runs inside a throwaway repository; the cards sit in a directory beside it.
-//
-// The corpus mixes cards written before `interaction.requests` and `review`
-// existed with cards that carry them. Most committed cards are the old shape,
-// so a table that assumed the new fields would throw on the real directory.
-
 import { expect, test } from "bun:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -142,8 +134,6 @@ async function withRepo(
     await git(["config", "commit.gpgsign", "false"]);
     await writeFile(join(repo, "skill.md"), "v1\n");
     await git(["add", "."]);
-    // Authored long before it landed: the split must go by when it reached the
-    // branch (committer time), or every card here would read as "after".
     const landed = Bun.spawn(["git", "commit", "-qm", "the change under test"], {
       cwd: repo,
       stdout: "pipe",
@@ -186,7 +176,6 @@ async function report(
 
 type Tables = Record<string, { title: string; note?: string; rows: string[][] }>;
 
-// 8
 test("the requests and review tables read old and new cards together", async () => {
   const cards = [
     card({ number: 1, first: "2026-09-01T10:00:00Z", last: "2026-09-01T11:00:00Z" }),
@@ -197,7 +186,6 @@ test("the requests and review tables read old and new cards together", async () 
       requests: true,
       review: true,
     }),
-    // At-open, never merged: still counted by these two tables.
     card({
       number: 3,
       first: "2026-09-03T10:00:00Z",
@@ -207,8 +195,6 @@ test("the requests and review tables read old and new cards together", async () 
       review: true,
     }),
   ];
-  // Counted by a collector that counts a landed test: two of its paired
-  // findings were acted on only by a new test, which by line leaves out.
   const counted = cards[2].review as ReviewSummary;
   cards[2].review = { ...counted, acted_on_by_test: 2, acted_on_paired_by_test: 2 };
 
@@ -218,17 +204,13 @@ test("the requests and review tables read old and new cards together", async () 
 
     const tables = (JSON.parse(stdout) as { tables: Tables }).tables;
 
-    // 50 calls, 30 of 40 tool calls single, median context 50,000.
     expect(tables.requests?.rows).toEqual([["2026-09", "2", "50", "75%", "50.0K"]]);
     expect(tables.requests?.note).toContain("1 card(s) excluded");
-    // By line: 4 acted on, less 2 counted by a new test, of 4 paired. The card
-    // with no by-test count subtracts nothing.
     expect(tables.review?.rows[0]).toEqual(["2", "6", "4", "100%", "50%", "0%"]);
     expect(tables.review?.note).toContain("1 card(s) excluded");
   });
 });
 
-// 9
 test("--split-at groups cards by when their sessions ran against the commit's time", async () => {
   const cards = [
     card({
@@ -249,9 +231,7 @@ test("--split-at groups cards by when their sessions ran against the commit's ti
       last: "2026-09-11T11:00:00Z",
       requests: true,
     }),
-    // Sessions on both sides of the commit: cannot be placed.
     card({ number: 4, first: "2026-09-10T10:00:00Z", last: "2026-09-10T14:00:00Z" }),
-    // No session times recorded: cannot be placed either.
     card({ number: 5, first: null, last: null }),
   ];
 
@@ -268,8 +248,6 @@ test("--split-at groups cards by when their sessions ran against the commit's ti
 
     const split = (JSON.parse(stdout) as { tables: Tables }).tables["split-at"];
 
-    // Cost per point is the median of $10/2 and $20/2; cache-write tokens are
-    // 1,000 of 10,000.
     expect(split?.rows).toEqual([
       ["before", "2", "2", "$7.50", "50", "10%", "—", "—", "—"],
       ["after", "1", "1", "$15.00", "50", "10%", "—", "—", "—"],
@@ -278,8 +256,6 @@ test("--split-at groups cards by when their sessions ran against the commit's ti
   });
 });
 
-// The value reaches `git log`; read as an option, `--output=<file>` would
-// create the file before the script exited.
 test("--split-at never lets its value reach git as an option", async () => {
   const one = [card({ number: 1, first: "2026-09-01T10:00:00Z", last: "2026-09-01T11:00:00Z" })];
 

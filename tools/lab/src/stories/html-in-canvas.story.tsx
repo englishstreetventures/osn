@@ -13,17 +13,8 @@ import {
 import { Canvas2D, CSS3DObject, htmlToCanvas, htmlToTexture, ThreeCanvas } from "../lab/three.tsx";
 import type { Story, StoryArgs } from "../lab/types.ts";
 
-// `headless: false` — every story here builds a `WebGLRenderer`, which needs a
-// GPU context no headless DOM provides. The smoke test imports the file and
-// stops there.
 export const meta = { title: "lab/html-in-canvas", layout: "fullscreen" as const, headless: false };
 
-/**
- * The card markup all three stories rasterise. Written as strict XHTML —
- * every tag closed — because the SVG `foreignObject` route parses it as XML
- * and one unclosed tag kills the whole image. Styles are inline or in the
- * `css` block for the same reason: no stylesheet from the page reaches here.
- */
 function cardHtml(title: string, subtitle: string, accent: string): string {
   return `
     <div class="card" style="border-color:${accent}">
@@ -73,13 +64,6 @@ export const Raster2D: Story<RasterArgs> = {
     <Canvas2D
       setup={({ ctx, onFrame }) => {
         let source: HTMLCanvasElement | undefined;
-        // Re-rasterises whenever the text or colour changes. A raster is not
-        // free, so this deliberately sits behind an effect rather than in the
-        // frame loop.
-        //
-        // Rasters are async and nothing serialises them, so two quick edits can
-        // finish out of order and leave the older one on screen. The counter
-        // makes the newest request the only one allowed to land.
         let latest = 0;
         createEffect(() => {
           const html = cardHtml(args.title, args.subtitle, args.accent);
@@ -137,10 +121,6 @@ export const HtmlTexture: Story<TextureArgs> = {
         camera.position.set(0, 0, 5);
 
         let texture: CanvasTexture | undefined;
-        // Same ordering guard as Raster2D, and it matters more here: a stale
-        // raster landing late would dispose the texture the material is
-        // currently drawing, then assign the older one — a disposed texture on
-        // screen, and the wrong content after it.
         let latest = 0;
         createEffect(() => {
           const html = cardHtml(args.title, "Rasterised into a CanvasTexture.", args.accent);
@@ -151,8 +131,6 @@ export const HtmlTexture: Story<TextureArgs> = {
               next.dispose();
               return;
             }
-            // Dispose the outgoing texture: a slider drag would otherwise
-            // leave a trail of orphaned GPU uploads.
             texture?.dispose();
             texture = next;
             material.map = next;
@@ -191,8 +169,6 @@ export const Css3dLayer: Story<Css3dArgs> = {
       css3d
       setup={({ scene, camera, css3dScene, onFrame, onDispose }) => {
         const element = document.createElement("div");
-        // The CSS3D layer is pointer-events:none so the canvas stays
-        // interactive; each element opts itself back in.
         element.style.pointerEvents = "auto";
         element.style.width = "420px";
         element.style.height = "220px";
@@ -210,13 +186,9 @@ export const Css3dLayer: Story<Css3dArgs> = {
         element.querySelector(".card")?.append(button);
 
         const object = new CSS3DObject(element);
-        // CSS3D works in pixels; the WebGL scene works in units. 0.01 puts a
-        // 420px card at 4.2 units, matching the plane in HtmlTexture.
         object.scale.setScalar(0.01);
         css3dScene?.add(object);
 
-        // A matching dark plane just behind it, so the card reads as a solid
-        // object rather than floating over the clear colour.
         const shadow = new Mesh(
           new PlaneGeometry(4.4, 2.4),
           new MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 }),

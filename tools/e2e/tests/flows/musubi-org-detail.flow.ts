@@ -1,43 +1,3 @@
-/**
- * Musubi: create an organisation, have a member added, open the organisation's
- * page, rename it, ask the member to connect from Discover and again from
- * `/search`, make the member an admin, remove them as the owner may (the
- * confirm sheet first, Cancel removing nobody, then Remove held busy while its
- * DELETE is held), open an organisation the owner does not belong to from the
- * search box and find none of its actions offered, delete the first
- * organisation through its sheet, with no browser dialog asked on the way,
- * follow the stale link back to it, and follow a link whose handle the API
- * refuses.
- *
- * The organisation routes address both the organisation and the member by
- * handle and answer flat member rows with no profile id, so this is the flow
- * that proves the client and the page read what the API sends.
- *
- * The owner is the dev profile (`signInToMusubiAsDev`); the member and the
- * organisation the owner is not in are rows `seedOsn` writes (`MUSUBI_ORG`).
- * After the one page load that signs Musubi in, every step navigates inside
- * the app, and the checks on profile and token reads prove it.
- *
- * On the way it measures and shoots the surfaces these pages draw from shared
- * parts (`musubi-surfaces.ts`): the create dialog's fade with no scale, the
- * create and edit dialogs' titles, padded bodies and footers, the list's rows on `Card`, the roster's names and role `Chip`, a
- * search result's name, and each organisation's avatar as a square with 8px
- * corners beside a person's circle. It holds the create's POST, the rename's PATCH and
- * each connection request long enough to read the busy button ("Creating…",
- * "Saving…", "Sending…"), and reads Discover's and `/search`'s Connect 40px
- * tall at the phone width. Last, it
- * loads `/authorize` with no request, which runs outside the session provider,
- * and reads its dead-end box on `Card`.
- *
- * It also holds Musubi's page cache to its promise (`musubi/social/src/lib/
- * page-cache.ts`): hovering the Discover link reads its suggestions before the
- * click; coming back to the organisations list draws it at once, renamed,
- * while its read again is held, with no placeholder, then the organisation
- * the same way; and a deleted organisation's stale link is a first load,
- * placeholder and all. The page under the return is shot as
- * `screenshots/musubi-page-cache/organisations-return.png`.
- */
-
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -70,13 +30,8 @@ const { org, member, otherOrg } = MUSUBI_ORG;
 
 const MEMBERS_ONLY = "Only members can see who belongs to this organisation.";
 
-/** Fails the routes' handle pattern, `^[a-z0-9_]+$`. */
 const BAD_HANDLE = "Not_A_Handle";
 
-/**
- * Holds the browser's requests to exactly `url` until the returned function
- * runs, so a check can see what the page shows while that load is in flight.
- */
 async function hold(page: Page, url: string): Promise<() => void> {
   let release = () => {};
   const released = new Promise<void>((resolve) => {
@@ -89,7 +44,6 @@ async function hold(page: Page, url: string): Promise<() => void> {
   return release;
 }
 
-/** Members `org` has, read from osn-api's database. */
 function memberRows(): number {
   const row = queryOne<{ n: number }>(
     DB_FILES.osn,
@@ -101,29 +55,21 @@ function memberRows(): number {
 
 test("musubi-org-detail", async ({ page, flow }) => {
   const token = await signInToMusubiAsDev(flow, page, "/organisations");
-  // The page names the tab once it has rendered; the shell can land first.
   await expect(page.getByRole("heading", { level: 1, name: "Organisations" })).toBeVisible();
   flow.check("list tab title", "Organisations · Musubi", await page.title());
 
   const createDialog = page.getByRole("dialog", { name: "Create organisation" });
-  // Caught from before the click: the dialog's 120ms entry is over by any read after it.
   const createOpened = await holdOverlay(page, '[role="dialog"]', "ui-enter", 0);
   await flow.step("fill the create dialog", async () => {
     await page.getByRole("button", { name: "Create", exact: true }).click();
-    // The dialog moves focus to its first field as it opens. Typed before
-    // then, the next field's text can land in that one.
     await expect(createDialog.getByLabel("Handle", { exact: true })).toBeFocused();
     await createDialog.getByLabel("Handle", { exact: true }).fill(org.handle);
     await createDialog.getByLabel("Name", { exact: true }).fill(org.name);
   });
   await orgCreateDialogSurfaces(flow, page, createOpened);
   const orgLink = page.getByRole("link", { name: new RegExp(org.name) });
-  // The create is held until its busy button has been read: the button must
-  // keep focus through the wait, which `disabled` would drop.
   const orgsUrl = `${ORIGINS.osnApi}/organisations`;
   const createHeld = holdMethod("POST");
-  // The list's read after the create is held too: the new row is drawn from
-  // the create's answer before the list is read again.
   const createReread = holdMethod("GET");
   await page.route(orgsUrl, createReread.handler);
   await page.route(orgsUrl, createHeld.handler);
@@ -197,8 +143,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     true,
     await page.getByText(member.name, { exact: true }).isVisible(),
   );
-  // The owner's row is an admin's, which the page offers no Remove for. Each
-  // Remove button is named for its member.
   flow.check(
     "Remove offered on the member's row only",
     1,
@@ -240,8 +184,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     org.handle,
   );
   flow.check("organisation renamed in the database", org.renamed, saved?.name ?? "");
-  // The save keeps the owner's standing with the organisation it writes back,
-  // so the header's actions stay.
   const savedMain = page.getByRole("main");
   flow.check(
     "owner: Edit and Delete still offered after the save",
@@ -254,18 +196,12 @@ test("musubi-org-detail", async ({ page, flow }) => {
   flow.check("tab follows the rename", `${org.renamed} · Musubi`, await page.title());
   flow.check("organisation row on the suite clock", true, onSuiteClock(saved?.created_at));
 
-  // While both are in the organisation, Discover suggests the member. Each
-  // Connect below has its POST held until the button has been read busy, at
-  // the phone width; between them the API withdraws the first request, so
-  // `/search` offers Connect again.
   const connectUrl = `${ORIGINS.osnApi}/graph/connections/${member.handle}`;
   const sentRequests = () => flow.count(`POST osn-api /graph/connections/${member.handle} `);
   const suggestion = page
     .getByRole("main")
     .getByText(`@${member.handle}`, { exact: true })
     .locator("xpath=ancestor::div[.//button][1]");
-  // Discover has no rows yet: hovering its link reads them before the click,
-  // and the visit reads them again behind the ones it then draws at once.
   const suggestionsUrl = `${ORIGINS.osnApi}/recommendations/connections`;
   const suggestionReads = () => flow.count("GET osn-api /recommendations/connections ");
   const suggestionsAnswered = () =>
@@ -291,7 +227,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
   flow.check("the visit reads them again behind the hovered ones", 2, suggestionReads());
   const discoverHeld = holdMethod("POST");
   await page.route(connectUrl, discoverHeld.handler);
-  // The suggestions' read after the request is held: the card leaves at once.
   const isSuggestions = (url: URL) => url.href.startsWith(suggestionsUrl);
   const discoverReread = holdMethod("GET");
   await page.route(isSuggestions, discoverReread.handler);
@@ -377,9 +312,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
   });
   flow.check("/search sent one request", 1, sentRequests() - sentFromDiscover);
 
-  // Back to pages already seen: each draws its rows at once and reads them
-  // again behind them. The list's read is held, so its row, under the new
-  // name the rename wrote into the cache, is drawn before the read answers.
   const listReads = () => flow.count("GET osn-api /organisations ");
   const readsBefore = listReads();
   const listWatch = await watchPlaceholders(page);
@@ -410,14 +342,10 @@ test("musubi-org-detail", async ({ page, flow }) => {
   }
   await expect.poll(listReads).toBe(readsBefore + 1);
   flow.check("organisations: the list drawn while its read is held", true, drawnWhileHeld);
-  // Rows already on screen are whole: the read behind them marks nothing busy,
-  // which a screen reader could take as a cue to pass the region by.
   flow.check("organisations: nothing marked busy while its read is held", 0, busyWhileHeld);
   flow.check("organisations: no placeholder on the return", false, await listWatch.seen());
   flow.check("organisations: the list read again behind it", 1, listReads() - readsBefore);
 
-  // The owner makes the member an admin: only the owner may remove an admin,
-  // and the page offers it only to the owner.
   await flow.step("make the member an admin through the API", async () => {
     const url = `${ORIGINS.osnApi}/organisations/${org.handle}/members/${member.handle}`;
     const response = await page.context().request.patch(url, {
@@ -434,7 +362,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     await orgLink.click();
     await expect(page.getByRole("heading", { level: 1, name: org.renamed })).toBeVisible();
     await expect(page.getByText(`@${member.handle}`, { exact: true })).toBeVisible();
-    // The roster read again behind the rows on screen names the new admin.
     await expect(orgMain.getByText("Admin", { exact: true })).toHaveCount(2);
   });
   flow.check("organisation: no placeholder on the return", false, await orgWatch.seen());
@@ -445,9 +372,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     `${await remove.count()} ${await page.getByRole("button", { name: `Remove @${MUSUBI_ORG.owner.handle}` }).count()}`,
   );
 
-  // Remove asks first, in the app's sheet and never the browser's own dialog,
-  // naming the member and the organisation. It opens on Cancel, the first
-  // control, and Cancel removes nobody and gives focus back to the row's Remove.
   const browserDialogs: string[] = [];
   page.on("dialog", (dialog) => {
     browserDialogs.push(dialog.type());
@@ -474,8 +398,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     flow.count(`DELETE osn-api /organisations/${org.handle}/members/${member.handle} `),
   );
 
-  // The DELETE is held until the busy button has been read: one press, one
-  // request, and the button takes no second press meanwhile.
   const memberUrl = `${ORIGINS.osnApi}/organisations/${org.handle}/members/${member.handle}`;
   const removeHeld = holdMethod("DELETE");
   await page.route(memberUrl, removeHeld.handler);
@@ -487,7 +409,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
         await remove.click();
         await removeSheet.getByRole("button", { name: "Remove", exact: true }).click();
         await expect(removing).toBeVisible();
-        // The sheet has gone, so the press below lands on the row's button.
         await expect(page.getByRole("dialog")).toHaveCount(0);
       },
     );
@@ -518,8 +439,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
   );
   flow.check("one member row left (the owner)", 1, memberRows());
 
-  // Search offers organisations the caller does not belong to. The result is
-  // chosen from the keyboard: ArrowDown makes it the active option, Enter opens it.
   await flow.step("open an organisation the owner is not in, from search", async () => {
     const search = page.getByRole("combobox", { name: "Search people and organisations" });
     await search.fill("e2e_other");
@@ -534,8 +453,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     await expect(page.getByRole("heading", { level: 1, name: otherOrg.name })).toBeVisible();
     await expect(page.getByText(MEMBERS_ONLY)).toBeVisible();
   });
-  // Not a member: the organisation's read says so, and the page offers none
-  // of its actions.
   flow.check(
     "not a member: no Edit, Delete or Remove",
     0,
@@ -550,8 +467,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     flow.saw(`GET osn-api /organisations/${otherOrg.handle}/members 403`),
   );
 
-  // Back to the first organisation with its roster held in flight: the page
-  // stays mounted, and the refusal the other roster drew must not stay with it.
   const staleRefusals = await flow.step(
     "go back to the organisation while its roster loads",
     async () => {
@@ -572,7 +487,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
 
   await flow.step("delete the organisation", async () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
-    // The app's own dialog asks first, and its Delete commits.
     await page
       .getByRole("dialog", { name: "Delete this organisation?" })
       .getByRole("button", { name: "Delete", exact: true })
@@ -600,8 +514,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     await expect(page).toHaveURL(`${ORIGINS.musubi}/organisations/${org.handle}`);
     await expect(page.getByText("Organisation not found.")).toBeVisible();
   });
-  // The deleted organisation's rows were dropped: a first load, which draws
-  // its placeholder (and shows the watch above can see one).
   flow.check("stale link: a first load, with a placeholder", true, await staleWatch.seen());
   flow.check(
     "deleted organisation answers 404",
@@ -609,9 +521,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     flow.saw(`GET osn-api /organisations/${org.handle} 404`),
   );
 
-  // A failure other than 404 gets the general notice. osn-api refuses a handle
-  // with capitals before it looks anything up. The link is added to the page
-  // and clicked, so the router opens it in the app, with no second page load.
   const staleNotFound = await flow.step("follow a link to a handle the API refuses", async () => {
     const lookup = `${ORIGINS.osnApi}/organisations/${BAD_HANDLE}`;
     const release = await hold(page, lookup);
@@ -620,13 +529,11 @@ test("musubi-org-detail", async ({ page, flow }) => {
       link.href = href;
       link.id = "e2e-bad-handle-link";
       link.textContent = "Malformed organisation link";
-      // Fixed and on top: the app's layout may not scroll the body.
       link.style.cssText = "position:fixed;top:0;left:0;z-index:2147483647;background:white";
       document.body.append(link);
     }, `/organisations/${BAD_HANDLE}`);
     await page.getByRole("link", { name: "Malformed organisation link" }).click();
     await expect(page).toHaveURL(`${ORIGINS.musubi}/organisations/${BAD_HANDLE}`);
-    // The lookup is still held: the last organisation's 404 must not show for this one.
     const shown = await page.getByText("Organisation not found.").count();
     release();
     await expect(page.getByText("This organisation could not be loaded.")).toBeVisible();
@@ -641,7 +548,6 @@ test("musubi-org-detail", async ({ page, flow }) => {
     flow.saw(`GET osn-api /organisations/${BAD_HANDLE} 422`),
   );
 
-  // One page load: Musubi read its profiles and traded the cookie for a token once.
   flow.check("profiles listed once", 1, flow.count("GET osn-api /profiles/list "));
   flow.check("token granted once", 1, flow.count("POST osn-api /token "));
 

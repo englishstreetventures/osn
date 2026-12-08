@@ -7,15 +7,6 @@ const functionKinds: ReadonlySet<string> = new Set([
   "FunctionExpression",
 ]);
 
-/**
- * Whether code at `node` runs during module evaluation.
- *
- * A function body, a default parameter and an instance class-field initialiser
- * all run later, when something calls or constructs them. A static field or a
- * static block runs while the module loads, as does everything outside any of
- * these. An immediately invoked function also runs at load, but this walk sees
- * a function and stops: that is a known gap, not a guarantee.
- */
 function runsAtModuleLoad(node: ESTree.Node): boolean {
   let child: ESTree.Node = node;
   let current: ESTree.Node | null = node.parent;
@@ -30,7 +21,6 @@ function runsAtModuleLoad(node: ESTree.Node): boolean {
   return true;
 }
 
-/** `process` or `globalThis.process`. */
 function isProcessIdentifier(node: ESTree.Node): boolean {
   if (node.type === "Identifier") return node.name === "process";
   return (
@@ -43,7 +33,6 @@ function isProcessIdentifier(node: ESTree.Node): boolean {
   );
 }
 
-/** `process.env` or `process["env"]`, optional chaining included. */
 function isProcessEnv(node: ESTree.MemberExpression): boolean {
   if (!isProcessIdentifier(node.object)) return false;
   const { property } = node;
@@ -51,7 +40,6 @@ function isProcessEnv(node: ESTree.MemberExpression): boolean {
   return property.type === "Literal" && property.value === "env";
 }
 
-/** `const { env } = process` (or `{ env: e }`). */
 function destructuresEnv(node: ESTree.VariableDeclarator): boolean {
   if (node.init === null || node.init === undefined || !isProcessIdentifier(node.init)) {
     return false;

@@ -34,7 +34,6 @@ interface BadgeArgs extends StoryArgs {
   treatment: (typeof BADGE_TREATMENTS)[number];
 }
 
-/** Every variant in one treatment, labelled with its own name. */
 function BadgeRow(props: { treatment: (typeof BADGE_TREATMENTS)[number] }) {
   return (
     <div class="flex flex-wrap items-center gap-2">
@@ -73,7 +72,6 @@ export const Badges: Story<BadgeArgs> = {
   ),
 };
 
-/** Every badge, captioned with the weight the browser computed for the first. */
 function WeightColumn(props: { title: JSX.Element; style?: string }) {
   let rows: HTMLDivElement | undefined;
   return (
@@ -138,7 +136,6 @@ export const Avatars = () => (
       <AvatarFallback>JD</AvatarFallback>
     </Avatar>
     <Avatar class="size-14">
-      {/* Deliberately unresolvable: shows what a failed load looks like. */}
       <AvatarImage src="/does-not-exist.png" alt="" />
       <AvatarFallback>404</AvatarFallback>
     </Avatar>
@@ -181,7 +178,6 @@ export const Cards = () => (
   </div>
 );
 
-/** What each sized padding step paints. */
 const PADDING_USE = {
   sm: "16px at every width",
   md: "20px at every width",
@@ -261,7 +257,6 @@ export const CopyGlyphs = () => (
   </div>
 );
 
-/** One card under a wrapper that sets the title weight, captioned with what the browser computed. */
 function TitleWeightCard(props: { weight: string; title: string; detail: string }) {
   let title: HTMLHeadingElement | undefined;
   return (

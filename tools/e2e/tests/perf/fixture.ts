@@ -1,13 +1,3 @@
-/**
- * The `flow` fixture of the guests-speed timing run (`guests-speed.flow.ts`):
- * the `Flow` the suite's sign-in takes, recording steps, API requests and
- * checks into the record `results.json` is written from, and standing in for
- * cire's realtime hub as the suite's fixture does — but with no page clock.
- * Playwright's fake clock wraps the page's timers and `Date`, which is part of
- * what is timed; this run's servers start on the real now instead
- * (`src/perf-launcher.ts`).
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -73,7 +63,6 @@ export const test = base.extend<{ flow: Flow }>({
       realtimePings() {
         return hub.pings;
       },
-      // This run opens no page Turnstile or a Content-Security-Policy refusal is checked on.
       turnstileServed() {
         return { script: 0, frame: 0 };
       },

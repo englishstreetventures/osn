@@ -1,8 +1,3 @@
-/**
- * A launcher in miniature for `processes.test.ts`: starts `sleep` the way the
- * launcher starts the Playwright runner (own group, no log file), wires the
- * same signal teardown, writes the sleeper's pid to argv[2], and waits.
- */
 import { writeFileSync } from "node:fs";
 
 import { startProcess, stopOnSignal, type Started } from "../../src/processes";

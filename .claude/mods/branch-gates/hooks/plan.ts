@@ -8,7 +8,6 @@ const SEPARATOR = /^\|?\s*:?-{3,}/;
 const BULLET = /^([-*+]|\d+\.)\s+/;
 const SECTION_END = /^#{1,2}\s/;
 
-// A zero count of failures or errors is a clean result, not a failure.
 const NO_FAILURES = /\b0\s+(fail(ed|s|ures?)?|errors?)\b/gi;
 const PENDING = /NOT RUN|pending|todo|to do|not yet|\[ \]/i;
 const FAILING = /\b(fail(ed|s|ing|ures?)?|red|broken)\b|✗|❌/i;
@@ -25,9 +24,6 @@ const classify = (text: string): GateStatus => {
 const tidy = (text: string) =>
   printable(text.replaceAll(/\*\*|`|\[[ x]\]/gi, "").replaceAll(/\s+/g, " ")).trim();
 
-// The `Issue:` line anywhere in NEW-FEAT.md, and every row of its `## Gates`
-// section up to the next heading of level 1 or 2: each data row of a table
-// (its header and separator skipped) and each bullet, at most 30.
 export const parsePlan = (text: string): Plan => {
   const lines = text.split("\n").map((line) => line.trim());
   const issueLine = lines.find((line) => /^Issues?:/i.test(line));

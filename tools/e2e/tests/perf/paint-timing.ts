@@ -57,7 +57,6 @@ export interface PaintTimingOptions {
   readonly after?: string;
 }
 
-/** The input events one act dispatches, by the event it starts with. */
 const ACT_EVENTS = {
   pointerdown: new Set(["pointerdown", "mousedown", "pointerup", "mouseup", "click"]),
   keydown: new Set(["keydown", "keypress", "beforeinput", "input", "keyup"]),
@@ -69,7 +68,6 @@ const isEvent = (value: unknown): value is TraceEvent =>
   typeof (value as TraceEvent).name === "string" &&
   typeof (value as TraceEvent).ts === "number";
 
-/** The trace's events, from the object `stopTracing` writes or a bare list. */
 function eventsOf(trace: unknown): TraceEvent[] {
   const list = Array.isArray(trace)
     ? trace
@@ -80,7 +78,6 @@ function eventsOf(trace: unknown): TraceEvent[] {
   return list.filter(isEvent);
 }
 
-/** The process that draws the page's main frame, when the trace names it. */
 function pageProcess(events: readonly TraceEvent[]): number | undefined {
   for (const event of events) {
     if (event.name !== "TracingStartedInBrowser") continue;
@@ -104,7 +101,6 @@ export function inputToPaint(trace: unknown, opts: PaintTimingOptions): PaintTim
   const input = dispatches.find((e) => e.args?.data?.type === opts.input);
   if (!input) throw new Error(`no ${opts.input} in the trace of ${opts.step}`);
 
-  // The act's last input event on the input's own thread, and the task it ran in.
   const sameThread = (e: TraceEvent) => e.pid === input.pid && e.tid === input.tid;
   const acts = ACT_EVENTS[opts.input];
   const last = dispatches.findLast(
@@ -124,8 +120,6 @@ export function inputToPaint(trace: unknown, opts: PaintTimingOptions): PaintTim
     );
     const lastMark = marks.at(-1);
     if (!lastMark) throw new Error(`no ${opts.after} mark in the trace of ${opts.step}`);
-    // From the end of the task the mark was put in, as for the act's own
-    // task: a frame committed while that task still runs shows none of it.
     const markTask = events
       .filter(
         (e) =>

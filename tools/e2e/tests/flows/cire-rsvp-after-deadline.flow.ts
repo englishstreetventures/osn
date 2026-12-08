@@ -1,22 +1,3 @@
-/**
- * Cire: once the RSVP deadline has passed, a guest can still see the reply
- * they sent, and an event they never answered offers no way to answer.
- *
- * Nori answers the Catholic ceremony while RSVPs are open. Then the browser's
- * clock moves past the wedding's deadline (`CIRE_RSVP_DEADLINE`, set on the
- * stack's cire-api) and the invite reloads. cire-api stays on the suite clock,
- * where RSVPs are still open, so what changes is only what the invite shows.
- * Whether the closed sheet can send anything is proven in
- * `cire/invites/tests/components/RsvpPanel.test.tsx`, not here.
- *
- * The wedding is on Ivory, which has no gift list. So once Nori is in, a second
- * tab opens the invitation on the same session: its gift band reads the list,
- * is told there is none (404), and never downloads the band, its display
- * helpers or the client that claims and gives. That tab is read only at the
- * end, long after the 404 was handled.
- * `cire-registry-claimed` checks the opposite on a Gold wedding with a list.
- */
-
 import {
   CIRE_GUEST,
   CIRE_LATE_GUEST,
@@ -33,10 +14,8 @@ import {
   test,
 } from "../support/fixtures";
 
-/** The seeded Catholic ceremony (`cire/db/seed/data/events.ts`). */
 const CATHOLIC_ID = "9f7a2c14-1b3d-4e5f-8a01-000000000001";
 
-/** The sample wedding's gift-list read, which its invitation's band makes. */
 const LIST_URL = `${ORIGINS.cireApi}/api/invite/${CIRE_GUEST.slug}/registry`;
 
 test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
@@ -44,8 +23,6 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
     page.getByRole("article").filter({ has: page.getByRole("heading", { name }) });
   const catholic = card("Catholic Ceremony");
   const hindu = card("Hindu Ceremony");
-  // Chromium names the heading "Your RSVP , Catholic Ceremony": the comma is a
-  // visually hidden span, read as its own piece.
   const sheet = page.getByRole("dialog", { name: /^Your RSVP\s*,\s*Catholic Ceremony$/ });
 
   await flow.step("open the invite", async () => {
@@ -76,11 +53,8 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
   const second = await flow.step("open the invitation in a second tab, to its foot", async () => {
     const tab = await flow.newPage(context);
     const paths = guestSitePaths(tab);
-    // Armed before the page loads: the band reads as soon as it hydrates,
-    // which can be before the scroll below brings it into range.
     const read = tab.waitForResponse((r) => r.url() === LIST_URL && r.request().method() === "GET");
     await tab.goto(`${ORIGINS.cireInvites}/${CIRE_GUEST.slug}`);
-    // The session restores from the cookie: no code is entered here.
     await expect(tab.getByText(CIRE_LATE_GUEST.guestName).first()).toBeVisible({
       timeout: 60_000,
     });
@@ -94,11 +68,9 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
     await page.getByRole("button", { name: "Attending", exact: true }).first().click();
     await page.getByRole("button", { name: "Save" }).click();
     await expect(page.getByRole("button", { name: "Saved" })).toBeVisible();
-    // The sheet closes itself, and the card marks the reply.
     await expect(catholic.getByRole("button", { name: "RSVP given" })).toBeVisible();
   });
 
-  // The reply the read-only view shows later is the one the server stored.
   const row = queryOne<{ status: string; created_at: number }>(
     DB_FILES.cire,
     `SELECT r.status, r.created_at FROM rsvps r
@@ -145,11 +117,9 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
     await given.click();
     await expect(sheet).toBeVisible();
     await expect(sheet.getByText(/^RSVPs closed on /)).toBeVisible();
-    // The answer on file, written out where the answer buttons were.
     await expect(
       sheet.getByRole("group", { name: /Nori/ }).getByText("Attending", { exact: true }),
     ).toBeVisible();
-    // The action bar's one button; the sheet's "×" is also named Close.
     await expect(sheet.getByText("Close", { exact: true })).toBeVisible();
   });
 
@@ -164,8 +134,6 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
     await sheet.getByRole("button", { name: /^(Attending|Not attending)$/ }).count(),
   );
 
-  // Read last, many steps after the second tab's list read was answered, so a
-  // download that answer set off has long since been requested.
   for (const [name, path] of Object.entries(GIFT_LIST_MODULES)) {
     flow.check(
       `the Ivory invitation downloaded the gift list's ${name} module`,
@@ -178,5 +146,4 @@ test("cire-rsvp-after-deadline", async ({ page, context, flow }) => {
     0,
     await second.tab.locator("[data-gift-teaser]").count(),
   );
-  // The sheet stays open: it is the flow's final screenshot.
 });

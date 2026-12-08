@@ -1,84 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Compare every route of the guest site as two uploads of one build serve it:
- * the Alchemy upload on dev, and Wrangler's own runtime serving the config
- * production deploys today.
- *
- * Phase P3 of the Alchemy rollout moves the guest Worker's production upload
- * from `wrangler deploy --config dist/server/wrangler.json` to the cire
- * stack. The build stays the same; what changes is how its modules, assets,
- * `_headers` and asset routing reach Cloudflare. This asks the dev guest host
- * (the stack's real upload of the build in `cire/invites/dist`) and
- * Wrangler's local runtime serving that same build's generated config for
- * every probe, and compares what they answer: the status, the headers in
- * COMPARED_HEADERS and, for a page, its landmarks (title, language, robots,
- * canonical and og:url, h1s, scripts, stylesheets, islands); for any other
- * body, its SHA-256.
- *
- * It refuses — exit 1, nothing compared as a match — when the build's own
- * route manifest holds a route no probe reaches, when the build does not call
- * PARITY_API_ORIGIN, when its `.assetsignore` holds a line this script does
- * not read (unreadAssetsIgnoreLines()), when Cloudflare answers in the
- * Worker's place on the dev host (`judge()` in smoke-check.ts calls it
- * `blocked`), when the seeded wedding (`cire/db/seed/dev-seed.sql`) does not
- * render on either side, when the seeded probes ran and no call of the
- * Wrangler side's Worker reached cire-api, and when one of those calls did not
- * get the answer cire-api gives its probe (`expectedApiStatus()`): an
- * invitation that never renders would match itself everywhere and prove
- * nothing. A probe that differs is asked once more on both sides, and only the
- * second answers count: neither a difference nor a relayed call's miss that
- * does not hold on the second try is reported, so a one-off blip in cire-api
- * does not fail the run. The report keeps the relayed calls of both tries,
- * each marked with its try.
- *
- * Wrangler runs locally only, on Node, started by
- * scripts/guest-route-parity-reference.js through `unstable_startWorker`: the
- * Worker sees its own origin, its state and home are in a temporary
- * directory, no `.env` file is loaded, there is no Cloudflare credential and
- * no Access token in its environment, and telemetry is off. Its one write
- * under the build, `dist/server/.wrangler`, is removed on exit.
- *
- * Every call that Worker makes to PARITY_API_ORIGIN goes through a relay in
- * this process, on loopback, which sends it on with CI_USER_AGENT in place of
- * the Worker's user agent and records the answer; calls to any other origin
- * go out from the child unchanged. The relay serves only requests carrying
- * the run's random token, and never adds the Access token. It gives cire-api
- * RELAY_MS to answer, less than the REQUEST_MS the page is given, so the
- * Worker has cire-api's answer or a 502 before the page is given up on; and
- * it records each call against the probe and try being asked when the call
- * arrived. The report's `cireApi` holds every relayed call, whether the
- * Worker's own request carried a user agent, and a control pair: the seeded
- * wedding asked of cire-api from this process once with Bun's own user agent
- * and once with CI_USER_AGENT, which shows what the runner meets and never
- * fails the run.
- *
- * Usage, from the repository root, after building cire/invites for the host:
- *
- *   PARITY_ORIGIN=https://invite.cire.<DEV_DOMAIN> \
- *   PARITY_API_ORIGIN=https://api.cire.<DEV_DOMAIN> \
- *     bun run scripts/guest-route-parity.ts --out <report.json>
- *
- * Environment:
- *   PARITY_ORIGIN       the guest site's origin on the tier the stack deployed:
- *                       https, or http on a loopback host; no path.
- *   PARITY_API_ORIGIN   the cire-api origin the build calls (its
- *                       PUBLIC_API_URL): https, or http on a loopback host;
- *                       no path.
- *   CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET
- *                       the Access service token, both or neither, sent only to
- *                       PARITY_ORIGIN.
- *
- * Every request this process sends to PARITY_ORIGIN and PARITY_API_ORIGIN
- * carries smoke-check's CI_USER_AGENT, the control pair's first request
- * aside: Cloudflare's Bot Fight Mode challenges Bun's own from a GitHub
- * runner.
- *
- * The report (`--out`) is the same for the same answers: sorted keys, no
- * port, no time, each side's own origin stripped from every value.
- *
- * Exit codes: 0 every probe matches; 1 a difference, or a run that refused or
- * could not finish; 2 a usage error, before anything starts.
- */
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -98,7 +18,6 @@ import { dirname, join, relative, sep } from "node:path";
 import { RELAY_TOKEN_HEADER, WORKER_UA_HEADER } from "./guest-route-parity-reference.js";
 import { CI_USER_AGENT, judge } from "./smoke-check";
 
-/** Where a run finds the guest site, and the reference child, under a repository root. */
 const pathsUnder = (root: string) => {
   const invites = join(root, "cire", "invites");
   return {
@@ -180,7 +99,6 @@ export interface EmulationAllowance {
   readonly reason: string;
 }
 
-/** What the edge answers was read from production, a Wrangler upload, on 2026-10-23. */
 const CHARSET_DROPPED =
   "Cloudflare's edge serves this static file type without the charset Wrangler's local asset server adds (production's guest site, a Wrangler upload, 2026-10-23)";
 
@@ -295,8 +213,6 @@ export interface Report {
   readonly result: "match" | "differ" | "refused";
 }
 
-// ── routes and probes ──────────────────────────────────────────────────────
-
 function filesUnder(dir: string): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { recursive: true, withFileTypes: true })
@@ -378,7 +294,6 @@ export const PLATFORM_FILES: ReadonlySet<string> = new Set([
   ".assetsignore",
 ]);
 
-/** The lines of `.assetsignore` under `clientDir` that say something: not blank, not a `#` comment. */
 function assetsIgnoreLines(clientDir: string): readonly string[] {
   const at = join(clientDir, ".assetsignore");
   if (!existsSync(at)) return [];
@@ -388,7 +303,6 @@ function assetsIgnoreLines(clientDir: string): readonly string[] {
     .filter((line) => line !== "" && !line.startsWith("#"));
 }
 
-/** Whether this script reads `line` as both uploads do: a name, or a directory's name and a `/`. */
 const readable = (line: string): boolean => /^[^!/*?[\\][^/*?[\\]*\/?$/.test(line);
 
 /**
@@ -405,7 +319,6 @@ export function unreadAssetsIgnoreLines(clientDir: string): readonly string[] {
   return assetsIgnoreLines(clientDir).filter((line) => !readable(line));
 }
 
-/** Whether a line of `.assetsignore` under `clientDir` this script reads keeps a file out of the upload. */
 function assetsIgnored(clientDir: string): (file: string) => boolean {
   const lines = assetsIgnoreLines(clientDir).filter(readable);
   const names = new Set(lines.filter((line) => !line.endsWith("/")));
@@ -420,7 +333,6 @@ function assetsIgnored(clientDir: string): (file: string) => boolean {
   };
 }
 
-/** What the asset layer picks a file's content type by: its name after the last dot, if any. */
 function extensionOf(file: string): string {
   const name = file.slice(file.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
@@ -471,9 +383,6 @@ export function probePaths(clientDir: string, publicDir: string): readonly strin
   ];
 }
 
-// ── observing an answer ────────────────────────────────────────────────────
-
-/** `value` with every occurrence of the answering side's own origin removed. */
 const withoutOrigin = (value: string, ownOrigin: string): string => value.replaceAll(ownOrigin, "");
 
 const collapse = (text: string): string => text.replaceAll(/\s+/g, " ").trim();
@@ -486,7 +395,6 @@ const NAMED = new Map([
   ["apos", "'"],
 ]);
 
-/** `text` with its character references decoded; `HTMLRewriter` hands both text and attributes over raw. */
 const decode = (text: string): string =>
   text.replaceAll(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (whole, name: string) => {
     if (name.startsWith("#x") || name.startsWith("#X")) {
@@ -636,25 +544,15 @@ export function seedRendered(observation: Observation | undefined): boolean {
   );
 }
 
-// ── the relay to cire-api ──────────────────────────────────────────────────
-
 /** A function shaped like `fetch`, for the relay's requests to cire-api. */
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
 
-/** The headers that belong to one connection and are never passed on. */
 const HOP_BY_HOP = ["connection", "keep-alive", "transfer-encoding"] as const;
 
-/** The statuses whose response carries no body. */
 const NULL_BODY: ReadonlySet<number> = new Set([101, 204, 205, 304]);
 
-/**
- * How long the relay gives cire-api to answer one call: less than the
- * REQUEST_MS a page is given, so the Worker has cire-api's answer or the
- * relay's 502, and renders, before the page is given up on.
- */
 const RELAY_MS = 10_000;
 
-/** `text` with every loopback port removed, so a report names no port of this run. */
 const withoutLoopbackPorts = (text: string): string =>
   text.replaceAll(/(127\.0\.0\.1|localhost|\[::1\]):\d+/g, "$1");
 
@@ -732,7 +630,6 @@ export async function relayRequest(
   });
 }
 
-/** Whether `given` is the run's relay token, compared in constant time. */
 function isToken(given: string | null, token: string): boolean {
   if (given === null) return false;
   const a = Buffer.from(given);
@@ -764,9 +661,6 @@ export function startRelay(
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    // Above RELAY_MS, so the relay's answer, cire-api's or its 502, always
-    // reaches the Worker: Bun's default, 10 s, counted in 4 s ticks, cuts a
-    // connection with no answer yet within 12 s.
     idleTimeout: 30,
     fetch: (request) =>
       isToken(request.headers.get(RELAY_TOKEN_HEADER), token)
@@ -795,7 +689,6 @@ export function relayRefusals(relayed: readonly RelayedRecord[]): readonly strin
   });
 }
 
-/** What cire-api answered the relay for `probe` on each try, for the seeded refusal. */
 function relayedAnswers(relayed: readonly RelayedRecord[], probe: string): string {
   const answers = relayed
     .filter((call) => call.probe === probe)
@@ -810,11 +703,6 @@ function relayedAnswers(relayed: readonly RelayedRecord[], probe: string): strin
   return answers.length === 0 ? "no call" : answers.join(", ");
 }
 
-/**
- * The control pair: the seeded wedding asked of cire-api from this process,
- * once with Bun's own user agent and once with CI_USER_AGENT. It shows what
- * the runner meets, and never fails the run.
- */
 async function controlPair(apiOrigin: string, deadline: number): Promise<ControlCall[]> {
   const url = `${apiOrigin}/api/invite/${GUEST_SEED.slug}`;
   const one = async (
@@ -837,13 +725,10 @@ async function controlPair(apiOrigin: string, deadline: number): Promise<Control
       return { userAgent, error: withoutLoopbackPorts(messageOf(error)) };
     }
   };
-  // One after the other: cire-api sees two requests, not a burst.
   const own = await one("Bun's own", {});
   const ci = await one(CI_USER_AGENT, { "user-agent": CI_USER_AGENT });
   return [own, ci];
 }
-
-// ── comparing ──────────────────────────────────────────────────────────────
 
 const allowanceFor = (
   path: string,
@@ -964,8 +849,6 @@ export function referenceEnv(
   };
 }
 
-// ── the run ────────────────────────────────────────────────────────────────
-
 /** What a run reads and how long it may take. */
 export interface RunContext {
   /** The repository root: the build, its pages and wrangler are found under it. */
@@ -997,7 +880,6 @@ export interface Options {
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-/** `env[name]` as an origin: https, or http on a loopback host, with nothing after the host. */
 function originFrom(
   env: Readonly<Record<string, string | undefined>>,
   name: "PARITY_ORIGIN" | "PARITY_API_ORIGIN",
@@ -1064,7 +946,6 @@ function freePort(): Promise<number> {
 
 const remaining = (deadline: number) => Math.max(0, deadline - Date.now());
 
-/** One answer, tried again once after a network error. */
 async function ask(
   url: string,
   headers: Readonly<Record<string, string>>,
@@ -1086,7 +967,6 @@ async function ask(
 interface Side {
   readonly origin: string;
   readonly headers: Readonly<Record<string, string>>;
-  /** Only the dev host can be answered by Cloudflare in the Worker's place. */
   readonly edge: boolean;
 }
 
@@ -1097,7 +977,6 @@ async function look(side: Side, path: string, deadline: number): Promise<Seen> {
   try {
     const response = await ask(url, side.headers, deadline);
     if (side.edge) {
-      // Only the status and headers decide it; the body stays unread for observe().
       const reason = blockedReason(url, response, "");
       if (reason !== undefined) return { failure: `${path}: ${reason}` };
     }
@@ -1114,7 +993,6 @@ interface Reference {
   readonly stop: () => void;
 }
 
-/** Whether `url` answers 200 yet. */
 async function serves(url: string): Promise<boolean> {
   try {
     const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
@@ -1127,16 +1005,11 @@ async function serves(url: string): Promise<boolean> {
 
 type Pair = readonly [Seen, Seen];
 
-/** Whether either side failed, or the two answers differ. */
 function differs(path: string, [a, w]: Pair): boolean {
   if ("failure" in a || "failure" in w) return true;
   return compare(path, a.observation, w.observation).length > 0;
 }
 
-/**
- * Both sides' answers to `path`, asked again once when they differ, and the
- * try they are: the second whenever there is one. `onTry` runs before each.
- */
 async function settle(
   path: string,
   alchemy: Side,
@@ -1153,19 +1026,12 @@ async function settle(
   return { pair: await askBoth(2), kept: 2 };
 }
 
-/** The relay the reference sends its cire-api calls to, and what it takes to use it. */
 interface RelayHandle {
   readonly port: number;
   readonly token: string;
   readonly apiOrigin: string;
 }
 
-/**
- * Wrangler's runtime serving the build's generated config, started on Node by
- * the reference child and answering, or a refusal. The child gets only ports,
- * paths and the cire-api origin as arguments, and referenceEnv() as its
- * environment.
- */
 async function startReference(
   context: RunContext,
   deadline: number,
@@ -1174,11 +1040,6 @@ async function startReference(
   const paths = pathsUnder(context.root);
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
-  // The run's own directory: wrangler's state, its home, and the one env
-  // file it is pointed at, which is empty, so it loads no `.env`,
-  // `.env.local` or `.dev.vars` from the build or the package. (A path that
-  // does not exist stops the child before it starts: Node itself checks an
-  // `--env-file` argument, even one after the script's name.)
   const scratch = mkdtempSync(join(tmpdir(), "guest-route-parity-"));
   const persist = join(scratch, "state");
   const home = join(scratch, "home");
@@ -1227,9 +1088,7 @@ async function startReference(
     if (child.pid !== undefined && exited === undefined) {
       try {
         process.kill(-child.pid, "SIGKILL");
-      } catch {
-        // Already gone.
-      }
+      } catch {}
     }
     rmSync(scratch, { recursive: true, force: true });
     if (!hadLeftover) rmSync(leftover, { recursive: true, force: true });
@@ -1242,7 +1101,6 @@ async function startReference(
         failure: `the reference exited (${exited}) before it served the build: ${withoutLoopbackPorts(log.slice(-5).join(" | "))}`,
       };
     }
-    // Polled one try at a time: each waits out the last and a short pause.
     // eslint-disable-next-line no-await-in-loop
     const [ready] = await Promise.all([serves(`${origin}/robots.txt`), Bun.sleep(250)]);
     if (ready) return { origin, stop };
@@ -1294,15 +1152,9 @@ export async function run(options: Options, context: RunContext): Promise<Report
   }
   if (refusals.length > 0) return { ...base, probes: [], refusals, result: "refused" };
 
-  // Asked while the reference starts, which takes longer, and awaited before
-  // the first probe, so cire-api sees the pair before any relayed call. It
-  // never rejects: each of its calls records its own error.
   const controlled = controlPair(options.apiOrigin, deadline);
-  // The probe and try being asked, so each relayed call is recorded against
-  // the page and try that made it, as it arrives.
   let current = "(before the first probe)";
   let attempt: 1 | 2 = 1;
-  /** The try settle() kept for each probe asked. */
   const kept = new Map<string, 1 | 2>();
   const token = randomBytes(32).toString("hex");
   const relay = startRelay(options.apiOrigin, token, fetch, () => {
@@ -1346,9 +1198,6 @@ export async function run(options: Options, context: RunContext): Promise<Report
         refusals.push(`The run passed its ${context.deadlineMs / 1000} s deadline before ${path}.`);
         break;
       }
-      // One probe at a time: the dev host and cire-api see a trickle, not a
-      // burst, the deadline can stop the run between probes, and every call
-      // the relay sees belongs to this probe.
       current = path;
       // eslint-disable-next-line no-await-in-loop
       const settled = await settle(path, alchemy, wrangler, deadline, (one) => {
@@ -1395,8 +1244,6 @@ export async function run(options: Options, context: RunContext): Promise<Report
         "The seeded probes ran, and no call from the Wrangler side reached cire-api through the relay: the Worker called no PARITY_API_ORIGIN, or the reference did not route its calls.",
       );
     }
-    // Only the try settle() kept counts: a miss that held on the second try
-    // is refused, one the second try did not repeat is not.
     refusals.push(...relayRefusals(relayed.filter((call) => kept.get(call.probe) === call.try)));
     const differ = results.some((one) => one.differences.length > 0);
     return {

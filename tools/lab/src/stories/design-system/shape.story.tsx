@@ -219,11 +219,6 @@ interface MotionArgs extends StoryArgs {
 const DURATIONS = CONTRACT_SCALAR_TOKENS.motion.filter((t) => t.startsWith("--ui-dur-"));
 const EASINGS = CONTRACT_SCALAR_TOKENS.motion.filter((t) => t.startsWith("--ui-ease-"));
 
-/**
- * The track is 16rem wide with 0.25rem of padding each side and the puck is
- * 1.5rem, so the far end is 14rem away. A `%` inside `translateX` is the
- * puck's own width, not the track's, which is why the distance is a length.
- */
 function Puck(props: { duration: string; easing: string; gone: boolean }) {
   return (
     <div class="rounded-ui-pill bg-ui-surface-sunk h-8 w-64 p-1">

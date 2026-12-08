@@ -1,15 +1,3 @@
-// The review acted-on counts and the per-request counts, through the real
-// script against a throwaway repository. Both read things a pure-function test
-// cannot fake honestly: a `git diff` from the reviewed commit, file mtimes
-// against author dates, and the working directory `retro` runs the script from
-// (`bun run --cwd tools/pr-metrics card`), which decides what a relative
-// pathspec means.
-//
-// Every commit and every report carries an explicit time. Commit times are
-// whole seconds, so a fixture that let them default would put the reviewed
-// commit, the report and the fix in one second and pick the wrong baseline on
-// some runs.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, unlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -28,9 +16,6 @@ const FIXED = "2026-09-01T12:00:00Z";
 const TARGET = "osn/api/src/target.ts";
 const TARGET_LINES = Array.from({ length: 80 }, (_, i) => `export const v${i + 1} = ${i + 1};`);
 
-/** Two counted findings (one located, one not), one tracker-kind finding that
- * must never be counted, and a trailing section whose `path:line` is on no
- * `**Issue:**` line and so is no finding's location. */
 const REPORT = [
   "## Test findings",
   "",
@@ -135,7 +120,6 @@ async function fixture(sessions: string[] = []): Promise<Fixture> {
   return { dir, git, card, report };
 }
 
-/** Replace line `n` (1-based) of the target and commit it at `date`. */
 async function editLine(f: Fixture, n: number | number[], date: string): Promise<void> {
   const path = join(f.dir, TARGET);
   const lines = (await Bun.file(path).text()).split("\n");
@@ -155,7 +139,6 @@ const withFixture =
     }
   };
 
-// 1, and the omitted-count hunk: a one-line change prints `@@ -10 +10 @@`.
 test(
   "a finding whose line a later commit changed is acted on; its control is not",
   withFixture(async (f) => {
@@ -178,7 +161,6 @@ test(
   }),
 );
 
-// 3
 test(
   "a finding without a path:line, or naming a file absent at the baseline, is not located",
   withFixture(async (f) => {
@@ -202,7 +184,6 @@ test(
   }),
 );
 
-// 4
 test(
   "no review report means review is null, not zeros",
   withFixture(async (f) => {
@@ -214,7 +195,6 @@ test(
   }),
 );
 
-// 5
 test(
   "a re-run with the reports gone keeps the counts the first run recorded",
   withFixture(async (f) => {
@@ -230,8 +210,6 @@ test(
   }),
 );
 
-// 6 — redaction. The card is committed to a public repository and the render
-// goes on a public pull-request body.
 test(
   "neither the card nor its render names a finding, a path, or counts a tracker kind",
   withFixture(async (f) => {
@@ -251,14 +229,11 @@ test(
       expect(text).not.toContain(leaked);
       expect(render).not.toContain(leaked);
     }
-    // The security report is never opened, and the tracker-kind finding in the
-    // tests report is not counted.
     expect(card.review?.reports).toBe(1);
     expect(card.review?.findings).toBe(2);
   }),
 );
 
-// 10
 test(
   "run from inside the package, as retro runs it, the diff still finds the fix",
   withFixture(async (f) => {
@@ -271,13 +246,11 @@ test(
   }),
 );
 
-// 11
 test(
   "a rebase after the review, which resets committer dates, keeps the reviewed baseline",
   withFixture(async (f) => {
     await f.report(REPORT, REPORT_WRITTEN);
     await editLine(f, 10, FIXED);
-    // Rewrites both branch commits with a committer date after the report.
     await f.git(["rebase", "-q", "--force-rebase", "main"], "2026-09-05T09:00:00Z");
 
     const { card } = await f.card();
@@ -286,7 +259,6 @@ test(
   }),
 );
 
-// 12
 test(
   "a report older than every commit on the branch is stale and is not read",
   withFixture(async (f) => {
@@ -299,7 +271,6 @@ test(
   }),
 );
 
-// 7
 const assistant = (fields: {
   requestId?: string;
   model?: string;
@@ -357,7 +328,6 @@ test(
         timestamp: "2026-09-01T10:59:00Z",
         message: { content: "go" },
       }),
-      // One response split over two records: one request, two tools.
       assistant({ requestId: "r1", tools: 1, cacheRead: 1_000, at: "2026-09-01T10:59:10Z" }),
       assistant({ requestId: "r1", tools: 1, cacheRead: 1_000, at: "2026-09-01T10:59:11Z" }),
       assistant({ requestId: "r2", tools: 1, cacheRead: 3_000, at: "2026-09-01T10:59:20Z" }),
@@ -383,7 +353,6 @@ test(
       });
     },
     [
-      // Input, cache read and cache write all count: 500 + 1,000 + 500.
       assistant({
         requestId: "r1",
         tools: 1,
@@ -393,7 +362,6 @@ test(
         at: "2026-09-01T10:59:10Z",
       }),
       assistant({ requestId: "r2", sidechain: true, cacheRead: 3_000, at: "2026-09-01T10:59:20Z" }),
-      // No requestId: each record is its own call.
       assistant({ cacheRead: 100, at: "2026-09-01T10:59:30Z" }),
       assistant({ cacheRead: 100, at: "2026-09-01T10:59:40Z" }),
     ],
@@ -439,8 +407,6 @@ test(
     await f.report(REPORT, REPORT_WRITTEN);
     const lines = TARGET_LINES.map((l, i) => (i === 9 ? "export const v10 = 20;" : l));
     await writeFile(join(f.dir, TARGET), `${lines.join("\n")}\n`);
-    // Amend keeps the author time from before the review; only the committer
-    // time moves past it.
     const proc = Bun.spawn(["git", "commit", "-q", "--amend", "-a", "--no-edit"], {
       cwd: f.dir,
       stdout: "pipe",
@@ -458,7 +424,6 @@ test(
 test(
   "the baseline is the newest commit before the review, not the oldest",
   withFixture(async (f) => {
-    // Changed before the review, so the review read it as it now stands.
     await editLine(f, 50, "2026-09-01T11:15:00Z");
     await f.report(`**T-U1** — x\n**Issue:** \`${TARGET}:50\` has no test.\n`, REPORT_WRITTEN);
     await editLine(f, 70, FIXED);
@@ -474,7 +439,6 @@ test(
   "a control line that changed is counted against the finding",
   withFixture(async (f) => {
     await f.report(REPORT, REPORT_WRITTEN);
-    // Line 45 is the control for line 10.
     await editLine(f, [10, 45], FIXED);
 
     const { card } = await f.card();
@@ -516,8 +480,6 @@ test(
   }),
 );
 
-// The fallback fires when a session ends, which can fall between the reviews
-// and the fixes; a figure recorded then would be kept by every later run.
 test(
   "the --if-absent fallback records no review, so the later run counts the fixes",
   withFixture(async (f) => {
@@ -571,18 +533,10 @@ test(
   }),
 );
 
-// A tests finding is fixed by a new test, not by changing the line it cites.
-// It counts as acted on when its window changed, or when a commit after the
-// review added lines to a file under the same package's `tests/` that imports
-// the cited file.
-
-/** Committed after the "work" commit and before the report, so part of what
- * the review read. */
 const BEFORE_REPORT = "2026-09-01T11:15:00Z";
 
 const SOURCE = `${TARGET_LINES.join("\n")}\n`;
 
-/** Write each file and commit exactly those paths at `date`. */
 async function commitFiles(f: Fixture, files: Record<string, string>, date: string): Promise<void> {
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(f.dir, path)), { recursive: true });
@@ -600,9 +554,6 @@ const importing = (specifier: string): string =>
 
 const SECOND_CASE = `\ntest("v2", () => expect(2).toBe(2));\n`;
 
-/** `osn/api` as a package with a test file that already imports the target
- * when the review runs; after it, a commit appends a case and leaves the
- * import alone. The cited line never changes. */
 async function caseAppended(f: Fixture): Promise<void> {
   const existing = importing("../src/target.ts");
   await commitFiles(
@@ -617,7 +568,6 @@ async function caseAppended(f: Fixture): Promise<void> {
 test(
   "a tests finding counts as acted on when a later commit adds a test importing its file",
   withFixture(async (f) => {
-    // No package.json anywhere, and no tests/ until the fix makes one.
     await commitFiles(f, { "src/x.ts": SOURCE }, BEFORE_REPORT);
     await f.report(finding("T", "src/x.ts"), REPORT_WRITTEN);
     await commitFiles(f, { "tests/x.test.ts": importing("../src/x") }, FIXED);
@@ -722,8 +672,6 @@ test(
 test(
   "a docs finding does not count when a test importing its file lands",
   withFixture(async (f) => {
-    // A tests finding on the same line of the same report, which the test does
-    // count.
     await f.report(`${finding("T", TARGET)}\n${finding("D", TARGET)}`, REPORT_WRITTEN);
     await commitFiles(f, { "osn/api/tests/target.test.ts": importing("../src/target") }, FIXED);
 
@@ -774,7 +722,6 @@ test(
 test(
   "a directory with no package.json is a package once it holds a tests/ directory",
   withFixture(async (f) => {
-    // scripts/ has no package.json, and its tests/ is made by the fix.
     await commitFiles(f, { "scripts/x.ts": SOURCE }, BEFORE_REPORT);
     await f.report(finding("T", "scripts/x.ts"), REPORT_WRITTEN);
     await commitFiles(f, { "scripts/tests/x.test.ts": importing("../x") }, FIXED);
@@ -846,7 +793,6 @@ test(
 test(
   "a test in a subdirectory of tests/ resolves its import from its own directory",
   withFixture(async (f) => {
-    // tests/ mirrors src/, so the test sits one directory deeper than tests/.
     await commitFiles(
       f,
       { "osn/api/package.json": "{}\n", "osn/api/src/services/x.ts": SOURCE },
@@ -869,8 +815,6 @@ test(
 test(
   "a test file belongs to the deepest package whose tests/ holds it",
   withFixture(async (f) => {
-    // A package kept inside another package's tests/, each with a cited file.
-    // Its own test counts only if it is filed under the inner package.
     const inner = "tools/kit/tests/fixture";
     await commitFiles(
       f,
@@ -940,7 +884,6 @@ test(
 test(
   "an import that names another code extension counts for the cited file",
   withFixture(async (f) => {
-    // TypeScript's ESM form: `./view.js` for `view.tsx`.
     await commitFiles(f, { "src/view.tsx": SOURCE }, BEFORE_REPORT);
     await f.report(finding("T", "src/view.tsx"), REPORT_WRITTEN);
     await commitFiles(f, { "tests/view.test.ts": importing("../src/view.js") }, FIXED);
@@ -954,8 +897,6 @@ test(
 test(
   "a long run of whitespace after an import keyword does not stall the card",
   withFixture(async (f) => {
-    // Each keyword with no quote after it is tried once; the scan stays linear
-    // in the run's length, so the card finishes inside the test's time limit.
     const stalled = `import${" ".repeat(200_000)}{ v1 } from "../src/x";\n`;
     await commitFiles(f, { "src/x.ts": SOURCE }, BEFORE_REPORT);
     await f.report(finding("T", "src/x.ts"), REPORT_WRITTEN);

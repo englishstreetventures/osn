@@ -1,53 +1,3 @@
-/**
- * A person deletes their Musubi account, keeps it inside the seven days, and
- * deletes it again for good.
- *
- * `DELETION_PERSON` is seeded: an account with an open Pulse enrolment, a
- * live session this flow's browser holds the cookie of, a passkey its
- * virtual authenticator holds, and cire's `wed_e2e_leaver`, which their
- * profile alone owns. Seeded rather than signed up, so the flow spends none
- * of the run's sign-up and sign-in windows (`tools/e2e/tests/flows.test.ts`);
- * and its browsers reach osn-api from `ACCOUNT_DELETION_ADDRESS`
- * (`callOsnApiFrom`), so its step-ups and profile lists spend their own
- * windows too. Every step-up is the passkey.
- *
- * First it adds a second profile from the account menu and deletes it from
- * Settings → Profile, asked first, checking the account's profiles in the
- * database each time. Then the flow opens Settings → Account → Delete account, finds cire's wedding
- * among what needs an answer, answers it, types the handle and steps up; the
- * page gives way to the one screen a pending deletion shows, whose "Download
- * my data" works. Signed out, it starts a sign-in from Pulse: Musubi's
- * `/authorize` signs it in with the passkey and shows the same screen, naming
- * Pulse, with no code issued; "Back to Pulse" sends Pulse its plain refusal.
- * Opening Musubi, the same screen; "Keep my account" brings the app back, with
- * the handle, the passkey and the Pulse enrolment as they were and the wedding
- * untouched. Deleted again with "Delete everything", a sign-in started from
- * cire's organiser portal goes straight to the screen, since Musubi is still
- * signed in; "Keep my account" there carries the same sign-in on to consent
- * and into cire. Deleted a third time, which now ends that cire session too,
- * its job is moved past its window — the suite's clock runs in real time — and
- * the stack's sweeper (every 2 s here) reaches Pulse and cire and erases the
- * account. A gift on the wedding is disputed first, so cire's purge holds the
- * wedding and cire reports it as kept. The account is gone, the handle is
- * held, the wedding is deleted and names no profile of the person's, and the
- * account-deleted email reached the address it had, listing the held wedding. The person's
- * organisation passed to its admin, who opens the email's link signed in
- * through its own seeded session and declines it: it passes to the next
- * member, who is mailed in turn. Before any of it, "Send me a link" mails
- * the download page's address.
- *
- * cire's action links the wedding's download page (`<cire host>/#/w/<id>/settings/export`):
- * on this http stack too, since a local run follows an http link to this
- * machine. Following it to the download is `cire-remove-my-data`'s step.
- *
- * The person also connected the Stripe account of `wed_e2e_leaver_payout`,
- * which they own with the heir. The preview shows its payout line, asking for
- * no answer, with the Express Dashboard sign-in and a link to its Money gifts;
- * "Delete everything" keeps that line's own words in the scheduled email, since
- * it happens whatever is answered; and the erasure mails the heir, once,
- * naming no one, that money gifts there need a new Stripe account.
- */
-
 import {
   ACCOUNT_DELETION_ADDRESS,
   DB_FILES,
@@ -72,19 +22,15 @@ test.use({ turnstile: true });
 
 const WINDOW_HEADING = "Your account is set to be deleted";
 
-/** The household the flow gives the wedding, for its disputed gift. */
 const LEAVER_HOUSEHOLD = "fam_e2e_leaver";
 
 test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
-  // Six step-ups, two app sign-ins, two keeps, three deletions and a sweep.
   test.slow();
   await callOsnApiFrom(context, ACCOUNT_DELETION_ADDRESS);
   const authenticator = await addVirtualAuthenticator(page);
 
-  /** The drawn box's corner, read the first time "Delete everything" is ticked. */
   let boxCorner: string | undefined;
 
-  /** Deletes the account again from Settings, with "Delete everything". */
   const deleteEverything = (name: string) =>
     flow.step(name, async () => {
       await page.goto(`${ORIGINS.musubi}/settings/delete-account`);
@@ -92,7 +38,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
       const everything = page.getByRole("checkbox", { name: "Delete everything" });
       await page.locator("label").filter({ has: everything }).click();
       await expect(everything).toBeChecked();
-      // The box is drawn beside the input, which is visually hidden.
       boxCorner ??= await everything.evaluate(
         (input) => getComputedStyle(input.nextElementSibling!).borderTopLeftRadius,
       );
@@ -125,14 +70,11 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(page.getByRole("link", { name: "Delete account…" })).toBeVisible();
   });
 
-  // The account's passkey is seeded (`seedOsn`), and this browser holds it,
-  // as the person's own device does.
   await flow.step("the browser holds the account's passkey", () =>
     authenticator.hold(P.passkeyId, P.passkeyUserId),
   );
   flow.check("the authenticator holds one passkey", 1, (await authenticator.credentials()).length);
 
-  // "Send me a link": an email with the download page's address, no data.
   await flow.step("ask for a link to the data by email", async () => {
     await page.getByRole("button", { name: "Send me a link" }).click();
     await expect(
@@ -148,12 +90,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     linkMail?.text.includes(`${ORIGINS.musubi}/settings#account`) ?? false,
   );
 
-  // -------------------------------------------------------------------------
-  // A second profile, added from the account menu and deleted from Settings →
-  // Profile against the real API, before the account's own deletion. This
-  // flow's profile lists and profile writes go from its own address, so they
-  // spend none of the other Musubi flows' windows.
-  // -------------------------------------------------------------------------
   const sideHandle = "e2e_leaver_side";
   const toast = (text: string) => page.locator("[data-toast-id]").getByText(text, { exact: true });
   const accountProfiles = () =>
@@ -198,9 +134,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(page.getByRole("link", { name: "Delete account…" })).toBeVisible();
   });
 
-  // -------------------------------------------------------------------------
-  // The first deletion: answer cire's wedding, type the handle, step up.
-  // -------------------------------------------------------------------------
   const weddingAnswer = page.getByRole("checkbox", { name: /^Deleted with its guests/ });
   await flow.step("open the deletion flow", async () => {
     await page.getByRole("link", { name: "Delete account…" }).click();
@@ -209,7 +142,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     ).toBeVisible();
     await page.getByRole("button", { name: "Continue" }).click();
     await expect(page.getByRole("heading", { name: "What needs an answer" })).toBeVisible();
-    // The preview asks Pulse and cire before it draws their actions.
     await expect(weddingAnswer).toBeVisible();
   });
   flow.check(
@@ -257,7 +189,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   );
 
   await flow.step("answer the wedding: delete it with the account", async () => {
-    // The box is visually hidden under its words, which are its label.
     await page.locator("label").filter({ has: weddingAnswer }).click();
     await expect(weddingAnswer).toBeChecked();
     await page.getByRole("button", { name: "Continue" }).click();
@@ -277,8 +208,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await page.getByRole("button", { name: "Delete my account" }).click();
     await page.getByRole("button", { name: "Use passkey" }).click();
     await expect(page.getByRole("heading", { level: 1, name: WINDOW_HEADING })).toBeVisible();
-    // The screen's loading frame draws the heading with placeholders where
-    // the buttons go, so the heading alone does not mean the buttons are in.
     await expect(page.getByRole("button", { name: "Keep my account" })).toBeVisible();
   });
   flow.check(
@@ -286,9 +215,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     true,
     await page.getByRole("button", { name: "Keep my account" }).isVisible(),
   );
-  // The day the job's window ends on, in the browser's zone, with no clock
-  // time; and the keep offered only before that day. Compared in the page, so
-  // the result does not depend on the date the suite runs on.
   const deletesAt = hardDeleteAt();
   flow.check(
     "the window screen gives the day the window ends on, with no clock time",
@@ -359,8 +285,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     scheduledMail?.text.includes(`@${P.heir.handle} becomes the owner.`) ?? false,
   );
 
-  // "Download my data" from the window screen: the pending session reaches
-  // the export, and the browser can read the file name across the origin.
   const exported = await flow.step("download the data from the window screen", async () => {
     const answered = page.waitForResponse(
       (r) => r.url() === `${ORIGINS.osnApi}/account/export` && r.request().method() === "GET",
@@ -383,10 +307,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   );
   flow.check("the file is saved as the export", "musubi-account-export.ndjson", exported.file);
 
-  // -------------------------------------------------------------------------
-  // Signed out, then a sign-in started from Pulse: Musubi's /authorize shows
-  // the window screen, and Pulse hears nothing until the person goes back.
-  // -------------------------------------------------------------------------
   await flow.step("sign out from the window screen", async () => {
     await page.getByRole("button", { name: "Sign out" }).click();
     await expect(
@@ -394,23 +314,15 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     ).toBeVisible();
   });
 
-  // Each app's two OIDC legs, and the osn-api `/authorize` the start leg
-  // leads to, go from the flow's own address, so they spend none of the
-  // windows `flows.test.ts` budgets for the suite's address.
   const pulseLegs = await routeOidcLegsFrom(context, ORIGINS.pulseApi, ACCOUNT_DELETION_ADDRESS);
   const cireLegs = await routeOidcLegsFrom(context, ORIGINS.cireApi, ACCOUNT_DELETION_ADDRESS);
   const consentsBefore = consents();
 
-  // The sign-in panel offers the browser's passkeys as it opens (a
-  // discoverable credential, `mediation: "conditional"`), and the virtual
-  // authenticator answers at once: the sign-in a person makes by picking
-  // their passkey from the browser's list.
   const profileListsBefore = flow.count("GET osn-api /profiles/list");
   await flow.step("Pulse: start a sign-in, and sign in on Musubi with the passkey", async () => {
     await page.goto(ORIGINS.pulseWeb);
     await page.getByRole("button", { name: "Continue with musubi" }).click();
     await expect(page.getByRole("heading", { name: WINDOW_HEADING })).toBeVisible();
-    // /authorize draws the same loading frame: heading first, buttons after.
     await expect(page.getByRole("button", { name: "Keep my account" })).toBeVisible();
   });
   flow.check(
@@ -471,10 +383,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   );
   flow.check("still no code for the account", 0, codes());
 
-  // -------------------------------------------------------------------------
-  // Musubi itself, signed in on /authorize: the window screen. Keep the
-  // account there, and the app comes back.
-  // -------------------------------------------------------------------------
   await flow.step("open Musubi: the window screen", async () => {
     await page.goto(`${ORIGINS.musubi}/settings`);
     await expect(page.getByRole("heading", { level: 1, name: WINDOW_HEADING })).toBeVisible();
@@ -493,15 +401,7 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   flow.check("the wedding is untouched", true, weddingDeletedAt() === null);
   flow.check("the wedding keeps its owner seat", 1, ownerSeats());
 
-  // -------------------------------------------------------------------------
-  // The second deletion, of everything; then a sign-in started from cire's
-  // organiser portal while still signed in to Musubi: the window screen at
-  // once, and after Keep my account the sign-in carries on into cire.
-  // -------------------------------------------------------------------------
   await deleteEverything("delete again, choosing to delete everything");
-  // `@shared/ui`'s drawn Checkbox keeps Musubi's 6px small corner: Musubi
-  // rounds its menu rows at 8px through their own role, never by raising the
-  // small corner, which would turn this 16px box round.
   flow.check("delete everything: the drawn box keeps the 6px small corner", "6px", boxCorner ?? "");
   flow.check("delete everything stores no answers", true, storedChoices() === null);
   const second = (
@@ -541,8 +441,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   await flow.step("keep the account on /authorize, then allow cire", async () => {
     await page.getByRole("button", { name: "Keep my account" }).click();
     await page.getByRole("button", { name: "Use passkey" }).click();
-    // The portal's list read is the flow's only one, and the deletion below
-    // leaves the page; awaited here, it is in the record on every run.
     const listRead = page.waitForResponse(
       (r) =>
         r.request().method() === "GET" &&
@@ -555,8 +453,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   });
   await mailFor(P.email, (m) => m.subject === "Your Musubi account will not be deleted");
   flow.check("kept on /authorize, the account is live again", true, deletedAt() === null);
-  // The consent context lists the profiles for the page; the deletion
-  // screen's own session lists none, before the keep or after it.
   flow.check(
     "the keep on /authorize lists no profiles",
     0,
@@ -567,21 +463,13 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   flow.check("signed in to cire after the keep", true, organiserCookie !== undefined);
   flow.check("cire holds one organiser session for the person", 1, leaverOrganiserSessions());
 
-  // -------------------------------------------------------------------------
-  // The third deletion, of everything again, and the end of the window.
-  // -------------------------------------------------------------------------
   await deleteEverything("delete a third time, choosing to delete everything");
   flow.check("the third deletion stores no answers either", true, storedChoices() === null);
-  // The person has signed in to cire through Musubi now, so the deletion ends
-  // their organiser session there too, in the background.
   await flow.step("cire ends the person's organiser session", () =>
     expect.poll(leaverOrganiserSessions, { timeout: 10_000 }).toBe(0),
   );
   flow.check("cire holds no organiser session for the person now", 0, leaverOrganiserSessions());
 
-  // A gift on the wedding is disputed, so cire's purge holds the wedding once
-  // the erasure deletes it, and cire reports it as kept. Two writes, a
-  // household and its gift; each throws unless its one row went in.
   await flow.step("a gift on the wedding is disputed", async () => {
     const now = Math.floor(suiteNow() / 1000);
     writeRow(
@@ -605,9 +493,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     );
   });
 
-  // The suite's clock runs in real time, so the job's window is moved instead:
-  // one write, while the flow sends nothing; it throws unless the one job
-  // moved. The sweeper finds it due.
   await flow.step("move the job past its window", async () =>
     writeRow(
       DB_FILES.osn,
@@ -650,8 +535,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     weddingDeleter() ?? "none",
   );
 
-  // The payout wedding stays with the heir, its account's holder gone; the
-  // heir is told once, by name of no one.
   const payoutSubject = `Money gifts on ${P.payoutWedding.name} need a new Stripe account`;
   const payoutMails = (await mailFor(P.heir.email, (m) => m.subject === payoutSubject)).filter(
     (m) => m.subject === payoutSubject,
@@ -660,8 +543,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   flow.check(
     "the heir's payout email names no one",
     true,
-    // By handle as OSN shows it, and by name: the wedding's id holds the
-    // handle's letters.
     !payoutMails.some((m) => m.text.includes(`@${P.handle}`) || m.text.includes(P.name)),
   );
   flow.check(
@@ -681,9 +562,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   flow.check("the heir is the payout wedding's one owner", P.heir.profileId, payout.owners);
   flow.check("the payout wedding's account is held by no one", "none", payout.holder ?? "none");
 
-  // -------------------------------------------------------------------------
-  // The organisation passed to its admin, who declines it from the email.
-  // -------------------------------------------------------------------------
   const heirMail = (
     await mailFor(P.heir.email, (m) => m.subject === "You now own an organisation on Musubi")
   ).find((m) => m.subject === "You now own an organisation on Musubi");
@@ -713,8 +591,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
     await expect(
       heirPage.getByRole("heading", { name: "This organisation passed to you" }),
     ).toBeVisible();
-    // The list the decline lands on reads the heir's organisations. The
-    // context closes once that read has answered, so every run records it.
     const listed = heirPage.waitForResponse((r) => {
       const url = new URL(r.url());
       return (
@@ -751,10 +627,6 @@ test("musubi-account-deletion", async ({ page, context, browser, flow }) => {
   flow.check("nobody can register the handle", false, handleFree ?? true);
 });
 
-// ---------------------------------------------------------------------------
-// Reads of the stack's databases, read-only, one query each.
-// ---------------------------------------------------------------------------
-
 function deletedAt(): number | null {
   return (
     queryOne<{ deleted_at: number | null }>(
@@ -775,7 +647,6 @@ function hardDeleteAt(): number {
   );
 }
 
-/** "23 November 2026": the UTC day, as the account-deletion emails write it. */
 function utcDay(unixSeconds: number): string {
   const at = new Date(unixSeconds * 1_000);
   const month = new Intl.DateTimeFormat("en-GB", { month: "long", timeZone: "UTC" }).format(at);
@@ -853,7 +724,6 @@ function weddingDeleter(): string | null {
   );
 }
 
-/** Authorization codes osn-api holds for the account: issued and not yet redeemed. */
 function codes(): number {
   return (
     queryOne<{ n: number }>(
@@ -884,7 +754,6 @@ function leaverOrganiserSessions(): number {
   );
 }
 
-/** The payout wedding as the erasure leaves it: its delete time, owners and account holder. */
 function payoutWedding(): { deletedAt: number | null; owners: string; holder: string | null } {
   const row = queryOne<{ deletedAt: number | null; owners: string; holder: string | null }>(
     DB_FILES.cire,

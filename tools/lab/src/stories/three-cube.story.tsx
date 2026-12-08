@@ -12,9 +12,6 @@ import {
 import { ThreeCanvas } from "../lab/three.tsx";
 import type { Story, StoryArgs } from "../lab/types.ts";
 
-// `headless: false` — every story here builds a `WebGLRenderer`, which needs a
-// GPU context no headless DOM provides. The smoke test imports the file and
-// stops there.
 export const meta = { title: "lab/three", layout: "fullscreen" as const, headless: false };
 
 interface SpinArgs extends StoryArgs {
@@ -54,8 +51,6 @@ export const Spin: Story<SpinArgs> = {
         const knot = new TorusKnotGeometry(0.9, 0.3, 160, 24);
         const mesh = new Mesh<BufferGeometry, MeshStandardMaterial>(knot, material);
         scene.add(mesh);
-        // Only the geometry currently on the mesh is reachable from the
-        // scene, so the teardown walk would miss the other one.
         onDispose(() => {
           cube.dispose();
           knot.dispose();

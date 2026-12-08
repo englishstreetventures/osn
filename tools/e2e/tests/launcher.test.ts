@@ -10,8 +10,6 @@ import { applySchema } from "@osn/db/testing";
 import { clockReaches, prepareRun, pulseKeysRegistered, stackSpecs } from "../src/launcher";
 import { appSpecs, baseEnv } from "../src/stack";
 
-// The clock reaching both runtimes is what keeps the seeded RSVP deadline open
-// and "starts in the future" true on every run, whatever the real date.
 describe("clockReaches", () => {
   test("both runtimes report the suite clock under the children's environment", () => {
     expect(clockReaches(baseEnv(process.env, Date.now()))).toEqual([]);
@@ -38,8 +36,6 @@ describe("clockReaches", () => {
   });
 });
 
-// pulse-api registers two keys with osn-api at boot, and a flow that needs the
-// second (leave-app) fails if the run starts after only the first is in.
 describe("pulseKeysRegistered", () => {
   test("is false with one of pulse-api's keys in osn-api's database and true with both", () => {
     const dir = mkdtempSync(join(tmpdir(), "e2e-pulse-keys-"));

@@ -3,7 +3,6 @@ import { chromium, defineConfig } from "@playwright/test";
 import { resolveChromium } from "./src/chromium";
 import { TRACE_DIR } from "./src/config";
 
-// The build this Playwright version was made for, when it is installed.
 let bundled: string | undefined;
 try {
   bundled = chromium.executablePath();
@@ -15,10 +14,6 @@ export default defineConfig({
   testDir: "./tests/flows",
   testMatch: "*.flow.ts",
   outputDir: TRACE_DIR,
-  // Serial and never retried within a run: flows share the stack's in-memory
-  // rate limiters and seeded state, which a flow's first try has already spent
-  // by the time a retry would start. CI reruns a failed run whole, on a fresh
-  // stack, and flags a pass on the second run (scripts/e2e-with-retry.sh).
   workers: 1,
   fullyParallel: false,
   retries: 0,
