@@ -69,12 +69,12 @@ describe("EnquireDialog", () => {
       let settled = false;
       authFetch.mockImplementation((url: string) => {
         if (url !== DETAIL_URL) return Promise.resolve(json({ error: "unauthorized" }, 401));
-        const answer = read();
-        void answer.then(
+        const reply = read();
+        void reply.then(
           () => (settled = true),
           () => (settled = true),
         );
-        return answer;
+        return reply;
       });
       render(() => <EnquireDialog {...baseProps} open={true} />);
       await waitFor(() => expect(settled).toBe(true));
