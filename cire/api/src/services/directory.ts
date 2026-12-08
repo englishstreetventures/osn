@@ -72,6 +72,13 @@ export interface DirectoryVendorRow {
   leadForwardEmail: string | null;
 }
 
+/** A live listing as the enquiry composer's read uses it. */
+export interface LiveListingReach {
+  id: string;
+  ownerOrgId: string | null;
+  email: string | null;
+}
+
 export interface ListingDto {
   id: string;
   ownerOrgId: string | null;
@@ -1020,6 +1027,30 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
         const categories = rows.flatMap((r) => (r.category === null ? [] : [r.category]));
         return { ...toDto(first.listing, categories), inWedding: Boolean(first.inWedding) };
       }).pipe(Effect.withSpan("cire.directory.getLiveListingById"));
+    },
+
+    /**
+     * What the enquiry composer's read needs of a live listing: the
+     * organisation the vendor gate asks about and the address an email
+     * enquiry goes to. One row on the primary key, no join. Null when the id
+     * is missing or not live.
+     */
+    getLiveListingReach(id: string): Effect.Effect<LiveListingReach | null, never, DbService> {
+      return Effect.gen(function* () {
+        const db = yield* DbService;
+        const [row] = yield* dbQuery(() =>
+          db
+            .select({
+              id: directoryVendors.id,
+              ownerOrgId: directoryVendors.ownerOrgId,
+              email: directoryVendors.email,
+            })
+            .from(directoryVendors)
+            .where(and(eq(directoryVendors.id, id), eq(directoryVendors.listed, "live")))
+            .all(),
+        );
+        return row ?? null;
+      }).pipe(Effect.withSpan("cire.directory.getLiveListingReach"));
     },
   };
 }

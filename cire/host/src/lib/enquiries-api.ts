@@ -77,7 +77,8 @@ export async function fetchEnquiryReach(
 ): Promise<EnquiryReach> {
   try {
     const res = await authFetch(
-      apiUrl(weddingPath(weddingId, `/directory/${encodeURIComponent(directoryVendorId)}`)),
+      apiUrl(weddingPath(weddingId, `/directory/${encodeURIComponent(directoryVendorId)}/reach`)),
+      { method: "POST" },
     );
     if (!res.ok) return UNKNOWN_REACH;
     const body = (await res.json()) as {

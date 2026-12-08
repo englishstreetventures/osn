@@ -43,7 +43,10 @@ const ReplyBody = Schema.Struct({
 
 export interface EnquiryRoutesDeps {
   enquiryService: ReturnType<typeof createEnquiryService>;
+  /** Per-user budget of the enquiry writes: open, reply, add-to-budget. */
   limiter: RateLimiterBackend;
+  /** Per-user budget of the composer's read of a listing, apart from the writes'. */
+  reachLimiter: RateLimiterBackend;
   /**
    * Directory service — used to mint the vendor's claim token for the
    * enquiry-new email via the canonical `${vendorPortalOrigin}/claim/?token=…`
@@ -107,10 +110,12 @@ const loadEnquiryInWedding = (
  *    `weddingMember()` — owner OR any co-host (editor AND viewer).
  *  - WRITES (`POST /enquiries`, reply, add-to-budget) use `weddingEditor()`
  *    (owner or editor; a viewer co-host gets 403 `read_only_role`) behind a
- *    per-user limiter (spam control §96). So does the composer's read of a
- *    listing (`GET /directory/:directoryVendorId`), which may ask billing.
+ *    per-user limiter (spam control §96).
+ *  - The composer's read of a listing
+ *    (`POST /directory/:directoryVendorId/reach`), which may ask billing, is
+ *    an editor's too, behind a per-user limiter of its own.
  *
- * Both groups then require the wedding to be on Crimson, like the vendor CRM
+ * Every group then requires the wedding to be on Crimson, like the vendor CRM
  * and directory routes beside them: a wedding below it gets 402
  * `payment_required`. The order is auth (401) → role (403) → tier (402) →
  * limiter (429), so a wedding below Crimson never sends a vendor email, opens a
@@ -128,7 +133,7 @@ export const createOrganiserEnquiriesRoutes = (
   osnAuthOptions: OsnAuthOptions,
   deps: EnquiryRoutesDeps,
 ) => {
-  const { enquiryService, limiter, directoryService } = deps;
+  const { enquiryService, limiter, reachLimiter, directoryService } = deps;
 
   return (
     new Elysia({ prefix: "/api/organiser" })
@@ -177,6 +182,55 @@ export const createOrganiserEnquiriesRoutes = (
             );
           }),
       )
+      // What the composer tells the couple before they send: whether this
+      // vendor replies by email, and so gets their address, and whether it
+      // can take an enquiry at all. One gate answer, asked as `open` asks it,
+      // so the notice shows exactly when `open` would route by email. Live
+      // listings only; anything else is 404 and asks billing nothing.
+      //
+      // A POST, though it writes nothing: each read may cost a billing call,
+      // organiser auth is a `SameSite=Lax` cookie, and `originGuard` checks
+      // the `Origin` of every POST, so no other page can make the request
+      // with the editor's cookie. Its own group for its own per-user limiter,
+      // so opening the composer never spends the budget sending takes.
+      .group("/weddings/:weddingId", (group) =>
+        group
+          .use(weddingEditor(db))
+          .use(weddingTier(db, "crimson"))
+          .use(rateLimitMiddlewareByUser(reachLimiter))
+          .post(
+            "/directory/:directoryVendorId/reach",
+            ({ weddingId, params, set }) => {
+              if (!weddingId) return internalSync(set);
+              return runCire(
+                Effect.gen(function* () {
+                  const listing = yield* directoryService.getLiveListingReach(
+                    params.directoryVendorId,
+                  );
+                  if (!listing) return yield* listingNotFound(set);
+                  const gate = yield* enquiryService.gateFor(listing);
+                  yield* Effect.annotateCurrentSpan("gate", gate);
+                  const byEmail = routesByEmail(gate);
+                  // An enquiry routed by email needs the listing's address; a
+                  // thread or a buffer does not.
+                  const canReceive = !byEmail || Boolean(listing.email);
+                  return {
+                    listing: {
+                      id: listing.id,
+                      repliesByEmail: byEmail && canReceive,
+                      canReceive,
+                    },
+                  };
+                }).pipe(
+                  Effect.withSpan("cire.directory.enquiryRouting"),
+                  Effect.provideService(DbService, db),
+                  Effect.catchDefect(() => internal(set)),
+                ),
+              );
+            },
+            manualParse,
+          ),
+      )
       // Writes — owner or editor (weddingEditor; viewer → 403 read_only_role),
       // behind a per-user limiter. Split into a sibling group so the write
       // limiter never gates the reads above.
@@ -185,42 +239,6 @@ export const createOrganiserEnquiriesRoutes = (
           .use(weddingEditor(db))
           .use(weddingTier(db, "crimson"))
           .use(rateLimitMiddlewareByUser(limiter))
-          // What the composer tells the couple before they send: whether this
-          // vendor replies by email, and so gets their address, and whether
-          // it can take an enquiry at all. One gate answer, asked as `open`
-          // asks it, so the notice shows exactly when `open` would route by
-          // email. Live listings only; anything else is 404 and asks billing
-          // nothing. An editor's route behind the enquiry limiter, since each
-          // read may cost a billing call.
-          .get("/directory/:directoryVendorId", ({ weddingId, params, set }) => {
-            if (!weddingId) return internalSync(set);
-            return runCire(
-              Effect.gen(function* () {
-                const listing = yield* directoryService.getLiveListingById(
-                  params.directoryVendorId,
-                  weddingId,
-                );
-                if (!listing) return yield* listingNotFound(set);
-                const gate = yield* enquiryService.gateFor(listing);
-                yield* Effect.annotateCurrentSpan("gate", gate);
-                const byEmail = routesByEmail(gate);
-                // An enquiry routed by email needs the listing's address; a
-                // thread or a buffer does not.
-                const canReceive = !byEmail || Boolean(listing.email);
-                return {
-                  listing: {
-                    id: listing.id,
-                    repliesByEmail: byEmail && canReceive,
-                    canReceive,
-                  },
-                };
-              }).pipe(
-                Effect.withSpan("cire.directory.enquiryRouting"),
-                Effect.provideService(DbService, db),
-                Effect.catchDefect(() => internal(set)),
-              ),
-            );
-          })
           .post(
             "/enquiries",
             async ({ weddingId, osnProfileId, request, set }) => {

@@ -47,7 +47,7 @@ const baseProps = {
   onClose: vi.fn(),
 };
 
-const DETAIL_URL = "https://api.test/api/organiser/weddings/wed_1/directory/dv_1";
+const DETAIL_URL = "https://api.test/api/organiser/weddings/wed_1/directory/dv_1/reach";
 
 /** Answers the composer's read of the listing with `detail`, and every other call with `other`. */
 function answer(detail: () => Response, other: () => Response) {
@@ -66,7 +66,12 @@ describe("EnquireDialog", () => {
       () => json({ error: "unauthorized" }, 401),
     );
     render(() => <EnquireDialog {...baseProps} open={true} />);
-    await waitFor(() => expect(authFetch).toHaveBeenCalledWith(DETAIL_URL));
+    await waitFor(() =>
+      expect(authFetch).toHaveBeenCalledWith(
+        DETAIL_URL,
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
     fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
     await waitFor(() => expect(screen.getByRole("button", { name: /send/i })).toBeEnabled());
     expect(screen.queryByText(/replies by email/i)).not.toBeInTheDocument();

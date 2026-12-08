@@ -102,8 +102,8 @@ function storedEnquiry(weddingId: string) {
   );
 }
 
-const detailUrl = (weddingId: string) =>
-  `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/directory/${listing.id}`;
+const reachUrl = (weddingId: string) =>
+  `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/directory/${listing.id}/reach`;
 const enquiriesUrl = (weddingId: string) =>
   `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/enquiries`;
 
@@ -116,7 +116,7 @@ async function openComposer(page: Page, weddingId: string) {
   const enquire = page.getByRole("button", { name: `Enquire with ${listing.name}` });
   await expect(enquire).toBeVisible({ timeout: 60_000 });
   const read = page.waitForResponse(
-    (r) => r.request().method() === "GET" && r.url() === detailUrl(weddingId),
+    (r) => r.request().method() === "POST" && r.url() === reachUrl(weddingId),
   );
   await enquire.click();
   const response = await read;
