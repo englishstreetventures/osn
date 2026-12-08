@@ -552,6 +552,7 @@ interface CleanUpStep {
   readonly write: BatchItem<"sqlite">;
   readonly table: SQLiteTable;
   readonly where: SQL;
+  readonly countWhere?: SQL;
 }
 
 interface CleanUpSteps {
@@ -737,9 +738,15 @@ function cleanUpSteps(db: Db, input: CleanUpInput, exact: boolean): CleanUpSteps
         allOf(inProfiles(vendorEnquiries.createdBy, p), isNull(vendorEnquiries.zapChatId)),
         (where) => db.delete(vendorEnquiries).where(where),
       ),
-      step(vendorEnquiries, inProfiles(vendorEnquiries.createdBy, p), (where) =>
-        db.update(vendorEnquiries).set({ createdBy: DELETED_PROFILE }).where(where),
-      ),
+      {
+        ...step(vendorEnquiries, inProfiles(vendorEnquiries.createdBy, p), (where) =>
+          db.update(vendorEnquiries).set({ createdBy: DELETED_PROFILE }).where(where),
+        ),
+        countWhere: allOf(
+          inProfiles(vendorEnquiries.createdBy, p),
+          isNotNull(vendorEnquiries.zapChatId),
+        ),
+      },
       step(
         weddingUpgradePurchases,
         inProfiles(weddingUpgradePurchases.createdByOsnProfileId, p),
@@ -1227,7 +1234,7 @@ export function replayCleanUp(input: {
       const rows = yield* replayQuery("cleanUp", () =>
         db.all<{ changed: number }>(
           sql`SELECT ${sql.join(
-            steps.map((step) => countOf(step.table, step.where)),
+            steps.map((step) => countOf(step.table, step.countWhere ?? step.where)),
             sql` + `,
           )} AS changed`,
         ),

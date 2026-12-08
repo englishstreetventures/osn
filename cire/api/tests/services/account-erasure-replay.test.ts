@@ -214,6 +214,9 @@ describe("replayDeleteWeddings", () => {
     wedding(db, "w_theirs");
     seat(db, "w_theirs", B, "owner");
     seat(db, "w_theirs", P, "editor");
+    wedding(db, "w_bystander");
+    seat(db, "w_bystander", B, "owner");
+    seat(db, "w_bystander", P, "owner");
 
     const changed = await run(
       db,
@@ -227,6 +230,7 @@ describe("replayDeleteWeddings", () => {
 
     expect(changed).toEqual(["w_theirs"]);
     expect(deletion(db, "w_theirs")).toEqual({ deletedAt: AT, deletedBy: null });
+    expect(deletion(db, "w_bystander")).toEqual({ deletedAt: null, deletedBy: null });
   });
 
   it("a second run changes nothing and keeps the first run's time", async () => {
@@ -304,6 +308,28 @@ describe("replayRemoveSeats", () => {
     expect(seatsOf(db, "w_unlisted")).toEqual([
       { profile: B, role: "owner" },
       { profile: P, role: "owner" },
+    ]);
+    expect(seatsOf(db, "w_bystander")).toEqual([{ profile: B, role: "owner" }]);
+  });
+
+  it("an owner seat of another of the account's profiles that no record lists keeps the wedding owned, so the listed owner seat goes", async () => {
+    const db = makeDb();
+    wedding(db, "w_pair");
+    seat(db, "w_pair", P, "owner");
+    seat(db, "w_pair", P2, "owner");
+    seat(db, "w_pair", B, "viewer");
+    wedding(db, "w_bystander");
+    seat(db, "w_bystander", B, "owner");
+
+    const result = await run(
+      db,
+      replayRemoveSeats({ seats: [{ weddingId: "w_pair", profileId: P }], dryRun: false }),
+    );
+
+    expect(result).toEqual({ removed: 1, wouldLeaveNoOwner: [] });
+    expect(seatsOf(db, "w_pair")).toEqual([
+      { profile: B, role: "viewer" },
+      { profile: P2, role: "owner" },
     ]);
     expect(seatsOf(db, "w_bystander")).toEqual([{ profile: B, role: "owner" }]);
   });
@@ -573,6 +599,11 @@ describe("replayCleanUp", () => {
     for (const scope of ["account", "all_but_payout", "host"] as const) {
       const db = makeDb();
       seedCleanUp(db);
+      db.run(
+        sql.raw(
+          `UPDATE vendor_enquiries SET zap_chat_id = NULL, pending_body = 'Hello' WHERE id = 'enq_w_mine'`,
+        ),
+      );
       const before = snapshot(db);
 
       const dry = await cleanUp(db, scope, true);
