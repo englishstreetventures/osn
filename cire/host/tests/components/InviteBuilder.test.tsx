@@ -3,7 +3,7 @@ import { derivePalette, PALETTE_PRESETS, typographyVar } from "@cire/theme";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { createSignal, ErrorBoundary } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * InviteBuilder lets the organiser rewrite copy, swap images, and set a
@@ -1924,6 +1924,15 @@ describe("InviteBuilder on a phone", () => {
 });
 
 describe("InviteBuilder preview layer", () => {
+  // The narrow Preview button awaits the Gilded wave's `import()` before it
+  // mounts the frame, and `fireEvent.click` sends none of the pointer or focus
+  // events that warm it. Cold, that load can outlast `waitFor`'s one second on
+  // a loaded runner, so it is loaded here, inside the hook's own budget
+  // (wiki/conventions/testing-patterns.md, "A `lazy()` component's first
+  // render in a test").
+  beforeAll(async () => {
+    await import("@cire/waves/gilded");
+  });
   afterEach(() => {
     cleanup();
     resetOrganiserMocks();

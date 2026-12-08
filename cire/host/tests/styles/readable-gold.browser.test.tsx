@@ -94,6 +94,15 @@ beforeAll(() => {
   document.head.append(style);
 });
 
+// The sheet's tests open it, and it is `lazy()`. Cold, its chunk (the shared
+// dialog and all it imports) can take longer to load than the one-second wait
+// for the sheet on a loaded runner, so it is loaded here, inside the hook's
+// own budget (wiki/conventions/testing-patterns.md, "A `lazy()` component's
+// first render in a test").
+beforeAll(async () => {
+  await import("../../src/components/MenuSheet");
+});
+
 afterEach(() => {
   cleanup();
   authFetch.mockReset();

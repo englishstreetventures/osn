@@ -11,7 +11,7 @@
  */
 
 import { cleanup, render, screen, within } from "@solidjs/testing-library";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -247,6 +247,14 @@ describe("on the rail", () => {
 });
 
 describe("in the sheet", () => {
+  // The sheet is `lazy()`. Cold, its chunk (the shared dialog and all it
+  // imports) can take longer to load than the one-second wait for the sheet
+  // on a loaded runner, so it is loaded here, inside the hook's own budget
+  // (wiki/conventions/testing-patterns.md, "A `lazy()` component's first
+  // render in a test").
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
   const sheet = () => screen.getByRole("dialog", { name: "Wedding modules" });
   const sheetTrigger = () => screen.getByRole("button", { name: /open wedding navigation$/ });
   const lockedRow = (label: string) =>

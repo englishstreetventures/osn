@@ -2,7 +2,7 @@
 import { buttonClass } from "@cire/ui/button";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
 import { MODULE_NAV } from "../../src/lib/module-nav";
@@ -75,6 +75,15 @@ const TOP: Tier = "crimson";
  * hiding it.
  */
 describe("ModuleSidebar", () => {
+  // The sheet is `lazy()`, and its chunk is asked for as the test renders, a
+  // moment before More is pressed. Cold, its load (the shared dialog and all it
+  // imports) can outlast `findByRole`'s one second on a loaded runner, so it is
+  // loaded here, inside the hook's own budget, and each test waits only for the
+  // sheet to draw (wiki/conventions/testing-patterns.md, "A `lazy()`
+  // component's first render in a test").
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
   afterEach(() => cleanup());
 
   /** The persistent rail. Both surfaces sit in the DOM — the container query
