@@ -5,13 +5,16 @@ import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
 import { afterEach, vi } from "vitest";
 
+import { makeHeldHandleDigest } from "../../src/lib/handle-hold";
 import * as metrics from "../../src/metrics";
+import { cancelErasure, requestErasure } from "../../src/services/account-erasure";
 import { joinApp, leaveApp } from "../../src/services/app-enrollments";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 /** A test database whose statements can be held ({@link holdQueries}). */
@@ -110,5 +113,27 @@ describe("app enrolments", () => {
         expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: false });
         expect(left).toHaveBeenLastCalledWith("pulse", "ok", 0);
       }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a leave while the account's deletion is pending stays left after a cancel", () =>
+    Effect.gen(function* () {
+      // The leave lands in the soft delete's own second, the time the cancel
+      // reopens rows by.
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-06-01T12:00:00Z"));
+      const accountId = yield* seedAccount;
+      yield* joinApp(accountId, "pulse");
+      yield* joinApp(accountId, "zap");
+      yield* requestErasure({
+        accountId,
+        cancel: null,
+        heldHandleDigest: makeHeldHandleDigest(undefined),
+      });
+
+      expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: true });
+      expect(yield* cancelErasure(accountId)).toEqual({ cancelled: true });
+
+      expect(yield* openRows(accountId)).toEqual(["zap"]);
+    }).pipe(Effect.provide(createTestLayer())),
   );
 });

@@ -1,8 +1,8 @@
-import { accounts, appEnrollments } from "@osn/db/schema";
+import { accounts, appEnrollments, deletionJobs } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { rowsChanged } from "@shared/db-utils";
 import type { AppEnrollmentApp } from "@shared/observability/metrics";
-import { and, eq, isNull, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, notExists, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { bound } from "../lib/bound";
@@ -85,6 +85,12 @@ export const joinApp = (
  * active row is a no-op. Closing them all, not one, means a leave never
  * leaves an open row behind for that app.
  *
+ * While the account's deletion is pending, its soft delete has already
+ * closed the rows at the job's `soft_deleted_at`, and a cancel reopens the
+ * rows still closed at that time. So the same statement also moves such a
+ * row's `left_at` past that time, at least one second, and the app's leave
+ * outlasts a cancel.
+ *
  * Called through `recordAppEnrollmentLeft` by the ARC-gated
  * `/internal/app-enrollment/leave` route, when an app reports the account
  * left it. An OSN account deletion closes the enrolments with its own
@@ -97,16 +103,25 @@ export const leaveApp = (
   Effect.gen(function* () {
     const { db } = yield* Db;
     const now = Math.floor(Date.now() / 1_000);
+    const closedByDeletion = inArray(
+      appEnrollments.leftAt,
+      db
+        .select({ at: deletionJobs.softDeletedAt })
+        .from(deletionJobs)
+        .where(eq(deletionJobs.accountId, accountId)),
+    );
     const closed = yield* Effect.tryPromise({
       try: () =>
         db
           .update(appEnrollments)
-          .set({ leftAt: now })
+          .set({
+            leftAt: sql`CASE WHEN ${appEnrollments.leftAt} IS NULL THEN ${now} ELSE max(${now}, ${appEnrollments.leftAt} + 1) END`,
+          })
           .where(
             and(
               eq(appEnrollments.accountId, accountId),
               eq(appEnrollments.app, app),
-              isNull(appEnrollments.leftAt),
+              or(isNull(appEnrollments.leftAt), closedByDeletion),
             ),
           ),
       catch: (cause) => {
