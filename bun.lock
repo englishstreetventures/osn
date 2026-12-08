@@ -516,7 +516,7 @@
     },
     "pulse/api": {
       "name": "@pulse/api",
-      "version": "0.30.24",
+      "version": "0.30.25",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/eden": "^1.4.9",
@@ -546,7 +546,7 @@
     },
     "pulse/db": {
       "name": "@pulse/db",
-      "version": "0.20.34",
+      "version": "0.20.35",
       "dependencies": {
         "@shared/db-utils": "workspace:*",
         "drizzle-orm": "1.0.0-rc.5",
@@ -602,7 +602,7 @@
     },
     "pulse/web": {
       "name": "@pulse/web",
-      "version": "0.24.148",
+      "version": "0.24.149",
       "dependencies": {
         "@fontsource/geist-mono": "^5.3.0",
         "@fontsource/geist-sans": "^5.3.0",
@@ -939,7 +939,7 @@
     },
     "tools/e2e": {
       "name": "@tools/e2e",
-      "version": "0.0.168",
+      "version": "0.0.169",
       "dependencies": {
         "@osn/db": "workspace:*",
         "@pulse/db": "workspace:*",

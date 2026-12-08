@@ -1,5 +1,11 @@
 # @cire/host
 
+## 0.64.3
+
+### Patch Changes
+
+- cab8e62: Reword the `isAuthExpired` doc comments to state what the check does now.
+
 ## 0.64.2
 
 ### Patch Changes
