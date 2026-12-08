@@ -158,26 +158,99 @@ describe("deletion records: a store that fails", () => {
     expect(await failureOf(store.write(erased()))).toBeInstanceOf(DeletionRecordWriteError);
   });
 
-  it("a put answered too late is deleted once it lands", async () => {
+  /** A bucket whose put answers only when the test lands it, and whose delete says when it ran. */
+  const lateBucket = () => {
     const target = bucket();
-    let land: () => void = () => {};
-    const store = r2DeletionRecordStore(
-      {
-        put: (key, value) =>
-          new Promise((resolve) => {
-            land = () => {
-              target.objects.set(key, value);
-              resolve(null);
-            };
-          }),
-        delete: target.delete,
+    let land: () => Promise<unknown> = async () => undefined;
+    let deleted: () => void = () => {};
+    const deletion = new Promise<void>((resolve) => {
+      deleted = resolve;
+    });
+    const late = {
+      put: (key: string, value: string) => {
+        const answered = new Promise<null>((resolve) => {
+          land = () => {
+            target.objects.set(key, value);
+            resolve(null);
+            return answered;
+          };
+        });
+        return answered;
       },
-      { timeoutMs: 20 },
-    );
+      delete: async (key: string) => {
+        await target.delete(key);
+        deleted();
+      },
+    };
+    return { target, late, land: () => land(), deletion };
+  };
+
+  it("a put answered too late is deleted once it lands", async () => {
+    const { target, late, land, deletion } = lateBucket();
+    const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
     expect(await failureOf(store.write(erased()))).toBeInstanceOf(DeletionRecordWriteError);
-    land();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await land();
+    await deletion;
     expect(target.objects.size).toBe(0);
+  });
+
+  // A withdrawal goes ahead when its record is not written in time
+  // (`neverBlocking`), so a record of one that lands late is true while the
+  // withdrawal stands: deleting it would leave a replay after a restore to
+  // schedule a deletion the person withdrew.
+  const withdrawal = {
+    v: 1,
+    kind: "account_deletion_withdrawn",
+    at: 1_790_000_000_000,
+    accountId: "acc_a",
+    jobId: "djob_a",
+  } as const;
+
+  it("a withdrawal's put answered too late stays once it lands, of either withdrawal kind, and its error hands the put back", async () => {
+    const restored = {
+      v: 1,
+      kind: "wedding_restored",
+      at: 1_790_000_000_000,
+      weddingId: "wed_a",
+      profileId: "usr_a",
+    } as const;
+    for (const record of [withdrawal, restored]) {
+      const { target, late, land } = lateBucket();
+      const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
+      // oxlint-disable-next-line no-await-in-loop -- one kind at a time
+      const failure = await failureOf(store.write(record));
+      expect(failure).toBeInstanceOf(DeletionRecordWriteError);
+      expect((failure as DeletionRecordWriteError).landing).toBeInstanceOf(Promise);
+      // The store's own reaction to the put, had it one, runs before this
+      // await resumes: it was attached first.
+      // oxlint-disable-next-line no-await-in-loop -- one kind at a time
+      await land();
+      expect({ kind: record.kind, kept: target.objects.size }).toEqual({
+        kind: record.kind,
+        kept: 1,
+      });
+    }
+  });
+
+  it("a late withdrawal record stays when the withdrawal stands, and goes once it lands when the database refused it", async () => {
+    for (const refused of [false, true]) {
+      const { target, late, land, deletion } = lateBucket();
+      const store = r2DeletionRecordStore(late, { timeoutMs: 20 });
+      const effect = withDeletionRecord(store, {
+        build: () => withdrawal,
+        perform: (write: Write) =>
+          neverBlocking(write)().pipe(Effect.as(refused ? "refused" : "withdrawn")),
+        accepted: (result) => result === "withdrawn",
+        refused: () => false,
+      });
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      expect(await Effect.runPromise(effect)).toBe(refused ? "refused" : "withdrawn");
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      await land();
+      // oxlint-disable-next-line no-await-in-loop -- one case at a time
+      if (refused) await deletion;
+      expect({ refused, kept: target.objects.size }).toEqual({ refused, kept: refused ? 0 : 1 });
+    }
   });
 
   it("a put that never settles ends as a write error", async () => {

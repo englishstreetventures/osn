@@ -359,6 +359,10 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 
 *Read from the code on 2026-12-08 (`cire/api/src/routes/internal-operator-erasure.ts`, `services/account-erasure.ts`); the erasure's 33 statements counted on 2026-12-08 by `cire/api/tests/services/account-erasure.test.ts` ("an operator's erasure … a call at the cap stays inside the 50 D1 queries"), which records every statement one call runs on bun:sqlite. Not measured on D1.*
 
+**One replay call after a restore is one invocation.** osn-api's and zap-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`), and osn-api's at most three more for its holds (one to place them and one to read them on a run's first call, one to read them on its last): inside the 50 a Free invocation may make, so a dev drill runs. A step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. Each call reads every record in its window again, at most 700 (`REPLAY_MAX_RECORDS`), with up to two listings, three operator-list reads or writes and one `head` of the sweep stop: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop` ([[backup-dr#Runbook: replay the deletion records after a restore]]).
+
+*Read from the code on 2026-12-08: the budgets and the cap in `osn/api/src/services/deletion-replay.ts`, `zap/api/src/services/deletionReplay.ts` and `shared/db-utils/src/deletion-replay.ts`. Not measured on D1.*
+
 *Unverified — the reconciliation's figures counted from the code on 2026-11-06, a batch as one call, with the refund record and the owners' mail. Earlier figures estimated from reading the code on 2026-10-01, plus both R2 reconcilers on 2026-10-02, counting a batch as one call, as D1 does; neither reconciler's CPU time has been measured.*
 
 **User-visible symptom:** 503 / "service unavailable" across the app until the

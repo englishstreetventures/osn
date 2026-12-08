@@ -13,6 +13,7 @@ import type {
   DeletionRecordKind,
   DeletionRecordWriteResult,
 } from "@shared/db-utils/deletion-records";
+import type { ReplayOutcome } from "@shared/db-utils/deletion-replay";
 import {
   createCounter,
   createHistogram,
@@ -154,6 +155,10 @@ export const OSN_METRICS = {
   accountDeletionAppSessionsEnded: "osn.account.deletion.app_sessions_ended",
   // Erasure requests recorded outside the database (lib/deletion-records.ts)
   deletionRecordWrites: "osn.deletion.record.writes",
+  // Records a replay after a database restore read (services/deletion-replay.ts)
+  deletionReplayRecords: "osn.deletion.replay.records",
+  // Deletion jobs a replay held, and the operator released
+  deletionReplayHolds: "osn.deletion.replay.holds",
   accountDeletionOrganisation: "osn.account.deletion.organisation",
   // App enrollments
   appEnrollmentJoined: "osn.account.app_enrollment.joined",
@@ -1544,6 +1549,31 @@ const deletionRecordWrites = createCounter<DeletionRecordWriteAttrs>({
   unit: "{record}",
 });
 
+type DeletionReplayAttrs = {
+  kind: DeletionRecordKind | "unknown";
+  outcome: ReplayOutcome | "unreadable";
+  dry_run: boolean;
+};
+
+const deletionReplayRecords = createCounter<DeletionReplayAttrs>({
+  name: OSN_METRICS.deletionReplayRecords,
+  description:
+    "Deletion records a replay after a database restore read, by kind and by what it did with each",
+  unit: "{record}",
+});
+
+type DeletionReplayHoldAttrs = {
+  action: "placed" | "released";
+  dry_run: boolean;
+};
+
+const deletionReplayHolds = createCounter<DeletionReplayHoldAttrs>({
+  name: OSN_METRICS.deletionReplayHolds,
+  description:
+    "Deletion jobs a replay after a database restore held, and the operator released, by action",
+  unit: "{job}",
+});
+
 const accountDeletionOrganisation = createCounter<DeletionOrganisationAttrs>({
   name: OSN_METRICS.accountDeletionOrganisation,
   description: "Organisations an erased account owned, passed on or deleted at its hard delete",
@@ -1621,6 +1651,18 @@ export const metricDeletionRecordWrite = (
   kind: DeletionRecordKind,
   result: DeletionRecordWriteResult,
 ): void => deletionRecordWrites.inc({ kind, result });
+
+export const metricDeletionReplayRecord = (
+  kind: DeletionRecordKind | "unknown",
+  outcome: ReplayOutcome | "unreadable",
+  dryRun: boolean,
+): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+
+export const metricDeletionReplayHolds = (
+  action: "placed" | "released",
+  count: number,
+  dryRun: boolean,
+): void => deletionReplayHolds.add(count, { action, dry_run: dryRun });
 
 export const metricAccountDeletionOrganisation = (
   outcome: DeletionOrganisationOutcome,

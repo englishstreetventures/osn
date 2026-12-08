@@ -9,8 +9,9 @@
  * trigger is held by the Miniflare D1 test that runs its migration itself:
  * `osn/api/tests/d1/organisation-member-role.test.ts`,
  * `osn/api/tests/d1/account-email-lower-case.test.ts`,
- * `osn/api/tests/d1/deletion-job-delete-everything.test.ts` and
- * `osn/api/tests/d1/sessions-restriction-known.test.ts`.
+ * `osn/api/tests/d1/deletion-job-delete-everything.test.ts`,
+ * `osn/api/tests/d1/sessions-restriction-known.test.ts` and
+ * `osn/api/tests/d1/deletion-job-replay-hold.test.ts`.
  *
  * Each trigger is created only if absent, so every statement runs again
  * safely. Kept out of `./schema` so the Worker, which imports `./schema` and
@@ -62,5 +63,16 @@ WHEN NEW.\`restricted_amr\` IS NOT NULL
   AND (NEW.\`restricted_until\` IS NULL OR NEW.\`restricted_amr\` NOT IN ('webauthn', 'otp', 'totp', 'signup'))
 BEGIN
 	SELECT RAISE(ABORT, 'session restriction record is not known or has no deadline');
+END;`,
+  // A held deletion job has a 32-hex hold key, its restore point, and no purge begun.
+  `CREATE TRIGGER IF NOT EXISTS \`deletion_jobs_replay_hold_shape\` BEFORE INSERT ON \`deletion_jobs\`
+WHEN NEW.\`replay_hold\` IS NOT NULL AND (length(NEW.\`replay_hold\`) <> 32 OR NEW.\`replay_hold\` GLOB '*[^0-9a-f]*' OR NEW.\`replay_since\` IS NULL OR NEW.\`purge_started_at\` IS NOT NULL)
+BEGIN
+	SELECT RAISE(ABORT, 'a held deletion job needs a 32-hex hold key, its restore point, and no purge begun');
+END;`,
+  `CREATE TRIGGER IF NOT EXISTS \`deletion_jobs_replay_hold_shape_update\` BEFORE UPDATE OF \`replay_hold\`, \`replay_since\`, \`purge_started_at\` ON \`deletion_jobs\`
+WHEN NEW.\`replay_hold\` IS NOT NULL AND (length(NEW.\`replay_hold\`) <> 32 OR NEW.\`replay_hold\` GLOB '*[^0-9a-f]*' OR NEW.\`replay_since\` IS NULL OR NEW.\`purge_started_at\` IS NOT NULL)
+BEGIN
+	SELECT RAISE(ABORT, 'a held deletion job needs a 32-hex hold key, its restore point, and no purge begun');
 END;`,
 ]);
