@@ -1160,6 +1160,30 @@ describe("the billing forget queue", () => {
     }).pipe(Effect.provide(createTestLayer())),
   );
 
+  it.effect("a delete of an organisation whose id is still queued queues it again", () =>
+    Effect.gen(function* () {
+      const { alice, organisation } = yield* setupOrgWithOwner;
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db
+          .insert(organisationBillingForgets)
+          .values({ organisationId: organisation.id, queuedAt: 1_000, failedAt: 2_000 }),
+      );
+      yield* org.deleteOrganisation(organisation.id, alice.id);
+      const [row] = yield* Effect.promise(() =>
+        db
+          .select({
+            queuedAt: organisationBillingForgets.queuedAt,
+            failedAt: organisationBillingForgets.failedAt,
+          })
+          .from(organisationBillingForgets),
+      );
+      expect(row!.queuedAt).toBeGreaterThan(2_000);
+      expect(row!.failedAt).toBeNull();
+      expect(yield* queuedForgets).toEqual([organisation.id]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
   it.effect("a refused delete queues nothing", () =>
     Effect.gen(function* () {
       const { organisation } = yield* setupOrgWithOwner;

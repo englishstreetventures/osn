@@ -1,4 +1,6 @@
 import { it, expect, describe } from "@effect/vitest";
+import { organisations } from "@osn/db/schema";
+import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger, Tracer } from "effect";
 
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
@@ -8,6 +10,7 @@ import {
   FORGETS_PER_PASS,
   NO_ORGANISATION_BILLING,
   organisationBillingConfig,
+  queueBillingForgets,
   type ForgetReply,
   type OrganisationBillingBinding,
   type OrganisationBillingConfig,
@@ -288,6 +291,50 @@ describe("drainOrganisationBilling", () => {
       expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: null }]);
     }).pipe(Effect.provide(layer));
   });
+
+  it.each([
+    ["ok", { ok: true, forgotten: true }],
+    ["unavailable", { ok: false, error: "unavailable" }],
+  ] as const)(
+    "leaves a row queued again while its call was out (answer %s), for the next pass",
+    async (_label, firstAnswer) => {
+      const { layer, sqlite, db } = createTestLayerWithSqlite();
+      seedProfile(sqlite, "alice");
+      queue(sqlite, "org_back", NOW - 60);
+      const calls: string[] = [];
+      const binding: OrganisationBillingBinding = {
+        forget: async (sent) => {
+          calls.push(sent);
+          if (calls.length > 1) return { ok: true, forgotten: true };
+          // The id is made again, and deleted again, while this call is out.
+          seedOrganisation(sqlite, "org_back", "alice");
+          await queueBillingForgets(db, eq(organisations.id, "org_back"), NOW);
+          sqlite.run("DELETE FROM organisation_members WHERE organisation_id = 'org_back'");
+          sqlite.run("DELETE FROM organisations WHERE id = 'org_back'");
+          return firstAnswer;
+        },
+      };
+      const queuedAt = () =>
+        sqlite
+          .query(
+            "SELECT queued_at AS queuedAt, failed_at AS failedAt FROM organisation_billing_forgets",
+          )
+          .all();
+
+      await Effect.runPromise(
+        drainOrganisationBilling(configFor(binding), { nowSec: NOW }).pipe(Effect.provide(layer)),
+      );
+      expect(queuedAt()).toEqual([{ queuedAt: NOW, failedAt: null }]);
+
+      await Effect.runPromise(
+        drainOrganisationBilling(configFor(binding), { nowSec: NOW + 60 }).pipe(
+          Effect.provide(layer),
+        ),
+      );
+      expect(calls).toEqual([ref("org_back"), ref("org_back")]);
+      expect(queuedAt()).toEqual([]);
+    },
+  );
 
   describe("with no binding or no issuer", () => {
     const cases = [

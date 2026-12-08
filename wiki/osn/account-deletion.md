@@ -13,7 +13,7 @@ related:
   - "[[pulse]]"
   - "[[zap]]"
   - "[[billing-api]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Account deletion
@@ -160,9 +160,9 @@ Longest-standing means the earliest `organisation_members.created_at`, then the 
 
 ### Organisation billing
 
-The billing Worker ([[billing-api]]) holds a vendor organisation's Stripe customer and billing rows under its customer reference, `<issuer origin>:<organisation id>`. Every statement that deletes an organisation runs in one batch with a statement that queues the forget of its billing, on the same condition: the owner's delete (`deleteOrganisation`), a decline with no one left to pass to (`declineOwnership`), and the hard delete's rule 4 above. So an organisation is never gone without a row in `organisation_billing_forgets` (`organisation_id`, `queued_at`, `failed_at`); a row already queued stays as it is ([`organisation-billing.ts`](../../osn/api/src/services/organisation-billing.ts), `queueBillingForgets`).
+The billing Worker ([[billing-api]]) holds a vendor organisation's Stripe customer and billing rows under its customer reference, `<issuer origin>:<organisation id>`. Every statement that deletes an organisation runs in one batch with a statement that queues the forget of its billing, on the same condition: the owner's delete (`deleteOrganisation`), a decline with no one left to pass to (`declineOwnership`), and the hard delete's rule 4 above. So an organisation is never gone without a row in `organisation_billing_forgets` (`organisation_id`, `queued_at`, `failed_at`); a deletion of an id that is still queued queues it again, with its own `queued_at` and no failure stamp ([`organisation-billing.ts`](../../osn/api/src/services/organisation-billing.ts), `queueBillingForgets`).
 
-The drain (`drainOrganisationBilling`) reads up to 8 queued rows whose organisation no longer exists, never-failed rows first, then the least recently failed, and calls the Worker's `forget` for each over the `BILLING` binding, four at a time, each bounded at 10 seconds. The reference is `OSN_ISSUER_URL`'s origin and the organisation id, as cire-api builds it from the same variable. In one batch it then deletes each row the Worker answered `ok: true` for, `forgotten: false` included, which a repeat answers, and stamps `failed_at` on the rest: `unavailable`, any other error, an answer outside the contract, a failure or a timeout. A row leaves the queue only on `ok: true`, so a forget is never dropped. It runs:
+The drain (`drainOrganisationBilling`) reads up to 8 queued rows whose organisation no longer exists, never-failed rows first, then the least recently failed, and calls the Worker's `forget` for each over the `BILLING` binding, four at a time, each bounded at 10 seconds. The reference is `OSN_ISSUER_URL`'s origin and the organisation id, as cire-api builds it from the same variable. In one batch it then deletes each row the Worker answered `ok: true` for, `forgotten: false` included, which a repeat answers, and stamps `failed_at` on the rest: `unavailable`, any other error, an answer outside the contract, a failure or a timeout. Both statements match the `organisation_id` and `queued_at` the pass read, so a row queued again while its call was out stays for the next pass. A row leaves the queue only on `ok: true`, so a forget is never dropped. It runs:
 
 - in the background after the owner's delete and after a decline that deletes, for that organisation alone;
 - on the cron, after the hard-delete sweep, for every row ([`index.ts`](../../osn/api/src/index.ts), `scheduled`), so the operator's `sweep/stop` object holds it with the deletion sweeps;

@@ -30,8 +30,8 @@
 
 import { organisationBillingForgets, organisations } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
-import { commitBatch, jsonEachIn } from "@shared/db-utils";
-import { and, asc, eq, inArray, notExists, sql, type SQL } from "drizzle-orm";
+import { commitBatch } from "@shared/db-utils";
+import { and, asc, eq, notExists, sql, type SQL } from "drizzle-orm";
 import { Duration, Effect, Schema } from "effect";
 
 import { bound } from "../lib/bound";
@@ -131,7 +131,11 @@ export const billingRef = (issuerOrigin: string, orgId: string): string =>
  * The statement that queues the billing forget of every organisation `which`
  * selects. The deleting batch runs it just before the statement that deletes
  * those organisations, on the same condition, so it names exactly the
- * organisations that go. A row already queued stays as it is.
+ * organisations that go. A row already queued for the same id is queued
+ * again: its `queued_at` becomes this deletion's and its failure stamp is
+ * cleared, so a drain whose call was out meanwhile, which clears and stamps
+ * only the `(organisation_id, queued_at)` pairs it read, leaves it for the
+ * next pass.
  */
 export const queueBillingForgets = (db: DbService["db"], which: SQL | undefined, nowSec: number) =>
   db
@@ -146,7 +150,10 @@ export const queueBillingForgets = (db: DbService["db"], which: SQL | undefined,
         .from(organisations)
         .where(which),
     )
-    .onConflictDoNothing();
+    .onConflictDoUpdate({
+      target: organisationBillingForgets.organisationId,
+      set: { queuedAt: sql`excluded.queued_at`, failedAt: null },
+    });
 
 // ---------------------------------------------------------------------------
 // The drain
@@ -168,13 +175,29 @@ class OutsideContract {
   readonly error = "answer_outside_contract";
 }
 
-/** One row's call, and what came of it. */
-interface Sent {
+/** One queued row, as a pass read it. */
+interface Queued {
   readonly orgId: string;
+  readonly queuedAt: number;
+}
+
+/** One row's call, and what came of it. */
+interface Sent extends Queued {
   readonly outcome: Exclude<OrgBillingForgetOutcome, "not_configured">;
 }
 
-/** What one pass did: rows it called for, rows it deleted, rows it left. */
+/**
+ * The rows of the queue that are still the ones a pass read: the same
+ * organisation and the same `queued_at`, as one bound JSON parameter
+ * whatever the count. A row queued again since has a later `queued_at`.
+ */
+const stillQueued = (rows: readonly Queued[]): SQL =>
+  sql`(${organisationBillingForgets.organisationId}, ${organisationBillingForgets.queuedAt}) IN (SELECT json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(${JSON.stringify(rows.map((row) => [row.orgId, row.queuedAt]))}))`;
+
+/**
+ * What one pass did: rows it called for, rows the Worker answered `ok: true`
+ * for (each deleted, unless queued again meanwhile), and rows it left.
+ */
 export interface DrainResult {
   readonly called: number;
   readonly cleared: number;
@@ -188,7 +211,7 @@ const forgetOne = (
   binding: OrganisationBillingBinding,
   issuerOrigin: string,
   timeoutMs: number,
-  row: { readonly orgId: string; readonly queuedAt: number },
+  row: Queued,
   nowSec: number,
 ): Effect.Effect<Sent> => {
   const ageHours = Math.max(0, Math.floor((nowSec - row.queuedAt) / 3_600));
@@ -213,11 +236,11 @@ const forgetOne = (
           // A throw or a timeout is osn-api's or workerd's own message; an
           // answer outside the contract is logged as the fixed tag alone.
           ...(cause instanceof OutsideContract ? { error: cause.error } : safeErrorSummary(cause)),
-        }).pipe(Effect.as<Sent>({ orgId: row.orgId, outcome: "failed" })),
+        }).pipe(Effect.as<Sent>({ ...row, outcome: "failed" })),
       onSuccess: (answer) => {
         if (answer.ok) {
           return Effect.succeed<Sent>({
-            orgId: row.orgId,
+            ...row,
             outcome: answer.forgotten ? "forgotten" : "none_held",
           });
         }
@@ -226,13 +249,13 @@ const forgetOne = (
             outcome: "unavailable",
             error: answer.error,
             age_hours: ageHours,
-          }).pipe(Effect.as<Sent>({ orgId: row.orgId, outcome: "unavailable" }));
+          }).pipe(Effect.as<Sent>({ ...row, outcome: "unavailable" }));
         }
         return Effect.logError("org.billing forget refused", {
           outcome: "refused",
           error: answer.error,
           age_hours: ageHours,
-        }).pipe(Effect.as<Sent>({ orgId: row.orgId, outcome: "refused" }));
+        }).pipe(Effect.as<Sent>({ ...row, outcome: "refused" }));
       },
     }),
     Effect.tap(({ outcome }) => Effect.sync(() => metricOrgBillingForgets(outcome, 1))),
@@ -245,7 +268,9 @@ const forgetOne = (
  * organisation no longer exists (`only`: that organisation's row alone),
  * never-failed first, then the least recently failed. Calls `forget` for each,
  * {@link CONCURRENCY} at once, then in one batch deletes the rows the Worker
- * answered `ok: true` for and stamps `failed_at` on the rest. With no binding
+ * answered `ok: true` for and stamps `failed_at` on the rest, each only while
+ * its `queued_at` is still the one read: a row queued again during the calls
+ * is left as the new deletion wrote it. With no binding
  * or no issuer it calls nothing and every row stays. Never fails: an error is
  * logged and the rows stay.
  */
@@ -299,16 +324,9 @@ export const drainOrganisationBilling = (
     const kept = sent.filter((s) => s.outcome !== "forgotten" && s.outcome !== "none_held");
     yield* Effect.tryPromise(() =>
       commitBatch(db, [
-        ...(cleared.length > 0
-          ? [db.delete(q).where(inArray(q.organisationId, jsonEachIn(cleared.map((s) => s.orgId))))]
-          : []),
+        ...(cleared.length > 0 ? [db.delete(q).where(stillQueued(cleared))] : []),
         ...(kept.length > 0
-          ? [
-              db
-                .update(q)
-                .set({ failedAt: nowSec })
-                .where(inArray(q.organisationId, jsonEachIn(kept.map((s) => s.orgId)))),
-            ]
+          ? [db.update(q).set({ failedAt: nowSec }).where(stillQueued(kept))]
           : []),
       ]),
     );
