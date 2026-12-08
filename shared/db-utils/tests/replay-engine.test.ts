@@ -162,4 +162,58 @@ describe("runReplayCall", () => {
     });
     expect((await storedList(bucket))?.map((e) => e.reason)).toEqual(["later_call"]);
   });
+
+  it("keeps two entries of one record and kind that name different subjects", async () => {
+    const bucket = memoryDeletionRecordBucket();
+    await erased(bucket, "acc_owner", SINCE);
+    const twoWeddings = product({
+      context: () => Effect.succeed(null),
+      apply: ({ subject, toOperator }) =>
+        Effect.sync(() => {
+          const key = subject.records[0]!.key;
+          for (const wedding of ["wed_a", "wed_b"]) {
+            toOperator({ key, kind: "wedding", reason: "would_leave_no_owner", subject: wedding });
+          }
+          return { spent: 0, stoppedAt: null };
+        }),
+    });
+
+    const result = await Effect.runPromise(runReplayCall(twoWeddings, live(bucket)));
+
+    expect(result.operatorList).toBe(2);
+    expect((await storedList(bucket))?.map((e) => e.subject).sort()).toEqual(["wed_a", "wed_b"]);
+  });
+
+  it("lists the same key, kind and subject once when two calls of a run send it", async () => {
+    const bucket = memoryDeletionRecordBucket();
+    await erased(bucket, "acc_a", SINCE);
+    await erased(bucket, "acc_a", SINCE + 1);
+    const sendsSame = product({
+      context: () => Effect.succeed(null),
+      apply: ({ subject, fromIndex, record, toOperator }) =>
+        Effect.sync(() => {
+          const [first, second] = subject.records.map((r) => r.key) as [string, string];
+          toOperator({
+            key: first,
+            kind: "wedding",
+            reason: "would_leave_no_owner",
+            subject: "wed_a",
+          });
+          if (fromIndex === 0) {
+            record({ key: first, kind: "account_erased", outcome: "applied" });
+            return { spent: 1, stoppedAt: second };
+          }
+          record({ key: second, kind: "account_erased", outcome: "applied" });
+          return { spent: 1, stoppedAt: null };
+        }),
+    });
+
+    const one = await Effect.runPromise(runReplayCall(sendsSame, live(bucket)));
+    const two = await Effect.runPromise(runReplayCall(sendsSame, live(bucket, one.cursor)));
+
+    expect(two.done).toBe(true);
+    expect((await storedList(bucket))?.map((e) => [e.kind, e.subject])).toEqual([
+      ["wedding", "wed_a"],
+    ]);
+  });
 });

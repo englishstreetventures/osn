@@ -74,7 +74,7 @@ export interface ApplyInput<R extends DeletionRecord, K extends string, Ctx> {
    * subject; any other key kills the call once `apply` returns, before the
    * list is written. The key joins the call's evaluated keys, so a later call
    * that lists the same entry replaces it. Within one call the list holds one
-   * entry per key and kind: the last one listed.
+   * entry per key, kind and subject: the last one listed.
    */
   readonly toOperator: (entry: OperatorEntry) => void;
 }
@@ -187,7 +187,7 @@ const FOREIGN_ENTRY = "deletion replay operator entry names a record outside its
  * is not a record of the subject being applied, and a call that had subjects
  * to take and neither recorded a record, sent an entry to the operator nor
  * spent a statement, whose cursor would never move. A live call then updates
- * the run's operator list, one entry per key and kind, and runs `after`.
+ * the run's operator list, one entry per key, kind and subject, and runs `after`.
  */
 export const runReplayCall = <
   R extends DeletionRecord,
@@ -233,7 +233,7 @@ export const runReplayCall = <
     const counts = emptyReplayCounts(product.kinds);
     const operator = new Map<string, OperatorEntry>();
     const listEntry = (entry: OperatorEntry) => {
-      operator.set(JSON.stringify([entry.key, entry.kind]), entry);
+      operator.set(JSON.stringify([entry.key, entry.kind, entry.subject]), entry);
     };
     const evaluated: string[] = [];
     if (firstCall) {
