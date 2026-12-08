@@ -169,6 +169,7 @@ const LISTING_BY_VENDOR_ID: Record<string, DirectoryVendorRow> = {
     phone: "0400000001",
     claimedByProfileId: VENDOR_PROFILE_ID,
     leadForwardEmail: null,
+    listed: "live",
   },
   [UNCLAIMED_VENDOR_ID]: {
     id: UNCLAIMED_VENDOR_ID,
@@ -179,6 +180,7 @@ const LISTING_BY_VENDOR_ID: Record<string, DirectoryVendorRow> = {
     phone: "0400000002",
     claimedByProfileId: null,
     leadForwardEmail: "leads@wildflower.test",
+    listed: "live",
   },
 };
 
@@ -1231,10 +1233,11 @@ function ownedListing(
     phone: null,
     claimedByProfileId: over.claimant === undefined ? VENDOR_PROFILE_ID : over.claimant,
     leadForwardEmail: null,
+    listed: "live",
   };
   const now = new Date();
   db.insert(directoryVendors)
-    .values({ ...row, listed: "live", createdAt: now, updatedAt: now })
+    .values({ ...row, createdAt: now, updatedAt: now })
     .run();
   return row;
 }

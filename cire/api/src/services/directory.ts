@@ -70,6 +70,8 @@ export interface DirectoryVendorRow {
   phone: string | null;
   claimedByProfileId: string | null;
   leadForwardEmail: string | null;
+  /** `live` when the directory shows it; a new enquiry goes to no other. */
+  listed: string;
 }
 
 /** A live listing as the enquiry composer's read uses it. */

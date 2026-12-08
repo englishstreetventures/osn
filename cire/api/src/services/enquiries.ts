@@ -994,6 +994,12 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         const existing = yield* storedEnquiry(input.weddingId, input.directoryVendorId);
         if (existing) return yield* reopen(existing, listing);
 
+        // A new enquiry goes to a live listing only, as browse and add-to-wedding
+        // see it: anything else is not found, before billing is asked, so the
+        // answer says nothing of whether a hidden listing's organisation pays.
+        // An enquiry stored while it was live still opens again above.
+        if (listing.listed !== "live") return yield* Effect.fail(new EnquiryNotFound());
+
         const claimedBy = listing.claimedByProfileId;
         // A confirm writes the owner organisation and the claimant together,
         // so a claimant with no owner is a fault: it is routed ungated.

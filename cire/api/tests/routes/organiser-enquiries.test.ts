@@ -1022,6 +1022,57 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
     expect(billing.calls).toEqual([]);
   });
 
+  it("and the send refuses a new enquiry to a listing that is not live the same way, asking billing nothing and writing nothing", async () => {
+    const { app, db, billing, email } = withBilling(vendorProAnswer(false));
+    for (const listingId of [DV_CLAIMED, DV_UNCLAIMED]) {
+      db.update(directoryVendors)
+        .set({ listed: "draft" })
+        .where(eq(directoryVendors.id, listingId))
+        .run();
+      const res = await req(app, enquiriesPath, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({
+          directoryVendorId: listingId,
+          category: "photography",
+          message: "Are you free on our date?",
+          repliesByEmailShown: true,
+        }),
+      });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: "enquiry_not_found" });
+    }
+    expect(billing.calls).toEqual([]);
+    expect(db.select().from(vendorEnquiries).all()).toEqual([]);
+    // No CRM row either.
+    expect(
+      db
+        .select()
+        .from(vendors)
+        .all()
+        .filter(
+          (row) => row.directoryVendorId === DV_CLAIMED || row.directoryVendorId === DV_UNCLAIMED,
+        ),
+    ).toEqual([]);
+    // No claim token for the unowned listing nobody may enquire with.
+    expect(
+      db.select().from(vendorClaims).where(eq(vendorClaims.directoryVendorId, DV_UNCLAIMED)).all(),
+    ).toEqual([]);
+    expect(email.recorded()).toEqual([]);
+  });
+
+  it("opens an enquiry stored while its listing was live again once the listing is hidden", async () => {
+    const { app, db } = withBilling(vendorProAnswer(true));
+    const first = await openClaimed(app);
+    expect(first.status).toBe(201);
+    db.update(directoryVendors)
+      .set({ listed: "draft" })
+      .where(eq(directoryVendors.id, DV_CLAIMED))
+      .run();
+    const again = await openClaimed(app);
+    expect(again).toEqual(first);
+  });
+
   it("says a vendor billing would route by email cannot receive while its listing has no address", async () => {
     const free = withBilling(vendorProAnswer(false));
     free.db

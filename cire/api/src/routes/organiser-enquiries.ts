@@ -263,6 +263,7 @@ export const createOrganiserEnquiriesRoutes = (
                         phone: directoryVendors.phone,
                         claimedByProfileId: directoryVendors.claimedByProfileId,
                         leadForwardEmail: directoryVendors.leadForwardEmail,
+                        listed: directoryVendors.listed,
                       })
                       .from(directoryVendors)
                       .where(eq(directoryVendors.id, body.directoryVendorId))
@@ -281,8 +282,12 @@ export const createOrganiserEnquiriesRoutes = (
                   // consumable by `POST /api/vendor/claims/:token/consume`. Returns
                   // null for an already-claimed (or unknown) listing, in which case
                   // the enquiry-new email omits the CTA anyway (open() only sends it
-                  // when unclaimed). Never hand-roll a `?listing=` URL.
-                  const claim = yield* directoryService.issueClaimForListing(dvRow);
+                  // when unclaimed). Never hand-roll a `?listing=` URL. A listing
+                  // that is not live gets no new enquiry, so no token either.
+                  const claim =
+                    dvRow?.listed === "live"
+                      ? yield* directoryService.issueClaimForListing(dvRow)
+                      : null;
                   const enquiry = yield* enquiryService.open({
                     weddingId,
                     weddingName:
