@@ -882,10 +882,10 @@ loaded, so the failure lands on the first one. Run with `--no-fsModuleCache` to
 pay the cold cost locally.
 
 A component that asks for its chunk early does not spare the test. The `cire/host`
-sidebar asks for its phone menu's chunk as soon as its size probe reports,
-which in a test is a few milliseconds before the test presses More, so the load
-still falls inside the wait for the sheet. Heavy load can fail a local run
-too, cache and all.
+sidebar asks for its phone menu's chunk once its size probe reports, which in
+the unit test is just after the test presses More, so the load still falls
+inside the wait for the sheet. Heavy load can fail a local run too, cache and
+all.
 
 Import the module in a `beforeAll` of the `describe` that renders it:
 
@@ -913,7 +913,8 @@ run passed.
 
 In `cire/host`, `ModuleSidebar.test.tsx` and the four browser test files that
 open the phone menu (`ModuleSidebar.keyboard`, `.collapse` and `.contrast`, and
-`tests/styles/readable-gold`) warm `MenuSheet`, and `InviteBuilder.test.tsx`
+`tests/styles/readable-gold`) warm `MenuSheet`, `ModuleShell.disclosure` warms
+`SeatingView`, and `InviteBuilder.test.tsx`
 warms `@cire/waves/gilded` for its preview tests. Unwarmed, the first test to
 open the sheet or the preview failed with the error CI showed in every run
 with a 1.5 s transform, and in one run in three to six on a heavily loaded

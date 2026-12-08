@@ -75,8 +75,8 @@ const TOP: Tier = "crimson";
  * hiding it.
  */
 describe("ModuleSidebar", () => {
-  // The sheet is `lazy()`, and its chunk is asked for as the test renders, a
-  // moment before More is pressed. Cold, its load (the shared dialog and all it
+  // The sheet is `lazy()`, and its chunk is asked for around the press (in this
+  // file, just after More is pressed, once the size probe reports). Cold, its load (the shared dialog and all it
   // imports) can outlast `findByRole`'s one second on a loaded runner, so it is
   // loaded here, inside the hook's own budget, and each test waits only for the
   // sheet to draw (wiki/conventions/testing-patterns.md, "A `lazy()`
