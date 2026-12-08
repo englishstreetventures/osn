@@ -1,11 +1,5 @@
 import { ARC_DEFAULT_TTL_SECONDS } from "@shared/crypto/jwk";
 
-/**
- * How long each of pulse-api's two outbound ARC keys lives and when it is
- * replaced. One rule for both keys: the graph bridge's
- * (`services/graphBridge.ts`) and the leave-app key (`lib/outbound-arc.ts`).
- */
-
 const HOUR_MS = 3_600_000;
 
 /** How long an ARC token this service mints lives (`getOrCreateArcToken`'s default). */

@@ -3,11 +3,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { BLOCK_BUDGET_MS, makeArcKeyKeeper, type KeyTimes } from "../../src/lib/worker-arc-keys";
 
-// The keeper's branches that need a clock: a key due for replacement, a key
-// near its end, and a host with no secret. The first registration, a failed
-// one retried on the next request, concurrent requests and the wait budget run
-// on workerd in `tests/d1/worker-arc-registration.test.ts`.
-
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
 
@@ -27,7 +22,6 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve, reject };
 }
 
-/** A key source whose every registration waits for the test to settle it. */
 function source() {
   const attempts: Deferred<KeyTimes | undefined>[] = [];
   const register = vi.fn(() => {
@@ -58,7 +52,6 @@ function captureLogs() {
   return { lines, runtime: ManagedRuntime.make(layer) };
 }
 
-/** Runs `keep` and reports whether it has resolved, without awaiting it. */
 function track(promise: Promise<void>) {
   const state = { done: false };
   void promise.finally(() => {
@@ -69,7 +62,6 @@ function track(promise: Promise<void>) {
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
 
-/** Times of a key made at `now`: 24 h life, replaced 2 h before its end. */
 const timesAt = (now: number): KeyTimes => ({
   expiresAt: now + 24 * HOUR_MS,
   rotateAt: now + 22 * HOUR_MS,
@@ -90,7 +82,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** A keeper whose one key osn-api accepted at time 0. */
 async function acceptedAtZero() {
   const graph = source();
   const logs = captureLogs();
@@ -109,12 +100,10 @@ it("replaces a key past its rotation point after the answer, and sends nothing m
   vi.setSystemTime(22 * HOUR_MS + MINUTE_MS);
   const due = track(keep(logs.runtime, waitUntil));
   await flush();
-  // The old key still signs, so the request does not wait for its replacement.
   expect(graph.register).toHaveBeenCalledTimes(2);
   expect(due.done).toBe(true);
   expect(handed).toHaveLength(2);
 
-  // A request while the replacement is in flight neither starts another nor hands it on again.
   await keep(logs.runtime, waitUntil);
   expect(graph.register).toHaveBeenCalledTimes(2);
   expect(handed).toHaveLength(2);
@@ -150,7 +139,6 @@ it("keeps the old key when its replacement fails, logs the key's name, and tries
 it("holds a request whose key ends within an ARC token's life until a new key registers or the budget passes", async () => {
   const { graph, logs, keep } = await acceptedAtZero();
 
-  // Four minutes before the end: a token minted now would outlive the key.
   vi.setSystemTime(24 * HOUR_MS - 4 * MINUTE_MS);
   const held = track(keep(logs.runtime, waitUntil));
   await flush();
@@ -161,7 +149,6 @@ it("holds a request whose key ends within an ARC token's life until a new key re
   await flush();
   expect(held.done).toBe(true);
 
-  // The same again, with no answer: the request goes ahead once the budget passes.
   vi.setSystemTime(48 * HOUR_MS - 4 * MINUTE_MS);
   const unanswered = track(keep(logs.runtime, waitUntil));
   await vi.advanceTimersByTimeAsync(BLOCK_BUDGET_MS - 1);

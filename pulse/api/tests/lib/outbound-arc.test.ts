@@ -335,7 +335,6 @@ describe("with INTERNAL_SERVICE_SECRET unset", () => {
   });
 
   it("is refused by the Worker's registration in a deployed bundle, which sends nothing", async () => {
-    // A Worker bundle is deployed by NODE_ENV alone, with OSN_ENV unset.
     vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
     vi.stubEnv("OSN_ENV", "");
     vi.stubEnv("NODE_ENV", "production");
@@ -348,8 +347,6 @@ describe("with INTERNAL_SERVICE_SECRET unset", () => {
   });
 });
 
-// The Worker replaces the key from its requests (`lib/worker-arc-keys.ts`); a
-// new key signs only once osn-api has accepted it.
 describe("the Worker's registration", () => {
   it("leaves the key osn-api accepted signing when the next registration is refused", async () => {
     const arc = await load();

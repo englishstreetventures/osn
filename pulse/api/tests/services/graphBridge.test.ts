@@ -430,17 +430,11 @@ describe("a redirect from osn-api", () => {
   });
 });
 
-// ── registerNewGraphKey ──────────────────────────────────────────────────────
-
-// Last in the file: these leave the module's signing key with the lives and
-// the clock they set, and the tests above register and rotate whatever key the
-// module holds.
 describe("registerNewGraphKey", () => {
   const HOUR = 3_600_000;
   const MINUTE = 60_000;
 
   beforeEach(() => {
-    // Every variable it reads, so a developer's pulse/api/.env cannot reach these tests.
     vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
     vi.stubEnv("OSN_ENV", "local");
     vi.stubEnv("OSN_API_URL", "https://osn.test");
@@ -453,14 +447,12 @@ describe("registerNewGraphKey", () => {
     vi.useRealTimers();
   });
 
-  /** osn-api's answer to the next registration. */
   const answerRegistration = (status: number) =>
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("{}", { status }));
 
   const sentKid = (spy: ReturnType<typeof answerRegistration>, n: number): string =>
     (JSON.parse(String(spy.mock.calls[n]![1]?.body)) as { keyId: string }).keyId;
 
-  /** The kid the next graph call signs with. */
   async function signingKid(): Promise<string> {
     vi.mocked(getOrCreateArcToken).mockClear();
     mockFetch({ connectionIds: [] });
@@ -469,7 +461,6 @@ describe("registerNewGraphKey", () => {
   }
 
   it("refuses, and sends nothing, in a deployed bundle with INTERNAL_SERVICE_SECRET unset", async () => {
-    // A Worker bundle is deployed by NODE_ENV alone, with OSN_ENV unset.
     vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
     vi.stubEnv("OSN_ENV", "");
     vi.stubEnv("NODE_ENV", "production");
