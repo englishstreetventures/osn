@@ -1,0 +1,184 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "feat/billing-production",
+    "base_sha": "ab5f63c841d2cf5f1f47b9b9089d33fe73ed5ca0",
+    "head_sha": "329f8c5e4fd131eccc733d40311994cb725e8811",
+    "generated_at": "2026-12-08T02:21:20.533Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2683,
+    "type": null,
+    "labels": [
+      "complexity:8",
+      "product:musubi"
+    ]
+  },
+  "complexity": {
+    "declared": 8,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-08T00:28:25.723Z",
+    "last_ts": "2026-12-08T02:21:14.873Z",
+    "span_seconds": 6769,
+    "active_seconds": 6769,
+    "compactions": 3
+  },
+  "spend": {
+    "usd_equivalent": 83.87629100000004,
+    "tokens": {
+      "input": 1586,
+      "output": 542226,
+      "thinking": 225876,
+      "cache_write_5m": 2853887,
+      "cache_write_1h": 0,
+      "cache_read": 146889980
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1586,
+          "output": 542226,
+          "thinking": 225876,
+          "cache_write_5m": 2853887,
+          "cache_write_1h": 0,
+          "cache_read": 146889980
+        },
+        "usd_equivalent": 83.87629100000004,
+        "messages": 778
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1586,
+          "output": 542226,
+          "thinking": 225876,
+          "cache_write_5m": 2853887,
+          "cache_write_1h": 0,
+          "cache_read": 146889980
+        },
+        "usd_equivalent": 83.87629100000004,
+        "messages": 778
+      }
+    },
+    "effort": {
+      "xhigh": 525,
+      "high": 253
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 17,
+      "docs": 12,
+      "config": 2,
+      "source": 9
+    },
+    "loc": {
+      "generated": {
+        "added": 7,
+        "deleted": 0
+      },
+      "test": {
+        "added": 838,
+        "deleted": 72
+      },
+      "docs": {
+        "added": 247,
+        "deleted": 79
+      },
+      "config": {
+        "added": 50,
+        "deleted": 21
+      },
+      "source": {
+        "added": 247,
+        "deleted": 60
+      }
+    },
+    "packages": [
+      "musubi/billing-api",
+      "musubi/infra",
+      "shared/infra"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 593,
+      "Read": 172,
+      "Edit": 126,
+      "Write": 14,
+      "Skill": 12,
+      "Agent": 5,
+      "SubagentHandback": 5,
+      "ToolSearch": 1
+    },
+    "edit_churn": {
+      "files_edited_3plus": 12,
+      "max_edits_one_file": 32
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 1,
+      "obsidian:obsidian-markdown": 1,
+      "write-issue": 1,
+      "rate-complexity": 1,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-security": 1,
+      "review-state": 1,
+      "review-docs": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 4
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 778,
+      "with_tools": 772,
+      "with_one_tool": 664,
+      "context_median": 179008,
+      "context_p90": 330806
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 14,
+    "located": 12,
+    "acted_on": 11,
+    "paired": 12,
+    "acted_on_paired": 11,
+    "control_changed": 3,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}
