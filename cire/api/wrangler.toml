@@ -139,6 +139,13 @@ ZAP_API_URL = "http://localhost:3002"
 # "email disabled: Resend misconfigured". The production deploy refuses to run
 # while it exists as a secret, and tests/lib/resend-email.test.ts fails if a
 # tier here sets it. See wiki/shared/email.md.
+#
+# BILLING_HTTP_URL and CIRE_LOCAL_VENDOR_CHAT — NEVER set on a tier. Both are
+# read only by src/local.ts, the Bun dev server, for the E2E suite's stand-ins:
+# the first answers the BILLING binding over HTTP from a loopback origin
+# (src/lib/local-billing.ts); the second, `true`, builds vendor chat against
+# ZAP_API_URL. A deployed tier binds BILLING as a service binding (cire/infra)
+# and builds vendor chat in src/index.ts. The secret inventory forbids both.
 
 # ── Stripe (KEY-OPTIONAL throughout) ─────────────────────────────────────────
 # TWO relationships with Stripe, and they are opposites. Keeping them apart is

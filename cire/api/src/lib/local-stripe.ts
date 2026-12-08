@@ -10,29 +10,9 @@
  * the variable, never its value.
  */
 
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+import { loopbackOrigin } from "./loopback-origin";
 
-function loopbackOrigin(name: string, raw: string | undefined): string | undefined {
-  const value = raw?.trim();
-  if (!value) return undefined;
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error(`${name} is not a URL; it may only name a local Stripe stand-in`);
-  }
-  const bare = url.pathname === "/" && url.search === "" && url.hash === "";
-  if (
-    (url.protocol !== "http:" && url.protocol !== "https:") ||
-    !LOOPBACK_HOSTS.has(url.hostname) ||
-    url.username !== "" ||
-    url.password !== "" ||
-    !bare
-  ) {
-    throw new Error(`${name} must be a loopback origin (a local Stripe stand-in) and nothing else`);
-  }
-  return url.origin;
-}
+const STAND_IN = "a local Stripe stand-in";
 
 /** The stand-in's origins, each present only when its variable is set. */
 export interface LocalStripeOrigins {
@@ -45,9 +25,9 @@ export function localStripeOrigins(env: {
   readonly STRIPE_CONNECT_URL?: string;
 }): LocalStripeOrigins {
   const origins: LocalStripeOrigins = {};
-  const apiBase = loopbackOrigin("STRIPE_API_URL", env.STRIPE_API_URL);
+  const apiBase = loopbackOrigin("STRIPE_API_URL", env.STRIPE_API_URL, STAND_IN);
   if (apiBase !== undefined) origins.apiBase = apiBase;
-  const connectBase = loopbackOrigin("STRIPE_CONNECT_URL", env.STRIPE_CONNECT_URL);
+  const connectBase = loopbackOrigin("STRIPE_CONNECT_URL", env.STRIPE_CONNECT_URL, STAND_IN);
   if (connectBase !== undefined) origins.connectBase = connectBase;
   return origins;
 }
