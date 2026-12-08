@@ -1,5 +1,14 @@
 # @cire/api
 
+## 0.69.1
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+  - @shared/crypto@0.17.16
+  - @shared/osn-auth-client@0.8.16
+
 ## 0.69.0
 
 ### Minor Changes
