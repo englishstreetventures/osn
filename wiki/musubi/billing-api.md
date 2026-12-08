@@ -23,7 +23,7 @@ related:
   - "[[cire-vendor-billing]]"
   - "[[backup-dr]]"
   - "[[production-deploy]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # The billing Worker
@@ -221,7 +221,14 @@ logs and counts its own webhook outcomes ([[billing#Observability]]).
 5. englishstreetventures/osn#1177 closes; `BILLING_CHECKOUT_ENABLED` turns on.
    Its list includes filling the DPA cell of this Worker's Stripe row in
    [[subprocessors]], which reads TODO until Stripe's DPA is on file, and, on
-   production, the swap to live Stripe values ([[#Production]]).
+   production, the swap to live Stripe values ([[#Production]]). On production
+   checkout also stays off until this Worker refuses to create a customer again
+   under a reference it has forgotten (in `checkout`, and in `grant`,
+   `revokeGrant` and `reapplyAll` in `@shared/billing`, each of which makes a
+   customer row). Until then, a checkout cire-api allowed just before an
+   organisation's deletion can reach the Worker after osn-api's `forget` has
+   answered, and make a Stripe customer and a payable session that nothing
+   forgets ([[account-deletion-laws#What the proofs and the tests do not show]]).
 
 ## Production
 
