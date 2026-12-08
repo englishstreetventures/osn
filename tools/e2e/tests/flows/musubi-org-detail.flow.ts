@@ -4,10 +4,11 @@
  * `/search`, make the member an admin, remove them as the owner may (the
  * confirm sheet first, Cancel removing nobody, then Remove held busy while its
  * DELETE is held), open an organisation the owner does not belong to from the
- * search box and find none of its actions offered, delete the first
- * organisation through its sheet, with no browser dialog asked on the way,
- * see osn-api send the billing stand-in (`src/billing.ts`) the forget of its
- * billing and leave none queued, follow the stale link back to it, and follow
+ * search box and find none of its actions offered, turn the first
+ * organisation's subscription on at the billing stand-in (`src/billing.ts`)
+ * and delete it through its sheet, with no browser dialog asked on the way,
+ * see osn-api send the stand-in the forget of its billing, leave none queued
+ * and the organisation no longer billed, follow the stale link back to it, and follow
  * a link whose handle the API refuses.
  *
  * The organisation routes address both the organisation and the member by
@@ -97,6 +98,17 @@ async function forgottenRefs(): Promise<string[]> {
     ref: string;
   }>;
   return calls.filter((call) => call.method === "forget").map((call) => call.ref);
+}
+
+/** Whether the billing stand-in answers that `ref` holds `vendor_pro`. */
+async function billed(ref: string): Promise<boolean> {
+  const response = await fetch(`${ORIGINS.billing}/check`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify([ref, "vendor_pro"]),
+  });
+  const answer = (await response.json()) as { ok: boolean; allowed?: boolean };
+  return answer.ok && answer.allowed === true;
 }
 
 /** Billing forgets still queued for the organisation `orgId`, read from osn-api's database. */
@@ -597,6 +609,17 @@ test("musubi-org-detail", async ({ page, flow }) => {
       "SELECT id FROM organisations WHERE handle = ?",
       org.handle,
     )?.id ?? "";
+  // The organisation holds an active subscription when its owner deletes it.
+  const subscribed = await flow.step("turn the organisation's subscription on", async () => {
+    const response = await fetch(`${ORIGINS.billing}/__e2e/billing/state`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ref: billingRef(orgId), active: true }),
+    });
+    expect(response.status).toBe(204);
+    return billed(billingRef(orgId));
+  });
+  flow.check("the organisation is billed before the delete", true, subscribed);
   await flow.step("delete the organisation", async () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     // The app's own dialog asks first, and its Delete commits.
@@ -627,6 +650,11 @@ test("musubi-org-detail", async ({ page, flow }) => {
   });
   flow.check("billing forget sent for the deleted organisation", true, forget.sent);
   flow.check("no billing forget left queued for it", 0, forget.queued);
+  flow.check(
+    "the billing stand-in no longer bills the deleted organisation",
+    false,
+    await billed(billingRef(orgId)),
+  );
   flow.check(
     "remove and delete asked in the app's sheets, no browser dialog",
     "",
