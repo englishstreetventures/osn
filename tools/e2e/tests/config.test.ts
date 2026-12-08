@@ -68,6 +68,8 @@ describe("PORTS", () => {
     expect(devPorts).not.toContain(PORTS.issuer);
     expect(devPorts).not.toContain(PORTS.osnApiEvt);
     expect(devPorts).not.toContain(PORTS.cireApiKeyOnly);
+    expect(devPorts).not.toContain(PORTS.billing);
+    expect(devPorts).not.toContain(PORTS.zap);
   });
 });
 

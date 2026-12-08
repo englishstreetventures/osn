@@ -167,6 +167,10 @@ export const PORTS = {
    * `throughKeyOnlyCireApi`. Not a dev app.
    */
   cireApiKeyOnly: 4594,
+  /** The billing Worker stand-in cire-api's `BILLING` calls go to (`src/billing.ts`). Not a dev app. */
+  billing: 4595,
+  /** The zap-api stand-in cire-api's vendor chat calls go to (`src/zap.ts`). Not a dev app. */
+  zap: 4596,
 } as const;
 
 export type AppName = keyof typeof PORTS;
@@ -311,10 +315,11 @@ export const DEV_LOGIN_SECRET = "e2e-dev-login-secret-not-a-real-secret";
 /**
  * The organiser weddings cire-api adds when the stack sets
  * `CIRE_E2E_ORGANISER=1` (`seedE2eOrganiser` in `cire/api/src/db/setup.ts`,
- * which these values copy). Each is on Gold but `enquiries`, on Crimson, and
- * the two `upgrade` weddings and `seatingLocked`, on Ivory, and `envelope`'s
- * three have no seat; `profileId`, the profile osn-api's `/dev/login` signs in
- * as, owns every other one and is a helper on `runSheetHelper`. The co-hosts
+ * which these values copy). Each is on Gold but `enquiries` and the two
+ * `vendorBilling` weddings, on Crimson, and the two `upgrade` weddings and
+ * `seatingLocked`, on Ivory, and `envelope`'s three have no seat; `profileId`,
+ * the profile osn-api's `/dev/login` signs in as, owns every other one and is
+ * a helper on `runSheetHelper`. The co-hosts
  * are bare
  * profile ids: the local cire-api resolves no names, so the portal shows the
  * ids, and a flow finds each person by theirs.
@@ -541,17 +546,46 @@ export const CIRE_ORGANISER = {
    * owned by the organisation that made it in the vendor portal with no vendor
    * profile on it, so an enquiry to it waits on the listing and mints no claim
    * link; and `quoted`, claimed, whose enquiry from this wedding the vendor has
-   * answered with a $4,800 quote.
+   * answered with a $4,800 quote. Its thread holds the vendor's one message
+   * (`SEEDED_CHAT` in `src/zap.ts`). `open`'s organisation holds `vendor_pro`
+   * from the start (`BILLING_ACTIVE_AT_BOOT`), so the enforced vendor gate
+   * still buffers its enquiry.
    */
   enquiries: {
     weddingId: "wed_e2e_enquiries",
-    open: { listingId: "dir_e2e_enq_florals", name: "Willow & Fern Florals", category: "florals" },
+    open: {
+      listingId: "dir_e2e_enq_florals",
+      orgId: "org_e2e_willow_fern",
+      name: "Willow & Fern Florals",
+      category: "florals",
+    },
     quoted: {
       listingId: "dir_e2e_enq_strings",
       enquiryId: "enq_e2e_strings",
       name: "Harbour Strings",
       category: "music_entertainment",
       quotedMinor: 480_000,
+    },
+  },
+  /**
+   * Two Crimson weddings the dev profile owns alone, and one live listing,
+   * Lumen Photography, claimed by its vendor and owned by its organisation,
+   * which holds `vendor_pro` when the run starts (`BILLING_ACTIVE_AT_BOOT`).
+   * From `email` the owner opens the composer while the vendor subscribes;
+   * the subscription ends before Send, so the enquiry goes to the listing's
+   * address as an email. From `thread`, once the vendor subscribes again, it
+   * opens a thread in the vendor chat stand-in.
+   */
+  vendorBilling: {
+    email: { weddingId: "wed_e2e_vendor_billing", name: "Email Enquiry Wedding" },
+    thread: { weddingId: "wed_e2e_vendor_billing_after", name: "Thread Enquiry Wedding" },
+    listing: {
+      id: "dir_e2e_billing_lumen",
+      name: "Lumen Photography",
+      category: "photography",
+      orgId: "org_e2e_lumen_photo",
+      claimantProfileId: "usr_e2e_lumen",
+      email: "lumen@e2e.test",
     },
   },
   /**
@@ -584,6 +618,27 @@ export const CIRE_ORGANISER = {
     ],
   },
 } as const;
+
+/**
+ * The customer reference the billing Worker knows an organisation by, as
+ * cire-api builds it: the OSN issuer's origin, a colon, the organisation id
+ * (`cire/api/src/services/billing.ts`). The stack's cire-api trusts the
+ * stack's osn-api.
+ */
+export const billingRef = (orgId: string): string => `${ORIGINS.osnApi}:${orgId}`;
+
+/**
+ * The organisations that hold `vendor_pro` when the billing stand-in starts
+ * (`src/billing.ts`); every other organisation does not, so while the stack
+ * enforces the vendor gate (`VENDOR_BILLING_ENFORCED`), an enquiry to a
+ * listing it owns goes by email. Willow & Fern holds it, so the enquiry the
+ * registry-money flow sends it still waits on its listing; so does Lumen,
+ * until the flow ends its subscription.
+ */
+export const BILLING_ACTIVE_AT_BOOT: readonly string[] = [
+  billingRef(CIRE_ORGANISER.enquiries.open.orgId),
+  billingRef(CIRE_ORGANISER.vendorBilling.listing.orgId),
+];
 
 /**
  * The wedding whose event was saved before the editor checked an event's name,

@@ -5,8 +5,8 @@
  *  2. Clear `e2e-artifacts/` — no state or artifact survives from a previous run.
  *  3. Prove the shared clock reaches a Bun and a Node child.
  *  4. Seed fresh databases.
- *  5. Start the mail, Stripe and issuer stand-ins, then every app: osn-api before
- *     pulse-api, the rest alongside them.
+ *  5. Start the mail, Stripe, issuer, billing and Zap stand-ins, then every
+ *     app: osn-api before pulse-api, the rest alongside them.
  *  6. Stop the run if any API answers at this machine's network address.
  *  7. Run Playwright, which writes traces, screenshots and `results.json`.
  *  8. Stop every process group, the runner's included, whatever happened above
@@ -28,8 +28,10 @@ import { mkdirSync, rmSync } from "node:fs";
 import { networkInterfaces } from "node:os";
 import { resolve } from "node:path";
 
+import { startBillingServer, type BillingServer } from "./billing";
 import {
   ARTIFACT_DIR,
+  BILLING_ACTIVE_AT_BOOT,
   CLOCK_T0,
   DB_FILES,
   LOG_DIR,
@@ -62,6 +64,7 @@ import {
   type StripeTestModeSettings,
 } from "./stack";
 import { startStripeServer, type StripeServer } from "./stripe";
+import { startZapServer, type ZapServer } from "./zap";
 
 const PACKAGE_DIR = resolve(import.meta.dirname, "..");
 const READY_TIMEOUT_MS = 120_000;
@@ -355,10 +358,14 @@ export async function launch(options: LaunchOptions): Promise<number> {
   let mail: MailServer | null = null;
   let stripe: StripeServer | null = null;
   let issuer: IssuerServer | null = null;
+  let billing: BillingServer | null = null;
+  let zap: ZapServer | null = null;
   const stopMail = async (): Promise<void> => {
     await mail?.stop();
     await stripe?.stop();
     await issuer?.stop();
+    await billing?.stop();
+    await zap?.stop();
   };
   stopOnSignal(procs, stopMail);
 
@@ -371,6 +378,13 @@ export async function launch(options: LaunchOptions): Promise<number> {
       now: () => CLOCK_T0 + (Date.now() - realStart),
     });
     issuer = await startIssuerServer(PORTS.issuer, () => CLOCK_T0 + (Date.now() - realStart));
+    billing = startBillingServer(PORTS.billing, BILLING_ACTIVE_AT_BOOT);
+    // New messages at the suite clock's time; the seeded one a day before it starts.
+    zap = startZapServer(
+      PORTS.zap,
+      () => CLOCK_T0 + (Date.now() - realStart),
+      CLOCK_T0 - 24 * 60 * 60 * 1000,
+    );
     await bootStack(realStart, procs, options);
     await apisOnLoopbackAlone();
     say("stack ready; running flows");
