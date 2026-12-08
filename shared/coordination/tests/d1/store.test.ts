@@ -14,8 +14,11 @@ import type { StoreDump } from "./fixtures/store-worker";
  * test the stand-in. Same tier and build recipe as
  * `shared/realtime/tests/d1/hub.test.ts`.
  *
- * Expiry is real wall-clock time: windows and TTLs are a few hundred
- * milliseconds, and every wait leaves at least 150 ms either side of an edge.
+ * Expiry is real wall-clock time: every wait ends at least 300 ms past the
+ * expiry it waits for, and a wait that must land inside a TTL leaves at least
+ * 300 ms before that TTL ends. The times in the comments count the waits
+ * only: call latency adds to each, so it widens a margin past an edge and
+ * narrows one before an edge.
  */
 
 const HOOK_TIMEOUT_MS = 30_000;
@@ -104,14 +107,18 @@ describe("CoordinationStore", () => {
     "counts 1..n within a window anchored at the first hit, then starts again at 1",
     async () => {
       const name = "do1";
-      expect(await call<number>(name, "increment", 600)).toBe(1);
-      expect(await call<number>(name, "increment", 600)).toBe(2);
-      expect(await call<number>(name, "increment", 600)).toBe(3);
-      await elapse(300);
-      // A hit inside the window does not move its end.
-      expect(await call<number>(name, "increment", 600)).toBe(4);
-      await elapse(450);
-      expect(await call<number>(name, "increment", 600)).toBe(1);
+      expect(await call<number>(name, "increment", 1_200)).toBe(1);
+      expect(await call<number>(name, "increment", 1_200)).toBe(2);
+      expect(await call<number>(name, "increment", 1_200)).toBe(3);
+      await elapse(800);
+      // A hit inside the window does not move its end: the window ends 1,200 ms
+      // after the first hit, and a moved end would be 2,000 ms. This hit has
+      // 400 ms left.
+      expect(await call<number>(name, "increment", 1_200)).toBe(4);
+      // The next hit lands 1,600 ms in: 400 ms past the first hit's window and
+      // 400 ms before a window that restarted at the fourth hit.
+      await elapse(800);
+      expect(await call<number>(name, "increment", 1_200)).toBe(1);
     },
     TEST_TIMEOUT_MS,
   );
@@ -141,7 +148,7 @@ describe("CoordinationStore", () => {
       await call(name, "write", "v1", 1_000);
       expect(await call<string | null>(name, "read")).toBe("v1");
       await call(name, "cancelAlarm");
-      await elapse(1_150);
+      await elapse(1_300);
       expect(await call<string | null>(name, "read")).toBeNull();
       // Nothing removed it: the read itself honoured the TTL.
       expect((await dump(name)).keys).toEqual(["entry"]);
@@ -154,12 +161,14 @@ describe("CoordinationStore", () => {
     "overwrites on write and restarts the TTL",
     async () => {
       const name = "do4";
-      await call(name, "write", "first", 400);
-      await elapse(250);
-      await call(name, "write", "second", 400);
-      await elapse(250);
+      await call(name, "write", "first", 1_200);
+      await elapse(750);
+      await call(name, "write", "second", 1_200);
+      // 1,500 ms in: `first` ended 300 ms ago, `second` has 450 ms left.
+      await elapse(750);
       expect(await call<string | null>(name, "read")).toBe("second");
-      await elapse(350);
+      // 2,250 ms in: `second` ended at 1,950 ms, 300 ms ago.
+      await elapse(750);
       expect(await call<string | null>(name, "read")).toBeNull();
     },
     TEST_TIMEOUT_MS,
@@ -178,7 +187,7 @@ describe("CoordinationStore", () => {
 
       await call("do5-expired", "write", "v", 200);
       await call("do5-expired", "cancelAlarm");
-      await elapse(350);
+      await elapse(500);
       expect(await call<boolean>("do5-expired", "remove")).toBe(false);
       expect(await dump("do5-expired")).toEqual(EMPTY);
     },
@@ -204,10 +213,10 @@ describe("CoordinationStore", () => {
     "claims once per TTL, and again after it",
     async () => {
       const name = "do6";
-      expect(await call<boolean>(name, "claim", 400)).toBe(true);
-      expect(await call<boolean>(name, "claim", 400)).toBe(false);
-      await elapse(550);
-      expect(await call<boolean>(name, "claim", 400)).toBe(true);
+      expect(await call<boolean>(name, "claim", 1_000)).toBe(true);
+      expect(await call<boolean>(name, "claim", 1_000)).toBe(false);
+      await elapse(1_300);
+      expect(await call<boolean>(name, "claim", 1_000)).toBe(true);
     },
     TEST_TIMEOUT_MS,
   );
@@ -254,7 +263,7 @@ describe("CoordinationStore", () => {
       const name = "do8";
       await call(name, "write", "old", 200);
       await call(name, "write", "new", 60_000);
-      await elapse(350);
+      await elapse(500);
       expect(await call<string | null>(name, "read")).toBe("new");
       // The older alarm delivered anyway, after its own deadline.
       await call(name, "fireAlarm");
@@ -329,7 +338,7 @@ describe("CoordinationStore", () => {
       expect(await call<number>("do10-live", "count")).toBe(2);
       await call("do10-expired", "increment", 200);
       await call("do10-expired", "cancelAlarm");
-      await elapse(350);
+      await elapse(500);
       expect(await call<number>("do10-expired", "count")).toBe(0);
     },
     TEST_TIMEOUT_MS,
@@ -344,7 +353,7 @@ describe("CoordinationStore", () => {
 
       await call("do12-expired", "write", "v", 200);
       await call("do12-expired", "cancelAlarm");
-      await elapse(350);
+      await elapse(500);
       expect(await guess("do12-expired")).toEqual({ value: null, n: 0 });
       expect(await call<number>("do12-expired", "count")).toBe(0);
     },
@@ -356,14 +365,14 @@ describe("CoordinationStore", () => {
     "guess on a live entry counts on it and keeps its value and expiry",
     async () => {
       const name = "do13";
-      await call(name, "write", "code", 600);
+      await call(name, "write", "code", 1_000);
       const before = (await dump(name)).alarm;
       expect(await guess(name)).toEqual({ value: "code", n: 1 });
       expect(await guess(name)).toEqual({ value: "code", n: 2 });
       expect(await call<number>(name, "count")).toBe(2);
       expect(await call<string | null>(name, "read")).toBe("code");
       expect((await dump(name)).alarm).toBe(before);
-      await elapse(750);
+      await elapse(1_300);
       expect(await guess(name)).toEqual({ value: null, n: 0 });
     },
     TEST_TIMEOUT_MS,
@@ -417,7 +426,7 @@ describe("CoordinationStore", () => {
 
       await call("do16-expired", "write", "v", 200);
       await call("do16-expired", "cancelAlarm");
-      await elapse(350);
+      await elapse(500);
       expect(await call<string | null>("do16-expired", "take")).toBeNull();
       expect(await dump("do16-expired")).toEqual(EMPTY);
     },
@@ -443,15 +452,15 @@ describe("CoordinationStore", () => {
   it(
     "swap from null writes the value with its TTL when no live entry is there, also once one has expired",
     async () => {
-      expect(await call<boolean>("do18", "swap", null, "v", 400)).toBe(true);
+      expect(await call<boolean>("do18", "swap", null, "v", 1_000)).toBe(true);
       expect(await call<string | null>("do18", "read")).toBe("v");
       expect((await dump("do18")).alarm).not.toBeNull();
-      await elapse(550);
+      await elapse(1_300);
       expect(await call<string | null>("do18", "read")).toBeNull();
 
       await call("do18-expired", "write", "old", 200);
       await call("do18-expired", "cancelAlarm");
-      await elapse(350);
+      await elapse(500);
       expect(await call<boolean>("do18-expired", "swap", null, "new", 60_000)).toBe(true);
       expect(await guess("do18-expired")).toEqual({ value: "new", n: 1 });
     },
@@ -463,13 +472,13 @@ describe("CoordinationStore", () => {
     "swap from null on a live entry answers false and keeps its value, count and expiry",
     async () => {
       const name = "do19";
-      await call(name, "write", "held", 600);
+      await call(name, "write", "held", 1_000);
       await guess(name);
       const before = (await dump(name)).alarm;
       expect(await call<boolean>(name, "swap", null, "other", 60_000)).toBe(false);
       expect(await guess(name)).toEqual({ value: "held", n: 2 });
       expect((await dump(name)).alarm).toBe(before);
-      await elapse(750);
+      await elapse(1_300);
       expect(await call<string | null>(name, "read")).toBeNull();
     },
     TEST_TIMEOUT_MS,
