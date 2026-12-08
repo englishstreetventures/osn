@@ -359,3 +359,25 @@ describe("the vendor billing view, drawn", () => {
     }
   }
 });
+
+// A browser fires no `hashchange` on `replaceState`, so here, unlike in
+// happy-dom, the restore itself must end its loading line when the
+// organisation a return names is not the vendor's.
+describe("a return for an organisation the vendor is not in", () => {
+  it("lands on the picker, with the address clean", async () => {
+    billingAnswer = answer();
+    sessionStorage.setItem(
+      "cire.vendor.billing-trip",
+      JSON.stringify({ orgId: "org_gone", startedAt: Date.now() }),
+    );
+    history.replaceState(null, "", "/?billing=done");
+    render(() => <VendorApp />);
+
+    expect(
+      await screen.findByRole("button", { name: new RegExp(ORG.name) }, { timeout: 5_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Loading your organisations…")).not.toBeInTheDocument();
+    expect(location.search).toBe("");
+    expect(location.hash).toBe("");
+  });
+});

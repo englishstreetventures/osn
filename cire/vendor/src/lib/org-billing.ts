@@ -24,6 +24,12 @@ const RETURNING: ReadonlySet<string> = new Set(["done", "cancelled", "return"]);
 export const isReturning = (value: string | null): value is Returning =>
   value !== null && RETURNING.has(value);
 
+/**
+ * A first read that failed in one of these ways starts no poll: the routes
+ * are not there, the session has ended, or the vendor is not a member.
+ */
+const NO_POLL: ReadonlySet<string> = new Set(["not_mounted", "auth", "not_org_member"]);
+
 /** The confirmation after Checkout: running, or how it ended. */
 export type PollState = "polling" | PollOutcome;
 
@@ -86,18 +92,28 @@ export function createOrgBilling(
     }
   }
 
+  // The poll's own abort, chained to the organisation's, so a refresh stops
+  // it rather than reading beside it.
+  let stopPoll: () => void = () => {};
+
   async function confirm(first: BillingRead | undefined) {
     if (first && heldSubscription(first)) return setPoll("active");
     const kind = problem()?.kind;
     if (kind === "rate_limited") return setPoll("rate_limited");
-    if (kind === "not_mounted" || kind === "auth") return;
+    if (kind !== undefined && NO_POLL.has(kind)) return;
+    const own = new AbortController();
+    const stop = () => own.abort();
+    signal.addEventListener("abort", stop, { once: true });
+    stopPoll = stop;
     setPoll("polling");
     try {
-      const outcome = await pollUntilActive(authFetch, orgId, { signal, onRead: take });
-      if (!signal.aborted) setPoll(outcome);
+      const outcome = await pollUntilActive(authFetch, orgId, { signal: own.signal, onRead: take });
+      if (!own.signal.aborted) setPoll(outcome);
     } catch (err) {
       fail(err);
-      if (!signal.aborted) setPoll(null);
+      if (!own.signal.aborted) setPoll(null);
+    } finally {
+      signal.removeEventListener("abort", stop);
     }
   }
 
@@ -113,6 +129,7 @@ export function createOrgBilling(
     poll,
     returning: back,
     refresh: () => {
+      stopPoll();
       setPoll(null);
       setBack(null);
       void load();

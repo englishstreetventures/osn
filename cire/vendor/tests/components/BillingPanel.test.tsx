@@ -151,6 +151,16 @@ describe("BillingPanel: plans on offer", () => {
     expect(subscribeButtons()).toHaveLength(0);
   });
 
+  it("keeps each card, and the Subscribe in it, through a read that changes nothing", () => {
+    const [value, setValue] = createSignal(read());
+    show({ ...billing(read()), read: value });
+    const [first] = subscribeButtons();
+    first!.focus();
+    setValue(read());
+    expect(subscribeButtons()[0]).toBe(first);
+    expect(document.activeElement).toBe(first);
+  });
+
   it("F12 draws no card for a plan Stripe has no price for", () => {
     const plans = [{ ...fixture.plans[0]!, available: false }, fixture.plans[1]!];
     show(billing(read({ plans })));
@@ -300,6 +310,17 @@ describe("BillingPanel: back from Stripe", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(value.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("while the poll runs with no read yet, says it is confirming, with no Try again beside it", () => {
+    show({
+      ...billing(read(), { poll: "polling", returning: "done" }),
+      read: () => undefined,
+      problem: () => ({ kind: "billing_unavailable", message: "Billing didn't answer in time." }),
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("Confirming your subscription…");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument();
   });
 
   it("draws no status region on a visit that is not a return", () => {

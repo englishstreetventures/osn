@@ -29,18 +29,7 @@ vi.mock("../../src/lib/vendor-store", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/vendor-store")>();
   return {
     ...actual,
-    listMyOrgs: vi.fn().mockResolvedValue([
-      {
-        id: "o1",
-        handle: "acme",
-        name: "Acme",
-        description: null,
-        avatarUrl: null,
-        ownerId: "p1",
-        createdAt: "",
-        updatedAt: "",
-      },
-    ]),
+    listMyOrgs: vi.fn(),
     fetchListing: vi.fn().mockResolvedValue(null),
   };
 });
@@ -77,7 +66,13 @@ import {
   pollUntilActive,
 } from "../../src/lib/billing-store";
 import { listEnquiries, type VendorEnquiryListItem } from "../../src/lib/enquiries-store";
-import { fetchListing, type Listing, seedClaimedListing } from "../../src/lib/vendor-store";
+import {
+  fetchListing,
+  type Listing,
+  listMyOrgs,
+  type OrgSummary,
+  seedClaimedListing,
+} from "../../src/lib/vendor-store";
 
 const CLAIMED_LISTING_KEY = "cire.vendor.claimed-listing";
 const BILLING_TRIP_KEY = "cire.vendor.billing-trip";
@@ -160,7 +155,21 @@ const PAST_DUE = billingRead({
   },
 });
 
+const org = (id: string, name: string): OrgSummary => ({
+  id,
+  handle: name.toLowerCase(),
+  name,
+  description: null,
+  avatarUrl: null,
+  ownerId: "p1",
+  createdAt: "",
+  updatedAt: "",
+});
+const ACME = org("o1", "Acme");
+const BRAMBLE = org("o2", "Bramble");
+
 beforeEach(() => {
+  vi.mocked(listMyOrgs).mockResolvedValue([ACME, BRAMBLE]);
   // Where the billing routes are not mounted, as in production today.
   vi.mocked(fetchBilling).mockImplementation(() =>
     Promise.reject(new BillingRequestError(404, null)),
@@ -344,8 +353,36 @@ describe("VendorApp", () => {
       expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
       expect(location.search).toBe("");
       expect(location.hash).toBe("");
-      expect(fetchBilling).not.toHaveBeenCalled();
+      // The read went out beside the list call, and was dropped with the id.
+      expect(fetchBilling).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        "zz",
+        expect.any(AbortSignal),
+      );
+      expect(vi.mocked(fetchBilling).mock.calls[0]![2]!.aborted).toBe(true);
       expect(pollUntilActive).not.toHaveBeenCalled();
+      // The picker shows the list the restore read, without reading it again.
+      expect(listMyOrgs).toHaveBeenCalledTimes(1);
+    });
+
+    it("reads an organisation's billing beside the list call that confirms it, once", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      let list: (orgs: OrgSummary[]) => void = () => {};
+      vi.mocked(listMyOrgs).mockReturnValueOnce(new Promise((resolve) => (list = resolve)));
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      // Out before the list has answered.
+      expect(fetchBilling).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        "o1",
+        expect.any(AbortSignal),
+      );
+      list([ACME]);
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(fetchBilling).mock.calls[0]![2]!.aborted).toBe(false);
     });
 
     it("F23 a ?billing=done this tab did not start opens nothing, reads nothing and confirms nothing", async () => {
@@ -507,6 +544,57 @@ describe("VendorApp", () => {
       await waitFor(() => expect(fetchBilling).toHaveBeenCalledTimes(1));
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
       expect(screen.queryByText(/Vendor Pro|isn't available/)).not.toBeInTheDocument();
+    });
+
+    it("follows Back between an organisation's two views, and to another organisation's billing", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+
+      // What Back does: the address changes under the app, and only
+      // `hashchange` says so.
+      history.replaceState(null, "", "/#/orgs/o1");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      expect(screen.getByRole("button", { name: "Listing" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+
+      history.replaceState(null, "", "/#/orgs/o2/billing");
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+      expect(await screen.findByRole("heading", { name: "Bramble" })).toBeInTheDocument();
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(fetchBilling).toHaveBeenCalledTimes(2);
+      expect(fetchBilling).toHaveBeenLastCalledWith(
+        expect.anything(),
+        "o2",
+        expect.any(AbortSignal),
+      );
+    });
+
+    it("opens nothing for an address that only starts like an organisation's billing", async () => {
+      history.replaceState(null, "", "/#/orgs/o1/billingX");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+    });
+
+    it("opening straight on billing reads no listing until the Listing view is asked for", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchListing).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Listing" }));
+      await waitFor(() => expect(fetchListing).toHaveBeenCalledWith(expect.anything(), "o1"));
     });
 
     it("signs the vendor in again when the billing read finds the session expired", async () => {

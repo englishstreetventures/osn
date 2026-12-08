@@ -196,6 +196,31 @@ describe("createOrgBilling: back from Checkout", () => {
     expect(calls()).toBe(1);
   });
 
+  it("not a member: no poll", async () => {
+    const { authFetch, calls } = answering(json({ error: "not_org_member" }, 403));
+    const { billing } = open(authFetch, "done");
+    await settle();
+    expect(billing.problem()?.kind).toBe("not_org_member");
+    expect(billing.poll()).toBeNull();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls()).toBe(1);
+  });
+
+  it("refresh while the poll runs stops the poll, so only the refresh reads", async () => {
+    const { authFetch, calls } = answering(json({ error: "billing_unavailable" }, 503));
+    const { billing } = open(authFetch, "done");
+    await settle();
+    expect(billing.poll()).toBe("polling");
+    billing.refresh();
+    await settle();
+    expect(calls()).toBe(2);
+    expect(billing.poll()).toBeNull();
+    // The poll's five reads never go: only the open read and the refresh.
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls()).toBe(2);
+    expect(billing.poll()).toBeNull();
+  });
+
   it("refresh forgets the return and the poll's end, and reads once more", async () => {
     const { authFetch, calls } = answering(json(HELD));
     const { billing } = open(authFetch, "done");

@@ -1,7 +1,17 @@
 import Button from "@cire/ui/button";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
-import { createSignal, lazy, Match, on, createEffect, Show, Suspense, Switch } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  lazy,
+  Match,
+  on,
+  Show,
+  Suspense,
+  Switch,
+} from "solid-js";
 
 import { billingState } from "../lib/billing-store";
 import type { OrgBilling } from "../lib/org-billing";
@@ -30,10 +40,10 @@ const PANES: ReadonlyArray<{ value: OrgPane; label: string }> = [
  * limit reached — shows nothing here; only the billing view says so.
  */
 function BillingBanner(props: { billing: OrgBilling; onOpen: () => void }) {
-  const kind = () => {
+  const kind = createMemo(() => {
     const read = props.billing.read();
     return read ? billingState(read, new Date()).kind : null;
-  };
+  });
   return (
     <Switch>
       <Match when={kind() === "past_due"}>

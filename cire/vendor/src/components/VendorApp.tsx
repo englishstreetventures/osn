@@ -3,6 +3,7 @@ import Loading from "@cire/ui/loading";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Toaster } from "@shared/toast";
 import {
+  batch,
   createEffect,
   createMemo,
   createSignal,
@@ -184,23 +185,41 @@ function Dashboard() {
   const [pane, setPane] = createSignal<OrgPane>("listing");
   const [restoring, setRestoring] = createSignal<string | null>(null);
 
+  // The list a restore read and found no match in, handed once to the picker
+  // it falls back to, so that picker does not read the same list again.
+  let unmatchedList: OrgSummary[] | undefined;
+  const takeUnmatchedList = () => {
+    const list = unmatchedList;
+    unmatchedList = undefined;
+    return list;
+  };
+
   async function restoreOrg(id: string) {
-    setSelectedOrg(null);
-    setRestoring(id);
-    let orgs: OrgSummary[] = [];
+    batch(() => {
+      setSelectedOrg(null);
+      setRestoring(id);
+    });
+    unmatchedList = undefined;
+    let orgs: OrgSummary[] | undefined;
     try {
       orgs = await listMyOrgs(authFetch);
     } catch {
       // The picker reads the list again and says why it could not.
     }
     if (restoring() !== id) return;
-    setRestoring(null);
-    const found = orgs.find((org) => org.id === id);
+    const found = orgs?.find((org) => org.id === id);
     if (found) {
-      setSelectedOrg(found);
+      // In one step, so the billing read already out for this id is kept.
+      batch(() => {
+        setSelectedOrg(found);
+        setRestoring(null);
+      });
       return;
     }
     billingReturn = null;
+    // Before the picker mounts, which `setRestoring(null)` does at once.
+    unmatchedList = orgs;
+    setRestoring(null);
     if (typeof window !== "undefined" && window.location.hash !== "")
       history.replaceState(
         history.state,
@@ -230,11 +249,15 @@ function Dashboard() {
   }
 
   // One billing read per organisation opened, shared by its two views, and
-  // dropped with every request it has out when another opens. A return from
-  // Stripe applies to the organisation it names, once.
+  // dropped with every request it has out when another opens. It is keyed on
+  // the organisation open or, while a hash names one, the one being restored,
+  // so the read goes out beside the list call rather than after it; cire-api
+  // checks membership itself, and an id not in the list drops the read. A
+  // return from Stripe applies to the organisation this tab sent, once.
   const openOrgId = createMemo(() => selectedOrg()?.id ?? null);
+  const billingOrgId = createMemo(() => openOrgId() ?? restoring());
   const orgBilling = createMemo(() => {
-    const id = openOrgId();
+    const id = billingOrgId();
     if (id === null) return null;
     const back = billingReturn?.orgId === id ? billingReturn.how : null;
     billingReturn = null;
@@ -243,7 +266,7 @@ function Dashboard() {
 
   // Warm the billing view's chunk while the vendor reads the listing.
   createEffect(() => {
-    if (openOrgId() !== null) void loadBillingPanel();
+    if (billingOrgId() !== null) void loadBillingPanel();
   });
 
   const start = hashOrgRoute();
@@ -333,7 +356,7 @@ function Dashboard() {
                           when={restoring() === null}
                           fallback={<Loading label="Loading your organisations…" />}
                         >
-                          <OrgPicker onPick={(o) => selectAndHash(o)} />
+                          <OrgPicker orgs={takeUnmatchedList()} onPick={(o) => selectAndHash(o)} />
                         </Show>
                       }
                     >

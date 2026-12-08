@@ -12,7 +12,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
-  For,
+  Index,
   type JSX,
   Match,
   Show,
@@ -357,6 +357,11 @@ export default function BillingPanel(props: {
           <Match when={props.billing.loading()}>
             <Loading label="Loading billing…" />
           </Match>
+          {/* The poll is reading on its schedule: a "Try again" beside it
+              would only spend the same budget. */}
+          <Match when={props.billing.poll() === "polling"}>
+            <Loading label="Confirming your subscription…" />
+          </Match>
           <Match when={props.billing.problem()}>
             {(problem) => (
               <Show
@@ -474,24 +479,27 @@ export default function BillingPanel(props: {
                     aria-labelledby={plansId}
                     class="auto-grid list-none p-0 [--auto-grid-min:13rem]"
                   >
-                    <For each={cards()}>
+                    {/* By position: the catalogue's order holds, so a new read
+                        updates each card's words in place instead of rebuilding
+                        it, and a focused Subscribe keeps its focus. */}
+                    <Index each={cards()}>
                       {(card) => (
                         <li
                           class={`${cardBoxClass({ fill: "none", nested: true })} flex flex-col items-start gap-4 p-4`}
                         >
-                          <Stat value={card.price} label={card.plan.name} hint={card.hint} />
+                          <Stat value={card().price} label={card().plan.name} hint={card().hint} />
                           <Button
                             variant="outline"
                             disabled={busy() || !canManage()}
-                            aria-busy={pending() === card.plan.planId ? "true" : undefined}
-                            onClick={() => subscribe(card.plan)}
+                            aria-busy={pending() === card().plan.planId ? "true" : undefined}
+                            onClick={() => subscribe(card().plan)}
                           >
-                            {pending() === card.plan.planId ? "Opening Stripe…" : "Subscribe"}
-                            <span class="sr-only"> to {card.plan.name}</span>
+                            {pending() === card().plan.planId ? "Opening Stripe…" : "Subscribe"}
+                            <span class="sr-only"> to {card().plan.name}</span>
                           </Button>
                         </li>
                       )}
-                    </For>
+                    </Index>
                   </ul>
                 </Show>
               </div>
