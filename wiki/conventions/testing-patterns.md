@@ -319,6 +319,26 @@ osn/auth-ui/
     PasskeysView.test.tsx           # passkey management
 ```
 
+### Test environments
+
+A test file's name sets its Vitest environment. No file carries a
+`@vitest-environment` pragma: `landmines-style/no-comments` reports it
+([[code-comments]]).
+
+| Name | Environment | Project |
+|---|---|---|
+| `*.test.ts(x)` | the package's default, usually `node` | `unit` |
+| `*.dom.test.ts(x)` | `happy-dom` | `unit-dom` |
+| `*.jsdom.test.ts(x)` | `jsdom` | `unit-jsdom` |
+| `*.node.test.ts(x)` | `node`, in a package whose default is a DOM | `unit-node` |
+| `*.browser.test.ts(x)` | real Chromium | `browser` |
+
+Each package's `vitest.config.ts` declares the projects its files need, and every
+`unit*` project excludes the other suffixes, so a file lands in exactly one.
+Package scripts that filter projects use `--project 'unit*'`, so a new `unit-…`
+project runs without a script change. Check where a file lands with
+`bunx --bun vitest list --json`.
+
 ### Tests that read files outside their package
 
 turbo caches a package's `test` on the package's own files. A test that also reads files elsewhere in the repository — another package's source, a workflow, `bun.lock` — needs those files as inputs, or it serves a stale green. Put such tests in a vitest project of their own and run it as the root `test:repo` task: the package's `turbo.json` names the outside files as `test:repo` inputs and makes `test` depend on `test:repo`, so `bun run test` runs both. turbo folds a dependency's hash into the task that depends on it, so a change to an outside file reruns the package's whole `test` too, not only `test:repo`. A package that runs `bun test` leaves them out of `test` with `--path-ignore-patterns` and runs them by path in `test:repo`. A package with no `test:repo` script runs nothing for it. Examples: `@shared/infra` ([[infrastructure-as-code#Testing]]) and `@cire/landing` ([[cire-landing#Tests]]). A test that reads a file its own package holds, such as the deletion model's agreement tests reading their package's `laws/` ([[account-deletion-laws]]), needs none of this. A test whose result depends on the installed dependency tree alone, not on other packages' files, takes a task of its own whose inputs are the lockfile and the root manifest, so it does not rerun on every source edit `test:repo` sees: `@shared/infra`'s `test:alchemy`, which runs the Alchemy CLI.
