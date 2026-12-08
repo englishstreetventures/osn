@@ -207,11 +207,13 @@ const folded = <A>(write: () => A | Promise<A>, fallback: A): Effect.Effect<A, n
  *     matching only rows still in the state read: an open thread with no chat
  *     and no hand-off claim held, or an open email still due. A thread
  *     becomes `email`, owed and claimed, carrying no address, unless its
- *     email already went out once: then it is recorded as `email` and not
- *     sent again. Each owed claim counts one more try.
+ *     email already went out once: then it is recorded as `email`, keeps
+ *     whether that email carried the address, and is not sent again. Each
+ *     owed claim counts one more try.
  *  3. Send each claimed row's email.
  *  4. Clear the claim of every accepted email in one UPDATE, guarded on this
- *     run's claim, and write `emailed_at` once.
+ *     run's claim, write `emailed_at` once, and record that a send without
+ *     the couple's address carried none.
  *  5. Give up, in one UPDATE, every refused email on its last try and every
  *     owed email with no listing address, unless another writer has claimed
  *     it since; one error line counts them.
@@ -270,7 +272,9 @@ const sendAsEmail = (
                 .set({
                   routing: "email",
                   emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${epochSeconds(claimUntil)} END`,
-                  emailCarriesAddress: false,
+                  // The email this sends carries no address; one already sent
+                  // keeps what it carried.
+                  emailCarriesAddress: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
                   emailAttempts: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 1 ELSE ${vendorEnquiries.emailAttempts} END`,
                   emailFailedAt: null,
                   handoffUntil: null,
@@ -360,6 +364,9 @@ const sendAsEmail = (
           )
         : [];
     const accepted = outcomes.filter((o) => o.accepted).map((o) => o.id);
+    // Sends that went without the couple's address: the row says so in the
+    // statement that records the send.
+    const withoutAddress = sends.filter((s) => s.coupleEmail === null).map((s) => s.row.id);
 
     // 4. Clear.
     if (accepted.length > 0) {
@@ -370,6 +377,7 @@ const sendAsEmail = (
             .set({
               emailDueAt: null,
               emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
+              emailCarriesAddress: sql`CASE WHEN ${inArray(vendorEnquiries.id, jsonEachIn(withoutAddress))} THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
             })
             .where(
               and(

@@ -693,6 +693,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       zapChatId: null,
       pendingBody: "body dv_free 0",
       emailAttempts: 2,
+      emailCarriesAddress: true,
     });
     expect(enquiry(db, id!).emailedAt).not.toBeNull();
     // The gate chose email when the enquiry was routed; a retry does not ask again.
@@ -971,7 +972,8 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
     expect(mail.asked).toEqual([]);
-    expect(enquiry(db, id!).emailDueAt).toBeNull();
+    // The row says what the vendor got: no address.
+    expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailCarriesAddress: false });
   });
 
   it("sends an owed email without the couple's address when their account no longer holds one", async () => {
@@ -984,7 +986,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     await sweepWith(db, fakeZap().client, { gate: gated("no").gate, emailOnly: mail.emailOnly });
     expect(mail.asked).toEqual([[COUPLE]]);
     expect(mail.sent).toEqual([withoutAddress("dv_free")]);
-    expect(enquiry(db, id!).emailDueAt).toBeNull();
+    expect(enquiry(db, id!)).toMatchObject({ emailDueAt: null, emailCarriesAddress: false });
   });
 
   it("sends no owed email for a closed enquiry or a soft-deleted wedding", async () => {
@@ -1110,7 +1112,7 @@ describe("claimReviewService.sweep: the vendor gate", () => {
     owe(db, kept!, hourAgo(), { carriesAddress: false });
     owe(db, taken!, hourAgo(), { carriesAddress: false });
     const later = inAnHour();
-    beforeStatement(db, /set "email_due_at" = \?, "emailed_at"/, () => {
+    beforeStatement(db, /set "email_due_at" = \?, .*"emailed_at" = COALESCE/, () => {
       owe(db, taken!, later, { carriesAddress: false });
     });
 
@@ -1143,6 +1145,9 @@ describe("claimReviewService.sweep: the vendor gate", () => {
       emailDueAt: null,
       emailedAt: new Date(Math.floor(sentAt.getTime() / 1000) * 1000),
       emailFailedAt: null,
+      // The email that went out carried the couple's address, and the vendor
+      // still holds it.
+      emailCarriesAddress: true,
     });
   });
 

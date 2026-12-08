@@ -25,7 +25,7 @@ import type { BillingBinding } from "../../src/services/billing";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import type { Tier } from "../../src/services/tiers";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
-import { appRequest, jsonBody, setTier } from "../test-helpers";
+import { appRequest, beforeStatement, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
@@ -666,7 +666,7 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     const res = await open(app);
     expect(res.status).toBe(201);
     expect((await res.json()) as unknown).toMatchObject({
-      enquiry: { routing: "email", emailed: true, emailCarriesAddress: true },
+      enquiry: { routing: "email", emailed: true, emailCarriesAddress: true, emailFailed: false },
     });
     expect(fakeZap.messagesByChat.size).toBe(0);
     expect(email.recorded().map((sent) => [sent.to, sent.replyTo])).toEqual([
@@ -680,6 +680,62 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
         .all()
         .map((row) => row.emailDueAt),
     ).toEqual([null]);
+  });
+
+  // The statement that records the email as sent, guarded on this request's claim.
+  const SENT_CLEAR = /^update "vendor_enquiries" set .*"emailed_at" = COALESCE/i;
+
+  it("answers what the row holds when another writer moved it while its email was in flight", async () => {
+    const { app, db } = gated(withAddress);
+    beforeStatement(db, SENT_CLEAR, () => {
+      // A re-open, once the claim ran out, made it a thread.
+      db.update(vendorEnquiries).set({ routing: "thread", emailDueAt: null }).run();
+    });
+    const res = await open(app);
+    expect(res.status).toBe(201);
+    expect((await res.json()) as unknown).toMatchObject({
+      enquiry: { routing: "thread", emailed: false },
+    });
+    expect(
+      db
+        .select()
+        .from(vendorEnquiries)
+        .all()
+        .map((row) => row.emailedAt),
+    ).toEqual([null]);
+  });
+
+  it("answers 404 when the enquiry was erased while its email was in flight", async () => {
+    const { app, db } = gated(withAddress);
+    beforeStatement(db, SENT_CLEAR, () => {
+      db.delete(vendorEnquiries).run();
+    });
+    const res = await open(app);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: "enquiry_not_found" });
+  });
+
+  it("lists an email the sweep gave up as failed", async () => {
+    const { app, db } = buildApp({
+      app: {
+        billingBinding: fakeBillingBinding(vendorProAnswer(false)).binding,
+        vendorBillingEnforced: true,
+        organiserEmailLookup: withAddress,
+        enquiryEmailLayer: Layer.succeed(EmailService, {
+          send: () => Effect.fail(new EmailError({ reason: "api_unreachable" })),
+        }),
+      },
+      // Its own budget: the default limiter is shared by every case in the file.
+      enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
+    });
+    expect((await open(app)).status).toBe(201);
+    // The sweep's give-up, after the last refused try.
+    db.update(vendorEnquiries).set({ emailDueAt: null, emailFailedAt: new Date() }).run();
+    const list = await req(app, enquiriesPath, { profileId: BOOTSTRAP_OWNER });
+    expect(list.status).toBe(200);
+    expect((await list.json()) as unknown).toMatchObject({
+      enquiries: [{ routing: "email", emailed: false, emailFailed: true }],
+    });
   });
 
   it.each([

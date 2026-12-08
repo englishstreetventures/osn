@@ -150,10 +150,21 @@ export interface EnquiryDto {
   vendorId: string;
   zapChatId: string | null;
   routing: EnquiryRouting;
-  /** Whether its email carries the couple's address and reply-to. False on a thread. */
+  /**
+   * Whether its email carries the couple's address and reply-to: the
+   * address of `createdBy`, never of the member reading it. False on an
+   * enquiry that has only ever been a thread; a re-open that made an email
+   * enquiry a thread keeps it.
+   */
   emailCarriesAddress: boolean;
-  /** Whether the transport has accepted its email. False on a thread. */
+  /**
+   * Whether the transport has accepted its email. False on an enquiry that
+   * has only ever been a thread; a re-open that made an email enquiry a
+   * thread keeps it.
+   */
   emailed: boolean;
+  /** Whether the sweep gave its email up, so the vendor never got it. */
+  emailFailed: boolean;
   status: "open" | "quoted" | "closed";
   createdBy: string;
   quotedMinor: number | null;
@@ -188,12 +199,7 @@ export interface MessageDto {
 /** The columns a DTO is built from — the row without its hand-off staging. */
 type EnquiryDtoSource = Omit<
   EnquiryRow,
-  | "pendingBody"
-  | "handoffChatId"
-  | "emailDueAt"
-  | "emailAttempts"
-  | "emailFailedAt"
-  | "handoffUntil"
+  "pendingBody" | "handoffChatId" | "emailDueAt" | "emailAttempts" | "handoffUntil"
 >;
 
 const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
@@ -205,6 +211,7 @@ const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
   routing: r.routing,
   emailCarriesAddress: r.emailCarriesAddress,
   emailed: r.emailedAt !== null,
+  emailFailed: r.emailFailedAt !== null,
   status: r.status,
   createdBy: r.createdBy,
   quotedMinor: r.quotedMinor,
@@ -508,6 +515,7 @@ const vendorInboxColumns = {
   routing: vendorEnquiries.routing,
   emailCarriesAddress: vendorEnquiries.emailCarriesAddress,
   emailedAt: vendorEnquiries.emailedAt,
+  emailFailedAt: vendorEnquiries.emailFailedAt,
   status: vendorEnquiries.status,
   createdBy: vendorEnquiries.createdBy,
   quotedMinor: vendorEnquiries.quotedMinor,
@@ -954,7 +962,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         }),
       );
       if (!sent) return toDto(row);
-      yield* dbQuery(() =>
+      const [cleared] = yield* dbQuery(() =>
         db
           .update(vendorEnquiries)
           .set({
@@ -962,10 +970,20 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
             emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
           })
           .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
-          .run(),
+          .returning({ emailedAt: vendorEnquiries.emailedAt })
+          .all(),
       );
-      // The transport took it, so the couple is told it went.
-      return toDto({ ...row, emailedAt: now });
+      // The transport took it and this request's claim still held, so the
+      // couple is told it went.
+      if (cleared) return toDto({ ...row, emailedAt: cleared.emailedAt });
+      // Another writer moved the row while the email was in flight — a
+      // re-open or the sweep once the claim ran out, or an account erasure —
+      // so the answer is what the row holds now.
+      const [current] = yield* dbQuery(() =>
+        db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
+      );
+      if (!current) return yield* Effect.fail(new EnquiryNotFound());
+      return toDto(current);
     });
 
   return {
