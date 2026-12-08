@@ -12,7 +12,7 @@ related:
   - "[[passkey-primary]]"
   - "[[sessions]]"
   - "[[musubi-identity-migration]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-09
 ---
 
 # Authorize UI — the OIDC consent screen
@@ -306,6 +306,11 @@ link: no "Go to Musubi" and no Terms and Privacy foot.
   same set, replay the held answer; different set, drop it, clear the chosen
   profile and say so. Otherwise one person's "Allow" could be spent by
   whoever signed in second.
+- **Signing in again is capped.** After `login_required` the page signs in
+  again at most `MAX_REAUTH_ATTEMPTS` (2) times (`AuthorizePage.tsx`), then
+  ends the flow. A relying party with a tiny `max_age` can make every replay
+  fail the freshness check, and with no cap the person would repeat passkey
+  ceremonies for ever.
 - `reason=login` (the server's `prompt=login` / `max_age` path) puts the
   ceremony **before** the decision, even when the browser already has a
   session. The page tracks whether the ceremony happened *here*; a session
