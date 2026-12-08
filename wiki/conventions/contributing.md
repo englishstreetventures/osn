@@ -87,7 +87,7 @@ The Changeset Check workflow runs `bunx changeset status` to catch typos before 
 
 Every workspace package, `@cire/*` and `@tools/*` included, has a `version` field (a new one starts at `0.0.0`), so `changeset version` writes its `CHANGELOG.md` and deletes the changeset. A package with no `version` is ignored by changesets, its changesets are never consumed, and one changeset must not mix it with a versioned package. `scripts/validate-changesets.sh` enforces both rules.
 
-**When none is needed.** A pull request that touches nothing a versioned package ships — `shared/swift/`, `pulse/ios/`, `osn/ios/`, `.github/`, `.claude/`, `scripts/`, `wiki/`, `docs/`, `tools/bend/`, a workspace's Bend law sets (`<workspace>/laws/<topic>/`), top-level prose — needs no changeset, because there is no honest package to name. The test is an allowlist, `scripts/changeset-required.sh` (fixtures in `scripts/tests/changeset-required.test.sh`); anything not on it, `bun.lock` and root `turbo.json`/`tsconfig.json` included, still requires one. Always pipe the diff in:
+**When none is needed.** A pull request that touches nothing a versioned package ships — `shared/swift/`, `pulse/ios/`, `osn/ios/`, `.github/`, `.claude/`, `scripts/`, `wiki/`, `docs/`, `tools/bend/`, a workspace's Bend law sets (`<workspace>/laws/<topic>/`), `lefthook.yml`, top-level prose — needs no changeset, because there is no honest package to name. The test is an allowlist, `scripts/changeset-required.sh` (fixtures in `scripts/tests/changeset-required.test.sh`); anything not on it, `bun.lock` and root `turbo.json`/`tsconfig.json` included, still requires one. Always pipe the diff in:
 
 ```bash
 git diff --name-only origin/main...HEAD | bash scripts/changeset-required.sh
