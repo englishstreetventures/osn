@@ -371,7 +371,8 @@ signature against the published key. osn-api and every app derive the key in
 that one module, so both sides change together.
 
 An app also takes a kid of four parts, `<uuid>.<expiry>.<MAC>.<MAC>`, when
-either MAC part verifies, so osn-api and the apps deploy in either order. Such
+either MAC part verifies, so osn-api and the apps deploy in either order
+(bounded until englishstreetventures/osn#2740 lands). Such
 a kid carries a part the app did not verify. An app that checked a kid
 therefore looks the key up, caches it or its absence, and shares one fetch, by
 the `<uuid>.<expiry>` its verified MAC covers, and takes from the answer the

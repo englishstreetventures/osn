@@ -121,7 +121,7 @@ marked **TBD** blocks the deploy.
 | `INTERNAL_SERVICE_SECRET` (bearer for the coordination probe and register-service) | osn-api + its smoke-check step | **required** — the release refuses to deploy osn-api while its Worker lacks it (§5.9), and the post-deploy smoke check sends it to `GET /health/coordination`. It also guards `POST /graph/internal/register-service`, which registers cire's ARC key, and `PUT /graph/internal/service-scopes/:serviceId`, which renews its scopes (§6.2). The `production` Environment secret of that name holds the Worker's value, for the smoke-check step and for the production operator workflow's `register-cire-arc` (§6.2): it is the one Worker secret value that Environment keeps |
 | `CIRE_INTERNAL_REVOKE_SECRET` (one value, ≥32 characters) | osn-api + cire-api | **optional; set on both production Workers on 2026-11-19, by the owner** — without it on both Workers, sign out everywhere else, revoking cire's connection and an account deletion's soft delete leave cire organiser sessions alone, to end within their 7 days ([[sessions#Sign out everywhere else reaches cire]]). To set or replace it: `openssl rand -base64 32`, keep your copy, then `wrangler secret put CIRE_INTERNAL_REVOKE_SECRET --env production` in `osn/api` and again in `cire/api`; no Environment copy (§5.9). On dev: set the `dev` Environment secret, then deploy both the musubi and cire stacks (each Worker gets it only from its own stack's deploy). Rotate the same way, both Workers together: with one side changed every revoke is refused with 401. |
 | `CIRE_OWNER_NOTICE_MARK_SECRET` (one value per tier, ≥32 characters) | cire-api | **required** — keys the HMAC each owner-notice mark in `cire-deletion-records` keeps per owner told. The release refuses to deploy cire-api while its Worker lacks it, and the dev stack refuses without the `dev` Environment secret. Create it as §5.12 says: on dev before the pull request that requires it merges, on production before the release that ships it. |
-| `OSN_ARC_KID_SECRET` (one value per tier, ≥32 characters) | osn-api + zap-api + cire-api | **required** — keys the MAC on osn-api's outbound ARC key ids, held for that alone; each app refuses a key id whose MAC does not verify under its copy before it asks osn-api for the key. The release refuses to deploy any of the three while its Worker lacks it, and osn-api answers 503 while it is shorter than 32 characters or equals `INTERNAL_SERVICE_SECRET`. Set and rotate it as §5.11 says. |
+| `OSN_ARC_KID_SECRET` (one value per tier, ≥32 characters) | osn-api + zap-api + cire-api | **required** — keys the MAC on osn-api's outbound ARC key ids, held for that alone; each app refuses a key id whose MAC does not verify under its copy before it asks osn-api for the key. The release refuses to deploy any of the three while its Worker lacks it, and osn-api answers 503 while it is shorter than 32 characters or equals `INTERNAL_SERVICE_SECRET`. Set it as §5.11 says before a tier deploys without it: on dev before the next merge, on production before the next release. Rotate it as §5.11 says. |
 | `TRUSTED_PROXY_COUNT` (proxy hops in front of osn-api) | osn-api rate limits | optional — CF sets `cf-connecting-ip`, usually unneeded on Workers |
 | osn D1 `database_id` per env | osn-api wrangler.toml | **DONE** — dev `a1dfceb8-2e7a-48eb-a161-ad428f3ddff5`, staging `eb71428e-8540-4a30-815f-fb9cd4ae97ea`, prod `767a9ac1-129b-4efa-9fcf-f68ed7a48c38` |
 | cire D1 `database_id` | cire-api wrangler.toml | **DONE** — `6e835474-e0a7-4db9-8883-3247c3c891cd` |
@@ -2066,7 +2066,17 @@ on its own, never a copy of another secret. The inventory requires it on all
 three on both tiers: the dev stacks refuse to deploy without the `dev`
 Environment secret, or with one shorter than 32 characters or equal to
 `INTERNAL_SERVICE_SECRET`, and a release refuses to deploy any of the three
-while its Worker lacks it. The release reads names only, never values.
+while its Worker lacks it. The release reads names only, never values. So a
+tier without it gets it before it deploys again: dev before the next merge,
+production before the next release.
+
+Before setting it, check who holds it. For dev:
+`gh secret list --env dev --repo englishstreetventures/osn`. For production:
+the three `bunx wrangler secret list --env production | grep OSN_ARC_KID_SECRET`
+lines from the block below, run on their own. Where all three Workers hold it there
+is nothing to put; a new value is a rotation (**Rotating it**). Where only
+some hold it, put the value they hold, from your password manager, on the
+rest, never a new one.
 
 osn-api checks the value itself: it answers every request 503 while the value
 equals `INTERNAL_SERVICE_SECRET`, and on a deployed tier while it is unset or
@@ -2126,9 +2136,9 @@ surfaces (§5.9). A put that fails leaves the Workers on two values: put the
 value again on the one that failed.
 
 **Checking the key ids.** osn-api mints each key id with three parts,
-`<uuid>.<expiry>.<MAC>`, so this prints `[3]`. A key id of four parts is one an
-earlier osn-api minted: apps still take it, and it leaves the list when its key
-expires, within four hours.
+`<uuid>.<expiry>.<MAC>`, so this prints `[3]`. A `4` there is a key an older
+osn-api minted: apps take one until englishstreetventures/osn#2740 lands, and
+it leaves the list when its key expires, within four hours.
 
 ```fish
 curl -s https://id.musubi.social/.well-known/arc-jwks.json | jq '[.keys[].kid | split(".") | length] | unique'

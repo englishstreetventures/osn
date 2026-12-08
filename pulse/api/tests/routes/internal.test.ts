@@ -2,7 +2,7 @@ import { eventRsvps, events, pulseEnrollmentNotices, pulseWebSessions } from "@p
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { createInternalRoutes, MAX_ACCOUNT_PROFILE_IDS } from "../../src/routes/internal";
 import {
@@ -11,7 +11,7 @@ import {
   seedCloseFriend,
   seedEvent,
 } from "../helpers/db";
-import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
+import { appHolds, HOLDS, osnArc, SERVICE_SECRET } from "../helpers/osn-arc";
 
 /**
  * Route-level coverage for the `/internal` group, every route of which only
@@ -23,12 +23,16 @@ import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
 
 let arc: Awaited<ReturnType<typeof osnArc>>;
 
+// Pulse holds `INTERNAL_SERVICE_SECRET` when deployed, so every test runs with
+// it set: a kid check that read it would admit or refuse differently here.
 beforeEach(async () => {
+  vi.stubEnv("INTERNAL_SERVICE_SECRET", SERVICE_SECRET);
   arc = await osnArc();
 });
 
 afterEach(() => {
   arc.restore();
+  vi.unstubAllEnvs();
 });
 
 function post(

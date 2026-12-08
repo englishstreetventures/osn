@@ -15,7 +15,7 @@
  * A kid of four parts, `<uuid>.<expiry>.<MAC>.<MAC>`, passes when either MAC
  * verifies under the kid secret: osn-api and the apps then deploy in either
  * order, and the part the app cannot verify decides nothing it looks up
- * ({@link ArcKidLookup}).
+ * ({@link ArcKidLookup}). Bounded until englishstreetventures/osn#2740 lands.
  *
  * On the ARC path the MAC gates fetching only. A token is authenticated by
  * its signature against the published key, never by its kid, so a kid that
