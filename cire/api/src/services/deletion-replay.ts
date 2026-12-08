@@ -74,7 +74,10 @@ type GuestRecord = Extract<CireRecord, { readonly kind: "guest_email_removed" }>
  */
 export const CIRE_REPLAY_STATEMENT_BUDGET = 40;
 
-/** At most this many hold keys a release call takes. */
+/**
+ * At most this many hold keys a release call takes. The route refuses a body
+ * with more; {@link releaseCireHolds} releases whatever it is given.
+ */
 export const CIRE_REPLAY_RELEASE_MAX = 200;
 
 /**
@@ -93,6 +96,14 @@ export const CIRE_REPLAY_COST = {
   /** The read of the deleters the clean-up's "no seat left" guard kept. */
   deletersKept: 1,
 } as const;
+
+/**
+ * The least budget a call runs on: a wedding's or a guest's cost, which no
+ * call can split. An account costing more than the budget goes to the
+ * operator `too_large`, so on this floor the first subject of every call
+ * starts or goes to the operator.
+ */
+export const CIRE_REPLAY_BUDGET_FLOOR = Math.max(CIRE_REPLAY_COST.wedding, CIRE_REPLAY_COST.guest);
 
 /**
  * Why the replay left something to the operator: fixed tokens, never an id.
@@ -145,7 +156,11 @@ export class CireReplayDbError extends Data.TaggedError("CireReplayDbError")<{
 
 export interface CireReplayInput extends ReplayCallInput {
   readonly nowMs: number;
-  /** Statements one call may spend: {@link CIRE_REPLAY_STATEMENT_BUDGET} unless a test sets it. */
+  /**
+   * Statements one call may spend: {@link CIRE_REPLAY_STATEMENT_BUDGET} unless
+   * a test sets it. A value below {@link CIRE_REPLAY_BUDGET_FLOOR} is raised
+   * to the floor.
+   */
   readonly statementBudget?: number;
 }
 
@@ -662,7 +677,10 @@ const cireReplay = (
   CireReplayError,
   DbService
 > => {
-  const budget = input.statementBudget ?? CIRE_REPLAY_STATEMENT_BUDGET;
+  const budget = Math.max(
+    input.statementBudget ?? CIRE_REPLAY_STATEMENT_BUDGET,
+    CIRE_REPLAY_BUDGET_FLOOR,
+  );
   return {
     kinds: CIRE_REPLAY_KINDS,
     isRecord: isCireRecord,
@@ -741,11 +759,12 @@ export const replayCireRecords = (
 
 /**
  * The operator's release of held weddings, by the keys `operator/holds.json`
- * names, at most {@link CIRE_REPLAY_RELEASE_MAX} a call (the route refuses
- * more): each hold still standing under one of `keys` is released, and the
- * purge takes its wedding at its next run. A key that names no unreleased
- * hold counts `notHeld`. A dry run counts and writes nothing; a live release
- * writes the holds list again.
+ * names: each hold still standing under one of `keys` is released, and the
+ * purge takes its wedding at its next run. Each distinct key counts once: in
+ * `released`, or in `notHeld` when it names no unreleased hold. The route
+ * refuses more than {@link CIRE_REPLAY_RELEASE_MAX} keys and a repeated key;
+ * this releases whatever it is given. A dry run counts and writes nothing; a
+ * live release writes the holds list again.
  */
 export const releaseCireHolds = (input: {
   readonly bucket: DeletionRecordBucket;
@@ -763,12 +782,13 @@ export const releaseCireHolds = (input: {
   DbService
 > =>
   Effect.gen(function* () {
-    const released = yield* releaseWeddingHolds(input.keys, input.dryRun);
+    const keys = [...new Set(input.keys)];
+    const released = yield* releaseWeddingHolds(keys, input.dryRun);
     if (released > 0) metricDeletionReplayHolds("released", released, input.dryRun);
     const holds = input.dryRun ? null : yield* writeHolds(input.bucket, input.nowMs);
     return {
       released,
-      notHeld: input.keys.length - released,
+      notHeld: keys.length - released,
       held: holds?.held ?? null,
       holdsList: holds?.holdsList ?? null,
     };
