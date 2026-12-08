@@ -208,8 +208,6 @@ describe("DELETE /account records the deletion it accepts", () => {
   });
 
   it("keeps no record for a request that lands among another's statements", async () => {
-    // Red on a job insert that fails on the account's key: the second request
-    // answers a database error and keeps a record of a job never written.
     const store = memoryDeletionRecordStore();
     const h = await seed(store);
     const [heldToken, otherToken] = [
@@ -231,9 +229,6 @@ describe("DELETE /account records the deletion it accepts", () => {
   });
 
   it("keeps no record for a request that meets a cancel under way, and the cancel finishes", async () => {
-    // Red on a job insert that does not read the tombstone: on bun:sqlite the
-    // request lands while the cancel's tombstone still stands, schedules, and
-    // keeps its record.
     const store = memoryDeletionRecordStore();
     const h = await seed(store);
     await h.del({ confirm_handle: "eraser", step_up_token: await h.stepUp("account_delete") });

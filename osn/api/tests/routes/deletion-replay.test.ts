@@ -1382,8 +1382,6 @@ describe("found in review", () => {
   });
 
   it("counts a schedule that meets a cancel under way as raced, and goes on", async () => {
-    // Red on a replay that does not catch a refused schedule: the whole call
-    // fails instead of handing this one step to the operator.
     const w = await world();
     const snap = w.snapshot();
     await w.requestDeletion();
@@ -1391,8 +1389,6 @@ describe("found in review", () => {
     const insert = r.held.hold(/^insert into "deletion_jobs"/);
     const replaying = r.replay(snap.at);
     await insert.reached;
-    // A cancel under way on bun:sqlite has taken the job and not yet cleared
-    // the tombstone.
     r.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
       Math.floor(Date.now() / 1000),
       w.eraser.profile.accountId,
