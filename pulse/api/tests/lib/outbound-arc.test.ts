@@ -359,6 +359,19 @@ describe("with INTERNAL_SERVICE_SECRET unset", () => {
     await vi.advanceTimersByTimeAsync(48 * HOUR);
     expect(spy).not.toHaveBeenCalled();
   });
+
+  it("is refused by the Worker's registration in a deployed bundle, which sends nothing", async () => {
+    // A Worker bundle is deployed by NODE_ENV alone, with OSN_ENV unset.
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
+    vi.stubEnv("OSN_ENV", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const arc = await load();
+    const { spy } = osnApi(() => 200);
+    await expect(arc.registerNewLeaveAppKey()).rejects.toThrow(
+      "INTERNAL_SERVICE_SECRET must be set",
+    );
+    expect(spy).not.toHaveBeenCalled();
+  });
 });
 
 // PULSE_LEAVE_ARC_KEY_TTL_HOURS is read when each key is made, so each test

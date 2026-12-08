@@ -1,14 +1,18 @@
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, ExecutionContext } from "@cloudflare/workers-types";
 import { makeDbD1Live } from "@pulse/db/service";
-import { parseDeploymentEnvironment } from "@shared/observability/config";
+import { loadConfig, parseDeploymentEnvironment } from "@shared/observability/config";
+import { makeLoggerLayer } from "@shared/observability/logger";
 import type { ClientIpOptions } from "@shared/rate-limit";
-import { Effect } from "effect";
+import { Effect, type Layer } from "effect";
 
-import { createApp, type App, type AppOptions } from "./app";
+import { createApp, SERVICE_NAME, type App, type AppOptions } from "./app";
 import { assertCorsOriginsConfigured, resolveCorsOrigins } from "./lib/cors-config";
 import { DEFAULT_ISSUER_URL, DEFAULT_JWKS_URL } from "./lib/jwks";
 import { buildPulseOidcConfig } from "./lib/oidc";
+import { registerNewLeaveAppKey } from "./lib/outbound-arc";
 import { makeMemoryRateLimiters, type PulseRateLimiters } from "./lib/rate-limit";
+import { makeArcKeyKeeper } from "./lib/worker-arc-keys";
+import { registerNewGraphKey } from "./services/graphBridge";
 
 // Re-export the Eden treaty type so `@pulse/api` consumers and `./client` keep
 // importing `App` from the package entry point.
@@ -75,13 +79,38 @@ function resolveClientIpConfig(env: Env): Omit<ClientIpOptions, "socketIp"> {
 // Build the Elysia graph once per isolate — `env` bindings are stable within an
 // isolate, and `aot: false` means none of the graph is amortised by
 // compilation. Rebuild defensively if the D1 binding identity ever changes.
+// The logger layer is built alongside it, for the same reason and with the
+// same lifetime: one per isolate, not one per log call.
 //
 // Rate limiters use in-memory counters per isolate. The W4 limiters remain the
 // correct policy + call sites; a globally-shared throttle on Workers belongs on
 // a durable backing store (KV / Durable Object / Workers rate-limit binding) —
 // tracked as an open issue. We never silently downgrade an explicitly-configured
 // distributed limiter because none is wired here yet.
-let cached: { app: App; dbBinding: D1Database } | undefined;
+let cached: { app: App; dbBinding: D1Database; loggerLayer: Layer.Layer<never> } | undefined;
+
+/**
+ * The redacting logger for this Worker's own lines, its tier read from the
+ * `env` binding, never `process.env`, which workerd fills only on first access
+ * inside a handler. A tier that reads as `local` logs as `dev`: `local` is the
+ * Bun host (`local.ts`), and anything running this file writes to Workers
+ * Logs, where one structured object per entry is what can be queried.
+ */
+function loggerLayerFor(env: Env): Layer.Layer<never> {
+  const tier = parseDeploymentEnvironment(env.OSN_ENV);
+  return makeLoggerLayer(
+    loadConfig({ serviceName: SERVICE_NAME, env: tier === "local" ? "dev" : tier }),
+  );
+}
+
+// pulse-api's two outbound ARC keys, kept registered with osn-api by the
+// requests this isolate serves (`lib/worker-arc-keys.ts`): a new isolate holds
+// each request until both are registered or `BLOCK_BUDGET_MS` passes, and
+// replaces a key before it ends.
+const keepArcKeysRegistered = makeArcKeyKeeper([
+  { name: "graph", register: registerNewGraphKey },
+  { name: "leave-app", register: registerNewLeaveAppKey },
+]);
 
 const misconfigured = (detail: string): Response =>
   new Response(JSON.stringify({ error: `Worker misconfigured: ${detail}` }), {
@@ -158,14 +187,16 @@ function buildApp(env: Env): App {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     // Fail closed at the edge if the D1 binding is missing rather than falling
     // back to the bun:sqlite `local` layer in a misconfigured deployment.
     if (!env.DB) return misconfigured("missing DB");
 
     if (!cached || cached.dbBinding !== env.DB) {
-      cached = { dbBinding: env.DB, app: buildApp(env) };
+      cached = { dbBinding: env.DB, app: buildApp(env), loggerLayer: loggerLayerFor(env) };
     }
+
+    await keepArcKeysRegistered(cached.loggerLayer, (work) => ctx.waitUntil(work));
 
     return cached.app.fetch(request);
   },

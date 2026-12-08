@@ -21,6 +21,7 @@ import {
   getAccountIdForProfile,
   getConnectionIds,
   getProfileDisplays,
+  registerNewGraphKey,
   startKeyRotation,
 } from "../../src/services/graphBridge";
 
@@ -414,6 +415,24 @@ describe("startKeyRotation", () => {
     // Cross the threshold.
     await vi.advanceTimersByTimeAsync(2);
     expect(fetchSpy).toHaveBeenCalledTimes(3);
+  });
+});
+
+// ── registerNewGraphKey ──────────────────────────────────────────────────────
+
+describe("registerNewGraphKey", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("refuses, and sends nothing, in a deployed bundle with INTERNAL_SERVICE_SECRET unset", async () => {
+    // A Worker bundle is deployed by NODE_ENV alone, with OSN_ENV unset.
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
+    vi.stubEnv("OSN_ENV", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const spy = vi.spyOn(globalThis, "fetch");
+    await expect(registerNewGraphKey()).rejects.toThrow("INTERNAL_SERVICE_SECRET must be set");
+    expect(spy).not.toHaveBeenCalled();
   });
 });
 
