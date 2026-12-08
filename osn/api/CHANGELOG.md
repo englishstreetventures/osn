@@ -1,5 +1,12 @@
 # @osn/osn
 
+## 3.63.1
+
+### Patch Changes
+
+- Updated dependencies [a83dff2]
+  - @shared/email@0.25.0
+
 ## 3.63.0
 
 ### Minor Changes
