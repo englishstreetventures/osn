@@ -2,6 +2,7 @@ import {
   missingDeletionRecordStore,
   r2DeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
+import { sweepStopState } from "@shared/db-utils/deletion-replay";
 import { EmailService, makeResendEmailLive } from "@shared/email";
 import { createFeatureFlags } from "@shared/feature-flags";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
@@ -542,20 +543,36 @@ const handler: ExportedHandler<Env> = {
       ),
     );
 
+    const stopBucket =
+      env.DELETION_RECORDS ??
+      (isDeployedTier(env)
+        ? { head: () => Promise.reject(new Error("no bucket bound")) }
+        : undefined);
     runSweep(() =>
       runCire(
-        maintenanceSweeps
-          .purgeDeletedWeddings(
-            new Date(),
-            { sheets: env.SHEETS, assets: env.ASSETS },
-            { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
-          )
-          .pipe(
-            Effect.catch((err) =>
-              Effect.logError("scheduled wedding purge failed", { reason: err.reason }),
-            ),
-            Effect.provide(dbLayer),
+        sweepStopState(stopBucket, Date.now()).pipe(
+          Effect.flatMap((stop) =>
+            !stop.stopped
+              ? maintenanceSweeps
+                  .purgeDeletedWeddings(
+                    new Date(),
+                    { sheets: env.SHEETS, assets: env.ASSETS },
+                    { deauthorize: stripeConnectOAuthFromEnv(env).oauth?.deauthorize },
+                  )
+                  .pipe(
+                    Effect.asVoid,
+                    Effect.catch((err) =>
+                      Effect.logError("scheduled wedding purge failed", { reason: err.reason }),
+                    ),
+                    Effect.provide(dbLayer),
+                  )
+              : stop.ageDays === null
+                ? Effect.logError("deletion sweep stop unreadable; the wedding purge waits")
+                : stop.ageDays >= 1
+                  ? Effect.logError("deletion sweeps stopped", { age_days: stop.ageDays })
+                  : Effect.logWarning("deletion sweeps stopped", { age_days: stop.ageDays }),
           ),
+        ),
       ),
     );
 
