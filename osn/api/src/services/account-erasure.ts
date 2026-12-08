@@ -1655,6 +1655,7 @@ const hardDeleteWithOutcome = (
         orgId: ownedNow.orgId,
         handle: ownedNow.handle,
         successorProfileId: ownedNow.successorProfileId,
+        // WARNING: D1 keys a batched select's rows by column name, so the profile's `handle` must be aliased apart from the organisation's or it folds over it.
         successorHandle: sql<string | null>`${successorProfile.handle}`.as("successor_handle"),
         successorEmail: sql<string | null>`${successorAccount.email}`.as("successor_email"),
       })
