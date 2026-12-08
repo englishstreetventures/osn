@@ -19,15 +19,19 @@
  * the message, the wedding's name and the owner's address, replying to that
  * address. Its thread in the inbox says so and offers no reply box.
  *
- * The vendor subscribes again. On Thread Enquiry Wedding the composer says
- * nothing of email, and the enquiry opens a thread: a chat in the Zap
- * stand-in holding the owner and the vendor's claimant and the message, and a
- * notice to the vendor that carries no address and no reply-to.
+ * While the vendor still does not subscribe, the owner opens the composer on
+ * Thread Enquiry Wedding: cire-api's read says the vendor replies by email,
+ * and the composer says so as it opens, the line describing the message box.
+ * The owner cancels. The vendor subscribes again, and on that wedding the
+ * composer now says nothing of email, and the enquiry opens a thread: a chat
+ * in the Zap stand-in holding the owner and the vendor's claimant and the
+ * message, and a notice to the vendor that carries no address and no
+ * reply-to.
  *
- * cire-api asked billing about Lumen five times, each with the reference
- * `<osn-api origin>:org_e2e_lumen_photo`: the two composer reads, the refused
- * send and the two sends. These steps join `cire-registry-money`'s sign-in.
- * Every id the run makes is compared, never recorded.
+ * cire-api asked billing about Lumen six times, each with the reference
+ * `<osn-api origin>:org_e2e_lumen_photo`: the three composer reads, the
+ * refused send and the two sends. These steps join `cire-registry-money`'s
+ * sign-in. Every id the run makes is compared, never recorded.
  */
 
 import type { Page } from "@playwright/test";
@@ -241,6 +245,31 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
   flow.check("the thread reads its message", 200, thread.status);
   flow.check("an email enquiry offers no reply box", 0, thread.replyBox);
 
+  const told = await flow.step(
+    `open ${listing.name}'s composer from a second wedding while it does not subscribe`,
+    async () => {
+      const composer = await openComposer(page, THREAD_WEDDING.weddingId);
+      await expect(composer.dialog.getByText(LINE)).toBeVisible();
+      // The message box names the line as its description.
+      const described = await composer.dialog
+        .getByLabel("Your message", { exact: true })
+        .evaluate((box, line) => {
+          const ids = box.getAttribute("aria-describedby")?.split(" ") ?? [];
+          return ids.some((id) => document.getElementById(id)?.textContent?.includes(line));
+        }, LINE);
+      await composer.dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(composer.dialog).toBeHidden();
+      return { ...composer, described };
+    },
+  );
+  flow.check("cire-api reads the listing", 200, told.status);
+  flow.check(
+    "a vendor that does not subscribe replies by email",
+    true,
+    told.repliesByEmail ?? "absent",
+  );
+  flow.check("the composer says so as it opens", true, told.described);
+
   flow.check("the vendor subscribes again", 204, await setSubscribed(true));
 
   const threadMessage = "We marry on 2 May 2099 in Sydney. Are you free that day?";
@@ -287,8 +316,8 @@ export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> 
   flow.check("and no reply-to", "", notice?.replyTo ?? "none");
 
   flow.check(
-    "billing was asked about the listing's organisation five times",
-    5,
+    "billing was asked about the listing's organisation six times",
+    6,
     (await lumenChecks()).length,
   );
 }

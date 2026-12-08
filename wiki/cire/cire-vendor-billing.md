@@ -107,15 +107,16 @@ Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A ref
 
 ## End to end
 
-`cire-registry-money` proves the gate end to end, on its own sign-in, after its enquiry steps ([`cire-vendor-billing.ts`](../../tools/e2e/tests/support/cire-vendor-billing.ts)). The suite's cire-api runs with `VENDOR_BILLING_ENFORCED` on, `BILLING_HTTP_URL` at the suite's billing stand-in and `CIRE_LOCAL_VENDOR_CHAT` on with `ZAP_API_URL` at its Zap stand-in ([[testing-patterns#What one run does]]). The billing stand-in ([`billing.ts`](../../tools/e2e/src/billing.ts)) answers `check` in the Worker's own shape: an organisation holds `vendor_pro` when its reference is in `BILLING_ACTIVE_AT_BOOT` (`tools/e2e/src/config.ts`) or the flow has switched it on, and any other does not. It stands in for the Worker rather than running it, so the flow does not exercise a Stripe webhook or the RPC binding; the billing Worker's own tests cover those.
+`cire-registry-money` proves the gate end to end, on that flow's sign-in, after its enquiry steps ([`cire-vendor-billing.ts`](../../tools/e2e/tests/support/cire-vendor-billing.ts)). The suite's cire-api runs with `VENDOR_BILLING_ENFORCED` on, `BILLING_HTTP_URL` at the suite's billing stand-in and `CIRE_LOCAL_VENDOR_CHAT` on with `ZAP_API_URL` at its Zap stand-in ([[testing-patterns#What one run does]]). The billing stand-in ([`billing.ts`](../../tools/e2e/src/billing.ts)) answers `check` in the Worker's own shape: an organisation holds `vendor_pro` when its reference is in `BILLING_ACTIVE_AT_BOOT` (`tools/e2e/src/config.ts`) or the flow has switched it on, and any other does not. It stands in for the Worker rather than running it, so the flow does not exercise a Stripe webhook or the RPC binding; the billing Worker's own tests cover those.
 
 On two Crimson weddings and one claimed listing, Lumen Photography:
 
 1. The composer opens with no line while Lumen subscribes, after one `check` with Lumen's reference.
 2. The subscription ends. The first Send answers 409 `replies_by_email`, writes nothing and mails nothing, and the line appears with the message kept. The screenshot is `e2e-artifacts/screenshots/cire-registry-money/enquire-replies-by-email.png`.
 3. The second Send goes by email: one mail to Lumen with the wedding's name, the message and the couple's address, with Reply to the couple, and no chat. The thread shows the emailed-with-address note and no reply box.
-4. Lumen subscribes again. From the second wedding the composer shows no line, and the send opens a chat with the couple and Lumen as members; the notice mail Lumen gets carries no address.
-5. The stand-in served exactly five `check` calls for Lumen.
+4. Still unsubscribed, the composer on the second wedding shows the line as it opens, and the message box names it as its description. The couple cancels.
+5. Lumen subscribes again. On the second wedding the composer shows no line, and the send opens a chat with the couple and Lumen as members; the notice mail Lumen gets carries no address.
+6. The stand-in served exactly six `check` calls for Lumen.
 
 The results go to `e2e-artifacts/results.json` with no ids, thread URLs or whole mail texts, so a rerun matches it byte for byte.
 

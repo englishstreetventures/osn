@@ -126,6 +126,10 @@ describe("EnquiryThread", () => {
       emailed({ emailed: false, emailCarriesAddress: true });
       expect(screen.getByText("Sending to Blue Roses by email.")).toBeInTheDocument();
       expect(screen.queryByText(/^Sent to/)).not.toBeInTheDocument();
+      // Nothing has reached the vendor yet, so the message says so.
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).toHaveTextContent(/not delivered yet/);
     });
 
     it("offers no reply box, and does not call an emailed message undelivered", () => {
