@@ -21,8 +21,9 @@ export const weddingPath = (weddingId: string, rest = "") =>
   `/api/organiser/weddings/${encodeURIComponent(weddingId)}${rest}`;
 
 /**
- * The tag as an error NAME at the head of the printout — bare, or behind
- * Effect's `(FiberFailure)` prefix. Anchored, not a substring scan:
+ * The tag as an error NAME at the head of the printout — bare, or behind an
+ * optional `(FiberFailure)` prefix, which the pattern accepts. Anchored, not a
+ * substring scan:
  * errors reaching this predicate include `EnquiryApiError`, whose message is
  * the server's `error` code verbatim, so an unanchored match would let a
  * server-supplied string decide to sign the organiser out.
@@ -31,8 +32,8 @@ const FIBER_FAILURE_PRINTOUT = /^(?:\(FiberFailure\)\s*)?AuthExpiredError\b/;
 
 /**
  * `authFetch` rejects with `AuthExpiredError` (from `@shared/rp-auth`) when
- * cire/api answers 401 — the session cookie is gone or expired. The error may
- * arrive wrapped, so the printout check catches a FiberFailure form too.
+ * cire/api answers 401 — the session cookie is gone or expired. The check reads
+ * the error's `_tag` first, then its printout, anchored at the head.
  * Callers should redirect to sign-in when this returns true.
  */
 export function isAuthExpired(err: unknown): boolean {
