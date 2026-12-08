@@ -3,9 +3,9 @@
   "pr": {
     "number": null,
     "branch": "fix/app-enrollment-duplicates",
-    "base_sha": "c58433ec0a6513f7bd48579482e2bd32abf7032f",
-    "head_sha": "297abd005e07bf85a807e8e093555e3f1851ff6d",
-    "generated_at": "2026-12-08T09:44:09.540Z",
+    "base_sha": "24ecf5144024a5e0fa3d5ae008558608996f8ab8",
+    "head_sha": "c5fdae72077ff07403036a48f0880c53b3c886f1",
+    "generated_at": "2026-12-08T09:53:52.982Z",
     "merged_at": null,
     "phase": "at-open"
   },
@@ -25,33 +25,33 @@
   "window": {
     "sessions": 1,
     "first_ts": "2026-12-08T09:05:45.760Z",
-    "last_ts": "2026-12-08T09:44:03.176Z",
-    "span_seconds": 2297,
-    "active_seconds": 2210,
+    "last_ts": "2026-12-08T09:53:45.586Z",
+    "span_seconds": 2880,
+    "active_seconds": 2793,
     "compactions": 0
   },
   "spend": {
-    "usd_equivalent": 19.649637200000004,
+    "usd_equivalent": 25.202164399999994,
     "tokens": {
-      "input": 382,
-      "output": 149625,
-      "thinking": 58529,
-      "cache_write_5m": 838298,
+      "input": 462,
+      "output": 193478,
+      "thinking": 74593,
+      "cache_write_5m": 1272898,
       "cache_write_1h": 0,
-      "cache_read": 31160298
+      "cache_read": 37415666
     },
     "by_model": {
       "claude-opus-5-5": {
         "tokens": {
-          "input": 382,
-          "output": 149625,
-          "thinking": 58529,
-          "cache_write_5m": 838298,
+          "input": 462,
+          "output": 193478,
+          "thinking": 74593,
+          "cache_write_5m": 1272898,
           "cache_write_1h": 0,
-          "cache_read": 31160298
+          "cache_read": 37415666
         },
-        "usd_equivalent": 19.649637200000004,
-        "messages": 181
+        "usd_equivalent": 25.202164399999994,
+        "messages": 220
       }
     },
     "by_actor": {
@@ -69,20 +69,20 @@
       },
       "subagent": {
         "tokens": {
-          "input": 382,
-          "output": 149625,
-          "thinking": 58529,
-          "cache_write_5m": 838298,
+          "input": 462,
+          "output": 193478,
+          "thinking": 74593,
+          "cache_write_5m": 1272898,
           "cache_write_1h": 0,
-          "cache_read": 31160298
+          "cache_read": 37415666
         },
-        "usd_equivalent": 19.649637200000004,
-        "messages": 181
+        "usd_equivalent": 25.202164399999994,
+        "messages": 220
       }
     },
     "effort": {
-      "xhigh": 148,
-      "high": 33
+      "high": 57,
+      "xhigh": 163
     },
     "unpriced_models": []
   },
@@ -96,11 +96,11 @@
     },
     "loc": {
       "generated": {
-        "added": 46,
+        "added": 59,
         "deleted": 0
       },
       "test": {
-        "added": 276,
+        "added": 323,
         "deleted": 2
       },
       "docs": {
@@ -108,7 +108,7 @@
         "deleted": 4
       },
       "config": {
-        "added": 177,
+        "added": 178,
         "deleted": 0
       },
       "source": {
@@ -121,7 +121,7 @@
       "osn/db"
     ],
     "touches_migration": true,
-    "commits": 5
+    "commits": 7
   },
   "interaction": {
     "user_turns": 0,
@@ -129,12 +129,12 @@
     "tokens_before_first_edit": null,
     "sessions_with_observed_edit": 0,
     "tool_calls": {
-      "Bash": 159,
-      "Skill": 9,
+      "Bash": 195,
+      "Skill": 10,
+      "Read": 7,
       "Write": 6,
-      "Read": 6,
+      "SubagentHandback": 4,
       "Edit": 3,
-      "SubagentHandback": 2,
       "Agent": 1
     },
     "edit_churn": {
@@ -150,18 +150,19 @@
       "write-pr": 1,
       "write-issue": 1,
       "rate-complexity": 1,
-      "retro-v2": 1
+      "retro-v2": 1,
+      "review-state": 1
     },
     "subagents": {
       "reviewer": 1
     },
     "requests": {
       "main": 0,
-      "subagent": 181,
-      "with_tools": 180,
-      "with_one_tool": 174,
-      "context_median": 180525,
-      "context_p90": 283736
+      "subagent": 220,
+      "with_tools": 219,
+      "with_one_tool": 212,
+      "context_median": 170427,
+      "context_p90": 293030
     }
   },
   "review": {
