@@ -269,7 +269,7 @@ sends one test message first.
   second `@`, whitespace, a control or format character, a comma, `;`, `<`,
   `>` or `"` fails `render_failed` before any request (`replyToProblem` in
   [`service.ts`](../../shared/email/src/service.ts)). cire's email-only
-  enquiry sets it to the couple's address ([[cire-vendors#Vendor billing]]).
+  enquiry sets it to the couple's address ([[cire-vendor-billing#The vendor gate]]).
 - `makeLogEmailLive()` — dev + test. Renders the template in-process,
   records the payload into an in-memory ring buffer (exposed via
   `recorded()`), emits a single `Effect.logDebug` line with `template`

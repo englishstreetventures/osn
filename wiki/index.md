@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-08
 ---
 
 # OSN Wiki
@@ -135,6 +135,7 @@ Weddings: guest site, organiser portal, vendor portal, API.
 - [[cire-rsvp-changes]] — the RSVP change log, the organisers' daily digest email and the "since your last visit" card and badges
 - [[cire-rsvp-table]] — the host portal's RSVP page: one event at a time, the event in the address, search and chips, sorting
 - [[cire-vendors]] — vendor directory, CRM, and the email-verification claim
+- [[cire-vendor-billing]] — Cire Vendor Pro: the billing routes, the vendor gate that sends an enquiry by email or into a thread, what the couple is told first, and the launch order
 - [[cire-workerd]] — what cire does differently on workerd (no OTel SDK, deferred export)
 - [[cire]] — wedding-invite stack (`@cire/invites` + `@cire/host` + `@cire/api` + `@cire/db`)
 - [[cire-development]] — cire's own build conventions: backend patterns, the two test tiers, its commands

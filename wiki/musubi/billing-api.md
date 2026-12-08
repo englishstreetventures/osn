@@ -20,6 +20,7 @@ related:
   - "[[subprocessors]]"
   - "[[metrics]]"
   - "[[cire-vendors]]"
+  - "[[cire-vendor-billing]]"
 last-reviewed: 2026-12-08
 ---
 
@@ -83,7 +84,7 @@ deployed `BillingApi`. cire-api builds each reference from its
 `status`, `checkout`, `portal` and `catalogue`, and bounds each call at
 3 seconds. It does not call `forget`. What it does with the answers — the
 vendor billing routes and the enquiry gate — is in
-[[cire-vendors#Vendor billing]].
+[[cire-vendor-billing]].
 
 ## Erasure
 
