@@ -426,7 +426,7 @@
     },
     "osn/api": {
       "name": "@osn/api",
-      "version": "3.62.0",
+      "version": "3.62.1",
       "dependencies": {
         "@elysiajs/cors": "^1.4.2",
         "@elysiajs/openapi": "1.4.17",
@@ -663,7 +663,7 @@
     },
     "shared/coordination": {
       "name": "@shared/coordination",
-      "version": "0.1.6",
+      "version": "0.1.7",
       "devDependencies": {
         "@cloudflare/workers-types": "5.20261128.1",
         "@shared/typescript-config": "workspace:*",

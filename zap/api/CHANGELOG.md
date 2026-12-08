@@ -1,5 +1,15 @@
 # @zap/api
 
+## 0.13.1
+
+### Patch Changes
+
+- Updated dependencies [bffe977]
+  - @shared/db-utils@0.14.1
+  - @zap/db@0.7.13
+  - @shared/crypto@0.17.17
+  - @shared/osn-auth-client@0.8.17
+
 ## 0.13.0
 
 ### Minor Changes

@@ -1,5 +1,11 @@
 # @osn/crypto
 
+## 0.17.17
+
+### Patch Changes
+
+- @osn/db@0.33.1
+
 ## 0.17.16
 
 ### Patch Changes
