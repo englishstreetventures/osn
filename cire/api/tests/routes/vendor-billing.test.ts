@@ -454,9 +454,11 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
       ADMIN,
     );
     expect(res.status).toBe(200);
-    const fixture: unknown = await Bun.file(
-      new URL("../../../vendor/tests/fixtures/billing-read.json", import.meta.url),
-    ).json();
+    const fixture: unknown = JSON.parse(
+      await Bun.file(
+        new URL("../../../vendor/tests/fixtures/billing-read.json", import.meta.url),
+      ).text(),
+    );
     expect(await res.json()).toEqual(fixture);
   });
 
