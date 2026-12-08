@@ -14,7 +14,6 @@ import { frontendOrigin } from "../services/auth/helpers";
 import { createOrganisationService } from "../services/organisation";
 import {
   drainOrganisationBilling,
-  NO_ORGANISATION_BILLING,
   type OrganisationBillingConfig,
 } from "../services/organisation-billing";
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
@@ -101,14 +100,15 @@ export function createOrganisationRoutes(
   loggerLayer: Layer.Layer<never> = Layer.empty,
   rateLimiter: RateLimiterBackend = createDefaultOrgRateLimiter(),
   /** Shared application runtime (see `createAuthRoutes`). */
-  runtime?: AppRuntime,
+  runtime: AppRuntime | undefined,
   /**
    * Where a deleted organisation's billing is forgotten. A delete, and a
    * decline that deletes, start its forget in the background once the
    * organisation is gone; a forget that does not finish stays queued for the
-   * cron. See `services/organisation-billing`.
+   * cron. See `services/organisation-billing`. No default: an app that lost
+   * it would leave every forget to the cron.
    */
-  billing: OrganisationBillingConfig = NO_ORGANISATION_BILLING,
+  billing: OrganisationBillingConfig,
 ) {
   if (typeof rateLimiter?.check !== "function") {
     throw new Error("Org rateLimiter must have a check() method");

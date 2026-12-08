@@ -7,7 +7,10 @@ import { describe, it, expect, beforeEach, beforeAll } from "vitest";
 
 import { createOrganisationRoutes } from "../../src/routes/organisation";
 import { createAuthService } from "../../src/services/auth";
-import { organisationBillingConfig } from "../../src/services/organisation-billing";
+import {
+  NO_ORGANISATION_BILLING,
+  organisationBillingConfig,
+} from "../../src/services/organisation-billing";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settledHandle } from "../helpers/background";
 import { createTestLayer, makeLogEmailLive } from "../helpers/db";
@@ -25,7 +28,14 @@ describe("organisation routes", () => {
 
   beforeEach(() => {
     layer = createTestLayer();
-    orgApp = createOrganisationRoutes(config, layer);
+    orgApp = createOrganisationRoutes(
+      config,
+      layer,
+      undefined,
+      undefined,
+      undefined,
+      NO_ORGANISATION_BILLING,
+    );
     auth = createAuthService(config);
   });
 
@@ -267,6 +277,9 @@ describe("organisation routes", () => {
           logs.push(line);
         }),
       ]),
+      undefined,
+      undefined,
+      NO_ORGANISATION_BILLING,
     );
 
     const res = await failing.handle(
@@ -745,7 +758,14 @@ describe("organisation routes", () => {
   describe("rate limiter dependency injection", () => {
     it("uses the injected rate limiter on write operations", async () => {
       const rejectAll: RateLimiterBackend = { check: () => false };
-      const freshOrg = createOrganisationRoutes(config, layer, Layer.empty, rejectAll);
+      const freshOrg = createOrganisationRoutes(
+        config,
+        layer,
+        Layer.empty,
+        rejectAll,
+        undefined,
+        NO_ORGANISATION_BILLING,
+      );
       const alice = await registerAndGetToken("alice@example.com", "alice");
 
       const res = await freshOrg.handle(
@@ -765,7 +785,14 @@ describe("organisation routes", () => {
 
     it("does not rate-limit read operations", async () => {
       const rejectAll: RateLimiterBackend = { check: () => false };
-      const freshOrg = createOrganisationRoutes(config, layer, Layer.empty, rejectAll);
+      const freshOrg = createOrganisationRoutes(
+        config,
+        layer,
+        Layer.empty,
+        rejectAll,
+        undefined,
+        NO_ORGANISATION_BILLING,
+      );
       const alice = await registerAndGetToken("alice@example.com", "alice");
 
       const res = await freshOrg.handle(
@@ -780,7 +807,14 @@ describe("organisation routes", () => {
       const failing: RateLimiterBackend = {
         check: () => Promise.reject(new Error("store unreachable")),
       };
-      const freshOrg = createOrganisationRoutes(config, layer, Layer.empty, failing);
+      const freshOrg = createOrganisationRoutes(
+        config,
+        layer,
+        Layer.empty,
+        failing,
+        undefined,
+        NO_ORGANISATION_BILLING,
+      );
       const alice = await registerAndGetToken("alice@example.com", "alice");
 
       const res = await freshOrg.handle(

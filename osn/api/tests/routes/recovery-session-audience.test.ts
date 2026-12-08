@@ -26,6 +26,7 @@ import { createOrganisationRoutes } from "../../src/routes/organisation";
 import { createRecommendationRoutes } from "../../src/routes/recommendations";
 import { createAuthService } from "../../src/services/auth";
 import { ACCESS_TOKEN_AUDIENCE } from "../../src/services/auth/constants";
+import { NO_ORGANISATION_BILLING } from "../../src/services/organisation-billing";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
 // Wrapped factory (trust XFF under app.handle). See helpers/routes.
@@ -90,7 +91,14 @@ describe("the osn-recovery audience at the route boundary", () => {
     auth = createAuthService(config);
     authApp = createAuthRoutes(config, layer);
     graphApp = createGraphRoutes(config, layer);
-    orgApp = createOrganisationRoutes(config, layer);
+    orgApp = createOrganisationRoutes(
+      config,
+      layer,
+      undefined,
+      undefined,
+      undefined,
+      NO_ORGANISATION_BILLING,
+    );
     recsApp = createRecommendationRoutes(config, layer);
   });
 
