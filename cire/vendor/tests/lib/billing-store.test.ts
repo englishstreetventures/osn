@@ -480,3 +480,107 @@ describe("lockedCurrency", () => {
     ).toBe("INR");
   });
 });
+
+describe("what the store does not take on trust", () => {
+  it("reads an answer with no status or no plans as a failure, never as a free organisation", async () => {
+    for (const body of [{ plans: fixture.plans }, { status: free().status }]) {
+      const { authFetch } = recording(json(body));
+      const err = await fetchBilling(authFetch, "o1").catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BillingRequestError);
+      expect(billingError(err).kind).toBe("unknown");
+    }
+  });
+
+  it("reads canManage and enforced as true only when cire-api answers exactly true", async () => {
+    const { status, plans } = free();
+    for (const extra of [{}, { canManage: "true", enforced: 1 }]) {
+      const { authFetch } = recording(json({ status, plans, ...extra }));
+      const read = await fetchBilling(authFetch, "o1");
+      expect(read.canManage).toBe(false);
+      expect(read.enforced).toBe(false);
+    }
+    const { authFetch } = recording(json({ status, plans, canManage: true, enforced: true }));
+    const read = await fetchBilling(authFetch, "o1");
+    expect(read.canManage).toBe(true);
+    expect(read.enforced).toBe(true);
+  });
+
+  it("hands the caller's signal to the read, so leaving the organisation stops it", async () => {
+    const { authFetch, calls } = recording(json(free()));
+    const abort = new AbortController();
+    await fetchBilling(authFetch, "o1", abort.signal);
+    expect(calls[0]!.init?.signal).toBe(abort.signal);
+  });
+
+  it("sends Checkout's choice as JSON, which cire-api's body parser needs", async () => {
+    const { authFetch, calls } = recording(json({ url: "https://checkout.stripe.com/c/pay/cs_1" }));
+    await startCheckout(authFetch, "o1", "vendor_pro_monthly", "AUD", vi.fn());
+    expect(new Headers(calls[0]!.init?.headers).get("Content-Type")).toBe("application/json");
+  });
+
+  it.each([
+    ["not a string", 42],
+    ["not a URL", "billing.stripe.com/p/session/1"],
+  ])("goes nowhere when the URL is %s", async (_label, url) => {
+    const { authFetch } = recording(json({ url }));
+    const go = vi.fn();
+    const err = await openPortal(authFetch, "o1", go).catch((e: unknown) => e);
+    expect(billingError(err).kind).toBe("bad_redirect");
+    expect(go).not.toHaveBeenCalled();
+  });
+
+  it("sends a held subscription in a status it has no words for to the portal", () => {
+    const read = free({
+      subscriptions: [sub({ status: "paused" })],
+      features: {
+        vendor_pro: { allowed: true, reason: "subscription", status: "paused", until: null },
+      },
+    });
+    expect(billingState(read, NOW)).toEqual({ kind: "needs_portal", status: "paused" });
+  });
+});
+
+describe("pollUntilActive: its schedule and its abort", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("reads after 1, 2, 4, 8 and 8 seconds when given no delays", async () => {
+    const { authFetch, calls } = recording(json(free()));
+    const done = pollUntilActive(authFetch, "o1");
+    const reads: number[] = [];
+    for (const step of [999, 1, 2_000, 4_000, 8_000, 8_000]) {
+      // oxlint-disable-next-line no-await-in-loop -- each step advances the clock the next one reads
+      await vi.advanceTimersByTimeAsync(step);
+      reads.push(calls.length);
+    }
+    expect(reads).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(await done).toBe("processing");
+  });
+
+  it("ends processing at once when aborted mid-wait, and reads nothing", async () => {
+    const { authFetch, calls } = recording(json(free()));
+    const abort = new AbortController();
+    let outcome: string | undefined;
+    void pollUntilActive(authFetch, "o1", { delays: [8_000], signal: abort.signal }).then(
+      (value) => (outcome = value),
+    );
+    await vi.advanceTimersByTimeAsync(100);
+    abort.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBe("processing");
+    expect(calls).toHaveLength(0);
+  });
+
+  it("ends processing with no read when the signal is already aborted", async () => {
+    const { authFetch, calls } = recording(json(free()));
+    const abort = new AbortController();
+    abort.abort();
+    let outcome: string | undefined;
+    void pollUntilActive(authFetch, "o1", { delays: [8_000], signal: abort.signal }).then(
+      (value) => (outcome = value),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBe("processing");
+    expect(calls).toHaveLength(0);
+  });
+});

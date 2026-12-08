@@ -202,6 +202,21 @@ describe("BillingPanel: after Checkout", () => {
     expect(subscribeButtons()).toHaveLength(0);
   });
 
+  it("leaves the page for the Checkout URL Stripe answers", async () => {
+    const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+    authFetch.mockResolvedValue(
+      new Response(JSON.stringify({ url: "https://checkout.stripe.com/c/pay/cs_1" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    show(billing(read()));
+    fireEvent.click(subscribeButtons()[0]!);
+    await waitFor(() =>
+      expect(assign).toHaveBeenCalledExactlyOnceWith("https://checkout.stripe.com/c/pay/cs_1"),
+    );
+  });
+
   it("F15 turns every button off while one request is out, and sends one", async () => {
     let answer: (res: Response) => void = () => {};
     authFetch.mockReturnValue(new Promise((resolve) => (answer = resolve)));

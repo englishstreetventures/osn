@@ -356,6 +356,25 @@ describe("VendorApp", () => {
       expect(fetchBilling).toHaveBeenCalledTimes(1);
     });
 
+    it("hides the listing while billing shows, and keeps an edit not yet saved through the trip", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead({ subscriptions: [] }));
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      fireEvent.input(screen.getByLabelText("Description"), {
+        target: { value: "Not saved yet" },
+      });
+      fireEvent.click(billingTab());
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Save listing" })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Listing" }));
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      expect(screen.getByLabelText("Description")).toHaveValue("Not saved yet");
+    });
+
     it("F21 warns on the listing view when a payment is past due, and opens billing from it", async () => {
       vi.mocked(fetchBilling).mockResolvedValue(PAST_DUE);
       history.replaceState(null, "", "/#/orgs/o1");
@@ -368,6 +387,39 @@ describe("VendorApp", () => {
       fireEvent.click(screen.getByRole("button", { name: "Open billing" }));
       expect(billingTab()).toHaveAttribute("aria-current", "page");
       expect(await screen.findByRole("button", { name: "Manage billing" })).toBeInTheDocument();
+    });
+
+    it("F21 says on the listing view when Vendor Pro is off until billing is sorted out", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue({
+        ...PAST_DUE,
+        status: {
+          ...PAST_DUE.status,
+          subscriptions: [{ ...PAST_DUE.status.subscriptions[0]!, status: "unpaid" }],
+          features: {
+            vendor_pro: { allowed: false, reason: "none", status: "unpaid", until: null },
+          },
+        },
+      });
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(
+        await screen.findByText(/Vendor Pro is off until billing is sorted out/),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open billing" }));
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+    });
+
+    it("goes back to every organisation from an organisation's billing", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      fireEvent.click(await screen.findByRole("button", { name: /All organisations/ }));
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(location.hash).toBe("");
     });
 
     it("F21 shows nothing about billing on the listing view where billing is not mounted", async () => {
