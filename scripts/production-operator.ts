@@ -1629,9 +1629,21 @@ async function releaseHolds(deps: Deps, inputs: ReplayInputs, bearer: string): P
 
 async function replayDeletions(deps: Deps): Promise<void> {
   const inputs = replayInputs(deps.env, deps.now());
-  const { secret, bucket, kinds, held: noun, stopped, perRun } = REPLAY.products[inputs.product];
+  const { secret, perRun } = REPLAY.products[inputs.product];
   const bearer = required(deps.env, secret);
-  if (inputs.release.length > 0) return releaseHolds(deps, inputs, bearer);
+  try {
+    await (inputs.release.length > 0
+      ? releaseHolds(deps, inputs, bearer)
+      : replayCalls(deps, inputs, bearer));
+  } catch (error) {
+    // A refused run leaves a per-run secret in place as a finished one does.
+    if (!perRun || !(error instanceof Refusal)) throw error;
+    throw new Refusal(`${error.message} ${perRunSecret(inputs.product, "done")}`);
+  }
+}
+
+async function replayCalls(deps: Deps, inputs: ReplayInputs, bearer: string): Promise<void> {
+  const { bucket, kinds, held: noun, stopped, perRun } = REPLAY.products[inputs.product];
 
   const totals = new Map<string, number>();
   let records = 0;
