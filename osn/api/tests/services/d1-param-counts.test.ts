@@ -253,8 +253,9 @@ describe("account erasure and export", () => {
       const five = yield* statementsFor(5);
 
       expect(five).toEqual(one);
-      // The list, the account, the empty release and the time.
-      expect(paramCounts(captured, 'insert into "handle_holds"')).toEqual([4]);
+      // The list, the account, the empty release, the time, and the job's
+      // account and id, which it writes only while the job stands.
+      expect(paramCounts(captured, 'insert into "handle_holds"')).toEqual([6]);
     }).pipe(Effect.provide(layer));
   });
 

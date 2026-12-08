@@ -589,8 +589,10 @@ export function createAccountErasureRoutes(
                     beforeWrite,
                   }),
                 accepted: (scheduled) => scheduled.newlyScheduled,
-                // A database error may have landed the deletion: its record stays.
-                refused: (error) => error._tag === "AccountNotFoundError",
+                // A database error may have landed the deletion: its record
+                // stays. A lost race wrote nothing.
+                refused: (error) =>
+                  error._tag === "AccountNotFoundError" || error._tag === "ErasureRaceLostError",
               }),
             );
 

@@ -22,7 +22,7 @@ import {
 } from "@osn/db/schema";
 import type { DeletionJob } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
-import { commitBatch, jsonEachIn, rowsChanged } from "@shared/db-utils";
+import { commitBatchResults, jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { EmailService, type EmailServiceImpl, type SendEmailInput } from "@shared/email";
 import type { KeptAfterDeletion } from "@shared/email/templates";
 import type { AppEnrollmentApp } from "@shared/observability/metrics";
@@ -30,8 +30,10 @@ import {
   and,
   asc,
   eq,
+  exists,
   gt,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -43,7 +45,7 @@ import {
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { alias, type AnySQLiteColumn, type SQLiteUpdateSetSource } from "drizzle-orm/sqlite-core";
-import { Cause, Data, Effect, Option } from "effect";
+import { Cause, Data, Effect, Option, Result } from "effect";
 
 import { canBatch } from "../lib/batch";
 import { bound } from "../lib/bound";
@@ -120,10 +122,16 @@ export class AccountNotFoundError extends Data.TaggedError("AccountNotFoundError
   readonly accountId: string;
 }> {}
 
-export class DeletionAlreadyPendingError extends Data.TaggedError("DeletionAlreadyPendingError")<{
-  readonly accountId: string;
-  readonly scheduledFor: number;
-}> {}
+/**
+ * A soft delete that wrote nothing, with no deletion standing to answer: when
+ * its job insert ran the account was gone, tombstoned, held another job, or
+ * had a profile the request's read did not see. On bun:sqlite, which runs a
+ * batch a statement at a time, a request that lands among the statements of
+ * a cancel, a hard delete or another soft delete meets this, and so does one
+ * whose account gains a profile after its read; a retry once the other write
+ * has finished goes ahead.
+ */
+export class ErasureRaceLostError extends Data.TaggedError("ErasureRaceLostError")<{}> {}
 
 /** A deletion job's stored `choices` that cannot be read. */
 class ErasureChoicesError extends Data.TaggedError("ErasureChoicesError")<{
@@ -304,9 +312,15 @@ const redactedHandle = sql`CASE WHEN EXISTS (
  * limited to the deletion status, the data download and the cancel.
  *
  * Returns the standing deletion's date when the account's job exists and the
- * account is tombstoned. When another request's job lands between this one's
- * read and its batch, the batch fails on the job's key and this answers that
- * deletion too, `newlyScheduled: false`; any other failure is the error.
+ * account is tombstoned. The job is written only while the account has no
+ * tombstone, no job and no profile the read did not see, and every later
+ * statement only while that job stands, so a request that meets another
+ * deletion, a cancel, a hard delete or a new profile between its read and its
+ * batch writes nothing from the statement that meets it on. It
+ * then answers the deletion that stands, `newlyScheduled: false`, or fails
+ * {@link ErasureRaceLostError} when none does. A batch whose call fails
+ * answers the deletion that stands too (its own, committed though the call
+ * failed, as scheduled), and otherwise the failure.
  *
  * The cross-service fan-out runs later, from the sweeper, once the grace
  * window has closed.
@@ -321,7 +335,11 @@ export const requestErasure = <E = never>(
      */
     readonly beforeWrite?: (job: ErasureJobAhead) => Effect.Effect<void, E>;
   },
-): Effect.Effect<RequestErasureOutput, AccountNotFoundError | AccountErasureDbError | E, Db> =>
+): Effect.Effect<
+  RequestErasureOutput,
+  AccountNotFoundError | ErasureRaceLostError | AccountErasureDbError | E,
+  Db
+> =>
   Effect.gen(function* () {
     const {
       accountId,
@@ -359,9 +377,11 @@ export const requestErasure = <E = never>(
       return yield* Effect.fail(new AccountNotFoundError({ accountId }));
     }
     // A deletion stands only once its job and its tombstone are both written:
-    // the tombstone is the batch's last statement. A job alone (bun:sqlite,
-    // whose batch runs one statement at a time, can leave one) goes on to the
-    // batch, which fails on the job's key and answers the failure.
+    // the tombstone is the batch's last statement. A job alone (another
+    // request's batch part way on bun:sqlite, whose batch runs one statement
+    // at a time, or one such batch that failed part way) and a tombstone
+    // alone (a cancel or a hard delete under way on bun:sqlite) go on to the
+    // batch, which then writes nothing.
     if (account.hardDeleteAt !== null && account.deletedAt !== null) {
       return {
         accountId,
@@ -371,10 +391,11 @@ export const requestErasure = <E = never>(
       };
     }
 
-    // The handles to hold, as digests. A profile made after this read and
-    // before the batch is in the restore record (built in SQL below) but has
-    // no hold.
-    const held = rows.flatMap((row) => (row.handle === null ? [] : [heldHandleDigest(row.handle)]));
+    // The handles to hold, as digests. The job insert writes only while the
+    // account's handles are these, so every profile the batch redacts has its
+    // hold.
+    const handles = rows.flatMap((row) => (row.handle === null ? [] : [row.handle]));
+    const held = handles.map(heldHandleDigest);
 
     const hardDeleteAt = replay?.hardDeleteAt ?? now + ACCOUNT_DELETION_GRACE_SECONDS;
     const jobId = replay?.jobId ?? newJobId();
@@ -387,29 +408,44 @@ export const requestErasure = <E = never>(
         ? JSON.stringify(choices)
         : null;
 
+    // This request's job stands: every statement after the job insert writes
+    // only while it does, so a batch whose insert wrote nothing, or whose job
+    // a cancel took part way, writes nothing from then on. Read by the
+    // account's key; the `job_id` is this request's alone.
+    const jobStands = exists(
+      db
+        .select({ one: sql`1` })
+        .from(deletionJobs)
+        .where(and(eq(deletionJobs.accountId, accountId), eq(deletionJobs.jobId, jobId))),
+    );
+
     // `email_changes` and `security_events` rows stay, as legal-obligation
     // records (Art. 6(1)(c)+(f)), here and at hard delete. Hard delete keeps
     // their `account_id` as it is: neither table has a foreign key to
     // `accounts`, so the account row goes with the audit rows still naming it.
     const statements: BatchItem<"sqlite">[] = [
-      // 1. The deletion job, first: a second request's job already standing
-      //    stops the batch here, before anything else is written, on either
-      //    driver. Its random `job_id` names this job alone. Every app's mark
-      //    starts NULL: the fan-out reaches every app for every account.
-      //    `restore` is built from the rows this statement reads: each
-      //    profile before redaction, and the open enrolments.
-      db.insert(deletionJobs).select(
-        db
-          .select({
-            accountId: bound(accountId, deletionJobs.accountId),
-            softDeletedAt: bound(now, deletionJobs.softDeletedAt),
-            hardDeleteAt: bound(hardDeleteAt, deletionJobs.hardDeleteAt),
-            pulseDoneAt: bound(null, deletionJobs.pulseDoneAt),
-            zapDoneAt: bound(null, deletionJobs.zapDoneAt),
-            cireDoneAt: bound(null, deletionJobs.cireDoneAt),
-            reason: bound(reason, deletionJobs.reason),
-            cancelSessionId: bound(cancel?.sessionId ?? null, deletionJobs.cancelSessionId),
-            restore: sql<string>`json_object(
+      // 1. The deletion job, first, and only while the account has no
+      //    tombstone, no job, and no profile whose handle the read above did
+      //    not see: a deletion standing or part way, a cancel or hard delete
+      //    under way, or a profile made since the read gets no job, and then
+      //    nothing after it writes. Its random `job_id` names this job alone.
+      //    Every app's mark starts NULL: the fan-out reaches every app for
+      //    every account. `restore` is built from the rows this statement
+      //    reads: each profile before redaction, and the open enrolments.
+      db
+        .insert(deletionJobs)
+        .select(
+          db
+            .select({
+              accountId: bound(accountId, deletionJobs.accountId),
+              softDeletedAt: bound(now, deletionJobs.softDeletedAt),
+              hardDeleteAt: bound(hardDeleteAt, deletionJobs.hardDeleteAt),
+              pulseDoneAt: bound(null, deletionJobs.pulseDoneAt),
+              zapDoneAt: bound(null, deletionJobs.zapDoneAt),
+              cireDoneAt: bound(null, deletionJobs.cireDoneAt),
+              reason: bound(reason, deletionJobs.reason),
+              cancelSessionId: bound(cancel?.sessionId ?? null, deletionJobs.cancelSessionId),
+              restore: sql<string>`json_object(
               'profiles', json((
                 SELECT json_group_array(json_object(
                   'id', p.id, 'handle', p.handle,
@@ -418,20 +454,37 @@ export const requestErasure = <E = never>(
               'enrollments', json((
                 SELECT json_group_array(e.id)
                 FROM app_enrollments e WHERE e.account_id = ${accountId} AND e.left_at IS NULL)))`.as(
-              "restore",
+                "restore",
+              ),
+              choices: bound(storedChoices, deletionJobs.choices),
+              jobId: bound(jobId, deletionJobs.jobId),
+              deleteEverything: bound(deleteEverything, deletionJobs.deleteEverything),
+              // A request scheduled again by a replay after a restore carries
+              // the replay's restore point, and a hold when it is to wait for
+              // the operator; a new request carries neither.
+              replayHold: bound(replay?.hold ? newReplayHoldKey() : null, deletionJobs.replayHold),
+              replaySince: bound(replay?.since ?? null, deletionJobs.replaySince),
+            })
+            .from(accounts)
+            .where(
+              and(
+                eq(accounts.id, accountId),
+                isNull(accounts.deletedAt),
+                notExists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(users)
+                    .where(
+                      and(
+                        eq(users.accountId, accountId),
+                        notInArray(users.handle, jsonEachIn(handles)),
+                      ),
+                    ),
+                ),
+              ),
             ),
-            choices: bound(storedChoices, deletionJobs.choices),
-            jobId: bound(jobId, deletionJobs.jobId),
-            deleteEverything: bound(deleteEverything, deletionJobs.deleteEverything),
-            // A request scheduled again by a replay after a restore carries
-            // the replay's restore point, and a hold when it is to wait for
-            // the operator; a new request carries neither.
-            replayHold: bound(replay?.hold ? newReplayHoldKey() : null, deletionJobs.replayHold),
-            replaySince: bound(replay?.since ?? null, deletionJobs.replaySince),
-          })
-          .from(accounts)
-          .where(eq(accounts.id, accountId)),
-      ),
+        )
+        .onConflictDoNothing({ target: deletionJobs.accountId }),
 
       // 2. Redact identity on every profile owned by this account: the
       //    handle becomes its redacted form ({@link redactedHandle}), display
@@ -448,7 +501,7 @@ export const requestErasure = <E = never>(
           avatarUrl: null,
           updatedAt: new Date(),
         })
-        .where(eq(users.accountId, accountId)),
+        .where(and(eq(users.accountId, accountId), jobStands)),
 
       // 3. Hold each handle: no one may take it while the deletion is pending
       //    or for 30 days after the hard delete. A row already standing on one
@@ -458,7 +511,9 @@ export const requestErasure = <E = never>(
       //    whatever the profile count.
       ...(held.length > 0
         ? [
-            db.delete(handleHolds).where(inArray(handleHolds.handle, jsonEachIn(held))),
+            db
+              .delete(handleHolds)
+              .where(and(inArray(handleHolds.handle, jsonEachIn(held)), jobStands)),
             db.insert(handleHolds).select(
               db
                 .select({
@@ -467,7 +522,8 @@ export const requestErasure = <E = never>(
                   releaseAt: bound(null, handleHolds.releaseAt),
                   createdAt: bound(now, handleHolds.createdAt),
                 })
-                .from(sql`json_each(${JSON.stringify(held)}) held`),
+                .from(sql`json_each(${JSON.stringify(held)}) held`)
+                .where(jobStands),
             ),
           ]
         : []),
@@ -481,8 +537,14 @@ export const requestErasure = <E = never>(
       cancel
         ? db
             .delete(sessions)
-            .where(and(eq(sessions.accountId, accountId), ne(sessions.familyId, cancel.familyId)))
-        : db.delete(sessions).where(eq(sessions.accountId, accountId)),
+            .where(
+              and(
+                eq(sessions.accountId, accountId),
+                ne(sessions.familyId, cancel.familyId),
+                jobStands,
+              ),
+            )
+        : db.delete(sessions).where(and(eq(sessions.accountId, accountId), jobStands)),
 
       //    And the rotation records of every family just revoked. The
       //    requesting device's family keeps its own, so a replay of a token
@@ -495,55 +557,80 @@ export const requestErasure = <E = never>(
               and(
                 eq(rotatedSessions.accountId, accountId),
                 ne(rotatedSessions.familyId, cancel.familyId),
+                jobStands,
               ),
             )
-        : db.delete(rotatedSessions).where(eq(rotatedSessions.accountId, accountId)),
+        : db
+            .delete(rotatedSessions)
+            .where(and(eq(rotatedSessions.accountId, accountId), jobStands)),
 
-      // 5. Audit event.
-      db.insert(securityEvents).values({
-        id: newId("sev_"),
-        accountId,
-        kind: "account_deletion_scheduled",
-        createdAt: now,
-        acknowledgedAt: null,
-      }),
+      // 5. Audit event, selected from this request's job, so it is written
+      //    only while that job stands.
+      db.insert(securityEvents).select(
+        db
+          .select({
+            id: bound(newId("sev_"), securityEvents.id),
+            accountId: bound(accountId, securityEvents.accountId),
+            kind: bound("account_deletion_scheduled", securityEvents.kind),
+            createdAt: bound(now, securityEvents.createdAt),
+            acknowledgedAt: bound(null, securityEvents.acknowledgedAt),
+          })
+          .from(deletionJobs)
+          .where(and(eq(deletionJobs.accountId, accountId), eq(deletionJobs.jobId, jobId))),
+      ),
 
-      // 6. Close every active app enrollment (idempotent — the leaveApp
-      //    service helper handles a second call as a no-op, but during
-      //    full-account delete we know they should all close).
+      // 6. Close every open app enrolment of the account at the soft
+      //    delete's time, which a cancel matches to reopen them.
       db
         .update(appEnrollments)
         .set({ leftAt: now })
-        .where(and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt))),
+        .where(
+          and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt), jobStands),
+        ),
 
       // 7. Tombstone the account row, last: a job and a tombstone together
-      //    mean every statement before it ran, on either driver.
-      db.update(accounts).set({ deletedAt: now }).where(eq(accounts.id, accountId)),
+      //    mean every statement before it ran, on either driver. It writes
+      //    only while this request's job stands, so its change count says
+      //    whether this request's deletion stands once the batch is done.
+      db
+        .update(accounts)
+        .set({ deletedAt: now })
+        .where(and(eq(accounts.id, accountId), jobStands)),
     ];
 
-    const raced = yield* Effect.tryPromise({
+    const batch = yield* Effect.tryPromise({
       // All-or-nothing on D1; one statement at a time on bun:sqlite, where a
       // statement that fails leaves the ones before it written.
-      try: () => commitBatch(db, statements),
+      try: () => commitBatchResults(db, statements),
       catch: (cause) => new AccountErasureDbError({ cause }),
     }).pipe(
-      Effect.as(null),
-      // Another request's deletion may have landed since the read above. Its
-      // job alone is not enough to answer from: on bun:sqlite this request's
-      // own job insert may have run before a later statement failed. The
-      // tombstone, written last, says the deletion that job stands for was
-      // written whole. A standing job with this request's own `job_id` is
-      // this batch, committed though its call failed: this request scheduled it.
-      Effect.catch((error) =>
-        standingDeletion(accountId).pipe(
-          Effect.flatMap((standing) =>
-            standing === null ? Effect.fail(error) : Effect.succeed(standing),
-          ),
-        ),
-      ),
+      Effect.map((results) => rowsChanged(results.at(-1)) > 0),
+      Effect.result,
     );
-    if (raced !== null && raced.jobId !== jobId) {
-      return { accountId, scheduledFor: raced.hardDeleteAt, newlyScheduled: false, profileIds: [] };
+    if (Result.isFailure(batch) || !batch.success) {
+      // Another request's deletion may have landed since the read above, or
+      // a cancel or hard delete may be under way. A job alone is not enough
+      // to answer from: on bun:sqlite another request's batch may be part
+      // way. The tombstone, written last, says the deletion its job stands
+      // for was written whole.
+      const standing = yield* standingDeletion(accountId);
+      if (standing === null) {
+        return yield* Effect.fail(
+          Result.isFailure(batch) ? batch.failure : new ErasureRaceLostError(),
+        );
+      }
+      // A standing job with this request's own `job_id`, after a batch whose
+      // call failed, is this batch, committed though its call failed: this
+      // request scheduled it. After a batch that wrote no tombstone, the job
+      // that stands is another request's.
+      if (!Result.isFailure(batch) || standing.jobId !== jobId) {
+        return {
+          accountId,
+          scheduledFor: standing.hardDeleteAt,
+          newlyScheduled: false,
+          profileIds: [],
+        };
+      }
     }
 
     // Side-effect metrics outside the tx so a failed metric never aborts the
@@ -570,6 +657,9 @@ const otherProfile = alias(users, "other_profile");
 /** A second name for `app_enrollments`, for a statement on it that reads the account's other rows. */
 const otherEnrolment = alias(appEnrollments, "other_enrolment");
 
+/** A third name for `app_enrollments`, for the row of an app a cancel reopens. */
+const firstEnrolment = alias(appEnrollments, "first_enrolment");
+
 /**
  * Cancels the account's pending deletion: removes the deletion job, puts back
  * what the soft delete took from the job's `restore` record — each profile's
@@ -578,7 +668,8 @@ const otherEnrolment = alias(appEnrollments, "other_enrolment");
  * records the cancel. The route admits a caller holding a live session
  * of the account and a step-up token for `account_restore`; nothing here
  * checks either again.
- * Idempotent: returns `{ cancelled: false }` when no job exists.
+ * Idempotent: returns `{ cancelled: false }` when no job exists, and when
+ * the account is not tombstoned: a job alone is a soft delete still part way.
  *
  * Answers `{ cancelled: false }` too once the grace window has passed or a
  * sweep has begun purging the account (`purge_started_at`): the check holds
@@ -588,10 +679,11 @@ const otherEnrolment = alias(appEnrollments, "other_enrolment");
  *
  * A profile is put back only while it still has a redacted handle (either
  * form the soft delete writes) and the handle it had is free in `users` and
- * `organisations`; otherwise it keeps the redacted form. An enrolment is reopened only while it is closed at the soft
- * delete's time and the account has no other open enrolment in that app. A
- * job written before the restore record existed (`restore` NULL) cancels with
- * none of this.
+ * `organisations`; otherwise it keeps the redacted form. An enrolment is
+ * reopened only while it is closed at the soft delete's time and the account
+ * has no other open enrolment in that app, so one per app at most: the
+ * earliest the record names. A job written before the restore record existed
+ * (`restore` NULL) cancels with none of this.
  */
 export const cancelErasure = <E = never>(
   accountId: string,
@@ -639,7 +731,9 @@ export const cancelErasure = <E = never>(
     }
 
     // The job goes first: the job this request read, by its `job_id`, and
-    // only while no sweep has claimed it and the window is open. A job written
+    // only while no sweep has claimed it, the window is open and the account
+    // is tombstoned, so a soft delete whose batch is part way on bun:sqlite
+    // keeps its job and finishes. A job written
     // before `job_id` existed is named by its `soft_deleted_at`, and only
     // while the job standing has no `job_id` either, so a cancel of it never
     // removes a newer job. Every later statement runs only once no job stands,
@@ -656,18 +750,22 @@ export const cancelErasure = <E = never>(
         .from(deletionJobs)
         .where(eq(deletionJobs.accountId, accountId)),
     );
-    const release = db
-      .delete(deletionJobs)
-      .where(
-        and(
-          eq(deletionJobs.accountId, accountId),
-          jobId !== null
-            ? eq(deletionJobs.jobId, jobId)
-            : and(isNull(deletionJobs.jobId), eq(deletionJobs.softDeletedAt, softDeletedAt)),
-          isNull(deletionJobs.purgeStartedAt),
-          gt(deletionJobs.hardDeleteAt, now),
+    const release = db.delete(deletionJobs).where(
+      and(
+        eq(deletionJobs.accountId, accountId),
+        jobId !== null
+          ? eq(deletionJobs.jobId, jobId)
+          : and(isNull(deletionJobs.jobId), eq(deletionJobs.softDeletedAt, softDeletedAt)),
+        isNull(deletionJobs.purgeStartedAt),
+        gt(deletionJobs.hardDeleteAt, now),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(accounts)
+            .where(and(eq(accounts.id, accountId), isNotNull(accounts.deletedAt))),
         ),
-      );
+      ),
+    );
     const restore = db
       .update(accounts)
       .set({ deletedAt: null })
@@ -691,6 +789,7 @@ export const cancelErasure = <E = never>(
     const putBack: BatchItem<"sqlite">[] = [];
     if (!jobPredatesRestoreRecord(existing[0]) && record !== null) {
       const handle = restoredField(record, "handle");
+      const enrolmentsInRecord = sql`(SELECT value FROM json_each(${record}, '$.enrollments'))`;
       putBack.push(
         db
           .update(users)
@@ -724,17 +823,34 @@ export const cancelErasure = <E = never>(
             ),
           ),
         db.delete(handleHolds).where(and(eq(handleHolds.accountId, accountId), jobGone)),
+        // One row per app reopens: the earliest the record names that is
+        // still closed at the soft delete's time, and only while the app has
+        // no open row. SQLite reads the WHERE of every row before it changes
+        // one, so the open-row check alone would reopen two such rows.
         db
           .update(appEnrollments)
           .set({ leftAt: null })
           .where(
             and(
               eq(appEnrollments.accountId, accountId),
-              inArray(
-                appEnrollments.id,
-                sql`(SELECT value FROM json_each(${record}, '$.enrollments'))`,
-              ),
+              inArray(appEnrollments.id, enrolmentsInRecord),
               eq(appEnrollments.leftAt, softDeletedAt),
+              eq(
+                appEnrollments.id,
+                db
+                  .select({ id: firstEnrolment.id })
+                  .from(firstEnrolment)
+                  .where(
+                    and(
+                      eq(firstEnrolment.accountId, appEnrollments.accountId),
+                      eq(firstEnrolment.app, appEnrollments.app),
+                      eq(firstEnrolment.leftAt, softDeletedAt),
+                      inArray(firstEnrolment.id, enrolmentsInRecord),
+                    ),
+                  )
+                  .orderBy(asc(firstEnrolment.joinedAt), asc(firstEnrolment.id))
+                  .limit(1),
+              ),
               jobGone,
               notExists(
                 db

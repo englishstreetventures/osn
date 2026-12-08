@@ -214,6 +214,56 @@ describe("DELETE /account records the deletion it accepts", () => {
     ).toEqual([h.job()?.job_id]);
   });
 
+  it("keeps no record for a request that lands among another's statements", async () => {
+    // Red on a job insert that fails on the account's key: the second request
+    // answers a database error and keeps a record of a job never written.
+    const store = memoryDeletionRecordStore();
+    const h = await seed(store);
+    const [heldToken, otherToken] = [
+      await h.stepUp("account_delete"),
+      await h.stepUp("account_delete"),
+    ];
+    const redaction = h.held.hold(/^update "users" set "handle"/);
+    const heldRequest = h.del({ confirm_handle: "eraser", step_up_token: heldToken });
+    await redaction.reached;
+    const other = await h.del({ confirm_handle: "eraser", step_up_token: otherToken });
+    redaction.release();
+    const held = await heldRequest;
+
+    expect(other.status).toBe(400);
+    expect(held.status).toBe(202);
+    expect(
+      store.records().map((record) => record.kind === "account_deletion_requested" && record.jobId),
+    ).toEqual([h.job()?.job_id]);
+  });
+
+  it("keeps no record for a request that meets a cancel under way, and the cancel finishes", async () => {
+    // Red on a job insert that does not read the tombstone: on bun:sqlite the
+    // request lands while the cancel's tombstone still stands, schedules, and
+    // keeps its record.
+    const store = memoryDeletionRecordStore();
+    const h = await seed(store);
+    await h.del({ confirm_handle: "eraser", step_up_token: await h.stepUp("account_delete") });
+    const [restoreToken, deleteToken] = [
+      await h.stepUp("account_restore"),
+      await h.stepUp("account_delete"),
+    ];
+    const clear = h.held.hold(/^update "accounts" set "deleted_at"/);
+    const cancelling = h.restore({ step_up_token: restoreToken });
+    await clear.reached;
+    const again = await h.del({ confirm_handle: "eraser", step_up_token: deleteToken });
+    clear.release();
+
+    expect(again.status).toBe(400);
+    expect(await (await cancelling).json()).toEqual({ cancelled: true });
+    expect(store.records().map(({ kind }) => kind)).toEqual([
+      "account_deletion_requested",
+      "account_deletion_withdrawn",
+    ]);
+    expect(h.tombstone(h.eraser.profile.accountId)).toBeNull();
+    expect(h.job()).toBeNull();
+  });
+
   it("keeps the record when the database fails after it, since the write may have landed", async () => {
     const store = memoryDeletionRecordStore();
     const h = await seed(store);

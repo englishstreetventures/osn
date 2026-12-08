@@ -285,7 +285,8 @@ describe("account-erasure routes — response bodies", () => {
 
   it("two deletions at once: one is scheduled, the other answers that it already is", async () => {
     // The second request reads no job and goes on to the soft delete, whose
-    // job insert then meets the first one's row. It answers what is stored.
+    // job insert then finds the account tombstoned by the first and writes
+    // nothing. It answers what is stored.
     const { db, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
     const layer = Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer);

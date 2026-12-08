@@ -1464,6 +1464,33 @@ describe("found in review", () => {
     expect((await r2.list()).map((e) => e.reason)).toEqual(["raced"]);
   });
 
+  it("counts a schedule that meets a cancel under way as raced, and goes on", async () => {
+    // Red on a replay that does not catch a refused schedule: the whole call
+    // fails instead of handing this one step to the operator.
+    const w = await world();
+    const snap = w.snapshot();
+    await w.requestDeletion();
+    const r = restore(w, snap);
+    const insert = r.held.hold(/^insert into "deletion_jobs"/);
+    const replaying = r.replay(snap.at);
+    await insert.reached;
+    // A cancel under way on bun:sqlite has taken the job and not yet cleared
+    // the tombstone.
+    r.sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
+      Math.floor(Date.now() / 1000),
+      w.eraser.profile.accountId,
+    ]);
+    insert.release();
+    const { counts: got } = await replaying;
+    expect(got.account_deletion_requested?.needs_operator).toBe(1);
+    expect((await r.list()).map((e) => e.reason)).toEqual(["raced"]);
+    expect(
+      r.sqlite
+        .query("SELECT 1 FROM deletion_jobs WHERE account_id = ?")
+        .get(w.eraser.profile.accountId),
+    ).toBeNull();
+  });
+
   it("holds a job an earlier run scheduled once a rerun learns of a lost withdrawal", async () => {
     const w = await world();
     const snap = w.snapshot();
