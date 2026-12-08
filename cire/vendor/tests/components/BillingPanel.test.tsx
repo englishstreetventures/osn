@@ -124,6 +124,33 @@ describe("BillingPanel: plans on offer", () => {
     expect(subscribeButtons()).toHaveLength(2);
   });
 
+  it("draws an empty list as EmptyState, naming the currency a lapsed organisation is held to", () => {
+    const audOnly = fixture.plans.map((plan) => ({
+      ...plan,
+      prices: plan.prices.filter((price) => price.currency === "AUD"),
+    }));
+    show(
+      billing(
+        read({
+          plans: audOnly,
+          status: { subscriptions: [sub({ status: "canceled", currency: "INR" })] },
+        }),
+      ),
+    );
+    expect(screen.getByText("No plans on offer")).toBeInTheDocument();
+    expect(screen.getByText("None is on offer in INR right now.")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Plans" })).not.toBeInTheDocument();
+    expect(subscribeButtons()).toHaveLength(0);
+  });
+
+  it("draws an empty list with no currency to name when no plan is available", () => {
+    show(billing(read({ plans: fixture.plans.map((plan) => ({ ...plan, available: false })) })));
+    expect(screen.getByText("No plans on offer")).toBeInTheDocument();
+    expect(screen.queryByText(/None is on offer/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(subscribeButtons()).toHaveLength(0);
+  });
+
   it("F12 draws no card for a plan Stripe has no price for", () => {
     const plans = [{ ...fixture.plans[0]!, available: false }, fixture.plans[1]!];
     show(billing(read({ plans })));
@@ -198,7 +225,7 @@ describe("BillingPanel: after Checkout", () => {
 
   it("F15 says it is confirming, and offers no plan, while the poll runs", () => {
     show(billing(read(), { poll: "polling", returning: "done" }));
-    expect(screen.getByRole("status")).toHaveTextContent("Confirming your subscription");
+    expect(screen.getAllByRole("status")[0]).toHaveTextContent("Confirming your subscription");
     expect(subscribeButtons()).toHaveLength(0);
   });
 
@@ -240,6 +267,44 @@ describe("BillingPanel: after Checkout", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("Try again");
     expect(monthly).toBeEnabled();
+  });
+});
+
+describe("BillingPanel: back from Stripe", () => {
+  it("keeps one status region mounted through the confirmation, so its outcome is announced", () => {
+    const [poll, setPoll] = createSignal<PollState | null>("polling");
+    show({ ...billing(read(), { returning: "done" }), poll });
+    // The region first, then the loading line inside it.
+    const [region] = screen.getAllByRole("status");
+    expect(region).toHaveTextContent("Confirming your subscription…");
+
+    setPoll("processing");
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent(/Stripe is still confirming your subscription/);
+
+    setPoll("rate_limited");
+    expect(region).toBeInTheDocument();
+    expect(region).toHaveTextContent(/Too many billing requests/);
+  });
+
+  it("says after the Stripe portal that changes can take a minute, in a notice whose Refresh reads again", () => {
+    const value = billing(
+      read({ status: { subscriptions: [sub()], features: { vendor_pro: ACCESS } } }),
+      {
+        returning: "return",
+      },
+    );
+    show(value);
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Changes made in Stripe can take a minute to show here.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expect(value.refresh).toHaveBeenCalledOnce();
+  });
+
+  it("draws no status region on a visit that is not a return", () => {
+    show(billing(read()));
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });
 

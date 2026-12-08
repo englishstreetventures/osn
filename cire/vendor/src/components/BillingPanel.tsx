@@ -5,6 +5,7 @@ import Loading from "@cire/ui/loading";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
+import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { Stat } from "@shared/ui/ui/stat";
 import {
@@ -106,7 +107,7 @@ function Standing(props: { state: BillingState; enforced: boolean }) {
     <p class="text-text text-ui-base leading-ui-normal">{children}</p>
   );
   const aside = (children: JSX.Element) => (
-    <p class="text-text-muted text-ui-sm leading-ui-normal">{children}</p>
+    <p class="text-text-muted text-ui-sm leading-ui-snug">{children}</p>
   );
   const offer = () => (
     <>
@@ -375,32 +376,50 @@ export default function BillingPanel(props: {
       <Show when={read() && state()}>
         {(s) => (
           <>
-            {/* Back from Stripe. */}
-            <Switch>
-              <Match when={props.billing.poll() === "polling"}>
-                <Loading label="Confirming your subscription…" />
-              </Match>
-              <Match when={props.billing.poll() === "processing"}>
-                <Notice tone="info">
-                  Stripe is still confirming your subscription. It can take a minute to show here.{" "}
-                  <NoticeAction onClick={() => props.billing.refresh()}>Check again</NoticeAction>
-                </Notice>
-              </Match>
-              <Match when={props.billing.poll() === "rate_limited"}>
-                <Notice tone="warn">
-                  Too many billing requests. Try again in a minute.{" "}
-                  <NoticeAction onClick={() => props.billing.refresh()}>Check again</NoticeAction>
-                </Notice>
-              </Match>
-              <Match when={props.billing.poll() === "active" && SUBSCRIBED.has(s().kind)}>
-                <Notice tone="success">You're subscribed to Vendor Pro.</Notice>
-              </Match>
-              <Match when={props.billing.returning() === "cancelled"}>
-                <Notice tone="info" size="sm">
-                  Checkout closed. Nothing was charged.
-                </Notice>
-              </Match>
-            </Switch>
+            {/* Back from Stripe. One polite live region, mounted for the
+                whole return, so each outcome replaces "Confirming…" inside it
+                and a screen reader announces whether the subscription took. */}
+            <Show when={props.billing.returning() !== null}>
+              {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- `<output>` means the result of a calculation and is form-associated; this is a region whose words change as Stripe answers. */}
+              <div role="status">
+                <Switch>
+                  <Match when={props.billing.poll() === "polling"}>
+                    <Loading label="Confirming your subscription…" />
+                  </Match>
+                  <Match when={props.billing.poll() === "processing"}>
+                    <Notice tone="info">
+                      Stripe is still confirming your subscription. It can take a minute to show
+                      here.{" "}
+                      <NoticeAction onClick={() => props.billing.refresh()}>
+                        Check again
+                      </NoticeAction>
+                    </Notice>
+                  </Match>
+                  <Match when={props.billing.poll() === "rate_limited"}>
+                    <Notice tone="warn">
+                      Too many billing requests. Try again in a minute.{" "}
+                      <NoticeAction onClick={() => props.billing.refresh()}>
+                        Check again
+                      </NoticeAction>
+                    </Notice>
+                  </Match>
+                  <Match when={props.billing.poll() === "active" && SUBSCRIBED.has(s().kind)}>
+                    <Notice tone="success">You're subscribed to Vendor Pro.</Notice>
+                  </Match>
+                  <Match when={props.billing.returning() === "cancelled"}>
+                    <Notice tone="info" size="sm">
+                      Checkout closed. Nothing was charged.
+                    </Notice>
+                  </Match>
+                  <Match when={props.billing.returning() === "return"}>
+                    <Notice tone="info" size="sm">
+                      Changes made in Stripe can take a minute to show here.{" "}
+                      <NoticeAction onClick={() => props.billing.refresh()}>Refresh</NoticeAction>
+                    </Notice>
+                  </Match>
+                </Switch>
+              </div>
+            </Show>
 
             <Show when={!confirming()}>
               <Standing state={s()} enforced={read()!.enforced} />
@@ -443,9 +462,12 @@ export default function BillingPanel(props: {
                 <Show
                   when={cards().length > 0}
                   fallback={
-                    <p class="text-text-muted text-ui-sm leading-ui-snug">
-                      No plan is on offer{currency() ? ` in ${currency()}` : ""} right now.
-                    </p>
+                    <EmptyState
+                      title="No plans on offer"
+                      description={
+                        currency() ? `None is on offer in ${currency()} right now.` : undefined
+                      }
+                    />
                   }
                 >
                   <ul
@@ -481,13 +503,6 @@ export default function BillingPanel(props: {
                   {message()}
                 </Notice>
               )}
-            </Show>
-
-            <Show when={props.billing.returning() === "return"}>
-              <p class="text-text-muted text-ui-sm leading-ui-snug">
-                Changes made in Stripe can take a minute to show here.{" "}
-                <NoticeAction onClick={() => props.billing.refresh()}>Refresh</NoticeAction>
-              </p>
             </Show>
 
             {/* Any subscription, held or past, means a billing account with invoices to see. */}

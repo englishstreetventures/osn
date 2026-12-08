@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from "@solidjs/testing-library";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -7,14 +7,16 @@ import "../../src/styles/global.css";
 /**
  * The billing view in a real engine, in every state it draws: free with the
  * gate enforced and not, trial, active, cancelling, past due, on hold, lapsed
- * and held to its past currency, still confirming after Checkout, and a member
- * who is not an admin — plus the listing view's past-due warning.
+ * and held to its past currency, given by Cire, no plan on offer, back from
+ * the Stripe portal, still confirming after Checkout, and a member who is not
+ * an admin — plus the listing view's past-due warning.
  *
  * Each picture is the whole dashboard, at a phone's width and a desktop's,
  * light and dark, written to `e2e-artifacts/cire-billing/vendor/` at the
  * repository root (gitignored). Each also measures what a picture can hide:
  * nothing wider than the screen, the plan cards side by side only where two
- * fit, and every action a pill.
+ * fit with the 6px corner of a nested box, and every action a pill. The clock
+ * is pinned, so a rerun on another day draws the same dates.
  */
 
 // What the billing read answers in the case being drawn.
@@ -56,7 +58,7 @@ vi.mock("../../src/lib/billing-store", async (importOriginal) => ({
 }));
 
 import VendorApp from "../../src/components/VendorApp";
-import type { BillingRead, BillingSubscription } from "../../src/lib/billing-store";
+import type { BillingPlan, BillingRead, BillingSubscription } from "../../src/lib/billing-store";
 import { setThemePreference } from "../../src/lib/preferences";
 import fixture from "../fixtures/billing-read.json";
 import { ORGS } from "../test-support/dashboard";
@@ -73,8 +75,18 @@ const shot = (name: string) => `../../../../e2e-artifacts/cire-billing/vendor/${
 
 const ORG = ORGS[0]!;
 
+// One instant for every run, so the dates the states print, and the pictures,
+// are the same on any day. The clock is pinned for `Date` alone: the timers
+// and animation frames the view's motion runs on keep running.
+const NOW = Date.parse("2026-12-08T09:00:00Z");
 const DAY = 24 * 60 * 60 * 1000;
-const inDays = (days: number) => new Date(Date.now() + days * DAY).toISOString();
+const inDays = (days: number) => new Date(NOW + days * DAY).toISOString();
+
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+});
+afterAll(() => vi.useRealTimers());
 
 const sub = (over: Partial<BillingSubscription> = {}): BillingSubscription => ({
   planId: "vendor_pro_monthly",
@@ -110,6 +122,11 @@ function answer(
     ...rest,
     status: { subscriptions: [], grants: [], features: { vendor_pro: NONE }, ...status },
   };
+}
+
+/** A plan Stripe holds no active price for: never offered. */
+function withdrawn(plan: BillingPlan): BillingPlan {
+  return { ...plan, available: false };
 }
 
 interface Case {
@@ -195,6 +212,33 @@ const CASES: Case[] = [
     }),
     shows: /one billing account holds one currency/,
     plans: true,
+  },
+  {
+    name: "granted",
+    read: answer({
+      status: {
+        grants: [{ featureId: "vendor_pro", expiresAt: inDays(40) }],
+        features: { vendor_pro: access({ reason: "grant", status: null, until: inDays(40) }) },
+      },
+    }),
+    shows: /Cire has given this organisation Vendor Pro until/,
+    plans: true,
+  },
+  {
+    name: "no-plans",
+    read: answer({ plans: fixture.plans.map(withdrawn) }),
+    shows: /No plans on offer/,
+    plans: false,
+  },
+  {
+    name: "portal-return",
+    read: answer({
+      status: { subscriptions: [sub()], features: { vendor_pro: access() } },
+    }),
+    at: "/?billing=return",
+    trip: true,
+    shows: /can take a minute to show here/,
+    plans: false,
   },
   {
     name: "still-processing",
@@ -303,6 +347,10 @@ describe("the vendor billing view, drawn", () => {
                   ? "column"
                   : "overlap";
           expect(layout).toBe(!state.plans ? "none" : viewport.width >= 1280 ? "row" : "column");
+          // Each plan card is a box nested in the billing card: the 6px corner.
+          for (const card of list ? within(list).getAllByRole("listitem") : []) {
+            expect(getComputedStyle(card).borderTopLeftRadius).toBe("6px");
+          }
 
           await page.viewport(viewport.width, document.documentElement.scrollHeight);
           await page.screenshot({ path: shot(`${state.name}-${viewport.name}-${theme}`) });
