@@ -6,6 +6,7 @@
 
 import Base
 import ./account.bend as Account
+import ./billing.bend as Billing
 import ./choices.bend as Choices
 import ./holds.bend as Holds
 import ./succession.bend as Succession
@@ -14,6 +15,7 @@ import ./SPEC.bend as Spec
 import ./LAWS.bend as Laws
 import ../../../../tools/bend/kit.bend as K
 import ./proof_account.bend as PA
+import ./proof_billing.bend as PB
 import ./proof_choices.bend as PC
 import ./proof_holds.bend as PH
 import ./proof_succession.bend as PE
@@ -73,6 +75,10 @@ def Laws.delete_answer_deletes(gone, ms):
 
 def Laws.passes_when_it_can(gone, ms, ans):
   PE.passes_eq(gone, ms, ans)
+
+def Laws.deleted_organisation_billing_forgotten(es):
+  PB.reach(es, Billing.init(), Unit{}, x => {Spec.billing_forgotten(x) == True{} : Bool},
+    x => w => K.to_eq(Spec.billing_forgotten(x), w))
 
 def Laws.sole_owner_blocks_deletion(acct, wid, w, os, ps):
   PD.sole_blocks(acct, wid, w, os, ps)

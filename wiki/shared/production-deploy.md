@@ -968,7 +968,7 @@ values, with the live endpoint and its ten events, is in
 
 Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the gate that sends an enquiry to a vendor without a subscription by email. cire-api holds no Stripe key for it; it asks the billing Worker over the `BILLING` service binding ([[billing-api]]). Production declares neither the binding nor the three flags, so production mounts no billing route and routes every enquiry as for a subscriber. The system, the order of the steps and what each waits on: [[cire-vendor-billing#Launch order]].
 
-**Before anything here:** the billing Worker exists in production ([[billing-api#Production]]), and [#2732](https://github.com/englishstreetventures/osn/issues/2732) has shipped, so deleting an organisation erases its billing. Production checkout stays off until it has.
+**Before anything here:** a musubi production release has deployed the billing Worker ([[billing-api#Production]]) and osn-api's `BILLING` binding to its `BillingErasure`, so deleting an organisation erases its billing ([[account-deletion#Organisation billing]]). Production checkout stays off until it has.
 
 **Then, each in its own release:**
 

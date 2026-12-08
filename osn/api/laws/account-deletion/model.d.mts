@@ -6,6 +6,16 @@
 export type List<T> = { $: "Nil" } | { $: "Con"; head: T; tail: List<T> };
 export type Maybe<T> = { $: "None" } | { $: "Some"; value: T };
 
+// billing.bend
+export type Org = { $: "Org"; live: boolean; billed: boolean; queued: boolean };
+export type Forget = { $: "Cleared" } | { $: "Kept" };
+export type BillingEv =
+  | { $: "Subscribe" }
+  | { $: "OwnerDeletes" }
+  | { $: "HardDelete"; gone: number; ms: List<Mem>; ans: Answer }
+  | { $: "Declines"; gone: number; ms: List<Mem> }
+  | { $: "Drain"; said: Forget };
+
 // choices.bend
 export type Heir = { $: "Nobody" } | { $: "Member" } | { $: "Admin" };
 export type OrgAct = { $: "OrgAct"; id: number; heir: Heir };
@@ -74,6 +84,8 @@ declare const model: {
   readonly "account:window": () => number;
   readonly "account:init": () => Acct;
   readonly "account:step": (s: Acct, e: AcctEv) => Acct;
+  readonly "billing:init": () => Org;
+  readonly "billing:step": (s: Org, e: BillingEv) => Org;
   readonly "holds:thirty_days": () => number;
   readonly "holds:start": (owner: number) => H;
   readonly "holds:step": (s: H, e: HoldEv) => H;

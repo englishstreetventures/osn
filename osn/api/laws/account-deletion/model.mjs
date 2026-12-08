@@ -643,6 +643,133 @@ function $account_run($0, $1) {
   }
 }
 
+function $succession_is_admin(_r_0) {
+  if (_r_0.$ === "Admin") {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+function $succession_first(_admins_0, _gone_0, _ms_0) {
+  if (_ms_0.$ === "Nil") {
+    return {$: "None"};
+  } else {
+    const _t_0 = _ms_0["head"];
+    const _p_0 = _t_0["profile"];
+    const _a_0 = _t_0["account"];
+    const _r_0 = _t_0["rank"];
+    const _rest_0 = _ms_0["tail"];
+    const _x_0 = $$Bool_not(_admins_0);
+    const _x_1 = $$succession_is_admin(_r_0);
+    return $Bool_pick($$Bool_and($$Bool_not($$Nat_is_eq(_a_0, _gone_0)), (_x_0 || _x_1)), {$: "Some", "value": _p_0}, $$succession_first(_admins_0, _gone_0, _rest_0));
+  }
+}
+
+function $succession_eligible(_q_0, _gone_0, _ms_0) {
+  if (_ms_0.$ === "Nil") {
+    return false;
+  } else {
+    const _t_0 = _ms_0["head"];
+    const _p_0 = _t_0["profile"];
+    const _a_0 = _t_0["account"];
+    const _rest_0 = _ms_0["tail"];
+    const _x_0 = $$Bool_and($$Nat_is_eq(_p_0, _q_0), $$Bool_not($$Nat_is_eq(_a_0, _gone_0)));
+    const _x_1 = $$succession_eligible(_q_0, _gone_0, _rest_0);
+    return (_x_0 || _x_1);
+  }
+}
+
+function $succession_or_else(_x_0, _y_0) {
+  if (_x_0.$ === "None") {
+    return _y_0;
+  } else {
+    const _v_0 = _x_0["value"];
+    return {$: "Some", "value": _v_0};
+  }
+}
+
+function $succession_best(_gone_0, _ms_0) {
+  const _admin_0 = $$succession_first(true, _gone_0, _ms_0);
+  const _member_0 = $$succession_first(false, _gone_0, _ms_0);
+  return $succession_or_else(_admin_0, _member_0);
+}
+
+function $succession_heir(_gone_0, _ms_0, _ans_0) {
+  if (_ans_0.$ === "Transfer") {
+    return $succession_best(_gone_0, _ms_0);
+  } else if (_ans_0.$ === "Named") {
+    const _q_0 = _ans_0["profile"];
+    return $Bool_pick($$succession_eligible(_q_0, _gone_0, _ms_0), {$: "Some", "value": _q_0}, $$succession_best(_gone_0, _ms_0));
+  } else if (_ans_0.$ === "Remove") {
+    return {$: "None"};
+  } else {
+    return $succession_best(_gone_0, _ms_0);
+  }
+}
+
+function $billing_init() {
+  return {$: "Org", "live": true, "billed": false, "queued": false};
+}
+
+function $billing_no_heir(_m_0) {
+  if (_m_0.$ === "None") {
+    return true;
+  } else {
+    return false;
+  }
+}
+
+function $billing_remove(_live_0, _billed_0, _queued_0, _del_0) {
+  const _x_0 = $$Bool_and(_live_0, _del_0);
+  return {$: "Org", "live": $$Bool_and(_live_0, $$Bool_not(_del_0)), "billed": _billed_0, "queued": (_x_0 || _queued_0)};
+}
+
+function $billing_step(_s_0, _e_0) {
+  const _live_0 = _s_0["live"];
+  const _billed_0 = _s_0["billed"];
+  const _queued_0 = _s_0["queued"];
+  if (_e_0.$ === "Subscribe") {
+    return {$: "Org", "live": _live_0, "billed": (_live_0 || _billed_0), "queued": _queued_0};
+  } else if (_e_0.$ === "OwnerDeletes") {
+    return $billing_remove(_live_0, _billed_0, _queued_0, true);
+  } else if (_e_0.$ === "HardDelete") {
+    const _gone_0 = _e_0["gone"];
+    const _ms_0 = _e_0["ms"];
+    const _ans_0 = _e_0["ans"];
+    return $billing_remove(_live_0, _billed_0, _queued_0, $$billing_no_heir($$succession_heir(_gone_0, _ms_0, _ans_0)));
+  } else if (_e_0.$ === "Declines") {
+    const _gone_1 = _e_0["gone"];
+    const _ms_1 = _e_0["ms"];
+    return $billing_remove(_live_0, _billed_0, _queued_0, $$billing_no_heir($$succession_heir(_gone_1, _ms_1, {$: "Transfer"})));
+  } else {
+    const _t_0 = _e_0["said"];
+    if (_t_0.$ === "Cleared") {
+      return $Bool_pick($$Bool_and($$Bool_not(_live_0), _queued_0), {$: "Org", "live": _live_0, "billed": false, "queued": false}, {$: "Org", "live": _live_0, "billed": _billed_0, "queued": _queued_0});
+    } else {
+      return {$: "Org", "live": _live_0, "billed": _billed_0, "queued": _queued_0};
+    }
+  }
+}
+
+function $billing_run($0, $1) {
+  for (;;) {
+    {
+      const _es_0 = $0;
+      const _s_0 = $1;
+      if (_es_0.$ === "Nil") {
+        return _s_0;
+      } else {
+        const _e_0 = _es_0["head"];
+        const _rest_0 = _es_0["tail"];
+        $0 = _rest_0;
+        $1 = $$billing_step(_s_0, _e_0);
+        continue;
+      }
+    }
+  }
+}
+
 function $holds_thirty_days() {
   return (2592000 );
 }
@@ -736,71 +863,6 @@ function $holds_run($0, $1) {
   }
 }
 
-function $succession_is_admin(_r_0) {
-  if (_r_0.$ === "Admin") {
-    return true;
-  } else {
-    return false;
-  }
-}
-
-function $succession_first(_admins_0, _gone_0, _ms_0) {
-  if (_ms_0.$ === "Nil") {
-    return {$: "None"};
-  } else {
-    const _t_0 = _ms_0["head"];
-    const _p_0 = _t_0["profile"];
-    const _a_0 = _t_0["account"];
-    const _r_0 = _t_0["rank"];
-    const _rest_0 = _ms_0["tail"];
-    const _x_0 = $$Bool_not(_admins_0);
-    const _x_1 = $$succession_is_admin(_r_0);
-    return $Bool_pick($$Bool_and($$Bool_not($$Nat_is_eq(_a_0, _gone_0)), (_x_0 || _x_1)), {$: "Some", "value": _p_0}, $$succession_first(_admins_0, _gone_0, _rest_0));
-  }
-}
-
-function $succession_eligible(_q_0, _gone_0, _ms_0) {
-  if (_ms_0.$ === "Nil") {
-    return false;
-  } else {
-    const _t_0 = _ms_0["head"];
-    const _p_0 = _t_0["profile"];
-    const _a_0 = _t_0["account"];
-    const _rest_0 = _ms_0["tail"];
-    const _x_0 = $$Bool_and($$Nat_is_eq(_p_0, _q_0), $$Bool_not($$Nat_is_eq(_a_0, _gone_0)));
-    const _x_1 = $$succession_eligible(_q_0, _gone_0, _rest_0);
-    return (_x_0 || _x_1);
-  }
-}
-
-function $succession_or_else(_x_0, _y_0) {
-  if (_x_0.$ === "None") {
-    return _y_0;
-  } else {
-    const _v_0 = _x_0["value"];
-    return {$: "Some", "value": _v_0};
-  }
-}
-
-function $succession_best(_gone_0, _ms_0) {
-  const _admin_0 = $$succession_first(true, _gone_0, _ms_0);
-  const _member_0 = $$succession_first(false, _gone_0, _ms_0);
-  return $succession_or_else(_admin_0, _member_0);
-}
-
-function $succession_heir(_gone_0, _ms_0, _ans_0) {
-  if (_ans_0.$ === "Transfer") {
-    return $succession_best(_gone_0, _ms_0);
-  } else if (_ans_0.$ === "Named") {
-    const _q_0 = _ans_0["profile"];
-    return $Bool_pick($$succession_eligible(_q_0, _gone_0, _ms_0), {$: "Some", "value": _q_0}, $$succession_best(_gone_0, _ms_0));
-  } else if (_ans_0.$ === "Remove") {
-    return {$: "None"};
-  } else {
-    return $succession_best(_gone_0, _ms_0);
-  }
-}
-
 function $Nat_is_eq(_a_0, _b_0) {
   return $Cmp_is_eq(cmp_new(_a_0, _b_0));
 }
@@ -883,16 +945,19 @@ const $$account_finish = $account_finish;
 const $$Nat_is_le = $Nat_is_le;
 const $$account_finished = $account_finished;
 const $$account_step = $account_step;
+const $$succession_is_admin = $succession_is_admin;
+const $$succession_first = $succession_first;
+const $$succession_eligible = $succession_eligible;
+const $$succession_best = $succession_best;
+const $$succession_heir = $succession_heir;
+const $$billing_no_heir = $billing_no_heir;
+const $$billing_step = $billing_step;
 const $$holds_owned_by = $holds_owned_by;
 const $$holds_held_for = $holds_held_for;
 const $$holds_unowned = $holds_unowned;
 const $$holds_thirty_days = $holds_thirty_days;
 const $$holds_live = $holds_live;
-const $$holds_step = $holds_step;
-const $$succession_is_admin = $succession_is_admin;
-const $$succession_first = $succession_first;
-const $$succession_eligible = $succession_eligible;
-const $$succession_best = $succession_best;export default {
+const $$holds_step = $holds_step;export default {
   "choices:delete_choice": run_lib(() => run_loop($choices_delete_choice()), 0),
   "choices:is_ok": run_lib((a0) => run_loop($choices_is_ok(a0)), 1),
   "choices:has_nat": run_lib((a0,a1) => run_loop($choices_has_nat(nat_in(a0),a1)), 2),
@@ -932,6 +997,17 @@ const $$succession_best = $succession_best;export default {
   "account:sweep": run_lib((a0,a1,a2,a3,a4,a5,a6,a7,a8) => run_loop($account_sweep(nat_in(a0),nat_in(a1),nat_in(a2),a3,a4,a5,a6,a7,nat_in(a8))), 9),
   "account:step": run_lib((a0,a1) => run_loop($account_step(a0,a1)), 2),
   "account:run": run_lib((a0,a1) => run_loop($account_run(a0,a1)), 2),
+  "succession:is_admin": run_lib((a0) => run_loop($succession_is_admin(a0)), 1),
+  "succession:first": run_lib((a0,a1,a2) => run_loop($succession_first(a0,nat_in(a1),a2)), 3),
+  "succession:eligible": run_lib((a0,a1,a2) => run_loop($succession_eligible(nat_in(a0),nat_in(a1),a2)), 3),
+  "succession:or_else": run_lib((a0,a1) => run_loop($succession_or_else(a0,a1)), 2),
+  "succession:best": run_lib((a0,a1) => run_loop($succession_best(nat_in(a0),a1)), 2),
+  "succession:heir": run_lib((a0,a1,a2) => run_loop($succession_heir(nat_in(a0),a1,a2)), 3),
+  "billing:init": run_lib(() => run_loop($billing_init()), 0),
+  "billing:no_heir": run_lib((a0) => run_loop($billing_no_heir(a0)), 1),
+  "billing:remove": run_lib((a0,a1,a2,a3) => run_loop($billing_remove(a0,a1,a2,a3)), 4),
+  "billing:step": run_lib((a0,a1) => run_loop($billing_step(a0,a1)), 2),
+  "billing:run": run_lib((a0,a1) => run_loop($billing_run(a0,a1)), 2),
   "holds:thirty_days": run_lib(() => run_loop($holds_thirty_days()), 0),
   "holds:live": run_lib((a0,a1) => run_loop($holds_live(a0,nat_in(a1))), 2),
   "holds:owned_by": run_lib((a0,a1) => run_loop($holds_owned_by(a0,nat_in(a1))), 2),
@@ -940,10 +1016,4 @@ const $$succession_best = $succession_best;export default {
   "holds:start": run_lib((a0) => run_loop($holds_start(nat_in(a0))), 1),
   "holds:step": run_lib((a0,a1) => run_loop($holds_step(a0,a1)), 2),
   "holds:run": run_lib((a0,a1) => run_loop($holds_run(a0,a1)), 2),
-  "succession:is_admin": run_lib((a0) => run_loop($succession_is_admin(a0)), 1),
-  "succession:first": run_lib((a0,a1,a2) => run_loop($succession_first(a0,nat_in(a1),a2)), 3),
-  "succession:eligible": run_lib((a0,a1,a2) => run_loop($succession_eligible(nat_in(a0),nat_in(a1),a2)), 3),
-  "succession:or_else": run_lib((a0,a1) => run_loop($succession_or_else(a0,a1)), 2),
-  "succession:best": run_lib((a0,a1) => run_loop($succession_best(nat_in(a0),a1)), 2),
-  "succession:heir": run_lib((a0,a1,a2) => run_loop($succession_heir(nat_in(a0),a1,a2)), 3),
 };

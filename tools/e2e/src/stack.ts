@@ -235,6 +235,9 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         // owns cire's sample wedding, and is sent back to the portal after.
         DEV_LOGIN_SECRET,
         DEV_LOGIN_RETURN_ORIGINS: ORIGINS.cireHost,
+        // A deleted organisation's billing forget goes to the billing
+        // stand-in (`src/billing.ts`), as the Worker's goes over `BILLING`.
+        BILLING_HTTP_URL: ORIGINS.billing,
         // Sign out everywhere else, revoking cire's connection and an
         // account's deletion end its cire organiser sessions through this
         // cire-api, and the deletion's preview and erasure reach it here.

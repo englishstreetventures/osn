@@ -6,8 +6,9 @@
  * DELETE is held), open an organisation the owner does not belong to from the
  * search box and find none of its actions offered, delete the first
  * organisation through its sheet, with no browser dialog asked on the way,
- * follow the stale link back to it, and follow a link whose handle the API
- * refuses.
+ * see osn-api send the billing stand-in (`src/billing.ts`) the forget of its
+ * billing and leave none queued, follow the stale link back to it, and follow
+ * a link whose handle the API refuses.
  *
  * The organisation routes address both the organisation and the member by
  * handle and answer flat member rows with no profile id, so this is the flow
@@ -43,7 +44,7 @@ import { join } from "node:path";
 
 import type { Page } from "@playwright/test";
 
-import { DB_FILES, MUSUBI_ORG, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
+import { billingRef, DB_FILES, MUSUBI_ORG, ORIGINS, SCREENSHOT_DIR } from "../../src/config";
 import { watchPlaceholders } from "../support/draw-watch";
 import {
   expect,
@@ -87,6 +88,26 @@ async function hold(page: Page, url: string): Promise<() => void> {
     await route.continue();
   });
   return release;
+}
+
+/** The references the billing stand-in has been sent `forget` for, oldest first. */
+async function forgottenRefs(): Promise<string[]> {
+  const calls = (await (await fetch(`${ORIGINS.billing}/__e2e/billing/calls`)).json()) as Array<{
+    method: string;
+    ref: string;
+  }>;
+  return calls.filter((call) => call.method === "forget").map((call) => call.ref);
+}
+
+/** Billing forgets still queued for the organisation `orgId`, read from osn-api's database. */
+function queuedForgets(orgId: string): number {
+  return (
+    queryOne<{ n: number }>(
+      DB_FILES.osn,
+      "SELECT count(*) AS n FROM organisation_billing_forgets WHERE organisation_id = ?",
+      orgId,
+    )?.n ?? -1
+  );
 }
 
 /** Members `org` has, read from osn-api's database. */
@@ -570,6 +591,12 @@ test("musubi-org-detail", async ({ page, flow }) => {
   );
   flow.check("no stale roster refusal while the roster loads", 0, staleRefusals);
 
+  const orgId =
+    queryOne<{ id: string }>(
+      DB_FILES.osn,
+      "SELECT id FROM organisations WHERE handle = ?",
+      org.handle,
+    )?.id ?? "";
   await flow.step("delete the organisation", async () => {
     await page.getByRole("button", { name: "Delete", exact: true }).click();
     // The app's own dialog asks first, and its Delete commits.
@@ -588,6 +615,18 @@ test("musubi-org-detail", async ({ page, flow }) => {
       org.handle,
     )?.n ?? -1,
   );
+  // The delete route sends the forget in the background once it has
+  // answered; the stack's sweep, every 2 s, sends any it left.
+  const forget = await flow.step("osn-api forgets the organisation's billing", async () => {
+    await expect.poll(async () => (await forgottenRefs()).includes(billingRef(orgId))).toBe(true);
+    await expect.poll(() => queuedForgets(orgId)).toBe(0);
+    return {
+      sent: (await forgottenRefs()).includes(billingRef(orgId)),
+      queued: queuedForgets(orgId),
+    };
+  });
+  flow.check("billing forget sent for the deleted organisation", true, forget.sent);
+  flow.check("no billing forget left queued for it", 0, forget.queued);
   flow.check(
     "remove and delete asked in the app's sheets, no browser dialog",
     "",

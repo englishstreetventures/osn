@@ -39,14 +39,15 @@ table; they ask the Worker over a Cloudflare service binding.
 | Host | `billing.musubi.<DEV_DOMAIN>` on dev, `billing.musubi.social` on production (`hosts.billingApi`) |
 | Database | `billing-db-dev`, `billing-db-prod` on production; logical id `BillingDb`, the four `billing_*` tables |
 | Stack | `musubi/infra`, logical id `BillingApi` on every stage |
-| Entry | [`src/entry.ts`](../../musubi/billing-api/src/entry.ts): the handler and `BillingService` |
+| Entry | [`src/entry.ts`](../../musubi/billing-api/src/entry.ts): the handler, `BillingService`, and `BillingErasure`, which serves `forget` alone |
 
 ## The calls
 
 A product binds `BillingService` with `serviceBinding(BILLING_SERVICE)` from
-`@shared/infra`. Every call takes the customer reference the product derived
-itself; the Worker does no user authentication. The product checks the person
-first (OSN sign-in, admin of the organisation).
+`@shared/infra`. osn-api binds `BillingErasure`, which serves `forget` and
+nothing else ([[#Consumers]]). Every call takes the customer reference the
+caller derived itself; the Worker does no user authentication. The product
+checks the person first (OSN sign-in, admin of the organisation).
 
 | Call | Reads or writes | Answers |
 |---|---|---|
@@ -91,6 +92,14 @@ deployed `BillingApi`. cire-api builds each reference from its
 vendor billing routes and the enquiry gate — is in
 [[cire-vendor-billing]].
 
+**OSN.** osn-api binds `BillingErasure` as `BILLING` on dev and on production,
+in the musubi stack itself (`BILLING_ERASURE` in
+[`shared/infra/src/service-binding.ts`](../../shared/infra/src/service-binding.ts)),
+and calls `forget` alone, for each organisation it deletes
+([[account-deletion#Organisation billing]]). It builds the reference the way
+cire-api does, from its own `OSN_ISSUER_URL`'s origin, which must be the one
+cire-api reads, and bounds each call at 10 seconds.
+
 ## Erasure
 
 `forget(ref)` finishes the erasure on both sides, since only this Worker holds
@@ -102,8 +111,9 @@ hold counts as deleted. When Stripe fails, `forget` answers `unavailable` and
 every row stays, so the product's retry finds the Stripe customer again and
 finishes. A checkout that records a Stripe customer while the erasure runs
 makes the batch delete nothing, and the erasure goes round to delete that
-customer too. The product calls `forget` from its organisation-deletion path
-and retries until it answers `ok: true`; it holds no Stripe id and deletes
+customer too. osn-api calls `forget` for every organisation it deletes and
+calls again until it answers `ok: true`
+([[account-deletion#Organisation billing]]); it holds no Stripe id and deletes
 nothing at Stripe itself.
 
 ## Customer references
@@ -221,7 +231,9 @@ production account, and `PRODUCTION_ADOPTIONS` names them
 ([[infrastructure-as-code#Production API Workers and storage]]). The Worker is
 `BillingApi` in stack `musubi`, with entrypoint `BillingService`, on every
 stage: the id `BILLING_SERVICE` names, so a product's production stack binds it
-with the same `serviceBinding(BILLING_SERVICE)` it uses on dev. That binding
+with the same `serviceBinding(BILLING_SERVICE)` it uses on dev. osn-api's
+`BILLING` binds its other entrypoint, `BillingErasure`, from inside the same
+stack, which deploys `BillingApi` before osn-api. That binding
 resolves from the musubi stack's production state, which the deploy writes, so
 a product's production stack cannot bind the Worker before a release has
 deployed it; until then its plan stops. It does not wait for the
@@ -307,6 +319,6 @@ englishstreetventures/osn#2731 for INR) and happens before checkout turns on:
 
 A D1 Time Travel restore undoes every `forget` made after the restore point, and
 nothing outside the database records one, so no step applies them again
-([[backup-dr]]). englishstreetventures/osn#2733 adds the record and its replay;
-production checkout waits for it, and for englishstreetventures/osn#2732, which
-makes osn-api call `forget` when an organisation is deleted.
+([[backup-dr]]): osn-api deletes its queued forget once the Worker answers
+`ok: true`, so it holds nothing to send again. englishstreetventures/osn#2733
+adds the record and its replay; production checkout waits for it.
