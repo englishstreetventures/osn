@@ -629,6 +629,26 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     },
   );
 
+  it.each([["true"], [1], [null]] as const)(
+    "refuses a confirmation that is not a boolean (%p) with 400, writing and sending nothing",
+    async (shown) => {
+      const { app, db, email } = gated(withAddress);
+      const res = await req(app, enquiriesPath, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({
+          directoryVendorId: DV_CLAIMED,
+          category: "photography",
+          message: "Are you free on our date?",
+          repliesByEmailShown: shown,
+        }),
+      });
+      expect(res.status).toBe(400);
+      expect(db.select().from(vendorEnquiries).all()).toEqual([]);
+      expect(email.recorded()).toEqual([]);
+    },
+  );
+
   it("answers a stored email enquiry opened again without the confirmation, sending nothing more", async () => {
     const { app, email } = gated(withAddress);
     const first = await open(app);
