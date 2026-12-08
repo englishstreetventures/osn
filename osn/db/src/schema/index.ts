@@ -870,6 +870,22 @@ export const deletionJobs = sqliteTable(
      * the rest.
      */
     fanoutFailedAt: integer("fanout_failed_at"),
+    /**
+     * The hold a replay of the deletion records after a database restore put
+     * on this job: a random 32-hex key naming the hold in the operator's list.
+     * While it is set, neither deletion sweep reads or claims the job, so a job
+     * whose withdrawal the restore may have undone is never purged until the
+     * operator releases it, by this key (`services/deletion-replay.ts`). NULL:
+     * no hold. A cancel or the hard delete removes the row, and the hold with it.
+     */
+    replayHold: text("replay_hold"),
+    /**
+     * Unix milliseconds: the restore point of the replay that last put a hold
+     * on this job or wrote it from a record. A rerun of the same replay leaves
+     * such a job alone, held or released; a replay of a later restore holds it
+     * again. NULL on a job no replay has touched.
+     */
+    replaySince: integer("replay_since"),
   },
   (t) => [
     // Sweeper scan: rows ready for hard-delete.
@@ -890,8 +906,8 @@ export const arcOutboundKeys = sqliteTable(
   "arc_outbound_keys",
   {
     /**
-     * The key id, `<uuid>.<expiry>` and one or two MACs
-     * (`@shared/crypto/arc-kid`), as the token header carries it.
+     * The key id, `<uuid>.<expiry>` and, when osn-api holds a kid secret,
+     * its MAC (`@shared/crypto/arc-kid`), as the token header carries it.
      */
     keyId: text("key_id").primaryKey(),
     /** The public key, as a JWK JSON string. */

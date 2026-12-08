@@ -1,5 +1,33 @@
 # @pulse/db
 
+## 0.20.35
+
+### Patch Changes
+
+- d312452: pulse-api's Worker keeps both of its outbound ARC keys, the graph bridge's and the leave-app key, registered with osn-api from the requests each isolate serves. A new isolate holds each request until both keys register or 3 seconds pass; each registration runs under the starting request's `waitUntil` to its 10-second timeout; a failed one is logged and sent again on the next request; and a key that still signs is replaced after the answer. `wrangler.toml` sets `nodejs_compat_populate_process_env`, so the Worker can read `INTERNAL_SERVICE_SECRET`. Both keys share one key-life rule, and local development now also needs `NODE_ENV` other than `production`. Calls to osn-api go only to an `https:` origin, or to `http:` on `localhost`, `127.0.0.1` or `[::1]` in local development. `@pulse/db` reads its bun:sqlite path only when the layer is built, so the Worker bundle starts on workerd.
+
+## 0.20.34
+
+### Patch Changes
+
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+
+## 0.20.33
+
+### Patch Changes
+
+- bffe977: Restoring a Pulse leave now tells osn-api the account is back, so its Pulse enrolment opens again. Leaves, restores and onboarding write the account's one row in the new `pulse_enrollment_notices` table, in the batch of the change; the latest ask replaces the last, so a stale leave can no longer land after a restore's join. Each ask is sent at once, and every send reads the row just before calling osn-api; the enrolment calls abort their request after 10 seconds. An ask settles only when osn-api answers a call made 15 minutes or more after it, which the six-hourly sweep makes, so onboarding's join now gets retries too. When the row turns to the other state during a call, its ask is sent once more after that ask's own call has had its timeout. A leave ask goes with the account's last leave job, and one the hard delete's own statement deleted before it settled counts as `abandoned` on the new `pulse.enrollment.notice.outcome` counter, which replaces `pulse.account.deletion.enrollment_notify` and `pulse.onboarding.enrollment_notify`. A notice sweep that cannot read its asks is logged, and the hard delete runs anyway. `pulse_deletion_jobs.enrollment_notify_done_at` is dropped. `POST /account/restore` still answers only `{ cancelled }`, and answers `cancelled: false` when the hard delete or the deadline took the job first. Completing onboarding for an account Pulse has erased stores nothing and answers 401. The account export carries the account's notice as a `pulse.enrolment` section (`state`, `requestedAt`, `sentAt`, no id), which osn-api's export header now lists. `@shared/db-utils` adds `commitBatchResults`, which commits like `commitBatch` and answers each statement's result. The `pulse-event-rsvp` E2E flow checks that onboarding and a restore each open the account's enrolment at osn-api.
+- Updated dependencies [bffe977]
+  - @shared/db-utils@0.14.1
+
+## 0.20.32
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+
 ## 0.20.31
 
 ### Patch Changes

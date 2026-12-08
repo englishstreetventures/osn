@@ -1,5 +1,11 @@
 # @shared/coordination
 
+## 0.1.7
+
+### Patch Changes
+
+- 97a6ea2: Widen the D1 store test's timer margins to 300 ms.
+
 ## 0.1.6
 
 ### Patch Changes

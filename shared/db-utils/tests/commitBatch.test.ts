@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { commitBatch } from "../src/index";
+import { commitBatch, commitBatchResults } from "../src/index";
 
 // `commitBatch` sends the statements as one `db.batch([...])` when the driver
 // has one (D1), runs them one at a time in the order given when it does not
@@ -64,5 +64,39 @@ describe("commitBatch", () => {
     await commitBatch(db, stmts);
 
     expect(log).toEqual(["start 1", "end 1", "start 2", "end 2", "start 3", "end 3"]);
+  });
+});
+
+// `commitBatchResults` commits the same way and hands back what each statement
+// answered, in statement order: D1's batch results as the driver gives them,
+// or each awaited result on bun:sqlite.
+describe("commitBatchResults", () => {
+  it("answers an empty list for an empty statement set (never calls batch)", async () => {
+    const batch = vi.fn();
+    expect(await commitBatchResults({ batch } as unknown as AnyDb, [])).toEqual([]);
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it("answers the single db.batch([...])'s results when batch exists (D1 path)", async () => {
+    const results = [{ meta: { changes: 1 } }, [{ id: "row_1" }]];
+    const batch = vi.fn().mockResolvedValue(results);
+    const stmts = ["a", "b"] as unknown as Statements;
+
+    expect(await commitBatchResults({ batch } as unknown as AnyDb, stmts)).toBe(results);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(batch).toHaveBeenCalledWith(stmts);
+  });
+
+  it("runs each statement after the one before it and answers each result in order (bun:sqlite path)", async () => {
+    const log: string[] = [];
+    const stmts = [1, 2, 3].map((n) => lazyStatement(n, log)) as unknown as Statements;
+    const answered = [Promise.resolve([{ id: "a" }]), Promise.resolve({ changes: 0 })];
+
+    expect(await commitBatchResults({} as AnyDb, stmts)).toEqual([undefined, undefined, undefined]);
+    expect(log).toEqual(["start 1", "end 1", "start 2", "end 2", "start 3", "end 3"]);
+    expect(await commitBatchResults({} as AnyDb, answered as unknown as Statements)).toEqual([
+      [{ id: "a" }],
+      { changes: 0 },
+    ]);
   });
 });

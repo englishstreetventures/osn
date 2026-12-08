@@ -9,15 +9,13 @@
  * already pins for organiser access tokens.
  *
  * Before it fetches, cire-api checks the kid's MAC under `OSN_ARC_KID_SECRET`,
- * the secret osn-api keys one of its kid MACs with for that alone, and refuses
- * a kid with no MAC that verifies under it (`@shared/crypto/arc-kid`). Without
- * that secret, or with one shorter than 32 characters, it checks no MAC and
- * asks osn-api for the kid as it came; osn-api checks the MACs itself, so a
- * made-up kid costs it no read of the database beyond a budgeted one. It
- * never holds `INTERNAL_SERVICE_SECRET`, which keys osn-api's other kid MAC
- * and is the bearer of service-key registration on osn-api and zap-api, so it
- * never accepts a kid on that MAC alone. A token is authenticated by its
- * signature.
+ * the secret osn-api keys its kid MAC with for that alone, and refuses a kid
+ * with no MAC that verifies under it (`@shared/crypto/arc-kid`). Without that
+ * secret, or with one shorter than 32 characters, it checks no MAC and asks
+ * osn-api for the kid as it came; osn-api checks the MAC itself, so a made-up
+ * kid costs it no read of the database beyond a budgeted one. It never holds
+ * `INTERNAL_SERVICE_SECRET`, the bearer of service-key registration on
+ * osn-api and zap-api. A token is authenticated by its signature.
  */
 import { verifyOsnArcToken } from "@shared/osn-auth-client/arc";
 
@@ -53,7 +51,7 @@ export async function osnArcAdmits(
 ): Promise<boolean> {
   const verdict = await verifyOsnArcToken(
     authorization ?? undefined,
-    { osnIssuer, kidSecret, serviceSecret: undefined },
+    { osnIssuer, kidSecret },
     { audience: CIRE_ARC_AUDIENCE, scope, allowedScopes: PERMITTED },
   );
   return verdict.ok;

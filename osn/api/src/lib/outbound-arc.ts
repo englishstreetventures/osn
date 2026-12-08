@@ -8,10 +8,8 @@
  * verify osn-api's tokens against that set (`@shared/osn-auth-client/arc`), so
  * a key written by any isolate verifies at any app isolate, with no
  * registration call to each app. The kid carries the key's expiry and an HMAC
- * under a key derived from `OSN_ARC_KID_SECRET`, and another under one derived
- * from `INTERNAL_SERVICE_SECRET` while apps that hold only that one remain
- * (`@shared/crypto/arc-kid`), so an app holding either refuses a made-up kid
- * before it fetches the set.
+ * under a key derived from `OSN_ARC_KID_SECRET` (`@shared/crypto/arc-kid`), so
+ * an app holding that secret refuses a made-up kid before it fetches the set.
  *
  * The Worker writes the isolate's key after the isolate's first request,
  * whatever the route, and its replacement after the first request once that
@@ -78,26 +76,16 @@ const SERVED_CHECK_REUSE_MS = 30_000;
 const BOUND_WARNING_INTERVAL_MS = 60_000;
 
 /**
- * What signing needs from the deployment: the secrets each kid's MACs are
- * keyed from, `OSN_ARC_KID_SECRET` and `INTERNAL_SERVICE_SECRET`. The service
- * secret is unset only on a local run; a value of either shorter than 32
- * characters keys no MAC (`@shared/crypto/arc-kid`).
+ * What signing needs from the deployment: `OSN_ARC_KID_SECRET`, which keys
+ * each kid's MAC. A deployed tier refuses to boot without one of at least 32
+ * characters (`deletionAppsConfig`); on a local run it may be unset, or
+ * shorter, and then keys no MAC (`@shared/crypto/arc-kid`).
  */
 export type OutboundArcConfig = ArcKidSecrets;
 
-/** The names of the secrets in `config` that are set but too short to key a MAC. */
-function tooShortToKey(
-  config: OutboundArcConfig,
-): ("OSN_ARC_KID_SECRET" | "INTERNAL_SERVICE_SECRET")[] {
-  const names: ("OSN_ARC_KID_SECRET" | "INTERNAL_SERVICE_SECRET")[] = [];
-  if (config.kidSecret !== undefined && !arcKidMacSecret(config.kidSecret)) {
-    names.push("OSN_ARC_KID_SECRET");
-  }
-  if (config.serviceSecret !== undefined && !arcKidMacSecret(config.serviceSecret)) {
-    names.push("INTERNAL_SERVICE_SECRET");
-  }
-  return names;
-}
+/** Whether `config` holds a kid secret that is set but too short to key a MAC. */
+const kidSecretTooShort = (config: OutboundArcConfig): boolean =>
+  config.kidSecret !== undefined && arcKidMacSecret(config.kidSecret) === undefined;
 
 /** Writing the key's public half failed; nothing may be signed with it yet. */
 export class OutboundKeyPublishError extends Data.TaggedError("OutboundKeyPublishError")<{
@@ -238,23 +226,11 @@ const publishState = (
       current.publishing = write;
       publishing = write;
     }
-    if (writesNow) {
-      for (const secret of tooShortToKey(config)) {
-        yield* Effect.logWarning(
-          "osn.arc outbound key id carries no MAC under a secret too short to key one",
-          { secret },
-        );
-      }
-      if (
-        arcKidMacSecret(config.kidSecret) !== undefined &&
-        config.kidSecret === config.serviceSecret
-      ) {
-        // The kid secret goes to cire-api, which must never hold the service
-        // secret; @shared/crypto/arc-kid ignores a kid secret equal to it.
-        yield* Effect.logWarning(
-          "osn.arc OSN_ARC_KID_SECRET equals INTERNAL_SERVICE_SECRET; key ids carry no MAC under it",
-        );
-      }
+    if (writesNow && kidSecretTooShort(config)) {
+      yield* Effect.logWarning(
+        "osn.arc outbound key id carries no MAC under a secret too short to key one",
+        { secret: "OSN_ARC_KID_SECRET" },
+      );
     }
     const pending = publishing;
     return yield* Effect.tryPromise({

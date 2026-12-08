@@ -79,6 +79,7 @@ const EXPORT_SECTIONS = [
   "pulse.rsvps",
   "pulse.events_hosted",
   "pulse.close_friends",
+  "pulse.enrolment",
   "zap.chats",
   "cire.weddings",
 ] as const;

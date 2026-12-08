@@ -42,8 +42,8 @@ last-reviewed: 2026-12-08
 
 | Dependency | Used by | NOT used by |
 |---|---|---|
-| **Cloudflare Workers** | `osn-api`, **cire-api**, `zap-api`, `cire-invites` (guest SSR), and the site Workers the production stacks deploy: `musubi-landing`, `cire-vendor`, `cire-host`, `cire-landing`, `osn-social` | — |
-| **Cloudflare D1** | `osn-db-prod` (osn-api), `cire-db` (cire-api) | — |
+| **Cloudflare Workers** | `osn-api`, **cire-api**, `zap-api`, `billing-api` (vendor billing, its `*/15 * * * *` cron), `cire-invites` (guest SSR), and the site Workers the production stacks deploy: `musubi-landing`, `cire-vendor`, `cire-host`, `cire-landing`, `osn-social` | — |
+| **Cloudflare D1** | `osn-db-prod` (osn-api), `billing-db-prod` (billing-api), `cire-db` (cire-api), `zap-db-prod` (zap-api) | — |
 | **Cloudflare Pages** | nothing: every production site is a Worker | the Workers |
 | **Cloudflare Rate Limiting binding** (Workers, not WAF) | **cire-api** `CLAIM_RATE_LIMITER` (the pre-auth `/api/claim` edge limiter) and the other bindings in its `wrangler.toml`; **osn-api**'s one-minute limiters, `RL_AUTH_IP_*` and `RL_USER_*` ([[rate-limiting]]) | — |
 | **Cloudflare Durable Objects** | **cire-api** `REALTIME_HUB` (`TopicHub`, realtime push — [[realtime]]); **osn-api** `COORDINATION` (`CoordinationStore`, the limiters longer than a minute, ceremonies, single-use claims and lockouts — [[coordination-store]]) | zap-api |
@@ -77,7 +77,7 @@ is on Workers Paid (see Upgrade path below).
 | WebSocket connections | each connection to a Worker is **one request**; messages over it are **not** requests |
 | Cron Triggers | **5 / account** (Workers Paid: 1,000 / account) |
 
-**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and billing-api's `*/15 * * * *` ([[billing-api#Cron]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares the first three of its 1,000; it runs no billing Worker yet. A sixth trigger on dev is refused at deploy.
+**Cron Triggers.** Each expression in a Worker's `crons` list is one trigger, and the allowance is per account. The dev account holds four: osn-api's `0 */6 * * *`, cire-api's `0 4 * * *` and `30 4 * * *` (the daily run, and the retired Stripe account hand-back alone on its own invocation, [[cire-registry#Retiring an account]]), and billing-api's `*/15 * * * *` ([[billing-api#Cron]]). osn-api's `[env.staging]` cron would take a fifth if a staging Worker were ever deployed there. The production account, on Workers Paid, declares all four of its 1,000. A sixth trigger on dev is refused at deploy.
 
 *Measured 2026-11-27 — dev account, before cire-api's second trigger: `GET /accounts/<dev account>/workers/scripts`, then `GET …/workers/scripts/<name>/schedules` for each Worker: `cire-api-dev ["0 4 * * *"]`, `osn-api-dev ["0 */6 * * *"]`, none on the other nine. Production not read; its count is the stacks' declarations.*
 
@@ -197,7 +197,7 @@ Over about an hour of one organiser checklist tab on `host.dev.cireweddings.com`
 
 ## Cloudflare D1
 
-**Source:** [d1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [limits](https://developers.cloudflare.com/d1/platform/limits/) — re-verify. Applies per account. Production: `osn-db-prod`, `cire-db`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`. Dev: `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`.
+**Source:** [d1 pricing](https://developers.cloudflare.com/d1/platform/pricing/) · [limits](https://developers.cloudflare.com/d1/platform/limits/) — re-verify. Applies per account. Production: `osn-db-prod`, `billing-db-prod`, `cire-db`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`. Dev: `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`.
 
 The table is D1 on Workers Free, which the dev account runs. The production
 account is on Workers Paid, with the D1 allowances under Upgrade path below and
@@ -224,7 +224,7 @@ graph all read D1. Note the daily counters are **shared across every DB on the
 one account** (5 GB storage and the day's read/write counts are account-wide).
 
 **Two accounts, two budgets.** The production account holds `cire-db`,
-`osn-db-prod`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`; the
+`osn-db-prod`, `billing-db-prod`, `zap-db-prod` and the unused `osn-db-staging` and `osn-db`; the
 dev account holds `cire-db-dev`, `osn-db-dev`, `zap-db-dev` and `billing-db-dev`. Each account has
 its own 10-database limit and its own daily row counts, so dev's D1 use never
 spends production's.
@@ -339,7 +339,7 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 
 *Counted from the code on 2026-11-27, every statement singly.*
 
-**The billing Worker's 15-minute cron shares one invocation.** `runCron` (`musubi/billing-api/src/cron.ts`, `CRON_LIMITS`) reconciles at most 2 subscriptions, sweeps at most 3 customers and prunes at most 100 webhook claims, in that order. That is at most 1 + 2 × 9 + 1 + 3 × 4 + 1 = **33 of the 50 queries**, and **49** when both reconciled customers' leases stay busy through all seven polls ([[billing#Cron costs]]), and at most 4 Stripe subrequests (2 for each row reconciled). A webhook write landing on a customer while its row decides adds 5 more; a query past the 50th fails, and that step logs it and leaves the rest to the next run. The prune writes up to 3 rows a claim, so 300 a run at most, and only as many as the webhook events received 30 days before. It runs 96 times a day on dev; production runs no billing Worker yet ([[billing-api#Cron]]).
+**The billing Worker's 15-minute cron shares one invocation.** `runCron` (`musubi/billing-api/src/cron.ts`, `CRON_LIMITS`) reconciles at most 2 subscriptions, sweeps at most 3 customers and prunes at most 100 webhook claims, in that order. That is at most 1 + 2 × 9 + 1 + 3 × 4 + 1 = **33 of the 50 queries**, and **49** when both reconciled customers' leases stay busy through all seven polls ([[billing#Cron costs]]), and at most 4 Stripe subrequests (2 for each row reconciled). A webhook write landing on a customer while its row decides adds 5 more; a query past the 50th fails, and that step logs it and leaves the rest to the next run. The prune writes up to 3 rows a claim, so 300 a run at most, and only as many as the webhook events received 30 days before. It runs 96 times a day on dev and on production, which takes the same limits ([[billing-api#Cron]]).
 
 *Measured 2026-12-05 — `bunx --bun vitest run tests/cron.test.ts` in `musubi/billing-api`, which counts every statement one run makes on bun:sqlite over a database that fills each limit, with no lease busy, one and two.*
 
@@ -358,6 +358,10 @@ So the purge at its cap of 3 spends at most 1 + 2 × 3 = 7 queries and writes ab
 **An operator's erasure of a payout account's holder is one cire-api invocation a call.** `POST /internal/erase-cire-data` makes 1 read of the weddings the account alone owns (a refusal stops there and erases nothing), then one erasure call in the `all_but_payout` scope: 1 read of the weddings the person owns, 1 statement ending the organiser sessions, 3 statements for each of at most 3 owned weddings and the 22-statement account batch, then the read of the weddings whose seat it kept: 35 of the 50, counting every statement singly. Its outbound calls are one osn-api account lookup per profile named, at most `MAX_OPERATOR_PROFILE_IDS` = 20, four at a time; the deletion record's two R2 writes (three when the outcome's write is tried again) count against the separate limit on calls to Cloudflare's own services. A person who owns more weddings is answered `not_finished` and the operator calls again ([[dsar#Erasing a payout account's holder by email]]).
 
 *Read from the code on 2026-12-08 (`cire/api/src/routes/internal-operator-erasure.ts`, `services/account-erasure.ts`); the erasure's 33 statements counted on 2026-12-08 by `cire/api/tests/services/account-erasure.test.ts` ("an operator's erasure … a call at the cap stays inside the 50 D1 queries"), which records every statement one call runs on bun:sqlite. Not measured on D1.*
+
+**One replay call after a restore is one invocation.** osn-api's and zap-api's `POST /internal/deletion-records/replay` make at most 40 D1 statements for their steps, counted singly (`REPLAY_STATEMENT_BUDGET`, `ZAP_REPLAY_STATEMENT_BUDGET`), and osn-api's at most three more for its holds (one to place them and one to read them on a run's first call, one to read them on its last): inside the 50 a Free invocation may make, so a dev drill runs. A step that writes nothing costs nothing, and a dry run reads every account in one statement, so it ends in one call. Each call reads every record in its window again, at most 700 (`REPLAY_MAX_RECORDS`), with up to two listings, three operator-list reads or writes and one `head` of the sweep stop: under 800 of the 1,000 subrequests to Cloudflare's services. osn-api's cron makes one more R2 call a run, the `head` of `sweep/stop` ([[backup-dr#Runbook: replay the deletion records after a restore]]).
+
+*Read from the code on 2026-12-08: the budgets and the cap in `osn/api/src/services/deletion-replay.ts`, `zap/api/src/services/deletionReplay.ts` and `shared/db-utils/src/deletion-replay.ts`, and how a call spends its budget in `shared/db-utils/src/replay-engine.ts`. Not measured on D1.*
 
 *Unverified — the reconciliation's figures counted from the code on 2026-11-06, a batch as one call, with the refund record and the owners' mail. Earlier figures estimated from reading the code on 2026-10-01, plus both R2 reconcilers on 2026-10-02, counting a batch as one call, as D1 does; neither reconciler's CPU time has been measured.*
 

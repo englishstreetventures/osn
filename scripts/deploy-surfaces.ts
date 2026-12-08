@@ -184,7 +184,7 @@ export const SURFACES: readonly Surface[] = [
     key: "billing_api",
     paths: /^musubi\/billing-api\//,
     stack: "musubi",
-    // No production deploy: no production stack declares the billing Worker.
+    production: { id: "record-billing-api", name: "Record musubi/billing-api — production" },
     dev: { id: "deploy-billing-api-dev", name: "Deploy musubi/billing-api — dev" },
   },
   {

@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, render } from "@solidjs/testing-library";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -72,6 +72,14 @@ afterEach(async () => {
 });
 
 describe("ModuleSidebar — the selected label, as painted", () => {
+  // The sheet is `lazy()`. Cold, its chunk (the shared dialog and all it
+  // imports) can take longer to load than the one-second wait for the sheet
+  // on a loaded runner, so it is loaded here, inside the hook's own budget
+  // (wiki/conventions/testing-patterns.md, "A `lazy()` component's first
+  // render in a test").
+  beforeAll(async () => {
+    await import("../../src/components/MenuSheet");
+  });
   for (const scheme of ["light", "dark"] as const) {
     it(`reads at 4.5:1 or more on the rail's pill in the ${scheme} theme`, async () => {
       await commands.emulateMedia({ colorScheme: scheme });

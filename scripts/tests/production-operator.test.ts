@@ -33,6 +33,8 @@ import {
   permittedIn,
   RENEW_PATH,
   renewRouteIn,
+  REPLAY,
+  REPLAY_ERRORS,
   run,
   scopesIn,
   SET_MANAGE_DATA_SQL,
@@ -1998,6 +2000,355 @@ describe("plan-display-names and normalise-display-names", () => {
   });
 });
 
+// ── replay-deletions ────────────────────────────────────────────────────────
+
+describe("check-replay and replay-deletions", () => {
+  const OSN_SECRET = "osn-replay-secret-for-tests-0123456789abcdef";
+  const ZAP_SECRET = "zap-replay-secret-for-tests-0123456789abcdef";
+  const OSN_URL = `POST https://${PRODUCTION_HOSTS.osnApi}${REPLAY.path}`;
+  const ZAP_URL = `POST https://${PRODUCTION_HOSTS.zapApi}${REPLAY.path}`;
+  /** A restore point a day before NOW, and the restore finished an hour later. */
+  const SINCE = "2026-11-18T06:00:00Z";
+  const RESTORED = "2026-11-18T07:00:00Z";
+  const HOLD = "c".repeat(32);
+  const inputs = (extra: Record<string, string | undefined> = {}) => ({
+    PRODUCT: "osn",
+    RESTORE_POINT: SINCE,
+    RESTORED_AT: RESTORED,
+    DRY_RUN: "false",
+    OSN_DELETION_REPLAY_SECRET: OSN_SECRET,
+    ZAP_DELETION_REPLAY_SECRET: ZAP_SECRET,
+    ...extra,
+  });
+  const cell = (applied: number, unchanged = 0) => ({
+    applied,
+    unchanged,
+    refused: 0,
+    needs_operator: 0,
+  });
+  const osnCounts = (applied: number) => ({
+    account_deletion_requested: cell(applied),
+    account_deletion_withdrawn: cell(0, 1),
+    profile_deleted: cell(0),
+  });
+  const answer = (extra: Record<string, unknown>) =>
+    json(200, {
+      ok: true,
+      dryRun: false,
+      done: true,
+      cursor: null,
+      records: 4,
+      unreadable: 1,
+      counts: osnCounts(1),
+      holdsPlaced: null,
+      held: null,
+      operatorList: 2,
+      holdsList: null,
+      sweepsStopped: true,
+      // Never read, never printed.
+      note: CANARY,
+      ...extra,
+    });
+  const CURSOR = `${"1".repeat(13)}-profile_deleted-${"a".repeat(32)}`;
+
+  test("RP1: the check says what the run does and by when it must start, and refuses inputs out of bounds", async () => {
+    const h = harness({ env: inputs({ DRY_RUN: "true" }) });
+    expect(await run(["check-replay"], h.deps)).toBe(0);
+    expect(h.text()).toContain(
+      "from 2026-11-18T06:00:00Z (the restore point) to 2026-11-18T07:00:00Z",
+    );
+    expect(h.text()).toContain(
+      `Start it before ${new Date(Date.parse(SINCE) + REPLAY.maxAgeMs).toISOString().replace(".000Z", "Z")}`,
+    );
+    expect(h.sent).toEqual([]);
+    for (const env of [
+      inputs({ PRODUCT: "cire" }),
+      inputs({ RESTORE_POINT: "2026-10-01T00:00:00Z" }),
+      inputs({ RESTORED_AT: SINCE }),
+      inputs({ RESTORED_AT: "2027-01-01T00:00:00Z" }),
+      inputs({ LOST_WITHDRAWALS_BEFORE: "2026-11-18T05:58:00Z" }),
+      inputs({ PRODUCT: "zap", LOST_WITHDRAWALS_BEFORE: "2026-11-18T06:30:00Z" }),
+      inputs({ RELEASE_HOLDS: "not-a-key" }),
+      inputs({ RELEASE_HOLDS: `${HOLD} ${HOLD}` }),
+      inputs({ PRODUCT: "zap", RELEASE_HOLDS: HOLD }),
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["check-replay"], harness({ env }).deps)).toBe(2);
+    }
+  });
+
+  test("RP2: a run calls osn-api until done, carrying the cursor and one run id, and prints counts and the read commands, never a body or a cursor", async () => {
+    const h = harness({
+      env: inputs({ LOST_WITHDRAWALS_BEFORE: "2026-11-18T06:30:00Z" }),
+      routes: {
+        [OSN_URL]: [
+          answer({ done: false, cursor: CURSOR, holdsPlaced: 3, held: 3, holdsList: true }),
+          answer({ counts: osnCounts(2), held: 2, holdsList: true }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.sent).toHaveLength(2);
+    const bodies = h.sent.map((s) => JSON.parse(s.body ?? "{}") as Record<string, unknown>);
+    expect(bodies[0]).toEqual({
+      since: Date.parse(SINCE),
+      restoredAt: Date.parse(RESTORED),
+      run: NOW * 1_000,
+      dryRun: false,
+      holdRequestsBefore: Date.parse("2026-11-18T06:30:00Z"),
+    });
+    expect(bodies[1]).toEqual({ ...bodies[0], cursor: CURSOR });
+    for (const sent of h.sent) {
+      expect(sent.headers.get("authorization")).toBe(`Bearer ${OSN_SECRET}`);
+      expect(sent.redirect).toBe("manual");
+    }
+    const text = h.text();
+    expect(text).toContain("account_deletion_requested: applied 3, unchanged 0");
+    expect(text).toContain("Holds placed: 3. Jobs held now: 2.");
+    expect(text).toContain(
+      `bunx wrangler r2 object get osn-deletion-records/operator/${String(Date.parse(SINCE)).padStart(13, "0")}-${String(NOW * 1_000).padStart(13, "0")}.json --remote --pipe`,
+    );
+    expect(text).toContain("osn-deletion-records/operator/holds.json");
+    expect(text).not.toContain(CURSOR);
+    expect(text).not.toContain(OSN_SECRET);
+    expectClean(h);
+  });
+
+  test("RP3: a zap run sends only zap's secret to zap-api, and a dry run says so", async () => {
+    const h = harness({
+      env: inputs({ PRODUCT: "zap", DRY_RUN: "true", OSN_DELETION_REPLAY_SECRET: undefined }),
+      routes: {
+        [ZAP_URL]: [
+          answer({
+            dryRun: true,
+            counts: { account_erased: cell(2, 1) },
+            operatorList: null,
+            sweepsStopped: undefined,
+          }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.sent[0]?.headers.get("authorization")).toBe(`Bearer ${ZAP_SECRET}`);
+    expect(h.text()).toContain("Dry run: nothing was written.");
+    expect(h.text()).toContain("account_erased: applied 2, unchanged 1");
+    expect(h.text()).not.toContain("Holds");
+    expectClean(h);
+  });
+
+  test("RP4: each refusal prints its status and a fixed hint, and nothing of the body", async () => {
+    for (const [response, hint] of [
+      [json(501, { error: "The deletion replay is off on this instance", note: CANARY }), "501"],
+      [json(401, { error: "Unauthorized", note: CANARY }), "401"],
+      [json(404, { note: CANARY }), "predates the replay"],
+      [json(409, { error: "sweeps_not_stopped", note: CANARY }), "sweep/stop"],
+      [json(409, { error: "window_too_large", records: 701, note: CANARY }), "701 records"],
+      [json(500, { error: "internal", note: CANARY }), "before the hold's migration"],
+      [json(501, { error: "no_bucket", note: CANARY }), "no deletion-record bucket"],
+      [json(503, { error: "bucket_unavailable", note: CANARY }), "Dispatch again"],
+      [answer({ done: false, cursor: null }), "does not read"],
+      [
+        new Response(null, { status: 302, headers: { location: "https://elsewhere.example" } }),
+        "redirect",
+      ],
+    ] as const) {
+      const h = harness({ env: inputs(), routes: { [OSN_URL]: [response] } });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], h.deps)).toBe(1);
+      expect(h.text()).toContain(hint);
+      expectClean(h);
+    }
+  });
+
+  test("RP5: a lost answer is tried again with the same body, and the counts say a step may be counted unchanged", async () => {
+    const h = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [new TypeError("lost"), answer({})] },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.sent.map((s) => s.body)).toEqual([h.sent[0]?.body, h.sent[0]?.body]);
+    expect(h.text()).toContain("A lost answer was retried");
+    const gone = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [new TypeError("lost"), new TypeError("lost"), new TypeError("lost")] },
+    });
+    expect(await run(["replay-deletions"], gone.deps)).toBe(1);
+  });
+
+  test("RP6: a window that changed under the run begins it once more, under a new run id", async () => {
+    const h = harness({
+      env: inputs(),
+      routes: {
+        [OSN_URL]: [
+          answer({ done: false, cursor: CURSOR }),
+          json(409, { error: "window_changed" }),
+          answer({}),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    const runs = h.sent.map((s) => (JSON.parse(s.body ?? "{}") as { run: number }).run);
+    expect(runs[2]).not.toBe(runs[0]);
+    expect(JSON.parse(h.sent[2]?.body ?? "{}")).not.toHaveProperty("cursor");
+    const twice = harness({
+      env: inputs(),
+      routes: {
+        [OSN_URL]: [json(409, { error: "window_changed" }), json(409, { error: "window_changed" })],
+      },
+    });
+    expect(await run(["replay-deletions"], twice.deps)).toBe(1);
+  });
+
+  test("RP7: a release names its keys to osn-api alone, and prints counts and the holds list's command", async () => {
+    const h = harness({
+      env: inputs({ RELEASE_HOLDS: `${HOLD}, ${"d".repeat(32)}` }),
+      routes: {
+        [OSN_URL]: [
+          json(200, { ok: true, dryRun: false, released: 1, notHeld: 1, held: 4, holdsList: true }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(JSON.parse(h.sent[0]?.body ?? "{}")).toEqual({
+      release: [HOLD, "d".repeat(32)],
+      dryRun: false,
+    });
+    expect(h.text()).toContain("Released 1 hold; 1 key names no held job.");
+    expect(h.text()).toContain("Jobs still held: 4.");
+    expectClean(h);
+  });
+
+  test("RP9: more keys than one release call takes go out in calls of 200, and the counts are summed", async () => {
+    const keys = Array.from({ length: 201 }, (_, i) => i.toString(16).padStart(32, "0"));
+    const h = harness({
+      env: inputs({ RELEASE_HOLDS: keys.join(" "), DRY_RUN: "true" }),
+      routes: {
+        [OSN_URL]: [
+          json(200, {
+            ok: true,
+            dryRun: true,
+            released: 199,
+            notHeld: 1,
+            held: null,
+            holdsList: null,
+          }),
+          json(200, {
+            ok: true,
+            dryRun: true,
+            released: 1,
+            notHeld: 0,
+            held: null,
+            holdsList: null,
+          }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(
+      h.sent.map((s) => (JSON.parse(s.body ?? "{}") as { release: string[] }).release.length),
+    ).toEqual([200, 1]);
+    expect(h.text()).toContain("Dry run: would release 200 holds; 1 key names no held job.");
+    expectClean(h);
+  });
+
+  test("RP10: a run whose operator list or holds list could not be written says to dispatch again", async () => {
+    const h = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [answer({ operatorList: "not_written" })] },
+    });
+    expect(await run(["replay-deletions"], h.deps)).toBe(0);
+    expect(h.text()).toContain("The operator list could not be written: dispatch again");
+    const release = harness({
+      env: inputs({ RELEASE_HOLDS: HOLD }),
+      routes: {
+        [OSN_URL]: [
+          json(200, {
+            ok: true,
+            dryRun: false,
+            released: 1,
+            notHeld: 0,
+            held: 0,
+            holdsList: false,
+          }),
+        ],
+      },
+    });
+    expect(await run(["replay-deletions"], release.deps)).toBe(0);
+    expect(release.text()).toContain("The holds list could not be written");
+  });
+
+  test("RP11: set-osn-api-secret.yml sets OSN_DELETION_REPLAY_SECRET on production alone, and hands it to the step only when chosen", () => {
+    const source = readRepo(".github/workflows/set-osn-api-secret.yml");
+    expect(source).toContain(
+      "SUPPLIED_OSN_DELETION_REPLAY_SECRET: ${{ inputs.secret == 'OSN_DELETION_REPLAY_SECRET' && secrets.OSN_DELETION_REPLAY_SECRET || '' }}",
+    );
+    expect(source).toMatch(
+      /OSN_DELETION_REPLAY_SECRET\)\n\s+tiers="production"; source="supplied"; rotate="allow"; +bytes=0; min_chars=32 ;;/,
+    );
+    const workflow = Bun.YAML.parse(source) as {
+      on: { workflow_dispatch: { inputs: { secret: { options: string[] } } } };
+    };
+    expect(workflow.on.workflow_dispatch.inputs.secret.options).toContain(
+      "OSN_DELETION_REPLAY_SECRET",
+    );
+  });
+
+  test("RP8: the script's literals agree with the routes and services it calls", () => {
+    const shared = readRepo("shared/db-utils/src/deletion-replay.ts");
+    expect(shared).toContain("export const REPLAY_LOOKBACK_MS = 60_000;");
+    expect(shared).toContain(
+      "export const REPLAY_MAX_AGE_MS = 31 * 86_400_000 - REPLAY_LOOKBACK_MS - 60 * 60_000;",
+    );
+    expect(REPLAY.maxAgeMs).toBe(31 * 86_400_000 - 60_000 - 60 * 60_000);
+    expect(shared).toContain(
+      `export const REPLAY_OUTCOMES = ${JSON.stringify(REPLAY.outcomes).replaceAll(",", ", ")} as const;`,
+    );
+    expect(shared).toContain(
+      `export const REPLAY_CURSOR_PATTERN = ${JSON.stringify(REPLAY.cursorPattern)};`,
+    );
+    const kindsIn = (source: string, name: string) =>
+      [
+        ...(new RegExp(`${name} = \\[([^\\]]*)\\]`).exec(source)?.[1] ?? "").matchAll(
+          /"([a-z_]+)"/g,
+        ),
+      ].map((m) => m[1]);
+    const osnService = readRepo("osn/api/src/services/deletion-replay.ts");
+    expect(kindsIn(osnService, "OSN_REPLAY_KINDS")).toEqual([...REPLAY.products.osn.kinds]);
+    expect(osnService).toContain(`export const REPLAY_RELEASE_MAX = ${REPLAY.releaseMax};`);
+    expect(kindsIn(readRepo("zap/api/src/services/deletionReplay.ts"), "ZAP_REPLAY_KINDS")).toEqual(
+      [...REPLAY.products.zap.kinds],
+    );
+    for (const [route, product] of [
+      ["osn/api/src/routes/deletion-replay.ts", "osn"],
+      ["zap/api/src/routes/deletionReplay.ts", "zap"],
+    ] as const) {
+      const source = readRepo(route);
+      expect(
+        `${/prefix: "([^"]+)"/.exec(source)?.[1]}${/\.post\(\s*"([^"]+)"/.exec(source)?.[1]}`,
+      ).toBe(REPLAY.path);
+      const tokens = [
+        ...source.matchAll(/error: "([a-z_]+)"/g),
+        ...source.matchAll(/badRequest\(set, "([a-z_]+)"\)/g),
+      ].map((m) => m[1] ?? "");
+      for (const token of tokens)
+        expect({ route, token, known: REPLAY_ERRORS.has(token) }).toEqual({
+          route,
+          token,
+          known: true,
+        });
+      expect(readRepo(product === "osn" ? "osn/api/src/build-deps.ts" : route)).toContain(
+        REPLAY.products[product].secret,
+      );
+    }
+    expect(readRepo("wiki/compliance/backup-dr.md")).toContain(
+      `| \`${REPLAY.products.osn.bucket}\` | osn-api |`,
+    );
+    expect(readRepo("wiki/compliance/backup-dr.md")).toContain(
+      `| \`${REPLAY.products.zap.bucket}\` | zap-api |`,
+    );
+  });
+});
+
 describe("the command line", () => {
   async function cli(args: string[]) {
     const proc = Bun.spawn(["bun", "--no-install", "scripts/production-operator.ts", ...args], {
@@ -2025,6 +2376,8 @@ describe("the command line", () => {
       ["plan-display-names", "DRY_RUN"],
       ["normalise-display-names", "OSN_CHANGE_NOTICE_SECRET"],
       ["set-cire-manage-data-link", "CLOUDFLARE_ACCOUNT_ID"],
+      ["check-replay", "PRODUCT"],
+      ["replay-deletions", "PRODUCT"],
     ] as const) {
       const result = await cli([action]);
       expect({ action, exitCode: result.exitCode }).toEqual({ action, exitCode: 2 });
@@ -2047,7 +2400,7 @@ describe("the command line", () => {
     });
     expect(await run(["check-window", "--force"], h.deps)).toBe(2);
     expect(h.out).toEqual([
-      "::error::production-operator: usage: production-operator.ts <check-window|plan-register|register-cire-arc|count-deletion-fanouts|check-notice|send-change-notice|plan-display-names|normalise-display-names|plan-cire-manage-data-link|set-cire-manage-data-link>",
+      "::error::production-operator: usage: production-operator.ts <check-window|plan-register|register-cire-arc|count-deletion-fanouts|check-notice|send-change-notice|plan-display-names|normalise-display-names|plan-cire-manage-data-link|set-cire-manage-data-link|check-replay|replay-deletions>",
     ]);
   });
 });
@@ -2098,6 +2451,7 @@ describe("the workflow", () => {
     "register-cire-arc",
     "send-change-notice",
     "set-cire-manage-data-link",
+    "replay-deletions",
   ];
   const secretsRead = (fragment: unknown): string[] =>
     [
@@ -2157,6 +2511,36 @@ describe("the workflow", () => {
         secrets: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"],
       },
     ]);
+    expect(reading("replay-deletions")).toEqual([
+      {
+        run: "bun --no-install scripts/production-operator.ts replay-deletions",
+        secrets: ["OSN_DELETION_REPLAY_SECRET", "ZAP_DELETION_REPLAY_SECRET"],
+      },
+    ]);
+    // Each secret reaches the step only for its own product.
+    const replayEnv = steps("replay-deletions").find((step) => step.run?.includes("scripts/"))?.env;
+    expect(replayEnv?.OSN_DELETION_REPLAY_SECRET).toBe(
+      "${{ inputs.product == 'osn' && secrets.OSN_DELETION_REPLAY_SECRET || '' }}",
+    );
+    expect(replayEnv?.ZAP_DELETION_REPLAY_SECRET).toBe(
+      "${{ inputs.product == 'zap' && secrets.ZAP_DELETION_REPLAY_SECRET || '' }}",
+    );
+    expect(workflow.jobs["replay-deletions"]?.concurrency).toEqual({
+      group: "production-operator-replay-deletions",
+      "cancel-in-progress": false,
+    });
+    for (const input of [
+      "product",
+      "restore_point",
+      "restored_at",
+      "lost_withdrawals_before",
+      "release_holds",
+    ]) {
+      expect({ input, default: dispatch.inputs[input]?.default }).toEqual({
+        input,
+        default: undefined,
+      });
+    }
     expect(reading("send-change-notice")).toEqual([
       {
         run: "bun --no-install scripts/production-operator.ts send-change-notice",
@@ -2291,6 +2675,19 @@ describe("the workflow", () => {
         if: "inputs.action == 'set-cire-manage-data-link'",
         run: "bun --no-install scripts/production-operator.ts plan-cire-manage-data-link",
         env: undefined,
+      },
+      {
+        id: undefined,
+        if: "inputs.action == 'replay-deletions'",
+        run: "bun --no-install scripts/production-operator.ts check-replay",
+        env: {
+          PRODUCT: "${{ inputs.product }}",
+          RESTORE_POINT: "${{ inputs.restore_point }}",
+          RESTORED_AT: "${{ inputs.restored_at }}",
+          LOST_WITHDRAWALS_BEFORE: "${{ inputs.lost_withdrawals_before }}",
+          RELEASE_HOLDS: "${{ inputs.release_holds }}",
+          DRY_RUN: "${{ inputs.dry_run }}",
+        },
       },
     ]);
     expect((workflow.jobs.check as { outputs?: unknown }).outputs).toMatchObject({

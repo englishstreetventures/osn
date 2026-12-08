@@ -33,8 +33,7 @@ import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
  * messages; and the account-deletion preview and erasure only osn-api may call.
  */
 
-// The same secret the osn-api stand-in mints its kid MAC under, and long
-// enough to key one.
+// The bearer of the registration route.
 const SECRET = "test-internal-secret-of-32-chars!";
 const KID = "test-osn-kid";
 
@@ -778,9 +777,9 @@ describe("zap internal routes — the account deletion (osn-api only)", () => {
 
   it.each([
     ["holds no secret", undefined],
-    ["holds secrets too short to key the MAC", "s".repeat(31)],
+    ["holds a secret too short to key the MAC", "s".repeat(31)],
   ])("admits that kid when Zap %s: the secret is what refuses it", async (_label, secret) => {
-    appHolds({ kidSecret: secret, serviceSecret: secret });
+    appHolds({ kidSecret: secret });
     const [, expiry] = osn.kid.split(".");
     const res = await post(
       createInternalRoutes(createTestLayer(), osn.verification),
@@ -791,42 +790,38 @@ describe("zap internal routes — the account deletion (osn-api only)", () => {
     expect(res.status).toBe(200);
   });
 
-  // The rollout of OSN_ARC_KID_SECRET: whichever of osn-api and Zap is given
-  // it first, Zap admits osn-api's real keys.
+  // osn-api's kids under the kid secret Zap holds: one MAC, or two as an
+  // earlier osn-api wrote them, the first under the kid secret.
   it.each([
-    [
-      "holding both secrets admits a key osn-api minted holding only the service secret",
-      "both secrets",
-      "the service secret",
-    ],
-    [
-      "holding only the service secret admits a key osn-api minted holding both",
-      "the service secret",
-      "both secrets",
-    ],
-    [
-      "holding both secrets admits a key osn-api minted holding both",
-      "both secrets",
-      "both secrets",
-    ],
-    // A kid with the kid secret's MAC alone: only the app's own read of
-    // OSN_ARC_KID_SECRET can admit it.
-    [
-      "holding both secrets admits a key osn-api minted holding only the kid secret",
-      "both secrets",
-      "the kid secret",
-    ],
-  ] as const)("Zap %s, after one fetch", async (_label, holds, osnHolds) => {
-    appHolds(HOLDS[holds]);
+    ["a kid of one MAC", false],
+    ["a 4-part kid an earlier osn-api minted", true],
+  ] as const)("Zap admits %s, after one fetch", async (_label, secondMac) => {
     const before = osn.fetches();
     const res = await post(
       createInternalRoutes(createTestLayer(), osn.verification),
       "/internal/account-deletion-preview",
       { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
-      await osn.tokenFromOsnHolding("account:deletion-preview", HOLDS[osnHolds]),
+      await osn.tokenFromOsnHolding("account:deletion-preview", HOLDS["the kid secret"], {
+        secondMac,
+      }),
     );
     expect(res.status).toBe(200);
     expect(osn.fetches()).toBe(before + 1);
+  });
+
+  it("Zap refuses a key whose kid's only MAC is keyed from the service secret's value, before any fetch", async () => {
+    const before = osn.fetches();
+    const res = await post(
+      createInternalRoutes(createTestLayer(), osn.verification),
+      "/internal/account-deletion-preview",
+      { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
+      await osn.tokenFromOsnHolding(
+        "account:deletion-preview",
+        HOLDS["the service secret's value"],
+      ),
+    );
+    expect(res.status).toBe(401);
+    expect(osn.fetches()).toBe(before);
   });
 
   it("after an erasure, the other side reads the person's consumer-to-business message as empty and unnamed, and exports only its own", async () => {

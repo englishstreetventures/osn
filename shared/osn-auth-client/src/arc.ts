@@ -6,7 +6,7 @@
  * key a token names, `<osn issuer>/.well-known/arc-jwks.json?kid=<ask>`, and
  * keeps it four minutes in the same bounded kid cache it resolves
  * access-token keys with, so a key published by any osn-api isolate verifies
- * at any app isolate. osn-api checks the kid's MACs itself and answers from
+ * at any app isolate. osn-api checks the kid's MAC itself and answers from
  * memory, and an osn-api on the code before that answers the whole list,
  * which the app reads the same way. The issuer origin is the one the app
  * already pins for access tokens: no new address, and the same trust.
@@ -45,9 +45,9 @@ export const OSN_ARC_JWKS_PATH = "/.well-known/arc-jwks.json";
 export const OSN_ARC_KEY_TTL_MS = 4 * 60 * 1000;
 
 /**
- * Where to find osn-api's keys, and the secrets that gate fetching them: the
- * kid MAC check is skipped when the app holds neither, or only ones shorter
- * than 32 characters (`@shared/crypto/arc-kid`).
+ * Where to find osn-api's keys, and the secret that gates fetching them: the
+ * kid MAC check is skipped when the app does not hold it, or holds one
+ * shorter than 32 characters (`@shared/crypto/arc-kid`).
  */
 export interface OsnArcVerification extends ArcKidSecrets {
   /** osn-api's origin: the issuer the app pins for access tokens. */

@@ -17,7 +17,8 @@
  * chips and "More filters", each of which asks discovery again
  * (`support/pulse-feed.ts`). The guest, whose browser grants location and
  * notifications, is measured signed out, then signs in and walks all six
- * onboarding steps (`support/pulse-onboarding.ts`).
+ * onboarding steps (`support/pulse-onboarding.ts`), which opens the account's
+ * Pulse enrolment at osn-api.
  *
  * The guest opens the event from a WhatsApp link, which sends the exposure
  * ping, RSVPs going, and reads the counts, the attendee strip and the guest
@@ -30,7 +31,10 @@
  * web app's session cookie authorises, with the web app's Origin, which
  * pulse-api's origin guard requires on a cookie-carrying write. The host
  * cancels the event, which closes its RSVPs and keeps the guest's reply, and
- * cancels a whole series. After every step that reads it, the host hides
+ * cancels a whole series. The guest's last step is a leave from Pulse, written
+ * to the databases as osn-api confirmed it, then cancelled through
+ * `POST /account/restore`, which reopens the enrolment at osn-api
+ * (`support/pulse-restore.ts`). After every step that reads it, the host hides
  * their attendance in settings.
  *
  * Last, the host's display name changes in osn-api's database, and the next
@@ -70,6 +74,7 @@ import { exploreCreateForm, exploreLayout, exploreMotion } from "../support/puls
 import { exploreFeed } from "../support/pulse-feed";
 import { pulseMenus, trigger as avatarTrigger } from "../support/pulse-menus";
 import { accountIdFor, walkPulseOnboarding } from "../support/pulse-onboarding";
+import { restoreBringsPulseBack } from "../support/pulse-restore";
 
 const EVENT_TITLE = "E2E Launch Party";
 const EVENT_DESCRIPTION = "Doors at six. The suite brings the playlist.";
@@ -463,6 +468,8 @@ test("pulse-event-rsvp", async ({ page, browser, flow }) => {
       await expect(guestPage.getByRole("button", { name }), `no "${name}" button`).toHaveCount(0);
     }
   });
+
+  await restoreBringsPulseBack(flow, guestPage, PEOPLE.pulseGuest);
 
   await flow.step("host: maybe_finished is refused", async () => {
     const response = await pulseWrite(flow, page.request, "PATCH", `/events/${eventId}`, {

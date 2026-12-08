@@ -1,5 +1,53 @@
 # @zap/api
 
+## 0.13.3
+
+### Patch Changes
+
+- ff2d5cc: `@shared/db-utils` adds `@shared/db-utils/replay-engine` (`runReplayCall`, `checkReplayWindow`, `ReplayWindowChanged`), the one loop a product's deletion replay runs a call through. osn-api's and zap-api's replays run on it, and their routes answer the same.
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+  - @zap/db@0.7.14
+  - @shared/crypto@0.18.1
+  - @shared/osn-auth-client@0.8.19
+
+## 0.13.2
+
+### Patch Changes
+
+- b8fc677: osn-api's ARC key ids carry one MAC, keyed from `OSN_ARC_KID_SECRET` alone; `INTERNAL_SERVICE_SECRET` keys none. `ArcKidSecrets` holds only `kidSecret`. A deployed osn-api refuses to boot while the kid secret is unset or shorter than 32 characters, and every osn-api while it equals `INTERNAL_SERVICE_SECRET`. The secret inventory requires it on osn-api, zap-api and cire-api on both tiers. Apps still take a 4-part key id when either MAC part verifies. zap-api logs once per app build when its kid secret is too short to check a key id.
+- Updated dependencies [b8fc677]
+  - @shared/crypto@0.18.0
+  - @shared/osn-auth-client@0.8.18
+
+## 0.13.1
+
+### Patch Changes
+
+- Updated dependencies [bffe977]
+  - @shared/db-utils@0.14.1
+  - @zap/db@0.7.13
+  - @shared/crypto@0.17.17
+  - @shared/osn-auth-client@0.8.17
+
+## 0.13.0
+
+### Minor Changes
+
+- 9c34059: After a D1 Time Travel restore, the operator can apply each product's deletion records again. osn-api and zap-api each gain `POST /internal/deletion-records/replay`, behind their own optional secrets `OSN_DELETION_REPLAY_SECRET` and `ZAP_DELETION_REPLAY_SECRET` (off while unset or under 32 characters). The replay reads the records from a minute before the restore point to the minute the restore finished and applies what each says was done, bounded to the ids it lists; anything it cannot settle goes to an operator list in the product's private bucket. Answers carry counts only.
+
+  osn-api holds every deletion job that stood at the restore point: `deletion_jobs` gains `replay_hold` and `replay_since`, the fan-out and hard-delete sweeps skip a held job, and only the operator releases one, by its key. The cron also skips both deletion sweeps while `sweep/stop` sits in `osn-deletion-records`.
+
+  `@shared/db-utils` adds `./deletion-replay`: the window, cursor, operator lists and sweep stop. A withdrawal's record that lands after its write timed out now stays, unless the database refused the withdrawal. `@shared/infra` lists the two secrets as optional production secrets; `@musubi/infra` and `@zap/infra` name them as unset on dev.
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+  - @zap/db@0.7.12
+  - @shared/crypto@0.17.16
+  - @shared/osn-auth-client@0.8.16
+
 ## 0.12.12
 
 ### Patch Changes

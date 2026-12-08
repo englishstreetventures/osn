@@ -1,4 +1,5 @@
 import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import {
   missingDeletionRecordStore,
   r2DeletionRecordStore,
@@ -32,6 +33,19 @@ export interface Env {
    * every erasure answers 503, on every tier.
    */
   DELETION_RECORDS?: R2Bucket;
+  /**
+   * The bearer of the operator's replay of the deletion records after a
+   * restore (`routes/deletionReplay.ts`), read from `process.env` per request.
+   * Optional, production only; unset or under 32 characters ⇒ 501.
+   */
+  ZAP_DELETION_REPLAY_SECRET?: string;
+  /**
+   * The secret osn-api keys the MAC on its ARC key ids with (the SAME value
+   * osn-api holds), read from `process.env` per request by the internal
+   * routes. Shorter than 32 characters ⇒ no key id is checked, logged once per
+   * app build ({@link warnOfUncheckedKids}).
+   */
+  OSN_ARC_KID_SECRET?: string;
   /**
    * JWKS endpoint of the OSN issuer that signs access tokens (W1/W2 — ES256
    * verification). Required in deployed envs so the Worker verifies Bearer
@@ -82,6 +96,31 @@ function loggerLayerFor(env: Env): Layer.Layer<never> {
   );
 }
 
+/**
+ * Logs, once per app build, that osn-api's ARC key ids go unchecked: an
+ * `OSN_ARC_KID_SECRET` shorter than 32 characters keys no MAC
+ * (`@shared/crypto/arc-kid`), so every kid passes before the key fetch. Names
+ * the variable, never its value. An unset one cannot deploy (the secret
+ * inventory requires it).
+ */
+function warnOfUncheckedKids(env: Env, loggerLayer: Layer.Layer<never>): void {
+  const kidSecret = env.OSN_ARC_KID_SECRET;
+  if (kidSecret === undefined || arcKidMacSecret(kidSecret) !== undefined) return;
+  try {
+    Effect.runSync(
+      Effect.logWarning(
+        "osn-api's ARC key ids are not checked: OSN_ARC_KID_SECRET is shorter than 32 characters",
+        {
+          detail:
+            "set the value osn-api holds, from `openssl rand -base64 32`, and redeploy the Worker",
+        },
+      ).pipe(Effect.annotateLogs({ service: SERVICE_NAME }), Effect.provide(loggerLayer)),
+    );
+  } catch {
+    // A logger that cannot run must not take the request down.
+  }
+}
+
 const misconfigured = (detail: string): Response =>
   new Response(JSON.stringify({ error: `Worker misconfigured: ${detail}` }), {
     status: 503,
@@ -125,6 +164,7 @@ function buildApp(env: Env): App {
     deletionRecords: env.DELETION_RECORDS
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
+    deletionRecordBucket: env.DELETION_RECORDS ?? null,
   });
 }
 
@@ -181,6 +221,7 @@ export default {
 
     if (!cached || cached.dbBinding !== env.DB) {
       cached = { dbBinding: env.DB, app: buildApp(env), loggerLayer: loggerLayerFor(env) };
+      warnOfUncheckedKids(env, cached.loggerLayer);
     }
 
     // Kick off (idempotent) ARC registration; don't block the request — consent

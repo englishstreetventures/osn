@@ -478,13 +478,13 @@ crons = ["0 */6 * * *"]
 #                              skipped (unset here) or refused with 503 (unset
 #                              on cire-api). Generate with
 #                              `openssl rand -base64 32`.
-#   OSN_ARC_KID_SECRET         keys a MAC on osn-api's ARC key ids, held for
-#                              that alone (optional, at least 32 characters,
-#                              `openssl rand -base64 32`). zap-api and cire-api
-#                              hold the SAME value. Set it here first: cire-api
-#                              holding it refuses key ids minted without it.
-#                              Order and checks: wiki/shared/production-deploy.md
-#                              §5.11.
+#   OSN_ARC_KID_SECRET         required: keys the MAC on osn-api's ARC key ids,
+#                              held for that alone (at least 32 characters,
+#                              `openssl rand -base64 32`, never the value of
+#                              INTERNAL_SERVICE_SECRET; otherwise every route
+#                              answers 503). zap-api and cire-api hold the
+#                              SAME value. Checks and rotation:
+#                              wiki/shared/production-deploy.md §5.11.
 #   OSN_CHANGE_NOTICE_SECRET   bearer for the operator's change-notice run,
 #                              POST /internal/change-notices/:noticeId/send,
 #                              and its display-name run,

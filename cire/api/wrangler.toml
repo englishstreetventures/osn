@@ -103,13 +103,14 @@ ZAP_API_URL = "http://localhost:3002"
 # (shared/infra/src/secrets/inventory.ts). Absent or shorter ⇒ the
 # payout-holder email goes to every owner and no mark is read or written.
 #
-# OSN_ARC_KID_SECRET — the secret osn-api keys a MAC on its ARC key ids with
+# OSN_ARC_KID_SECRET — the secret osn-api keys the MAC on its ARC key ids with
 # for that alone. A SECRET, the SAME value osn-api holds: locally in
-# `.dev.vars`, in a deployed tier `wrangler secret put OSN_ARC_KID_SECRET`,
-# only after osn-api holds it (wiki/shared/production-deploy.md §5.11). Set ⇒
-# osn-api's deletion and export calls are refused before any key fetch unless
-# their key id carries a MAC under it. Absent, or shorter than 32 characters
-# (logged once) ⇒ no key id is checked.
+# `.dev.vars`, in a deployed tier `wrangler secret put OSN_ARC_KID_SECRET`
+# (required there: shared/infra/src/secrets/inventory.ts;
+# wiki/shared/production-deploy.md §5.11). Set ⇒ osn-api's deletion and export
+# calls are refused before any key fetch unless their key id carries a MAC
+# under it. Absent, or shorter than 32 characters (logged once) ⇒ no key id is
+# checked.
 #
 # CIRE_OPS_EMAIL — the operator address for the daily "vendor claims are
 # waiting for review" reminder and the R2 orphan reconcilers' alerts
@@ -442,8 +443,8 @@ ZAP_API_URL = "https://zap.cireweddings.com"
 #   bunx wrangler secret put CIRE_OPERATOR_ERASURE_SECRET --env production
 #   bunx wrangler secret delete CIRE_OPERATOR_ERASURE_SECRET --env production
 # Absent or shorter than 32 characters ⇒ the route answers 503.
-# The ARC key-id secret (see the top-level [vars] note), only after osn-api
-# holds it:
+# The ARC key-id secret (see the top-level [vars] note), the value osn-api and
+# zap-api hold, required before any release deploys cire-api:
 #   bunx wrangler secret put OSN_ARC_KID_SECRET --env production
 # The owner-notice mark key (see the top-level [vars] note), required before
 # any release deploys cire-api:

@@ -296,6 +296,15 @@ describe("GET /account/export — bundle", () => {
     // Header first, terminator last.
     expect(lines[0]).toMatchObject({ version: 1 });
     expect(Array.isArray(lines[0]!.sections)).toBe(true);
+    // Pulse's sections, its enrolment notice among them, are named up front.
+    expect(lines[0]!.sections).toEqual(
+      expect.arrayContaining([
+        "pulse.rsvps",
+        "pulse.events_hosted",
+        "pulse.close_friends",
+        "pulse.enrolment",
+      ]),
+    );
     expect(lines[lines.length - 1]).toEqual({ end: true });
 
     const bySection = (name: string) =>
@@ -574,10 +583,10 @@ describe("GET /account/export — bundle", () => {
  * against the key osn-api publishes. The stand-in app verifies the way Pulse
  * and Zap do, with `verifyOsnArcToken`, against osn-api's own
  * `GET /.well-known/arc-jwks.json` served from the same database, with the
- * kid MAC checked under the secret both sides hold.
+ * kid MAC checked under the kid secret both sides hold.
  */
 describe("GET /account/export — an app verifies osn-api's call against the published key", () => {
-  const SERVICE_SECRET = "test-internal-secret-of-32-chars!";
+  const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
 
   /** osn-api's key set over HTTP, and an app admitting a token only as Pulse and Zap do. */
   const servers = (layer: TestLayer, appSecret: string | undefined) => {
@@ -589,11 +598,7 @@ describe("GET /account/export — an app verifies osn-api's call against the pub
       async fetch(request) {
         const verdict = await verifyOsnArcToken(
           request.headers.get("authorization") ?? undefined,
-          {
-            osnIssuer: `http://localhost:${issuer.port}`,
-            kidSecret: undefined,
-            serviceSecret: appSecret,
-          },
+          { osnIssuer: `http://localhost:${issuer.port}`, kidSecret: appSecret },
           {
             audience: "zap-api",
             scope: "account:export",
@@ -629,7 +634,7 @@ describe("GET /account/export — an app verifies osn-api's call against the pub
         apps: {
           ...NO_DELETION_APPS,
           urls: { zap: running.appUrl },
-          arc: { kidSecret: undefined, serviceSecret: SERVICE_SECRET },
+          arc: { kidSecret: KID_SECRET },
         },
       });
       const res = await app.handle(
@@ -654,7 +659,7 @@ describe("GET /account/export — an app verifies osn-api's call against the pub
   };
 
   it("the app's section arrives undegraded, its kid's MAC checked", async () => {
-    const { lines, verdicts } = await exportWith(SERVICE_SECRET);
+    const { lines, verdicts } = await exportWith(KID_SECRET);
     expect(verdicts).toEqual([{ ok: true }]);
     expect(lines.filter((line) => "degraded" in line)).toEqual([]);
     expect(lines).toContainEqual({ section: "zap.chats", record: { chatId: "c1" } });
@@ -677,7 +682,7 @@ describe("GET /account/export — the apps a tier names", () => {
         apps: {
           ...NO_DELETION_APPS,
           local: false,
-          arc: { kidSecret: undefined, serviceSecret: "s" },
+          arc: { kidSecret: "s" },
           urls: {},
           absent: new Set(["pulse"]),
         },

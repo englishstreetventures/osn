@@ -9,6 +9,12 @@
  * geolocation and notifications and sets a position, so neither permission
  * waits on a prompt. Step 6 draws today's date from the page clock, so no step
  * here takes a screenshot. Leaves the page on `/`.
+ *
+ * The completion also asks osn-api to open the account's Pulse enrolment:
+ * pulse-api writes the ask to `pulse_enrollment_notices` with the row and
+ * sends it at once over ARC, so osn-api's `app_enrollments` gains an open
+ * `pulse` row. The ask stays unsettled: only pulse-api's six-hourly sweep
+ * settles one, and no run lasts that long.
  */
 
 import type { Page } from "@playwright/test";
@@ -24,6 +30,30 @@ const INTERESTS = [
 
 /** `Step5Notifications`' checkbox, which a grant ticks. */
 const REMINDERS = "Remind me before events I'm going to";
+
+/** How many `pulse` enrolment rows osn-api holds for `account`, and how many are open. */
+export function pulseEnrolments(account: string): { readonly all: number; readonly open: number } {
+  const row = queryOne<{ all_rows: number; open_rows: number | null }>(
+    DB_FILES.osn,
+    `SELECT count(*) AS all_rows, sum(left_at IS NULL) AS open_rows
+       FROM app_enrollments WHERE account_id = ? AND app = 'pulse'`,
+    account,
+  );
+  return { all: row?.all_rows ?? 0, open: row?.open_rows ?? 0 };
+}
+
+/** The account's enrolment notice in pulse-api's database. */
+export function enrolmentNotice(
+  account: string,
+):
+  | { readonly state: string; readonly requested_at: number; readonly sent_at: number | null }
+  | undefined {
+  return queryOne(
+    DB_FILES.pulse,
+    "SELECT state, requested_at, sent_at FROM pulse_enrollment_notices WHERE account_id = ?",
+    account,
+  );
+}
 
 /** The account behind a profile handle, read from osn-api's database. */
 export function accountIdFor(handle: string): string | undefined {
@@ -127,4 +157,22 @@ export async function walkPulseOnboarding(
     true,
     onSuiteClock(row?.completed_at),
   );
+
+  // pulse-api sends the join after it answers, so the flow waits for osn-api's row.
+  await flow.step("onboarding: osn-api opens the account's Pulse enrolment", () =>
+    expect.poll(() => pulseEnrolments(account ?? "").open, { timeout: 15_000 }).toBe(1),
+  );
+  flow.check(
+    "onboarding: osn-api's pulse enrolment rows, all and open",
+    "1/1",
+    `${pulseEnrolments(account ?? "").all}/${pulseEnrolments(account ?? "").open}`,
+  );
+  const notice = enrolmentNotice(account ?? "");
+  flow.check("onboarding: enrolment notice state", "joined", notice?.state ?? "missing");
+  flow.check(
+    "onboarding: enrolment notice asked on the suite clock",
+    true,
+    onSuiteClock(notice?.requested_at),
+  );
+  flow.check("onboarding: enrolment notice not yet settled", true, notice?.sent_at === null);
 }

@@ -7,28 +7,22 @@ import type { OsnTokenVerification } from "../../src/lib/jwks";
 /** The osn-api origin these tests pin. */
 export const OSN_ISSUER = "http://osn.test";
 
-/** `INTERNAL_SERVICE_SECRET`'s stand-in, long enough to key the kid MAC. */
-export const SERVICE_SECRET = "test-internal-secret-of-32-chars!";
 /** `OSN_ARC_KID_SECRET`'s stand-in. */
 export const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
+/** `INTERNAL_SERVICE_SECRET`'s stand-in: no key-id MAC is keyed from it. */
+export const SERVICE_SECRET = "test-internal-secret-of-32-chars!";
 
 /** What osn-api or the app can hold for the kid MAC. */
 export const HOLDS = {
-  nothing: { kidSecret: undefined, serviceSecret: undefined },
-  "the service secret": { kidSecret: undefined, serviceSecret: SERVICE_SECRET },
-  "the kid secret": { kidSecret: KID_SECRET, serviceSecret: undefined },
-  "both secrets": { kidSecret: KID_SECRET, serviceSecret: SERVICE_SECRET },
+  nothing: { kidSecret: undefined },
+  "the kid secret": { kidSecret: KID_SECRET },
+  "the service secret's value": { kidSecret: SERVICE_SECRET },
 } as const satisfies Record<string, ArcKidSecrets>;
 
-/** Sets the app's kid MAC secrets as it reads them, from `process.env`; an unset one is deleted. */
+/** Sets the app's kid secret as it reads it, from `process.env`; unset, it is deleted. */
 export function appHolds(holds: ArcKidSecrets): void {
-  for (const [name, value] of [
-    ["OSN_ARC_KID_SECRET", holds.kidSecret],
-    ["INTERNAL_SERVICE_SECRET", holds.serviceSecret],
-  ] as const) {
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
+  if (holds.kidSecret === undefined) delete process.env.OSN_ARC_KID_SECRET;
+  else process.env.OSN_ARC_KID_SECRET = holds.kidSecret;
 }
 
 /** How far ahead osn-api reads a kid's expiry: a key's life and five minutes. */
@@ -52,11 +46,11 @@ function answerFor(keys: { kid: string }[], ask: string | null): { kid: string }
  * `<issuer>/.well-known/arc-jwks.json` (every other fetch goes through,
  * and each fetch of the set is counted), its kid minted holding `osnHolds`,
  * the app holding `holds` ({@link appHolds}), and tokens signed with that
- * key. Both default to both secrets. `restore` undoes all three.
+ * key. Both default to the kid secret. `restore` undoes all three.
  */
 export async function osnArc(
-  osnHolds: ArcKidSecrets = HOLDS["both secrets"],
-  holds: ArcKidSecrets = HOLDS["both secrets"],
+  osnHolds: ArcKidSecrets = HOLDS["the kid secret"],
+  holds: ArcKidSecrets = HOLDS["the kid secret"],
 ) {
   const pair = await generateArcKeyPair();
   const expiresAt = Math.floor(Date.now() / 1000) + 3600;
@@ -113,10 +107,18 @@ export async function osnArc(
     tokenUnderKid,
     /**
      * A token signed with a published key whose kid osn-api minted holding
-     * `minterHolds`, as it does before or after it is given the kid secret.
+     * `minterHolds`; with `secondMac`, followed by a MAC-shaped part the app
+     * holds no key for, as an earlier osn-api wrote a 4-part kid.
      */
-    tokenFromOsnHolding: async (scope: string, minterHolds: ArcKidSecrets) =>
-      tokenUnderKid(scope, await mintArcKid(minterHolds, expiresAt)),
+    tokenFromOsnHolding: async (
+      scope: string,
+      minterHolds: ArcKidSecrets,
+      { secondMac = false }: { secondMac?: boolean } = {},
+    ) => {
+      const minted = await mintArcKid(minterHolds, expiresAt);
+      const extra = crypto.randomUUID().replace(/-/g, "").slice(0, 22);
+      return tokenUnderKid(scope, secondMac ? `${minted}.${extra}` : minted);
+    },
     restore: () => {
       globalThis.fetch = original;
       appHolds(HOLDS.nothing);

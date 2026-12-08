@@ -1,5 +1,26 @@
 # @zap/db
 
+## 0.7.14
+
+### Patch Changes
+
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+
+## 0.7.13
+
+### Patch Changes
+
+- Updated dependencies [bffe977]
+  - @shared/db-utils@0.14.1
+
+## 0.7.12
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+
 ## 0.7.11
 
 ### Patch Changes

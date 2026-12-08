@@ -17,6 +17,7 @@ const RULE_ABIDING: Readonly<Record<string, string>> = {
   STRIPE_BILLING_WEBHOOK_SECRET: "whsec_value-of-STRIPE_BILLING_WEBHOOK_SECRET",
   DEV_LOGIN_SECRET: "value-of-DEV_LOGIN_SECRET-32-characters-or-more",
   INTERNAL_SERVICE_SECRET: "value-of-INTERNAL_SERVICE_SECRET-32-characters",
+  OSN_ARC_KID_SECRET: "value-of-OSN_ARC_KID_SECRET-32-characters-or-more",
 };
 
 const envFor = (worker: WorkerKey, tier: Tier): Record<string, string> =>
@@ -45,7 +46,13 @@ describe("requireSecrets", () => {
   });
 
   test("SW1: production reads no secret: whatever the job's env holds, nothing is returned to upload", () => {
-    for (const worker of ["osn-api", "cire-api", "zap-api", "cire-invites"] as const) {
+    for (const worker of [
+      "osn-api",
+      "billing-api",
+      "cire-api",
+      "zap-api",
+      "cire-invites",
+    ] as const) {
       const row = tierSecrets(worker, "production");
       expect(row.source).toBe("worker");
       const names = [...row.secrets, ...row.optional, ...row.forbidden, "DEV_LOGIN_SECRET"];
@@ -276,7 +283,7 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
     }
   });
 
-  test("OSN_ARC_KID_SECRET under 32 characters is refused on dev for each Worker that holds it; 32 is taken, and unset deploys", () => {
+  test("OSN_ARC_KID_SECRET under 32 characters, or unset, is refused on dev for each Worker that holds it; 32 is taken", () => {
     const short = "s3cr3t".padEnd(31, "x");
     for (const worker of ["osn-api", "zap-api", "cire-api"] as const) {
       const env = { ...envFor(worker, "dev"), OSN_ARC_KID_SECRET: short };
@@ -288,9 +295,11 @@ describe("SH1: requireSecrets refuses a dev secret that breaks its tier's rule b
       expect(
         Redacted.value(requireSecrets({ worker, stage: "dev", env: long }).OSN_ARC_KID_SECRET),
       ).toBe("s3cr3t".padEnd(32, "x"));
-      expect(
-        requireSecrets({ worker, stage: "dev", env: envFor(worker, "dev") }),
-      ).not.toHaveProperty("OSN_ARC_KID_SECRET");
+      const unset: Record<string, string | undefined> = { ...envFor(worker, "dev") };
+      delete unset.OSN_ARC_KID_SECRET;
+      expect(thrown(() => requireSecrets({ worker, stage: "dev", env: unset }))).toMatchObject({
+        missing: ["OSN_ARC_KID_SECRET"],
+      });
     }
   });
 

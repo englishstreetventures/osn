@@ -180,6 +180,37 @@ export async function commitBatch(db: Db, statements: BatchItem<"sqlite">[]): Pr
 }
 
 /**
+ * {@link commitBatch}, answering what each statement answered, in statement
+ * order: a write's run result (read its change count with {@link rowsChanged}),
+ * the rows of a SELECT or of a write's `.returning()`. For a caller that must
+ * know what each guarded write matched, which no read after the batch can tell
+ * once another request may have written. An empty list answers `[]`.
+ *
+ * bun:sqlite runs the statements one at a time, outside a transaction, as
+ * {@link commitBatch} does.
+ */
+export async function commitBatchResults(
+  db: Db,
+  statements: BatchItem<"sqlite">[],
+): Promise<unknown[]> {
+  if (statements.length === 0) return [];
+  if (supportsBatch(db)) {
+    // D1 answers one result per statement, in order; `Batchable` types it void.
+    const results: unknown = await db.batch(
+      statements as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]],
+    );
+    return results as unknown[];
+  }
+  // Chained, not gathered, for the same order as commitBatch's fallback.
+  const results: unknown[] = [];
+  await statements.reduce<Promise<unknown>>(
+    (chain, stmt) => chain.then(async () => results.push(await stmt)),
+    Promise.resolve(),
+  );
+  return results;
+}
+
+/**
  * The text of a failed query as the database gave it: the error's message and
  * the message of every `cause` beneath it, one per line. For code that tells
  * one constraint failure from another by its wording.

@@ -866,7 +866,9 @@ unmounts at once: `osn/auth-ui/tests/helpers/motion.ts` adds one in a
 
 ## A `lazy()` component's first render in a test
 
-A component loaded through Solid's `lazy()` renders once its chunk has loaded.
+A component loaded through Solid's `lazy()` renders once its chunk has loaded,
+and so does one that awaits a plain `import()` before it draws: the invite
+builder's narrow preview awaits its wave module when Preview is pressed.
 In a Vitest run, the first load of that chunk includes Vite transforming every
 file it imports that nothing has imported yet. CI pays that on every run, since
 it starts with no `node_modules/.vitest-cache`. A local run seldom does: Vitest
@@ -874,9 +876,16 @@ it starts with no `node_modules/.vitest-cache`. A local run seldom does: Vitest
 default), so only a changed file is transformed again. On a loaded CI runner the
 transform can outlast the one-second default of `waitFor` and `findBy*`, so the
 first test in the file to render the component fails with the element missing
-(`expected null to be truthy`) and passes on rerun. Later tests in the file find
-the module loaded, so the failure lands on the first one. Run with
-`--no-fsModuleCache` to pay the cold cost locally.
+(`expected null to be truthy`, or `Unable to find role="dialog"` from a
+`findByRole`) and passes on rerun. Later tests in the file find the module
+loaded, so the failure lands on the first one. Run with `--no-fsModuleCache` to
+pay the cold cost locally.
+
+A component that asks for its chunk early does not spare the test. The `cire/host`
+sidebar asks for its phone menu's chunk once its size probe reports, which in
+the unit test is just after the test presses More, so the load still falls
+inside the wait for the sheet. Heavy load can fail a local run too, cache and
+all.
 
 Import the module in a `beforeAll` of the `describe` that renders it:
 
@@ -901,6 +910,19 @@ its Chromium tests. [[browser-tests]] covers that tier. Without the warm-up, a
 run passed.
 
 *Measured 2026-11-05 — in `cire/invites`, a throwaway Vitest config adding a Vite plugin that delays `FaqSection.tsx`'s transform by 1.5 s, then `bunx vitest run --config <it> --no-fsModuleCache tests/designs/gala/InvitePage.test.tsx tests/designs/classic/InvitePage.test.tsx`, 10 runs each way: without the `beforeAll` both failed at 1010–1015 ms with `expected null to be truthy`; with it both passed in 11–39 ms*
+
+In `cire/host`, `ModuleSidebar.test.tsx` and the four browser test files that
+open the phone menu (`ModuleSidebar.keyboard`, `.collapse` and `.contrast`, and
+`tests/styles/readable-gold`) warm `MenuSheet`, `ModuleShell.disclosure` warms
+`SeatingView`, and `InviteBuilder.test.tsx`
+warms `@cire/waves/gilded` for its preview tests. Unwarmed, the first test to
+open the sheet or the preview failed with the error CI showed in every run
+with a 1.5 s transform, and in one run in three to six on a heavily loaded
+machine with the cache on.
+
+*Measured 2026-12-08 — in `cire/host`, a throwaway Vitest config adding a Vite plugin that delays one module's transform by 1.5 s, run with `--no-fsModuleCache`: without the `beforeAll`, `ModuleSidebar.test.tsx`'s first sheet test failed at 1013–1028 ms (`MenuSheet.tsx` delayed, 3 of 3 runs), `InviteBuilder.test.tsx`'s preview test at 1022–1024 ms (`gilded.ts` delayed, 3 of 3) and `ModuleSidebar.keyboard.browser.test.tsx`'s first sheet test at 1213–1230 ms (2 of 2); with it, all passed, the first two in 25–26 ms and 883–904 ms*
+
+*Measured 2026-12-08 — `bun run --cwd cire/host test:run <file>` on a ten-core Mac running 300 `yes` processes, runs of the unwarmed and warmed file taken in turn: for `tests/components/ModuleSidebar.test.tsx`, the unwarmed file failed its first sheet test in 4 of 12 runs, the warmed one in 0 of 12; for `tests/components/InviteBuilder.test.tsx`, the unwarmed file failed its preview test in 1 of 6, the warmed one in 0 of 6. Run 50 times each under the same load, the warmed ModuleSidebar file passed 50 and the warmed InviteBuilder file 50 in a second set; a first set lost 4 runs to Vitest's 5-second test timeout, in 1 to 14 tests each, while other work on the machine slowed those runs to 106–299 s against a median of 75 s*
 
 A test that watches the chunk arrive cannot warm it: the warm-up loads the
 module before the first frame the test measures. Import every chunk the
@@ -1098,7 +1120,7 @@ yet; their metric suites today assert only that a call does not throw.
 
 ## The D1 integration lane
 
-Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its vitest suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]).
+Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its vitest suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]), and pulse/api's holds `tests/d1/worker-arc-registration.test.ts`, its Worker's ARC key registration on workerd ([[#pulse-api's ARC keys on workerd]]).
 
 How the fast tier avoids these files differs by runner, and the difference is worth knowing before you read a CI log:
 
@@ -1144,6 +1166,40 @@ Object path ([[coordination-store]]).
   the same bytes. `osn/api/turbo.json` declares the file as the `test:d1` task's
   output, so a cached run restores it, and `ci.yml` uploads it as the
   `osn-api-workerd-e2e` artifact, on a failed run too.
+
+### pulse-api's ARC keys on workerd
+
+`pulse/api/tests/d1/worker-arc-registration.test.ts` runs pulse-api's Worker
+bundle and checks that it keeps its two outbound ARC keys registered with
+osn-api ([[s2s-patterns#The Worker]]). Each case boots a fresh Miniflare, so a
+fresh isolate.
+
+- **The bundle.** It runs `wrangler deploy --dry-run --env= --outdir` with
+  `NODE_ENV` removed from wrangler's environment, and loads `index.js` as an ES
+  module, with the compatibility date and flags read from `wrangler.toml`.
+  wrangler compiles the shell's `NODE_ENV` into the bundle, and `bun test` sets
+  it to `test`, which no deploy has.
+- **The stand-in.** osn-api is a stand-in behind Miniflare's `outboundService`.
+  It registers keys as `POST /graph/internal/register-service` does, serves the
+  access-token JWKS, and answers an ARC call only when its token verifies
+  against a key it accepted. A test can hold or refuse a registration. The
+  Worker's log lines come back through Miniflare's `handleStructuredLogs`.
+- **What it proves.** The first requests to an isolate are answered after both
+  keys register, each with the full scope string and the life its own variable
+  sets; a request waits the keeper's 3-second budget, and not much more, for a
+  held registration, which still finishes after the answer; while no key is
+  accepted, a call to osn-api is refused and its route fails closed; each
+  refused registration writes an error line naming its key and is sent again
+  on the next request; and later calls to osn-api carry a kid osn-api
+  accepted.
+- **The artifact.** It ends by writing
+  `e2e-artifacts/pulse-api-workerd/results.json`: per case, each request's
+  status and the registrations it sent, how the stand-in answered each ARC
+  call, any other outbound call, and the keys the failure lines named. No kid,
+  token, secret or time goes in it,
+  so a rerun writes the same bytes. `pulse/api/turbo.json` declares the
+  directory as the `test:d1` task's output, and `ci.yml` uploads it as the
+  `pulse-api-workerd-e2e` artifact, on a failed run too.
 
 ### Miniflare in cire's fast tier
 

@@ -1,8 +1,9 @@
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
 import { Data, Effect, Schema } from "effect";
 
+import { keyLifeMs, rotationPoint } from "../lib/arc-key-life";
 import { MAX_EVENT_GUESTS } from "../lib/limits";
-import { osnFetch } from "../lib/osn-api-url";
+import { isLocalDevelopment, osnFetch } from "../lib/osn-api-url";
 
 /**
  * Single error type used by all graph-bridge functions. Wraps any failure
@@ -29,46 +30,65 @@ export interface ProfileDisplay {
 // file; `lib/osn-bridge.ts` makes the leave-app calls, with its own key.
 //
 // Auth: an ephemeral key with self-registration. A fresh P-256 key pair is
-// generated per process, and `startKeyRotation()` (called by the Bun host,
-// `local.ts`) registers its public key via `registerWithOsnApi()`, which calls
-// `POST /graph/internal/register-service` with the shared
-// `INTERNAL_SERVICE_SECRET`. No private key in any file.
+// made per process or Worker isolate, and its public key is registered with
+// `POST /graph/internal/register-service`, authenticated by the shared
+// `INTERNAL_SERVICE_SECRET`. No private key in any file. The Bun host
+// (`local.ts`) keeps the key registered with `startKeyRotation()`; the Worker,
+// whose timers do not outlive a request, with `registerNewGraphKey()` through
+// `lib/worker-arc-keys.ts`.
 //
 // Every call to osn-api goes through `osnFetch()` (`lib/osn-api-url.ts`).
-
-// ---------------------------------------------------------------------------
-// Key rotation config
-// ---------------------------------------------------------------------------
-
-/** How long a newly generated key is valid. Only applies to ephemeral keys. */
-const KEY_TTL_MS = parseFloat(process.env.KEY_TTL_HOURS ?? "24") * 3600 * 1000;
-/** How early before expiry to rotate. Must be > ARC token TTL (5 min). */
-const KEY_ROTATION_BUFFER_MS =
-  parseFloat(process.env.KEY_ROTATION_BUFFER_HOURS ?? "2") * 3600 * 1000;
 
 // ---------------------------------------------------------------------------
 // Key-pair singleton — Promise-based so concurrent startup callers collapse
 // onto a single in-flight generation (fixes the async TOCTOU race).
 // ---------------------------------------------------------------------------
 
+const HOUR_MS = 3_600_000;
+const DEFAULT_KEY_TTL_HOURS = 24;
+const DEFAULT_ROTATION_BUFFER_HOURS = 2;
+/** A Worker registration with no answer by then is abandoned. */
+const REGISTRATION_TIMEOUT_MS = 10_000;
+
 interface KeyInit {
   privateKey: CryptoKey;
   publicKey: CryptoKey;
   /** UUID that becomes the `kid` JWT header field. */
   keyId: string;
-  /** Unix ms when this key expires. */
+  /** Unix ms when osn-api stops accepting the key. */
   expiresAt: number;
+  /** Unix ms when it is replaced. */
+  rotateAt: number;
+}
+
+/**
+ * A new key. Its life is `KEY_TTL_HOURS` (default 24) and it is replaced
+ * `KEY_ROTATION_BUFFER_HOURS` (default 2) before its end, both read now,
+ * since workerd fills `process.env` only inside a handler, and both bounded
+ * as `lib/arc-key-life.ts` says.
+ */
+async function newKey(): Promise<KeyInit> {
+  const pair = await generateArcKeyPair();
+  const life = keyLifeMs(process.env.KEY_TTL_HOURS, DEFAULT_KEY_TTL_HOURS);
+  const bufferHours = Number.parseFloat(process.env.KEY_ROTATION_BUFFER_HOURS ?? "");
+  const buffer =
+    (Number.isFinite(bufferHours) && bufferHours > 0
+      ? bufferHours
+      : DEFAULT_ROTATION_BUFFER_HOURS) * HOUR_MS;
+  const now = Date.now();
+  return {
+    privateKey: pair.privateKey,
+    publicKey: pair.publicKey,
+    keyId: crypto.randomUUID(),
+    expiresAt: now + life,
+    rotateAt: rotationPoint(now, life, buffer),
+  };
 }
 
 let _keyInitPromise: Promise<KeyInit> | null = null;
 
 function initKeys(): Promise<KeyInit> {
-  _keyInitPromise ??= (async (): Promise<KeyInit> => {
-    const pair = await generateArcKeyPair();
-    const keyId = crypto.randomUUID();
-    const expiresAt = Date.now() + KEY_TTL_MS;
-    return { privateKey: pair.privateKey, publicKey: pair.publicKey, keyId, expiresAt };
-  })();
+  _keyInitPromise ??= newKey();
   return _keyInitPromise;
 }
 
@@ -134,34 +154,26 @@ async function osPost<T>(path: `/${string}`, body: unknown, signal?: AbortSignal
 // ---------------------------------------------------------------------------
 
 /**
- * True when the process is running in a local developer environment
- * (`OSN_ENV` unset or `"local"`). Mirrors the convention used elsewhere
- * in osn/api so all services agree on what counts as "local".
+ * `INTERNAL_SERVICE_SECRET`, or `undefined` when it is unset in local
+ * development (`isLocalDevelopment`). Throws when it is unset on a deployed
+ * tier, so a misconfigured deploy fails at registration rather than on the
+ * first S2S call.
  */
-function isLocalEnv(): boolean {
-  return !process.env.OSN_ENV || process.env.OSN_ENV === "local";
+function serviceSecret(): string | undefined {
+  const secret = process.env.INTERNAL_SERVICE_SECRET;
+  if (secret) return secret;
+  if (isLocalDevelopment()) return undefined;
+  throw new Error(
+    "INTERNAL_SERVICE_SECRET must be set — pulse-api cannot register its ARC key without it",
+  );
 }
 
 /**
- * Registers the current public key with osn/api on startup.
- *
- * Returns `false` when `INTERNAL_SERVICE_SECRET` is unset in a local dev
- * environment — the caller logs a warning and the process continues so
- * developers can boot pulse-api without a fully wired osn/api. Throws in
- * any non-local environment so misconfiguration is caught immediately at
- * boot rather than failing silently on the first S2S call.
+ * Registers `key` with osn-api under the full scope union. Throws on any
+ * answer but 2xx, and when `signal` aborts.
  */
-async function registerWithOsnApi(): Promise<boolean> {
-  const secret = process.env.INTERNAL_SERVICE_SECRET;
-  if (!secret) {
-    if (isLocalEnv()) return false;
-    throw new Error(
-      "INTERNAL_SERVICE_SECRET must be set — pulse-api cannot register its ARC key without it",
-    );
-  }
-
-  const { publicKey, keyId, expiresAt } = await initKeys();
-  const publicKeyJwk = await exportKeyToJwk(publicKey);
+async function register(secret: string, key: KeyInit, signal?: AbortSignal): Promise<void> {
+  const publicKeyJwk = await exportKeyToJwk(key.publicKey);
   const res = await osnFetch("/graph/internal/register-service", {
     method: "POST",
     headers: {
@@ -170,27 +182,75 @@ async function registerWithOsnApi(): Promise<boolean> {
     },
     body: JSON.stringify({
       serviceId: "pulse-api",
-      keyId,
+      keyId: key.keyId,
       publicKeyJwk,
       allowedScopes: REGISTERED_SCOPES,
-      expiresAt: Math.floor(expiresAt / 1000),
+      expiresAt: Math.floor(key.expiresAt / 1000),
     }),
+    signal,
   });
-
   if (!res.ok) {
     throw new Error(`pulse-api failed to register with osn/api: HTTP ${res.status}`);
   }
+}
 
+/**
+ * Registers the current public key with osn/api on startup.
+ *
+ * Returns `false` when `INTERNAL_SERVICE_SECRET` is unset in local
+ * development — the caller logs a warning and the process continues so
+ * developers can boot pulse-api without a fully wired osn/api. Throws on a
+ * deployed tier so misconfiguration is caught immediately at boot rather
+ * than failing silently on the first S2S call.
+ */
+async function registerWithOsnApi(): Promise<boolean> {
+  const secret = serviceSecret();
+  if (!secret) return false;
+  await register(secret, await initKeys());
   return true;
 }
 
 /**
- * Schedules automatic key rotation before `expiresAtMs`.
- * On failure, retries in 5 minutes.
+ * Makes a new graph-bridge key and registers it with osn-api; once osn-api
+ * accepts it, it signs in place of the key before. For the Worker, whose
+ * timers do not outlive a request: `lib/worker-arc-keys.ts` decides when to
+ * call it, and the Bun host uses `startKeyRotation` instead.
+ *
+ * Resolves with the new key's end and rotation point (Unix ms), or
+ * `undefined`, sending nothing, when `INTERNAL_SERVICE_SECRET` is unset in
+ * local development. Rejects on any failure, no answer within 10 seconds
+ * included, and when the secret is unset on a deployed tier; the key before
+ * keeps signing.
  */
-function scheduleRotation(expiresAtMs: number): void {
-  const rotateAt = expiresAtMs - KEY_ROTATION_BUFFER_MS;
-  const delay = Math.max(rotateAt - Date.now(), 0);
+export async function registerNewGraphKey(): Promise<
+  { readonly expiresAt: number; readonly rotateAt: number } | undefined
+> {
+  const secret = serviceSecret();
+  if (!secret) return undefined;
+  const key = await newKey();
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(new Error(`no answer in ${REGISTRATION_TIMEOUT_MS} ms`)),
+    REGISTRATION_TIMEOUT_MS,
+  );
+  try {
+    await register(secret, key, controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
+  _keyInitPromise = Promise.resolve(key);
+  return { expiresAt: key.expiresAt, rotateAt: key.rotateAt };
+}
+
+/** The longest delay `setTimeout` keeps; a longer one fires at once. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
+
+/**
+ * Schedules the key's rotation at `rotateAtMs`. On failure, `rotateKey`
+ * retries in 5 minutes.
+ */
+function scheduleRotation(rotateAtMs: number): void {
+  const delay = Math.min(Math.max(rotateAtMs - Date.now(), 0), MAX_TIMER_MS);
   setTimeout(() => void rotateKey(), delay).unref?.();
 }
 
@@ -255,54 +315,31 @@ async function retryRegistration(): Promise<void> {
       return;
     }
     _registrationRetryAttempts = 0;
-    const { expiresAt } = await initKeys();
-    scheduleRotation(expiresAt);
+    const { rotateAt } = await initKeys();
+    scheduleRotation(rotateAt);
   } catch (err) {
     // Keep retrying while osn/api is still unreachable. Any other failure
     // is swallowed here — the server is already accepting traffic, so we
     // let the next real S2S call surface the error via GraphBridgeError
     // rather than crashing the process long after boot.
-    if (isLocalEnv() && isNetworkError(err)) scheduleRegistrationRetry();
+    if (isLocalDevelopment() && isNetworkError(err)) scheduleRegistrationRetry();
     else _registrationRetryAttempts = 0;
   }
 }
 
 async function rotateKey(): Promise<void> {
   try {
-    const pair = await generateArcKeyPair();
-    const keyId = crypto.randomUUID();
-    const expiresAt = Date.now() + KEY_TTL_MS;
-
     const secret = process.env.INTERNAL_SERVICE_SECRET;
     if (!secret) return; // rotation only works with shared secret
 
-    const publicKeyJwk = await exportKeyToJwk(pair.publicKey);
-    const res = await osnFetch("/graph/internal/register-service", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${secret}`,
-      },
-      body: JSON.stringify({
-        serviceId: "pulse-api",
-        keyId,
-        publicKeyJwk,
-        allowedScopes: REGISTERED_SCOPES,
-        expiresAt: Math.floor(expiresAt / 1000),
-      }),
-    });
-    if (!res.ok) throw new Error(`key rotation failed: HTTP ${res.status}`);
+    const key = await newKey();
+    await register(secret, key);
 
     // Swap singleton AFTER successful registration so no requests use the
     // new key before osn/api knows about it.
-    _keyInitPromise = Promise.resolve<KeyInit>({
-      privateKey: pair.privateKey,
-      publicKey: pair.publicKey,
-      keyId,
-      expiresAt,
-    });
+    _keyInitPromise = Promise.resolve(key);
 
-    scheduleRotation(expiresAt);
+    scheduleRotation(key.rotateAt);
   } catch {
     // Back-off 5 min on failure with ±30 s jitter to avoid thundering-herd
     // when multiple instances fail simultaneously.
@@ -340,8 +377,8 @@ export async function startKeyRotation(): Promise<KeyRotationStatus> {
   try {
     const registered = await registerWithOsnApi();
     if (!registered) return "skipped-secret-unset";
-    const { expiresAt } = await initKeys();
-    scheduleRotation(expiresAt);
+    const { rotateAt } = await initKeys();
+    scheduleRotation(rotateAt);
     return "registered";
   } catch (err) {
     // In local dev, osn/api may not be up yet when pulse-api boots
@@ -349,7 +386,7 @@ export async function startKeyRotation(): Promise<KeyRotationStatus> {
     // instead of crashing so `bun run dev:pulse` is resilient to
     // startup ordering. Non-local envs still fail fast — a missing
     // osn/api in deployment is a misconfiguration, not a race.
-    if (isLocalEnv() && isNetworkError(err)) {
+    if (isLocalDevelopment() && isNetworkError(err)) {
       scheduleRegistrationRetry();
       return "pending-retry";
     }

@@ -1,5 +1,19 @@
 # @cire/landing
 
+## 0.2.98
+
+### Patch Changes
+
+- a83dff2: The hosts' privacy notice says that an enquiry to a vendor who claimed their listing without a Cire Vendor Pro subscription goes to them by email, with the email address on the sender's account and their reply going to it, and that an enquiry which waited for a vendor to claim their listing is emailed without that address. Resend is named as carrying those emails.
+
+## 0.2.97
+
+### Patch Changes
+
+- be28952: The guest and hosts privacy notices say where a guest removes their link to a Musubi account and the signed-in note on their replies.
+- Updated dependencies [be28952]
+  - @cire/ui@0.6.19
+
 ## 0.2.96
 
 ### Patch Changes

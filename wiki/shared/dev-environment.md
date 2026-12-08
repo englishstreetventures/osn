@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-08
 ---
 
 # Dev environment (cire + OSN identity)
@@ -57,7 +57,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Vendor portal | `vendor.cire.<D>` | `cire-vendor-dev` (cire) | `vendor.cireweddings.com` |
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
-| Billing Worker, Stripe's webhook only ([[billing-api]]) | `billing.musubi.<D>` | `billing-api-dev` (musubi) | none yet |
+| Billing Worker, Stripe's webhook only ([[billing-api]]) | `billing.musubi.<D>` | `billing-api-dev` (musubi) | `billing.musubi.social` |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -73,7 +73,7 @@ Backing resources, all in the dev account:
 |---|---|---|
 | D1 | `cire-db-dev` | `cire-db` |
 | D1 | `osn-db-dev` | `osn-db-prod` |
-| D1 | `billing-db-dev` | none yet |
+| D1 | `billing-db-dev` | `billing-db-prod` |
 | D1 | `zap-db-dev` | `zap-db-prod` |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |
@@ -496,6 +496,12 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      (at least 32 characters; zap-api reads the same one), `OSN_JWT_PRIVATE_KEY`, `OSN_JWT_PUBLIC_KEY`,
      `OSN_PAIRWISE_SALT`, `OSN_SESSION_IP_PEPPER`, `OSN_TOTP_ENCRYPTION_KEY`,
      `RESEND_API_KEY`.
+   - osn-api, zap-api and cire-api, one value for all three:
+     `OSN_ARC_KID_SECRET` (at least 32 characters, `openssl rand -base64 32`,
+     never `INTERNAL_SERVICE_SECRET`'s value), which keys the MAC on osn-api's
+     ARC key ids. The musubi, zap and cire stacks each refuse to deploy without
+     it, and an app holding another value than osn-api's refuses its calls
+     ([[production-deploy#5.11 The ARC key-id secret 🔑]]).
    - cire-api: `CIRE_API_ARC_KEY_ID` (a UUID), `CIRE_API_ARC_PRIVATE_KEY` (a
      **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
      `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
@@ -518,12 +524,6 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      account's cire organiser sessions
      ([[sessions#Sign out everywhere else reaches cire]]). After setting or
      changing it, deploy both the musubi and cire stacks.
-   - Optional, one value for osn-api, zap-api and cire-api:
-     `OSN_ARC_KID_SECRET` (at least 32 characters, `openssl rand -base64 32`),
-     which keys a MAC on osn-api's ARC key ids. Set it, then dispatch Deploy and
-     check the musubi stack deployed: a cire-api holding it refuses osn-api's
-     calls until osn-api holds it too
-     ([[production-deploy#5.11 The ARC key-id secret 🔑]]).
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
      `cire/invites`, fixed so two builds of one commit match. Root `turbo.json`
      passes it to the build without hashing it, and that build runs with turbo's
@@ -538,7 +538,8 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    a test-mode key, a `STRIPE_BILLING_WEBHOOK_SECRET` that does not start
    `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
    `CIRE_OWNER_NOTICE_MARK_SECRET`, `INTERNAL_SERVICE_SECRET` or
-   `OSN_ARC_KID_SECRET` shorter than 32 characters
+   `OSN_ARC_KID_SECRET` shorter than 32 characters, or an `OSN_ARC_KID_SECRET`
+   equal to `INTERNAL_SERVICE_SECRET`
    ([[infrastructure-as-code#GitHub Environment secrets]]).
 
    `secrets:check-github -- --tier dev` lists any missing Worker secret,

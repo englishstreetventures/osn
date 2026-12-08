@@ -4,6 +4,7 @@ import {
   type DeletionRecordStore,
   missingDeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
+import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import type { EmailService } from "@shared/email";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
 import { createTurnstileVerifier } from "@shared/turnstile";
@@ -89,12 +90,17 @@ export type EnvVars = {
   readonly OSN_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   readonly OSN_PAIRWISE_SALT?: string;
   readonly INTERNAL_SERVICE_SECRET?: string;
-  // Keys the MAC on osn-api's ARC key ids, held for that alone. Optional in
-  // every tier; read by `deletionAppsConfig` (services/deletion-apps.ts).
+  // Keys the MAC on osn-api's ARC key ids, held for that alone. Required on
+  // every deployed tier, at least 32 characters and never equal to
+  // INTERNAL_SERVICE_SECRET; read by `deletionAppsConfig`
+  // (services/deletion-apps.ts).
   readonly OSN_ARC_KID_SECRET?: string;
   // The bearer of the operator's change-notice run. Unset, or under 32
   // characters, the route answers 501: no notice can be sent.
   readonly OSN_CHANGE_NOTICE_SECRET?: string;
+  // The bearer of the operator's replay of deletion records after a restore.
+  // Unset, or under 32 characters, the route answers 501.
+  readonly OSN_DELETION_REPLAY_SECRET?: string;
   readonly TURNSTILE_SECRET_KEY?: string;
   // Read by the dev sign-in gate below. Unset ⇒ the routes are never mounted.
   readonly DEV_LOGIN_SECRET?: string;
@@ -375,6 +381,12 @@ export interface BuildParts {
    * a composition that forgets it records nothing it accepted.
    */
   deletionRecords?: DeletionRecordStore;
+  /**
+   * The bucket those records are kept in, which the operator's replay reads
+   * after a database restore: `DELETION_RECORDS` on Workers, memory on the Bun
+   * entry. Absent ⇒ the replay answers 501.
+   */
+  deletionRecordBucket?: DeletionRecordBucket | null;
 }
 
 /**
@@ -398,6 +410,7 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     trustCloudflare = false,
     rateLimitBindings,
     deletionRecords = missingDeletionRecordStore(),
+    deletionRecordBucket = null,
   } = parts;
 
   // Build the application layer graph ONCE into a long-lived runtime and thread
@@ -643,6 +656,10 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     // the production Environment alone, and the registry of notices it may send.
     changeNoticeSecret: env.OSN_CHANGE_NOTICE_SECRET,
     changeNotices,
+    // The operator's replay of deletion records after a database restore: its
+    // own secret, held by this Worker and the production Environment alone.
+    deletionReplaySecret: env.OSN_DELETION_REPLAY_SECRET,
+    deletionRecordBucket,
     // Turnstile bot protection (KEY-OPTIONAL). `TURNSTILE_SECRET_KEY` is a
     // wrangler secret (`env` on workerd, process.env on Bun). Unset ⇒ `null` ⇒
     // the register / passkey-login gates are skipped (flow unchanged). Set ⇒ a
@@ -667,7 +684,8 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     // unset), each logged. The secret is never a reason to refuse the boot; a
     // `CIRE_API_URL` the deletion cannot use is (below).
     cireOrganiserRevoke: cireOrganiserRevokeConfig(env),
-    // Throws on a deployed tier without INTERNAL_SERVICE_SECRET, or a name in
+    // Throws on a deployed tier without an OSN_ARC_KID_SECRET of at least 32
+    // characters, on one equal to INTERNAL_SERVICE_SECRET, or on a name in
     // OSN_DELETION_ABSENT_APPS that is no app: the Worker answers 503.
     deletionApps: deletionAppsConfig(env),
     deletionRecords,

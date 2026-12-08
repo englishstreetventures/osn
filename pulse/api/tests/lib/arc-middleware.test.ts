@@ -31,7 +31,7 @@ describe("requireOsnArc", () => {
       await requireOsnArc(
         await arc.token("graph:read"),
         set,
-        { osnIssuer: arc.verification.issuer, ...HOLDS["both secrets"] },
+        { osnIssuer: arc.verification.issuer, ...HOLDS["the kid secret"] },
         "graph:read",
       ),
     ).toBe(false);
@@ -44,7 +44,7 @@ describe("requireOsnArc", () => {
       await requireOsnArc(
         await arc.token("account:erase"),
         set,
-        { osnIssuer: arc.verification.issuer, ...HOLDS["both secrets"] },
+        { osnIssuer: arc.verification.issuer, ...HOLDS["the kid secret"] },
         "account:erase",
       ),
     ).toBe(true);

@@ -83,16 +83,14 @@ export const PULSE_METRICS = {
   onboardingCompleted: "pulse.onboarding.completed",
   onboardingInterestsSelected: "pulse.onboarding.interests.selected",
   onboardingProfileAccountResolved: "pulse.onboarding.profile_account.resolved",
-  // Pulse → osn-api app-enrollment JOIN callback, fired once on first
-  // onboarding completion (mirrors the leave-side deletion callback).
-  onboardingEnrollmentNotify: "pulse.onboarding.enrollment_notify",
   // Flow B — leave-Pulse account erasure
   accountDeletionRequested: "pulse.account.deletion.requested",
   accountDeletionCompleted: "pulse.account.deletion.completed",
   accountDeletionDuration: "pulse.account.deletion.duration",
-  accountDeletionEnrollmentNotify: "pulse.account.deletion.enrollment_notify",
   hostCancelledEvents: "pulse.events.host_cancelled",
   hostCancelledHardDeleted: "pulse.events.host_cancelled.hard_delete",
+  // Pulse → osn-api enrolment notices (joined or left; see services/enrollmentNotices.ts)
+  enrollmentNoticeOutcome: "pulse.enrollment.notice.outcome",
   // Per-user write rate limiting (W4 — events/RSVP/invite/blast/series/close-friends)
   writeRateLimited: "pulse.write.rate_limited",
   // Browser sign-in: the OSN OIDC redirect flow and the session cookie it mints
@@ -928,12 +926,6 @@ const onboardingProfileAccountResolved = createCounter<OnboardingProfileAccountR
   unit: "{resolution}",
 });
 
-const onboardingEnrollmentNotify = createCounter<EnrollmentNotifyAttrs>({
-  name: PULSE_METRICS.onboardingEnrollmentNotify,
-  description: "Pulse → osn-api enrollment-join callback outcomes (first onboarding completion)",
-  unit: "{call}",
-});
-
 /** Bucket a raw count into the closed `InterestsBucket` union. */
 const bucketInterests = (count: number): InterestsBucket => {
   if (count <= 0) return "0";
@@ -971,9 +963,6 @@ export const metricOnboardingProfileAccountResolved = (
   result: Result,
 ): void => onboardingProfileAccountResolved.inc({ source, result });
 
-export const metricOnboardingEnrollmentNotify = (result: Result): void =>
-  onboardingEnrollmentNotify.inc({ result });
-
 // ---------------------------------------------------------------------------
 // Account deletion (Flow B — leave Pulse)
 // ---------------------------------------------------------------------------
@@ -986,9 +975,6 @@ type AccountDeletionCompletedAttrs = {
   source: DeletionCompletedSource;
 };
 type AccountDeletionDurationAttrs = { phase: DeletionPhase; result: "ok" | "error" };
-type EnrollmentNotifyAttrs = { result: Result };
-/** `abandoned`: a leave job hard-deleted before osn-api confirmed the leave. */
-type LeaveNotifyAttrs = { result: Result | "abandoned" };
 type HostCancelledAttrs = { result: Result };
 
 const accountDeletionRequested = createCounter<AccountDeletionRequestedAttrs>({
@@ -1008,13 +994,6 @@ const accountDeletionDuration = createHistogram<AccountDeletionDurationAttrs>({
   description: "Pulse leave-account phase duration",
   unit: "s",
   boundaries: LATENCY_BUCKETS_SECONDS,
-});
-
-const accountDeletionEnrollmentNotify = createCounter<LeaveNotifyAttrs>({
-  name: PULSE_METRICS.accountDeletionEnrollmentNotify,
-  description:
-    "Pulse → osn-api enrollment-leave notices: each call ok or error, and each leave job hard-deleted before osn-api confirmed it (abandoned)",
-  unit: "{event}",
 });
 
 const hostCancelledEvents = createCounter<HostCancelledAttrs>({
@@ -1038,14 +1017,36 @@ export const metricPulseAccountDeletionCompleted = (
   source: DeletionCompletedSource,
 ): void => accountDeletionCompleted.inc({ result, source });
 
-export const metricPulseEnrollmentNotify = (result: LeaveNotifyAttrs["result"]): void =>
-  accountDeletionEnrollmentNotify.inc({ result });
-
 export const metricPulseHostCancelled = (result: Result): void =>
   hostCancelledEvents.inc({ result });
 
 export const metricPulseHostCancelledHardDelete = (result: Result): void =>
   hostCancelledHardDeleted.inc({ result });
+
+// ---------------------------------------------------------------------------
+// Enrolment notices (Pulse → osn-api joined / left)
+// ---------------------------------------------------------------------------
+
+type EnrollmentNoticeAttrs = {
+  state: "joined" | "left";
+  /**
+   * `ok`, `error` and `timeout`: one call to osn-api. `abandoned`: a `left`
+   * ask deleted with the account's last leave job before it settled.
+   */
+  result: "ok" | "error" | "timeout" | "abandoned";
+};
+
+const enrollmentNoticeOutcome = createCounter<EnrollmentNoticeAttrs>({
+  name: PULSE_METRICS.enrollmentNoticeOutcome,
+  description:
+    "Pulse → osn-api enrolment notices: each call's outcome by state, and each leave deleted before it settled (abandoned)",
+  unit: "{notice}",
+});
+
+export const metricPulseEnrollmentNotice = (
+  state: EnrollmentNoticeAttrs["state"],
+  result: EnrollmentNoticeAttrs["result"],
+): void => enrollmentNoticeOutcome.inc({ state, result });
 
 // --- Per-user write rate limiting (W4) ---
 
