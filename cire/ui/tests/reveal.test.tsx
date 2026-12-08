@@ -69,6 +69,20 @@ describe("Reveal", () => {
     ]);
   });
 
+  it("opens on the slow token alone at the slow pace", () => {
+    // The guest site's pace: the base token as well would tie with it, and the
+    // stylesheet's order would choose.
+    const { container } = render(() => (
+      <Reveal when={false} pace="slow">
+        <input aria-label="Anything else" />
+      </Reveal>
+    ));
+    const wrapper = container.firstElementChild as HTMLElement;
+    expect(wrapper.className.split(/\s+/).filter((c) => c.includes("duration-"))).toEqual([
+      "duration-(--dur-slow,320ms)",
+    ]);
+  });
+
   it("only opens the track when it is open", () => {
     const [open, setOpen] = createSignal(false);
     const { container } = render(() => (

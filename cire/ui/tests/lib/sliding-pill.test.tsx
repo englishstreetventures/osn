@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal, flush } from "solid-js";
+import { createSignal, flush, For } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -37,7 +37,9 @@ class FakeResizeObserver {
   observe(el: Element) {
     this.targets.add(el);
   }
+  /** Refuses what is not an element, as Chromium's does. */
   unobserve(el: Element) {
+    if (!(el instanceof Element)) throw new TypeError("parameter 1 is not of type 'Element'");
     this.targets.delete(el);
   }
   disconnect() {
@@ -294,5 +296,121 @@ describe("createSlidingPill", () => {
     expect(FakeResizeObserver.live).toHaveLength(1);
     cleanup();
     expect(FakeResizeObserver.live[0]!.disconnected).toBe(true);
+  });
+
+  it("arrives without sliding when its item comes back from having no size", async () => {
+    // A nav copy hidden at one width and shown at another reports no size in
+    // between; coming back is arriving, not a move.
+    const { pillEl } = mount();
+    await settle();
+    const one = screen.getByTestId("one");
+    rects.one = rect(0, 0, 0, 0);
+    FakeResizeObserver.fire(one);
+    flush();
+    expect(pillEl().style.opacity).toBe("0");
+
+    rects.one = rect(0, 108, 220, 36);
+    FakeResizeObserver.fire(one);
+    flush();
+    expect(pillEl().style.transform).toBe("translate3d(0px, 8px, 0)");
+    expect(pillEl().style.transition).toBe("none");
+  });
+
+  it("follows its item when the item changes width on its own", async () => {
+    // A webfont swapping in under its fallback widens the label, not the track.
+    const { pillEl } = mount();
+    await settle();
+    rects.one = rect(0, 108, 180, 36);
+    FakeResizeObserver.fire(screen.getByTestId("one"));
+    flush();
+    expect(pillEl().style.width).toBe("180px");
+  });
+
+  it("unmounts cleanly when it never had a track or an item to watch", () => {
+    render(() => {
+      createSlidingPill(() => "one");
+      return <div />;
+    });
+    expect(() => cleanup()).not.toThrow();
+  });
+
+  it("unmounts cleanly when an item's element was never made", () => {
+    // A row that asks for its ref and then draws its button under a `<Show>`
+    // that stays shut.
+    render(() => {
+      const pill = createSlidingPill(() => "one");
+      pill.item("one");
+      return <div ref={pill.track} />;
+    });
+    expect(() => cleanup()).not.toThrow();
+  });
+});
+
+/**
+ * A rail whose rows come and go: `rows` names each by key, and a row's rect is
+ * looked up by its key once it is in the document.
+ */
+function mountRows(rows: () => { key: string }[], active: () => string) {
+  rects.track = rect(0, 100, 220, 200);
+  rects.one = rect(0, 108, 220, 36);
+  rects.two = rect(0, 152, 220, 36);
+  rects.three = rect(0, 196, 220, 36);
+  const utils = render(() => {
+    const pill = createSlidingPill(active);
+    return (
+      <div ref={pill.track} data-testid="track">
+        <span data-testid="pill" style={pill.style()} />
+        <For each={rows()}>
+          {(row) => (
+            <button ref={pill.item(row.key)} data-testid={row.key}>
+              {row.key}
+            </button>
+          )}
+        </For>
+      </div>
+    );
+  });
+  return { ...utils, pillEl: () => utils.getByTestId("pill") };
+}
+
+const rowsOf = (...keys: string[]) => keys.map((key) => ({ key }));
+
+describe("createSlidingPill, with rows that come and go", () => {
+  it("stops watching a row's element when the row leaves", () => {
+    const [rows, setRows] = createSignal(rowsOf("one", "two"));
+    mountRows(rows, () => "one");
+    const two = screen.getByTestId("two");
+    const observer = FakeResizeObserver.live[0]!;
+    expect(observer.targets.has(two)).toBe(true);
+
+    setRows(rowsOf("one"));
+    flush();
+    expect(observer.targets.has(two)).toBe(false);
+  });
+
+  it("stays on a row rebuilt under the same key", async () => {
+    const [rows, setRows] = createSignal(rowsOf("one", "two"));
+    const { pillEl } = mountRows(rows, () => "one");
+    await settle();
+
+    setRows(rowsOf("one", "two"));
+    flush();
+    FakeResizeObserver.fire(screen.getByTestId("track"));
+    flush();
+    expect(pillEl().style.opacity).not.toBe("0");
+    expect(pillEl().style.transform).toBe("translate3d(0px, 8px, 0)");
+  });
+
+  it("slides to a row added and chosen in one change", async () => {
+    const [rows, setRows] = createSignal(rowsOf("one", "two"));
+    const [active, setActive] = createSignal("one");
+    const { pillEl } = mountRows(rows, active);
+    await settle();
+
+    setRows(rowsOf("one", "two", "three"));
+    setActive("three");
+    flush();
+    expect(pillEl().style.transform).toBe("translate3d(0px, 96px, 0)");
+    expect(pillEl().style.transition).toContain("transform");
   });
 });

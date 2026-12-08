@@ -267,6 +267,16 @@ describe("initTheme", () => {
     stop();
   });
 
+  it("paints an explicit choice, not the OS, when the OS changed after the set was made", async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "dark");
+    stubMatchMedia(false);
+    const { initTheme } = await loadTheme();
+    stubMatchMedia(true);
+    const stop = initTheme();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    stop();
+  });
+
   it("hands back a teardown that removes the listener", async () => {
     const media = stubMatchMedia(false);
     const { initTheme } = await loadTheme();

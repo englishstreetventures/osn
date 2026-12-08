@@ -27,7 +27,7 @@ import { clockTime } from "../src/lib/message-time";
 import MessageComposer, { COMPOSER_SIZE, type ComposerSize } from "../src/message-composer";
 import MessageThread, { type MessageThreadItem } from "../src/message-thread";
 import { expectCopyGlyph } from "./test-support/copy-glyph";
-import { inkRatio } from "./test-support/paint";
+import { inkRatio, painted } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
 
@@ -230,6 +230,24 @@ describe("MessageThread under a pointer and a finger", () => {
     expect(document.activeElement).toBe(elsewhere);
   });
 
+  it("leaves focus where it went when it moves out of the open info", async () => {
+    // As a screen reader moving its own cursor, or a script, takes it.
+    render(() => (
+      <>
+        <MessageThread messages={THREAD} emptyHint="Hint" />
+        <button type="button">Elsewhere</button>
+      </>
+    ));
+    const theirs = row("We'd be about 120 guests.");
+    await primeMenu(theirs);
+    await userEvent.click(theirs, { button: "right" });
+    await menuOpens();
+    const elsewhere = screen.getByRole("button", { name: "Elsewhere" });
+    elsewhere.focus();
+    await waitFor(() => expect(menu()).toBeNull());
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it("selects the words alone when there is no clipboard to copy them to", async () => {
     Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
     render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
@@ -366,6 +384,27 @@ describe("MessageThread's Copy text", () => {
       }
     });
   }
+});
+
+describe("MessageThread's info, as painted", () => {
+  it("insets its label as far as its row, the label in the receding ink", async () => {
+    render(() => <MessageThread messages={THREAD} emptyHint="Hint" />);
+    const theirs = row("We'd be about 120 guests.");
+    await primeMenu(theirs);
+    await userEvent.click(theirs, { button: "right" });
+    const panel = await menuOpens();
+    const label = panel.querySelector<HTMLElement>("[role='group'] > div")!;
+    expect(label.textContent).toContain("They sent");
+    const copy = screen.getByRole("menuitem", { name: "Copy text" });
+    const inset = getComputedStyle(label).paddingLeft;
+    expect(Number.parseFloat(inset)).toBeGreaterThan(0);
+    expect(getComputedStyle(copy).paddingLeft).toBe(inset);
+    expect(painted(getComputedStyle(label).color)).toBe(
+      painted(getComputedStyle(label).getPropertyValue("--ui-ink-secondary").trim()),
+    );
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(menu()).toBeNull());
+  });
 });
 
 describe("MessageThread to a screen reader", () => {

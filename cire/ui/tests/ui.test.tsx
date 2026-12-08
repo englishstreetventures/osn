@@ -107,6 +107,16 @@ describe("Button", () => {
     expect(getByRole("button")).toBeDisabled();
     expect(getByRole("button")).toHaveAttribute("aria-label", "Remove guest");
   });
+
+  it("puts neither its variant nor its size on the element", () => {
+    const { getByRole } = render(() => (
+      <Button variant="primary" size="sm">
+        Save
+      </Button>
+    ));
+    expect(getByRole("button").hasAttribute("variant")).toBe(false);
+    expect(getByRole("button").hasAttribute("size")).toBe(false);
+  });
 });
 
 describe("Button — the borderless variants", () => {
@@ -834,6 +844,15 @@ describe("UsernameInput", () => {
     const input = getByRole("textbox");
     expect(input).toHaveAccessibleName("OSN handle");
     expect(input).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("puts the caller's class on the row of @ and box, not on the box", () => {
+    // A caller sizes and places the whole control; the box fills what is left.
+    const { getByRole } = render(() => <UsernameInput class="w-40" />);
+    const input = getByRole("textbox");
+    const row = input.closest("div");
+    expect(row?.classList.contains("w-40")).toBe(true);
+    expect(input.classList.contains("w-40")).toBe(false);
   });
 });
 

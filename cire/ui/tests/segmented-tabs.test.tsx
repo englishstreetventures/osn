@@ -270,6 +270,29 @@ describe("an item's content", () => {
     expect(screen.getByText("Households").getAttribute("class") ?? "").not.toContain("sr-only");
   });
 
+  it("takes the tip off a tab when the strip stops naming a tip attribute", () => {
+    const Icon = (props: { class?: string; "aria-hidden"?: "true" }) => (
+      <svg data-icon {...props} />
+    );
+    const [tipAttribute, setTipAttribute] = createSignal<`data-${string}` | undefined>("data-tip");
+    render(() => (
+      <SegmentedTabs
+        items={[{ value: "a", label: "Households", icon: Icon }]}
+        value="a"
+        onChange={() => {}}
+        label="Views"
+        semantics="tabs"
+        iconOnly
+        tipAttribute={tipAttribute()}
+      />
+    ));
+    const tab = screen.getByRole("tab", { name: "Households" });
+    expect(tab.getAttribute("data-tip")).toBe("Households");
+    setTipAttribute(undefined);
+    flush();
+    expect(tab.hasAttribute("data-tip")).toBe(false);
+  });
+
   it("hides one item's word behind its icon when that item asks, and keeps the others' words", () => {
     const Dot = (props: { class?: string; "aria-hidden"?: "true" }) => <svg data-icon {...props} />;
     const [marks, setMarks] = createSignal(true);
