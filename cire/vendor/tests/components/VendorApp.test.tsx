@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mutable session value so each test can control what useAuth() returns.
 // Reset in afterEach so tests are isolated.
@@ -52,6 +52,11 @@ vi.mock("../../src/lib/enquiries-store", async (importOriginal) => {
     getEnquiryMessages: vi.fn().mockResolvedValue([]),
   };
 });
+// Partial: the reads are mocked, the pure reading of an answer is the real code.
+vi.mock("../../src/lib/billing-store", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/lib/billing-store")>();
+  return { ...actual, fetchBilling: vi.fn(), pollUntilActive: vi.fn() };
+});
 vi.mock("../../src/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/lib/api")>();
   return {
@@ -61,8 +66,16 @@ vi.mock("../../src/lib/api", async (importOriginal) => {
   };
 });
 
+import { AuthExpiredError } from "@shared/rp-auth";
+
 import VendorApp from "../../src/components/VendorApp";
 import { redirectToLogin, signOutToLogin } from "../../src/lib/api";
+import {
+  type BillingRead,
+  BillingRequestError,
+  fetchBilling,
+  pollUntilActive,
+} from "../../src/lib/billing-store";
 import { listEnquiries, type VendorEnquiryListItem } from "../../src/lib/enquiries-store";
 import { fetchListing, type Listing, seedClaimedListing } from "../../src/lib/vendor-store";
 
@@ -105,6 +118,51 @@ const enquiry = (id: string, weddingName: string, lastMessageAt: number) =>
     weddingName,
   }) satisfies VendorEnquiryListItem;
 
+/** An organisation's billing read: free unless `status` says otherwise. */
+const billingRead = (status: Partial<BillingRead["status"]> = {}): BillingRead => ({
+  status: {
+    subscriptions: [],
+    grants: [],
+    features: { vendor_pro: { allowed: false, reason: "none", status: null, until: null } },
+    ...status,
+  },
+  plans: [],
+  canManage: true,
+  enforced: false,
+});
+
+const PAST_DUE = billingRead({
+  subscriptions: [
+    {
+      planId: "vendor_pro_monthly",
+      status: "past_due",
+      interval: "month",
+      currency: "AUD",
+      currentPeriodEnd: "2027-01-01T12:00:00.000Z",
+      trialEnd: null,
+      cancelAtPeriodEnd: false,
+      pastDueSince: "2026-12-05T12:00:00.000Z",
+      currentPeriodPaid: false,
+    },
+  ],
+  features: {
+    vendor_pro: {
+      allowed: true,
+      reason: "grace",
+      status: "past_due",
+      until: "2099-12-12T12:00:00.000Z",
+    },
+  },
+});
+
+beforeEach(() => {
+  // Where the billing routes are not mounted, as in production today.
+  vi.mocked(fetchBilling).mockImplementation(() =>
+    Promise.reject(new BillingRequestError(404, null)),
+  );
+  vi.mocked(pollUntilActive).mockImplementation(() => new Promise(() => {}));
+});
+
 afterEach(() => {
   cleanup();
   sessionStorage.clear();
@@ -112,6 +170,7 @@ afterEach(() => {
   // Restore to signed-in state so tests start clean
   mockSession = () => ({ profile: { id: "p1" } });
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe("VendorApp", () => {
@@ -149,13 +208,11 @@ describe("VendorApp", () => {
 
       render(() => <VendorApp />);
 
-      // Gone before the vendor has picked anything, so a vendor who never opens
+      // Gone before the organisation has opened, so a vendor who never opens
       // the editor leaves no copy behind.
       expect(sessionStorage.getItem(CLAIMED_LISTING_KEY)).toBeNull();
 
-      const acme = await screen.findByRole("button", { name: /Acme/ });
-      fireEvent.click(acme);
-
+      // The hash names the organisation, so it opens without a pick.
       await waitFor(() => expect(screen.getByDisplayValue("Rosewood Barn")).toBeInTheDocument());
       expect(fetchListing).not.toHaveBeenCalled();
     });
@@ -229,6 +286,108 @@ describe("VendorApp", () => {
       expect(screen.queryByRole("button", { name: /Back to enquiries/ })).not.toBeInTheDocument();
 
       expect(await screen.findByRole("button", { name: /Alex & Sam/ })).toBeInTheDocument();
+    });
+  });
+
+  describe("billing", () => {
+    const billingTab = () => screen.getByRole("button", { name: "Billing" });
+
+    it("F17 back from Checkout, strips ?org and ?billing in one replaceState, opens billing and confirms", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/?org=o1&billing=done&x=1");
+      const replace = vi.spyOn(history, "replaceState");
+      const push = vi.spyOn(history, "pushState");
+
+      render(() => <VendorApp />);
+
+      expect(replace).toHaveBeenCalledTimes(1);
+      expect(replace).toHaveBeenCalledWith(null, "", "/?x=1#/orgs/o1/billing");
+      expect(location.search).toBe("?x=1");
+      expect(location.hash).toBe("#/orgs/o1/billing");
+
+      expect(await screen.findByText("Confirming your subscription…")).toBeInTheDocument();
+      expect(pollUntilActive).toHaveBeenCalledWith(expect.anything(), "o1", expect.anything());
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(push).not.toHaveBeenCalled();
+      expect(replace).toHaveBeenCalledTimes(1);
+    });
+
+    it("F18 back from a cancelled Checkout, opens billing and says so, with no poll", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/?org=o1&billing=cancelled");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByText("Checkout closed. Nothing was charged.")).toBeInTheDocument();
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("#/orgs/o1/billing");
+      expect(pollUntilActive).not.toHaveBeenCalled();
+    });
+
+    it("F19 back for an organisation the vendor is not in, shows the picker with the parameters gone", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/?org=zz&billing=done");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("");
+      expect(fetchBilling).not.toHaveBeenCalled();
+      expect(pollUntilActive).not.toHaveBeenCalled();
+    });
+
+    it("F20 a reload on #/orgs/o1/billing opens o1's billing, and the listing shares its read", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead({ subscriptions: [] }));
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(fetchBilling).toHaveBeenCalledWith(expect.anything(), "o1", expect.anything());
+
+      fireEvent.click(screen.getByRole("button", { name: "Listing" }));
+      expect(location.hash).toBe("#/orgs/o1");
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      fireEvent.click(billingTab());
+      expect(location.hash).toBe("#/orgs/o1/billing");
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+    });
+
+    it("F21 warns on the listing view when a payment is past due, and opens billing from it", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(PAST_DUE);
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(
+        await screen.findByText(/Your last Vendor Pro payment didn't go through/),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open billing" }));
+      expect(billingTab()).toHaveAttribute("aria-current", "page");
+      expect(await screen.findByRole("button", { name: "Manage billing" })).toBeInTheDocument();
+    });
+
+    it("F21 shows nothing about billing on the listing view where billing is not mounted", async () => {
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      await waitFor(() => expect(fetchBilling).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.queryByText(/Vendor Pro|isn't available/)).not.toBeInTheDocument();
+    });
+
+    it("signs the vendor in again when the billing read finds the session expired", async () => {
+      vi.mocked(fetchBilling).mockRejectedValue(new AuthExpiredError());
+      history.replaceState(null, "", "/#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      await waitFor(() => expect(redirectToLogin).toHaveBeenCalled());
     });
   });
 
