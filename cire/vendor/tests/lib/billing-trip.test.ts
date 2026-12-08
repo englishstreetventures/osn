@@ -56,6 +56,14 @@ describe("takeBillingTrip", () => {
     expect(takeBillingTrip(NOW + HOUR)).toBeNull();
   });
 
+  it("F25 holds a trip for one day exactly, Checkout's own expiry", () => {
+    const DAY = 24 * HOUR;
+    rememberBillingTrip("org_bloom", NOW);
+    expect(takeBillingTrip(NOW + DAY)).toEqual({ orgId: "org_bloom" });
+    rememberBillingTrip("org_bloom", NOW);
+    expect(takeBillingTrip(NOW + DAY + 1)).toBeNull();
+  });
+
   it("answers nothing when no trip was noted", () => {
     expect(takeBillingTrip(NOW)).toBeNull();
   });

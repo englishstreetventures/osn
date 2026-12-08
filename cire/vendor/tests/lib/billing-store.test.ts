@@ -182,6 +182,19 @@ describe("startCheckout", () => {
     expect(go).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["not JSON", new Response("<html>ok</html>", { status: 200 })],
+    ["JSON null", json(null)],
+  ])("F7 goes nowhere when the answer is %s", async (_label, answer) => {
+    const { authFetch } = recording(answer);
+    const go = vi.fn();
+    const err = await startCheckout(authFetch, "o1", "vendor_pro_monthly", "AUD", go).catch(
+      (e: unknown) => e,
+    );
+    expect(billingError(err).kind).toBe("bad_redirect");
+    expect(go).not.toHaveBeenCalled();
+  });
+
   it("F7 goes nowhere when cire-api refuses", async () => {
     const { authFetch } = recording(json({ error: "already_subscribed" }, 409));
     const go = vi.fn();
