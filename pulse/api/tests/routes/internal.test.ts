@@ -2,7 +2,7 @@ import { eventRsvps, events, pulseEnrollmentNotices, pulseWebSessions } from "@p
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { createInternalRoutes, MAX_ACCOUNT_PROFILE_IDS } from "../../src/routes/internal";
 import {
@@ -11,7 +11,7 @@ import {
   seedCloseFriend,
   seedEvent,
 } from "../helpers/db";
-import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
+import { appHolds, HOLDS, osnArc, SERVICE_SECRET } from "../helpers/osn-arc";
 
 /**
  * Route-level coverage for the `/internal` group, every route of which only
@@ -23,12 +23,16 @@ import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
 
 let arc: Awaited<ReturnType<typeof osnArc>>;
 
+// Pulse holds `INTERNAL_SERVICE_SECRET` when deployed, so every test runs with
+// it set: a kid check that read it would admit or refuse differently here.
 beforeEach(async () => {
+  vi.stubEnv("INTERNAL_SERVICE_SECRET", SERVICE_SECRET);
   arc = await osnArc();
 });
 
 afterEach(() => {
   arc.restore();
+  vi.unstubAllEnvs();
 });
 
 function post(
@@ -115,9 +119,9 @@ describe("internal routes — refusals", () => {
 
   it.each([
     ["holds no secret", undefined],
-    ["holds secrets too short to key the MAC", "s".repeat(31)],
+    ["holds a secret too short to key the MAC", "s".repeat(31)],
   ])("admits that kid when Pulse %s: the secret is what refuses it", async (_label, secret) => {
-    appHolds({ kidSecret: secret, serviceSecret: secret });
+    appHolds({ kidSecret: secret });
     const [, expiry] = arc.kid.split(".");
     const res = await post(
       routes(),
@@ -128,42 +132,38 @@ describe("internal routes — refusals", () => {
     expect(res.status).toBe(200);
   });
 
-  // The rollout of OSN_ARC_KID_SECRET: whichever of osn-api and Pulse is given
-  // it first, Pulse admits osn-api's real keys.
+  // osn-api's kids under the kid secret Pulse holds: one MAC, or two as an
+  // earlier osn-api wrote them, the first under the kid secret.
   it.each([
-    [
-      "holding both secrets admits a key osn-api minted holding only the service secret",
-      "both secrets",
-      "the service secret",
-    ],
-    [
-      "holding only the service secret admits a key osn-api minted holding both",
-      "the service secret",
-      "both secrets",
-    ],
-    [
-      "holding both secrets admits a key osn-api minted holding both",
-      "both secrets",
-      "both secrets",
-    ],
-    // A kid with the kid secret's MAC alone: only the app's own read of
-    // OSN_ARC_KID_SECRET can admit it.
-    [
-      "holding both secrets admits a key osn-api minted holding only the kid secret",
-      "both secrets",
-      "the kid secret",
-    ],
-  ] as const)("Pulse %s, after one fetch", async (_label, holds, osnHolds) => {
-    appHolds(HOLDS[holds]);
+    ["a kid of one MAC", false],
+    ["a 4-part kid an earlier osn-api minted", true],
+  ] as const)("Pulse admits %s, after one fetch", async (_label, secondMac) => {
     const before = arc.fetches();
     const res = await post(
       routes(),
       "/internal/account-deletion-preview",
       { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
-      await arc.tokenFromOsnHolding("account:deletion-preview", HOLDS[osnHolds]),
+      await arc.tokenFromOsnHolding("account:deletion-preview", HOLDS["the kid secret"], {
+        secondMac,
+      }),
     );
     expect(res.status).toBe(200);
     expect(arc.fetches()).toBe(before + 1);
+  });
+
+  it("Pulse refuses a key whose kid's only MAC is keyed from the service secret's value, before any fetch", async () => {
+    const before = arc.fetches();
+    const res = await post(
+      routes(),
+      "/internal/account-deletion-preview",
+      { profileIds: ["usr_x"], deletesAt: 1_900_000_000 },
+      await arc.tokenFromOsnHolding(
+        "account:deletion-preview",
+        HOLDS["the service secret's value"],
+      ),
+    );
+    expect(res.status).toBe(401);
+    expect(arc.fetches()).toBe(before);
   });
 
   it("/internal/register-service is not a route: osn-api publishes its keys", async () => {

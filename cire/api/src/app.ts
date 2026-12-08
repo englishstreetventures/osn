@@ -618,7 +618,7 @@ export interface AppOptions {
    */
   internalRevokeSecret?: string | null;
   /**
-   * The secret osn-api keys one of its ARC kid MACs with for that alone
+   * The secret osn-api keys its ARC kid MAC with for that alone
    * (`OSN_ARC_KID_SECRET`, read in `index.ts` and `local.ts`). Set, the
    * account-deletion and export calls refuse a kid with no MAC that verifies
    * under it before fetching osn-api's keys (`lib/osn-arc.ts`). Absent, or

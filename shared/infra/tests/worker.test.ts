@@ -283,8 +283,10 @@ describe("apiWorkerProps", () => {
     const optional = "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS";
     expect(row.optional).toContain(optional);
     const env = Object.fromEntries(
-      // 32 characters: DEV_LOGIN_SECRET must be at least that long on dev.
-      [...row.secrets, optional].map((name) => [name, "not-a-real-secret".padEnd(32, "x")]),
+      // At least 32 characters, as DEV_LOGIN_SECRET must be on dev, and one
+      // value per name, as OSN_ARC_KID_SECRET must differ from
+      // INTERNAL_SERVICE_SECRET.
+      [...row.secrets, optional].map((name) => [name, `not-a-real-${name}`.padEnd(32, "x")]),
     );
     const props = apiWorkerProps({
       ...cireApiDev,

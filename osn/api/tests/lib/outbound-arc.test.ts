@@ -30,9 +30,8 @@ import { holdQueries } from "../helpers/held-query";
  * there would be refused by every app.
  */
 
-const SECRET = "test-internal-secret-of-32-chars!";
 const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
-const arc = { kidSecret: KID_SECRET, serviceSecret: SECRET };
+const arc = { kidSecret: KID_SECRET };
 
 const keyRows = Effect.gen(function* () {
   const { db } = yield* Db;
@@ -81,15 +80,20 @@ describe("outbound ARC key", () => {
       const row = rows[0]!;
       const header = yield* Effect.promise(() => arcAuthHeader(key, "zap-api", "account:erase"));
       expect(kidOf(header)).toBe(row.keyId);
-      // An app holding either secret alone accepts the kid.
-      for (const app of [
-        { kidSecret: KID_SECRET, serviceSecret: undefined },
-        { kidSecret: undefined, serviceSecret: SECRET },
-      ]) {
-        expect(
-          yield* Effect.promise(() => checkArcKid(row.keyId, app, row.createdAt)),
-        ).not.toBeNull();
-      }
+      // An app holding the kid secret accepts the kid, and one holding another value does not.
+      expect(row.keyId.split(".")).toHaveLength(3);
+      expect(
+        yield* Effect.promise(() => checkArcKid(row.keyId, arc, row.createdAt)),
+      ).not.toBeNull();
+      expect(
+        yield* Effect.promise(() =>
+          checkArcKid(
+            row.keyId,
+            { kidSecret: "another-secret-also-of-32-characters" },
+            row.createdAt,
+          ),
+        ),
+      ).toBeNull();
       expect(JSON.parse(row.publicKeyJwk)).toMatchObject({ kty: "EC", crv: "P-256" });
       expect(JSON.parse(row.publicKeyJwk)).not.toHaveProperty("d");
     }).pipe(Effect.provide(createTestLayer())),
@@ -198,65 +202,28 @@ describe("outbound ARC key", () => {
   );
 
   it.effect(
-    "with secrets shorter than 32 characters, mints a kid with no MAC and warns once for each, naming it",
+    "with a kid secret shorter than 32 characters, mints a kid with no MAC and warns once, naming it, never its value",
     () => {
       const lines: { level: string; message: unknown }[] = [];
       const log = Logger.layer([
         Logger.map(Logger.formatStructured, (line) => void lines.push(line)),
       ]);
       return Effect.gen(function* () {
-        const key = yield* publishOutboundKey({
-          kidSecret: "k".repeat(31),
-          serviceSecret: "s".repeat(31),
-        });
+        const key = yield* publishOutboundKey({ kidSecret: "k".repeat(31) });
         expect(key.keyId.split(".")).toHaveLength(2);
         const warnings = lines.filter((line) => JSON.stringify(line.message).includes("no MAC"));
-        expect(warnings).toHaveLength(2);
-        expect(JSON.stringify(warnings)).toContain("OSN_ARC_KID_SECRET");
-        expect(JSON.stringify(warnings)).toContain("INTERNAL_SERVICE_SECRET");
-        expect(JSON.stringify(warnings)).not.toContain("s".repeat(31));
-        expect(JSON.stringify(warnings)).not.toContain("k".repeat(31));
-      }).pipe(Effect.provide(createTestLayer()), Effect.provide(log));
-    },
-  );
-
-  it.effect(
-    "with the kid secret equal to the service secret, mints no MAC under it and warns, never with the value",
-    () => {
-      const lines: { level: string; message: unknown }[] = [];
-      const log = Logger.layer([
-        Logger.map(Logger.formatStructured, (line) => void lines.push(line)),
-      ]);
-      const value = "one-value-set-as-both-secrets-32-chars";
-      return Effect.gen(function* () {
-        const key = yield* publishOutboundKey({ kidSecret: value, serviceSecret: value });
-        expect(key.keyId.split(".")).toHaveLength(3);
-        const warnings = lines.filter((line) =>
-          JSON.stringify(line.message).includes("equals INTERNAL_SERVICE_SECRET"),
-        );
         expect(warnings).toHaveLength(1);
-        expect(JSON.stringify(lines)).not.toContain(value);
+        expect(JSON.stringify(warnings)).toContain("OSN_ARC_KID_SECRET");
+        expect(JSON.stringify(lines)).not.toContain("k".repeat(31));
       }).pipe(Effect.provide(createTestLayer()), Effect.provide(log));
     },
   );
 
-  for (const [label, config, parts, warned] of [
-    ["both unset", { kidSecret: undefined, serviceSecret: undefined }, 2, []],
-    ["both long enough", { kidSecret: "k".repeat(32), serviceSecret: "s".repeat(32) }, 4, []],
-    [
-      "the kid secret alone too short",
-      { kidSecret: "k".repeat(31), serviceSecret: "s".repeat(32) },
-      3,
-      ["OSN_ARC_KID_SECRET"],
-    ],
-    [
-      "the service secret alone too short",
-      { kidSecret: "k".repeat(32), serviceSecret: "s".repeat(31) },
-      3,
-      ["INTERNAL_SERVICE_SECRET"],
-    ],
+  for (const [label, config, parts] of [
+    ["unset", { kidSecret: undefined }, 2],
+    ["long enough", { kidSecret: "k".repeat(32) }, 3],
   ] as const) {
-    it.effect(`with ${label}, warns only of a secret set but too short`, () => {
+    it.effect(`with the kid secret ${label}, warns of nothing`, () => {
       const lines: { level: string; message: unknown }[] = [];
       const log = Logger.layer([
         Logger.map(Logger.formatStructured, (line) => void lines.push(line)),
@@ -264,9 +231,7 @@ describe("outbound ARC key", () => {
       return Effect.gen(function* () {
         const key = yield* publishOutboundKey(config);
         expect(key.keyId.split(".")).toHaveLength(parts);
-        const warnings = lines.filter((line) => JSON.stringify(line.message).includes("no MAC"));
-        expect(warnings).toHaveLength(warned.length);
-        for (const name of warned) expect(JSON.stringify(warnings)).toContain(name);
+        expect(lines.filter((line) => JSON.stringify(line.message).includes("no MAC"))).toEqual([]);
       }).pipe(Effect.provide(createTestLayer()), Effect.provide(log));
     });
   }

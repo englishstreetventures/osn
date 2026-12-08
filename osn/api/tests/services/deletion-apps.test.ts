@@ -28,7 +28,31 @@ afterEach(() => {
 const SECRET = "i".repeat(32);
 const KID_SECRET = "k".repeat(32);
 
+/**
+ * The message `deletionAppsConfig` refuses `env` with, as a
+ * `DeletionAppsConfigError`; throws when it accepts `env` or throws anything else.
+ */
+function refusalOf(env: Parameters<typeof deletionAppsConfig>[0]): string {
+  let caught: unknown;
+  try {
+    deletionAppsConfig(env);
+  } catch (error) {
+    caught = error;
+  }
+  if (!(caught instanceof DeletionAppsConfigError)) {
+    throw new Error("expected deletionAppsConfig to refuse with a DeletionAppsConfigError");
+  }
+  return String(caught);
+}
+
 describe("deletionAppsConfig", () => {
+  /** A deployed tier's ARC secrets, so each refusal below is the one its row names. */
+  const DEPLOYED = {
+    OSN_ENV: "dev",
+    INTERNAL_SERVICE_SECRET: SECRET,
+    OSN_ARC_KID_SECRET: KID_SECRET,
+  };
+
   it("reads each app's URL and the apps declared absent", () => {
     const config = deletionAppsConfig({
       OSN_ENV: "production",
@@ -42,9 +66,15 @@ describe("deletionAppsConfig", () => {
       local: false,
       urls: { zap: "https://zap.example", cire: "https://api.cire.example" },
       absent: new Set(["pulse"]),
-      arc: { kidSecret: KID_SECRET, serviceSecret: SECRET },
+      arc: { kidSecret: KID_SECRET },
       previewTimeoutMs: 8_000,
       fanoutTimeoutMs: 10_000,
+    });
+  });
+
+  it("signs a deployed tier's calls with the kid secret alone: the service secret is no part of them", () => {
+    expect(deletionAppsConfig({ OSN_ENV: "dev", OSN_ARC_KID_SECRET: KID_SECRET }).arc).toEqual({
+      kidSecret: KID_SECRET,
     });
   });
 
@@ -55,40 +85,83 @@ describe("deletionAppsConfig", () => {
   });
 
   it.each([
-    ["an absent name that is no app", { OSN_DELETION_ABSENT_APPS: "pusle" }],
+    [
+      "an absent name that is no app",
+      { OSN_DELETION_ABSENT_APPS: "pusle" },
+      /names "pusle", which is not an app the deletion reaches/,
+    ],
     [
       "an app both given a URL and declared absent",
       { ZAP_API_URL: "https://zap.example", OSN_DELETION_ABSENT_APPS: "zap" },
+      /ZAP_API_URL is set but OSN_DELETION_ABSENT_APPS declares zap absent/,
     ],
-    ["a deployed tier with no INTERNAL_SERVICE_SECRET", { OSN_ENV: "dev" }],
     [
-      "a deployed tier with OSN_ARC_KID_SECRET but no INTERNAL_SERVICE_SECRET",
-      { OSN_ENV: "dev", OSN_ARC_KID_SECRET: KID_SECRET },
+      "a deployed tier with no OSN_ARC_KID_SECRET",
+      { OSN_ENV: "dev", INTERNAL_SERVICE_SECRET: SECRET },
+      /OSN_ARC_KID_SECRET must be set to at least 32 characters/,
+    ],
+    [
+      "a deployed tier with an OSN_ARC_KID_SECRET too short to key a MAC",
+      { ...DEPLOYED, OSN_ARC_KID_SECRET: "k".repeat(31) },
+      /OSN_ARC_KID_SECRET must be set to at least 32 characters/,
     ],
     [
       "a plain-HTTP app URL on a deployed tier",
-      { OSN_ENV: "dev", INTERNAL_SERVICE_SECRET: SECRET, ZAP_API_URL: "http://zap.example" },
+      { ...DEPLOYED, ZAP_API_URL: "http://zap.example" },
+      /^ZAP_API_URL must be an https: URL$/,
     ],
     [
       "plain HTTP even to this machine on a deployed tier",
-      { OSN_ENV: "dev", INTERNAL_SERVICE_SECRET: SECRET, ZAP_API_URL: "http://localhost:3002" },
+      { ...DEPLOYED, ZAP_API_URL: "http://localhost:3002" },
+      /^ZAP_API_URL must be an https: URL$/,
     ],
-    ["plain HTTP to another host on a local run", { ZAP_API_URL: "http://zap.example" }],
+    [
+      "plain HTTP to another host on a local run",
+      { ZAP_API_URL: "http://zap.example" },
+      /^ZAP_API_URL must be an https: URL, or http: to a loopback host$/,
+    ],
     [
       "a plain-HTTP cire URL on a deployed tier",
-      { OSN_ENV: "dev", INTERNAL_SERVICE_SECRET: SECRET, CIRE_API_URL: "http://api.cire.example" },
+      { ...DEPLOYED, CIRE_API_URL: "http://api.cire.example" },
+      /^CIRE_API_URL must be an https: URL$/,
     ],
-    ["an app URL that does not parse", { ZAP_API_URL: "zap.example" }],
-  ])("refuses %s", (_label, env) => {
+    [
+      "an app URL that does not parse",
+      { ZAP_API_URL: "zap.example" },
+      /^ZAP_API_URL must be an https: URL/,
+    ],
+  ])("refuses %s", (_label, env, message) => {
     expect(() => deletionAppsConfig(env)).toThrow(DeletionAppsConfigError);
+    expect(() => deletionAppsConfig(env)).toThrow(message);
+  });
+
+  it.each([
+    ["a deployed tier", "dev"],
+    ["a local run", undefined],
+  ])(
+    "refuses on %s an OSN_ARC_KID_SECRET equal to INTERNAL_SERVICE_SECRET, never naming the value",
+    (_label, tier) => {
+      const value = "one-value-set-as-both-secrets-32-chars";
+      const env = { OSN_ENV: tier, INTERNAL_SERVICE_SECRET: value, OSN_ARC_KID_SECRET: value };
+      const message = refusalOf(env);
+      expect(message).toMatch(/OSN_ARC_KID_SECRET must not equal INTERNAL_SERVICE_SECRET/);
+      expect(message).not.toContain(value);
+    },
+  );
+
+  it("names no secret's value when it refuses one too short", () => {
+    const short = "k".repeat(31);
+    const message = refusalOf({ OSN_ENV: "dev", OSN_ARC_KID_SECRET: short });
+    expect(message).toMatch(/OSN_ARC_KID_SECRET must be set to at least 32 characters/);
+    expect(message).not.toContain(short);
   });
 
   it("fails closed for cire on a deployed tier with no CIRE_API_URL, and skips it on a local run", () => {
     const deployed = deletionAppsConfig({
+      ...DEPLOYED,
       OSN_ENV: "production",
       ZAP_API_URL: "https://zap.example",
       OSN_DELETION_ABSENT_APPS: "pulse",
-      INTERNAL_SERVICE_SECRET: SECRET,
     });
     expect(appTarget(deployed, "cire")).toEqual({ kind: "unconfigured" });
     expect(appTarget(deletionAppsConfig({}), "cire")).toEqual({ kind: "skip" });
@@ -97,9 +170,7 @@ describe("deletionAppsConfig", () => {
   it("treats an unset or local OSN_ENV as a local run, as the rest of osn-api does", () => {
     expect(deletionAppsConfig({}).local).toBe(true);
     expect(deletionAppsConfig({ OSN_ENV: "local" }).local).toBe(true);
-    expect(deletionAppsConfig({ OSN_ENV: "staging", INTERNAL_SERVICE_SECRET: SECRET }).local).toBe(
-      false,
-    );
+    expect(deletionAppsConfig({ ...DEPLOYED, OSN_ENV: "staging" }).local).toBe(false);
   });
 });
 

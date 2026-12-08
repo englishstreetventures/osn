@@ -370,3 +370,58 @@ describe("zap-api's Worker entry and its deletion records", () => {
     ).toHaveLength(1);
   });
 });
+
+/**
+ * An `OSN_ARC_KID_SECRET` shorter than 32 characters keys no MAC, so the
+ * Worker checks no kid osn-api sends; it says so once per app build, naming
+ * the variable and never its value.
+ */
+describe("zap-api's Worker entry and a kid secret too short to key a MAC", () => {
+  const WARNING =
+    "osn-api's ARC key ids are not checked: OSN_ARC_KID_SECRET is shorter than 32 characters";
+  const SHORT = "x".repeat(31);
+
+  /** What the Worker logs over two requests, built for `kidSecret` on a binding it has not seen. */
+  const logsFor = async (kidSecret: string | undefined): Promise<string> => {
+    // A binding the Worker has not seen, so it builds its app again.
+    const fresh = {
+      prepare: (query: string) => entryD1.prepare(query),
+      batch: (statements: Parameters<DrizzleD1["batch"]>[0]) => entryD1.batch(statements),
+    } as unknown as DrizzleD1;
+    const env: Env = {
+      DB: fresh,
+      OSN_ISSUER_URL: OSN_ISSUER,
+      OSN_JWKS_URL: `${OSN_ISSUER}/.well-known/jwks.json`,
+      ...(kidSecret === undefined ? {} : { OSN_ARC_KID_SECRET: kidSecret }),
+    };
+    const lines: string[] = [];
+    const sink = (...args: unknown[]): void => {
+      lines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
+    };
+    // `globalThis.console`, so the no-console rule for production code is not tripped.
+    const c = (globalThis as typeof globalThis & { console: Console }).console;
+    const original = { log: c.log, info: c.info, warn: c.warn, error: c.error, debug: c.debug };
+    Object.assign(c, { log: sink, info: sink, warn: sink, error: sink, debug: sink });
+    try {
+      for (let i = 0; i < 2; i++) {
+        await worker.fetch(new Request("http://localhost/no-such-route"), env);
+      }
+    } finally {
+      Object.assign(c, original);
+    }
+    return lines.join("\n");
+  };
+
+  it("says so once per build, never with the value", async () => {
+    const logs = await logsFor(SHORT);
+    expect(logs.split(WARNING).length - 1).toBe(1);
+    expect(logs).not.toContain(SHORT);
+  });
+
+  it.each([
+    ["holds one of 32 characters", "y".repeat(32)],
+    ["holds none", undefined],
+  ])("says nothing when it %s", async (_label, kidSecret) => {
+    expect(await logsFor(kidSecret)).not.toContain(WARNING);
+  });
+});

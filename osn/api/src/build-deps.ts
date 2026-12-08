@@ -90,8 +90,10 @@ export type EnvVars = {
   readonly OSN_TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   readonly OSN_PAIRWISE_SALT?: string;
   readonly INTERNAL_SERVICE_SECRET?: string;
-  // Keys the MAC on osn-api's ARC key ids, held for that alone. Optional in
-  // every tier; read by `deletionAppsConfig` (services/deletion-apps.ts).
+  // Keys the MAC on osn-api's ARC key ids, held for that alone. Required on
+  // every deployed tier, at least 32 characters and never equal to
+  // INTERNAL_SERVICE_SECRET; read by `deletionAppsConfig`
+  // (services/deletion-apps.ts).
   readonly OSN_ARC_KID_SECRET?: string;
   // The bearer of the operator's change-notice run. Unset, or under 32
   // characters, the route answers 501: no notice can be sent.
@@ -682,7 +684,8 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     // unset), each logged. The secret is never a reason to refuse the boot; a
     // `CIRE_API_URL` the deletion cannot use is (below).
     cireOrganiserRevoke: cireOrganiserRevokeConfig(env),
-    // Throws on a deployed tier without INTERNAL_SERVICE_SECRET, or a name in
+    // Throws on a deployed tier without an OSN_ARC_KID_SECRET of at least 32
+    // characters, on one equal to INTERNAL_SERVICE_SECRET, or on a name in
     // OSN_DELETION_ABSENT_APPS that is no app: the Worker answers 503.
     deletionApps: deletionAppsConfig(env),
     deletionRecords,

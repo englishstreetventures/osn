@@ -84,7 +84,9 @@ describe("liveExpectations", () => {
       (expectation) => expectation.worker === "zap-api",
     );
     if (zap === undefined) throw new Error("zap-api has no production expectation");
-    expect(liveDiff(zap, ["GROWTHBOOK_CLIENT_KEY", "INTERNAL_SERVICE_SECRET"])).toEqual({
+    expect(
+      liveDiff(zap, ["GROWTHBOOK_CLIENT_KEY", "INTERNAL_SERVICE_SECRET", "OSN_ARC_KID_SECRET"]),
+    ).toEqual({
       where: "zap-api production (zap-api-production)",
       missing: [],
       unexpected: [],

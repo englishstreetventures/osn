@@ -27,6 +27,7 @@
 
 import { deletionJobs } from "@osn/db/schema";
 import type { Db } from "@osn/db/service";
+import { ARC_KID_SECRET_MIN_LENGTH, arcKidMacSecret } from "@shared/crypto/arc-kid";
 import {
   DELETION_ACTION_ID_PATTERN,
   DELETION_CHOICE_PATTERN,
@@ -129,7 +130,7 @@ export const NO_DELETION_APPS: DeletionAppsConfig = {
   local: true,
   urls: {},
   absent: new Set(),
-  arc: { kidSecret: undefined, serviceSecret: undefined },
+  arc: { kidSecret: undefined },
   previewTimeoutMs: PREVIEW_TIMEOUT_MS,
   fanoutTimeoutMs: FANOUT_TIMEOUT_MS,
 };
@@ -142,6 +143,7 @@ export interface DeletionAppsEnv {
   readonly CIRE_API_URL?: string;
   readonly OSN_DELETION_ABSENT_APPS?: string;
   readonly OSN_ARC_KID_SECRET?: string;
+  /** Read only to refuse a kid secret equal to it. */
   readonly INTERNAL_SERVICE_SECRET?: string;
 }
 
@@ -175,10 +177,13 @@ const isUsableAppUrl = (url: string, local: boolean): boolean => {
  * fallback address. Throws {@link DeletionAppsConfigError} for a name in
  * `OSN_DELETION_ABSENT_APPS` that is no app, an app both given a URL and
  * declared absent, an app URL that is not `https:` (or, on a local run,
- * `http:` to a loopback host), or a deployed tier without
- * `INTERNAL_SERVICE_SECRET`, whose calls every app holding only that secret
- * would refuse. `OSN_ARC_KID_SECRET` is optional: unset, kids carry the
- * service secret's MAC alone.
+ * `http:` to a loopback host), a deployed tier without an `OSN_ARC_KID_SECRET`
+ * of at least 32 characters, whose calls every app holding the secret would
+ * refuse, or, on any tier, an `OSN_ARC_KID_SECRET` equal to
+ * `INTERNAL_SERVICE_SECRET`: the kid secret goes to cire-api, which must never
+ * hold the bearer of service-key registration, and keys a MAC published on
+ * every key id. A local run may leave the kid secret unset; its kids then
+ * carry no MAC.
  */
 export function deletionAppsConfig(env: DeletionAppsEnv): DeletionAppsConfig {
   const local = !env.OSN_ENV || env.OSN_ENV === "local";
@@ -216,19 +221,23 @@ export function deletionAppsConfig(env: DeletionAppsEnv): DeletionAppsConfig {
     }
     urls[entry.app] = url.replace(/\/+$/, "");
   }
-  // Both secrets key the kid's MACs: an app checks the one it holds.
+  // The kid secret keys the one MAC on each ARC key id; every app checks it.
   const kidSecret = env.OSN_ARC_KID_SECRET || undefined;
-  const serviceSecret = env.INTERNAL_SERVICE_SECRET || undefined;
-  if (!local && !serviceSecret) {
+  if (!local && arcKidMacSecret(kidSecret) === undefined) {
     throw new DeletionAppsConfigError(
-      "INTERNAL_SERVICE_SECRET must be set: apps that hold only it refuse osn-api's ARC calls without its key-id MAC",
+      `OSN_ARC_KID_SECRET must be set to at least ${ARC_KID_SECRET_MIN_LENGTH} characters: every app refuses osn-api's ARC calls without its key-id MAC`,
+    );
+  }
+  if (kidSecret !== undefined && kidSecret === env.INTERNAL_SERVICE_SECRET) {
+    throw new DeletionAppsConfigError(
+      "OSN_ARC_KID_SECRET must not equal INTERNAL_SERVICE_SECRET: generate it on its own",
     );
   }
   return {
     local,
     urls,
     absent,
-    arc: { kidSecret, serviceSecret },
+    arc: { kidSecret },
     previewTimeoutMs: PREVIEW_TIMEOUT_MS,
     fanoutTimeoutMs: FANOUT_TIMEOUT_MS,
   };

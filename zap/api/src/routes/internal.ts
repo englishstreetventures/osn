@@ -171,15 +171,13 @@ export const createInternalRoutes = (
   const runtime = ManagedRuntime.make(dbLayer);
   const records = instrumentDeletionRecords(deletionRecords);
   // osn-api's tokens verify against the keys it publishes under the issuer
-  // Zap pins. OSN_ARC_KID_SECRET and INTERNAL_SERVICE_SECRET gate fetching
-  // them: a kid with no MAC that verifies under either is refused first. One
-  // shorter than 32 characters is treated as absent and gates nothing
-  // (`@shared/crypto/arc-kid`). Read per request, as workerd fills
-  // `process.env` only inside a handler.
+  // Zap pins. OSN_ARC_KID_SECRET gates fetching them: a kid with no MAC that
+  // verifies under it is refused first. One shorter than 32 characters is
+  // treated as absent and gates nothing (`@shared/crypto/arc-kid`). Read per
+  // request, as workerd fills `process.env` only inside a handler.
   const osnArc = (): OsnArcVerification => ({
     osnIssuer: verification.issuer,
     kidSecret: process.env.OSN_ARC_KID_SECRET,
-    serviceSecret: process.env.INTERNAL_SERVICE_SECRET,
   });
   return (
     new Elysia({ prefix: "/internal" })

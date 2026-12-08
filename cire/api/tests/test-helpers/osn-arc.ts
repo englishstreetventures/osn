@@ -15,11 +15,9 @@ export const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
 
 /** What osn-api holds for the kid MAC, as it mints a key's kid. */
 export const OSN_HOLDS = {
-  "the service secret": {
-    kidSecret: undefined,
-    serviceSecret: "test-internal-secret-of-32-chars!",
-  },
-  "both secrets": { kidSecret: KID_SECRET, serviceSecret: "test-internal-secret-of-32-chars!" },
+  "the kid secret": { kidSecret: KID_SECRET },
+  // `INTERNAL_SERVICE_SECRET`'s stand-in, which keys no key-id MAC.
+  "the service secret's value": { kidSecret: "test-internal-secret-of-32-chars!" },
 } as const satisfies Record<string, ArcKidSecrets>;
 
 /** How far ahead osn-api reads a kid's expiry: a key's life and five minutes. */
@@ -42,14 +40,14 @@ function answerFor(keys: { kid: string }[], ask: string | null): { kid: string }
  * by kid ({@link answerFor}) at
  * `<issuer>/.well-known/arc-jwks.json` (every other fetch goes through, and
  * each fetch of the set is counted) and tokens signed with it, its kid minted
- * as osn-api mints it holding `osnHolds`, both secrets unless told otherwise,
+ * as osn-api mints it holding `osnHolds`, the kid secret unless told otherwise,
  * under `issuer` ({@link OSN_ISSUER} unless told otherwise). `restore` puts
  * `fetch` and the key cache back. Read by
  * `tests/routes/internal-account-deletion.test.ts`,
  * `tests/routes/internal-account-export.test.ts` and `tests/index.test.ts`.
  */
 export async function osnArc(
-  osnHolds: ArcKidSecrets = OSN_HOLDS["both secrets"],
+  osnHolds: ArcKidSecrets = OSN_HOLDS["the kid secret"],
   issuer: string = OSN_ISSUER,
 ) {
   const pair = await generateArcKeyPair();

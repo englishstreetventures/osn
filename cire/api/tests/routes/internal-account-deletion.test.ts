@@ -325,7 +325,7 @@ describe("ARC on the account-deletion calls, with the kid secret", () => {
     expect(untouched(db)).toBe(true);
   });
 
-  it("admits osn-api's real key once osn-api holds the secret too, after one fetch", async () => {
+  it("admits osn-api's real key, minted under the same secret, after one fetch", async () => {
     const { app } = setup([P, OTHER], KID_SECRET);
     const preview = await post(
       app,
@@ -337,9 +337,9 @@ describe("ARC on the account-deletion calls, with the kid secret", () => {
     expect(arc.fetches()).toBe(1);
   });
 
-  it("refuses a key osn-api minted holding only the service secret, before any fetch", async () => {
+  it("refuses a key whose kid's only MAC is keyed from the service secret's value, before any fetch", async () => {
     arc.restore();
-    arc = await osnArc(OSN_HOLDS["the service secret"]);
+    arc = await osnArc(OSN_HOLDS["the service secret's value"]);
     const { db, app } = setup([P, OTHER], KID_SECRET);
     const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
     expect(res.status).toBe(401);
@@ -349,7 +349,7 @@ describe("ARC on the account-deletion calls, with the kid secret", () => {
 
   it("without the secret, admits that key, as it admits any kid it cannot check", async () => {
     arc.restore();
-    arc = await osnArc(OSN_HOLDS["the service secret"]);
+    arc = await osnArc(OSN_HOLDS["the service secret's value"]);
     const { app } = setup();
     const res = await post(app, ERASE, await arc.token("account:erase"), eraseBody);
     expect(res.status).toBe(200);

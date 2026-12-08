@@ -496,6 +496,12 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      (at least 32 characters; zap-api reads the same one), `OSN_JWT_PRIVATE_KEY`, `OSN_JWT_PUBLIC_KEY`,
      `OSN_PAIRWISE_SALT`, `OSN_SESSION_IP_PEPPER`, `OSN_TOTP_ENCRYPTION_KEY`,
      `RESEND_API_KEY`.
+   - osn-api, zap-api and cire-api, one value for all three:
+     `OSN_ARC_KID_SECRET` (at least 32 characters, `openssl rand -base64 32`,
+     never `INTERNAL_SERVICE_SECRET`'s value), which keys the MAC on osn-api's
+     ARC key ids. The musubi, zap and cire stacks each refuse to deploy without
+     it, and an app holding another value than osn-api's refuses its calls
+     ([[production-deploy#5.11 The ARC key-id secret 🔑]]).
    - cire-api: `CIRE_API_ARC_KEY_ID` (a UUID), `CIRE_API_ARC_PRIVATE_KEY` (a
      **raw** ES256 JWK), `CIRE_OIDC_CLIENT_SECRET`,
      `CIRE_OWNER_NOTICE_MARK_SECRET` (at least 32 characters, `openssl rand
@@ -518,12 +524,6 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
      account's cire organiser sessions
      ([[sessions#Sign out everywhere else reaches cire]]). After setting or
      changing it, deploy both the musubi and cire stacks.
-   - Optional, one value for osn-api, zap-api and cire-api:
-     `OSN_ARC_KID_SECRET` (at least 32 characters, `openssl rand -base64 32`),
-     which keys a MAC on osn-api's ARC key ids. Set it, then dispatch Deploy and
-     check the musubi stack deployed: a cire-api holding it refuses osn-api's
-     calls until osn-api holds it too
-     ([[production-deploy#5.11 The ARC key-id secret 🔑]]).
    - The guest site's build: `ASTRO_KEY`, from `bunx --bun astro create-key` in
      `cire/invites`, fixed so two builds of one commit match. Root `turbo.json`
      passes it to the build without hashing it, and that build runs with turbo's
@@ -538,7 +538,8 @@ printf '%s' "$VALUE" | gh secret set NAME --env dev --repo englishstreetventures
    a test-mode key, a `STRIPE_BILLING_WEBHOOK_SECRET` that does not start
    `whsec_`, or a `DEV_LOGIN_SECRET`, `CIRE_INTERNAL_REVOKE_SECRET`,
    `CIRE_OWNER_NOTICE_MARK_SECRET`, `INTERNAL_SERVICE_SECRET` or
-   `OSN_ARC_KID_SECRET` shorter than 32 characters
+   `OSN_ARC_KID_SECRET` shorter than 32 characters, or an `OSN_ARC_KID_SECRET`
+   equal to `INTERNAL_SERVICE_SECRET`
    ([[infrastructure-as-code#GitHub Environment secrets]]).
 
    `secrets:check-github -- --tier dev` lists any missing Worker secret,
