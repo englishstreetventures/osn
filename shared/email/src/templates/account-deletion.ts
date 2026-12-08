@@ -1,29 +1,3 @@
-/**
- * Account-deletion emails, sent by osn-api to an account holder.
- *
- * - `account-deletion-scheduled`: the deletion was asked for. The day it runs
- *   on or shortly after, how to keep the account before that day, how to
- *   download the data, and what
- *   happens to what the person has in each app, as the server's own preview
- *   described it when the request was made.
- * - `account-deletion-cancelled`: the deletion was cancelled.
- * - `account-deleted`: the account is gone. The handles held and the day they are released,
- *   what each app reported it keeps, and where each organisation went.
- * - `organisation-ownership-received`: an organisation passed to the reader,
- *   with a way to decline it.
- * - `account-data-link`: a link to the page that downloads the data. Never
- *   the data itself.
- *
- * Every one of them may carry text someone other than the reader wrote, such
- * as an app's label or a wedding's name. That text is escaped in the HTML part
- * and never reaches a subject. An organisation is named by its handle alone,
- * never by its free-text name: any of its admins can rewrite the name, and a
- * mail client turns a URL in it into a link.
- *
- * Each names the identity instance it comes from (`instanceName`), which the
- * sender passes in: this package names no product of its own.
- */
-
 import { emailButton } from "./button";
 import { utcDate, utcDay } from "./date";
 import type { RenderedEmail } from "./index";
@@ -112,11 +86,9 @@ const esc = (s: string): string =>
 const wrap = (bodyHtml: string): string =>
   `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
-/** The button, then the link as text for a client that drops its styles. */
 const button = (url: string, label: string): string =>
   `${emailButton(url, label)}<p style="color:#666;word-break:break-all">${esc(url)}</p>`;
 
-/** "23 November 2026 at 14:05 UTC". */
 const utcDateTime = (unixSeconds: number): string => {
   const at = new Date(unixSeconds * 1_000);
   const hh = String(at.getUTCHours()).padStart(2, "0");
@@ -129,10 +101,6 @@ const keptSentence = (keptUntil: number | null): string =>
 
 export function renderAccountDeletionScheduled(data: AccountDeletionScheduledData): RenderedEmail {
   const name = data.instanceName;
-  // The day, not a clock time: the erasure starts at `deletesAt` and can
-  // finish hours after it. Keeping is refused from `deletesAt` on, which can
-  // fall early in that day, so the keep is offered before the day starts, in
-  // a sentence that names the zone itself.
   const day = utcDay(data.deletesAt);
   const intro = `You asked to delete your ${name} account. It will be deleted on or shortly after ${day}.`;
   const keep = `To keep it, sign in to ${name} before ${day} and choose "Keep my account". Sign in with a passkey or with this email address: your handle won't find the account until you keep it. Your handles and profiles come back as they were.`;
@@ -193,14 +161,8 @@ const organisationLine = (org: OrganisationAfterDeletion): string =>
     ? `@${org.handle} was deleted.`
     : `@${org.handle} now belongs to @${org.newOwnerHandle}.`;
 
-/** `text` ending as a sentence does: a full stop added unless it already ends in one. */
 const asSentence = (text: string): string => (text.endsWith(".") ? text : `${text}.`);
 
-/**
- * One kept item as sentences: the app's own words, closed with a full stop
- * (apps write them without one), then its date and where to ask, each only
- * when the app gave it.
- */
 const keptLine = (item: KeptAfterDeletion): string => {
   const until = item.erasedOn === null ? "" : ` Kept until ${utcDay(item.erasedOn)}.`;
   const ask = item.requestUrl === null ? "" : ` To ask about it: ${item.requestUrl}`;

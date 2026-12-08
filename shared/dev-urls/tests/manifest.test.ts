@@ -1,12 +1,3 @@
-/**
- * `DEV_APPS` and the thirteen app `package.json`s both describe
- * the same devloop, and nothing but this file makes them agree.
- *
- * A rename in one place only is silent: the app's `PORTLESS_URL` stops
- * containing its own name, `splitHost` returns null, and it quietly falls back
- * to fixed ports while every other app still addresses it by hostname. Half a
- * devloop, no error.
- */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -16,7 +7,6 @@ import { DEV_APPS, type DevAppId } from "../src/index";
 
 const REPO_ROOT = resolve(import.meta.dirname, "../../..");
 
-/** Workspace directory for a package name: `@cire/host` → `cire/host`. */
 const workspaceDir = (id: DevAppId) => id.replace(/^@/, "");
 
 const readJson = (path: string) => JSON.parse(readFileSync(resolve(REPO_ROOT, path), "utf-8"));
@@ -32,12 +22,6 @@ const packageJson = (id: DevAppId) =>
 const ids = Object.keys(DEV_APPS) as DevAppId[];
 
 describe("the portless key", () => {
-  // It has to be here rather than in one root `portless.json`: portless reads
-  // its config from the current directory only, and turbo runs each package's
-  // `dev` script from that package's directory, so a root config is never seen.
-  // Without it portless falls back to inferring the name from the package name,
-  // which makes `@osn/api` and `@cire/api` both `api.localhost` — the second one
-  // to start dies on "already registered".
   it("names every app the same as DEV_APPS", () => {
     for (const id of ids) {
       expect(packageJson(id).portless?.name).toBe(DEV_APPS[id].name);

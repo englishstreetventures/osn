@@ -10,12 +10,6 @@ import {
 } from "./headers";
 import type { CloseTargets } from "./hub-namespace";
 
-/**
- * An opaque member id: the runtime caps a socket tag at 256 characters, and
- * the tag is `subject:` plus this. A handle, email or display name does not
- * match, so a product that passes one fails at once rather than tagging
- * sockets with personal data that two members may share.
- */
 const SUBJECT_PATTERN = /^[A-Za-z0-9_-]{1,200}$/;
 
 const SUBJECT_TAG_PREFIX = "subject:";
@@ -24,12 +18,9 @@ const subjectTag = (subject: string): string => `${SUBJECT_TAG_PREFIX}${subject}
 function closeQuietly(ws: WebSocket, code: number, reason: string): void {
   try {
     ws.close(code, reason);
-  } catch {
-    // Already closed or closing: there is nothing left to do.
-  }
+  } catch {}
 }
 
-/** When the socket was accepted, kept on the socket so it survives hibernation. */
 function acceptedAt(ws: WebSocket): number {
   const attachment: unknown = ws.deserializeAttachment();
   return typeof attachment === "object" &&
@@ -187,21 +178,15 @@ export class TopicHub extends DurableObject<unknown> {
     return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === WebSocket.OPEN);
   }
 
-  /** The subject `fetch` tagged `ws` with. */
   private subjectOf(ws: WebSocket): string | undefined {
     const tag = this.ctx.getTags(ws).find((t) => t.startsWith(SUBJECT_TAG_PREFIX));
     return tag?.slice(SUBJECT_TAG_PREFIX.length);
   }
 
-  /** When the runtime last answered `ws`'s ping, or when it was accepted if it never pinged. */
   private lastSeen(ws: WebSocket): number {
     return this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? acceptedAt(ws);
   }
 
-  /**
-   * Close every socket but `keep` that has not pinged within `staleAfterMs`.
-   * Returns how many open sockets the topic holds afterwards, `keep` included.
-   */
   private closeStale(keep: WebSocket): number {
     const staleBefore = Date.now() - this.limits.staleAfterMs;
     let left = 0;
@@ -215,11 +200,6 @@ export class TopicHub extends DurableObject<unknown> {
     return left;
   }
 
-  /**
-   * Close the least recently seen socket in `subjectSockets` other than
-   * `keep`, so a member over their cap loses an idle socket rather than the
-   * newcomer. Returns whether it closed one.
-   */
   private closeLeastRecentlySeen(subjectSockets: readonly WebSocket[], keep: WebSocket): boolean {
     let oldest: WebSocket | undefined;
     let oldestSeen = Number.POSITIVE_INFINITY;

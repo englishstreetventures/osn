@@ -1,14 +1,3 @@
-/**
- * The repository patches the Alchemy Cloudflare provider's D1 import
- * (`patches/@alchemy.run%2Fcloudflare@2.0.0-beta.85.patch`) so it reads every
- * Cloudflare reply the way wrangler does, and so a failed import reports
- * Cloudflare's error or the reply itself, with no presigned upload URL and no
- * R2 error body in the message. Each case runs against the provider's `src/`
- * copy, which Bun loads in a deploy, and its `lib/` copy, which Node-style
- * resolution loads, over a scripted Cloudflare API, so this file fails if the
- * patch stops applying to either.
- */
-
 import { join } from "node:path";
 
 import { Credentials } from "@alchemy.run/cloudflare";
@@ -23,7 +12,6 @@ interface ImportResult {
   readonly numQueries: number;
 }
 
-/** The part of the provider's `D1/ImportDatabase` module this file drives. */
 interface ImportModule {
   readonly importD1Database: (options: {
     readonly accountId: string;
@@ -32,7 +20,6 @@ interface ImportModule {
   }) => Effect.Effect<ImportResult, unknown, unknown>;
 }
 
-/** Both copies the provider ships. A computed path keeps the type-checker out of its source. */
 const COPIES = [
   { copy: "src", path: "src/D1/ImportDatabase.ts" },
   { copy: "lib", path: "lib/D1/ImportDatabase.js" },
@@ -56,10 +43,8 @@ interface Reply {
 
 const json = (value: unknown, status = 200): Reply => ({ status, body: JSON.stringify(value) });
 
-/** A successful Cloudflare v4 envelope around `result`. */
 const ok = (result: unknown): Reply => json({ success: true, errors: [], messages: [], result });
 
-/** The replies the scripted API gives; polls are answered in order. An unreachable upload throws. */
 interface Script {
   readonly init?: Reply;
   readonly put?: Reply | "unreachable";
@@ -78,7 +63,6 @@ interface Run {
   readonly sleeps: readonly number[];
 }
 
-/** A clock that records each sleep's length and returns at once. */
 const recordingClock = (live: Clock.Clock, sleeps: number[]): Clock.Clock => ({
   currentTimeMillisUnsafe: () => live.currentTimeMillisUnsafe(),
   currentTimeMillis: live.currentTimeMillis,
@@ -92,7 +76,6 @@ const recordingClock = (live: Clock.Clock, sleeps: number[]): Clock.Clock => ({
     }),
 });
 
-/** Runs one import against the scripted API. An exhausted poll script answers 599. */
 async function run(module: ImportModule, script: Script): Promise<Run> {
   const requests: SentRequest[] = [];
   const sleeps: number[] = [];
@@ -146,7 +129,6 @@ async function run(module: ImportModule, script: Script): Promise<Run> {
   return { exit: await Effect.runPromiseExit(program), requests, sleeps };
 }
 
-/** The failure's message, or its name and message when it is an Error. */
 function failure(exit: Exit.Exit<ImportResult, unknown>): string {
   if (Exit.isSuccess(exit)) {
     throw new Error(`expected the import to fail; it returned ${JSON.stringify(exit.value)}`);

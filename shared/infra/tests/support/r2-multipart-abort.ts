@@ -1,13 +1,3 @@
-/**
- * Runs one copy of the installed provider's R2 multipart-upload module under
- * Bun's own loader, as a deploy's `bun alchemy` loads it, against a scripted
- * Cloudflare API and R2 with no network:
- * `bun tests/support/r2-multipart-abort.ts <provider directory> <copy>`.
- * Prints one JSON line: the module's result, each request it sent, and every
- * file Bun loaded. tests/state-cli.test.ts (SC8) runs it, in a process of its
- * own because Vitest resolves a package's TypeScript copy under conditions
- * Bun does not.
- */
 import { join } from "node:path";
 
 import { Credentials } from "@alchemy.run/cloudflare";
@@ -15,7 +5,6 @@ import * as Effect from "effect/Effect";
 import { FetchHttpClient } from "effect/http";
 import * as Redacted from "effect/Redacted";
 
-/** The part of the multipart-upload module this drives. */
 interface MultipartModule {
   readonly abortMultipartUploads: (
     accountId: string,
@@ -24,7 +13,6 @@ interface MultipartModule {
   ) => Effect.Effect<{ readonly aborted: number } | { readonly skipped: string }, never, unknown>;
 }
 
-/** R2's reply to listing the bucket's multipart uploads: one, not truncated. */
 const LIST_UPLOADS = `<?xml version="1.0" encoding="UTF-8"?>
 <ListMultipartUploadsResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">
   <Bucket>cire-assets-dev</Bucket>

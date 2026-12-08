@@ -1,10 +1,3 @@
-// Holds .github/workflows/deploy.yml to the secret inventory: each dev stack
-// job hands its Alchemy deploy exactly the secrets its stack's Workers declare,
-// and no step that installs or builds holds a secret or a Cloudflare
-// credential. A secret the deploy step lacks fails the first deploy in
-// requireSecrets(); one that reaches a build step reaches every dependency's
-// install and build scripts. It also holds turbo to handing a build the
-// values the build must see: ASTRO_KEY unhashed, OSN_DEPLOY_TIER hashed.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -39,7 +32,6 @@ const workflow = Bun.YAML.parse(TEXT) as Workflow;
 const jobs = Object.entries(workflow.jobs);
 const allSteps = jobs.flatMap(([, job]) => job.steps ?? []);
 
-/** The `secrets.NAME` names a workflow fragment reads, sorted. */
 const secretsRead = (fragment: unknown): string[] =>
   [
     ...new Set(
@@ -55,7 +47,6 @@ const stackJob = (key: StackKey): Job => {
   return job;
 };
 
-/** The dev Worker secrets a stack's Workers declare, required and optional. */
 const workerSecrets = (key: StackKey): readonly string[] =>
   STACK_WORKERS[key].flatMap((worker) => {
     const row = tierSecrets(worker, "dev");
@@ -82,7 +73,6 @@ describe("W3: each stack's deploy step holds exactly its stack's secrets", () =>
       expect(secretsRead(deploy)).toEqual(
         [...new Set([...own, ...accountSecrets("dev")])].toSorted(),
       );
-      // The stack reads each secret from the environment by its own name.
       for (const name of own) expect(deploy?.env?.[name]).toBe(`\${{ secrets.${name} }}`);
       expect(deploy?.env?.CLOUDFLARE_ACCOUNT_ID).toBe(
         `\${{ secrets.${TIER_ACCOUNTS.dev.accountIdSecret} }}`,
@@ -118,8 +108,6 @@ describe("W3: no install or build step holds a secret", () => {
   });
 
   test("only the token check, the seed derivation, the deploy, the deployment snapshot and compare, the smoke checks, the guest route comparison and the guest site's build read a secret", () => {
-    // The deploy step and the guest site's build are held exactly above, the
-    // musubi job's cire_seed step under DV1.
     const mayRead = (step: Step): readonly string[] => {
       if (step.id === "token" || step.id === "snapshot" || step.id === "deployments") {
         return accountSecrets("dev");
@@ -134,12 +122,8 @@ describe("W3: no install or build step holds a secret", () => {
           "CF_ACCESS_CLIENT_ID",
           "CF_ACCESS_CLIENT_SECRET",
         ]);
-        // osn-api's check sends the Worker's own INTERNAL_SERVICE_SECRET to its
-        // coordination probe, and to no other host.
         return step.id === "smoke_osn_api" ? access.concat(["INTERNAL_SERVICE_SECRET"]) : access;
       }
-      // The Access token alone: it starts Wrangler's local runtime, which
-      // must never hold a Cloudflare credential.
       if (step.id === "parity_cire_invites") {
         return ["CF_ACCESS_CLIENT_ID", "CF_ACCESS_CLIENT_SECRET"];
       }
@@ -157,11 +141,6 @@ describe("W3: no install or build step holds a secret", () => {
 });
 
 describe("DV1: the musubi deploy step holds none of cire's seed secrets; the cire_seed step alone does", () => {
-  // osn-api's seed needs only a hash of cire's OIDC client secret and the
-  // public half of cire-api's ARC key. The step that runs Alchemy, and every
-  // dependency it loads, never holds either secret. A value osn-api and
-  // cire-api share (SHARED_SECRET_VALUES) is osn-api's own secret as well, so
-  // W3 above gives it to this step.
   const CIRE_SEED_SECRETS = [
     "CIRE_API_ARC_KEY_ID",
     "CIRE_API_ARC_PRIVATE_KEY",
@@ -213,9 +192,6 @@ describe("DV1: the musubi deploy step holds none of cire's seed secrets; the cir
 });
 
 describe("a stack job its order check refuses holds no secret after the check", () => {
-  // scripts/dev-deploy-order.ts writes deploy=false when the stack already
-  // passed on dev at a newer commit. Nothing then deploys, so no step between
-  // the check and the deploy has a use for a secret.
   const ON_ORDER = "${{ steps.order.outputs.deploy == 'true' }}";
   const HOLDERS: Readonly<Record<StackKey, readonly string[]>> = {
     musubi: ["snapshot", "cire_seed", "deploy"],
@@ -252,7 +228,6 @@ describe("W12: each stack job checks its token before any step uses it", () => {
       );
       expect(first?.id).toBe("token");
       expect(first?.run).toBe("bun run --cwd shared/infra token:check -- --tier dev");
-      // The zone check needs the dev domain: a dev token must act on that zone.
       expect(first?.env?.DEV_DOMAIN).toBe("${{ vars.DEV_DOMAIN }}");
       expect(first?.["continue-on-error"]).toBeUndefined();
       expect(first?.if).toBeUndefined();
@@ -291,10 +266,6 @@ interface DryRunTask {
 }
 
 describe("W11: the guest site's build sees ASTRO_KEY", () => {
-  // Turborepo runs `build` in strict env mode, where a task sees only the
-  // variables turbo.json names. Unnamed, ASTRO_KEY never reaches `astro
-  // build`, Astro makes a new key for each build, and no second deploy can
-  // plan "no change".
   test("turbo passes ASTRO_KEY through to @cire/invites#build without hashing it", () => {
     const run = Bun.spawnSync(
       [`${ROOT}node_modules/.bin/turbo`, "run", "build", "--filter=@cire/invites", "--dry=json"],
@@ -320,13 +291,6 @@ describe("W11: the guest site's build sees ASTRO_KEY", () => {
 });
 
 describe("each cire site that retargets its CSP builds with the deploy tier hashed", () => {
-  // OSN_DEPLOY_TIER tells the shared CSP integration that a build deploys, so
-  // it refuses the local cire-api fallback. Strict env mode hides a variable
-  // turbo.json does not name from `astro build`, and one it passes through
-  // unhashed would let a deploy build replay a cached test build made without
-  // it, where the integration never runs. The sites are every workspace that
-  // depends on `@cire/build-tools`, the same set scripts/tests/
-  // deploy-workflows.test.ts requires each deploy build to set the tier for.
   interface Manifest {
     readonly name: string;
     readonly dependencies?: Readonly<Record<string, string>>;
@@ -378,7 +342,6 @@ describe("PW3: production-release.yml hands each credential only to the steps th
     readFileSync(`${ROOT}.github/workflows/production-release.yml`, "utf8"),
   ) as Workflow;
   const productionJobs = Object.entries(PRODUCTION.jobs);
-  /** The jobs that run Alchemy: the plan job, and each stack's deploy. */
   const alchemyJobs = productionJobs.filter(
     ([id]) => id === "alchemy-plan" || /^stack-[a-z]+-production$/.test(id),
   );
@@ -393,7 +356,6 @@ describe("PW3: production-release.yml hands each credential only to the steps th
     const holds =
       /^(token|state|snapshot(_[a-z]+)?|worker_domains(_[a-z]+)?|live(_[a-z]+)?|plan(_[a-z]+)?|migrate|deploy|deployments|kept|smoke_[a-z_]+)$/;
     const pair = accountSecrets("production");
-    // The coordination probe sends the Environment's internal-service bearer.
     const extra: Readonly<Record<string, readonly string[]>> = {
       smoke_osn_api: ["INTERNAL_SERVICE_SECRET"],
     };

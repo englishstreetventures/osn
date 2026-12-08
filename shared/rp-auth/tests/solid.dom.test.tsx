@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { render, waitFor } from "@solidjs/testing-library";
 import { Show } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
@@ -24,7 +23,6 @@ const SIGNED_IN = {
   expiresAt: "2026-08-03T00:00:00.000Z",
 };
 
-/** Answers each URL from `routes`; 404s anything else so a typo is loud. */
 const routedFetch = (routes: Record<string, () => Response>) => {
   const seen: string[] = [];
   const fn = async (input: unknown, init?: RequestInit): Promise<Response> => {
@@ -65,7 +63,6 @@ describe("AuthProvider", () => {
 
     await waitFor(() => expect(getByTestId("state").textContent).toBe("in"));
     expect(getByTestId("profile").textContent).toBe("usr_organiser");
-    // The app's rows are keyed on the real `usr_*` id, never the pairwise sub.
     expect(getByTestId("active").textContent).toBe("usr_organiser");
   });
 

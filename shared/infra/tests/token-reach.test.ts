@@ -60,7 +60,6 @@ describe("checkTokenReach", () => {
   });
 });
 
-/** One page of `GET /zones`, each zone `[name, account id]`. */
 const zonePage = (
   zones: readonly (readonly [string, string])[],
   page = 1,

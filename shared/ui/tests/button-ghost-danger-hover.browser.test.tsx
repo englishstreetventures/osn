@@ -1,15 +1,3 @@
-/**
- * `Button` `ghostDanger`, hovered: red ink with no fill behind it.
- *
- * A fill under the red would put `--ui-danger` text on `--ui-surface-sunk`,
- * which Musubi's light theme measures at 4.34:1, under the 4.5:1 floor for
- * text. The variant marks hover by its ink alone, so these read the computed
- * colours in real Chrome with the pointer on the button: the background stays
- * transparent and the ink is the danger token. The contrast of the real
- * Musubi tokens is measured in `@musubi/social`'s
- * `tests/styles/ghost-danger-hover.browser.test.tsx`.
- */
-
 import { render, screen } from "@solidjs/testing-library";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
@@ -18,12 +6,10 @@ import { Button } from "../src/ui/button";
 
 import "./test-support/tailwind.css";
 
-/** Jump every running transition to its end, so no value is read part-way. */
 function settle() {
   for (const animation of document.getAnimations()) animation.finish();
 }
 
-/** Resolve a colour the way the browser does: paint it and read it back. */
 function resolve(value: string): string {
   const probe = document.createElement("div");
   probe.style.color = value;

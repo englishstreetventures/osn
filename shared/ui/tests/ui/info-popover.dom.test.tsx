@@ -1,17 +1,9 @@
-// @vitest-environment happy-dom
 import { render, cleanup, fireEvent, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Dialog, DialogContent } from "../../src/ui/dialog";
 import { InfoPopover } from "../../src/ui/info-popover";
 
-/**
- * A modal dialog marks everything outside itself `aria-hidden`, and it reaches
- * nodes portalled in after it opened through a MutationObserver whose hide
- * defers via `setTimeout` then `requestAnimationFrame`. Nothing carries the
- * attribute until both have flushed, so a check made too early passes while
- * the panel is in fact hidden.
- */
 async function flushAriaHiding() {
   for (let i = 0; i < 3; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -42,10 +34,6 @@ describe("InfoPopover", () => {
 
     fireEvent.click(trigger);
 
-    // The panel outlives the close: Kobalte keeps it mounted for its exit
-    // animation, and no animation runs here to end it. So dismissal is read
-    // from the disclosure state on both elements rather than from the panel
-    // disappearing — `data-expanded` must be gone and `data-closed` present.
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
     const panel = screen.getByText("Toggle me");
     expect(panel.hasAttribute("data-expanded")).toBe(false);
@@ -71,9 +59,6 @@ describe("InfoPopover", () => {
   it("is reachable by keyboard: enabled and left in the natural tab order", () => {
     render(() => <InfoPopover body="Help" />);
     const trigger = screen.getByLabelText("More info") as HTMLButtonElement;
-    // happy-dom activates a button on click alone — it implements no Enter or
-    // Space activation — so the keyboard path is asserted through the
-    // properties the platform uses to provide it.
     expect(trigger.disabled).toBe(false);
     expect(trigger.getAttribute("tabindex")).toBeNull();
   });
@@ -91,9 +76,6 @@ describe("InfoPopover", () => {
     const panel = await screen.findByText("Readable inside a dialog");
     await flushAriaHiding();
 
-    // The panel portals to <body> after the dialog opened, so without an
-    // exemption the dialog's observer hides its portal container and the
-    // explanation is gone for a screen reader while still visible on screen.
     expect(ariaHiddenAncestors(panel)).toEqual([]);
   });
 
@@ -110,8 +92,6 @@ describe("InfoPopover", () => {
     expect(await screen.findByText("Help inside a form")).toBeTruthy();
     expect(onSubmit).not.toHaveBeenCalled();
 
-    // Positive control: the same harness has to be able to see a submit, or
-    // the assertion above would pass in an environment that dispatches none.
     fireEvent.click(screen.getByText("Save"));
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });

@@ -1,33 +1,3 @@
-/**
- * What `Checkbox`, `RadioGroupItem` and `Switch` share: the two ways a box is
- * drawn, the label's two type steps, and the one rule for a row
- * (`wiki/shared/component-library.md` §Choice controls).
- *
- * ## One row
- *
- * The control sits on its words' first line, whatever their length, 8px from
- * them, and the words are set at prose leading. `touch` makes the row a 44px
- * target below `md` without moving anything (`TOUCH_ROW`).
- *
- * ## Two boxes
- *
- * `drawn` paints its own box beside a visually hidden input: 16px, the small
- * corner, the ground for a fill, the accent and a tick (or a dot) when chosen,
- * and the house focus outline from the input's `:focus-visible`. Musubi and
- * pulse draw their forms this way.
- *
- * `native` is the browser's own input, visible. Ticked, it is the browser's
- * box — the platform's blue and tick, which reads as a form control. Unticked,
- * this module draws it so it sits on its surface rather than standing out as a
- * white square: no fill, the choice edge (`--ui-choice-edge`) for an edge, 2px
- * corners (a radio round), the secondary ink for the edge under the pointer,
- * 40% when disabled.
- * Both states keep the native box's 13px, so ticking moves nothing. Cire draws
- * every checkbox and radio this way, and its apps draw any bare native box
- * with the same values in a base-layer rule (`cire/host/DESIGN.md` §4,
- * "Checkboxes and radios").
- */
-
 import type { JSX } from "solid-js";
 
 export type ChoiceBox = "drawn" | "native";
@@ -38,14 +8,6 @@ export type ChoiceBox = "drawn" | "native";
  */
 export type ChoiceSize = "sm" | "md";
 
-/**
- * The native box, either kind. The unticked look is gated on `not-checked:`,
- * so a ticked box is left entirely to the browser (`appearance: auto`).
- *
- * Only `border-color` fades, on the app's `--dur-fast` where it declares one
- * (cire) and the contract's `--ui-dur-fast` elsewhere, so the focus outline
- * lands at once. The outline is the house ring: 2px, 2px off, `--ui-focus`.
- */
 const NATIVE_BOX =
   "base:m-0 base:size-[13px] base:shrink-0 base:cursor-pointer base:disabled:cursor-not-allowed " +
   "base:not-checked:appearance-none base:not-checked:border " +

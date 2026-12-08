@@ -1,10 +1,3 @@
-/**
- * Evaluates a stack body offline the way `alchemy plan` does, for each
- * stack's tests (`<product>/infra/tests/evaluate.ts` imports this by relative
- * path): in-memory state, site output written as fixtures, and no Cloudflare
- * call.
- */
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -25,7 +18,6 @@ import { hostsFor, origin } from "../../src/hosts";
 /** The dev domain every stack evaluation runs under. */
 export const DEV_DOMAIN = "example.test";
 
-/** The temporary directories evaluations wrote into, removed by `removeEvaluations`. */
 const roots: string[] = [];
 
 /** Removes every directory an evaluation in this test file wrote into. */
@@ -61,7 +53,6 @@ export function stageSites(
   }
 }
 
-/** Writes each fixture as `<root>/<directory>/index.html`, holding its origins. */
 function writeSites(root: string, sites: SiteFixtures): void {
   for (const [directory, origins] of Object.entries(sites)) {
     mkdirSync(join(root, directory), { recursive: true });
@@ -119,13 +110,6 @@ export const offlineStackOptions = () => ({
   state: Alchemy.inMemoryState(),
 });
 
-/**
- * What the CLI supplies around a stack (`alchemy/Cli/main.ts`, `alchemy/Test/Core.ts`):
- * the `.alchemy` directory, the platform, a state store, no prompts, the
- * registry the providers' sign-in methods register into, and an artifact
- * store. The stack's own layers replace the state store with the
- * one it declares.
- */
 const cliServices = Layer.mergeAll(
   AlchemyContextLive,
   Alchemy.inMemoryState(),

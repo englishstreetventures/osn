@@ -1,18 +1,3 @@
-/**
- * The orb, read back from the pixels it painted.
- *
- * Everything the wrapper promises is about when it paints and what: holding
- * still for reduced motion and after five seconds, stopping off screen and in
- * a hidden tab, one loop for every orb, a sharp bitmap, ink in the colour the
- * canvas inherits. None of that is
- * visible to a DOM shim, where `getContext` returns null, so every claim here
- * is made in real Chromium against `getImageData`.
- *
- * A frame is "blank" when no pixel has any alpha. Frames are waited for with
- * the browser's own `requestAnimationFrame`, captured before any test can
- * replace it, so a test that counts the orb's calls never counts its own.
- */
-
 import { cleanup, render } from "@solidjs/testing-library";
 import { createSignal, For, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -53,7 +38,6 @@ afterEach(() => {
   Reflect.deleteProperty(document, "visibilityState");
 });
 
-/** Resolves after `n` of the browser's frames. */
 async function frames(n: number): Promise<void> {
   for (let i = 0; i < n; i++) {
     await new Promise<number>((resolve) => nativeRaf(resolve));
@@ -73,7 +57,6 @@ function canvases(): HTMLCanvasElement[] {
   return [...document.querySelectorAll("canvas")];
 }
 
-/** A copy of every pixel the canvas holds, as RGBA bytes. */
 function pixels(canvas: HTMLCanvasElement): Uint8ClampedArray {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("no 2D context");
@@ -113,7 +96,6 @@ describe("Orb motion", () => {
     await frames(10);
     expect(same(held, pixels(moving))).toBe(true);
 
-    // The frame it holds is the still frame a fresh orb draws.
     render(() => <Orb state="working" size={64} />);
     await frames(2);
     const fresh = canvases()[1];
@@ -285,7 +267,6 @@ describe("Orb motion", () => {
     expect(same(settled, pixels(canvas))).toBe(true);
     expect(calls).toBe(0);
 
-    // The frame it holds is the still frame reduced motion draws.
     await emulateMedia({ reducedMotion: "reduce" });
     render(() => <Orb state="working" size={64} />);
     await frames(2);
@@ -366,9 +347,6 @@ describe("Orb bitmap", () => {
 
 describe("Orb ink and state", () => {
   it("A11: draws its ink in the colour it inherits, mirrored for a light colour", async () => {
-    // Twice the pixels, and the state with the most solid dots: the mirror is
-    // only exact where a pixel is nearly opaque, since the canvas stores
-    // colour premultiplied by alpha in eight bits.
     setDpr(2);
     await emulateMedia({ reducedMotion: "reduce" });
     render(() => (
@@ -383,12 +361,6 @@ describe("Orb ink and state", () => {
     ));
     await frames(2);
     const [light, dark] = canvases().map(pixels);
-    // Black ink fades its far dots toward white, `g = w × 255`; white ink, a
-    // light colour, fades them toward black, `(1 − w) × 255`, at the same
-    // alpha. So each nearly opaque pixel of one is 255 minus the other's,
-    // give or take the rounding of stacked translucent dots (measured: mean
-    // 0.9, worst 8). Ignoring the colour would leave the two equal, a mean
-    // error near 120.
     let opaque = 0;
     let errorSum = 0;
     let worst = 0;
@@ -508,8 +480,6 @@ describe("Orb in the accessibility tree", () => {
 
 describe("Orb still frames", () => {
   it("writes the nine still frames at 20 and 64 on a light and a dark ground", async () => {
-    // Wide enough for nine 64px orbs in a row; the test frame is phone-width
-    // by default and an element screenshot is clipped to it.
     await page.viewport(800, 400);
     await emulateMedia({ reducedMotion: "reduce" });
     for (const dark of [false, true]) {

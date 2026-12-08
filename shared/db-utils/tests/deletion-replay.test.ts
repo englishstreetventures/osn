@@ -19,17 +19,7 @@ import {
   writeHoldsList,
 } from "../src/deletion-replay";
 
-// What a replay of deletion records reads after a database restore: the
-// records accepted from a minute before the restore point to the minute the
-// restore finished, each body checked,
-// grouped by the subject they name, and paged by a cursor that names no one.
-// Each case is one way that read can go wrong: a record outside the window
-// taken, one inside it missed, a body nobody can read applied as if it were
-// fine, a window too large to read in one call read in part, a cursor that
-// skips or repeats a subject, or the list the operator reads losing an entry.
-
 const SINCE = 1_790_000_000_000;
-/** When the restore finished: the window's end. */
 const UNTIL = SINCE + 3_600_000;
 const BOUNDS = { sinceMs: SINCE, untilMs: UNTIL };
 const RUN = SINCE + 7_200_000;
@@ -44,7 +34,6 @@ const erased = (at: number, accountId: string): DeletionRecord => ({
 
 const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 
-/** The account a record names, where it names one. */
 const accountOf = (record: DeletionRecord | null): string | undefined =>
   record !== null && "accountId" in record ? record.accountId : undefined;
 
@@ -67,8 +56,6 @@ describe("the window", () => {
       erased(SINCE - 30_000, "acc_lookback"),
       erased(SINCE, "acc_at"),
       erased(UNTIL - 1, "acc_last"),
-      // A live request after the restore: its database write is in the
-      // restored database already, and it is no evidence of anything.
       erased(UNTIL, "acc_live"),
       erased(UNTIL + 86_400_000, "acc_later"),
     ]);
@@ -111,7 +98,6 @@ describe("the window", () => {
   it("refuses a window over the cap before reading any body, counting only keys inside it", async () => {
     const bucket = memoryDeletionRecordBucket();
     for (let i = 0; i <= REPLAY_MAX_RECORDS; i += 1) {
-      // A key alone: the cap is counted from the listing.
       // oxlint-disable-next-line no-await-in-loop -- seeding
       await bucket.put(recordKey(erased(SINCE + i, "acc_x")), "{}");
     }
@@ -122,7 +108,6 @@ describe("the window", () => {
     expect(JSON.stringify(exit)).toContain("ReplayWindowTooLarge");
     expect(JSON.stringify(exit)).toContain(String(REPLAY_MAX_RECORDS + 1));
     expect(gets).toBe(0);
-    // The same keys with the restore finished before the last one: inside the cap.
     const window = await run(
       readReplayWindow(counting, { sinceMs: SINCE, untilMs: SINCE + REPLAY_MAX_RECORDS }),
     );
@@ -210,8 +195,6 @@ describe("subjects and the cursor", () => {
       erased(SINCE + 4, "acc_c"),
     ]);
     const subjects = await subjectsIn(bucket);
-    // Subjects in order: acc_b, acc_a (records 1 and 3), acc_c. The cursor
-    // names acc_a's second record: acc_a from it, then acc_c.
     expect(subjectsFrom(subjects, keys[2]!)!.map((s) => [s.subject.id, s.fromIndex])).toEqual([
       ["acc_a", 1],
       ["acc_c", 0],
@@ -242,7 +225,6 @@ describe("the operator's lists", () => {
         updateOperatorList(bucket, key, { fresh: true, evaluated: ["k1"], entries: [entry("k1")] }),
       ),
     ).toEqual({ written: true, count: 1 });
-    // A later call evaluated k1 again (now settled) and k2.
     expect(
       await run(
         updateOperatorList(bucket, key, {
@@ -252,7 +234,6 @@ describe("the operator's lists", () => {
         }),
       ),
     ).toEqual({ written: true, count: 1 });
-    // A call that evaluated k3 alone keeps k2.
     await run(
       updateOperatorList(bucket, key, { fresh: false, evaluated: ["k3"], entries: [entry("k3")] }),
     );

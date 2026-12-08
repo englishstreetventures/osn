@@ -56,7 +56,6 @@ describe("sweepAccess", () => {
 
 describe("the fencing token", () => {
   it("lets a hook that fences on decision.version apply a lapse only time caused", async () => {
-    // The fence the hook contract documents: write only a larger version.
     const mirror = { appliedVersion: -1, allowed: false };
     const h = await createHarness({
       hooks: {
@@ -79,7 +78,6 @@ describe("the fencing token", () => {
       }),
     );
     expect(mirror.allowed).toBe(true);
-    // No write happens; the grant simply runs out.
     h.advance(2 * DAY);
     expect(await run(h.billing.sweepAccess({ limit: 10 }))).toMatchObject({ applied: 1 });
     expect(mirror.allowed).toBe(false);
@@ -109,7 +107,6 @@ describe("reconcile", () => {
         lines: [{ amount: 4900, start, end: start + 30 * 86_400 }],
       }),
     );
-    // Past the old period's end plus the 48 h leeway: only the repair keeps access.
     const pastLeeway = 3 * DAY + 1;
     h.advance(pastLeeway);
     const report = await run(h.billing.reconcile({ limit: 10 }));
@@ -121,7 +118,6 @@ describe("reconcile", () => {
       h.decisions.at(-1)!.features.workspace.allowed,
     ]).toEqual([1, true, true]);
 
-    // The same moment with no repair: the sweep alone lapses the customer.
     const control = await createHarness();
     await subscribed(control, "org_a", later(DAY));
     control.advance(pastLeeway);
@@ -129,7 +125,6 @@ describe("reconcile", () => {
     expect(control.decisions.at(-1)!.features.workspace.allowed).toBe(false);
   });
 
-  /** An active renewal 3 h old with no invoice.paid yet; Stripe's latest invoice has `status`. */
   async function renewalAwaitingInvoice(h: Harness, status: string) {
     const start = unix(later(-3 * HOUR));
     await subscribed(h, "org_a", later(30 * DAY - 3 * HOUR));
@@ -251,7 +246,6 @@ describe("sweepAccess counts", () => {
     const calls = new Map<string, number>();
     const h = await createHarness({
       wrap: (inner) => {
-        // Another process takes each listed customer's lease as the list returns.
         const racingList: BillingStorage["listDueCustomers"] = (now, limit) =>
           inner.listDueCustomers(now, limit).pipe(
             Effect.tap((refs) =>
@@ -282,7 +276,6 @@ describe("sweepAccess counts", () => {
     const h = await createHarness({
       hooks: {
         onAccess: () =>
-          // A grant lands mid-attempt, then the hook fails.
           h.storage
             .upsertGrant(
               {
@@ -315,7 +308,6 @@ describe("sweepAccess counts", () => {
     h.advance(5 * DAY);
     expect(await run(h.billing.sweepAccess({ limit: 1 }))).toMatchObject({ failed: 1 });
     expect(await run(h.billing.sweepAccess({ limit: 1 }))).toMatchObject({ applied: 1 });
-    // org_a comes due again after the retry interval.
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual([]);
     h.advance(15 * 60_000);
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual(["org_a"]);

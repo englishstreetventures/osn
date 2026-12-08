@@ -4,6 +4,7 @@ import {
   adoptedBucketOf,
   adoptedWorkerOf,
   declaredDomains,
+  notAHost,
   deletionRecordsBucket,
   origin,
   physicalName,
@@ -33,7 +34,6 @@ import {
 export type BindingDescription =
   | { readonly kind: "d1" }
   | { readonly kind: "r2" }
-  /** A Durable Object namespace whose class the Worker itself exports. */
   | { readonly kind: "durable-object"; readonly className: string }
   | {
       readonly kind: "ratelimit";
@@ -78,12 +78,6 @@ interface MusubiDeclaration {
 const SOCIAL_DIST = "../social/dist";
 const LANDING_DIST = "../landing/dist";
 
-/**
- * osn-api's native rate limits, one per request budget, each over 60
- * seconds: the per-IP auth tiers and the per-user tiers. A namespace id is an
- * account-scoped counter, so dev's ids (2101-2107) are never production's
- * (2001-2007, `osn/api/wrangler.toml`).
- */
 const RATE_LIMITS: readonly {
   readonly name: string;
   readonly namespaceId: number;
@@ -108,11 +102,6 @@ type MusubiSite = keyof typeof SITE_LOGICAL_IDS;
 
 const MUSUBI_SITES = Object.keys(SITE_LOGICAL_IDS) as readonly MusubiSite[];
 
-/**
- * musubi social: the account app. The built `_redirects` sends every path to
- * index.html for Pages; on a Worker the single-page fallback serves deep
- * links instead.
- */
 const socialSite = (stage: string, domain: string | null): SiteWorkerInput => ({
   name: physicalName(
     { base: "osn-social", dev: "osn-social-dev", production: "osn-social" },
@@ -124,20 +113,13 @@ const socialSite = (stage: string, domain: string | null): SiteWorkerInput => ({
   entry: null,
   domain,
   workersDev: false,
-  // Off until per-pull-request previews (englishstreetventures/osn#1578):
-  // each version's preview URL is a public workers.dev host that no
-  // Access application covers.
+  // DEFER: preview URLs stay off until englishstreetventures/osn#1578 lands.
   previewUrls: false,
   htmlHandling: "auto-trailing-slash",
   notFoundHandling: "single-page-application",
   issues: true,
 });
 
-/**
- * musubi landing: the marketing site. It builds no 404.html (its pages are
- * index, privacy and terms), so an unknown path is a plain 404, and ships no
- * `_redirects`.
- */
 const landingSite = (stage: string, domain: string | null): SiteWorkerInput => ({
   name: physicalName(
     { base: "musubi-landing", dev: "musubi-landing-dev", production: "musubi-landing" },
@@ -145,25 +127,17 @@ const landingSite = (stage: string, domain: string | null): SiteWorkerInput => (
   ),
   stage,
   directory: LANDING_DIST,
-  // A built `_redirects` would apply; the site ships none.
   redirectsFile: true,
   entry: null,
   domain,
   workersDev: false,
-  // Off until per-pull-request previews (englishstreetventures/osn#1578):
-  // each version's preview URL is a public workers.dev host that no
-  // Access application covers.
+  // DEFER: preview URLs stay off until englishstreetventures/osn#1578 lands.
   previewUrls: false,
   htmlHandling: "auto-trailing-slash",
   notFoundHandling: "none",
   issues: true,
 });
 
-/**
- * Each site's build output, and the origins its build bakes in: musubi
- * social osn-api's (VITE_OSN_ISSUER_URL), musubi landing the app's
- * (PUBLIC_APP_URL) and its own (SITE).
- */
 interface MusubiSiteSpec {
   readonly declare: (stage: string, domain: string | null) => SiteWorkerInput;
   readonly prebuilt: (hosts: StageHosts) => PrebuiltSite;
@@ -194,7 +168,6 @@ const SITES = {
  * `deletionAppsConfig` (osn/api/src/services/deletion-apps.ts).
  */
 export const DELETION_APP_HOSTS = {
-  // pulse-api has no deployed tier (wiki/shared/dev-environment.md §1).
   pulse: null,
   zap: "zapApi",
   cire: "cireApi",
@@ -256,7 +229,6 @@ export const productionResourceKinds = (
 export const PRODUCTION_RESOURCE_KINDS: ResourceKinds =
   productionResourceKinds(PRODUCTION_SITE_MODES);
 
-/** osn-api's production limiters: the namespace ids `[env.production]` in `osn/api/wrangler.toml` declares. */
 const PRODUCTION_RATE_LIMITS: typeof RATE_LIMITS = RATE_LIMITS.map((limit) => ({
   ...limit,
   namespaceId: limit.namespaceId - 100,
@@ -315,7 +287,7 @@ export function musubiProductionApis(input: {
         OSN_ISSUER_URL: origin(hosts.osnApi),
         OSN_CORS_ORIGIN: app,
         OSN_COOKIE_DOMAIN: hosts.musubiSocial,
-        OSN_EMAIL_FROM: "Musubi <hello@musubi.social>", // not a host: the sender
+        OSN_EMAIL_FROM: notAHost("Musubi <hello@musubi.social>"),
         OSN_AUTHORIZE_UI_URL: `${app}/authorize`,
         OSN_EMAIL_VERIFICATION_API: "true",
         OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS: "100",
@@ -325,11 +297,7 @@ export function musubiProductionApis(input: {
       },
       bindings: {
         DB: { kind: "d1" },
-        // Each accepted erasure request, recorded outside the database
-        // before it is written (osn/api/src/lib/deletion-records.ts).
         DELETION_RECORDS: { kind: "r2" },
-        // The class Wrangler made under migration tag v1; the first Alchemy
-        // upload reuses it because the binding keeps its name.
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
         ...Object.fromEntries(
           PRODUCTION_RATE_LIMITS.map((limit): [string, BindingDescription] => [
@@ -338,9 +306,6 @@ export function musubiProductionApis(input: {
           ]),
         ),
       },
-      // `[env.production.observability]`: logs on, every request sampled,
-      // query strings redacted, native traces off; it sets no invocation
-      // logs, which Cloudflare then keeps on.
       observability: {
         logs: true,
         headSamplingRate: 1,
@@ -364,7 +329,6 @@ export function musubiProductionApis(input: {
       worker: "billing-api",
       name: "billing-api-production",
       stage: "production",
-      // Exports the handler and `BillingService`, the entrypoint products bind.
       main: "../billing-api/src/entry.ts",
       bundle: true,
       assets: null,
@@ -372,24 +336,17 @@ export function musubiProductionApis(input: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
       },
-      // Stripe's production webhook endpoint: `<domain>/webhook`.
       domain: hosts.billingApi,
-      // Reconcile, sweep, prune (musubi/billing-api/src/cron.ts).
       crons: ["*/15 * * * *"],
       workersDev: false,
       previewUrls: false,
       vars: {
         OSN_ENV: "production",
-        // Off until the launch checklist turns it on (englishstreetventures/osn#1177),
-        // after the owner swaps the Worker's test-mode Stripe values for live
-        // ones (wiki/musubi/billing-api.md §Production).
+        // DEFER: Checkout stays off until englishstreetventures/osn#1177 lands and the Worker holds live Stripe values.
         BILLING_CHECKOUT_ENABLED: "false",
-        // Where Checkout and the portal may send a buyer back: Cire's vendor portal.
         BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
       },
       bindings: { DB: { kind: "d1" } },
-      // Native traces stay off on production (ProductionObservabilityError);
-      // query strings are redacted.
       observability: {
         logs: true,
         headSamplingRate: 1,
@@ -484,13 +441,6 @@ export const PRODUCTION_ADOPTED: AdoptedResources = (() => {
   };
 })();
 
-/**
- * osn-api's vars for sign-up's browser Email Verification API trial: on for
- * stage `dev`, and for no investigation stage. Production sets it in
- * `musubiProductionApis`. The verifier wants the token bound to the origin of
- * OSN_AUTHORIZE_UI_URL, the app the sign-up page runs on, and
- * musubi/social/public/_headers serves the dev host's origin-trial token there.
- */
 function emailVerificationTrialVars(stage: string): EmailVerificationTrialVars {
   if (stage !== "dev") return {};
   return { OSN_EMAIL_VERIFICATION_API: "true" };
@@ -524,13 +474,9 @@ export function musubiDeclaration(input: {
         stage,
       ),
       stage,
-      // The module that exports the Worker's handler and the coordination
-      // store's Durable Object class, as `osn/api/wrangler.toml`'s `main` does.
       main: "../../osn/api/src/entry.ts",
       bundle: true,
       assets: null,
-      // Wrangler's flags plus the module registry Wrangler deploys with; a
-      // bundled Worker gets the new registry unless this flag is listed.
       compatibility: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
@@ -538,18 +484,14 @@ export function musubiDeclaration(input: {
       domain: hosts.osnApi,
       crons: ["0 */6 * * *"],
       workersDev: false,
-      // Off until per-pull-request previews (englishstreetventures/osn#1578):
-      // each version's preview URL is a public workers.dev host that no
-      // Access application covers.
+      // DEFER: preview URLs stay off until englishstreetventures/osn#1578 lands.
       previewUrls: false,
       vars: {
         OSN_ENV: "dev",
-        // The app's host: a WebAuthn ceremony runs only on an origin same-site with it.
         OSN_RP_ID: hosts.musubiSocial,
         OSN_RP_NAME: `Musubi (${stage})`,
         OSN_ORIGIN: app,
         OSN_ISSUER_URL: origin(hosts.osnApi),
-        // Also the CSRF origin guard's list: only the app fetches osn-api from a browser.
         OSN_CORS_ORIGIN: app,
         DEV_LOGIN_RETURN_ORIGINS: [
           hosts.musubiSocial,
@@ -560,31 +502,15 @@ export function musubiDeclaration(input: {
           .map(origin)
           .join(","),
         OSN_AUTHORIZE_UI_URL: `${app}/authorize`,
-        // Sign-up accepts a browser Email Verification API token on dev; no investigation stage does.
         ...emailVerificationTrialVars(stage),
-        // The session marker cookie's domain: the app's host, never a parent shared with production.
         OSN_COOKIE_DOMAIN: hosts.musubiSocial,
-        // Resend refuses a sender on a domain it has not verified, so musubi.social must be
-        // verified before a deploy (englishstreetventures/osn#1548). Dev sends from its own
-        // address, so dev mail reads as dev and its bounces stay off production's sender.
-        OSN_EMAIL_FROM: "Musubi (dev) <dev@musubi.social>", // not a host: the sender
-        // Sign out everywhere else, revoking cire's connection and an account's
-        // deletion end its cire organiser sessions through cire-api, at
-        // CIRE_API_URL (deletionAppVars). Both equal cire-api's own
-        // CIRE_API_ORIGIN and CIRE_OIDC_CLIENT_ID (cire/infra/tests/cross-stack.test.ts).
+        OSN_EMAIL_FROM: notAHost("Musubi (dev) <dev@musubi.social>"),
         CIRE_OIDC_CLIENT_ID: "cid_cire",
-        // Where the account deletion reaches each app on this tier.
         ...deletionAppVars(hosts),
       },
       bindings: {
         DB: { kind: "d1" },
-        // Each accepted erasure request, recorded outside the database
-        // before it is written (osn/api/src/lib/deletion-records.ts).
         DELETION_RECORDS: { kind: "r2" },
-        // The coordination store, one object per key: limiters longer than a
-        // minute, ceremonies, single-use claims and lockout counters. Alchemy
-        // declares a class this Worker hosts SQLite-backed, the one storage
-        // backend Workers Free allows. osn-api answers 503 without it.
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
         ...Object.fromEntries(
           RATE_LIMITS.map((limit): [string, BindingDescription] => [
@@ -593,8 +519,6 @@ export function musubiDeclaration(input: {
           ]),
         ),
       },
-      // Invocation logs on, as osn-api's Wrangler config leaves them when
-      // unset. Query strings are redacted: dev sign-in takes its secret in one.
       observability: {
         logs: true,
         headSamplingRate: 1,
@@ -621,7 +545,6 @@ export function musubiDeclaration(input: {
         stage,
       ),
       stage,
-      // Exports the handler and `BillingService`, the entrypoint products bind.
       main: "../billing-api/src/entry.ts",
       bundle: true,
       assets: null,
@@ -629,21 +552,15 @@ export function musubiDeclaration(input: {
         date: "2025-03-01",
         flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
       },
-      // Stripe's webhook endpoint for this tier: `<domain>/webhook`.
       domain: hosts.billingApi,
-      // Reconcile, sweep, prune (musubi/billing-api/src/cron.ts): one of the
-      // dev account's five cron triggers.
       crons: ["*/15 * * * *"],
       workersDev: false,
-      // Off until per-pull-request previews (englishstreetventures/osn#1578):
-      // each version's preview URL is a public workers.dev host that no
-      // Access application covers.
+      // DEFER: preview URLs stay off until englishstreetventures/osn#1578 lands.
       previewUrls: false,
       vars: {
         OSN_ENV: "dev",
-        // Off until the launch checklist turns it on (englishstreetventures/osn#1177).
+        // DEFER: Checkout stays off until englishstreetventures/osn#1177 lands.
         BILLING_CHECKOUT_ENABLED: "false",
-        // Where Checkout and the portal may send a buyer back: Cire's vendor portal.
         BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
       },
       bindings: { DB: { kind: "d1" } },
@@ -671,8 +588,6 @@ export function musubiDeclaration(input: {
     musubiSocial: socialSite(stage, hosts.musubiSocial),
     musubiLanding: landingSite(stage, hosts.musubiLanding),
     seeds: { osn: osnSeed },
-    // Each site's build bakes in what deploy.yml's build step sets; SITES
-    // says what.
     prebuilt: MUSUBI_SITES.map((key) => SITES[key].prebuilt(hosts)),
   };
 }

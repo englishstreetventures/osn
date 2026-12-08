@@ -130,7 +130,6 @@ export const paintedBox = defineBrowserCommand<[{ selector: string; scale: 1 | 2
     try {
       await metrics(scale);
       const frame = await ctx.frame();
-      // Two frames, so layout and paint have both run at the new ratio.
       await frame.evaluate(
         () =>
           new Promise<void>((resolve) =>

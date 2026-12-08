@@ -1,17 +1,3 @@
-/**
- * Emailed-link templates: a message that carries one link which, opened and
- * confirmed, proves the reader holds this mailbox. Sign-up, account recovery,
- * step-up and email change each send their own.
- *
- * The link's secret rides in its fragment, which no browser sends to a server,
- * so the message is the only place it exists in clear. Opening the link does
- * nothing on its own: the page it opens asks the reader to confirm, because
- * mail scanners open every link in a message before a person does.
- *
- * Each names the identity instance it comes from (`instanceName`), which the
- * sender passes in: this package names no product of its own.
- */
-
 import { emailButton } from "./button";
 import type { RenderedEmail } from "./index";
 

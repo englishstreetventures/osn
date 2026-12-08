@@ -26,7 +26,6 @@ describe("applying access", () => {
           Effect.gen(function* () {
             seen.push(decision.features.workspace.allowed);
             if (calls++ === 0) {
-              // The subscription is canceled while the first decision is applied.
               yield* h.storage.upsertSubscription(
                 subscriptionWrite({ status: "canceled", fetchStartedAt: later(1) }),
                 h.now(),
@@ -103,7 +102,6 @@ describe("applying access", () => {
     const lease = await run(
       h.storage.acquireAccess({ customerRef: "org_1", now: h.now(), until: later(30_000) }),
     );
-    // The holder lets go a moment later; the waiter then applies itself.
     expect(lease).not.toBeNull();
     setTimeout(
       () =>
@@ -148,7 +146,6 @@ describe("applying access", () => {
     expect(
       (await flip(h.billing.revokeGrant({ customerRef: "org_1", featureId: "workspace" })))._tag,
     ).toBe("AccessBusy");
-    // Due, and the sweep reaches it once the holder's lease runs out.
     h.advance(30_000);
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual(["org_1"]);
   });
@@ -167,13 +164,10 @@ describe("applying access", () => {
         expiresAt: null,
       }),
     );
-    // Wait until the grant has written (a version above the lease's) and is
-    // polling the busy lease.
     for (let i = 0; i < 200; i += 1) {
       if ((await run(h.storage.findCustomer("org_1")))!.accessVersion > leased) break;
       await new Promise((resolve) => setTimeout(resolve, 1));
     }
-    // The other holder lets go, applies the grant itself, and the lease is busy again.
     await run(
       Effect.gen(function* () {
         yield* h.storage.releaseAccess({
@@ -245,7 +239,6 @@ describe("applying access", () => {
       true,
     ]);
     expect(row.accessLockUntil).not.toBeNull();
-    // Hidden from the sweep while the lease runs, due once it has run out.
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual([]);
     h.advance(30_000);
     expect(await run(h.storage.listDueCustomers(h.now(), 10))).toEqual(["org_1"]);
@@ -274,7 +267,6 @@ describe("applying access", () => {
         )
       )._tag,
     ).toBe("AccessBusy");
-    // A 75 ms budget from 1 ms, doubling: at most 9 reads, and one acquire.
     expect(calls.get("acquireAccess")).toBe(1);
     expect((calls.get("findCustomer") ?? 0) <= 9).toBe(true);
   });
@@ -351,7 +343,6 @@ describe("forgetCustomer", () => {
     );
 
   it("tells the hook every feature is denied, above every earlier version, then deletes the rows", async () => {
-    // The fence the hook contract documents: write only a larger version.
     const mirror = { appliedVersion: -1, allowed: false, rowAtHook: true };
     const h = await createHarness({
       hooks: {
@@ -373,16 +364,13 @@ describe("forgetCustomer", () => {
     expect(await run(h.storage.findCustomer("org_1"))).toBeNull();
     expect((await run(h.billing.check("org_1", "workspace"))).allowed).toBe(false);
     expect(await run(h.billing.forgetCustomer({ customerRef: "org_1" }))).toBe(false);
-    // A customer who never reached checkout has nothing at Stripe to delete.
     expect(h.stripe.calls).toEqual([]);
 
-    // The same ref, granted again later: its decisions pass the consumer's fence.
     h.advance(1_000);
     await grantWorkspace(h);
     expect(mirror.allowed).toBe(true);
   });
 
-  /** org_1 with a Stripe customer (through checkout), a subscription and a grant. */
   const customerAtStripe = async (h: Harness) => {
     await run(
       h.billing.checkout({

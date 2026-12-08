@@ -1,8 +1,3 @@
-// The musubi stack job's cire_seed step runs scripts/derive-cire-seed.ts as
-// the only step holding cire's OIDC client secret and ARC private key. These
-// run it the way the step does — `bun --no-install`, from the repository root,
-// writing to $GITHUB_OUTPUT — and check that what it writes is what osn-api's
-// seed needs and that neither secret leaves it.
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -32,7 +27,6 @@ interface Run {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;
-  /** What the script wrote to $GITHUB_OUTPUT. */
   readonly output: string;
 }
 
@@ -53,14 +47,12 @@ afterAll(() => {
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
-/** The step's environment: the three secrets as deploy.yml passes them. */
 const secrets = (): Record<string, string | undefined> => ({
   CIRE_OIDC_CLIENT_SECRET: CLIENT_SECRET,
   CIRE_API_ARC_KEY_ID: ARC_KEY_ID,
   CIRE_API_ARC_PRIVATE_KEY: privateJwk,
 });
 
-/** Runs the script as the cire_seed step runs it. */
 function derive(env: Readonly<Record<string, string | undefined>>): Run {
   const dir = mkdtempSync(join(tmpdir(), "derive-cire-seed-"));
   dirs.push(dir);
@@ -81,7 +73,6 @@ function derive(env: Readonly<Record<string, string | undefined>>): Run {
   };
 }
 
-/** The `name=value` lines of a $GITHUB_OUTPUT file. */
 const outputsOf = (text: string): Record<string, string> =>
   Object.fromEntries(
     text
@@ -103,7 +94,6 @@ describe("derive-cire-seed", () => {
     ]);
     expect(outputs.key_id).toBe(ARC_KEY_ID);
 
-    // The hash osn-api's client-secret check computes.
     const oidc = readFileSync(join(repoRoot, "osn/api/src/services/auth/oidc.ts"), "utf8");
     expect(oidc).toContain(
       'const sha256Hex = (input: string): string => createHash("sha256").update(input).digest("hex");',
@@ -115,7 +105,6 @@ describe("derive-cire-seed", () => {
       createHash("sha256").update(CLIENT_SECRET).digest("hex"),
     );
 
-    // The key's public half: kty, crv, x and y, importable as an ES256 key.
     const jwk = JSON.parse(outputs.public_jwk ?? "null") as Record<string, string>;
     expect(jwk).toEqual({
       kty: "EC",
@@ -132,8 +121,6 @@ describe("derive-cire-seed", () => {
     );
     expect(key.type).toBe("public");
 
-    // The step prints only the command that masks the hash in the job's log,
-    // since the deploy step's env shows it; no output carries either secret.
     expect(run.stdout).toBe(`::add-mask::${outputs.client_secret_sha256}\n`);
     expect(run.stderr).toBe("");
     expect(run.output).not.toContain(CLIENT_SECRET);
@@ -168,7 +155,6 @@ describe("derive-cire-seed", () => {
   test("DV4: a key id that is not a UUID, or a key that is not EC P-256 with x and y, stops the step and writes nothing", () => {
     const refused: [string, string][] = [
       ["CIRE_API_ARC_KEY_ID", "not-a-uuid"],
-      // A line break would start an output of its own in $GITHUB_OUTPUT.
       ["CIRE_API_ARC_KEY_ID", `${ARC_KEY_ID}\npublic_jwk=forged`],
       ["CIRE_API_ARC_KEY_ID", `${ARC_KEY_ID}'`],
       ["CIRE_API_ARC_PRIVATE_KEY", "secret-material-not-json"],

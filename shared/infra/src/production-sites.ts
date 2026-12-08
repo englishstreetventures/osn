@@ -98,20 +98,17 @@ export const PRODUCTION_HOST_HOLDS: readonly HostHold[] = [];
  * a new production Worker, database or bucket is a change to this list.
  */
 export const PRODUCTION_ADOPTIONS: readonly string[] = [
-  // musubi
   "osn-api-production",
   "osn-db-prod",
   "osn-deletion-records",
   "billing-api-production",
   "billing-db-prod",
-  // cire
   "cire-api-production",
   "cire-invites",
   "cire-db",
   "cire-assets",
   "cire-sheets",
   "cire-deletion-records",
-  // zap
   "zap-api-production",
   "zap-db-prod",
   "zap-deletion-records",
@@ -127,8 +124,6 @@ export const PRODUCTION_ADOPTIONS: readonly string[] = [
 export const PRODUCTION_HOSTS = {
   musubiSocial: "musubi.social",
   osnApi: "id.musubi.social",
-  // The billing Worker's custom domain: Stripe's production webhook endpoint
-  // is `https://billing.musubi.social/webhook`.
   billingApi: "billing.musubi.social",
   musubiLanding: "www.musubi.social",
   cireLanding: "cireweddings.com",

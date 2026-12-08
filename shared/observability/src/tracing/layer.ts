@@ -1,7 +1,3 @@
-// Subpath import (NOT the top-level `@effect/opentelemetry` barrel) — the
-// root barrel eagerly re-exports `WebSdk`, which pulls in the optional
-// `@opentelemetry/sdk-trace-web` peer dep we don't install. Importing the
-// `NodeSdk` subpath directly avoids resolving the web modules.
 import * as NodeSdk from "@effect/opentelemetry/NodeSdk";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
@@ -71,13 +67,8 @@ export const makeTracingLayer = (config: ObservabilityConfig): Layer.Layer<never
         url: otlpExporterUrl(config.otlpEndpoint, "metrics"),
         headers: config.otlpHeaders,
       }),
-      // Flush metrics every 30s in prod, every 5s in dev for faster feedback.
       exportIntervalMillis: config.env === "production" ? 30_000 : 5_000,
     }),
-    // `NodeSdk.layer` builds the tracer provider from `spanProcessor` and
-    // `tracerConfig` alone, so a `sampler` key at this level is ignored. The
-    // type check does not flag one: a callback's returned literal gets no
-    // excess-property check.
     tracerConfig: {
       sampler: new ParentBasedSampler({
         root: new TraceIdRatioBasedSampler(config.traceSampleRatio),

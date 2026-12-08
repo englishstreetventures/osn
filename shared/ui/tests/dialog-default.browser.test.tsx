@@ -1,25 +1,3 @@
-/**
- * How `Dialog` draws and moves when no app sets its title weight or its scale,
- * held exactly: every computed style `DialogTitle` carries that a plain `<h2>`
- * beside it does not, the title's weight, size and ink in the sheet pulse's
- * share dialog uses, and the scale, time and curve the panel enters from and
- * leaves to.
- *
- * pulse draws this Dialog for its guest list, its share sheet and its
- * discovery filters, and maps neither the title weight nor the motion tokens,
- * so this file is what lets a change to Dialog claim that pulse's dialogs do
- * not move. The one exception is the share sheet below `md`, which slides up
- * and down (`overlay-motion.browser.test.tsx`, "a sheet's slide"); its title
- * is still held here. It imports only what Dialog exported before the title read a
- * token, so it runs on the code before such a change as well as after it, and
- * the snapshot beside it was written by the code before. Rewriting that
- * snapshot with `-u` changes how pulse draws a dialog title: do it only in a
- * pull request that says so in its body and that the owner approves.
- *
- * The title and the plain `<h2>` carry no text, so no height comes from a
- * platform font.
- */
-
 import { render, screen } from "@solidjs/testing-library";
 import { describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -29,21 +7,14 @@ import { frames, watchAnimations } from "./test-support/motion";
 
 import "./test-support/tailwind.css";
 
-/** Gitignored; a rerun of this file draws them again. */
 const shot = (name: string) => `__screenshots__/dialog-default.browser.test.tsx/${name}.png`;
 
-/**
- * Jump every timed animation to its end, so no value is read part-way. The
- * fade under `DialogHeader` runs on the panel's scroll, not on time; finished,
- * it would hold the fade whole at rest.
- */
 function settle() {
   for (const animation of document.getAnimations()) {
     if (animation.timeline instanceof DocumentTimeline) animation.finish();
   }
 }
 
-/** Every computed property of `element`, plus any of `names` it does not enumerate. */
 function readStyle(element: Element, names: Iterable<string> = []): Map<string, string> {
   const style = getComputedStyle(element);
   const out = new Map<string, string>();
@@ -51,7 +22,6 @@ function readStyle(element: Element, names: Iterable<string> = []): Map<string, 
   return out;
 }
 
-/** Every property whose value in `ours` differs from `theirs`, with ours. */
 function differences(ours: Map<string, string>, theirs: Map<string, string>) {
   const out: Record<string, string> = {};
   const names = [...new Set([...ours.keys(), ...theirs.keys()])];
@@ -101,11 +71,9 @@ describe("DialogTitle with no weight token set", () => {
       const title = await vi.waitFor(() => screen.getByRole("heading", { name: "Share event" }));
       settle();
       await frames();
-      // Drawn before anything is asserted, so a failing run leaves its picture.
       await page.screenshot({ path: shot(`sheet-${width}`) });
       const style = getComputedStyle(title);
       expect(style.fontWeight).toBe("600");
-      // The `--ui-text-md` fallback, 1.05rem, and `--ui-ink` in the test palette.
       expect(style.fontSize).toBe("16.8px");
       expect(style.color).toBe("rgb(26, 26, 34)");
     });
@@ -130,8 +98,6 @@ describe("Dialog's motion with no scale token set", () => {
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull(), { timeout: 2000 });
     watch.stop();
     const on = (name: string) => watch.started.find((s) => s.target === panel && s.name === name);
-    // The contract's arriving curve, which exits ran on before they had a
-    // token of their own.
     const curve = "cubic-bezier(0.22, 1, 0.36, 1)";
     expect(on("ui-enter"), "no entry animation").toMatchObject({
       duration: 120,

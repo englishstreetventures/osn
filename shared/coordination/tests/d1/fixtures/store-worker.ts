@@ -33,14 +33,8 @@ interface Env {
   STORE: DurableObjectNamespace<ObservedStore>;
 }
 
-/** `NaN` does not survive JSON, so the test sends this string in its place. */
 const NAN = "__NaN__";
 
-/**
- * A call the test drives: `name` addresses the object directly; `namespace`
- * and `key` go through the client, so its object naming runs against a real
- * binding.
- */
 interface CallRequest {
   readonly op: string;
   readonly args: readonly unknown[];

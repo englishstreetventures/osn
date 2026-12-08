@@ -28,7 +28,6 @@ import { tierSecrets } from "../src/secrets/inventory";
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 const API = `https://api.cloudflare.com/client/v4/accounts/${ACCOUNT}`;
 
-/** Production's one lifecycle rule on cire's buckets, as declared. */
 const ABORT_RULE = {
   id: "Default Multipart Abort Rule",
   enabled: true,
@@ -72,13 +71,8 @@ const ok = (result: unknown, resultInfo?: unknown) =>
 const failed = (status: number, code: number) =>
   Response.json({ success: false, errors: [{ code, message: "no" }], result: null }, { status });
 
-/** Every secret cire-api must hold on production, live. */
 const REQUIRED = tierSecrets("cire-api", "production").secrets;
 
-/**
- * A scripted Cloudflare API holding cire's adopted resources as production has
- * them. `query`, when given, answers each POST to cire-db's `/query`, by SQL.
- */
 function scripted(
   overrides: Readonly<Record<string, () => Response>> = {},
   query?: (sql: string) => Response,
@@ -171,13 +165,10 @@ describe("LR1: the live read reads each adopted resource as the provider would",
       secrets: [...REQUIRED, "UPSTASH_REDIS_REST_URL"].toSorted(),
       crons: ["0 4 * * *"],
       durableObjectClasses: ["TopicHub"],
-      // A null previews flag reads as off.
       domains: [{ hostname: "api.cireweddings.com", previews: false }],
       observability: expect.objectContaining({ enabled: true }),
     });
-    // Only the exact name counts among the databases the name filter lists.
     expect(live.databases.CireDb).toEqual({ exists: true, readReplication: "auto" });
-    // No CORS configuration reads as none.
     expect(live.buckets.CireAssets).toEqual({
       exists: true,
       lifecycleRules: [declaredRule(ABORT_RULE)],
@@ -204,8 +195,6 @@ describe("LR1: the live read reads each adopted resource as the provider would",
     expect(live.buckets.CireAssets?.exists).toBe(false);
   });
 
-  // A full page means another may follow: a class or a database listed past
-  // the first page is still found, so the adoption check sees every class.
   test("LR5: reads every page of Durable Object namespaces and of databases the name filter lists", async () => {
     const others = (count: number, make: (i: number) => Record<string, string>) =>
       Array.from({ length: count }, (_, i) => make(i));
@@ -225,12 +214,9 @@ describe("LR1: the live read reads each adopted resource as the provider would",
     const live = await readProductionLive(ADOPTED, api(paged.fetch));
     expect(live.workers.CireApi?.durableObjectClasses.toSorted()).toEqual(["OldHub", "TopicHub"]);
     expect(live.databases.CireDb).toEqual({ exists: true, readReplication: "auto" });
-    // A short page ends the listing: no third page is asked for.
     expect(paged.calls.filter((url) => url.includes("page=3"))).toEqual([]);
   });
 
-  // Cloudflare may serve fewer per page than asked: the page count it reports
-  // decides, so a class on a later page is still found.
   test("LR6: follows the page count Cloudflare reports, whatever page size it served", async () => {
     const paged = scripted({
       "/workers/durable_objects/namespaces?page=1&per_page=1000": () =>
@@ -275,7 +261,6 @@ describe("LR1: the live read reads each adopted resource as the provider would",
   });
 });
 
-/** A live state matching ADOPTED exactly. */
 const matching = (): LiveState => ({
   workers: {
     CireApi: {
@@ -334,7 +319,6 @@ describe("LJ: the guard's judgement of the live state", () => {
     expect(refused.join("\n")).toContain("no Worker cire-api-production exists live");
     expect(refused.join("\n")).toContain("no D1 database cire-db exists live");
     expect(refused.join("\n")).toContain("no R2 bucket cire-assets exists live");
-    // A resource the read did not cover is refused too.
     expect(
       judgeLive({
         adopted: ADOPTED,
@@ -370,8 +354,6 @@ describe("LJ: the guard's judgement of the live state", () => {
     );
   });
 
-  // The provider adds its own plain-text vars to every upload, and ASSETS to a
-  // Worker with static assets; a live secret of one of those names is replaced too.
   test("LJ4b: the names the provider adds to every upload count as declared", () => {
     const declared = {
       name: "cire-invites",
@@ -436,8 +418,6 @@ describe("LJ: the guard's judgement of the live state", () => {
     expect(refused).toContain(
       "cire-assets: its lifecycle rules, its CORS rules, its r2.dev access, its custom domains differ live",
     );
-    // A class no declared binding names is deleted by any upload, adopting or
-    // not: a binding taken out of a declaration after the first release.
     const adopted = judgeLive({ adopted: ADOPTED, live, adopting: new Set() });
     expect(adopted.refusals).toEqual([
       "cire-api-production hosts Durable Object classes no declared binding names: OldHub; the deploy would delete each, with its storage",
@@ -527,10 +507,7 @@ describe("LS: the check after a deploy", () => {
     expect(lost.code).toBe(1);
     expect(lost.out).toContain("CireApi: UPSTASH_REDIS_REST_URL");
     expect(JSON.parse(readFileSync(after, "utf8"))).toHaveProperty("workers.CireApi.exists", true);
-    // Nothing printed is a value: the token never appears.
     expect(lost.out + kept.out).not.toContain("token-value");
-    // After a deploy it reads secret names alone: a failing bucket or
-    // database read cannot fail the check, and no other path is asked.
     const narrow = scripted({ "/r2/buckets/cire-assets": () => failed(403, 10000) });
     expect((await run(["--out", after, "--kept", before], narrow.fetch)).code).toBe(0);
     expect(
@@ -557,7 +534,6 @@ describe("LS: the check after a deploy", () => {
     expect(await runReadLiveCli({ ...base, argv: ["--out", join(dir, "a.json")], env: {} })).toBe(
       2,
     );
-    // A --kept file that is not a state read-live wrote, after a good read.
     for (const kept of ["not json", "{}", '{"workers":{"CireApi":{}}}']) {
       writeFileSync(join(dir, "bad.json"), kept);
       expect(
@@ -582,10 +558,6 @@ describe("LS: the check after a deploy", () => {
   });
 });
 
-/**
- * A cire-shaped pair of migrations directories: the live baseline and later
- * files, and an archive whose names a production ledger also holds.
- */
 function migrationSources(): Required<Omit<MigrationSources, "longLived">> {
   const root = mkdtempSync(join(tmpdir(), "ledger-"));
   const source = join(root, "migrations");
@@ -606,7 +578,6 @@ function migrationSources(): Required<Omit<MigrationSources, "longLived">> {
   return { source, archive, freeze: true };
 }
 
-/** Everything production's ledger held when Wrangler last migrated it. */
 const WRANGLER_LEDGER = [
   "0001_initial.sql",
   "0002_two.sql",
@@ -635,12 +606,6 @@ const counted = (input: {
   });
 };
 
-/**
- * A database nothing has migrated, handed a chain with no archive (as a new
- * database is): no ledger row, and `objects` schema objects of its own.
- * `present` names the ledger table a failed first build leaves, Alchemy's,
- * empty; none by default.
- */
 const emptyLedger = (objects: number | null = 0, present: readonly string[] = []) =>
   countLedger({
     present,
@@ -650,7 +615,6 @@ const emptyLedger = (objects: number | null = 0, present: readonly string[] = []
     files: migrationFiles({ source: migrationSources().source }),
   });
 
-/** The Alchemy ledger a clean conversion of `names` leaves: each row hashed as the local file. */
 const converted = (names: readonly string[]) => {
   const files = migrationFiles(migrationSources());
   return names.map((name) => ({
@@ -661,8 +625,6 @@ const converted = (names: readonly string[]) => {
 
 describe("LL: the live read of a database's migration ledger", () => {
   test("LL2: counts rows, matches, files to apply, and the ones the chain was applied without", () => {
-    // Production before the conversion: everything Wrangler applied matches,
-    // and the file merged since and the freeze are to apply.
     expect(counted({})).toEqual({
       table: "d1_migrations",
       foreign: 0,
@@ -680,15 +642,12 @@ describe("LL: the live read of a database's migration ledger", () => {
       thawed: false,
       objects: null,
     } satisfies LedgerCounts);
-    // An archived name the ledger lacks: the placeholder would refuse, so it counts as skipped.
     expect(
       counted({ wrangler: WRANGLER_LEDGER.filter((name) => name !== "0002_two.sql") }),
     ).toMatchObject({ pending: 3, skipped: 1, late: 0 });
-    // A numbered live file missing behind a later applied one: the chain went on without it.
     expect(
       counted({ wrangler: WRANGLER_LEDGER.filter((name) => name !== "0082_live.sql") }),
     ).toMatchObject({ pending: 3, skipped: 1, late: 0 });
-    // A timestamped file merged late, behind a newer applied one: listed, not skipped.
     expect(
       counted({
         wrangler: [
@@ -697,9 +656,7 @@ describe("LL: the live read of a database's migration ledger", () => {
         ],
       }),
     ).toMatchObject({ pending: 2, skipped: 0, late: 1 });
-    // A ledger holding the baseline alone: every archived name is missing.
     expect(counted({ wrangler: ["0001_initial.sql"] })).toMatchObject({ skipped: 2 });
-    // A row that names no file, and one recorded twice.
     expect(
       counted({ wrangler: [...WRANGLER_LEDGER, "0050_stray.sql", "0082_live.sql"] }),
     ).toMatchObject({ rows: 7, duplicates: 1, matched: 5, unmatched: 1 });
@@ -722,12 +679,10 @@ describe("LL: the live read of a database's migration ledger", () => {
       frozenMissing: 0,
       rewritten: 0,
     });
-    // A conversion that copied part of Wrangler's ledger.
     expect(counted({ alchemy: clean.filter((row) => row.name !== "0010_ten.sql") })).toMatchObject({
       frozenMissing: 1,
       skipped: 1,
     });
-    // A file whose bytes changed after Alchemy recorded it: a squash, or a rewrite.
     expect(
       counted({
         alchemy: clean.map((row) =>
@@ -737,7 +692,6 @@ describe("LL: the live read of a database's migration ledger", () => {
         ),
       }),
     ).toMatchObject({ rewritten: 1 });
-    // An empty Alchemy ledger beside Wrangler's: a first conversion that read none of it.
     expect(counted({ alchemy: [] })).toMatchObject({
       table: "__alchemy_migrations",
       rows: 0,
@@ -749,23 +703,19 @@ describe("LL: the live read of a database's migration ledger", () => {
   test("LL10: the trigger counts as thawed only when Alchemy's ledger records the freeze and the trigger is gone", () => {
     const clean = converted([...WRANGLER_LEDGER, FREEZE_MIGRATION.name]);
     const both = ["d1_migrations", "__alchemy_migrations"];
-    // Converted and frozen.
     expect(counted({ alchemy: clean, present: [...both, "d1_migrations_frozen"] })).toMatchObject({
       frozen: true,
       thawed: false,
     });
-    // The freeze recorded, its trigger dropped: nothing would put it back.
     expect(counted({ alchemy: clean, present: both })).toMatchObject({
       frozen: false,
       thawed: true,
     });
-    // The freeze not yet recorded: the migrate step applies it, trigger and row together.
     expect(counted({ alchemy: converted(WRANGLER_LEDGER), present: both })).toMatchObject({
       frozen: false,
       thawed: false,
       pending: 2,
     });
-    // Wrangler's ledger alone, frozen: Alchemy's ledger was there once and is gone.
     expect(counted({ present: ["d1_migrations", "d1_migrations_frozen"] })).toMatchObject({
       table: "d1_migrations",
       frozen: true,
@@ -784,7 +734,6 @@ describe("LL: the live read of a database's migration ledger", () => {
     });
   });
 
-  /** A new database's `/query`: no ledger table, and `counts` the rows its schema object count answers. */
   const emptyDatabase =
     (counts: readonly unknown[] = [{ objects: 0 }]) =>
     (sql: string): Response =>
@@ -802,9 +751,7 @@ describe("LL: the live read of a database's migration ledger", () => {
       "SELECT type, name FROM sqlite_master WHERE name IN ('d1_migrations', '__alchemy_migrations', '__drizzle_migrations', '_prisma_migrations', 'd1_migrations_frozen')",
       "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> '__alchemy_migrations'",
     ]);
-    // `_` is a wildcard in LIKE and LIKE ignores case, so it would skip a user table named `scfg`.
     for (const sql of fake.queries) expect(sql).not.toMatch(/\bLIKE\b/i);
-    // A ledger table present: the count is not read, and the counts say so.
     const ledgered = scripted({}, wranglerLedger);
     const read = await readProductionLive(migrated(migrationSources()), api(ledgered.fetch));
     expect(read.databases.CireDb?.ledger?.objects).toBeNull();
@@ -871,7 +818,6 @@ describe("LL: the live read of a database's migration ledger", () => {
     );
   });
 
-  /** cire's adopted resources with its database migrated from `sources`. */
   const migrated = (sources: MigrationSources): AdoptedResources => ({
     ...ADOPTED,
     databases: { CireDb: { name: "cire-db", readReplication: "auto", migrations: sources } },
@@ -880,7 +826,6 @@ describe("LL: the live read of a database's migration ledger", () => {
   const d1 = (results: readonly unknown[]) =>
     ok([{ results, success: true, meta: { served_by_primary: true } }]);
 
-  /** cire-db's `/query`, answering with a production-shaped Wrangler ledger. */
   const wranglerLedger = (sql: string): Response => {
     if (sql.includes("FROM sqlite_master")) {
       return d1([{ type: "table", name: "d1_migrations" }]);
@@ -902,7 +847,6 @@ describe("LL: the live read of a database's migration ledger", () => {
     ]);
     for (const sql of fake.queries) expect(sql).toMatch(/^SELECT /);
     expect(JSON.stringify(live)).not.toContain("0082_live");
-    // Both ledgers present: both are read.
     const both = scripted({}, (sql) =>
       sql.includes("FROM sqlite_master")
         ? d1([
@@ -929,7 +873,6 @@ describe("LL: the live read of a database's migration ledger", () => {
     await expect(
       readProductionLive(migrated(migrationSources()), api(shapeless.fetch)),
     ).rejects.toThrow(/query/);
-    // Three tries on a 5xx, as every read: a read-only query is safe to send again.
     const busy = scripted({}, () => new Response("busy", { status: 503 }));
     await expect(readProductionLive(migrated(migrationSources()), api(busy.fetch))).rejects.toThrow(
       /failed three times/,
@@ -959,7 +902,6 @@ describe("LL: the live read of a database's migration ledger", () => {
       out: (text) => out.push(text),
     });
     expect(code).toBe(0);
-    // The whole line: a ledgered database prints no schema object count.
     expect(out.join("").split("\n")).toContain(
       "CireDb: d1_migrations, 5 rows, 5 match a migration file, 0 match none, 0 changed since applied; 2 to apply, 0 skipped, 0 applied out of order; Wrangler's ledger not frozen",
     );
@@ -981,8 +923,6 @@ describe("LL: the live read of a database's migration ledger", () => {
     expect(String(error)).not.toContain("4242424242");
   });
 
-  // Alchemy flags a changed file only when the row records a hash
-  // (`AlchemyFormat.ts`, `row?.hash && …`); a converted row can hold an empty one.
   test("LL9: an Alchemy row with an empty or null hash is never counted as rewritten", async () => {
     const rows = converted(WRANGLER_LEDGER).map((row) =>
       row.name === "0082_live.sql" ? { name: row.name, hash: "" } : row,
@@ -1151,8 +1091,6 @@ describe("LJ: the guard's judgement of a migrated database's ledger", () => {
   });
 
   test("LJ18 (J9): a frozen Wrangler ledger with no Alchemy ledger beside it is refused", () => {
-    // Every migration since the move is recorded only in the Alchemy ledger
-    // that is gone, so a conversion from Wrangler's would apply each again.
     const { refusals } = judged(counted({ present: ["d1_migrations", "d1_migrations_frozen"] }));
     expect(refusals).toEqual([
       "cire-db's d1_migrations is frozen and its __alchemy_migrations is gone: Wrangler's ledger stopped at the move, so the migrate step would apply again every migration since (wiki/shared/production-deploy.md §4.2)",
@@ -1171,8 +1109,6 @@ describe("LJ: the guard's judgement of a migrated database's ledger", () => {
   });
 
   test("LJ20 (J11): a timestamped migration merged behind a newer applied one is refused", () => {
-    // Alchemy, from 2.0.0-beta.86, refuses a pending migration that sorts before
-    // one the database applied, so the migrate step would fail after approval.
     const late = counted({
       wrangler: [
         ...WRANGLER_LEDGER.filter((name) => name !== "20261021132850_late.sql"),

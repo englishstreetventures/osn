@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 
 import { InvalidStageError, parseStage, physicalName, tierOf } from "../src/stage";
 
-// Live names (Cloudflare D1 list, 2026-10-15): the two naming shapes in use today.
 const OSN_DB = { base: "osn-db", dev: "osn-db-dev", production: "osn-db-prod" };
 const CIRE_DB = { base: "cire-db", dev: "cire-db-dev", production: "cire-db" };
 
@@ -62,7 +61,6 @@ describe("physicalName", () => {
   });
 
   test("accepts a derived name of 63 characters and refuses one of 64", () => {
-    // `<base>-pr-7`: the base plus 5 characters.
     const at = (baseLength: number) =>
       physicalName({ base: "b".repeat(baseLength), dev: "x", production: "y" }, "pr-7");
     expect(at(58)).toHaveLength(63);

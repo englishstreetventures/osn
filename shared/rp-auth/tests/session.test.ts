@@ -17,7 +17,6 @@ import {
 
 const API_BASE = "https://api.test.invalid";
 
-/** A `fetch` that answers with `response` and records every call. */
 const stubFetch = (response: Response | (() => Response | Promise<Response>)) => {
   const calls: { url: string; init: RequestInit | undefined }[] = [];
   const fn = async (input: unknown, init?: RequestInit): Promise<Response> => {
@@ -244,7 +243,6 @@ describe("startCreateAccount", () => {
 });
 
 describe("resumeSession", () => {
-  /** A `sessionStorage` stand-in that starts empty. */
   const memoryStore = (seed: Record<string, string> = {}) => {
     const map = new Map(Object.entries(seed));
     return {
@@ -266,7 +264,6 @@ describe("resumeSession", () => {
 
     expect(moved).toBe(true);
     expect(navigate).toHaveBeenCalledWith(HOME);
-    // First-party, cookie-bearing, and to this app's own API — not the issuer.
     expect(calls[0]!.url).toBe(`${API_BASE}/api/auth/session`);
     expect(calls[0]!.init?.credentials).toBe("include");
   });

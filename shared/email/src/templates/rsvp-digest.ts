@@ -1,16 +1,3 @@
-/**
- * RSVP change digest email template.
- *
- * Sent by cire's daily cron to a wedding's owner and editor co-hosts on a day
- * when guests changed their RSVPs, and only then. It says how many households
- * made each kind of change since the recipient's last digest, and links to the
- * organiser portal's RSVP page, where the names are.
- *
- * Counts only, by design: no household name, no guest name, no attendance
- * status, no dietary note. Those are the couple's guests' data, and keeping
- * them in the portal keeps them off the mail provider.
- */
-
 import type { RenderedEmail } from "./index";
 
 /** The change kinds cire's RSVP change log records. */
@@ -39,7 +26,6 @@ export interface RsvpChangeDigestData {
   readonly stopUrl?: string;
 }
 
-/** Each kind's line, in the order the email lists them. */
 const LINES: readonly [RsvpDigestChangeKind, (n: number) => string][] = [
   ["reply_new", (n) => `${households(n)} replied`],
   ["reply_edited", (n) => `${households(n)} changed their reply`],
@@ -63,7 +49,6 @@ const wrap = (bodyHtml: string): string =>
   `<!doctype html><html><body style="font-family:system-ui,-apple-system,sans-serif;color:#0a0a0a;max-width:480px;margin:0 auto;padding:24px">${bodyHtml}</body></html>`;
 
 export function renderRsvpChangeDigest(data: RsvpChangeDigestData): RenderedEmail {
-  // A line break in a subject header would start a new header.
   const subject = `RSVP changes for ${data.weddingName}`.replaceAll(/[\r\n]+/g, " ");
   const lines = LINES.flatMap(([kind, line]) => {
     const n = data.counts[kind] ?? 0;
@@ -72,7 +57,6 @@ export function renderRsvpChangeDigest(data: RsvpChangeDigestData): RenderedEmai
   const lead = `${households(data.households)} changed their RSVPs for ${data.weddingName} since our last email`;
   const stop =
     'We send this once a day, and only when something has changed. To stop these emails for this wedding, turn off "Email me a daily summary" on the wedding\'s Overview page. Your co-hosts choose for themselves.';
-  // A line break in a header value would start a new header.
   const stopUrl = data.stopUrl?.replaceAll(/[\r\n]+/g, "");
 
   const text = [

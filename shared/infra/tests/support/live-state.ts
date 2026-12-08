@@ -1,12 +1,3 @@
-/**
- * A live read that matches a stack's adopted resources exactly, for each
- * product's `plan:guard` tests (`<product>/infra/tests/plan-guard.test.ts`
- * imports this by relative path): every resource exists, each Worker holds
- * every secret the inventory requires of it on production and nothing else,
- * its crons, Durable Object classes and observability are the declared ones,
- * and each database and bucket holds its declared settings.
- */
-
 import type { AdoptedResources, LedgerCounts, LiveState } from "../../src/production-live";
 import { tierSecrets } from "../../src/secrets/inventory";
 

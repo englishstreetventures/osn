@@ -1,14 +1,3 @@
-/**
- * Enquiry email templates.
- *
- * Three transactional templates for the enquiry thread flow:
- *   - enquiry-new:   sent to vendor when a couple sends a new enquiry; the
- *                    email-only form is the whole enquiry, for a vendor with
- *                    no Cire subscription
- *   - enquiry-reply: sent to the other party when someone replies in a thread
- *   - enquiry-quote: sent to the couple when a vendor attaches a quote
- */
-
 import type { RenderedEmail } from "./index";
 
 const esc = (s: string): string =>

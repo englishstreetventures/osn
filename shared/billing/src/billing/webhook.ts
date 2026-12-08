@@ -1,17 +1,3 @@
-/**
- * The provider webhook: verify, claim, re-fetch, store, apply.
- *
- * Status codes are instructions to Stripe, which retries any non-2xx for days:
- * 400 for a body that cannot be verified (a retry cannot fix it), 500 for a
- * failure a retry may fix (storage, provider, a busy lease, a failed hook),
- * 200 for everything else, including events this package does not act on.
- *
- * The event body is never trusted for state: the subscription is re-fetched,
- * and the fetch's start time guards the write so a slow fetch of older state
- * cannot overwrite a newer one. The one thing read from the body is an
- * invoice's paid period, which is final once Stripe calls the invoice paid.
- */
-
 import { Effect } from "effect";
 
 import { MAX_EVENT_BYTES, readBoundedText } from "../http/webhook-body";
@@ -39,11 +25,6 @@ export function planIdFor(ctx: BillingContext, sub: ProviderSubscription): strin
   return ctx.plans.find((plan) => productIdFor(plan.id) === sub.productId)?.id ?? null;
 }
 
-/**
- * Re-fetch one subscription and store it, then apply access. `fetchStartedAt`
- * is taken before the request goes out. Answers `ignored` for a subscription
- * that is not this package's to store.
- */
 const syncSubscription = (
   ctx: BillingContext,
   subscriptionId: string,
@@ -57,13 +38,9 @@ const syncSubscription = (
       [ctx.storage.findCustomerByProviderId(sub.customerId), ctx.storage.findSubscription(sub.id)],
       { concurrency: 2 },
     );
-    // Not a customer this package made: another product on the account, or a
-    // reset dev tier. A retry cannot change that.
     if (customer === null) return "ignored" satisfies EventOutcome;
     const planId = planIdFor(ctx, sub);
     if (planId === null) {
-      // A subscription already stored keeps being tracked, on no plan, so a
-      // cancel or a lapse on a price no plan names still ends its access.
       if (existing === null) {
         yield* Effect.logWarning("billing: subscription price maps to no plan; not stored");
         return "ignored" satisfies EventOutcome;
@@ -115,8 +92,6 @@ const process = (
     switch (event.kind) {
       case "checkout_completed": {
         if (event.subscriptionId === null) return "ignored" satisfies EventOutcome;
-        // The subscription first: until it is stored, the pending session is
-        // what stops a second checkout in the group.
         const outcome = yield* syncSubscription(ctx, event.subscriptionId, null);
         const customer =
           event.customerId === null
@@ -149,7 +124,6 @@ export const handleWebhook = (
   request: Request,
 ): Effect.Effect<WebhookResult> =>
   Effect.suspend(() => {
-    // Set once the event is verified; until then the delivery has no type worth a series.
     let eventType = "";
     return Effect.gen(function* () {
       const declared = Number.parseInt(request.headers.get("content-length") ?? "", 10);
@@ -179,7 +153,6 @@ export const handleWebhook = (
         return result(200, "ignored");
 
       const now = ctx.now();
-      // The claim's token: release and finish touch the event only while it holds.
       const leaseUntil = after(now, ctx.tuning.eventLeaseMs);
       const claim = yield* Effect.result(
         ctx.storage.claimEvent({ eventId: event.id, type: event.type, now, leaseUntil }),
@@ -193,12 +166,10 @@ export const handleWebhook = (
       if (claim.success === "done") return result(200, "duplicate");
       if (claim.success === "held") return result(500, "lease_held");
 
-      // `exit`, not `result`: a defect must free the claim as surely as a failure.
       const processed = yield* Effect.exit(
         process(ctx, event).pipe(Effect.withSpan("billing.webhook.apply")),
       );
       if (processed._tag === "Failure") {
-        // Let the redelivery take the event at once rather than after the lease.
         yield* ctx.storage.releaseEvent(event.id, leaseUntil).pipe(Effect.ignore);
         yield* Effect.logError(
           "billing: webhook event failed; Stripe will redeliver",
@@ -210,7 +181,6 @@ export const handleWebhook = (
         ctx.storage.finishEvent(event.id, processed.value, leaseUntil),
       );
       if (finished._tag === "Failure") {
-        // Processing landed; let the redelivery record it at once.
         yield* ctx.storage.releaseEvent(event.id, leaseUntil).pipe(Effect.ignore);
         yield* Effect.logError("billing: could not record a finished webhook event").pipe(
           Effect.annotateLogs({ operation: finished.failure.operation }),

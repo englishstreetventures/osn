@@ -1,13 +1,3 @@
-/**
- * The scales, and the migration table that carries the tree onto them.
- *
- * The table is the decision — a codemod is only the thing that applies it — so
- * what has to be guarded is that the table is *complete* and *consistent*, not
- * that some script ran. A mapping missing a value the tree actually uses leaves
- * an arbitrary value behind, which `no-arbitrary-values` then fails on in a
- * phase where nobody is expecting to touch that file.
- */
-
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +10,6 @@ const CSS = readFileSync(
   "utf8",
 ).replace(/\/\*[\s\S]*?\*\//g, "");
 
-/** A Tailwind v4 theme namespace, and the `CONTRACT_SCALES` key it mirrors. */
 const NAMESPACES = [
   ["--text-ui-", "text"],
   ["--tracking-ui-", "tracking"],
@@ -32,7 +21,6 @@ describe("tokens.css declares exactly the scales the module exports", () => {
   for (const [prefix, key] of NAMESPACES) {
     it(`${key}: every step is aliased, with its value as the fallback`, () => {
       for (const [step, value] of Object.entries(CONTRACT_SCALES[key])) {
-        // `--text-ui-sm: var(--ui-text-sm, 0.8rem);`
         const token = key === "measure" ? `--ui-measure-${step}` : `--ui-${key}-${step}`;
         const declaration = new RegExp(
           `${prefix}${step.replace(/[^\w-]/g, "\\$&")}:\\s*var\\(\\s*${token}\\s*,\\s*${value.replace(
@@ -65,9 +53,6 @@ describe("the type scale is a scale", () => {
   });
 
   it("keeps consecutive steps visibly apart", () => {
-    // The whole argument for seven steps over eleven is that a reader can tell
-    // one from the next. Below about 8% they cannot, and the scale quietly
-    // becomes the drift it replaced.
     const values = Object.values(CONTRACT_SCALES.text).map((v) => Number.parseFloat(v));
     for (let i = 1; i < values.length; i++) {
       expect(values[i] / values[i - 1]).toBeGreaterThan(1.08);
@@ -75,8 +60,6 @@ describe("the type scale is a scale", () => {
   });
 
   it("has no measure step narrower than the widest body measure is tall", () => {
-    // A sanity floor rather than a typographic law: a "measure" under 20rem is
-    // a layout constant wearing the wrong name, and those stay arbitrary.
     for (const v of Object.values(CONTRACT_SCALES.measure)) {
       expect(Number.parseFloat(v)).toBeGreaterThanOrEqual(20);
     }
@@ -101,10 +84,6 @@ describe("SCALE_MIGRATION", () => {
 
     for (const [from, to] of Object.entries(SCALE_MIGRATION.text)) {
       const target = asRem(from);
-      // `<=` rather than `<`, so an exact tie resolves UP. `0.75rem` is
-      // equidistant from `xs` (0.7) and `sm` (0.8); rounding up is the rule,
-      // because the failure mode of a too-small label is illegibility and the
-      // failure mode of a too-large one is a slightly looser line.
       const nearest = steps.reduce((a, b) =>
         Math.abs(b[1] - target) <= Math.abs(a[1] - target) ? b : a,
       );
@@ -113,11 +92,6 @@ describe("SCALE_MIGRATION", () => {
   });
 
   it("text: covers every plain size the tree actually uses", () => {
-    // Guards the thing that would otherwise be discovered in phase 5: a value
-    // in the tree with no entry here survives the codemod and then trips
-    // `no-arbitrary-values` in a file nobody meant to touch. The list is the
-    // measured distribution at b5f9c8f; a new one appearing is a real signal
-    // that someone added an arbitrary size after the freeze.
     const observed = [
       "0.55rem",
       "0.58rem",
@@ -224,9 +198,6 @@ describe("SCALE_MIGRATION", () => {
   });
 
   it("moves 0.72rem and 0.82rem — the two biggest clusters — by a third of a pixel", () => {
-    // 128 and 108 sites respectively. Naming the number here is what stops a
-    // later reader assuming the migration was cosmetic-only, and what makes a
-    // change to `xs` or `sm` obviously a decision rather than a tidy-up.
     expect(SCALE_MIGRATION.text["0.72rem"]).toBe("xs");
     expect(SCALE_MIGRATION.text["0.82rem"]).toBe("sm");
     expect(Number.parseFloat(CONTRACT_SCALES.text.xs) * 16).toBeCloseTo(11.2, 5);

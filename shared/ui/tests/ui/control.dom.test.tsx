@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { render } from "@solidjs/testing-library";
 import { describe, expect, it } from "vitest";
 
@@ -12,21 +11,9 @@ import { Input } from "../../src/ui/input";
 import { Select } from "../../src/ui/select";
 import { Textarea } from "../../src/ui/textarea";
 
-/*
- * The class strings the control box hands to every app.
- *
- * musubi, the osn sign-in screens and pulse draw `Input` and `Textarea` with no
- * fill at `sm` and `md`; their look is these strings, so the strings are pinned
- * as they were before the fills, faces and form sizes arrived. The rest holds
- * the rule the module is built on: one class per property, because two
- * zero-specificity classes on one property are decided by stylesheet order.
- */
-
-/** The ground fill's shared part, as it was. */
 const BASE =
   "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink base:ring-offset-ui-ground base:placeholder:text-ui-ink-secondary base:w-full base:rounded-ui-field base:border base:focus-visible:ring-ui-focus base:focus-visible:outline-none base:focus-visible:ring-2 base:focus-visible:ring-offset-2 base:aria-[invalid=true]:border-ui-danger base:disabled:cursor-not-allowed base:disabled:opacity-50";
 
-/** `controlClass(size, extra, face)` for every size, face and extra apps pass. */
 const BEFORE: [ControlSize | null, ControlFace | null, string | null, string][] = [
   [null, null, null, BASE + " base:px-3 base:py-2 base:text-ui-base "],
   [null, null, "w-40", BASE + " base:px-3 base:py-2 base:text-ui-base  w-40"],
@@ -78,7 +65,6 @@ const BEFORE: [ControlSize | null, ControlFace | null, string | null, string][] 
   ],
 ];
 
-/** The class attribute `Input` and `Textarea` rendered, by size and face or resize. */
 const RENDERED: ["Input" | "Textarea", ControlSize | null, string | null, string][] = [
   [
     "Input",
@@ -192,7 +178,6 @@ const SIZES: ControlSize[] = ["sm", "md", "form", "form-compact", "touch"];
 const FACES: ControlFace[] = ["text", "code", "claim", "amount"];
 const FILLS: ControlFill[] = ["ground", "ink"];
 
-/** The classes in a string that set one property, by the utility's prefix. */
 function setting(classes: string, property: RegExp): string[] {
   return classes
     .split(/\s+/)
@@ -203,7 +188,6 @@ function setting(classes: string, property: RegExp): string[] {
     .filter((c) => property.test(c));
 }
 
-/** Checks one class string sets each of padding, type size and tracking at most once. */
 function expectOnePerProperty(classes: string, where: string) {
   const c = classes
     .split(/\s+/)

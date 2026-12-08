@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { createRoot, createSignal } from "solid-js";
 import { beforeEach, describe, expect, it } from "vitest";
 
@@ -20,7 +19,6 @@ function mount(initial: string | null) {
     const [tick, writeTick] = createSignal(0);
     setUrl = writeUrl;
     setTick = writeTick;
-    // Reads `tick` so a test can re-run the accessor without changing its value.
     useTopic(
       () => (tick() >= 0 ? url() : null),
       (event) => events.push(event),

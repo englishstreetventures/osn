@@ -154,8 +154,6 @@ describe("excludePaths", () => {
   }
 
   it("drops every path a pattern matches and keeps the rest", () => {
-    // The plugin's own `exclude.paths` matches with `Array.includes`, so a
-    // RegExp there matches nothing — prefixes have to be dropped here.
     const d = doc();
     excludePaths(d, [/^\/graph\/internal\//, /^\/organisations\/internal\//, /^\/internal\//]);
     expect(Object.keys(d.paths)).toEqual(["/", "/graph/connections"]);
@@ -174,8 +172,6 @@ describe("excludePaths", () => {
 
 describe("normalizeOpenApiDocument", () => {
   it("runs `stripRedundantNullable` before the union collapse", () => {
-    // If the order flipped, the `anyOf` would already be gone and `nullable`
-    // would survive into the document as an invalid 3.1 keyword.
     const doc = {
       components: {
         schemas: {

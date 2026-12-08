@@ -2,49 +2,7 @@ import { splitProps, type ComponentProps } from "solid-js";
 
 import type { SafeProps } from "./props";
 
-/**
- * A data table, as three parts: the scrolling frame, a column head and a cell.
- *
- * ## The wrapper scrolls, the page does not
- *
- * A guest table with an email column is wider than a phone, and a table that
- * cannot be reached sideways is a table with a hidden column. The scroll lives
- * on the wrapper, so the body never scrolls sideways with it — which is the one
- * thing that makes a page feel broken rather than dense.
- *
- * That scroll has to be reachable from the keyboard. WebKit does not make an
- * overflow container focusable on its own, so somebody who does not use a mouse
- * cannot reach the columns that are off the edge. `tabindex="0"` gives it arrow
- * keys; the labelled region is what stops the new tab stop being an unexplained
- * one on the way past.
- *
- * Which is why `label` is required in box mode rather than optional. A
- * focusable box with no name is worse than the bug it fixes, and any table can
- * say in a word what it holds. A named `<section>` *is* a region, so the name
- * does both jobs and there is no `role` to write.
- *
- * ## Page mode
- *
- * `scroll="page"` is for a long table whose head row sticks to the page under
- * the app's own chrome, rather than to a box: a sticky cell sticks to the
- * nearest scroll container, and `overflow-x: auto` makes the box one on both
- * axes. Page mode clips instead (`overflow-x: clip` scrolls nothing), so the
- * document stays the scroller and the head holds under whatever offset the call
- * site gives its pinned cells (`top-[…]`, which wins over `pin`'s `top-0`).
- * Nothing scrolls sideways, so there is no tab stop and no region to name: the
- * call site names the `<table>` itself (`aria-label` or `aria-labelledby`), and
- * must give the table room for its columns, since a clipped column is gone.
- *
- * `border-separate` with zero spacing, rather than `border-collapse`: a
- * collapsed table hands its border to the cells, and the outer radius on the
- * wrapper then gets a square corner poking through it.
- */
 interface TableBase {
-  /**
-   * `hairline`, the default, draws the box's border and radius. `none` is for
-   * a table set inside something that already draws its edge — one of a run
-   * of tables under a shared frame, a table across the full width of a card.
-   */
   frame?: "hairline" | "none";
   class?: string;
   children: ComponentProps<"table">["children"];
@@ -76,8 +34,6 @@ const FRAME = {
 
 export function Table(props: TableProps) {
   const frame = () => FRAME[props.frame ?? "hairline"];
-  // The call site's classes after a space, never glued to a literal: Tailwind
-  // reads this file as text, and `overflow-x-auto${…}` is no class it knows.
   const extra = () => props.class ?? "";
   if (props.scroll === "page") {
     const page = props;
@@ -94,10 +50,6 @@ export function Table(props: TableProps) {
     );
   }
   // oxlint-disable no-noninteractive-tabindex -- the rule is about static
-  // content, and this box scrolls. Focusing it is what gives the arrow keys
-  // somewhere to go; the name above is what makes the stop explicable. A
-  // block rather than the next-line form because the attribute is not on the
-  // line the element opens on, and bun fmt is what decides that.
   return (
     <section
       aria-label={props.label}
@@ -205,7 +157,6 @@ export function Th(props: ThProps) {
         own.pin ? ` ${TH_PIN[own.pin]}` : ""
       }${own.class ? ` ${own.class}` : ""}`}
     >
-      {/* `normal-case`: Chrome reads a head's capitals into its name. */}
       {own.srOnly ? (
         <span class="base:sr-only base:normal-case">{own.children}</span>
       ) : (

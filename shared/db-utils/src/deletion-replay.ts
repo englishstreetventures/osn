@@ -1,26 +1,6 @@
-/**
- * Reading deletion records back after a database restore.
- *
- * A D1 Time Travel restore rewinds a database to an earlier minute, and with
- * it every erasure request accepted since. Each product's API Worker records
- * those requests in its own R2 bucket (`./deletion-records`); its replay route
- * reads them back here and applies them again
- * (`wiki/compliance/backup-dr.md` §Deletion records outside the databases).
- * This module holds what every product's replay shares: the window of
- * records from a minute before the restore point to the minute the restore
- * finished, each body checked, grouped by the subject it names; a cursor
- * that pages the work and names no one; the lists of what the replay left to
- * the operator; and the stop object osn-api's deletion sweeps wait on while
- * a restore is under way. `./replay-engine` runs one replay call over these
- * helpers for each product.
- *
- * Workers-safe: no `node:*` import.
- */
 import { Data, Effect, Schema } from "effect";
 
 import { DeletionRecord, type DeletionRecordKind, type R2BucketLike } from "./deletion-records";
-
-// ── the bucket ──────────────────────────────────────────────────────────────
 
 /** One page of a listing, as R2 answers it. */
 export interface DeletionRecordListing {
@@ -78,8 +58,6 @@ export function memoryDeletionRecordBucket(): DeletionRecordBucket {
   };
 }
 
-// ── the window ──────────────────────────────────────────────────────────────
-
 /**
  * The most records one replay call reads. Each is one R2 read; with a call's
  * D1 statements and its few other R2 calls, a call stays near 750 of the
@@ -129,7 +107,6 @@ const pad13 = (ms: number): string => String(Math.max(0, Math.trunc(ms))).padSta
 
 const decode = Schema.decodeUnknownOption(DeletionRecord, { onExcessProperty: "error" });
 
-/** A body as a record, or null: not JSON, not a record, or not the record its key names. */
 function readBody(text: string, at: number, kind: string): DeletionRecord | null {
   let parsed: unknown;
   try {
@@ -142,7 +119,6 @@ function readBody(text: string, at: number, kind: string): DeletionRecord | null
   return record.value.at === at && record.value.kind === kind ? record.value : null;
 }
 
-/** The time a record key names; null for a key under `records/` that is not one. */
 const keyTime = (key: string): number | null => {
   const parts = KEY.exec(key);
   return parts === null ? null : Number(parts[1]);
@@ -217,8 +193,6 @@ export const readReplayWindow = (
     );
   });
 
-// ── subjects and the cursor ─────────────────────────────────────────────────
-
 /** A record read, with the key it is kept under. */
 export interface ReadRecord<R extends DeletionRecord = DeletionRecord> {
   readonly key: string;
@@ -289,8 +263,6 @@ export function subjectsFrom<R extends DeletionRecord>(
   }));
 }
 
-// ── counts ──────────────────────────────────────────────────────────────────
-
 /**
  * What a replay did with one record: applied it, found nothing to change,
  * found the restored rows refuse it, or left it to the operator.
@@ -304,8 +276,6 @@ export const emptyReplayCounts = <K extends string>(kinds: ReadonlyArray<K>): Re
   Object.fromEntries(
     kinds.map((kind) => [kind, Object.fromEntries(REPLAY_OUTCOMES.map((o) => [o, 0]))]),
   ) as ReplayCounts<K>;
-
-// ── the operator's lists ────────────────────────────────────────────────────
 
 /**
  * One thing the replay left to the operator: a record (its key, its kind,
@@ -343,7 +313,6 @@ const OperatorList = Schema.Struct({
 });
 const decodeList = Schema.decodeUnknownOption(OperatorList);
 
-/** A stored list's body as a list, or none: not JSON, or not a list. */
 const parseList = (text: string) => {
   try {
     return decodeList(JSON.parse(text));
@@ -415,8 +384,6 @@ export const writeHoldsList = (
     Effect.catchTag("ReplayStoreError", () => Effect.succeed(false)),
   );
 
-// ── the sweep stop ──────────────────────────────────────────────────────────
-
 /**
  * The object whose presence in osn-api's deletion-record bucket stops its
  * deletion sweeps: the operator puts it before a restore and deletes it once
@@ -440,7 +407,6 @@ export const readSweepStop = (
 
 export type SweepStopState =
   | { readonly stopped: false }
-  /** `ageDays` null: the bucket could not say in time, and the sweeps stay stopped. */
   | { readonly stopped: true; readonly ageDays: number | null };
 
 /**

@@ -74,7 +74,6 @@ export const publish = (
       catch: (cause) => new HubPublishError({ reason: String(cause) }),
     }).pipe(Effect.timeout(options.timeoutMs ?? PUBLISH_TIMEOUT_MS));
     const pauses = revoking ? (options.revokeRetryDelaysMs ?? REVOKE_RETRY_DELAYS_MS) : [];
-    // Each pause runs only after the try before it failed; a defect is not retried.
     const tries = pauses.reduce<typeof send>(
       (sent, pause) =>
         sent.pipe(Effect.catch(() => Effect.sleep(pause).pipe(Effect.andThen(send)))),
@@ -90,8 +89,6 @@ export const publish = (
           Effect.annotateLogs({
             topic,
             kind,
-            // How many members were to be closed, never who: a subject is the
-            // product's member id.
             revoked: targets.revoke.length,
             tag: Option.match(Cause.findErrorOption(cause), {
               onNone: () => "defect",

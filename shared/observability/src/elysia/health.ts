@@ -46,7 +46,6 @@ export const healthRoutes = (options: HealthRoutesOptions) =>
         const ok = await options.probe();
         if (!ok) {
           set.status = 503;
-          // Operator-side log so we know WHY ready returned false.
           void Effect.runPromise(
             Effect.logWarning("readiness probe returned false").pipe(
               Effect.annotateLogs({ service: options.serviceName }),
@@ -57,10 +56,6 @@ export const healthRoutes = (options: HealthRoutesOptions) =>
         return { status: "ready", service: options.serviceName };
       } catch (err) {
         set.status = 503;
-        // Log the underlying error for operators but do NOT
-        // return it to the caller. The body shape is identical to
-        // the `ok === false` branch so external callers cannot
-        // distinguish "probe threw" from "probe returned false".
         void Effect.runPromise(
           Effect.logError("readiness probe threw").pipe(
             Effect.annotateLogs({

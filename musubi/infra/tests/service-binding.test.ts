@@ -1,9 +1,3 @@
-// A product's Worker reaches the billing Worker over a service binding, and
-// the two live in different stacks: the binding names the billing Worker by
-// its logical id in the musubi stack, never yields it, and Alchemy resolves
-// its script name at plan time from the musubi stack's state. These evaluate
-// both sides offline and resolve the reference against a state holding what
-// the musubi stack's deploy records.
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { BILLING_SERVICE, serviceBinding } from "@shared/infra";
 import * as Alchemy from "alchemy";
@@ -34,7 +28,6 @@ interface LoweredBinding {
   readonly entrypoint?: string;
 }
 
-/** A Worker in another stack, at `stage`, with one binding: `BILLING`, to BILLING_SERVICE. */
 const consumer = (stage: string) =>
   evaluateStack({
     stage,
@@ -64,7 +57,6 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
 
     const evaluation = await consumer("dev");
     expect(resourcesOf(evaluation).Consumer).toBeDefined();
-    // Referenced, never declared: the consumer's stack deploys no billing Worker.
     expect(Object.keys(resourcesOf(evaluation))).toEqual(["Consumer"]);
     const lowered = (evaluation.bindings.Consumer ?? []).flatMap(
       (binding) =>
@@ -78,8 +70,6 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
       entrypoint: "BillingService",
     });
 
-    // What the musubi stack's deploy of BillingApi leaves in state: the
-    // Worker provider records the script name as `workerName`.
     const state: Record<string, Record<string, Record<string, ResourceState>>> = {
       musubi: {
         dev: { BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState },

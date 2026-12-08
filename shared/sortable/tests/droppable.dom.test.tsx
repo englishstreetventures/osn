@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { createSignal, For, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,10 +14,6 @@ import {
   type DragEvent,
 } from "../src/index";
 
-// Drop zones: a free item dragged onto one of several containers — a guest
-// onto a table. One test per way the opt-in zone path can fail, beside the
-// sortable lists that must not notice it exists.
-
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -26,12 +21,6 @@ afterEach(() => {
   Object.defineProperty(window, "scrollX", { value: 0, configurable: true });
 });
 
-/**
- * happy-dom does no layout, so every measured element states its own box as
- * `data-rect="left top width height"` — in page coordinates, so the viewport
- * rect moves up as the window scrolls, the way a browser's does. A painted
- * `translate3d` moves it too.
- */
 function stubGeometry() {
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     const [left = 0, top = 0, width = 0, height = 0] = (this.getAttribute("data-rect") ?? "")
@@ -94,12 +83,6 @@ function Row(props: { id: string; top: number }) {
   );
 }
 
-/**
- * Two zones side by side at the top of the page (A at x 200–400, B at x
- * 450–650, y 0–200), a third far down the page (C at y 900–1100), a free chip
- * at the top left, and a three-row sortable list on the left whose first row's
- * id is the same as zone A's.
- */
 function Board(props: {
   onDragEnd?: (e: DragEvent) => void;
   onDragOver?: (e: DragEvent) => void;
@@ -135,7 +118,6 @@ const move = (x: number, y: number) =>
 const up = (x: number, y: number) =>
   fireEvent(document, new PointerEvent("pointerup", { pointerId: 1, clientX: x, clientY: y }));
 
-/** Press the chip, clear the activation threshold, travel to (x, y). */
 function pickUpChipAndMove(x: number, y: number) {
   down(document.querySelector("[data-chip=chip]")!, 20, 20);
   move(30, 30);
@@ -162,7 +144,6 @@ describe("drop zones", () => {
     stubGeometry();
     const onDragEnd = vi.fn();
     render(() => <Board onDragEnd={onDragEnd} />);
-    // Between A and B: nearest to both, inside neither.
     pickUpChipAndMove(425, 100);
     up(425, 100);
     expect((onDragEnd.mock.calls[0]![0] as DragEvent).droppable).toBeNull();
@@ -172,12 +153,10 @@ describe("drop zones", () => {
     stubGeometry();
     const onDragEnd = vi.fn();
     render(() => <Board onDragEnd={onDragEnd} />);
-    // The chip released over row r3, which is no zone.
     pickUpChipAndMove(50, 390);
     up(50, 390);
     expect((onDragEnd.mock.calls[0]![0] as DragEvent).droppable).toBeNull();
 
-    // Row r3 dragged into zone B's box: it lands on a row, never on the zone.
     down(document.querySelector("[data-grip=r3]")!, 50, 390);
     move(50, 380);
     move(500, 100);
@@ -193,12 +172,10 @@ describe("drop zones", () => {
     render(() => <Board onDragEnd={onDragEnd} />);
     pickUpChipAndMove(300, 100);
     expect(overOf("A")).toBe("yes");
-    // The page scrolls 850px under a still pointer: zone C is now under it.
     Object.defineProperty(window, "scrollY", { value: 850, configurable: true });
     fireEvent.scroll(window);
     expect(overOf("A")).toBe("no");
     expect(overOf("C")).toBe("yes");
-    // The chip stays under the pointer: its offset carries the scroll.
     expect((document.querySelector("[data-chip=chip]") as HTMLElement).style.transform).toBe(
       "translate3d(280px, 930px, 0)",
     );
@@ -238,18 +215,15 @@ describe("drop zones", () => {
     const onDragEnd = vi.fn();
     const [showZoneA, setShowZoneA] = createSignal(true);
     render(() => <Board onDragEnd={onDragEnd} showZoneA={showZoneA} />);
-    // Row "A" drags as a row while zone "A" exists…
     down(document.querySelector("[data-grip=A]")!, 50, 310);
     move(50, 330);
     move(50, 390);
     up(50, 390);
     expect((onDragEnd.mock.calls[0]![0] as DragEvent).droppable?.id).toBe("r3");
-    // …a row drag lights no zone of the same id…
     down(document.querySelector("[data-grip=A]")!, 50, 310);
     move(50, 330);
     expect(overOf("A")).toBe("no");
     up(50, 330);
-    // …and removing zone "A" leaves row "A" registered.
     setShowZoneA(false);
     down(document.querySelector("[data-grip=A]")!, 50, 310);
     move(50, 330);
@@ -262,10 +236,6 @@ describe("drop zones", () => {
   it("keeps an item draggable after it moves to an earlier container and back", () => {
     stubGeometry();
     const onDragEnd = vi.fn();
-    // The chip lives inside whichever zone holds it, so each move unmounts
-    // its node from one zone and mounts a new one in the other. Zone A renders
-    // before zone B, so moving into A mounts the new node before the old one's
-    // cleanup runs.
     function Moving() {
       const [place, setPlace] = createSignal<"A" | "B">("B");
       const Holder = (props: { id: "A" | "B"; rect: string }) => {
@@ -298,9 +268,9 @@ describe("drop zones", () => {
       move(toX, 100);
       up(toX, 100);
     };
-    dragChipTo(470, 300); // B → A: the new node in A mounts first
-    dragChipTo(220, 500); // A → B
-    dragChipTo(470, 300); // and back again
+    dragChipTo(470, 300);
+    dragChipTo(220, 500);
+    dragChipTo(470, 300);
     expect(onDragEnd).toHaveBeenCalledTimes(3);
     expect(onDragEnd.mock.calls.map((c) => (c[0] as DragEvent).droppable?.id)).toEqual([
       "A",

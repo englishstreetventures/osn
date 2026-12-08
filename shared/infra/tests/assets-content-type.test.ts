@@ -1,24 +1,3 @@
-/**
- * The repository patches the Alchemy Cloudflare provider's asset upload
- * (`patches/@alchemy.run%2Fcloudflare@2.0.0-beta.85.patch`) so every file
- * uploads with the content type Wrangler gives it: workers-shared's
- * `getContentType`, which is mime 4.0.7's type with `; charset=utf-8` added to
- * any `text/*` type without one, and `application/null` — which Cloudflare
- * serves with no Content-Type — for a name mime has no type for. The type is
- * part of each file's manifest hash, so a file whose type changes is a new
- * blob and uploads again. Each case runs against the provider's `src/` copy,
- * which Bun loads in a deploy, and its `lib/` copy, which Node-style
- * resolution loads, so this file fails if the patch stops applying to either.
- * A file with no type is safe to serve only with
- * `X-Content-Type-Options: nosniff`, so AC8 holds every one of those sites to
- * sending it on every path.
- *
- * It reads outside this package: the public directories of the sites Alchemy
- * uploads, their `_headers` among them, the stack declarations that name them
- * (tests/support/asset-sites.ts), and the wrangler cire/invites deploys with
- * (`READS_REPO`).
- */
-
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -46,7 +25,6 @@ import { cloudflareDir } from "./support/cloudflare-dir";
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const repoRoot = join(packageDir, "..", "..");
 
-/** The part of the provider's `Workers/Assets` module this file drives. */
 interface AssetsModule {
   readonly contentTypesByExtension: Readonly<Record<string, string>>;
   readonly getContentType: (name: string) => string;
@@ -59,7 +37,6 @@ interface AssetsModule {
   >;
 }
 
-/** Both copies the provider ships. A computed path keeps the type-checker out of its source. */
 const COPIES = [
   { copy: "src", path: "src/Workers/Assets.ts" },
   { copy: "lib", path: "lib/Workers/Assets.js" },
@@ -70,14 +47,12 @@ const CLOUDFLARE_DIR = cloudflareDir();
 const load = (path: string): Promise<AssetsModule> =>
   import(/* @vite-ignore */ join(CLOUDFLARE_DIR, path)) as Promise<AssetsModule>;
 
-/** What Wrangler uploads `path` as: workers-shared's `getContentType`, and the upload's fallback. */
 function wranglerType(path: string): string {
   const type = mime.getType(path);
   if (type === null) return "application/null";
   return type.startsWith("text/") && !type.includes("charset") ? `${type}; charset=utf-8` : type;
 }
 
-/** The extensions those sites' builds emit beside what their public directories hold. */
 const EMITTED = [
   "html",
   "css",
@@ -105,27 +80,18 @@ function filesUnder(dir: string): string[] {
     .map((entry) => relative(dir, join(entry.parentPath, entry.name)).split(sep).join("/"));
 }
 
-/** A file's extension as mime reads it: after the last dot of its name, when the name has one past its first character. */
 function extensionOf(file: string): string {
   const name = file.slice(file.lastIndexOf("/") + 1);
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? "" : name.slice(dot + 1).toLowerCase();
 }
 
-/** One rule of a `_headers` file: its path, each header it sets with every value given, and each it drops. */
 interface HeaderRule {
   readonly path: string;
   readonly set: ReadonlyMap<string, readonly string[]>;
   readonly unset: readonly string[];
 }
 
-/**
- * A `_headers` file's rules, in file order, as Cloudflare reads them
- * (workers-shared's parser, which Wrangler bundles): each line is trimmed, so
- * indentation means nothing; blank and `#` lines are skipped; a line starting
- * `/` or `<scheme>://` starts a rule; in a rule, `! Name` drops a header and
- * `Name: value` sets one. Names are lower-cased.
- */
 function headerRules(source: string): HeaderRule[] {
   const rules: { path: string; set: Map<string, string[]>; unset: string[] }[] = [];
   for (const raw of source.split("\n")) {
@@ -148,7 +114,6 @@ function headerRules(source: string): HeaderRule[] {
   return rules;
 }
 
-/** The header that stops a browser sniffing a type for a response that has none. */
 const NOSNIFF = "x-content-type-options";
 
 const sha256Prefix = (...parts: readonly (Uint8Array | string)[]): string => {
@@ -201,7 +166,6 @@ describe.each(COPIES)("alchemy's $copy copy", ({ path }) => {
     );
     const iconHash = manifest["/favicon.ico"]?.hash;
     expect(iconHash).toBe(sha256Prefix(icon, "ico", "image/vnd.microsoft.icon"));
-    // The hash alchemy gave the same bytes before the type entered it.
     expect(iconHash).not.toBe(sha256Prefix(icon, "ico"));
     expect(manifest["/robots.txt"]?.hash).toBe(
       sha256Prefix("User-agent: *\n", "txt", "text/plain; charset=utf-8"),
@@ -241,12 +205,6 @@ describe("the asset sites AC6 reads", () => {
   });
 
   test("AC8: each sends X-Content-Type-Options: nosniff on every path, so a file that uploads as application/null is never sniffed", () => {
-    // Cloudflare keeps the last rule for a path, joins a header given twice,
-    // applies every matching rule in file order (drops first, then sets,
-    // appending to a header already set) and reads at most 100 rules, one of
-    // which the guest site's adapter adds at build. A browser reads only the
-    // first value of the header. The builds copy this file to the upload
-    // without dropping a line.
     expect(ASSET_SITES.length).toBeGreaterThan(0);
     for (const { publicDir } of ASSET_SITES) {
       const file = `${publicDir}/_headers`;
@@ -290,7 +248,6 @@ describe("the wrangler cire/invites deploys with", () => {
       "wrangler",
     );
     const miniflare = createRequire(cli).resolve("miniflare");
-    // Each bundle read once: Wrangler's is about 15 MB.
     const cliText = readFileSync(cli, "utf8");
     for (const [bundle, text] of [
       [cli, cliText],
@@ -305,7 +262,6 @@ describe("the wrangler cire/invites deploys with", () => {
       expect(text).toContain("contentType = `${contentType}; charset=utf-8`;");
     }
     expect(cliText).toContain('type: getContentType(absFilePath) ?? "application/null"');
-    // The mime this file compares with is the one those bundles carry.
     const own = JSON.parse(
       readFileSync(
         createRequire(join(packageDir, "index.js")).resolve("mime/package.json"),

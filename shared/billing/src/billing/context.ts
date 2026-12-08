@@ -43,7 +43,6 @@ export function createContext(input: {
   }
   const policy: AccessPolicy = { ...DEFAULT_POLICY, ...definedOnly(input.policy) };
   for (const key of ["graceDays", "periodLeewayHours"] as const) {
-    // A NaN here would make every period end a NaN, which no comparison orders.
     if (!Number.isFinite(policy[key]) || policy[key] < 0) {
       throw new Error(`policy.${key} must be a finite number of at least 0`);
     }
@@ -54,8 +53,6 @@ export function createContext(input: {
       throw new Error(`tuning.${key} must be a finite number above 0`);
     }
   }
-  // The lease must outlive the longest application, or a newer holder could
-  // take it while an older hook is still writing.
   const longestApply = tuning.hookTimeoutMs + tuning.accessBudgetMs;
   if (tuning.leaseMs <= longestApply) {
     throw new Error("tuning.leaseMs must exceed hookTimeoutMs + accessBudgetMs");
@@ -102,7 +99,6 @@ export function originOf(url: string): string | null {
   }
 }
 
-/** `overrides` without the keys it sets to `undefined`, which keep their default. */
 function definedOnly<T extends object>(overrides: Partial<T> | undefined): Partial<T> {
   const out: Partial<T> = {};
   for (const key in overrides) {

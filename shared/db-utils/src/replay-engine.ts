@@ -1,21 +1,3 @@
-/**
- * One call of a deletion replay, run the same way for every product.
- *
- * After a D1 Time Travel restore, each product's replay route applies its
- * deletion records again (`wiki/compliance/backup-dr.md` §Deletion records
- * outside the databases). A product says what is its own: which records it
- * takes, the subject each names, what one subject's records do to the
- * restored rows and what that costs. This module runs the call around it:
- * reads the window (`./deletion-replay`), resumes at the cursor, lists each
- * record no one can read once per run, runs the subjects in order, each told
- * what the call's statement budget has left, updates the run's operator list
- * on a live call, and answers counts and the cursor to go on from.
- *
- * Workers-safe: no `node:*` import, and no HTTP or schema library; the route
- * checks its input and shapes its answer. Opens no span: the window's size is
- * annotated on the product's own. Every answer, log and span attribute is a
- * count; ids go only into the operator list in the product's own bucket.
- */
 import { Data, Effect } from "effect";
 
 import type { DeletionRecord } from "./deletion-records";
@@ -228,8 +210,7 @@ export const runReplayCall = <
     const firstCall = input.cursor === null;
     const before: B =
       product.before === undefined
-        ? // `ReplayProduct` lets a product leave out `before` only when `undefined` is a `B`.
-          (undefined as B)
+        ? (undefined as B)
         : yield* product.before({ firstCall, dryRun });
 
     const window = yield* readReplayWindow(input.bucket, {
@@ -250,7 +231,6 @@ export const runReplayCall = <
     if (pending === null) return yield* Effect.fail(new ReplayWindowChanged());
 
     const counts = emptyReplayCounts(product.kinds);
-    // One entry per key and kind; a later listing replaces an earlier one.
     const operator = new Map<string, OperatorEntry>();
     const listEntry = (entry: OperatorEntry) => {
       operator.set(JSON.stringify([entry.key, entry.kind]), entry);
@@ -304,8 +284,6 @@ export const runReplayCall = <
           listEntry(entry);
         },
       });
-      // `toOperator` is synchronous inside the product's effect: the fault is
-      // noted there and the call dies here, once `apply` has returned.
       if (foreign) return yield* Effect.die(new Error(FOREIGN_ENTRY));
       spent += run.spent;
       if (run.stoppedAt !== null) {

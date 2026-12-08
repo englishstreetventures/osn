@@ -1,17 +1,3 @@
-/**
- * Where a drawn radio's dot and circle are painted, read from the pixels.
- *
- * A layout box says where an element should be; what a reader sees is that box
- * snapped to device pixels, and anti-aliased at its edges. So the dot is
- * measured from two pictures of the same circle at the same place, taken by
- * the `paintedBox` command at a given device pixel ratio: one unchosen, one
- * chosen. With the circle's resting edge set to the chosen edge's colour, the
- * two differ only by the dot. The circle's centre is the ink-weighted centroid
- * of the unchosen picture (a ring, the same all round), and the dot's is the
- * centroid of the difference. Both come back in CSS pixels, from the picture's
- * own corner, so the offset between them is exact whatever the clip's origin.
- */
-
 import { commands, page } from "vitest/browser";
 
 export type Picture = { data: Uint8ClampedArray; width: number; height: number; scale: number };
@@ -39,7 +25,6 @@ export async function picture(element: Element, scale: 1 | 2, pad = 4): Promise<
   return { data, width: canvas.width, height: canvas.height, scale };
 }
 
-/** 0 for the ground (the picture's corner pixel), up to 1 for full ink. */
 function inkOf(shot: Picture): Float64Array {
   const { data } = shot;
   const [r0, g0, b0] = [data[0]!, data[1]!, data[2]!];
@@ -53,7 +38,6 @@ function inkOf(shot: Picture): Float64Array {
   return most === 0 ? ink : ink.map((d) => d / most);
 }
 
-/** The weighted centre of `weights`, in CSS pixels from the picture's corner. */
 function centroid(weights: Float64Array, width: number, scale: number) {
   let sum = 0;
   let x = 0;

@@ -6,17 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeResendEmailLive } from "../src/resend";
 import { EmailService, type SendEmailInput } from "../src/service";
 
-/**
- * What the Resend transport logs when a send fails.
- *
- * On a deployed Worker the email metrics export nothing, and the callers either
- * swallow the failure (every detached notice) or log only an error tag, so this
- * line is the one record of why mail did not go. It must say enough to act on —
- * the HTTP status, Resend's error code, a fixed reading of Resend's message —
- * and must never carry the recipient, the message text, the request body or the
- * key, whatever logger the caller runs it under.
- */
-
 const KEY = "re_test_SuperSecretApiKey_123";
 const RECIPIENT = "alice@private-domain.example";
 
@@ -62,7 +51,6 @@ const otp: SendEmailInput = {
 
 const transport = () => makeResendEmailLive({ apiKey: KEY, fromAddress: "hello@example.test" });
 
-/** One send through the Resend transport under a capturing logger, not yet run. */
 function sending(
   wrap: <A, E, R>(eff: Effect.Effect<A, E, R>) => Effect.Effect<A, unknown, R> = (eff) => eff,
 ) {
@@ -79,13 +67,6 @@ async function sendOnce() {
   return { entries, result: await Effect.runPromise(result) };
 }
 
-/**
- * Runs `body` on the test clock with a count of the sleeps fibers have started
- * on it: a caller's timeout starts one, and so does the body read's timeout.
- * `TestClock.adjust` wakes only the sleeps already started, and the body read
- * starts its timeout only after `fetch`'s promise settles, so a case waits
- * with {@link until} for the sleep it means to end before it moves the clock.
- */
 const countingSleeps = <A, E, R>(
   body: (sleeps: { readonly started: number }) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => {
@@ -104,7 +85,6 @@ const countingSleeps = <A, E, R>(
   );
 };
 
-/** Yields macrotask turns, never a timed wait, until `ready()` holds. */
 const until = (ready: () => boolean) =>
   Effect.promise(async () => {
     for (let turn = 0; turn < 1_000; turn += 1) {
@@ -272,12 +252,9 @@ describe("Resend transport: a failed send is logged", () => {
             },
           ]);
 
-          // The refusal arrives, then its body never finishes: the caller's timeout
-          // lands during the body read, and the status is already known.
           responder = () => new Response(new ReadableStream({ start() {} }), { status: 403 });
           const stalled = sending((eff) => eff.pipe(Effect.timeout("100 millis")));
           const stalling = yield* Effect.forkChild(stalled.result);
-          // The caller's timeout, then the body read's.
           yield* until(() => sleeps.started === 3);
           yield* TestClock.adjust("99 millis");
           expect(interrupted(stalled.entries)).toEqual([]);
@@ -367,7 +344,6 @@ describe("Resend transport: a failed send is logged", () => {
     },
   );
 
-  // An error body of exactly `length` bytes, in Resend's shape, naming the code.
   const errorBodyOf = (length: number): string => {
     const shell = JSON.stringify({ statusCode: 400, name: "validation_error", message: "" });
     return JSON.stringify({
@@ -377,7 +353,6 @@ describe("Resend transport: a failed send is logged", () => {
     });
   };
 
-  // A body with no declared length, so only the 4096-byte cut decides.
   const streamOf = (text: string, read: { pulled: boolean }) =>
     new ReadableStream<Uint8Array>(
       {
@@ -413,7 +388,6 @@ describe("Resend transport: a failed send is logged", () => {
             pull(controller) {
               read.pulls += 1;
               controller.enqueue(new Uint8Array(1024).fill(0x78));
-              // 64 KiB in all, so a reader that never stops still finishes.
               if (read.pulls === 64) controller.close();
             },
             cancel() {
@@ -513,7 +487,6 @@ describe("Resend transport: reading a refusal's body", () => {
         Effect.gen(function* () {
           const email = yield* EmailService;
           const send = yield* Effect.forkChild(Effect.result(email.send(otp)));
-          // The body read's timeout, started once the refusal has arrived.
           yield* until(() => sleeps.started === 1);
 
           yield* TestClock.adjust("1900 millis");

@@ -1,12 +1,3 @@
-/**
- * Vendor claim-invite email template.
- *
- * Sent best-effort when an organiser seeds a directory listing for a vendor.
- * The email carries the claim link so the vendor can take ownership of their
- * listing. It never carries secret material beyond the claim URL (which is
- * already single-use and time-limited at the service layer).
- */
-
 import { emailButton } from "./button";
 import type { RenderedEmail } from "./index";
 
