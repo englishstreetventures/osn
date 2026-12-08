@@ -37,8 +37,8 @@ import { holdQueries } from "../helpers/held-query";
  * as production does: an account that is enrolled in an app, or owns an
  * organisation, is deleted in one batch without a foreign-key failure, and
  * each owned organisation passes on or is deleted as the rules say. Also the
- * soft delete's answer to two requests at once, which rests on D1 rolling
- * back a whole batch.
+ * soft delete's answer to two requests at once, whose later batch reads the
+ * tombstone the first wrote and writes nothing.
  */
 
 const MF_TIMEOUT_MS = 30_000;
@@ -378,8 +378,8 @@ describe("an account that owns organisations, hard-deleted on D1 with foreign ke
 
 describe("two deletions of one account at once on D1", () => {
   it("one is scheduled and the other answers that it already is", async () => {
-    // The held request read no job; its batch, job insert first, then meets
-    // the other's row, and D1 rolls the whole batch back.
+    // The held request read no job; its batch's job insert then finds the
+    // account tombstoned by the other's, and no statement of it writes.
     const { accountId } = await person("d1twice");
     const insert = hold(/^insert into "deletion_jobs"/);
     const held = run(requestErasure({ accountId, cancel: null, heldHandleDigest: digest }));

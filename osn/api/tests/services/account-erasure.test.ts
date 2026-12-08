@@ -535,11 +535,12 @@ describe("account-erasure: requestErasure", () => {
   );
 
   it.effect(
-    "a soft delete that fails at its redaction answers the failure, and so does a retry",
+    "a soft delete that fails at its redaction answers the failure, and a retry writes nothing",
     () => {
       // Red on tombstoning before the redaction: on bun:sqlite the job and the
       // tombstone stand when the redaction fails, and the re-read answers a
-      // deletion already pending while the profiles keep their names.
+      // deletion already pending while the profiles keep their names. The
+      // retry meets the job left alone and writes nothing.
       const { layer, sqlite } = createTestLayerWithSqlite();
       sqlite.run(
         "CREATE TRIGGER refuse_redaction BEFORE UPDATE OF handle ON users BEGIN SELECT RAISE(ABORT, 'refused'); END",
@@ -555,7 +556,7 @@ describe("account-erasure: requestErasure", () => {
         );
 
         expect(first._tag).toBe("AccountErasureDbError");
-        expect(retry._tag).toBe("AccountErasureDbError");
+        expect(retry._tag).toBe("ErasureRaceLostError");
         expect((yield* accountRow(accountId))?.deletedAt).toBeNull();
       }).pipe(Effect.provide(layer));
     },
@@ -917,17 +918,55 @@ describe("account-erasure: cancelErasure", () => {
         const { db } = yield* Db;
         const closed = yield* enrolmentsOf(accountId);
         const zap = closed.find((e) => e.app === "zap")!;
-        // Zap's row closed again at another time; Pulse opened a new row.
+        // Zap's row closed again at another time; Pulse has a new open row,
+        // written directly, since joinApp refuses a tombstoned account.
         yield* Effect.promise(() =>
           db.update(appEnrollments).set({ leftAt: 1 }).where(eq(appEnrollments.id, zap.id)),
         );
-        yield* appEnroll.joinApp(accountId, "pulse");
+        yield* Effect.promise(() =>
+          db.insert(appEnrollments).values({
+            id: "aenr_pulse_open",
+            accountId,
+            app: "pulse",
+            joinedAt: 2,
+            leftAt: null,
+          }),
+        );
 
         expect(yield* accountErasure.cancelErasure(accountId)).toEqual({ cancelled: true });
 
         const after = yield* enrolmentsOf(accountId);
-        expect(after.filter((e) => e.app === "pulse" && e.leftAt === null)).toHaveLength(1);
+        expect(after.filter((e) => e.app === "pulse" && e.leftAt === null)).toEqual([
+          { id: "aenr_pulse_open", app: "pulse", leftAt: null },
+        ]);
         expect(after.find((e) => e.id === zap.id)!.leftAt).toBe(1);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "reopens one enrolment of an app whose restore record holds two closed at the deletion's time",
+    () =>
+      // Red on a reopen that reads only that no other row is open: SQLite
+      // reads the WHERE of every row before it changes one, so both reopen.
+      Effect.gen(function* () {
+        const { accountId } = yield* seedAccountAndProfile();
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.insert(appEnrollments).values([
+            { id: "aenr_pulse_late", accountId, app: "pulse", joinedAt: 20, leftAt: null },
+            { id: "aenr_pulse_early", accountId, app: "pulse", joinedAt: 10, leftAt: null },
+          ]),
+        );
+        yield* accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest });
+        const restore = JSON.parse((yield* jobRow(accountId))!.restore!) as {
+          enrollments: string[];
+        };
+        expect(restore.enrollments.toSorted()).toEqual(["aenr_pulse_early", "aenr_pulse_late"]);
+
+        expect(yield* accountErasure.cancelErasure(accountId)).toEqual({ cancelled: true });
+
+        const open = (yield* enrolmentsOf(accountId)).filter((e) => e.leftAt === null);
+        expect(open).toEqual([{ id: "aenr_pulse_early", app: "pulse", leftAt: null }]);
       }).pipe(Effect.provide(createTestLayer())),
   );
 });
@@ -2310,5 +2349,360 @@ describe("account-erasure: a soft delete whose batch committed though its call f
       );
       expect(job?.jobId).toBe(ahead);
     }),
+  );
+
+  it.effect("answers another request's deletion that stands after its call failed", () =>
+    // Red on answering every failed call whose deletion stands as this
+    // request's own: it would claim a job it never wrote.
+    Effect.gen(function* () {
+      const { db, sqlite } = createTestLayerWithSqlite();
+      const hardDeleteAt = 2_000_000_000;
+      let accountId = "";
+      const lost = new Proxy(db, {
+        has: (target, prop) => prop === "batch" || Reflect.has(target, prop),
+        get(target, prop, receiver) {
+          if (prop !== "batch") return Reflect.get(target, prop, receiver);
+          // Another request's deletion lands whole, and this call fails having
+          // written nothing.
+          return async () => {
+            sqlite.run(
+              "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, job_id) VALUES (?, ?, ?, 'djob_other')",
+              [accountId, hardDeleteAt - 604_800, hardDeleteAt],
+            );
+            sqlite.run("UPDATE accounts SET deleted_at = ? WHERE id = ?", [
+              hardDeleteAt - 604_800,
+              accountId,
+            ]);
+            throw new Error("the call failed");
+          };
+        },
+      });
+      const layer = Layer.succeed(Db, { db: lost });
+      ({ accountId } = yield* seedAccountAndProfile().pipe(Effect.provide(layer)));
+      const result = yield* accountErasure
+        .requestErasure({ accountId, cancel: null, heldHandleDigest: digest })
+        .pipe(Effect.provide(layer));
+      expect(result).toEqual({
+        accountId,
+        scheduledFor: hardDeleteAt,
+        newlyScheduled: false,
+        profileIds: [],
+      });
+      const jobs = yield* Effect.promise(() =>
+        db
+          .select({ jobId: deletionJobs.jobId })
+          .from(deletionJobs)
+          .where(eq(deletionJobs.accountId, accountId)),
+      );
+      expect(jobs).toEqual([{ jobId: "djob_other" }]);
+    }),
+  );
+});
+
+/**
+ * On bun:sqlite a cancel runs a statement at a time: its job delete, the
+ * put-back, then the tombstone clear. A soft delete that lands among them
+ * writes nothing and is refused, and the cancel finishes. A cancel that lands
+ * among a soft delete's statements, before its tombstone, is refused.
+ */
+describe("account-erasure: a soft delete that meets a cancel", () => {
+  /** Every row of `accountId` a soft delete writes, and every hold. */
+  const softDeleteRows = (accountId: string) =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      return yield* Effect.promise(async () => ({
+        account: await db.select().from(accounts).where(eq(accounts.id, accountId)),
+        job: await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
+        profiles: await db.select().from(users).where(eq(users.accountId, accountId)),
+        holds: await db.select().from(handleHolds).orderBy(handleHolds.handle),
+        sessions: await db
+          .select()
+          .from(sessions)
+          .where(eq(sessions.accountId, accountId))
+          .orderBy(sessions.id),
+        rotated: await db
+          .select()
+          .from(rotatedSessions)
+          .where(eq(rotatedSessions.accountId, accountId)),
+        events: await db
+          .select()
+          .from(securityEvents)
+          .where(eq(securityEvents.accountId, accountId))
+          .orderBy(securityEvents.id),
+        enrolments: await db
+          .select()
+          .from(appEnrollments)
+          .where(eq(appEnrollments.accountId, accountId)),
+      }));
+    });
+
+  it.live(
+    "a request that lands before the cancel's put-back writes nothing, and the cancel finishes",
+    () => {
+      // Red on a job insert that does not read the tombstone: the request's job
+      // records the redacted profiles, and every later statement of the cancel
+      // finds a job and writes nothing, though it answers cancelled.
+      const h = held();
+      return Effect.gen(function* () {
+        const { accountId } = yield* seedAccountAndProfile("putback@example.com", "putback");
+        yield* accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest });
+
+        const putBack = h.hold(/^update "users"/);
+        const cancel = yield* Effect.forkChild(accountErasure.cancelErasure(accountId));
+        yield* Effect.promise(() => putBack.reached);
+        const before = yield* softDeleteRows(accountId);
+        expect(before.job).toEqual([]);
+
+        const refused = yield* Effect.flip(
+          accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest }),
+        );
+        expect(refused._tag).toBe("ErasureRaceLostError");
+        expect(yield* softDeleteRows(accountId)).toEqual(before);
+        putBack.release();
+
+        expect(yield* Fiber.join(cancel)).toEqual({ cancelled: true });
+        const after = yield* softDeleteRows(accountId);
+        expect(after.account[0]?.deletedAt).toBeNull();
+        expect(after.job).toEqual([]);
+        expect(after.profiles.map(({ handle, displayName }) => ({ handle, displayName }))).toEqual([
+          { handle: "putback", displayName: "Alice" },
+        ]);
+        expect(after.holds).toEqual([]);
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
+
+  for (const arm of ["the requesting device's family", "no requesting device"] as const) {
+    it.live(`a request that lands after the cancel's put-back writes nothing, with ${arm}`, () => {
+      // Red on any statement after the job insert that does not ask for this
+      // request's job: the setup gives each one something to change.
+      const h = held();
+      return Effect.gen(function* () {
+        const { db } = yield* Db;
+        const { accountId } = yield* seedAccountAndProfile("after@example.com", "afterput");
+        yield* appEnroll.joinApp(accountId, "pulse");
+        yield* accountErasure.requestErasure({
+          accountId,
+          cancel: null,
+          heldHandleDigest: digest,
+        });
+        // Seeded after the soft delete, which ended every session it found.
+        const now = Math.floor(Date.now() / 1_000);
+        const device = { sessionId: "sha_device", familyId: "sfam_device" };
+        yield* Effect.promise(() =>
+          db.insert(sessions).values([
+            {
+              id: device.sessionId,
+              accountId,
+              familyId: device.familyId,
+              expiresAt: now + 86_400,
+              createdAt: now,
+            },
+            {
+              id: "sha_other",
+              accountId,
+              familyId: "sfam_other",
+              expiresAt: now + 86_400,
+              createdAt: now,
+            },
+          ]),
+        );
+        yield* seedRotated(accountId, "sfam_other", "rot_other_");
+        // A tombstone the request's own would show against.
+        yield* Effect.promise(() =>
+          db.update(accounts).set({ deletedAt: 1 }).where(eq(accounts.id, accountId)),
+        );
+
+        const clear = h.hold(/^update "accounts" set "deleted_at"/);
+        const cancel = yield* Effect.forkChild(accountErasure.cancelErasure(accountId));
+        yield* Effect.promise(() => clear.reached);
+        // A released hold on the handle, which the request's hold delete would
+        // take; only now, since the pending hold had its key until the cancel
+        // released it.
+        yield* Effect.promise(() =>
+          db.insert(handleHolds).values({
+            handle: digest("afterput"),
+            accountId: null,
+            releaseAt: now - 60,
+            createdAt: 1_000,
+          }),
+        );
+        const before = yield* softDeleteRows(accountId);
+        expect({
+          deletedAt: before.account[0]?.deletedAt,
+          job: before.job.length,
+          handle: before.profiles[0]?.handle,
+          open: before.enrolments.filter((row) => row.leftAt === null).length,
+          sessions: before.sessions.length,
+          rotated: before.rotated.length,
+          holds: before.holds.length,
+        }).toEqual({
+          deletedAt: 1,
+          job: 0,
+          handle: "afterput",
+          open: 1,
+          sessions: 2,
+          rotated: 1,
+          holds: 1,
+        });
+
+        const refused = yield* Effect.flip(
+          accountErasure.requestErasure({
+            accountId,
+            cancel: arm === "no requesting device" ? null : device,
+            heldHandleDigest: digest,
+          }),
+        );
+        expect(refused._tag).toBe("ErasureRaceLostError");
+        expect(yield* softDeleteRows(accountId)).toEqual(before);
+        clear.release();
+
+        expect(yield* Fiber.join(cancel)).toEqual({ cancelled: true });
+        expect((yield* accountRow(accountId))?.deletedAt).toBeNull();
+      }).pipe(Effect.provide(h.layer));
+    });
+  }
+
+  it.live(
+    "a cancel that lands among a request's statements is refused, and the request schedules",
+    () => {
+      // Red on a cancel whose job delete does not ask for the tombstone: it
+      // takes the job of a request still part way, after which a new request
+      // records the redacted profiles as what a cancel puts back.
+      const h = held();
+      return Effect.gen(function* () {
+        const { accountId } = yield* seedAccountAndProfile("midbatch@example.com", "midbatch");
+
+        const tombstone = h.hold(/^update "accounts" set "deleted_at"/);
+        const request = yield* Effect.forkChild(
+          accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest }),
+        );
+        yield* Effect.promise(() => tombstone.reached);
+        const before = yield* softDeleteRows(accountId);
+        expect(before.profiles[0]?.handle).not.toBe("midbatch");
+        expect(yield* accountErasure.cancelErasure(accountId)).toEqual({ cancelled: false });
+        expect(yield* softDeleteRows(accountId)).toEqual(before);
+        tombstone.release();
+
+        expect((yield* Fiber.join(request)).newlyScheduled).toBe(true);
+        expect(yield* accountErasure.cancelErasure(accountId)).toEqual({ cancelled: true });
+        const after = yield* softDeleteRows(accountId);
+        expect(after.account[0]?.deletedAt).toBeNull();
+        expect(after.job).toEqual([]);
+        expect(after.profiles.map(({ handle, displayName }) => ({ handle, displayName }))).toEqual([
+          { handle: "midbatch", displayName: "Alice" },
+        ]);
+        expect(after.holds).toEqual([]);
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
+});
+
+/**
+ * On bun:sqlite a soft delete runs a statement at a time, so another request
+ * or a new profile can land between its read and its job insert, or among its
+ * statements. The job insert then writes nothing, and nothing after it does.
+ */
+describe("account-erasure: a soft delete that meets another write", () => {
+  /** Every row of `accountId` a soft delete writes, and every hold. */
+  const rowsOf = (accountId: string) =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      return yield* Effect.promise(async () => ({
+        account: await db.select().from(accounts).where(eq(accounts.id, accountId)),
+        job: await db.select().from(deletionJobs).where(eq(deletionJobs.accountId, accountId)),
+        profiles: await db
+          .select()
+          .from(users)
+          .where(eq(users.accountId, accountId))
+          .orderBy(users.id),
+        holds: await db.select().from(handleHolds).orderBy(handleHolds.handle),
+        events: await db
+          .select()
+          .from(securityEvents)
+          .where(eq(securityEvents.accountId, accountId)),
+      }));
+    });
+
+  it.live(
+    "a request that lands among another's statements writes nothing, and the other schedules",
+    () => {
+      // Red on a job insert that fails on the account's key: the second
+      // request answers a database error, which keeps its deletion record.
+      const h = held();
+      return Effect.gen(function* () {
+        const { accountId } = yield* seedAccountAndProfile("twice@example.com", "twice");
+
+        const redaction = h.hold(/^update "users" set "handle"/);
+        const first = yield* Effect.forkChild(
+          accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest }),
+        );
+        yield* Effect.promise(() => redaction.reached);
+        const before = yield* rowsOf(accountId);
+        expect(before.job).toHaveLength(1);
+        const second = yield* Effect.flip(
+          accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest }),
+        );
+        expect(second._tag).toBe("ErasureRaceLostError");
+        expect(yield* rowsOf(accountId)).toEqual(before);
+        redaction.release();
+
+        expect((yield* Fiber.join(first)).newlyScheduled).toBe(true);
+        const after = yield* rowsOf(accountId);
+        expect(after.job.map(({ jobId }) => jobId)).toEqual(before.job.map(({ jobId }) => jobId));
+        expect(after.events).toHaveLength(1);
+        expect(after.account[0]?.deletedAt).not.toBeNull();
+      }).pipe(Effect.provide(h.layer));
+    },
+  );
+
+  it.live(
+    "a request whose account gains a profile after its read writes nothing, and a retry holds every handle",
+    () => {
+      // Red on a job insert that does not compare the account's profiles with
+      // the ones read: it redacts the new profile and holds no digest of its
+      // handle.
+      const h = held();
+      return Effect.gen(function* () {
+        const { db } = yield* Db;
+        const { accountId } = yield* seedAccountAndProfile("grows@example.com", "grows");
+
+        const insert = h.hold(/^insert into "deletion_jobs"/);
+        const request = yield* Effect.forkChild(
+          Effect.flip(
+            accountErasure.requestErasure({ accountId, cancel: null, heldHandleDigest: digest }),
+          ),
+        );
+        yield* Effect.promise(() => insert.reached);
+        const now = new Date();
+        yield* Effect.promise(() =>
+          db.insert(users).values({
+            id: "usr_late00000000",
+            accountId,
+            handle: "lateprofile",
+            displayName: "Late",
+            avatarUrl: null,
+            isDefault: false,
+            createdAt: now,
+            updatedAt: now,
+          }),
+        );
+        const before = yield* rowsOf(accountId);
+        insert.release();
+
+        expect((yield* Fiber.join(request))._tag).toBe("ErasureRaceLostError");
+        expect(yield* rowsOf(accountId)).toEqual(before);
+
+        const retry = yield* accountErasure.requestErasure({
+          accountId,
+          cancel: null,
+          heldHandleDigest: digest,
+        });
+        expect(retry.newlyScheduled).toBe(true);
+        expect((yield* rowsOf(accountId)).holds.map(({ handle }) => handle).toSorted()).toEqual(
+          [digest("grows"), digest("lateprofile")].toSorted(),
+        );
+      }).pipe(Effect.provide(h.layer));
+    },
   );
 });
