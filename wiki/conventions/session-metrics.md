@@ -14,7 +14,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[conventions/review-findings]]"
   - "[[conventions/stacked-prs]]"
-last-reviewed: 2026-11-18
+last-reviewed: 2026-12-09
 ---
 
 # Session Metrics
@@ -736,6 +736,8 @@ Ratings are transcribed, never invented: a backfilled card carries whatever the
 issue's `complexity:` label says, and `rate-complexity`'s backfill mode marks
 anything it adds `complexity:unconfirmed`.
 
+Three GitHub limits shape the fetches in `tools/pr-metrics/backfill.ts`. GraphQL `nodes(ids:)` refuses more than 100 ids (`ARGUMENT_LIMIT`), so ids go in chunks of 50; `gh pr list --json commits` fails GitHub's cost limit at 50 pull requests; and `gh pr list --json files` stops at 100 files without saying so, so the file list comes from the paginated REST endpoint. `gh` exits non-zero when any id in a `nodes` query does not resolve, so the script parses the output whatever the exit code. A path from the files API that holds a tab or a newline is dropped, since it would add a false record to the numstat. `branchSlug` can map two branches to one name (`feat/x-`, `feat-x` and `feat/x` all become `feat-x`); `backfill` and `card` both use it so they write the same file, and `backfill` stops two branches claiming one file in a run.
+
 The issue and the rating follow [[#Which issue a card names, and what it divides by]],
 with two differences: there is no `NEW-FEAT.md` to read, and a merged pull
 request is credited with the issues GitHub registered as closed. Labels are
@@ -888,6 +890,8 @@ still a true record, and it warns on stderr rather than exiting non-zero. It
 does exit 1 when it cannot keep this pull request's records apart from another's
 — see [[#One card per pull request]].
 
+The collector finds `.claude/metrics` from the repository root (`repoRoot()` in `index.ts`, through `git rev-parse --show-toplevel`), not the working directory: `bun run --cwd tools/pr-metrics` moves the working directory into the package.
+
 ## Querying the cards
 
 The committed files *are* the datalake. DuckDB reads them where they sit, so
@@ -1015,6 +1019,16 @@ SELECT date_trunc('month', pr.generated_at::TIMESTAMP) AS month,
 FROM cards
 GROUP BY 1 ORDER BY 1;
 ```
+
+### The dashboard
+
+`@tools/metrics` draws the cards in a browser:
+
+- It counts merged pull requests by merge status, never by `phase` ([[#Two phases]]).
+- Each per-pull-request figure is a median (`tools/metrics/src/shape.ts`). A `null` ratio means unknown, not zero: the dashboard leaves it out and shows how many it left out. `toRow` and `median` come from `@tools/pr-metrics`'s report, so the dashboard and the CLI agree.
+- `tools/pr-metrics/format.ts` and `report.ts` import no runtime value from `index.ts`, which reads `node:fs` at module scope; in the browser Vite swaps `node:fs` for a stub that throws, which would blank the page. `tools/metrics/tests/browser-safe.test.ts` checks this. So `report.ts` and `queries.sql` each write down the schema version from which `corrective_turns` changed meaning (`CORRECTIONS_SINCE` in `report.ts`, a literal `4` in the `metrics` view) rather than import `SCHEMA_VERSION`: change all three together.
+- `tools/metrics/src/cards.ts` finds the cards with a literal `import.meta.glob`, since Vite resolves the glob when it bundles and cannot see through a variable, and `tools/metrics/vite.config.ts` lists the repository root in `server.fs.allow` so the dev server may serve them.
+- Observable Plot's `tip` mark draws a white box with a `currentColor` border whatever the figure's background, so every mark with a tip passes the themed style (`tipStyle` in `Dashboard.tsx`), never `tip: true`.
 
 ## What this is not
 

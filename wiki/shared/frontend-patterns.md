@@ -149,7 +149,7 @@ expressions and processed `<script>` blocks included, and errors point at the
 source of every workspace package the site imports, so that source is checked at
 the site's `lib`. Without the `contentMappers` entry `tsc` still exits 0, having
 checked no `.astro` file, so the script also fails when an `.astro` file under
-`src/` is missing from the files `tsc` loaded.
+`src/` is missing from the files `tsc` loaded. It runs the plain `node_modules/.bin/tsc`, never `bunx --bun`: the mapper starts as a Node process, and CI pins the Node version.
 
 | Rule | Why |
 |---|---|

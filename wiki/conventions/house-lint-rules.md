@@ -11,7 +11,7 @@ related:
   - "[[d1-limits]]"
   - "[[design-tokens]]"
   - "[[agent-tooling]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # House lint rules
@@ -43,6 +43,10 @@ A house rule is suppressed on the line it reports, with a reason after `--`:
 ```
 
 The reason states the fact that makes the reported code safe and where the code enforces it, so a reader can check it without the rule.
+
+## Writing a rule
+
+oxlint's `createOnce` builds a rule's visitor once and reuses it for every file, so a rule holds no per-file state outside the visitor's own calls. Read a shared regular expression with `matchAll`, which clones it; `exec` or `test` on a global one carries its `lastIndex` from one file to the next. `no-tracker-ref-in-comment` is the worked example.
 
 ## Map-membership guards
 
@@ -89,7 +93,7 @@ The rule cannot see a list built in another module, an array interpolated into a
 
 A motion takes its duration, delay and curve from a token chosen by its job: the shared `--ui-dur-*` and `--ui-ease-*` ([[design-tokens]] §Motion), or an app's own, as cire's `--dur-*` and `--ease-*`. A number written where it is used follows none of them. Cire's ladder shortens at a desk, and a written `200ms` keeps the touch pace there ([[frontend-patterns]] §Motion follows the input).
 
-It runs in two halves that share one matcher, [scripts/lib/motion-literals.ts](../../scripts/lib/motion-literals.ts), so they cannot disagree:
+It runs in two halves that share one matcher, [scripts/lib/motion-literals.ts](../../scripts/lib/motion-literals.ts), so they cannot disagree. The matcher imports nothing and uses only TypeScript that type stripping can erase, because CI's `script-tests` job runs it with no install and `bun run lint` loads it under Node's type stripping:
 
 | Half | Reads | Runs in |
 | ---- | ----- | ------- |
