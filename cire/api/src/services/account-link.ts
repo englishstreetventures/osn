@@ -129,6 +129,20 @@ export const accountLinksWhere = (accountId: string, profileIds: ReadonlyArray<s
   sql`(${eq(guestAccountLinks.osnAccountId, accountId)} OR ${inArray(guestAccountLinks.osnProfileId, jsonEachIn(profileIds))})`;
 
 /**
+ * The replies a seat linked by `linkWhere` sent with the "signed in" mark
+ * (`rsvps.submitted_via_link`) on: the rows {@link clearViaLinkFor} changes,
+ * and what a dry run of a deletion-record replay counts.
+ */
+export const viaLinkRepliesWhere = (db: Db, linkWhere: SQL): SQL =>
+  sql`${and(
+    eq(rsvps.submittedViaLink, true),
+    inArray(
+      rsvps.submittedByGuestId,
+      db.select({ guestId: guestAccountLinks.guestId }).from(guestAccountLinks).where(linkWhere),
+    ),
+  )}`;
+
+/**
  * Clears the "signed in" mark (`rsvps.submitted_via_link`) on every reply a
  * seat linked by `linkWhere` sent. It reads the links, so it goes in the same
  * batch as their delete, ahead of it: after the batch no reply claims a
@@ -137,21 +151,7 @@ export const accountLinksWhere = (accountId: string, profileIds: ReadonlyArray<s
  * has no link it does not touch.
  */
 export const clearViaLinkFor = (db: Db, linkWhere: SQL) =>
-  db
-    .update(rsvps)
-    .set({ submittedViaLink: false })
-    .where(
-      and(
-        eq(rsvps.submittedViaLink, true),
-        inArray(
-          rsvps.submittedByGuestId,
-          db
-            .select({ guestId: guestAccountLinks.guestId })
-            .from(guestAccountLinks)
-            .where(linkWhere),
-        ),
-      ),
-    );
+  db.update(rsvps).set({ submittedViaLink: false }).where(viaLinkRepliesWhere(db, linkWhere));
 
 /** What a guest's removal of their links did, counts only. */
 export interface RemovedLinks {
