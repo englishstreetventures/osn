@@ -181,8 +181,9 @@ describe("secret inventory", () => {
     }
   });
 
-  test("osn-api, zap-api and cire-api keep the ARC key-id secret on both tiers once set, and need it on neither", () => {
-    // Required, an unset `dev` Environment secret would fail the dev deploy.
+  test("osn-api, zap-api and cire-api need the ARC key-id secret on both tiers", () => {
+    // osn-api refuses to boot on a deployed tier without it, and an app
+    // without it cannot check osn-api's key ids.
     const name = "OSN_ARC_KID_SECRET";
     for (const worker of ["osn-api", "zap-api", "cire-api"] as const) {
       for (const tier of TIERS) {
@@ -192,7 +193,7 @@ describe("secret inventory", () => {
           tier,
           optional: row.optional.includes(name),
           required: row.secrets.includes(name),
-        }).toEqual({ worker, tier, optional: true, required: false });
+        }).toEqual({ worker, tier, optional: false, required: true });
       }
     }
   });

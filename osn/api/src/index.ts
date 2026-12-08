@@ -164,8 +164,9 @@ export interface Env {
   CLOUDFLARE_ACCOUNT_ID?: string;
   CLOUDFLARE_EMAIL_API_TOKEN?: string;
   INTERNAL_SERVICE_SECRET?: string;
-  // Keys the MAC on osn-api's ARC key ids, held for that alone (KEY-OPTIONAL;
-  // apps check it once they hold it too). `deletionAppsConfig` reads it.
+  // Keys the MAC on osn-api's ARC key ids, held for that alone. REQUIRED in
+  // every non-local tier, at least 32 characters, never INTERNAL_SERVICE_SECRET's
+  // value; zap-api and cire-api hold the same value. `deletionAppsConfig` reads it.
   OSN_ARC_KID_SECRET?: string;
   // The operator's change-notice run (routes/change-notices.ts). Optional.
   OSN_CHANGE_NOTICE_SECRET?: string;

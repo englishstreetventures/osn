@@ -135,11 +135,11 @@ export interface Env {
   // deletes it after. Absent or shorter than 32 characters ⇒ the route
   // answers 503.
   CIRE_OPERATOR_ERASURE_SECRET?: string;
-  // The secret osn-api keys one of its ARC kid MACs with for that alone (a
-  // wrangler secret, the SAME value osn-api holds). Set ⇒ osn-api's account
-  // deletion and export calls are refused before any key fetch unless their
-  // kid carries a MAC under it. Set it here only after osn-api holds it:
-  // until then osn-api's kids carry no such MAC. Absent ⇒ no kid is checked.
+  // The secret osn-api keys its ARC kid MAC with for that alone (a wrangler
+  // secret, the SAME value osn-api holds; required on every deployed tier).
+  // Set ⇒ osn-api's account deletion and export calls are refused before any
+  // key fetch unless their kid carries a MAC under it. Absent ⇒ no kid is
+  // checked.
   OSN_ARC_KID_SECRET?: string;
   // Optional — base URL of zap-api for the vendor enquiry c2b chat bridge.
   // Absent (or combined with a missing ARC key) ⇒ vendor chat disabled (503).

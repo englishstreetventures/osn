@@ -71,6 +71,7 @@ const AUTHORIZE_UI_URL = "https://musubi.example/authorize";
 const DEV_LOGIN_SECRET = "workerd-e2e-dev-login-secret";
 // The bearer `/health/coordination` answers, as the smoke check sends it.
 const INTERNAL_SERVICE_SECRET = "workerd-e2e-internal-service-secret";
+const OSN_ARC_KID_SECRET = "workerd-e2e-osn-arc-kid-secret-0123";
 
 // Documentation addresses (RFC 5737). The Worker reads them from
 // `x-forwarded-for` under TRUSTED_PROXY_COUNT=1.
@@ -134,6 +135,7 @@ async function boot(): Promise<Miniflare> {
       TRUSTED_PROXY_COUNT: "1",
       DEV_LOGIN_SECRET,
       INTERNAL_SERVICE_SECRET,
+      OSN_ARC_KID_SECRET,
       RESEND_API_KEY: "re_workerd_e2e",
       RESEND_API_URL: RESEND_ORIGIN,
       OSN_AUTHORIZE_UI_URL: AUTHORIZE_UI_URL,
@@ -383,10 +385,7 @@ describe("osn-api on workerd, with the coordination store on its Durable Object"
     // leaves it answered, where a kid it could not verify is read every time.
     const db = await mf.getD1Database("DB");
     const pair = await generateArcKeyPair();
-    const remembered = await mintArcKid(
-      { kidSecret: undefined, serviceSecret: INTERNAL_SERVICE_SECRET },
-      Number(expiry),
-    );
+    const remembered = await mintArcKid({ kidSecret: OSN_ARC_KID_SECRET }, Number(expiry));
     await db
       .prepare(
         "INSERT INTO arc_outbound_keys (key_id, public_key_jwk, created_at, expires_at) VALUES (?, ?, 0, ?)",

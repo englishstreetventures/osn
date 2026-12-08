@@ -62,6 +62,7 @@ const deployedEnv = (osnEnv: string): Record<string, string> => ({
   OSN_SESSION_IP_PEPPER: "x".repeat(32),
   OSN_PAIRWISE_SALT: "p".repeat(32),
   INTERNAL_SERVICE_SECRET: "i".repeat(32),
+  OSN_ARC_KID_SECRET: "k".repeat(32),
   OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
 });
 

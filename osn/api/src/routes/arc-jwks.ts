@@ -102,7 +102,7 @@ const ADDRESSES_HOUR_KEY = "addresses";
 const MAX_ASK_LIFE_SECONDS = OUTBOUND_KEY_LIFE_SECONDS + 300;
 
 /** Holding no secret, as a local osn-api may. */
-const NO_KID_SECRETS: ArcKidSecrets = { kidSecret: undefined, serviceSecret: undefined };
+const NO_KID_SECRETS: ArcKidSecrets = { kidSecret: undefined };
 
 /** Zones many tenants' Workers run under, never taken as an app's own. */
 const SHARED_PLATFORM_ZONES: ReadonlySet<string> = new Set(["workers.dev", "pages.dev"]);
@@ -132,14 +132,14 @@ function appZone(
  *
  * `?kid=<kid>` asks for the one key an app needs (`@shared/osn-auth-client/arc`).
  * An ask no osn-api could have minted a kid for is answered with no key and
- * no read. A kid one of whose MACs verifies under a secret osn-api holds is
- * answered from this isolate's memory, which reads the database at most once
- * a minute for it (`lib/outbound-key-memory.ts`); a key written a moment ago
- * is read on its first ask. An app's ask for a kid osn-api verifies spends no
- * budget, so while this isolate holds the secret value a key was minted
- * under, nothing a sender makes an app ask for can refuse the asks for it. A
- * kid osn-api cannot verify (a made-up one, or one minted under a secret
- * value this isolate does not hold, during a rotation) is answered from
+ * no read. A kid whose MAC verifies under osn-api's kid secret is answered
+ * from this isolate's memory, which reads the database at most once a minute
+ * for it (`lib/outbound-key-memory.ts`); a key written a moment ago is read
+ * on its first ask. An app's ask for a kid osn-api verifies spends no budget,
+ * so while this isolate holds the secret value a key was minted under,
+ * nothing a sender makes an app ask for can refuse the asks for it. A kid
+ * osn-api cannot verify (a made-up one, or one minted under a secret value
+ * this isolate does not hold, during a rotation) is answered from
  * memory when its key is held, and otherwise read under a minute budget of
  * its own per address or app zone, which the native binding counts in each
  * Cloudflare location; a key that read finds is held, an absence never. A

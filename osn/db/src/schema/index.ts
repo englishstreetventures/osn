@@ -906,8 +906,8 @@ export const arcOutboundKeys = sqliteTable(
   "arc_outbound_keys",
   {
     /**
-     * The key id, `<uuid>.<expiry>` and one or two MACs
-     * (`@shared/crypto/arc-kid`), as the token header carries it.
+     * The key id, `<uuid>.<expiry>` and, when osn-api holds a kid secret,
+     * its MAC (`@shared/crypto/arc-kid`), as the token header carries it.
      */
     keyId: text("key_id").primaryKey(),
     /** The public key, as a JWK JSON string. */

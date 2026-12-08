@@ -102,6 +102,7 @@ describe("buildAppDeps OSN_ORIGIN non-local guard", () => {
           OSN_SESSION_IP_PEPPER: "x".repeat(32),
           OSN_PAIRWISE_SALT: "p".repeat(32),
           INTERNAL_SERVICE_SECRET: "i".repeat(32),
+          OSN_ARC_KID_SECRET: "k".repeat(32),
           OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
         },
         nonLocalParts(),
@@ -127,6 +128,7 @@ describe("buildAppDeps TOTP-encryption-key non-local guard", () => {
     OSN_SESSION_IP_PEPPER: "x".repeat(32),
     OSN_PAIRWISE_SALT: "p".repeat(32),
     INTERNAL_SERVICE_SECRET: "i".repeat(32),
+    OSN_ARC_KID_SECRET: "k".repeat(32),
   });
 
   it("throws in non-local when OSN_TOTP_ENCRYPTION_KEY is absent", async () => {
@@ -288,6 +290,7 @@ describe("handler.fetch without the COORDINATION binding", () => {
     OSN_SESSION_IP_PEPPER: "x".repeat(32),
     OSN_PAIRWISE_SALT: "p".repeat(32),
     INTERNAL_SERVICE_SECRET: "i".repeat(32),
+    OSN_ARC_KID_SECRET: "k".repeat(32),
     OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
     CLOUDFLARE_ACCOUNT_ID: "acct",
     CLOUDFLARE_EMAIL_API_TOKEN: "tok",
@@ -332,6 +335,7 @@ describe("buildAll email fail-closed + degraded opt-in (non-local)", () => {
       OSN_SESSION_IP_PEPPER: "x".repeat(32),
       OSN_PAIRWISE_SALT: "p".repeat(32),
       INTERNAL_SERVICE_SECRET: "i".repeat(32),
+      OSN_ARC_KID_SECRET: "k".repeat(32),
       OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
       COORDINATION: createFakeNamespace().ns,
       ...userTierBindings(),
@@ -357,6 +361,51 @@ describe("buildAll email fail-closed + degraded opt-in (non-local)", () => {
     const json = (await res.json()) as { status: string; service: string };
     expect(json.status).toBe("ok");
     expect(json.service).toBe("osn-auth");
+  });
+});
+
+// Every app refuses osn-api's ARC calls whose key id carries no MAC under the
+// kid secret, so a deployed tier without a usable one refuses to serve at all.
+describe("handler.fetch without a usable OSN_ARC_KID_SECRET", () => {
+  const kidEnv = (kidSecret: string | undefined): Env =>
+    ({
+      OSN_ENV: "production",
+      DB: {} as Env["DB"],
+      OSN_ISSUER_URL: "https://api.osn.test",
+      OSN_CORS_ORIGIN: "https://app.osn.test",
+      OSN_ORIGIN: "https://app.osn.test",
+      OSN_RP_ID: "osn.test",
+      OSN_JWT_PRIVATE_KEY: privB64,
+      OSN_JWT_PUBLIC_KEY: pubB64,
+      OSN_SESSION_IP_PEPPER: "x".repeat(32),
+      OSN_PAIRWISE_SALT: "p".repeat(32),
+      INTERNAL_SERVICE_SECRET: "i".repeat(32),
+      OSN_ARC_KID_SECRET: kidSecret,
+      OSN_TOTP_ENCRYPTION_KEY: Buffer.from("t".repeat(32)).toString("base64"),
+      CLOUDFLARE_ACCOUNT_ID: "acct",
+      CLOUDFLARE_EMAIL_API_TOKEN: "tok",
+      COORDINATION: createFakeNamespace().ns,
+      ...userTierBindings(),
+    }) as Env;
+
+  it.each([
+    ["unset", undefined, /OSN_ARC_KID_SECRET must be set to at least 32 characters/],
+    ["31 characters", "k".repeat(31), /OSN_ARC_KID_SECRET must be set to at least 32 characters/],
+    ["INTERNAL_SERVICE_SECRET's value", "i".repeat(32), /must not equal INTERNAL_SERVICE_SECRET/],
+  ])("answers 503 when it is %s, never naming the value", async (_case, kidSecret, message) => {
+    const res = await handler.fetch(new Request("https://api.osn.test/"), kidEnv(kidSecret));
+    expect(res.status).toBe(503);
+    const json = (await res.json()) as { error: string };
+    expect(json.error).toMatch(/^Worker misconfigured: /);
+    expect(json.error).toMatch(message);
+    // Neither the kid secret's value nor the service secret's.
+    expect(json.error).not.toContain("k".repeat(31));
+    expect(json.error).not.toContain("i".repeat(32));
+  });
+
+  it("boots with a kid secret of 32 characters of its own", async () => {
+    const res = await handler.fetch(new Request("https://api.osn.test/"), kidEnv("k".repeat(32)));
+    expect(res.status).toBe(200);
   });
 });
 
