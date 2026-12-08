@@ -15,7 +15,7 @@ export const BILLING_API_METRICS = {
   cronSteps: "musubi.billing_api.cron.steps",
 } as const;
 
-/** The methods `BillingService` exposes over the binding. */
+/** The methods `BillingService` exposes over the binding; `BillingErasure` exposes `forget` alone. */
 export type BindingMethod = "check" | "status" | "checkout" | "portal" | "catalogue" | "forget";
 
 /** Why a call over the binding answered `ok: false`. */

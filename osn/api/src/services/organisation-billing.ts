@@ -1,0 +1,314 @@
+/**
+ * Erasing a deleted organisation's billing.
+ *
+ * The billing Worker (`musubi/billing-api`) keeps an organisation's Stripe
+ * customer and its billing rows under the customer reference
+ * `<issuer origin>:<organisation id>`, the one cire-api builds from the same
+ * `OSN_ISSUER_URL`. Its `forget(ref)` deletes both, and answers
+ * `{ ok: true, forgotten }` (`forgotten` false when it held nothing, as a
+ * repeat finds) or `{ ok: false, error }`.
+ *
+ * Every statement that deletes an organisation runs with
+ * {@link queueBillingForgets} in the same batch, so an organisation is gone
+ * only with a row in `organisation_billing_forgets`.
+ * {@link drainOrganisationBilling} calls `forget` for queued rows whose
+ * organisation no longer exists and deletes a row only when the Worker
+ * answers `ok: true`: a row it answers anything else for, or that fails or
+ * times out, stays, stamped, for the next pass. The routes that delete run it
+ * for their own organisation at once, in the background; the cron and the Bun
+ * server's sweep run it for every row, a pass at a time.
+ *
+ * osn-api reaches the Worker over the `BILLING` service binding, bound to its
+ * forget-only `BillingErasure` entrypoint. OSN, the system, does not import
+ * Musubi's Worker: {@link OrganisationBillingBinding} is the one method it
+ * calls, and every answer is decoded here.
+ *
+ * Spans: `org.billing.drain`, `org.billing.forget`. Metric:
+ * `osn.org.billing.forgets` by outcome. Logs carry counts and the Worker's
+ * error tag, never an organisation id or a reference.
+ */
+
+import { organisationBillingForgets, organisations } from "@osn/db/schema";
+import { Db, type DbService } from "@osn/db/service";
+import { commitBatch, jsonEachIn } from "@shared/db-utils";
+import { and, asc, eq, inArray, notExists, sql, type SQL } from "drizzle-orm";
+import { Duration, Effect, Schema } from "effect";
+
+import { bound } from "../lib/bound";
+import {
+  metricOrgBillingForgets,
+  type OrgBillingForgetOutcome,
+  safeErrorSummary,
+} from "../metrics";
+
+/**
+ * The Worker's answer to `forget`, as `musubi/billing-api/src/service.ts`
+ * states it. An RPC answer is untyped at run time, so the drain decodes it
+ * all the same before it reads a field.
+ */
+export type ForgetReply =
+  | { readonly ok: true; readonly forgotten: boolean }
+  | { readonly ok: false; readonly error: string };
+
+/** The Worker's `forget`, as osn-api calls it over the binding. */
+export interface OrganisationBillingBinding {
+  forget(ref: string): Promise<ForgetReply>;
+}
+
+/** How this tier reaches the billing Worker. */
+export interface OrganisationBillingConfig {
+  /** The `BILLING` binding, or the local stand-in; null when neither is there. */
+  readonly binding: OrganisationBillingBinding | null;
+  /** The origin of `OSN_ISSUER_URL`; null when it is unset or not an http(s) URL. */
+  readonly issuerOrigin: string | null;
+  /** A deployed tier (`OSN_ENV` set and not `local`), where a missing binding is logged as an error. */
+  readonly deployed: boolean;
+  /** How long one `forget` may take before it counts as failed. */
+  readonly timeoutMs: number;
+}
+
+/** {@link OrganisationBillingConfig.timeoutMs} on every tier. */
+const FORGET_TIMEOUT_MS = 10_000;
+
+/**
+ * Most rows one pass sends. Each call is one of the 32 Worker invocations a
+ * request may make over service bindings, and the cron's fan-out already
+ * makes some; the D1 cost is one read and one batch whatever the count.
+ */
+export const FORGETS_PER_PASS = 8;
+
+/** Calls in flight at once. */
+const CONCURRENCY = 4;
+
+/** No binding and no issuer: nothing is ever called. What a test or a caller with no billing passes. */
+export const NO_ORGANISATION_BILLING: OrganisationBillingConfig = {
+  binding: null,
+  issuerOrigin: null,
+  deployed: false,
+  timeoutMs: FORGET_TIMEOUT_MS,
+};
+
+/** The variables {@link organisationBillingConfig} reads. */
+export interface OrganisationBillingEnv {
+  readonly OSN_ENV?: string;
+  readonly OSN_ISSUER_URL?: string;
+}
+
+/**
+ * This tier's billing settings. The issuer is `OSN_ISSUER_URL` as given, with
+ * no default on any tier: a reference built from a default would name no
+ * customer the Worker holds, which it answers `forgotten: false`, and the row
+ * would go with the customer still there.
+ */
+export function organisationBillingConfig(
+  env: OrganisationBillingEnv,
+  binding: OrganisationBillingBinding | null,
+): OrganisationBillingConfig {
+  return {
+    binding,
+    issuerOrigin: issuerOriginOf(env.OSN_ISSUER_URL),
+    deployed: !!env.OSN_ENV && env.OSN_ENV !== "local",
+    timeoutMs: FORGET_TIMEOUT_MS,
+  };
+}
+
+/** The origin of an http(s) issuer URL, or null. */
+function issuerOriginOf(issuer: string | undefined): string | null {
+  if (issuer === undefined || !URL.canParse(issuer)) return null;
+  const url = new URL(issuer);
+  return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
+}
+
+/** The Worker's customer reference for an organisation: `<issuer origin>:<organisation id>`. */
+export const billingRef = (issuerOrigin: string, orgId: string): string =>
+  `${issuerOrigin}:${orgId}`;
+
+// ---------------------------------------------------------------------------
+// The queue
+// ---------------------------------------------------------------------------
+
+/**
+ * The statement that queues the billing forget of every organisation `which`
+ * selects. The deleting batch runs it just before the statement that deletes
+ * those organisations, on the same condition, so it names exactly the
+ * organisations that go. A row already queued stays as it is.
+ */
+export const queueBillingForgets = (db: DbService["db"], which: SQL | undefined, nowSec: number) =>
+  db
+    .insert(organisationBillingForgets)
+    .select(
+      db
+        .select({
+          organisationId: sql<string>`${organisations.id}`.as("organisation_id"),
+          queuedAt: bound(nowSec, organisationBillingForgets.queuedAt),
+          failedAt: bound(null, organisationBillingForgets.failedAt),
+        })
+        .from(organisations)
+        .where(which),
+    )
+    .onConflictDoNothing();
+
+// ---------------------------------------------------------------------------
+// The drain
+// ---------------------------------------------------------------------------
+
+/** The Worker's error tag: a short token, logged, never free text. */
+const ErrorTag = Schema.String.check(Schema.isPattern(/^[a-z_]{1,40}$/));
+
+const ForgetAnswer = Schema.Union([
+  Schema.Struct({ ok: Schema.Literal(true), forgotten: Schema.Boolean }),
+  Schema.Struct({ ok: Schema.Literal(false), error: ErrorTag }),
+]);
+
+/** One row's call, and what came of it. */
+interface Sent {
+  readonly orgId: string;
+  readonly outcome: Exclude<OrgBillingForgetOutcome, "not_configured">;
+}
+
+/** What one pass did: rows it called for, rows it deleted, rows it left. */
+export interface DrainResult {
+  readonly called: number;
+  readonly cleared: number;
+  readonly kept: number;
+}
+
+const NOTHING: DrainResult = { called: 0, cleared: 0, kept: 0 };
+
+/** One `forget`, bounded; never fails. */
+const forgetOne = (
+  binding: OrganisationBillingBinding,
+  issuerOrigin: string,
+  timeoutMs: number,
+  row: { readonly orgId: string; readonly queuedAt: number },
+  nowSec: number,
+): Effect.Effect<Sent> => {
+  const ageHours = Math.max(0, Math.floor((nowSec - row.queuedAt) / 3_600));
+  return Effect.tryPromise({
+    try: () => binding.forget(billingRef(issuerOrigin, row.orgId)),
+    catch: (cause) => cause,
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: Duration.millis(timeoutMs),
+      orElse: () => Effect.fail(new Error("forget timed out")),
+    }),
+    Effect.flatMap((raw) => Schema.decodeUnknownEffect(ForgetAnswer)(raw)),
+    Effect.matchEffect({
+      onFailure: (cause) =>
+        Effect.logWarning("org.billing forget failed", {
+          outcome: "failed",
+          age_hours: ageHours,
+          ...safeErrorSummary(cause),
+        }).pipe(Effect.as<Sent>({ orgId: row.orgId, outcome: "failed" })),
+      onSuccess: (answer) => {
+        if (answer.ok) {
+          return Effect.succeed<Sent>({
+            orgId: row.orgId,
+            outcome: answer.forgotten ? "forgotten" : "none_held",
+          });
+        }
+        if (answer.error === "unavailable") {
+          return Effect.logWarning("org.billing forget failed", {
+            outcome: "unavailable",
+            error: answer.error,
+            age_hours: ageHours,
+          }).pipe(Effect.as<Sent>({ orgId: row.orgId, outcome: "unavailable" }));
+        }
+        return Effect.logError("org.billing forget refused", {
+          outcome: "refused",
+          error: answer.error,
+          age_hours: ageHours,
+        }).pipe(Effect.as<Sent>({ orgId: row.orgId, outcome: "refused" }));
+      },
+    }),
+    Effect.tap(({ outcome }) => Effect.sync(() => metricOrgBillingForgets(outcome, 1))),
+    Effect.withSpan("org.billing.forget"),
+  );
+};
+
+/**
+ * One pass over the queue: up to {@link FORGETS_PER_PASS} rows whose
+ * organisation no longer exists (`only`: that organisation's row alone),
+ * never-failed first, then the least recently failed. Calls `forget` for each,
+ * {@link CONCURRENCY} at once, then in one batch deletes the rows the Worker
+ * answered `ok: true` for and stamps `failed_at` on the rest. With no binding
+ * or no issuer it calls nothing and every row stays. Never fails: an error is
+ * logged and the rows stay.
+ */
+export const drainOrganisationBilling = (
+  config: OrganisationBillingConfig,
+  options: { readonly nowSec?: number; readonly only?: string } = {},
+): Effect.Effect<DrainResult, never, Db> =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const nowSec = options.nowSec ?? Math.floor(Date.now() / 1_000);
+    const q = organisationBillingForgets;
+    const rows = yield* Effect.tryPromise(() =>
+      db
+        .select({ orgId: q.organisationId, queuedAt: q.queuedAt })
+        .from(q)
+        .where(
+          and(
+            options.only === undefined ? undefined : eq(q.organisationId, options.only),
+            notExists(
+              db
+                .select({ one: sql`1` })
+                .from(organisations)
+                .where(eq(organisations.id, q.organisationId)),
+            ),
+          ),
+        )
+        // SQLite sorts NULL first: never-failed rows, then the least recently failed.
+        .orderBy(asc(q.failedAt), asc(q.queuedAt))
+        .limit(FORGETS_PER_PASS),
+    );
+    if (rows.length === 0) return NOTHING;
+
+    const { binding, issuerOrigin } = config;
+    if (binding === null || issuerOrigin === null) {
+      metricOrgBillingForgets("not_configured", rows.length);
+      if (binding !== null || config.deployed) {
+        yield* Effect.logError("org.billing forget not configured", {
+          reason: binding === null ? "no_binding" : "no_issuer",
+          waiting: rows.length,
+        });
+      }
+      return { called: 0, cleared: 0, kept: rows.length };
+    }
+
+    const sent = yield* Effect.forEach(
+      rows,
+      (row) => forgetOne(binding, issuerOrigin, config.timeoutMs, row, nowSec),
+      { concurrency: CONCURRENCY },
+    );
+    const cleared = sent.filter((s) => s.outcome === "forgotten" || s.outcome === "none_held");
+    const kept = sent.filter((s) => s.outcome !== "forgotten" && s.outcome !== "none_held");
+    yield* Effect.tryPromise(() =>
+      commitBatch(db, [
+        ...(cleared.length > 0
+          ? [db.delete(q).where(inArray(q.organisationId, jsonEachIn(cleared.map((s) => s.orgId))))]
+          : []),
+        ...(kept.length > 0
+          ? [
+              db
+                .update(q)
+                .set({ failedAt: nowSec })
+                .where(inArray(q.organisationId, jsonEachIn(kept.map((s) => s.orgId)))),
+            ]
+          : []),
+      ]),
+    );
+    return { called: sent.length, cleared: cleared.length, kept: kept.length };
+  }).pipe(
+    Effect.catch((cause) =>
+      Effect.logError("org.billing drain failed", safeErrorSummary(cause)).pipe(Effect.as(NOTHING)),
+    ),
+    Effect.tap((result) =>
+      Effect.annotateCurrentSpan({
+        called: result.called,
+        cleared: result.cleared,
+        kept: result.kept,
+      }),
+    ),
+    Effect.withSpan("org.billing.drain"),
+  );

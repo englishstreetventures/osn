@@ -96,7 +96,9 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         optional: ["CIRE_INTERNAL_REVOKE_SECRET", "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS"],
         // RESEND_API_URL and OSN_EMAIL_VERIFICATION_EMULATOR_URL point osn-api at
         // local stand-ins; it refuses to boot with either outside a local stack.
-        forbidden: ["OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
+        // BILLING_HTTP_URL: the billing stand-in, read by the Bun dev server
+        // alone; the Worker reaches billing over its `BILLING` binding.
+        forbidden: ["BILLING_HTTP_URL", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
       },
       production: {
         scriptName: "osn-api-production",
@@ -129,7 +131,12 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "OSN_DELETION_REPLAY_SECRET",
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
-        forbidden: ["DEV_LOGIN_SECRET", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
+        forbidden: [
+          "BILLING_HTTP_URL",
+          "DEV_LOGIN_SECRET",
+          "OSN_EMAIL_VERIFICATION_EMULATOR_URL",
+          "RESEND_API_URL",
+        ],
       },
     },
   },

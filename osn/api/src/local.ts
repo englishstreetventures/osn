@@ -10,6 +10,7 @@ import { createApp, type App } from "./app";
 import { buildAppDeps, type BuiltDeps, SERVICE_NAME } from "./build-deps";
 import { createInMemoryCoordination } from "./lib/coordination/memory";
 import { selectEmailLayer } from "./lib/email-layer";
+import { localBillingBinding } from "./lib/local-billing";
 import { keepSentClientAddress, type RequestAddress } from "./lib/local-client-address";
 import { DELETION_SWEEP_DEFAULT_MAX_JOBS, deletionSweepMaxJobs } from "./services/account-erasure";
 import { frontendOrigin } from "./services/auth/helpers";
@@ -80,6 +81,10 @@ export async function buildAppDeps_Bun(): Promise<
     // this process and go with it, where the replay reads them too.
     deletionRecords: r2DeletionRecordStore(bucket),
     deletionRecordBucket: bucket,
+    // The billing Worker's stand-in, over HTTP, when `BILLING_HTTP_URL` names
+    // one on this machine (the E2E stack); unset, nothing is forgotten and a
+    // deleted organisation's billing forget stays queued.
+    billing: localBillingBinding(env),
   });
   // A local stack may send its own change notices: the E2E stack names a
   // registry file of its own, since the one osn-api ships holds only notices
@@ -157,7 +162,8 @@ export function startBunServer(
     ),
   );
 
-  // Fan-out retry, hard-delete, OIDC code, rotated-session and retention sweeper.
+  // Fan-out retry, hard-delete, billing forget, OIDC code, rotated-session and
+  // retention sweeper.
   // Single-instance — a multi-instance deploy would need a lock; for now the
   // fixed 6-hour cadence + idempotent per-row writes keep multi-instance safe
   // enough that a stray double-pass is a non-event. (The Workers entry runs the
@@ -189,6 +195,7 @@ export function startBunServer(
           built.deps.deletionApps,
           maxJobs === "invalid" ? DELETION_SWEEP_DEFAULT_MAX_JOBS : maxJobs,
           notices,
+          built.deps.organisationBilling,
         ),
       )
       .catch(() => undefined)

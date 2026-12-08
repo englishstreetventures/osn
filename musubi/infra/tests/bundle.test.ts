@@ -129,13 +129,17 @@ describe("the billing Worker's bundle", () => {
     bundle = await buildBillingBundle();
   });
 
-  test("KB3: bundled offline as the stack declares it, its main module exports BillingService and a default handler, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
+  test("KB3: bundled offline as the stack declares it, its main module exports BillingService, BillingErasure and a default handler, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
     const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
-    // Products bind `{ entrypoint: "BillingService" }`; Cloudflare refuses a
-    // binding to an entrypoint the Worker does not export.
+    // Products bind `{ entrypoint: "BillingService" }` and osn-api
+    // `{ entrypoint: "BillingErasure" }`. Cloudflare accepts a binding to an
+    // entrypoint the Worker does not export, and every call through it then
+    // fails, so this is what catches a lost export.
     const [entry] = bundle.files;
     const exported = new Bun.Transpiler({ loader: "js" }).scan(textOf(entry.content)).exports;
-    expect(exported).toEqual(expect.arrayContaining(["BillingService", "default"]));
+    expect(exported).toEqual(
+      expect.arrayContaining(["BillingService", "BillingErasure", "default"]),
+    );
     expect(
       modules
         .filter((file) => textOf(file.content).includes("bun:sqlite"))

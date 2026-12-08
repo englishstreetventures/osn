@@ -30,6 +30,11 @@ import { runExpiredAuthCodeSweep } from "./services/auth/oidc";
 import { rotatedSweepMaxChunks, runRotatedSessionSweep } from "./services/auth/tokens";
 import { deletionAppsConfig, type DeletionAppsConfig } from "./services/deletion-apps";
 import {
+  drainOrganisationBilling,
+  organisationBillingConfig,
+  type OrganisationBillingBinding,
+} from "./services/organisation-billing";
+import {
   runEmailChangeSweep,
   runHandleHoldSweep,
   runSecurityEventSweep,
@@ -67,6 +72,10 @@ export interface Env {
   // cancel and each profile deletion is recorded here before it is written, so
   // a D1 restore cannot lose it. Absent ⇒ those requests answer 503.
   DELETION_RECORDS?: R2Bucket;
+  // The billing Worker's forget-only `BillingErasure` entrypoint (service
+  // binding). A deleted organisation's billing is forgotten through it.
+  // Absent ⇒ every queued forget waits, logged as an error on a deployed tier.
+  BILLING?: OrganisationBillingBinding;
   // Cloudflare Workers native Rate Limiting bindings. Declared as
   // `[[ratelimits]]` blocks in wrangler.toml (one per 60s budget tier), mirrored
   // into every named env. Present ONLY on the Workers runtime; when present the
@@ -266,6 +275,7 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
+    billing: env.BILLING ?? null,
   });
 
   const { appRuntime, deletionApps } = built.deps;
@@ -507,6 +517,10 @@ export const handler: OsnWorkerHandler = {
       appUrl: frontendOrigin({ authorizeUiUrl: env.OSN_AUTHORIZE_UI_URL, origin: appOrigins(env) }),
       instanceName: INSTANCE_NAME,
     };
+    // Then the billing forget of every organisation a deletion queued, the
+    // hard delete's just now among them: a pass of the queue, after the hard
+    // delete in the same chain, waiting on the same stop.
+    const billing = organisationBillingConfig(env, env.BILLING ?? null);
     ctx.waitUntil(
       stopped.then((stop) =>
         stop
@@ -516,6 +530,7 @@ export const handler: OsnWorkerHandler = {
                 Effect.catch((err) =>
                   Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
                 ),
+                Effect.andThen(drainOrganisationBilling(billing)),
                 Effect.provide(hardDeleteLayer),
               ),
             ),

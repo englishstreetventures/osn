@@ -1,7 +1,8 @@
 /**
  * The Worker's handlers: `fetch` serves the Stripe webhook and nothing else,
  * `scheduled` runs the cron. The calls products make go through
- * `BillingService` in `entry.ts`, over the same per-isolate billing instance.
+ * `BillingService` in `entry.ts`, and osn-api's `forget` through
+ * `BillingErasure` there, each over the same per-isolate billing instance.
  *
  * Kept apart from `entry.ts`, which imports `cloudflare:workers` and so loads
  * only on workerd; tests import this file.

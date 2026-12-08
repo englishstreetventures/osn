@@ -10,6 +10,7 @@ import { bound } from "../lib/bound";
 import { handleArms, type HeldHandleDigest } from "../lib/handle-hold";
 import { withOrgMemberOp, withOrgOp } from "../metrics";
 import { isReservedHandle } from "./auth/constants";
+import { queueBillingForgets } from "./organisation-billing";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
 
 // ---------------------------------------------------------------------------
@@ -107,8 +108,11 @@ export type DeclineOwnershipResult =
       readonly newOwnerEmail: string | null;
       readonly declineUntil: number;
     }
-  /** No other member from another account: the organisation and its memberships are gone. */
-  | { readonly outcome: "deleted" }
+  /**
+   * No other member from another account: the organisation and its
+   * memberships are gone, and its billing forget is queued.
+   */
+  | { readonly outcome: "deleted"; readonly orgId: string }
   /** The caller does not own it. */
   | { readonly outcome: "not_owner" }
   /** The caller owns it, but not by succession inside the last 30 days. */
@@ -435,22 +439,26 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
       // Members then the org row (FK order), each only while the caller still
       // owns it: an owner can change since the read above (a decline, or the
       // hard delete of the owner's account), and the new owner's organisation
-      // is not this caller's to delete. Atomic batch on D1, sequential on
-      // bun:sqlite.
+      // is not this caller's to delete. Its billing forget is queued on the
+      // delete's own condition, just before it, so the organisation goes only
+      // with the forget queued. Atomic batch on D1, sequential on bun:sqlite.
       const dropMembers = db
         .delete(organisationMembers)
         .where(and(eq(organisationMembers.organisationId, orgId), ownerOf(db, orgId, callerId)));
+      const deleting = and(eq(organisations.id, orgId), eq(organisations.ownerId, callerId));
+      const queueForget = queueBillingForgets(db, deleting, Math.floor(Date.now() / 1_000));
       const dropOrganisation = db
         .delete(organisations)
-        .where(and(eq(organisations.id, orgId), eq(organisations.ownerId, callerId)))
+        .where(deleting)
         .returning({ id: organisations.id });
       const gone = yield* Effect.tryPromise({
         try: async () => {
           if (canBatch(db)) {
-            const [, dropped] = await db.batch([dropMembers, dropOrganisation]);
+            const [, , dropped] = await db.batch([dropMembers, queueForget, dropOrganisation]);
             return dropped;
           }
           await dropMembers;
+          await queueForget;
           return await dropOrganisation;
         },
         catch: (cause) => new DatabaseError({ cause }),
@@ -536,8 +544,9 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
    * by the hard delete's order (the longest-standing admin from another
    * account, else the longest-standing member from another account, made
    * admin), receives it and may decline it in turn; with no such member, its
-   * memberships and the organisation go. The caller's other profiles are never
-   * chosen. A refusal writes nothing.
+   * memberships and the organisation go, and its billing forget is queued
+   * (`services/organisation-billing.ts`). The caller's other profiles are
+   * never chosen. A refusal writes nothing.
    *
    * The caller's membership goes in the same batch as the change of owner, as
    * at the hard delete, so a stale read of the owner can grant or change
@@ -574,6 +583,13 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           .where(held),
       );
       const next = successorRow("profile_id", organisations.id, accountId);
+      // The organisation is still the caller's within the window: what
+      // statement 4 deletes, once statement 3 has passed it on or not.
+      const declining = and(
+        eq(organisations.id, orgId),
+        eq(organisations.ownerId, callerId),
+        gt(organisations.ownerInheritedAt, cutoff),
+      );
 
       const statements = [
         // 1. The caller leaves. First: once the owner moves, nothing below
@@ -612,20 +628,13 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
             ),
           )
           .returning({ ownerId: organisations.ownerId }),
-        // 4. No one to pass it to: its memberships, then it.
+        // 4. No one to pass it to: its memberships, its billing forget
+        //    queued on the delete's own condition, then it.
         db
           .delete(organisationMembers)
           .where(and(eq(organisationMembers.organisationId, orgId), stillHeld)),
-        db
-          .delete(organisations)
-          .where(
-            and(
-              eq(organisations.id, orgId),
-              eq(organisations.ownerId, callerId),
-              gt(organisations.ownerInheritedAt, cutoff),
-            ),
-          )
-          .returning({ id: organisations.id }),
+        queueBillingForgets(db, declining, nowSec),
+        db.delete(organisations).where(declining).returning({ id: organisations.id }),
         // 5. Who owns it now, and their address: the next owner's when it
         //    passed, for the notice; the reason for a refusal when nothing
         //    above wrote; no row when it is gone.
@@ -638,18 +647,20 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           .limit(1),
       ] as const;
 
-      const [leave, promote, transfer, dropMemberships, dropOrganisation, ownerNow] = statements;
+      const [leave, promote, transfer, dropMemberships, queueForget, dropOrganisation, ownerNow] =
+        statements;
       const { passed, deleted, after } = yield* Effect.tryPromise({
         // One batch on D1; one statement at a time on bun:sqlite, each guarded
         // on its own. Either way the transfer's and the delete's RETURNING
         // rows come back.
         try: async () => {
           if (canBatch(db)) {
-            const [, , moved, , gone, owner] = await db.batch([
+            const [, , moved, , , gone, owner] = await db.batch([
               leave,
               promote,
               transfer,
               dropMemberships,
+              queueForget,
               dropOrganisation,
               ownerNow,
             ]);
@@ -659,6 +670,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           await promote;
           const moved = await transfer;
           await dropMemberships;
+          await queueForget;
           const gone = await dropOrganisation;
           const owner = await ownerNow;
           return { passed: moved, deleted: gone, after: owner };
@@ -675,7 +687,7 @@ export function createOrganisationService({ heldHandleDigest }: OrganisationServ
           declineUntil: nowSec + OWNERSHIP_DECLINE_WINDOW_SECONDS,
         } as const;
       }
-      if (deleted.length > 0) return { outcome: "deleted" } as const;
+      if (deleted.length > 0) return { outcome: "deleted", orgId } as const;
       // Neither: the owner or the window changed since the read. Refused as a
       // fresh request would be.
       if (!ownerAfter) return { outcome: "not_found" } as const;

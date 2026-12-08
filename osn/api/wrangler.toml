@@ -382,6 +382,16 @@ database_id = "767a9ac1-129b-4efa-9fcf-f68ed7a48c38"
 binding = "DELETION_RECORDS"
 bucket_name = "osn-deletion-records"
 
+# The billing Worker's `BillingErasure` entrypoint, `forget` alone: a deleted
+# organisation's billing is erased through it
+# (src/services/organisation-billing.ts). The musubi stack binds the same
+# entrypoint of the billing Worker it declares. Production's only: the
+# top-level block binds none, and a forget under `wrangler dev` stays queued.
+[[env.production.services]]
+binding = "BILLING"
+service = "billing-api-production"
+entrypoint = "BillingErasure"
+
 # Native rate-limit bindings mirrored into production (named envs don't inherit).
 # A change to one takes effect with the musubi stack's next production release.
 [[env.production.ratelimits]]

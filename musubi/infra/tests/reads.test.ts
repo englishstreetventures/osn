@@ -17,6 +17,8 @@ const READ = /\benv\??\.([A-Z][A-Z0-9_]*)\b|\benv\[\s*["']([A-Z][A-Z0-9_]*)["']\
  * each with why, checked at the read site.
  */
 const UNSET_ON_DEV: Readonly<Record<string, string>> = {
+  BILLING_HTTP_URL:
+    "the billing stand-in's origin, read only by src/local.ts, the Bun dev server (lib/local-billing.ts); the Worker binds BILLING instead, and the inventory forbids it on dev",
   CLOUDFLARE_ACCOUNT_ID:
     "the Cloudflare Email Service fallback (lib/email-layer.ts); Resend is the transport whenever RESEND_API_KEY is set, and it is required",
   CLOUDFLARE_EMAIL_API_TOKEN: "the same Cloudflare Email Service fallback",

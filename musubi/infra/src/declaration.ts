@@ -2,6 +2,7 @@ import { join } from "node:path";
 
 import {
   adoptedBucketOf,
+  BILLING_ERASURE,
   adoptedWorkerOf,
   declaredDomains,
   deletionRecordsBucket,
@@ -23,6 +24,7 @@ import {
   type ResourceKinds,
   type RetainedBucketInput,
   type RetainedD1Input,
+  type ServiceTarget,
   type SiteMode,
   type SiteSurface,
   type SiteWorkerInput,
@@ -33,6 +35,8 @@ import {
 export type BindingDescription =
   | { readonly kind: "d1" }
   | { readonly kind: "r2" }
+  /** An entrypoint of another Worker this stack declares, bound to the resource itself. */
+  | { readonly kind: "service"; readonly target: ServiceTarget }
   /** A Durable Object namespace whose class the Worker itself exports. */
   | { readonly kind: "durable-object"; readonly className: string }
   | {
@@ -232,8 +236,9 @@ export function deletionAppVars(hosts: StageHosts): DeletionAppVars {
 
 /**
  * Each musubi API Worker's logical id, the dev one, which keys its state row
- * on every stage. `BillingApi` is also the id a product's service binding
- * names in this stack (`BILLING_SERVICE`).
+ * on every stage. `BillingApi` is also the id a service binding names in this
+ * stack: a product's, from another stack (`BILLING_SERVICE`), and osn-api's,
+ * from this one (`BILLING_ERASURE`).
  */
 export const API_LOGICAL_IDS = {
   osn_api: "OsnApi",
@@ -331,6 +336,9 @@ export function musubiProductionApis(input: {
         // The class Wrangler made under migration tag v1; the first Alchemy
         // upload reuses it because the binding keeps its name.
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
+        // The billing Worker's `forget` alone: a deleted organisation's
+        // billing is erased through it (osn/api/src/services/organisation-billing.ts).
+        BILLING: { kind: "service", target: BILLING_ERASURE },
         ...Object.fromEntries(
           PRODUCTION_RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
@@ -364,7 +372,8 @@ export function musubiProductionApis(input: {
       worker: "billing-api",
       name: "billing-api-production",
       stage: "production",
-      // Exports the handler and `BillingService`, the entrypoint products bind.
+      // Exports the handler, `BillingService`, the entrypoint products bind,
+      // and `BillingErasure`, the one osn-api binds.
       main: "../billing-api/src/entry.ts",
       bundle: true,
       assets: null,
@@ -586,6 +595,9 @@ export function musubiDeclaration(input: {
         // declares a class this Worker hosts SQLite-backed, the one storage
         // backend Workers Free allows. osn-api answers 503 without it.
         COORDINATION: { kind: "durable-object", className: "CoordinationStore" },
+        // The billing Worker's `forget` alone: a deleted organisation's
+        // billing is erased through it (osn/api/src/services/organisation-billing.ts).
+        BILLING: { kind: "service", target: BILLING_ERASURE },
         ...Object.fromEntries(
           RATE_LIMITS.map((limit): [string, BindingDescription] => [
             limit.name,
@@ -621,7 +633,8 @@ export function musubiDeclaration(input: {
         stage,
       ),
       stage,
-      // Exports the handler and `BillingService`, the entrypoint products bind.
+      // Exports the handler, `BillingService`, the entrypoint products bind,
+      // and `BillingErasure`, the one osn-api binds.
       main: "../billing-api/src/entry.ts",
       bundle: true,
       assets: null,

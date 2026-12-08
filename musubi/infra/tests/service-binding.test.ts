@@ -4,8 +4,12 @@
 // its script name at plan time from the musubi stack's state. These evaluate
 // both sides offline and resolve the reference against a state holding what
 // the musubi stack's deploy records.
+//
+// osn-api reaches it too, from inside the musubi stack: its binding is made
+// from the billing Worker resource itself, which needs no state, so a fresh
+// stage of the musubi stack plans.
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { BILLING_SERVICE, serviceBinding } from "@shared/infra";
+import { BILLING_ERASURE, BILLING_SERVICE, serviceBinding } from "@shared/infra";
 import * as Alchemy from "alchemy";
 import * as Output from "alchemy/Output";
 import { InMemoryService, State, type ResourceState } from "alchemy/State";
@@ -16,6 +20,7 @@ import {
   evaluateStack,
   offlineStackOptions,
 } from "../../../shared/infra/tests/support/evaluate-stack";
+import { toBindings } from "../alchemy.run";
 import {
   evaluateMusubi,
   generateArcPublicJwk,
@@ -132,5 +137,64 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
       ),
     );
     expect(service).toBe("billing-api-production");
+  });
+});
+
+/** osn-api's lowered `BILLING` binding in a musubi stack evaluation. */
+const osnApiBilling = (evaluation: Awaited<ReturnType<typeof evaluateMusubi>>) =>
+  (evaluation.bindings.OsnApi ?? [])
+    .flatMap(
+      (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
+    )
+    .filter((binding) => binding.name === "BILLING");
+
+describe("osn-api's binding to BILLING_ERASURE in the musubi stack", () => {
+  test.each([
+    ["dev", "billing-api-dev"],
+    ["probe", "billing-api-probe"],
+    ["production", "billing-api-production"],
+  ] as const)(
+    "SB4: on %s, lowers to a service binding on the BillingErasure entrypoint of the Worker it declares, %s",
+    async (stage, name) => {
+      const evaluation = await evaluateMusubi({
+        stage,
+        env: stage === "production" ? productionEnv() : stackEnv(await generateArcPublicJwk()),
+      });
+      const musubi = resourcesOf(evaluation);
+      expect(musubi[BILLING_ERASURE.worker]?.Props.name).toBe(name);
+      const lowered = osnApiBilling(evaluation);
+      expect(lowered).toHaveLength(1);
+      const [binding] = lowered;
+      expect(binding).toMatchObject({ type: "service", entrypoint: "BillingErasure" });
+      // The name comes from the billing Worker resource this stack declares,
+      // with no state to read: what the provider records for it once deployed.
+      const service = await Effect.runPromise(
+        Output.evaluate(binding?.service, {
+          [BILLING_ERASURE.worker]: { workerName: musubi[BILLING_ERASURE.worker]?.Props.name },
+        }).pipe(
+          Effect.provideService(State, InMemoryService({})),
+          Effect.provideService(Alchemy.Stage, stage),
+        ),
+      );
+      expect(service).toBe(name);
+    },
+  );
+});
+
+describe("a service binding the musubi stack cannot make in-stack", () => {
+  test.each([
+    ["a Worker in another stack", { ...BILLING_ERASURE, stack: "cire" as const }, true],
+    ["a Worker this stack has not declared before it", BILLING_ERASURE, false],
+  ])("SB5: refuses %s", (_label, target, declared) => {
+    expect(() =>
+      toBindings(
+        { BILLING: { kind: "service", target } },
+        {
+          databases: {},
+          buckets: {},
+          workers: declared ? { [BILLING_ERASURE.worker]: {} as Cloudflare.Worker } : {},
+        },
+      ),
+    ).toThrow(/service binding BILLING/);
   });
 });

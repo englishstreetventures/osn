@@ -31,6 +31,7 @@ import type { AuthConfig } from "./services/auth";
 import { frontendOrigin } from "./services/auth/helpers";
 import type { CireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
 import type { DeletionAppsConfig } from "./services/deletion-apps";
+import type { OrganisationBillingConfig } from "./services/organisation-billing";
 
 /**
  * Everything the Elysia composition below references. Built once at boot (Bun
@@ -204,6 +205,12 @@ export interface AppDeps {
    */
   deletionRecords: DeletionRecordStore;
   /**
+   * Where a deleted organisation's billing is forgotten: the `BILLING`
+   * binding (or the local stand-in) and the issuer its references name. See
+   * `services/organisation-billing`.
+   */
+  organisationBilling: OrganisationBillingConfig;
+  /**
    * Elysia ahead-of-time handler compilation. AOT uses `new Function(...)`,
    * which workerd forbids ("Code generation from strings disallowed"). The Bun
    * path leaves this `true` (default, faster); the Workers entry passes `false`.
@@ -269,6 +276,7 @@ export function createApp(deps: AppDeps) {
     cireOrganiserRevoke,
     deletionApps,
     deletionRecords,
+    organisationBilling,
     aot,
   } = deps;
 
@@ -399,6 +407,7 @@ export function createApp(deps: AppDeps) {
         observabilityLayer,
         orgRateLimiter,
         appRuntime,
+        organisationBilling,
       ),
     )
     .use(createInternalOrganisationRoutes(DbLive, appRuntime))

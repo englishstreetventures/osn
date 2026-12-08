@@ -10,7 +10,13 @@
  */
 
 import { it, expect, describe } from "@effect/vitest";
-import { accounts, deletionJobs, organisations, users } from "@osn/db/schema";
+import {
+  accounts,
+  deletionJobs,
+  organisationBillingForgets,
+  organisations,
+  users,
+} from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { Effect } from "effect";
 import { beforeAll } from "vitest";
@@ -20,6 +26,11 @@ import * as accountErasure from "../../src/services/account-erasure";
 import { exportLines } from "../../src/services/account-export";
 import { createAuthService } from "../../src/services/auth";
 import { createGraphService } from "../../src/services/graph";
+import {
+  drainOrganisationBilling,
+  FORGETS_PER_PASS,
+  organisationBillingConfig,
+} from "../../src/services/organisation-billing";
 import { createRecommendationService } from "../../src/services/recommendations";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { type CapturedStatement, createCapturingTestLayer } from "../helpers/db";
@@ -284,6 +295,43 @@ describe("account erasure and export", () => {
       expect(paramCounts(captured, 'from "blocks"')).toEqual([3]);
       expect(paramCounts(captured, '"organisations"."owner_id" in (')).toEqual([3]);
       expect(paramCounts(captured, '"organisation_members"."profile_id" in (')).toEqual([3]);
+    }).pipe(Effect.provide(layer));
+  });
+});
+
+describe("drainOrganisationBilling", () => {
+  it.effect("deletes and stamps a full pass's rows with the id list bound once", () => {
+    const { layer, captured } = createCapturingTestLayer();
+    return Effect.gen(function* () {
+      const { db } = yield* Db;
+      const ids = Array.from({ length: FORGETS_PER_PASS * 2 }, (_, i) => `org_${i}`);
+      yield* Effect.promise(() =>
+        db
+          .insert(organisationBillingForgets)
+          .values(ids.map((id) => ({ organisationId: id, queuedAt: 1 }))),
+      );
+      // Every other call answers unavailable: half the pass is deleted, half stamped.
+      let calls = 0;
+      const config = organisationBillingConfig(
+        { OSN_ISSUER_URL: "https://id.musubi.social" },
+        {
+          forget: async () =>
+            ++calls % 2 === 0 ? { ok: true, forgotten: true } : { ok: false, error: "unavailable" },
+        },
+      );
+      captured.length = 0;
+
+      const result = yield* drainOrganisationBilling(config, { nowSec: 100 });
+
+      expect(result).toEqual({
+        called: FORGETS_PER_PASS,
+        cleared: FORGETS_PER_PASS / 2,
+        kept: FORGETS_PER_PASS / 2,
+      });
+      // The read binds the cap; the delete binds the list; the stamp binds the time and the list.
+      expect(paramCounts(captured, '"queued_at" from "organisation_billing_forgets"')).toEqual([1]);
+      expect(paramCounts(captured, 'delete from "organisation_billing_forgets"')).toEqual([1]);
+      expect(paramCounts(captured, 'update "organisation_billing_forgets"')).toEqual([2]);
     }).pipe(Effect.provide(layer));
   });
 });

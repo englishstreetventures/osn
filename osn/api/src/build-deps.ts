@@ -35,6 +35,10 @@ import {
 import changeNotices from "./services/change-notices.json";
 import { cireOrganiserRevokeConfig } from "./services/cire-organiser-revoke";
 import { deletionAppsConfig } from "./services/deletion-apps";
+import {
+  organisationBillingConfig,
+  type OrganisationBillingBinding,
+} from "./services/organisation-billing";
 
 export const SERVICE_NAME = "osn-api";
 
@@ -387,6 +391,12 @@ export interface BuildParts {
    * entry. Absent ⇒ the replay answers 501.
    */
   deletionRecordBucket?: DeletionRecordBucket | null;
+  /**
+   * The billing Worker's `forget`: the `BILLING` service binding on Workers,
+   * the loopback stand-in `BILLING_HTTP_URL` names on the Bun entry. Absent ⇒
+   * nothing is forgotten and every queued forget waits.
+   */
+  billing?: OrganisationBillingBinding | null;
 }
 
 /**
@@ -689,6 +699,9 @@ export async function buildAppDeps(env: EnvVars, parts: BuildParts): Promise<Bui
     // OSN_DELETION_ABSENT_APPS that is no app: the Worker answers 503.
     deletionApps: deletionAppsConfig(env),
     deletionRecords,
+    // Reads OSN_ISSUER_URL with no default: a reference must name the customer
+    // cire-api made, from the same issuer.
+    organisationBilling: organisationBillingConfig(env, parts.billing ?? null),
     // AOT and the observability plugin co-vary by runtime: both ON for Bun,
     // both OFF for workerd (AOT's `new Function` is forbidden there). The
     // `includeObservabilityPlugin` flag is the single Bun-vs-Workers

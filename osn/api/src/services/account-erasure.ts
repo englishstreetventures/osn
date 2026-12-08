@@ -72,6 +72,7 @@ import {
   type KeptItem,
 } from "./deletion-apps";
 import { jobPredatesRestoreRecord } from "./deletion-job-shape";
+import { queueBillingForgets } from "./organisation-billing";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
 
 // ---------------------------------------------------------------------------
@@ -1794,8 +1795,9 @@ export const runHardDeleteSweep = (
  * a member from another account, else to the longest-standing admin from
  * another account, else to the longest-standing member from another account,
  * who is made admin; an organisation with no such member, or with a `delete`
- * choice, is deleted with its memberships. The account's own other profiles
- * are never chosen.
+ * choice, is deleted with its memberships, and its billing forget is queued
+ * in the same batch (`services/organisation-billing.ts`). The account's own
+ * other profiles are never chosen.
  *
  * Neither audit table has a foreign key to `accounts` (each outlives its
  * parent by design), so the surviving rows stay queryable by accountId. The
@@ -1901,7 +1903,11 @@ const hardDeleteWithOutcome = (
         ),
       )
       .returning({ orgId: organisations.id, ownerProfileId: organisations.ownerId });
-    // 3, 4. Every organisation still owned goes, its memberships first.
+    // 3. The billing forget of every organisation still owned is queued, on
+    //    the delete's own condition, so the organisations that go below are
+    //    exactly the ones queued (`services/organisation-billing.ts`).
+    const queueForgets = queueBillingForgets(db, inArray(organisations.ownerId, profiles), nowSec);
+    // 4, 5. Every organisation still owned goes, its memberships first.
     const stillOwned = db
       .select({ id: organisations.id })
       .from(organisations)
@@ -1917,7 +1923,7 @@ const hardDeleteWithOutcome = (
     // Profile-scoped child rows (FK order), then the profiles, then
     // account-scoped rows, with the `accounts` row deleted LAST.
     const rest: BatchItem<"sqlite">[] = [
-      // 5. The graph, the account's memberships in organisations it does not
+      // 6. The graph, the account's memberships in organisations it does not
       //    own, and its OIDC provider records (Art. 17). `oauth_consents`
       //    names every relying party the user linked;
       //    `oauth_authorization_codes` is a live grant in flight, and a
@@ -1937,7 +1943,7 @@ const hardDeleteWithOutcome = (
       db.delete(organisationMembers).where(inArray(organisationMembers.profileId, profiles)),
       db.delete(oauthConsents).where(eq(oauthConsents.accountId, accountId)),
       db.delete(oauthAuthorizationCodes).where(eq(oauthAuthorizationCodes.accountId, accountId)),
-      // 6. The profiles, then the account's sessions, rotation records and
+      // 7. The profiles, then the account's sessions, rotation records and
       //    credentials. Each references the account, so one left behind
       //    fails the batch on the foreign key.
       db.delete(users).where(eq(users.accountId, accountId)),
@@ -1946,19 +1952,19 @@ const hardDeleteWithOutcome = (
       db.delete(passkeys).where(eq(passkeys.accountId, accountId)),
       db.delete(recoveryCodes).where(eq(recoveryCodes.accountId, accountId)),
       db.delete(totpCredentials).where(eq(totpCredentials.accountId, accountId)),
-      // 7. The app enrolments, open and closed: they name the account.
+      // 8. The app enrolments, open and closed: they name the account.
       db.delete(appEnrollments).where(eq(appEnrollments.accountId, accountId)),
-      // 8. The handle holds outlive the account by 30 days, keyed by digest
+      // 9. The handle holds outlive the account by 30 days, keyed by digest
       //    alone.
       db
         .update(handleHolds)
         .set({ accountId: null, releaseAt: nowSec + HANDLE_HOLD_AFTER_ERASURE_SECONDS })
         .where(eq(handleHolds.accountId, accountId)),
-      // 9. The job and the clients the account registered; the account goes
-      //    last, below. The job goes only while every app's mark still reads
-      //    done; otherwise it stays, the `accounts` delete fails on the job's
-      //    foreign key, and D1 rolls the whole batch back, so the fan-out
-      //    reaches every app before the account is erased.
+      // 10. The job and the clients the account registered; the account goes
+      //     last, below. The job goes only while every app's mark still reads
+      //     done; otherwise it stays, the `accounts` delete fails on the job's
+      //     foreign key, and D1 rolls the whole batch back, so the fan-out
+      //     reaches every app before the account is erased.
       db.delete(deletionJobs).where(and(eq(deletionJobs.accountId, accountId), allAppsDone())),
       // Clients the account REGISTERED (owner side): disable them and
       // sever the ownership link. The rows themselves stay — other users'
@@ -1999,12 +2005,13 @@ const hardDeleteWithOutcome = (
             readOwned,
             promote,
             transfer,
+            queueForgets,
             dropMemberships,
             dropOrganisations,
             ...rest,
             dropAccount,
           ]);
-          const [read, , moved, , gone] = results;
+          const [read, , moved, , , gone] = results;
           const account = results.at(-1) as ReadonlyArray<{ id: string }>;
           return {
             owned: read,
@@ -2016,6 +2023,7 @@ const hardDeleteWithOutcome = (
         const read = await readOwned;
         await promote;
         const moved = await transfer;
+        await queueForgets;
         await dropMemberships;
         const gone = await dropOrganisations;
         await inOrder(rest);
