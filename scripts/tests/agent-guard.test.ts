@@ -340,6 +340,8 @@ describe("18. production database reads", () => {
     "wrangler d1 execute cire-db-dev --remote --command 'SELECT 1' cire-db",
     "wrangler d1 execute cire-db-dev --remote --file osn-db-prod",
     "wrangler d1 execute cire-db-dev --remote --file zap-db-prod",
+    "wrangler d1 execute cire-db-dev --remote --file billing-db-prod",
+    "wrangler d1 execute billing-db-prod --remote --command 'SELECT 1'",
     "wrangler d1 execute cire-db-dev --remote --envFile .env.production",
     "wrangler d1 execute cire-db-dev --remote --unknown value",
     "wrangler d1 execute cire-db-dev --remote -yc other.toml",
@@ -352,6 +354,7 @@ describe("18. production database reads", () => {
   const allowed = [
     "bunx wrangler d1 execute cire-db-dev --remote --command 'SELECT 1'",
     "bunx wrangler d1 execute osn-db-dev --remote --command 'SELECT 1'",
+    "bunx wrangler d1 execute billing-db-dev --remote --command 'SELECT 1'",
     "bunx wrangler d1 execute zap-db-dev --env dev --remote",
     "bunx wrangler d1 execute zap-db-dev --remote --json --yes",
     "bunx wrangler d1 execute zap-db-dev --persist-to /tmp/x --remote",

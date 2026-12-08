@@ -1850,11 +1850,10 @@ describe("annotation", () => {
 });
 
 describe("SMOKE_TARGETS", () => {
-  test("covers every surface on dev, and every one but the billing Worker on production", () => {
+  test("covers every surface on dev and on production", () => {
     const keys = Object.keys(SMOKE_TARGETS) as (keyof typeof SMOKE_TARGETS)[];
     expect(keys.filter((key) => devTarget(key) === undefined)).toEqual([]);
-    // No production stack deploys the billing Worker, so nothing checks it there.
-    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual(["billing_api"]);
+    expect(keys.filter((key) => productionTarget(key) === undefined)).toEqual([]);
   });
 
   test("SM1: names the Worker each production stack deploys, by its production name; only the guest site needs the marketing origin", () => {
@@ -1870,6 +1869,7 @@ describe("SMOKE_TARGETS", () => {
       cire_api: "cire-api-production",
       cire_invites: "cire-invites",
       osn_api: "osn-api-production",
+      billing_api: "billing-api-production",
       zap_api: "zap-api-production",
       cire_host: "cire-host",
       cire_vendor: "cire-vendor",
@@ -1879,6 +1879,22 @@ describe("SMOKE_TARGETS", () => {
       pulse_landing: "pulse-landing",
     });
     expect(keys.filter((key) => productionTarget(key)?.needsMarketing)).toEqual(["cire_invites"]);
+  });
+
+  test("checks the billing Worker on both tiers with one unsigned POST to its webhook, expecting 400 invalid_signature", () => {
+    const production = productionTarget("billing_api")?.probes({
+      origin: "https://billing.musubi.social",
+    });
+    expect(production).toEqual([
+      {
+        url: "https://billing.musubi.social/webhook",
+        post: "{}",
+        expects: { kind: "json", status: 400, fields: { outcome: "invalid_signature" } },
+      },
+    ]);
+    expect(devTarget("billing_api")?.probes({ origin: "https://billing.musubi.social" })).toEqual(
+      production,
+    );
   });
 
   test("checks osn-api's JWKS on both tiers", () => {

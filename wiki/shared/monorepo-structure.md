@@ -79,7 +79,7 @@ packages:
   - "@tools/oxlint-house"
   - "@tools/pr-metrics"
   - "@tools/stryker"
-last-reviewed: 2026-12-07
+last-reviewed: 2026-12-08
 ---
 
 # Monorepo Structure
@@ -110,8 +110,8 @@ osn/                   # OSN the system — headless, plus the views of its own 
 musubi/                # Musubi — our implementation of OSN
   social/              # @musubi/social — SolidJS web app for identity + graph management (port 1422; prod musubi.social)
   landing/             # @musubi/landing — Astro + Solid marketing site (port 4324)
-  billing-api/         # @musubi/billing-api — the billing Worker: every product's Stripe subscriptions, asked over a service binding (dev only today)
-  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, musubi social, musubi landing; on dev and investigation stages only, the billing Worker and its D1
+  billing-api/         # @musubi/billing-api — the billing Worker: every product's Stripe subscriptions, asked over a service binding
+  infra/               # @musubi/infra — the Alchemy stack `musubi`: osn-api, its D1 and seed, the billing Worker and its D1, musubi social, musubi landing
 pulse/
   web/                 # @pulse/web — SolidStart app, client-rendered
     src/               #   SolidJS frontend

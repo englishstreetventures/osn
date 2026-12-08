@@ -332,8 +332,11 @@ no gate of its own until then. Light-touch by design.
 
 ## Billing (`@musubi/billing-api` — `billing_customers`, `billing_subscriptions`, `billing_grants`, `billing_webhook_events`)
 
-One D1 database for every product's subscriptions, deployed on dev only
-([[billing-api]]). A customer is an organisation, named by its customer
+One D1 database for every product's subscriptions: `billing-db-dev` on dev and
+`billing-db-prod` on production ([[billing-api]]). While production checkout is
+off, `billing-db-prod` holds no customer, subscription or grant row: only a
+checkout creates a customer, and the webhook ignores a Stripe customer the
+Worker never made. A customer is an organisation, named by its customer
 reference, `<issuer>:<organisation id>`: an opaque id, but personal data where
 the organisation is a sole trader, as a vendor often is. The tables hold no
 name, email, address, tax id, card or amount; Stripe collects those on its own
