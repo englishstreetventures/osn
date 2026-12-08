@@ -1954,6 +1954,9 @@ describe("check-replay and replay-deletions", () => {
   const SINCE = "2026-11-18T06:00:00Z";
   const RESTORED = "2026-11-18T07:00:00Z";
   const HOLD = "c".repeat(32);
+  /** The line a cire run ends with, finished or refused. */
+  const CIRE_SECRET_OFF =
+    "Delete CIRE_DELETION_REPLAY_SECRET from cire-api and from the production Environment now";
   const inputs = (extra: Record<string, string | undefined> = {}) => ({
     PRODUCT: "osn",
     RESTORE_POINT: SINCE,
@@ -2394,8 +2397,40 @@ describe("check-replay and replay-deletions", () => {
       expect(await run(["replay-deletions"], h.deps)).toBe(1);
       expect(h.sent).toHaveLength(1);
       expect(h.text()).toContain(hint);
+      expect(h.text()).toContain(CIRE_SECRET_OFF);
       expectNoId(h);
     }
+  });
+
+  test("RP16: a refused cire run or release still says to take the per-run secret off; an osn refusal does not", async () => {
+    for (const [env, response] of [
+      [inputs({ PRODUCT: "cire" }), json(401, { error: "Unauthorized", note: CANARY })],
+      [inputs({ PRODUCT: "cire" }), json(409, { error: "sweeps_not_stopped", note: CANARY })],
+      [inputs({ PRODUCT: "cire" }), json(422, { error: "invalid_request", note: CANARY })],
+      [
+        inputs({ PRODUCT: "cire", RELEASE_HOLDS: HOLD }),
+        json(401, { error: "Unauthorized", note: CANARY }),
+      ],
+      [inputs({ PRODUCT: "cire" }), answer({ done: false, cursor: null })],
+    ] as const) {
+      const h = harness({ env, routes: { [CIRE_URL]: [response] } });
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(await run(["replay-deletions"], h.deps)).toBe(1);
+      expect(h.text()).toContain(CIRE_SECRET_OFF);
+      expectNoId(h);
+    }
+    const lost = harness({
+      env: inputs({ PRODUCT: "cire" }),
+      routes: { [CIRE_URL]: [new TypeError("lost"), new TypeError("lost"), new TypeError("lost")] },
+    });
+    expect(await run(["replay-deletions"], lost.deps)).toBe(1);
+    expect(lost.text()).toContain(CIRE_SECRET_OFF);
+    const osn = harness({
+      env: inputs(),
+      routes: { [OSN_URL]: [json(401, { error: "Unauthorized", note: CANARY })] },
+    });
+    expect(await run(["replay-deletions"], osn.deps)).toBe(1);
+    expect(osn.text()).not.toContain("Delete ");
   });
 
   test("RP8: the script's literals agree with the routes and services it calls", () => {
