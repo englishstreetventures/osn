@@ -46,7 +46,7 @@ Size and speed follow from the bar above, not from a ratio of test lines to sour
 - **It holds whatever today's data holds.** A stack test that reaches a branch because one product declares a value today (a location hint, invocation logs left on, a file present in two directories) stops covering it the day that value changes, with nothing turning red. UI order is data too: a flow step that reaches a screen only because its nav item comes first today is no cover.
 - **It tests the same layer.** A test of a function does not cover a test that runs the script around it: the script's argument parsing and exit codes are their own branch. A test in another package does not cover a library's case: that package may later be trimmed against this one, and this package's own mutation run no longer sees the line. `cire/envelope`'s `src/index.ts` scores 73.33 instead of 93.33 without "accepts every catalog id", the only case in the package that kills three of its mutants.
 
-  _Measured 2026-11-16 — `bun run --cwd cire/envelope test:mutation --mutate src/index.ts`, with and without "accepts every catalog id" in `cire/envelope`'s tests_
+  *Measured 2026-11-16 — `bun run --cwd cire/envelope test:mutation --mutate src/index.ts`, with and without "accepts every catalog id" in `cire/envelope`'s tests*
 
 - **It survives the same pass, and the next.** When two cases each name the other as cover, one of them stays; a cut table never lists a cover as a cut. A test that pins a design value, a motion timing or a formatter count carries no cut either: it may go later, and take the cut case's only check with it.
 - **It holds what the cuts held together.** When two cuts name one cover, check what the two cases hold together that the cover lacks, not only what each holds alone. Anything found keeps one of them.
@@ -56,7 +56,7 @@ Size and speed follow from the bar above, not from a ratio of test lines to sour
 
 **Proving it.** A cover is proved, not read. Before a case is cut, break the source line it guards, by hand ([[#Commit before you red-proof]]) or with `test:mutation --mutate <src>` where the package has it, and see the named cover go red with the case deleted; a cover that stays green is not a cover, and the case stays. Covers named by reading failed in every trim that checked them: 3 of 8 in `@shared/billing`, 5 of 31 in `@shared/infra`, at least 3 of 47 in `@tools/pr-metrics` and 4 of about 50 across fifteen small packages.
 
-_Measured 2026-11-16 — in the fifteen small packages, a hand break of each guarded source line, then the package's tests; in `@shared/billing`, the plan's review, then a mutation for each of the five cuts; in `@tools/pr-metrics`, a break of each line whose cover looked thin; in `@shared/infra`, a plan review and a test review that traced each cover's branch_
+*Measured 2026-11-16 — in the fifteen small packages, a hand break of each guarded source line, then the package's tests; in `@shared/billing`, the plan's review, then a mutation for each of the five cuts; in `@tools/pr-metrics`, a break of each line whose cover looked thin; in `@shared/infra`, a plan review and a test review that traced each cover's branch*
 
 - **Break one condition.** The break changes the single condition the cut case checks, and leaves the cover's own trigger working. A break that removes two guards at once, or one on a line both tests reach from different triggers, proves nothing: the cover can go red for a reason of its own. After the break, check which line changed (`git diff`) and that the run executed it.
 - **Break it the way the case checks it.** A case that checks the code reads a shared constant is broken by writing the value inline in the source, not by changing the constant. A cover that pins the value as a literal stays green under that break, so it is no cover.
@@ -79,12 +79,12 @@ _Measured 2026-11-16 — in the fifteen small packages, a hand break of each gua
 
 CI runs the suite in two jobs, each on a runner of its own, one flow against Stripe's real test mode in a third, and one timing flow in a fourth:
 
-| Job                                                                                                     | Runs                                                                                                                                                                                                            | When                                                                                                                                                                                                                                      | What it uploads                                                                                  |
-| ------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `E2E` (`ci.yml`)                                                                                        | `bun run test:e2e` once; a failed run is run again whole, at most two runs, each cut at 12 minutes ([`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh))                                                     | Every push to a pull request that changes more than prose ([[contributing#What CI runs for a change]]); never in the merge queue or on a push to `main`. The required `CI` check needs it, so a pull request cannot merge while it is red | `e2e-artifacts` (the last run's), and `e2e-artifacts-attempt-1` when the first run failed        |
-| `E2E determinism` ([`e2e-repro.yml`](../../.github/workflows/e2e-repro.yml))                            | `bun run test:e2e:repro`                                                                                                                                                                                        | Daily at 05:17 UTC, and by hand (`workflow_dispatch`); never on a pull request, a push or a merge-queue group. Not a required check                                                                                                       | `e2e-repro-artifacts` (the second run's)                                                         |
-| `E2E Stripe test mode` ([`e2e-stripe-test-mode.yml`](../../.github/workflows/e2e-stripe-test-mode.yml)) | `bun run test:e2e:stripe` once, after a preflight; skips, successfully, while its Environment holds neither value, and fails when it holds the account without the key ([[#A gift against Stripe's test mode]]) | Daily at 04:41 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check                                                                                                                             | `e2e-stripe-test-mode-artifacts`, when the preflight said run                                    |
-| `E2E perf` ([`e2e-perf.yml`](../../.github/workflows/e2e-perf.yml))                                     | `bun run test:e2e:perf` once, with `PERF_GATE=0`: timings recorded, never gated ([[#Timing the Guests views]])                                                                                                  | Daily at 05:43 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check                                                                                                                             | `e2e-perf-artifacts`: all of `e2e-artifacts/`, `perf/timings.json` and the median traces with it |
+| Job | Runs | When | What it uploads |
+|---|---|---|---|
+| `E2E` (`ci.yml`) | `bun run test:e2e` once; a failed run is run again whole, at most two runs, each cut at 12 minutes ([`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)) | Every push to a pull request that changes more than prose ([[contributing#What CI runs for a change]]); never in the merge queue or on a push to `main`. The required `CI` check needs it, so a pull request cannot merge while it is red | `e2e-artifacts` (the last run's), and `e2e-artifacts-attempt-1` when the first run failed |
+| `E2E determinism` ([`e2e-repro.yml`](../../.github/workflows/e2e-repro.yml)) | `bun run test:e2e:repro` | Daily at 05:17 UTC, and by hand (`workflow_dispatch`); never on a pull request, a push or a merge-queue group. Not a required check | `e2e-repro-artifacts` (the second run's) |
+| `E2E Stripe test mode` ([`e2e-stripe-test-mode.yml`](../../.github/workflows/e2e-stripe-test-mode.yml)) | `bun run test:e2e:stripe` once, after a preflight; skips, successfully, while its Environment holds neither value, and fails when it holds the account without the key ([[#A gift against Stripe's test mode]]) | Daily at 04:41 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check | `e2e-stripe-test-mode-artifacts`, when the preflight said run |
+| `E2E perf` ([`e2e-perf.yml`](../../.github/workflows/e2e-perf.yml)) | `bun run test:e2e:perf` once, with `PERF_GATE=0`: timings recorded, never gated ([[#Timing the Guests views]]) | Daily at 05:43 UTC, and by hand; never on a pull request, a push or a merge-queue group. Not a required check | `e2e-perf-artifacts`: all of `e2e-artifacts/`, `perf/timings.json` and the median traces with it |
 
 **The retry is the whole run, never one flow.** Each run boots the stack afresh, on newly seeded databases with empty in-memory rate-limit windows. The flows spend small windows that last the whole run — five osn-api sign-up begins a minute from the suite's one address, ten link confirms, five step-up email begins, ten profile lists, three recovery links an account a day — and seeded state a flow can use once, so a flow retried inside the run it failed in can fail again for that alone. Playwright's own `retries` stay at 0 (`tools/e2e/playwright.config.ts`). A pass on the second run is still a flake: the job passes, but shows a warning annotation and a line in its summary naming the failed run, and uploads that run's traces, screenshots and logs as `e2e-artifacts-attempt-1`. Read them before calling the change done.
 
@@ -92,7 +92,7 @@ CI runs the suite in two jobs, each on a runner of its own, one flow against Str
 
 **Nothing runs the suite on the commit that lands.** The merge queue and the push to `main` skip `E2E`, so the determinism run is the suite's only run on `main`, and GitHub starts it hours after its cron. A break that lands, from two pull requests that pass alone or from one last run against an older `main`, turns every open pull request's `E2E` red until a fix merges; the fix's own run passes, since it runs on `main` with the fix. So when `E2E` fails on a flow the pull request does not touch, check `main` before the branch: the same flow red on other pull requests opened since, or on the latest determinism run, puts the break on `main`. [[#Cutting tests]] says what this means for a flow step used as a cover.
 
-_Measured 2026-11-25 — `gh run list --repo englishstreetventures/osn --workflow e2e-repro.yml --event schedule -L 10 --json startedAt`: the ten scheduled runs from 2026-11-15 to 2026-11-24 started between 12:44 and 15:57 UTC, against a 05:17 UTC cron_
+*Measured 2026-11-25 — `gh run list --repo englishstreetventures/osn --workflow e2e-repro.yml --event schedule -L 10 --json startedAt`: the ten scheduled runs from 2026-11-15 to 2026-11-24 started between 12:44 and 15:57 UTC, against a 05:17 UTC cron*
 
 Two E2E tests live outside it, both on real Wrangler under Node, both needing no stack, only an install and Node, and both run by CI's Build & Test job:
 
@@ -116,26 +116,26 @@ A script test that needs no install but waits out seconds is named out of `bun t
 7. Runs Playwright, serially and with no retries. CI's retry runs the launcher again, so a second run starts from step 1.
 8. Stops every process group, the Playwright runner's included, whether the run passed, failed or was interrupted. A `SIGINT` or `SIGTERM` sent to the launcher alone stops them too.
 
-| App                                                       | Port | Started as                                                                                              |
-| --------------------------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------- |
-| osn-api                                                   | 4000 | `bun --no-env-file --preload src/clock.mjs src/local.ts`                                                |
-| osn-api, with the Email Verification API on               | 4593 | same                                                                                                    |
-| pulse-api                                                 | 3001 | same                                                                                                    |
-| cire-api                                                  | 8787 | same                                                                                                    |
-| cire-api, with a Stripe key and no Connect webhook secret | 4594 | same                                                                                                    |
-| Musubi                                                    | 1422 | `bun run build`, then `wrangler dev --config tools/e2e/musubi-social.wrangler.jsonc --inspector-port 0` |
-| Pulse web                                                 | 1420 | `bun run dev:app`                                                                                       |
-| cire invites                                              | 4321 | `bun run dev:app --ignore-lock`                                                                         |
-| cire host (the organiser portal)                          | 4322 | `bun run dev:app --ignore-lock`                                                                         |
-| cire landing                                              | 4323 | `bun run dev:app --ignore-lock`                                                                         |
+| App | Port | Started as |
+|---|---|---|
+| osn-api | 4000 | `bun --no-env-file --preload src/clock.mjs src/local.ts` |
+| osn-api, with the Email Verification API on | 4593 | same |
+| pulse-api | 3001 | same |
+| cire-api | 8787 | same |
+| cire-api, with a Stripe key and no Connect webhook secret | 4594 | same |
+| Musubi | 1422 | `bun run build`, then `wrangler dev --config tools/e2e/musubi-social.wrangler.jsonc --inspector-port 0` |
+| Pulse web | 1420 | `bun run dev:app` |
+| cire invites | 4321 | `bun run dev:app --ignore-lock` |
+| cire host (the organiser portal) | 4322 | `bun run dev:app --ignore-lock` |
+| cire landing | 4323 | `bun run dev:app --ignore-lock` |
 
 cire landing and cire host reach the internet as they start: their Astro font pipelines fetch Google Fonts (`fonts` in each package's `astro.config.mjs`) and cache them under the package's `.astro/`. With no network each logs `No data found for font family …` and serves pages in fallback faces, so the stack still boots. The portal runs under `astro dev`, which serves no Content Security Policy (the build writes it into `dist/_headers`), so the browser tier keeps the CSP checks.
 
 **Musubi runs as it deploys.** Its build writes the Content-Security-Policy into `dist/_headers` ([[social#Response headers]]), and only a server that reads that file sends it, so the stack builds Musubi and serves the build through Wrangler's local asset server, which applies `_headers` and answers deep links with the single-page fallback as the deployed Worker does (`musubi-social.wrangler.jsonc`). The build carries Cloudflare's always-pass Turnstile test sitekey (`TURNSTILE_TEST_SITEKEY` in `config.ts`), so its sign-in and registration forms load the widget, and osn-api, holding no secret, checks no token, as on the dev tier. A flow that sets the `turnstile` fixture option gets a stand-in for Turnstile at its real script and frame URLs (`standInForTurnstile` in `tests/support/fixtures.ts`), so the page loads both through the policy, and the fixture counts what it served. It is an option, not the default, because any `route` in a browser context turns off that context's HTTP cache, which `cire-invite-envelope` counts on. The fixture records every Content-Security-Policy refusal twice over: the browser's `securitypolicyviolation` event, filed under the document it happened in whichever script caused it, and the console line, filed under the page; each Musubi flow checks that none happened on a Musubi page, and `musubi-passkey` checks the policy it is served. A change to Musubi needs no dev server restart between runs: each run builds afresh.
 
-_Measured 2026-10-20 — `astro dev` for `@cire/landing` with `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9`: `/privacy` answered 200 after 4.2 s._
+*Measured 2026-10-20 — `astro dev` for `@cire/landing` with `NODE_USE_ENV_PROXY=1 HTTPS_PROXY=http://127.0.0.1:9`: `/privacy` answered 200 after 4.2 s.*
 
-_Measured 2026-10-20 — `astro dev` for `@cire/host` with the same two variables, `PORT=4322`, in a sandbox whose egress proxy refused `fonts.google.com`: `/login` answered 200 after 8.9 s, its log saying `No data found for font family Schibsted Grotesk`._
+*Measured 2026-10-20 — `astro dev` for `@cire/host` with the same two variables, `PORT=4322`, in a sandbox whose egress proxy refused `fonts.google.com`: `/login` answered 200 after 8.9 s, its log saying `No data found for font family Schibsted Grotesk`.*
 
 The ports are the `PORTLESS=0` ones from `DEV_APPS` in `@shared/dev-urls`, and `tools/e2e/tests/config.test.ts` keeps the two lists equal. Children get an explicit environment, not your shell's: `PATH`, `HOME` and a few proxy and certificate variables, plus every sibling origin set by name. The APIs also start with `--no-env-file`, so neither a `.env` file nor your shell's `OSN_DATABASE_URL`, `OSN_ENV` or Turnstile key reaches them. The frontends still read their own `.env*` files, as Vite and Astro always do. Every variable the suite relies on there (each API origin, the Turnstile site keys) is set in their environment, and that beats a `.env` value.
 
@@ -171,7 +171,7 @@ The ports are the `PORTLESS=0` ones from `DEV_APPS` in `@shared/dev-urls`, and `
 
 **Handing a wedding's Stripe account over.** The stand-in also makes Express accounts: `POST /v1/accounts` answers `acct_e2eExpress<n>`, which cannot take charges yet, under Stripe's idempotency; `POST /v1/account_links` answers an onboarding link on `https://connect.stripe.com` for an account it made; and `GET /v1/accounts/:id` answers such an account as Express and not ready, any other as the Standard account that can charge. `cire-registry-money`, already signed in, runs three sections from `tools/e2e/tests/support/cire-payout-account.ts` ([[cire-registry#The settings tab (`@cire/host`)]]): Kit's seat on Money Wedding marked in the hosts panel and its removal refused; on Handover Wedding (`CIRE_ORGANISER.handover`) the dev profile's own step-down and leave refused while it holds the account, a hand-over to Kit from the Money gifts panel, and the step-down going through after; and, last before the sign-out, on Absent Holder Wedding (`CIRE_ORGANISER.absent`, Kit an editor), the panel's words, the refused save turning money on, and "Use your own account" through to the stand-in's onboarding link, which the flow routes itself. The hand-over runs before Party Wedding's account question, which would otherwise offer Handover Wedding's account. The Stripe routes and the retire share one limiter per profile, ten a minute in one fixed window (`defaultRegistryStripeLimiter` in `cire/api/src/app.ts`), and the flow's calls before the last section reach nine, so that section first has the limiter open a window of its own, by the limiter's answers and not a clock (the rule above): it spends what is left of the current window through `…/stripe/accounts`, the one Stripe route that asks Stripe nothing, until a call is refused, then asks again until one passes, the first of a new window, which then holds that call and the section's four. A refused call counts against nothing, and these calls go outside the browser and are not recorded, so `results.json` does not depend on how many were left. More than 62 seconds after the flow's last earlier Stripe call (a `performance.now()` reading, not a wait), every window those calls opened has closed, so the section asks nothing first. Otherwise the wait lasts until the window rolls over, up to a minute, so the flow is marked `test.slow()`, which triples its two-minute limit. The new account's id is compared by its prefix, never recorded. Each section ends with a screenshot under `screenshots/cire-registry-money/` (`holder-seat.png`, `own-seat.png`, `handed-over.png`, `replaced.png`).
 
-_Measured 2026-11-26 — `bun run --cwd tools/e2e e2e cire-registry-money` on an idle machine: the flow passed in 1.1 minutes, the limiter's wait included. With a mutation run and a test suite running beside it, the same flow ran past the two-minute limit at 2.5 minutes, which is why it is marked slow._
+*Measured 2026-11-26 — `bun run --cwd tools/e2e e2e cire-registry-money` on an idle machine: the flow passed in 1.1 minutes, the limiter's wait included. With a mutation run and a test suite running beside it, the same flow ran past the two-minute limit at 2.5 minutes, which is why it is marked slow.*
 
 **A stand-in for cire's push hub.** For each wedding it shows, the portal opens a socket to cire-api's `/realtime/<topic>` ([[realtime]]), and the stack's cire-api has no hub: its Bun entry answers `/realtime/*` with 404. Left alone, every subscription would fail, retry on the client's jittered backoff (six attempts, up to 31 seconds of waiting, from `Math.random`) and then post `POST /api/realtime/fallback`, so a dashboard open long enough would put that beacon in one run's `results.json` and not the next. The `flow` fixture stands in for the hub in every context it records (`standInForCireHub` in `tools/e2e/tests/support/fixtures.ts`): Playwright's `routeWebSocket` takes each socket to cire-api's `/realtime/`, opens it, answers `ping` with `pong` as `TopicHub` does, and sends no signal, so no subscription gives up. Every other socket, Vite's included, opens on the network as before. The two words and the ping interval are written out for Node as `REALTIME_KEEPALIVE` in `tools/e2e/src/config.ts`, and `tools/e2e/tests/config.test.ts` holds them equal to `@shared/realtime`'s `PING`, `PONG` and `PING_INTERVAL_MS`. `cire-helper-scope` checks that its co-hosts page's socket reached the stand-in, and that the page holds one socket for its wedding both once it opens and after the scope and role changes, so a portal that moves or reopens its socket fails on every run, not the repro on some. `cire-checklist-starter` moves its page clock on one ping interval (`page.clock.runFor`) after its checklist steps and checks that the stand-in received the ping and that the page's socket received the pong (counted in the page by an init script), so a ping word that drifts from `@shared/realtime`'s, an interval that grows past 25 seconds, or a stand-in that stops answering, fails there (a shorter interval passes it, which the unit test catches); nothing that page runs in that interval calls the API. It then hides the page by shadowing `document.visibilityState`, jumps the clock two ping intervals with `page.clock.fastForward`, shows the page again, and checks that the socket reopened once and the wedding list was read once, both counted in the page by a second init script. The jump fires each due timer once: the ping, then the close the hidden tab scheduled. `runFor` could tick the ping twice with the first unanswered, which the client counts as a lost socket, and that sends a re-read of its own. Its module-rail steps come after both, because their reload starts a new document, which counts its pongs and reads afresh. No flow sees a push signal until englishstreetventures/osn#1653 boots cire-api with its real hub. Keep a portal flow to one page per context: a tab the browser reports hidden for two ping intervals (50 seconds) closes its socket and reopens it when shown, and the re-read that follows would land in some runs only.
 
@@ -232,7 +232,7 @@ The Musubi flow reports conditional mediation as unavailable. The virtual authen
 
 A flow step that opens a DevTools session of its own on a page with a virtual authenticator, to send `Input.dispatchTouchEvent` for instance, leaves it attached until the page closes. A detached session leaves every passkey ceremony later in the flow waiting on "Waiting for your passkey…" until the step times out, so `musubi-surfaces.ts`'s drag of the create-profile sheet leaves its session attached.
 
-_Measured 2026-11-23 — `bun run --cwd tools/e2e e2e musubi-passkey`, twice with the `detach()` (both failed at "add an authenticator app: the setup key"), once without the drag step and once with the session left attached (both passed)._
+*Measured 2026-11-23 — `bun run --cwd tools/e2e e2e musubi-passkey`, twice with the `detach()` (both failed at "add an authenticator app: the setup key"), once without the drag step and once with the session left attached (both passed).*
 
 ### A gift against Stripe's test mode
 
@@ -240,14 +240,14 @@ _Measured 2026-11-23 — `bun run --cwd tools/e2e e2e musubi-passkey`, twice wit
 
 It reads two values, from the `stripe-test-mode` GitHub Environment in CI and from the shell locally:
 
-| Name                            | Kind                 | What it holds                                                                                                       |
-| ------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `STRIPE_TEST_SECRET_KEY`        | Environment secret   | The sandbox's test-mode key: `sk_test_` (or `rk_test_`, untested) followed by letters and digits, nothing around it |
-| `STRIPE_TEST_CONNECTED_ACCOUNT` | Environment variable | The sandbox's Australian connected account, `acct_…`, that can take card charges and settles in AUD                 |
+| Name | Kind | What it holds |
+|---|---|---|
+| `STRIPE_TEST_SECRET_KEY` | Environment secret | The sandbox's test-mode key: `sk_test_` (or `rk_test_`, untested) followed by letters and digits, nothing around it |
+| `STRIPE_TEST_CONNECTED_ACCOUNT` | Environment variable | The sandbox's Australian connected account, `acct_…`, that can take card charges and settles in AUD |
 
 The flow's check `stripe: the event is in the API version cire-api pins` needs the sandbox's default API version to be the one cire-api pins on its requests (`STRIPE_API_VERSION`, `2026-08-26.dahlia`, in [`cire/api/src/services/stripe.ts`](../../cire/api/src/services/stripe.ts)): `stripe listen` delivers events in the sandbox's default version, which its `Ready!` line in `logs/stripe-listen.log` names, and can ask for no other but the latest (`--latest`). The sandbox the nightly job runs against defaults to `2026-08-26.dahlia`. Changing that default in Workbench turns the check red until the pin moves with it ([[stripe-webhooks#API version]]).
 
-_Measured 2026-12-07 — the `Ready!` line of `logs/stripe-listen.log` in the artifacts of `E2E Stripe test mode` run 47784605069_
+*Measured 2026-12-07 — the `Ready!` line of `logs/stripe-listen.log` in the artifacts of `E2E Stripe test mode` run 47784605069*
 
 - **Refusals.** The job's first step, `--preflight`, needs no install. With neither value set it writes a notice and a line in the job summary and the job succeeds, skipping the rest. The account with no key fails it, naming the key and saying the setup is half undone, so a key deleted after the run has worked turns the job red instead of quietly skipping it. A key that is not a test-mode one, a key with a missing or malformed account id, or an Environment whose deployment branches are anything but the `main` branch alone, fails it too, all before anything installs; the run itself refuses everything but the branch rule again. No message names a value. The preflight cannot see where a secret lives, so the key is stored in the Environment alone: at repository or organisation scope, `secrets.` would hand it to any branch's job. Which secrets a job in this Environment reads is held by `shared/infra/tests/secrets/environments.test.ts`, where it is declared outside the tier model ([[infrastructure-as-code#GitHub Environment secrets]]).
 - **The clock.** The run starts the suite clock at the real now (`E2E_REAL_CLOCK_T0`, read once by `tools/e2e/src/config.ts`): Stripe refuses a Checkout session that closes less than 30 minutes after real now, and cire-api an event signed more than five minutes from its own now. The entry loads nothing that reaches `config.ts` before it sets the value, which a test holds, and the flow checks its organiser session row's time against the runner's real clock.
@@ -331,14 +331,13 @@ Service tests use `it.effect` from `@effect/vitest` with an isolated DB per test
 // Service tests: it.effect from @effect/vitest, isolated DB per test
 import { it, expect } from "@effect/vitest";
 import { Effect } from "effect";
-
 import { createTestLayer } from "../helpers/db";
 
 it.effect("creates event with evt_ prefix", () =>
   Effect.gen(function* () {
     const event = yield* createEvent({ title: "Test", startTime: "2030-06-01T10:00:00.000Z" });
     expect(event.id).toMatch(/^evt_/);
-  }).pipe(Effect.provide(createTestLayer())),
+  }).pipe(Effect.provide(createTestLayer()))
 );
 ```
 
@@ -352,7 +351,7 @@ it.effect("fails with EventNotFound", () =>
   Effect.gen(function* () {
     const error = yield* Effect.flip(getEvent("nonexistent"));
     expect(error._tag).toBe("EventNotFound");
-  }).pipe(Effect.provide(createTestLayer())),
+  }).pipe(Effect.provide(createTestLayer()))
 );
 ```
 
@@ -366,9 +365,9 @@ type-check:
 
 ```typescript
 // v3: exit.cause._tag === "Fail" && exit.cause.error instanceof VendorNotInWedding
-expect(Option.getOrUndefined(Cause.findErrorOption(exit.cause)) instanceof VendorNotInWedding).toBe(
-  true,
-);
+expect(
+  Option.getOrUndefined(Cause.findErrorOption(exit.cause)) instanceof VendorNotInWedding,
+).toBe(true);
 ```
 
 `findErrorOption` returns `None` for a **defect**, so this refuses one exactly
@@ -397,14 +396,11 @@ Route tests use plain vitest with a fresh app per test via `beforeEach`:
 ```typescript
 // Route tests: plain vitest, fresh app per test via beforeEach
 import { describe, it, expect, beforeEach } from "vitest";
-
 import { createEventsRoutes } from "../../src/routes/events";
 
 describe("events routes", () => {
   let app: ReturnType<typeof createEventsRoutes>;
-  beforeEach(() => {
-    app = createEventsRoutes(createTestLayer());
-  });
+  beforeEach(() => { app = createEventsRoutes(createTestLayer()); });
 
   it("GET /events -> 200", async () => {
     const res = await app.handle(new Request("http://localhost/events"));
@@ -476,7 +472,7 @@ The check is the same as for the entries below: break the line the test names, a
 Four separate false greens in one epic, all the same shape.
 
 A helper picked "the newest row" by sorting `created_at`. Two credentials
-enrolled in the same second tied, so the test read the _parent's_ value and
+enrolled in the same second tied, so the test read the *parent's* value and
 asserted it against the child — and an implementation that did the wrong thing
 passed the one test written to catch it. Elsewhere every fixture was backdated,
 so `<` and `<=` agreed on every row and a boundary went untested until a
@@ -548,7 +544,7 @@ Four things together make it able to fail, and all four are needed:
   promise), then wait one macrotask. Without the wait the read happens before
   the fetch has resolved.
 - **Pair it with a success twin** that uses the same wait and asserts the value
-  _changed_. That is what proves the wait is long enough to see a write at all.
+  *changed*. That is what proves the wait is long enough to see a write at all.
 - **Compare identity against one sentinel** (`toBe`, on a module-level object),
   not shape. `toEqual` cannot tell the painted value from a lookalike a failure
   path rebuilt.
@@ -616,27 +612,27 @@ shows the form.
 ### A route the app never mounted
 
 A test POSTed to `/api/stripe/platform-webhook` on an app that did not mount it, and asserted the response was not 403. An Elysia `onBeforeHandle` hook never runs for a path the router does not match, so an unmatched POST returns 404 with or without the exemption under test. The assertion passed on the 404.
-_Instead:_ mount a stub route at the real path on a bare origin guard, as `cire/api/tests/lib/origin-guard.test.ts` does, so the hook is reached.
+*Instead:* mount a stub route at the real path on a bare origin guard, as `cire/api/tests/lib/origin-guard.test.ts` does, so the hook is reached.
 
 ### Hand-written input where the driver's output should be
 
 A test passed a literal error string containing an index name to the classifier that reads it. SQLite names the columns in a unique-violation message, never the index, so the production path could never reach the matching branch, and the test was green either way.
-_Instead:_ drive a real insert against the real index, and assert the message does **not** contain the index name, so the classifier cannot match on it.
+*Instead:* drive a real insert against the real index, and assert the message does **not** contain the index name, so the classifier cannot match on it.
 
 ### A test helper that supplies the thing under test
 
 `appRequest` in `cire/api/tests/test-helpers.ts` adds an `Origin` header to every request. Any origin-guard test written through it passes whether or not the guard works.
-_Instead:_ build the request by hand for any test of a header the helper injects.
+*Instead:* build the request by hand for any test of a header the helper injects.
 
 ### Two timers on the same beat
 
 `osn/auth-ui/src/TurnstileWidget.tsx` looks for the challenge script every 50 ms and gives up at a 15 s deadline, which clears the waiting look. Started together, a look and the deadline both fall due at 15,000 ms, so the look runs in the same advance and finds the load already failed: with the `clearTimeout(timer)` deleted, `vi.getTimerCount()` is still 0.
-_Instead:_ start the loop off the deadline's beat, so a look is still waiting when the deadline fires, then assert no timer is left. "stops looking for the challenge once the load deadline passes, and leaves no timer running" in `osn/auth-ui/tests/TurnstileWidget.test.tsx` fires the script's `load` 25 ms in.
+*Instead:* start the loop off the deadline's beat, so a look is still waiting when the deadline fires, then assert no timer is left. "stops looking for the challenge once the load deadline passes, and leaves no timer running" in `osn/auth-ui/tests/TurnstileWidget.test.tsx` fires the script's `load` 25 ms in.
 
 ### A fake that ignores its target
 
 A fake `ResizeObserver` whose `fire()` calls every live observer, whatever each was asked to observe, stays green when the code's `observe(el)` call is deleted: the callback runs either way.
-_Instead:_ record the elements `observe()` receives, and fire only the observers watching the element the test resizes.
+*Instead:* record the elements `observe()` receives, and fire only the observers watching the element the test resizes.
 
 Each of these was caught the same way: revert the fix and watch the test go red. Two cautions. A revert made by text substitution must be confirmed applied before the result is trusted: `bun fmt` reflows code, so a multi-line pattern captured before formatting can fail to match, and the "mutation" never happens while the test stays green. And restore the fix before committing.
 
@@ -656,7 +652,7 @@ Stryker config (`stryker/config.mjs`) and a
 
 Outside cire, break the changed lines by hand: a scratch script swaps one line at a time for a broken form, runs the test file that covers it, and restores the file, checking its hash after the last swap. Confirm each swap matched, as [[#Assertions that cannot fail]] warns. It pays even after a failure-modes-first list. For the alchemy D1 import patch (`shared/infra/tests/d1-import.test.ts`), 19 cases, each seen red before the code, still let 8 of 11 hand mutants survive. The list named behaviours, and the survivors were mostly fields copied from one shape into another (`error: init.error` set to `undefined`), plus an error branch whose test reply, carrying no bookmark, also failed the next branch down with the same text.
 
-_Measured 2026-10-26 — 11 one-line mutants of the patched `src/Cloudflare/D1/ImportDatabase.ts` in `alchemy@2.0.0-beta.83` (now `src/D1/ImportDatabase.ts` in `@alchemy.run/cloudflare`), each run with `bunx --bun vitest run --project package tests/d1-import.test.ts -t "src copy"` in `shared/infra`_
+*Measured 2026-10-26 — 11 one-line mutants of the patched `src/Cloudflare/D1/ImportDatabase.ts` in `alchemy@2.0.0-beta.83` (now `src/D1/ImportDatabase.ts` in `@alchemy.run/cloudflare`), each run with `bunx --bun vitest run --project package tests/d1-import.test.ts -t "src copy"` in `shared/infra`*
 
 ### When to run it
 
@@ -696,8 +692,8 @@ timeouts, 123 survivors and 73.3%. Read the `# timeout` column before the score.
 Leave `tests/routes/tier-gate-pairing.test.ts` out of `STRYKER_TESTS`: it
 parses the source files, which Stryker has instrumented, and fails the dry run.
 
-_Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
-seating plans branch, at the default concurrency and again with the flags above._
+*Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
+seating plans branch, at the default concurrency and again with the flags above.*
 
 Run a long one in the background: the agent shell's foreground limit is ten
 minutes, and an interrupted run only wastes the time already spent. The report
@@ -751,11 +747,11 @@ changed without one of the answers above.
 
 ### How the runners differ
 
-| Packages                                                                                                                               | Runner                           | What it runs per mutant                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@cire/host`, `@cire/invites`, `@cire/vendor`, `@cire/ui`, `@cire/waves`, `@cire/landing`, `@cire/build-tools`, `@cire/invite-designs` | `@stryker-mutator/vitest-runner` | only the tests that cover the mutated line                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/theme`                                                                                | Stryker's `command` runner       | the whole command — `bun test`, or `@cire/api`'s `STRYKER_TESTS`                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `@cire/infra`                                                                                                                          | Stryker's `command` runner       | the whole suite, `bunx --bun vitest run`, under Bun: its tests evaluate the stacks with Bun's platform layer and read SQLite through `bun:sqlite`, which the vitest runner cannot, since it runs tests under Node. Four mutants at a time with a 60-second timeout: one per core starves each run past Stryker's default timeout. The sandbox keeps `musubi/`, whose declaration the cross-stack test imports, and `osn/`, whose `osn/api/wrangler.toml` it reads |
+| Packages | Runner | What it runs per mutant |
+|---|---|---|
+| `@cire/host`, `@cire/invites`, `@cire/vendor`, `@cire/ui`, `@cire/waves`, `@cire/landing`, `@cire/build-tools`, `@cire/invite-designs` | `@stryker-mutator/vitest-runner` | only the tests that cover the mutated line |
+| `@cire/api`, `@cire/db`, `@cire/dietary`, `@cire/theme` | Stryker's `command` runner | the whole command — `bun test`, or `@cire/api`'s `STRYKER_TESTS` |
+| `@cire/infra` | Stryker's `command` runner | the whole suite, `bunx --bun vitest run`, under Bun: its tests evaluate the stacks with Bun's platform layer and read SQLite through `bun:sqlite`, which the vitest runner cannot, since it runs tests under Node. Four mutants at a time with a 60-second timeout: one per core starves each run past Stryker's default timeout. The sandbox keeps `musubi/`, whose declaration the cross-stack test imports, and `osn/`, whose `osn/api/wrangler.toml` it reads |
 
 What the configs depend on, and what breaks without it:
 
@@ -769,7 +765,7 @@ What the configs depend on, and what breaks without it:
   version on both and breaks one of them: under `^7` Stryker crashes while
   instrumenting.
 - **The vitest runner must be 10.1.1 or later.** Stryker filters the tests to
-  run per mutant by name, and Vitest 5 joins a test's suite chain with `>`;
+  run per mutant by name, and Vitest 5 joins a test's suite chain with ` > `;
   an earlier runner joins it with a space, so every mutant runs no tests and
   survives. A run reporting `Ran 0.00 tests per mutant` is that failure.
 - **Every vitest config names `@stryker-mutator/vitest-runner` in `plugins`.**
@@ -856,7 +852,7 @@ suite failed in file order and under two of three seeds.
 
 `landmines-testing/no-fixed-sleep` reports `await new Promise((r) => setTimeout(r, 0))` written inline in a hook or test. The named drain above does not trip it, and it should not: it waits for one turn of the timer queue and one frame, the path the overlay's writes take, and guesses no length of time. Write it that way in a new suite rather than adding an allow-map entry, which the allowlist guard refuses ([[house-lint-rules#The allowlist guard]]). A zero delay is the only delay this form allows: a drain that waits a number of milliseconds is a guess; wait on a signal instead.
 
-_Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed_
+*Measured 2026-10-02 — drain removed, in `cire/host`: `bunx --bun vitest run --project unit tests/components/OrganiserApp.test.tsx --sequence.shuffle --sequence.seed=<1|7|42>`; seeds 1 and 7 failed, 42 passed*
 
 A closed overlay also stays mounted under happy-dom. Kobalte keeps a closing
 panel in the page until its exit animation ends, and solid-presence reads
@@ -904,7 +900,7 @@ its Chromium tests. [[browser-tests]] covers that tier. Without the warm-up, a
 1.5 s transform failed both packs' first FAQ test in every run; with it, every
 run passed.
 
-_Measured 2026-11-05 — in `cire/invites`, a throwaway Vitest config adding a Vite plugin that delays `FaqSection.tsx`'s transform by 1.5 s, then `bunx vitest run --config <it> --no-fsModuleCache tests/designs/gala/InvitePage.test.tsx tests/designs/classic/InvitePage.test.tsx`, 10 runs each way: without the `beforeAll` both failed at 1010–1015 ms with `expected null to be truthy`; with it both passed in 11–39 ms_
+*Measured 2026-11-05 — in `cire/invites`, a throwaway Vitest config adding a Vite plugin that delays `FaqSection.tsx`'s transform by 1.5 s, then `bunx vitest run --config <it> --no-fsModuleCache tests/designs/gala/InvitePage.test.tsx tests/designs/classic/InvitePage.test.tsx`, 10 runs each way: without the `beforeAll` both failed at 1010–1015 ms with `expected null to be truthy`; with it both passed in 11–39 ms*
 
 A test that watches the chunk arrive cannot warm it: the warm-up loads the
 module before the first frame the test measures. Import every chunk the
@@ -936,7 +932,7 @@ browser tests awaits one of the first two first, and every wait for a
 signed-out shell's Sign in `dialogChunk()` as well, so a load added to a
 shell's `load` reaches those waits with no second edit.
 
-_Measured 2026-11-10 — in `musubi/social`, a throwaway Vitest config adding a Vite plugin that delays `Sidebar.tsx`'s transform by 2.5 s and logs each request for a shell module, then `bunx --bun vitest run --config <it> --no-fsModuleCache tests/App.browser.test.tsx`: waiting with `waitFor` alone, the first rail test failed at 1110–1131 ms in 3 of 3 runs; awaiting the chunks, it passed in 2645–2702 ms in 10 of 10, with one request per shell module in each run_
+*Measured 2026-11-10 — in `musubi/social`, a throwaway Vitest config adding a Vite plugin that delays `Sidebar.tsx`'s transform by 2.5 s and logs each request for a shell module, then `bunx --bun vitest run --config <it> --no-fsModuleCache tests/App.browser.test.tsx`: waiting with `waitFor` alone, the first rail test failed at 1110–1131 ms in 3 of 3 runs; awaiting the chunks, it passed in 2645–2702 ms in 10 of 10, with one request per shell module in each run*
 
 ## Schema-derived test databases
 
@@ -967,16 +963,16 @@ When you write one of these, prove it can fail. Mutate the emitter — drop a co
 
 Reach for these before hand-rolling setup:
 
-| Harness                                                                                         | Use for                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@shared/crypto/testing` → `makeAccessTokenSigner()`                                            | ES256 OSN access tokens (`aud: "osn-access"`, 5-minute `exp` matching production). Returns `{ privateKey, publicKey, sign(profileId, claims?) }`; `claims` covers `email`, `audience`, `expiresIn`, `issuer`, `kid` for negative tests. Used by the pulse, zap and cire route suites.                                                                                                                            |
-| `cire/api/tests/test-helpers/osn-token.ts` → `makeOsnTestAuth()`                                | The cire-shaped `{ key, sign }` adapter over the above. `sign(profileId, claims?)` takes the same claims, so a cire suite reaches the expired, foreign-issuer and wrong-audience reject paths.                                                                                                                                                                                                                   |
-| `cire/api/tests/test-helpers/organiser-session.ts` → `seedOrganiserSession()`                   | A live `cire_org_session` token for a profile, minted by `organiserSessionService.create`, the function the OIDC callback calls. Send it as a `Cookie` with no bearer to test that an organiser route reads the cookie.                                                                                                                                                                                          |
-| `cire/api/tests/test-helpers.ts` → `appRequest()`                                               | Elysia requests with `cf-connecting-ip` + `Origin` pre-injected.                                                                                                                                                                                                                                                                                                                                                 |
-| `cire/host/tests/test-support/mocks.ts`                                                         | The `@shared/rp-auth/solid` + `@shared/toast` + `lib/api` mock trio, their spies, and `resetOrganiserMocks()`.                                                                                                                                                                                                                                                                                                   |
-| `pulse/web/tests/helpers/toast.ts` → `toastMock()`                                              | Same idea for the Pulse app.                                                                                                                                                                                                                                                                                                                                                                                     |
+| Harness | Use for |
+|---|---|
+| `@shared/crypto/testing` → `makeAccessTokenSigner()` | ES256 OSN access tokens (`aud: "osn-access"`, 5-minute `exp` matching production). Returns `{ privateKey, publicKey, sign(profileId, claims?) }`; `claims` covers `email`, `audience`, `expiresIn`, `issuer`, `kid` for negative tests. Used by the pulse, zap and cire route suites. |
+| `cire/api/tests/test-helpers/osn-token.ts` → `makeOsnTestAuth()` | The cire-shaped `{ key, sign }` adapter over the above. `sign(profileId, claims?)` takes the same claims, so a cire suite reaches the expired, foreign-issuer and wrong-audience reject paths. |
+| `cire/api/tests/test-helpers/organiser-session.ts` → `seedOrganiserSession()` | A live `cire_org_session` token for a profile, minted by `organiserSessionService.create`, the function the OIDC callback calls. Send it as a `Cookie` with no bearer to test that an organiser route reads the cookie. |
+| `cire/api/tests/test-helpers.ts` → `appRequest()` | Elysia requests with `cf-connecting-ip` + `Origin` pre-injected. |
+| `cire/host/tests/test-support/mocks.ts` | The `@shared/rp-auth/solid` + `@shared/toast` + `lib/api` mock trio, their spies, and `resetOrganiserMocks()`. |
+| `pulse/web/tests/helpers/toast.ts` → `toastMock()` | Same idea for the Pulse app. |
 | `cire/invites/tests/test-support/consent.ts` → `seedConsentForTest()` / `resetConsentForTest()` | A returning guest's consent cookie, written with the app's own record encoder under the http name `cire_consent` (an https origin reads only `__Host-cire_consent`, so it ignores the seed), and a reset that deletes both consent cookie names and returns the store to before hydration. For any `cire/invites` suite that renders a consent-gated component on the default http origin. See [[cire-consent]]. |
-| `cire/api/tests/test-helpers/metrics-harness.ts` → `counterValue()`                             | Reading a counter back in a `@cire/api` test. See [[#Asserting a metric]].                                                                                                                                                                                                                                                                                                                                       |
+| `cire/api/tests/test-helpers/metrics-harness.ts` → `counterValue()` | Reading a counter back in a `@cire/api` test. See [[#Asserting a metric]]. |
 
 Call `makeAccessTokenSigner()` once per suite in `beforeAll` — there is no reason to re-key per test.
 
@@ -1018,10 +1014,10 @@ Never return an object that lists a few exports. The next export added to `lib/a
 
 `@osn/api` and `@pulse/api` run most test files with `isolate: false`: a Vitest worker loads the app and its dependencies once and reuses that module cache for every file it runs, rather than loading them again per file. Each `vitest.config.ts` reads its test files when the config loads and splits them into two projects:
 
-| Project    | Files                                                                     | Isolation                                  |
-| ---------- | ------------------------------------------------------------------------- | ------------------------------------------ |
-| `shared`   | every file that calls none of `vi.mock`, `vi.doMock` or `vi.resetModules` | `isolate: false`                           |
-| `isolated` | the files that call one of them                                           | the default, a fresh module cache per file |
+| Project | Files | Isolation |
+|---|---|---|
+| `shared` | every file that calls none of `vi.mock`, `vi.doMock` or `vi.resetModules` | `isolate: false` |
+| `isolated` | the files that call one of them | the default, a fresh module cache per file |
 
 A file that replaces a module cannot share the cache: `vi.mock` cannot apply to a module another file in the worker already loaded, and `vi.resetModules` clears the cache for every file after it. The split is read from the files, so a new test file lands in the right project with nobody editing a list.
 
@@ -1029,7 +1025,7 @@ A file that replaces a module cannot share the cache: `vi.mock` cannot apply to 
 
 In `@osn/api` this halves the suite's CPU time, 44 s to 22 s, with the same 94 files and 1,707 tests. Both suites pass with every shared file in one worker under five shuffled file orders.
 
-_Measured 2026-11-02 — `/usr/bin/time -p bunx --bun vitest run` in `osn/api` on a 10-core Mac, against the config without the split; `vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<11, 23, 37, 41, 59>` in each package_
+*Measured 2026-11-02 — `/usr/bin/time -p bunx --bun vitest run` in `osn/api` on a 10-core Mac, against the config without the split; `vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<11, 23, 37, 41, 59>` in each package*
 
 ## Asserting a metric
 
@@ -1059,8 +1055,8 @@ metric test that runs after a route test reads zero and fails. The harness insta
 an on-demand `MetricReader`, and exports one function:
 
 ```typescript
-import { CIRE_METRICS } from "../../src/metrics";
 import { counterValue } from "../test-helpers/metrics-harness";
+import { CIRE_METRICS } from "../../src/metrics";
 
 const before = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "dietary_consent" });
 await post(body, cookie);
@@ -1106,10 +1102,10 @@ Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1
 
 How the fast tier avoids these files differs by runner, and the difference is worth knowing before you read a CI log:
 
-| Package                                                                                       | Fast-tier runner | Does `bun run test` load the D1/Miniflare file?                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `osn/api`, `pulse/api`, `zap/api`, `shared/realtime`, `shared/coordination`, `shared/billing` | vitest           | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`.                                                                                                                                                                                                                                                                                                                                                                 |
-| `cire/api`                                                                                    | bare `bun test`  | **No.** The `test` script passes `--path-ignore-patterns='tests/db/d1-integration.test.ts'`, which bun applies only to the files it discovers: `test:d1` names the file, so it still runs it, and a mutation run reaches it whenever `STRYKER_TESTS` lists it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
+| Package | Fast-tier runner | Does `bun run test` load the D1/Miniflare file? |
+|---|---|---|
+| `osn/api`, `pulse/api`, `zap/api`, `shared/realtime`, `shared/coordination`, `shared/billing` | vitest | **No** — the configs `exclude: ["tests/d1/**"]`. Vitest cannot load these files at all: they import `bun:test`. |
+| `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns='tests/db/d1-integration.test.ts'`, which bun applies only to the files it discovers: `test:d1` names the file, so it still runs it, and a mutation run reaches it whenever `STRYKER_TESTS` lists it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
 
 See [[realtime]] for what `hub.test.ts` covers.
 
@@ -1122,7 +1118,7 @@ Run serially. Concurrent Miniflare workerd instances contend and fail spuriously
 
 Most CI runs replay this lane from turbo's cache, so a test in it that fails one run in a few can sit unseen for weeks. A change that moves the lane or what it runs on should be checked on cold runs: set `TURBO_FORCE: "true"` in the workflow's `env` on a throwaway commit, run it three times, and revert the commit. A wall-clock window in a Miniflare test needs room for one call to a new Durable Object, which has taken over 300 ms on a fresh runner.
 
-_Measured 2026-11-02 — CI runs 41410437803 and 41415396574 on #1910 with `TURBO_FORCE`, n=6: one read past a 300 ms TTL_
+*Measured 2026-11-02 — CI runs 41410437803 and 41415396574 on #1910 with `TURBO_FORCE`, n=6: one read past a 300 ms TTL*
 
 ### osn-api on workerd, end to end
 
@@ -1194,7 +1190,7 @@ So keep bulk reads and writes inside workerd. Give Miniflare a small Worker scri
 
 The R2 walk test read a thousand listed objects through the proxy and took 28–36 s against its 30 s budget in a cold run.
 
-_Measured 2026-10-07 — `bun run test` on ubuntu-latest with no turbo cache, n=3_
+*Measured 2026-10-07 — `bun run test` on ubuntu-latest with no turbo cache, n=3*
 
 ### Seeding a Miniflare test
 
@@ -1206,23 +1202,23 @@ Keeping bulk work inside workerd holds for every Miniflare-backed file, not only
 
 The osn co-member fan-out test seeded 1,522 rows with about 3,000 proxied `prepare` and `bind` calls and took 4.7 s of its 5 s budget on an idle machine. Seeded in one request, it takes 0.5 s idle and under 1 s with every core busy.
 
-_Measured 2026-10-21 — `bun test tests/d1/d1-integration.test.ts --reporter=junit` in `osn/api`, 4-core cloud container, idle and beside four `while :; do :; done` loops; n=1 before, n=5 after_
+*Measured 2026-10-21 — `bun test tests/d1/d1-integration.test.ts --reporter=junit` in `osn/api`, 4-core cloud container, idle and beside four `while :; do :; done` loops; n=1 before, n=5 after*
 
 One request writing 7,000 R2 objects (13–18 s) broke the request after it 4 times in 4. The same objects in 100-key requests did not, and neither did one request that slept for 16 s.
 
-_Measured 2026-10-21 — scratch Miniflare probe in `cire/api/tests`, 4-core cloud container, idle, n=4 each_
+*Measured 2026-10-21 — scratch Miniflare probe in `cire/api/tests`, 4-core cloud container, idle, n=4 each*
 
 ### D1's error shape in a bun test
 
 On both drivers drizzle wraps a failed single statement in `DrizzleQueryError`, whose message is `Failed query: <statement>`. What sits on its `cause` differs:
 
-| Driver            | Error chain, outermost first                                         |
-| ----------------- | -------------------------------------------------------------------- |
-| bun:sqlite        | `DrizzleQueryError` → the database's error                           |
-| D1, one statement | `DrizzleQueryError` → `D1_ERROR: <reason>` → the database's error    |
-| D1, `batch()`     | `D1_ERROR: <reason>` → the database's error (no `DrizzleQueryError`) |
+| Driver | Error chain, outermost first |
+|---|---|
+| bun:sqlite | `DrizzleQueryError` → the database's error |
+| D1, one statement | `DrizzleQueryError` → `D1_ERROR: <reason>` → the database's error |
+| D1, `batch()` | `D1_ERROR: <reason>` → the database's error (no `DrizzleQueryError`) |
 
-_Measured 2026-10-21 — scratch probe in `cire/api/tests`: one unique conflict on Miniflare D1 and on bun:sqlite, each error's `cause` chain printed_
+*Measured 2026-10-21 — scratch probe in `cire/api/tests`: one unique conflict on Miniflare D1 and on bun:sqlite, each error's `cause` chain printed*
 
 Code that reads the reason from `String(e)` misses it on every driver, and code that reads a fixed depth of `cause` can pass on bun:sqlite and miss on D1. That is why cire reads it through `driverErrorText`, which walks the whole chain ([[cire-development]]).
 
@@ -1253,9 +1249,9 @@ that one rule, runs the real `oxlint` binary over them, and asserts on the JSON:
       "code": "house(no-in-operator-key-guard)",
       "severity": "error",
       "filename": "/abs/path/bad.ts",
-      "labels": [{ "span": { "offset": 118, "length": 12, "line": 4, "column": 9 } }],
-    },
-  ],
+      "labels": [{ "span": { "offset": 118, "length": 12, "line": 4, "column": 9 } }]
+    }
+  ]
 }
 ```
 
@@ -1343,10 +1339,10 @@ comparison's child.
 
 TypeScript 7 exports no in-process compiler API: `import ts from "typescript"` gives only `{ version }`. A test that parses source or reads a tsconfig uses the client API, which talks to the native compiler in a child process, and which client works depends on the runtime the test runs under:
 
-| Client                                               | Under `bun test`                                                    | Under Vitest (Node) |
-| ---------------------------------------------------- | ------------------------------------------------------------------- | ------------------- |
-| `typescript/async` (`await api.createSourceFile(…)`) | Works                                                               | Works               |
-| `typescript/sync` (`api.readConfigFile(…)`)          | Throws at `new API()`: it needs Node's child-process stream handles | Works               |
+| Client | Under `bun test` | Under Vitest (Node) |
+|---|---|---|
+| `typescript/async` (`await api.createSourceFile(…)`) | Works | Works |
+| `typescript/sync` (`api.readConfigFile(…)`) | Throws at `new API()`: it needs Node's child-process stream handles | Works |
 
 Create one `API` per file and close it in `afterAll`: each instance is a process. AST guards come from `typescript/ast/is` (`isCallExpression`, `isStringLiteralLikeNode`), and a node walks with `node.forEachChild(visit)`. To ask which files a program loads, run `node_modules/.bin/tsc -p <dir> --listFilesOnly` (add `--runExternalCode` for an Astro site). `cire/api/tests/routes/tier-gate-pairing.test.ts` (async, under Bun) and `cire/invites/tests/browser-floor.test.ts` (sync, under Vitest) are the two shapes.
 
@@ -1403,10 +1399,10 @@ to `main`. The `E2E` job, which runs on pull requests only, does the same
 through [`e2e-with-retry.sh`](../../scripts/e2e-with-retry.sh)
 ([[#The end-to-end suite]]).
 
-| Step (`.github/workflows/ci.yml`)        | Runs                                            | Each run cut at |
-| ---------------------------------------- | ----------------------------------------------- | --------------- |
-| `Scripts`, "Test the scripts"            | `bun run test:scripts`                          | 5 minutes       |
-| `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 10 minutes      |
+| Step (`.github/workflows/ci.yml`) | Runs | Each run cut at |
+|---|---|---|
+| `Scripts`, "Test the scripts" | `bun run test:scripts` | 5 minutes |
+| `Browser tests (<leg>)`, "Browser tests" | `turbo run test:browser` with the leg's filters | 10 minutes |
 
 - **Only after a failure.** A run that passes never runs again, and no step
   repeats tests that passed (`--rerun-each`, `--repeats`) or shuffles them
@@ -1437,7 +1433,7 @@ over every workflow step spends bun's 5000 ms default on a slow machine.
 `deploy-workflows.test.ts` PW10 runs each production Alchemy step as its own
 case, and its slowest case takes 0.68 s.
 
-_Measured 2026-11-13 — `bun test scripts/tests/deploy-workflows.test.ts -t PW10 --reporter=junit --reporter-outfile=<file>`, slowest `testcase` time, 11 cases._
+*Measured 2026-11-13 — `bun test scripts/tests/deploy-workflows.test.ts -t PW10 --reporter=junit --reporter-outfile=<file>`, slowest `testcase` time, 11 cases.*
 
 ## Related
 
