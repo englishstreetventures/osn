@@ -2,6 +2,7 @@ import { AuthExpiredError } from "@shared/rp-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  BadRedirectError,
   type BillingRead,
   type BillingSubscription,
   billingError,
@@ -125,6 +126,20 @@ describe("fetchBilling", () => {
       const status = code === "billing_unavailable" ? 503 : 409;
       const { kind, message } = billingError(new BillingRequestError(status, code));
       expect(kind).toBe(code);
+      expect(message).not.toContain("_");
+      expect(message.length).toBeGreaterThan(10);
+    }
+    // The kinds the portal names itself have words of their own too.
+    for (const err of [
+      new AuthExpiredError(),
+      new BadRedirectError(),
+      new BillingRequestError(401, null),
+      new BillingRequestError(429, null),
+      new BillingRequestError(404, null),
+      new BillingRequestError(500, null),
+      new TypeError("Failed to fetch"),
+    ]) {
+      const { message } = billingError(err);
       expect(message).not.toContain("_");
       expect(message.length).toBeGreaterThan(10);
     }
@@ -433,6 +448,16 @@ describe("billingState", () => {
         NOW,
       ),
     ).toEqual({ kind: "granted", until: null });
+    // A grant that ends at this very instant is over.
+    expect(
+      billingState(
+        free({
+          grants: [{ featureId: "vendor_pro", expiresAt: NOW.toISOString() }],
+          features: access(true, "grant", null, NOW.toISOString()),
+        }),
+        NOW,
+      ),
+    ).toEqual({ kind: "free" });
     // A grant that ran out after the read is no grant.
     expect(
       billingState(
