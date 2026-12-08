@@ -1,5 +1,11 @@
 # @cire/ui
 
+## 0.6.19
+
+### Patch Changes
+
+- be28952: The guest and hosts privacy notices say where a guest removes their link to a Musubi account and the signed-in note on their replies.
+
 ## 0.6.18
 
 ### Patch Changes
