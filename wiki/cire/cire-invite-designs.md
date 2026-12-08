@@ -13,7 +13,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[cire-rsvp-deadline]]"
   - "[[component-library]]"
-last-reviewed: 2026-11-30
+last-reviewed: 2026-12-09
 ---
 # Cire invite design selector
 
@@ -136,6 +136,20 @@ claimed. The pack keeps the claim result, the reveal choreography
 (`revealed`, `welcomeRef`), the session restore and the events
 section.
 
+**What each pack's `InvitePage` keeps true** (`designs/classic/InvitePage.tsx`, `designs/gala/InvitePage.tsx`):
+
+- `revealed` is the only owner of the code form's and the welcome's `display`. The unlock sequence reports through `onFormHidden` and never writes `display` itself: Solid compares against the last value it wrote, so one imperative write makes it skip later restores ([[frontend-patterns#A reveal's inline end state outlives it, and Solid will not clean it up]]).
+- On a session restore, `restoredSession`, `revealed` and `claimResult` commit in one `batch`, before the events section first renders. Otherwise the section paints at `opacity-0` with nothing queued to reveal it, or the form hides before a claim result exists.
+- The last write of `revealed` after the unlock sequence checks that the claim is still current. Sign-out can be pressed mid-sequence, and a write landing after its reset would hide the form again with `claimResult` null and no way back.
+- The RSVP-deadline verdict is a memo, not a plain accessor. Each RSVP save spreads a new claim result that keeps `rsvpDeadline` at the same object, so the memo's `===` check stops the deadline timer and its formatters rebuilding on every save.
+- Gala loads its post-claim UI with `lazy()`, declared at module scope so every render shares one chunk promise, and warms it at idle from `onMount`; in the first chunk it competed with the hero image for Largest Contentful Paint. The preload promise gets a no-op `catch` at once, because the real handler in `awaitEventCards` attaches later and an offline guest would otherwise raise an unhandled-rejection report. The FAQ chunk is not warmed: most invites have no FAQ. The idle warm-up (`prefetch-idle.ts`) falls back to a timeout, and that is the common path: Safari before 17, much of the invite's traffic, has no `requestIdleCallback`, though `lib.dom` types it as always there.
+- `InvitePage` repaints the root palette on a theme change, as `InviteHeader` does. With the hero hidden it is the only island whose browser-side retry (`invite-retry.ts`) can bring a theme in. That retry URL-encodes the slug, as the server's `fetchInvite` does, so a slug taken from the path stays one path segment on the API origin.
+- The RSVP sheet renders outside the themed section, so the pack sets the section's theme variables again on the modal panel.
+
+`noteClaimed` sets the restore hint before it dispatches `CLAIM_SESSION_EVENT`, so a listener that checks the hint still re-reads after a fresh claim. The claim-code input's `pattern` escapes its hyphen: Chrome compiles `pattern` with the `v` flag, where a trailing unescaped `-` is a syntax error that voids the whole pattern.
+
+**New claim-response fields are optional on the guest site.** `utils.ts` checks the dietary presets, the consent fields and the plus-one fields when they are present and accepts them absent, and checks preset keys as strings, not against the vocabulary. Nothing orders the guest site's production deploy after the API's, so a field required here would send every signed-in household back to the code form whenever the site ships first.
+
 The Pulse box sits above the events, so it must never arrive after them. It
 makes no request to draw itself: the claim and restore responses say whether
 linking is offered, which seats are linked and whether the browser is signed
@@ -241,6 +255,8 @@ neither string.
 
 *Measured 2026-10-09 — `largest-contentful-paint` observer in real Chromium at 1440x900, classic pack, `bun run --cwd cire/invites test:browser` with a probe: entries 37,606 then 75,574 px² across the swap; a single span whose text is rewritten keeps one entry.*
 
+**The couple title** in gala's `InviteHeader` uses `leading-ui-none` with `pb-1`, never `leading-none`: at 6.5rem the line box cuts the tail off a name with a descender (Jyoti, Peggy, Raj). The hero takes `min-h`, not a fixed `h-dvh`, so a long title can grow it.
+
 Tests: in `@cire/api`, `tests/services/claim.test.ts` ("householdReplied in the
 claim payload"). In `@cire/invites`, `tests/components/invite-progress.test.ts`,
 `tests/components/LoginSection.test.tsx` ("returning household"), both packs'
@@ -341,6 +357,7 @@ least one has, `hasAnyHouseholdReply`; plus-ones excluded, any status) and
   card's edge.
 - **No inert button.** Closed with no reply, the answer button unmounts; when
   it held focus, focus moves to Event details.
+- **The mark never goes back.** Once the Respond button shows the confirmed mark, it stays for the card's life (`EventCard.tsx`). The tick's animation signal only draws the stroke; it never decides whether the mark is there.
 
 Every gold button on the invite writes its label in `--color-on-gold`: the
 hand-written fills (`text-on-gold`, including the hover and focus states that
@@ -644,6 +661,22 @@ part-way under a held swipe, with screenshots of both panels, the scrolled
 bar and the mid-swipe), both packs' `InvitePage.test.tsx` (which panel each
 button opens, on every open) and `InvitePage.browser.test.tsx` (the round
 trip in each pack, ending with focus on Event details).
+
+### Rules the sheet's code keeps
+
+- **A stray click after a caught tap** is cancelled by time (300ms) and place, never by `pointerId`: Safari sends `click` as a plain `MouseEvent` with no `pointerId` (`EventSheet.tsx`).
+- **The rail's pointer handlers are bound on the element.** Solid delegates pointer events to `document`, where every pointer move on the page would run its dispatcher.
+- **The badge and rail refs are named functions**, not arrows in JSX. Solid drops a component `ref` written as any other expression, and the mutation run's instrumenter wraps every arrow.
+- **The panel's width cap is in px** (`AnimatedModal`). The invite steps its root font size to 17px at 1024px, so a rem-based `max-w-*` would draw the panel 6.25% wider.
+- **`handleSubmit` alone decides whether a save may run** (`RsvpPanel.tsx`). It refuses while a save is in flight and while the saved state holds, because `form.requestSubmit()` or a dispatched `submit` reaches it whatever the button's state, and a second POST would orphan the first `AbortController`.
+- **On success, `enterSavedState` registers the dwell timer before `onSubmitted` hands rows to the parent**, in the same batch. A parent that unmounts the sheet then cleans the timer up, instead of leaving it to call `onClose` on a disposed sheet.
+- **The dwell** (`rsvp-saved.ts`): `SAVED_DWELL_MS` is a budget counted from the click. `SAVED_DWELL_MIN_MS` is a floor sized so a screen reader finishes the spoken `role="status"` confirmation; do not lower it. A NaN or negative elapsed time is guarded, since `setTimeout` fires a NaN delay at once.
+- **A focused control is locked with `aria-disabled`, never `disabled`.** Disabling a focused control drops focus to `<body>`, outside the `aria-modal` dialog, with no keyboard way back. Cancel / Close stays enabled once RSVPs close, because the deadline's focus rescue lands on it.
+- **The Respond button's celebration plays with the sheet's close**, so the guest sees it as the button is uncovered. It plays only for the save that makes the household's reply complete; the toast plays on every save.
+- **A dietary consent box opens ticked only when every person it covers has a stored, current record** for that box. Its ticked state is one signal, never `given() || alreadyCovers()`: with that form a pre-ticked box cannot be unticked, and the request would carry a consent the guest withdrew (GDPR Art. 7(3)).
+- **Add to calendar builds its `.ics` blob URL the first time the menu opens**, and revokes every URL it made when the event changes or the menu unmounts, so no sheet holds a blob URL for the life of the page.
+- **The link menu enters the top layer as a `manual` popover**, because it opens inside a `showModal()` dialog that no `z-index` can rank above (`LinkMenu.tsx`); `manual`, because the menu handles Escape itself. It sets `popover` only where the API exists, since an unshown `[popover]` is `display: none`, and calls `showPopover()` a microtask after its ref lands, since the call throws `InvalidStateError` on an element not yet in the document.
+- **After the RSVP deadline the API takes one email save: the one that restores an address this seat just removed** (`GuestEmailBox.tsx`). The page holds that removed address in memory only.
 
 ### The details panel
 

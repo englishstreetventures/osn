@@ -712,6 +712,8 @@ timeouts, 123 survivors and 73.3%. Read the `# timeout` column before the score.
 Leave `tests/routes/tier-gate-pairing.test.ts` out of `STRYKER_TESTS`: it
 parses the source files, which Stryker has instrumented, and fails the dry run.
 
+**`cire/invites/stryker/vitest.config.ts` turns `server.fs.strict` off.** The sandbox is a copy of the repository whose `node_modules` links still point at the original checkout, so a `?raw` import of a workspace file resolves outside the sandbox and Vite refuses it with "Denied ID". The config also drops the browser project, so a mutant that only a browser test kills shows as a survivor.
+
 *Measured 2026-10-26 — `bun run --cwd cire/api test:mutation --changed` on the
 seating plans branch, at the default concurrency and again with the flags above.*
 

@@ -100,6 +100,8 @@ the guest scrolls in. The property is the same one the band's own box reads as
 its `max-width`, which is what keeps the reserve right on both sides of the
 1536px cap. See [[closing-band-width-bound-over-height-clip]].
 
+The `sizes` attribute writes the cap as `1536px`, not in rem: a media query's `rem` ignores the page's 17px root and counts 16px, so `1536px` matches Tailwind's `2xl` (96rem). A failed image load is handled in `InviteClosing.tsx`, not in `footerState`: the organiser builder mirrors `footerState` for its badge and cannot see a load fail.
+
 That contract is only honest if the builder shows it, so `SectionSample` — the
 markup behind BOTH the inline per-section preview and the composed `PreviewPane`
 — renders the band edge-to-edge and **crop-aware**, using the same exact-region
