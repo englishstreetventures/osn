@@ -619,6 +619,7 @@ const counted = (input: {
   readonly wrangler?: readonly string[] | null;
   readonly alchemy?: readonly { readonly name: string; readonly hash: string | null }[] | null;
   readonly present?: readonly string[];
+  readonly objects?: number | null;
 }) => {
   const files = migrationFiles(migrationSources());
   const present = input.present ?? [
@@ -629,9 +630,23 @@ const counted = (input: {
     present,
     wrangler: input.wrangler === undefined ? WRANGLER_LEDGER : input.wrangler,
     alchemy: input.alchemy ?? null,
+    objects: input.objects ?? null,
     files,
   });
 };
+
+/**
+ * A database nothing has migrated, handed a chain with no archive (as a new
+ * database is): no ledger table, and `objects` schema objects of its own.
+ */
+const emptyLedger = (objects: number | null = 0) =>
+  countLedger({
+    present: [],
+    wrangler: null,
+    alchemy: null,
+    objects,
+    files: migrationFiles({ source: migrationSources().source }),
+  });
 
 /** The Alchemy ledger a clean conversion of `names` leaves: each row hashed as the local file. */
 const converted = (names: readonly string[]) => {
@@ -661,6 +676,7 @@ describe("LL: the live read of a database's migration ledger", () => {
       wranglerRows: 5,
       frozenMissing: 0,
       thawed: false,
+      objects: null,
     } satisfies LedgerCounts);
     // An archived name the ledger lacks: the placeholder would refuse, so it counts as skipped.
     expect(
@@ -764,6 +780,64 @@ describe("LL: the live read of a database's migration ledger", () => {
       rows: 0,
       pending: 7,
     });
+  });
+
+  /** A new database's `/query`: no ledger table, and `counts` the rows its schema object count answers. */
+  const emptyDatabase =
+    (counts: readonly unknown[] = [{ objects: 0 }]) =>
+    (sql: string): Response =>
+      sql.includes("count(*)")
+        ? d1(counts)
+        : sql.includes("FROM sqlite_master")
+          ? d1([])
+          : failed(400, 7500);
+
+  test("LL11: with no ledger table, counts the schema objects SQLite's and Cloudflare's own names aside, by prefix and never by LIKE", async () => {
+    const fake = scripted({}, emptyDatabase());
+    const live = await readProductionLive(migrated(migrationSources()), api(fake.fetch));
+    expect(live.databases.CireDb?.ledger).toMatchObject({ table: "none", rows: 0, objects: 0 });
+    expect(fake.queries).toEqual([
+      "SELECT type, name FROM sqlite_master WHERE name IN ('d1_migrations', '__alchemy_migrations', '__drizzle_migrations', '_prisma_migrations', 'd1_migrations_frozen')",
+      "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_'",
+    ]);
+    // `_` is a wildcard in LIKE and LIKE ignores case, so it would skip a user table named `scfg`.
+    for (const sql of fake.queries) expect(sql).not.toMatch(/\bLIKE\b/i);
+    // A ledger table present: the count is not read, and the counts say so.
+    const ledgered = scripted({}, wranglerLedger);
+    const read = await readProductionLive(migrated(migrationSources()), api(ledgered.fetch));
+    expect(read.databases.CireDb?.ledger?.objects).toBeNull();
+    expect(ledgered.queries.some((sql) => sql.includes("count(*)"))).toBe(false);
+  });
+
+  test("LL12: a schema object count that is not a whole number, or no count row, throws, naming the column and never a value", async () => {
+    for (const odd of ["7", -1, 1.5, null]) {
+      const fake = scripted({}, emptyDatabase([{ objects: odd }]));
+      const error = await readProductionLive(migrated(migrationSources()), api(fake.fetch)).catch(
+        (e: unknown) => e,
+      );
+      expect(String(error)).toContain("the schema object count is not a whole number");
+    }
+    const none = scripted({}, emptyDatabase([]));
+    await expect(readProductionLive(migrated(migrationSources()), api(none.fetch))).rejects.toThrow(
+      "the schema object count is not a whole number",
+    );
+  });
+
+  test("LL13: read-live prints an empty database's counts, and its schema object count", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "read-live-"));
+    const out: string[] = [];
+    const code = await runReadLiveCli({
+      adopted: migrated(migrationSources()),
+      argv: ["--out", join(dir, "live.json")],
+      env: { CLOUDFLARE_ACCOUNT_ID: ACCOUNT, CLOUDFLARE_API_TOKEN: "token-value" },
+      fetch: scripted({}, emptyDatabase()).fetch,
+      sleep: async () => undefined,
+      out: (text) => out.push(text),
+    });
+    expect(code).toBe(0);
+    expect(out.join("")).toContain(
+      "CireDb: none, 0 rows, 0 match a migration file, 0 match none, 0 changed since applied; 7 to apply, 2 skipped, 0 applied out of order; Wrangler's ledger not frozen; 0 schema objects of its own",
+    );
   });
 
   /** cire's adopted resources with its database migrated from `sources`. */
@@ -933,6 +1007,28 @@ describe("LJ: the guard's judgement of a migrated database's ledger", () => {
     expect(judged(counted({ alchemy: [] })).refusals.join("\n")).toContain(
       "cire-db's __alchemy_migrations is empty beside 5 rows of d1_migrations",
     );
+  });
+
+  test("LJ21: a database the plan adopts that holds nothing passes, listed as built from every migration", () => {
+    const { refusals, notices } = judged(emptyLedger(), new Set(["CireDb"]));
+    expect(refusals).toEqual([]);
+    expect(notices).toContain(
+      "cire-db is empty: no migration ledger and no schema object of its own, so the migrate step builds it from its 4 migrations",
+    );
+  });
+
+  test("LJ22: an empty database the plan does not adopt is refused: a database in state that lost its ledger and tables is never rebuilt unseen", () => {
+    expect(judged(emptyLedger()).refusals.join("\n")).toContain("cire-db has no migration ledger");
+  });
+
+  test("LJ23: a database with no ledger is refused, adopting or not, while it holds a schema object or its objects were not counted", () => {
+    for (const adopting of [new Set<string>(), new Set(["CireDb"])]) {
+      for (const objects of [1, null]) {
+        expect(judged(emptyLedger(objects), adopting).refusals.join("\n")).toContain(
+          "cire-db has no migration ledger",
+        );
+      }
+    }
   });
 
   test("LJ11 (J3): a ledger row that names no migration file is refused", () => {

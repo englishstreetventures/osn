@@ -147,13 +147,16 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         // cire-api's Connect platform key: the billing Worker reads none.
         forbidden: ["STRIPE_SECRET_KEY"],
       },
-      // No production Worker: the owner creates it (wiki/musubi/billing-api.md).
+      // The same names, set on the Worker by the owner: no rule reads a
+      // value, so a test-mode key and a live one pass alike. Checkout stays
+      // off on production until the launch checklist turns it on
+      // (wiki/musubi/billing-api.md §Production).
       production: {
-        scriptName: null,
+        scriptName: "billing-api-production",
         source: "worker",
-        secrets: [],
+        secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],
-        forbidden: [],
+        forbidden: ["STRIPE_SECRET_KEY"],
       },
     },
   },

@@ -17,7 +17,8 @@
  *    Alchemy migrates, a read replication that differs (the migrate step
  *    reconciles the database every release) and a migration ledger the
  *    migrate step could not convert, or would replay a migration from
- *    (`judgeLedger`);
+ *    (`judgeLedger`), save a database the release adopts that holds no ledger
+ *    and no schema object of its own, which the migrate step builds whole;
  *  - for a resource the plan adopts (`adopted`, or an API Worker's `create`,
  *    which the deploy adopts): a live cron schedule that differs from the
  *    declared one, a database whose read replication differs, and a bucket
@@ -242,6 +243,12 @@ export interface LedgerCounts {
    * gone: no release runs that file again, so nothing puts the trigger back.
    */
   readonly thawed: boolean;
+  /**
+   * With no ledger table, the schema objects the database holds besides
+   * SQLite's (`sqlite_…`) and Cloudflare's (`_cf_…`): 0 is a database nothing
+   * has migrated. Null when a ledger table exists, which leaves it unread.
+   */
+  readonly objects: number | null;
 }
 
 export interface LiveBucket {
@@ -498,6 +505,14 @@ const LEDGER_OBJECTS_SQL =
   "SELECT type, name FROM sqlite_master WHERE name IN ('d1_migrations', '__alchemy_migrations', '__drizzle_migrations', '_prisma_migrations', 'd1_migrations_frozen')";
 const WRANGLER_LEDGER_SQL = 'SELECT name FROM "d1_migrations" ORDER BY id';
 const ALCHEMY_LEDGER_SQL = 'SELECT name, hash FROM "__alchemy_migrations" ORDER BY id';
+/**
+ * The schema objects of a database with no ledger table, SQLite's and
+ * Cloudflare's own aside. By prefix with `substr`, never `LIKE`, whose `_`
+ * matches any character and which ignores case, so it could pass over a
+ * table of the database's own and call the database empty.
+ */
+const OBJECTS_SQL =
+  "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_'";
 
 /** One row a ledger query answers, each column checked before use. */
 export type LedgerRow = Answered;
@@ -534,8 +549,9 @@ export async function readLedger(
   files: readonly MigrationFile[],
 ): Promise<LedgerCounts> {
   const present = (await query(LEDGER_OBJECTS_SQL)).map((row) => textColumn(row, "name"));
-  // The two ledger reads depend only on which tables exist, so they run together.
-  const [wrangler, alchemy] = await Promise.all([
+  const ledgered = present.includes("d1_migrations") || present.includes("__alchemy_migrations");
+  // The reads depend only on which tables exist, so they run together.
+  const [wrangler, alchemy, objects] = await Promise.all([
     present.includes("d1_migrations")
       ? query(WRANGLER_LEDGER_SQL).then((rows) => rows.map((row) => textColumn(row, "name")))
       : null,
@@ -547,8 +563,18 @@ export async function readLedger(
           })),
         )
       : null,
+    ledgered ? null : query(OBJECTS_SQL).then(objectCount),
   ]);
-  return countLedger({ present, wrangler, alchemy, files });
+  return countLedger({ present, wrangler, alchemy, objects, files });
+}
+
+/** The count OBJECTS_SQL answers, or a LiveReadError naming no value. */
+function objectCount(rows: readonly LedgerRow[]): number {
+  const value = rows[0]?.objects;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new LiveReadError("the schema object count is not a whole number");
+  }
+  return value;
 }
 
 const TIMESTAMPED = /^\d{14}_/;
@@ -562,6 +588,8 @@ export function countLedger(input: {
   readonly present: readonly string[];
   readonly wrangler: readonly string[] | null;
   readonly alchemy: readonly { readonly name: string; readonly hash: string | null }[] | null;
+  /** Schema objects of a database with no ledger table; null when a ledger table exists. */
+  readonly objects: number | null;
   readonly files: readonly MigrationFile[];
 }): LedgerCounts {
   const files = input.files.toSorted((a, b) => compareMigrationNames(a.name, b.name));
@@ -614,6 +642,7 @@ export function countLedger(input: {
     frozenMissing:
       input.alchemy === null ? 0 : [...wranglerNames].filter((name) => !applied.has(name)).length,
     thawed: !frozen && input.alchemy !== null && applied.has(FREEZE_MIGRATION.name),
+    objects: table === "none" ? input.objects : null,
   };
 }
 
@@ -944,7 +973,7 @@ export function judgeLive(input: {
       );
     }
     if (!reconciled) continue;
-    const judged = judgeLedger(database.name, state.ledger);
+    const judged = judgeLedger(database.name, state.ledger, adopting.has(id));
     refusals.push(...judged.refusals);
     notices.push(...judged.notices);
   }
@@ -985,9 +1014,18 @@ const plural = (count: number, one: string, many: string): string =>
 /**
  * What the guard makes of a migrated database's ledger counts: every reason
  * the stack job's migrate step must not run, and the counts, listed. Names
- * nothing but the database: the counts carry no migration name.
+ * nothing but the database: the counts carry no migration name. A database
+ * with no ledger is refused, unless the release adopts it (`adopting`) and it
+ * holds no schema object of its own: a new database, which the migrate step
+ * builds from every migration. A database already in state that has lost its
+ * ledger and its tables is refused like any other, so it is never rebuilt
+ * without a person seeing why.
  */
-export function judgeLedger(name: string, ledger: LedgerCounts | undefined): LiveJudgement {
+export function judgeLedger(
+  name: string,
+  ledger: LedgerCounts | undefined,
+  adopting = false,
+): LiveJudgement {
   if (ledger === undefined) {
     return {
       refusals: [
@@ -998,10 +1036,13 @@ export function judgeLedger(name: string, ledger: LedgerCounts | undefined): Liv
   }
   const refusals: string[] = [];
   const distinct = ledger.rows - ledger.duplicates;
+  const empty = ledger.table === "none" && ledger.objects === 0 && adopting;
   if (ledger.table === "none") {
-    refusals.push(
-      `${name} has no migration ledger, so the migrate step would apply every migration to a database that holds them (${LEDGER_RUNBOOK})`,
-    );
+    if (!empty) {
+      refusals.push(
+        `${name} has no migration ledger, so the migrate step would apply every migration to a database that holds them (${LEDGER_RUNBOOK})`,
+      );
+    }
   } else if (distinct === 0) {
     refusals.push(
       ledger.table === "__alchemy_migrations" && ledger.wranglerRows > 0
@@ -1055,6 +1096,11 @@ export function judgeLedger(name: string, ledger: LedgerCounts | undefined): Liv
   return {
     refusals,
     notices: [
+      ...(empty
+        ? [
+            `${name} is empty: no migration ledger and no schema object of its own, so the migrate step builds it from its ${plural(ledger.pending, "migration", "migrations")}`,
+          ]
+        : []),
       `${name} migration ledger (${ledger.table}): ${ledger.rows} rows, ${ledger.matched} match a migration file, ${ledger.unmatched} match none; ${ledger.pending} to apply, ${ledger.late} of them older than the newest applied; Wrangler's ledger ${ledger.frozen ? "frozen" : "not frozen"}`,
     ],
   };
@@ -1146,7 +1192,7 @@ export async function runReadLiveCli(input: ReadLiveCliInput): Promise<number> {
   for (const [id, { ledger }] of Object.entries(live.databases)) {
     if (ledger === undefined) continue;
     input.out(
-      `${id}: ${ledger.table}, ${ledger.rows} rows, ${ledger.matched} match a migration file, ${ledger.unmatched} match none, ${ledger.rewritten} changed since applied; ${ledger.pending} to apply, ${ledger.skipped} skipped, ${ledger.late} applied out of order; Wrangler's ledger ${ledger.frozen ? "frozen" : "not frozen"}\n`,
+      `${id}: ${ledger.table}, ${ledger.rows} rows, ${ledger.matched} match a migration file, ${ledger.unmatched} match none, ${ledger.rewritten} changed since applied; ${ledger.pending} to apply, ${ledger.skipped} skipped, ${ledger.late} applied out of order; Wrangler's ledger ${ledger.frozen ? "frozen" : "not frozen"}${ledger.objects === null ? "" : `; ${ledger.objects} schema objects of its own`}\n`,
     );
   }
   if (keptFile === undefined) return 0;

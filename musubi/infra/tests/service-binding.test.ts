@@ -19,6 +19,7 @@ import {
 import {
   evaluateMusubi,
   generateArcPublicJwk,
+  productionEnv,
   removeEvaluations,
   resourcesOf,
   stackEnv,
@@ -105,5 +106,31 @@ describe("a binding to BILLING_SERVICE from another stack", () => {
       ),
     );
     expect(resolved._tag).toBe("Failure");
+  });
+
+  test("SB3: on production, the same reference resolves to billing-api-production, which the musubi stack declares as BillingApi", async () => {
+    const musubi = resourcesOf(await evaluateMusubi({ stage: "production", env: productionEnv() }));
+    const billingName = musubi[BILLING_SERVICE.worker]?.Props.name;
+    expect(billingName).toBe("billing-api-production");
+
+    const evaluation = await consumer("production");
+    const [binding] = (evaluation.bindings.Consumer ?? []).flatMap(
+      (entry) => (entry.data as { readonly bindings?: readonly LoweredBinding[] }).bindings ?? [],
+    );
+    expect(binding).toMatchObject({ type: "service", entrypoint: "BillingService" });
+    const state: Record<string, Record<string, Record<string, ResourceState>>> = {
+      musubi: {
+        production: {
+          BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState,
+        },
+      },
+    };
+    const service = await Effect.runPromise(
+      Output.evaluate(binding?.service, {}).pipe(
+        Effect.provideService(State, InMemoryService(state)),
+        Effect.provideService(Alchemy.Stage, "production"),
+      ),
+    );
+    expect(service).toBe("billing-api-production");
   });
 });

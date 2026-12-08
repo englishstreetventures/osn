@@ -2142,7 +2142,7 @@ describe("production-release.yml", () => {
     expect(JSON.stringify(production)).not.toContain("WRANGLER_OUTPUT_FILE_PATH");
   });
 
-  test("RP8: each Environment keeps its own window: a release leaves at most 4 records in production (75 releases) and 9 in production-records (33)", () => {
+  test("RP8: each Environment keeps its own window: a release leaves at most 4 records in production (75 releases) and 10 in production-records (30)", () => {
     // Counted with one attempt per job: a re-run, or a rejected approval,
     // leaves a record of its own.
     const inProduction = jobsIn(production, "production").map(([id]) => id);
@@ -2155,8 +2155,11 @@ describe("production-release.yml", () => {
     // costs one no-op deploy.
     const records = jobsIn(production, "production-records").length;
     expect(records).toBe(PRODUCTION_SURFACES.filter(stackDeployed).length);
-    expect(records).toBeLessThanOrEqual(9);
-    expect(Math.floor(MAX_RECORDS / 9)).toBeGreaterThanOrEqual(33);
+    // A new record job shortens the window: raising MAX_RECORDS instead makes
+    // every walk to the cap read more statuses against the job token's hourly
+    // budget (scripts/release-plan.ts).
+    expect(records).toBeLessThanOrEqual(10);
+    expect(Math.floor(MAX_RECORDS / 10)).toBeGreaterThanOrEqual(30);
   });
 });
 
@@ -2805,9 +2808,9 @@ describe("every Worker deploy is smoke-checked, and rolls back the Worker it dep
  * own stack trees, with the API workspaces each stack bundles and migrates.
  */
 const PRODUCTION_ONLY_INSTALLS = [
-  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @zap/infra --filter @zap/api",
+  "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api --filter @zap/infra --filter @zap/api",
   "bun install --frozen-lockfile --filter @cire/infra --filter @cire/api",
-  "bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db",
+  "bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api",
   "bun install --frozen-lockfile --filter @zap/infra --filter @zap/api",
 ];
 

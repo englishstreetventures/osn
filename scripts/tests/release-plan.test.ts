@@ -1221,6 +1221,7 @@ describe("parseRequest", () => {
     expect(parseRequest("zap_api, zap_api", "false").surfaces).toEqual(["zap_api"]);
     expect(parseRequest("osn_api, zap_api osn_api", "false").surfaces).toEqual([
       "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
       "zap_api",
@@ -1237,11 +1238,19 @@ describe("parseRequest", () => {
     ]);
     expect(parseRequest("musubi_landing", "").surfaces).toEqual([
       "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
     ]);
     expect(parseRequest("osn_api", "").surfaces).toEqual([
       "osn_api",
+      "billing_api",
+      "osn_social",
+      "musubi_landing",
+    ]);
+    expect(parseRequest("billing_api", "").surfaces).toEqual([
+      "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
     ]);
@@ -1509,6 +1518,7 @@ describe("what the plan job writes", () => {
       "cire_vendor",
       "cire_landing",
       "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
       "zap_api",

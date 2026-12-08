@@ -67,3 +67,40 @@ describe("BILLING_CHECKOUT_ENABLED", () => {
     );
   });
 });
+
+describe("checkout on production with a test-mode key", () => {
+  it.each([
+    ["sk_test_billing_api", "production", false],
+    ["rk_test_billing_api", "production", false],
+    ["sk_live_billing_api", "production", true],
+    ["rk_live_billing_api", "production", true],
+    ["sk_test_billing_api", "dev", true],
+    ["sk_test_billing_api", undefined, true],
+  ])(
+    "C1: key %s on OSN_ENV %s with BILLING_CHECKOUT_ENABLED true turns checkout on: %s",
+    (key, osnEnv, enabled) => {
+      const env: Env = {
+        ...complete,
+        BILLING_STRIPE_SECRET_KEY: key,
+        BILLING_CHECKOUT_ENABLED: "true",
+        OSN_ENV: osnEnv,
+      };
+      expect(serviceDepsFor(env)?.checkoutEnabled).toBe(enabled);
+    },
+  );
+
+  it("C1: still answers the production smoke check's unsigned POST /webhook with 400 invalid_signature", async () => {
+    const env: Env = { ...complete, OSN_ENV: "production", BILLING_CHECKOUT_ENABLED: "true" };
+    const response = await worker.fetch(
+      new Request("https://billing.musubi.example.test/webhook", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+      }),
+      env,
+      ctx,
+    );
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ outcome: "invalid_signature" });
+  });
+});

@@ -9,7 +9,7 @@ related:
   - "[[cire]]"
   - "[[backup-dr]]"
   - "[[billing-api]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-08
 ---
 
 # Retention
@@ -31,7 +31,7 @@ already enforces some of them; the rest need a sweeper job.
 | `pulse_deletion_jobs` | Created at soft-delete; removed at `hard_delete_at` (= softDeletedAt + 7d). | Sweeper job (`accountErasure.runHardDeleteSweep` — Pulse) | OK | Pulse |
 | `arc_outbound_keys` (osn-api's outbound ARC public keys; no personal data) | A day past each key's expiry, four hours after it is minted. | Deleted by the next key write of any osn-api isolate ([`osn/api/src/lib/outbound-arc.ts`](../../osn/api/src/lib/outbound-arc.ts)), which runs after each isolate's first request and whenever it replaces its key | OK | Identity |
 | `zap_account_purges` (an erased account's id, when Zap erased it, and how many end-to-end messages it left with other members; never message content) | Indefinite: the replay ledger a repeat of the erasure answers from. Once osn-api has hard-deleted the account, the id names no one. | None | OK | Zap |
-| `billing_customers`, `billing_subscriptions`, `billing_grants` (`@musubi/billing-api`, dev only; an organisation's customer reference, its Stripe ids, plans, statuses and period times, [[data-map]]) | While the organisation exists. `forget` over the service binding deletes the organisation's Stripe customer, which ends its subscriptions, and then all three tables' rows in one batch; when Stripe fails it deletes nothing and answers `unavailable`, so the product's retry finishes ([[billing-api#Erasure]]). | App code: the product's organisation-deletion and erasure path calls `forget`. | **TODO** — no product calls `forget` yet; englishstreetventures/osn#1175 binds Cire to the Worker. | Musubi |
+| `billing_customers`, `billing_subscriptions`, `billing_grants` (`@musubi/billing-api`, on dev and production, where they stay empty while checkout is off; an organisation's customer reference, its Stripe ids, plans, statuses and period times, [[data-map]]) | While the organisation exists. `forget` over the service binding deletes the organisation's Stripe customer, which ends its subscriptions, and then all three tables' rows in one batch; when Stripe fails it deletes nothing and answers `unavailable`, so the product's retry finishes ([[billing-api#Erasure]]). | App code: the product's organisation-deletion and erasure path calls `forget`. | **TODO** — no product calls `forget` yet; englishstreetventures/osn#2732 makes osn-api call it when an organisation is deleted, and englishstreetventures/osn#2733 lets a restore of `billing-db-prod` apply each `forget` again ([[backup-dr]]). | Musubi |
 | `billing_webhook_events` (`@musubi/billing-api`; a Stripe event id, its type and outcome, no payload and no customer) | 30 days from receipt. | The Worker's 15-minute cron (`runCron`, [`musubi/billing-api/src/cron.ts`](../../musubi/billing-api/src/cron.ts)) deletes up to 100 older claims a run. | OK | Musubi |
 | Hosted events of a host who left Pulse: `cancellation_reason = "host_left"`, and any the host had already cancelled (`hard_delete_at` set) | 14 days from the leave, then hard-deleted. | Sweeper (`accountErasure.runEventCancellationSweep`) | OK | Pulse |
 | `passkeys` | While account active; deleted on credential revoke and at the account's hard delete. Kept through the 7-day deletion window, so the person can sign in and cancel. `provenance_amr` is a column on this row and dies with it — no separate sweep | App code | OK | Identity |
