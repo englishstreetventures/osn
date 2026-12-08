@@ -12,7 +12,7 @@ related:
   - "[[toast]]"
   - "[[osn-and-musubi]]"
   - "[[house-lint-rules]]"
-last-reviewed: 2026-11-26
+last-reviewed: 2026-12-09
 ---
 
 # Design tokens — `@shared/design-tokens` and the `ui-*` contract
@@ -593,6 +593,8 @@ against WCAG 2.2 — 4.5:1 for text (SC 1.4.3), 3:1 for non-text and focus
 indicators (SC 1.4.11). A token an app need not map (`COLOR_FALLBACKS`:
 `--ui-choice-edge`) is measured, unmapped, as the token it falls back to,
 under that token's waiver.
+
+The harness ([conformance.ts](../../shared/design-tokens/src/conformance.ts)) follows `var()` chains, with cycle detection, because a contract mapping is never a literal (`--ui-ink: var(--text)`). It composites a translucent ink over its ground in sRGB, as a browser does, before it takes the ratio. It reads CSS only, so it catches drift in the mapping; it does not check what a page renders.
 
 This is not ceremony. Deriving the first four mappings surfaced **13 pre-existing
 contrast defects**, including cire's primary button at 2.42:1 with a light label

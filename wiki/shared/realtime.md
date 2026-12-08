@@ -12,7 +12,7 @@ related:
   - "[[cire-host-portal-layout]]"
   - "[[infrastructure-as-code]]"
 packages: ["@shared/realtime"]
-last-reviewed: 2026-11-12
+last-reviewed: 2026-12-09
 ---
 
 # Realtime push
@@ -43,6 +43,8 @@ A kind is coarse on purpose: it tells a tab which of its views to re-read, never
 | `TopicHub` Durable Object | `@shared/realtime/hub` | workerd only — the Worker entry imports it, nothing else |
 | `createTopicSubscription()`, `sendFallbackBeacon()` | `@shared/realtime/client` | the browser (no Effect) |
 | `useTopic()` | `@shared/realtime/solid` | Solid components |
+
+[protocol.ts](../../shared/realtime/src/protocol.ts) is the wire contract the product API, the hub and the browser share, so it imports nothing: all three can depend on it.
 
 ## The hub
 
@@ -153,6 +155,8 @@ Counters in [metrics.ts](../../shared/realtime/src/server/metrics.ts) — see [[
 - `realtime.signal.published`, by `product`, `kind` and `result` (`ok`, `error`, `disabled`)
 - `realtime.hub.capacity_refused`, by `product` and `cap` (`topic`: the newcomer was closed; `subject`: the member's own least recently seen socket was)
 - `realtime.client.fallbacks`, by `product` and `outcome` (`refused` | `exhausted`)
+
+Every attribute value comes from a closed set. A topic, entity id or subject id never goes in an attribute; it goes in logs and spans.
 
 Spans are `realtime.publish` and `realtime.subscribe`; the subscribe span carries `realtime.outcome`. Logs: `realtime subscribe refused` (warning, for `bad_origin`, `rate_limited` and `daily_limited`), `realtime topic at its socket cap` (warning), `realtime subscribe failed` with the failing step, `realtime hub refused an admitted upgrade`, `realtime publish failed`, and `realtime revoke failed` for a publish that named members to revoke and reached no hub in any try (errors). None carries a subject; only the two publish failures carry the topic, and the revoke failure carries how many members it named.
 

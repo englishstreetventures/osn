@@ -8,7 +8,7 @@ related:
   - "[[shared/observability/metrics]]"
   - "[[shared/observability/logging]]"
   - "[[shared/observability/tracing]]"
-last-reviewed: 2026-11-11
+last-reviewed: 2026-12-09
 ---
 
 # Observability Setup Runbook
@@ -88,7 +88,7 @@ Import the workerd-safe `/config`, `/logger`, `/metrics` and `/tracing` subpaths
 `healthRoutes` exposes two endpoints, and it stays mounted on the Workers entries as well:
 
 - **`/health`** -- liveness: 200 whenever the service is up
-- **`/ready`** -- readiness: it checks a dependency only when the service passes `healthRoutes` a `probe`. None does (`osn/api`, `zap/api` and `pulse/api` pass only `serviceName`), so it answers 200 whenever `/health` does and says nothing about D1 or the coordination store. osn-api's `GET /health/coordination` is the probe that reaches its store ([[coordination-store#The health probe]]).
+- **`/ready`** -- readiness: it checks a dependency only when the service passes `healthRoutes` a `probe`. None does (`osn/api`, `zap/api` and `pulse/api` pass only `serviceName`), so it answers 200 whenever `/health` does and says nothing about D1 or the coordination store. osn-api's `GET /health/coordination` is the probe that reaches its store ([[coordination-store#The health probe]]). A probe that throws answers the same body as one that returns false, so a caller cannot tell the two apart; only the log line says which ([health.ts](../../../shared/observability/src/elysia/health.ts)).
 
 They confirm that the service runs. Every CI Worker deploy already asks its Worker's health by machine and rolls it back when the answer is wrong ([[production-deploy]] §7); call them by hand locally, or to look at a deployed Worker between deploys.
 
@@ -150,6 +150,8 @@ Then add domain-specific metrics:
 
 **Fix:** The header must be `Authorization=Basic <base64>` where `<base64>` is `base64(<instance-id>:<api-token>)`.
 
+`loadConfig` ([config.ts](../../../shared/observability/src/config.ts)) refuses to boot when a header name holds anything but `[A-Za-z0-9-]` or a value holds CRLF or another control character. The headers carry the collector's token straight to the HTTP exporter, and a line break in one would smuggle in another header.
+
 ```bash
 echo -n "<instance-id>:<api-token>" | base64
 ```
@@ -160,7 +162,7 @@ echo -n "<instance-id>:<api-token>" | base64
 
 **Cause:** `OSN_ENV` is unset, or set to the wrong value. `loadConfig` reads it (then `NODE_ENV`) and treats anything else as `local`.
 
-**Fix:** Set `OSN_ENV` to exactly one of: `dev`, `staging`, `production`. This becomes the `deployment.environment` resource attribute on every span.
+**Fix:** Set `OSN_ENV` to exactly one of: `dev`, `staging`, `production`. This becomes the `deployment.environment` resource attribute on every span. An explicit `OSN_ENV=production` cannot be overridden: `loadConfig` refuses to boot when that value is set and it resolves any other tier.
 
 ### Debug Logs Appearing in Production
 

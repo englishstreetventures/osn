@@ -148,7 +148,7 @@ The musubi stack gives `osn-api-dev` zap-api-dev's and cire-api-dev's origins
 (`OSN_DELETION_ABSENT_APPS = "pulse"`): a dev deletion asks Zap and cire for
 their previews and, after the window, erases there, and skips Pulse, which has
 no dev API. `CIRE_API_URL` is also where osn-api-dev ends cire organiser
-sessions; cire-api-dev needs no new secret for the deletion's calls. `OSN_DELETION_FANOUT_MAX_JOBS` is unset, so each cron run reaches
+sessions; cire-api-dev needs no new secret for the deletion's calls. `cire/infra/tests/cross-stack.test.ts` holds osn-api's `CIRE_API_URL` and cire client id equal to cire-api's own `CIRE_API_ORIGIN` and `CIRE_OIDC_CLIENT_ID`. `OSN_DELETION_FANOUT_MAX_JOBS` is unset, so each cron run reaches
 at most 4 jobs ([[account-deletion#The app contract]]).
 
 ---
@@ -743,6 +743,8 @@ route, every parameter and every error shape, and nothing reads it at runtime.
 generated clients are built from those files, and each generator boots its own
 app to produce one. So a deployed public host gains nothing by serving it and
 saves an attacker the cheapest reconnaissance step there is.
+
+The committed documents pass through `normalize` ([normalize.ts](../../shared/openapi-tools/src/normalize.ts)), because swift-openapi-generator rejects what `@elysiajs/openapi` writes. It fixes four shapes: void content on a 204, OpenAPI 3.0's `nullable`, an `anyOf` with a null branch (from which the generator drops the whole field), and a bare name in a nested `$ref`. The plugin's `exclude.paths` matches by exact string and ignores a RegExp entry, so excluded prefixes are dropped after rendering. Keys are sorted, so CI's freshness diff compares a stable file.
 
 > [!important] The tier comes from the `env` binding, never `process.env`
 > On workerd `process.env` is a shim populated from `[vars]` on first access,

@@ -16,7 +16,7 @@ related:
   - "[[monorepo-structure]]"
   - "[[database-environments]]"
   - "[[osn-and-musubi]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Infrastructure as code (Alchemy)
@@ -398,7 +398,7 @@ One Environment sits outside the tiers: `stripe-test-mode`, which the nightly gi
 
 On dev, cire-api's `OSN_API_URL` is a var derived from the dev domain, not a secret; passing it as a dev secret throws `UndeclaredSecretsError`. Production keeps it as a secret. zap-api's dev Worker requires `INTERNAL_SERVICE_SECRET`.
 
-Forbidden today: `DEV_LOGIN_SECRET` on osn-api production, `RESEND_API_URL` on osn-api and cire-api on both tiers, `OSN_EMAIL_VERIFICATION_EMULATOR_URL` (the local issuer stand-in the sign-up token verifier can be pointed at) on osn-api on both tiers, `GROWTHBOOK_CLIENT_KEY` on zap-api on both tiers, and `STRIPE_SECRET_KEY` on billing-api on both tiers, so the billing Worker never holds cire-api's Connect key. No zap code reads that key, and the release refuses zap-api while its production Worker holds it, so it is deleted there by hand before zap-api's first release on the stacks ([[production-deploy#5.10 The first release on the stacks 🔑]], englishstreetventures/osn#1532). cire-api production keeps its own `GROWTHBOOK_CLIENT_KEY`.
+Forbidden today: `DEV_LOGIN_SECRET` on osn-api production, `RESEND_API_URL` on osn-api and cire-api on both tiers, `OSN_EMAIL_VERIFICATION_EMULATOR_URL` (the local issuer stand-in the sign-up token verifier can be pointed at) on osn-api on both tiers, `GROWTHBOOK_CLIENT_KEY` on zap-api on both tiers, and `STRIPE_SECRET_KEY` on billing-api on both tiers, so the billing Worker never holds cire-api's Connect key. No zap code reads that key, and the release refuses zap-api while its production Worker holds it, so it is deleted there by hand before zap-api's first release on the stacks ([[production-deploy#5.10 The first release on the stacks 🔑]], englishstreetventures/osn#1532). cire-api production keeps its own `GROWTHBOOK_CLIENT_KEY`. cire-api forbids `STRIPE_API_URL` and `STRIPE_CONNECT_URL` on both tiers, since either would send the platform's Stripe key to another host. Its production Worker also forbids `CIRE_OPERATOR_ERASURE_SECRET`, which is put for one run and deleted after ([[production-deploy]]), so a release refuses while one is left behind.
 
 ### GitHub Environment secrets
 

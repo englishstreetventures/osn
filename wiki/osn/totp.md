@@ -8,7 +8,7 @@ related:
   - "[[identity-model]]"
   - "[[account-recovery-factors]]"
   - "[[email]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-09
 ---
 
 # TOTP (RFC 6238) second factor
@@ -230,6 +230,8 @@ against `verifyTotpCode`'s dummy secret so it does not answer faster — otherwi
 the route would tell anyone who can reach it whether an account has a second
 factor. Which failure it actually was appears only on
 `osn.auth.totp.verified{result}`.
+
+`verifyTotpCode` ([totp.ts](../../shared/crypto/src/totp.ts)) keeps its own timing flat as well. It compares codes with bitwise `|`, never `||=` or `.some`, which stop at the first match and so would tell how far into the window a code sat, and it clamps the drift window to 10 steps. Its base32 decoder checks the input against the alphabet before folding case, because Unicode upper-casing turns `ß`, `ı`, `ſ` and `ﬀ` into ASCII letters, and it caps the input at 512 characters: the caller chooses the size, and a Worker has about 10 ms of CPU.
 
 ## Routes
 
