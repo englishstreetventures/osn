@@ -828,6 +828,15 @@ CREATE TABLE IF NOT EXISTS rsvp_household_answers (
 );
 CREATE INDEX IF NOT EXISTS rsvp_household_answers_family_idx ON rsvp_household_answers(family_id);
 CREATE INDEX IF NOT EXISTS rsvp_household_answers_event_idx ON rsvp_household_answers(event_id);
+CREATE TABLE IF NOT EXISTS wedding_replay_holds (
+  wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
+  since INTEGER NOT NULL,
+  deleted_at INTEGER NOT NULL,
+  placed_at INTEGER NOT NULL,
+  released_at INTEGER,
+  key TEXT NOT NULL UNIQUE,
+  PRIMARY KEY (wedding_id, since)
+);
 CREATE TRIGGER IF NOT EXISTS seating_tables_adopt_plan AFTER INSERT ON seating_tables
 WHEN NEW.plan_id IS NULL
 BEGIN
