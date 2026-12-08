@@ -29,9 +29,9 @@ import type { OsnOrgMembershipResolver } from "../services/osn-bridge";
  * member who is not an admin is 403 `forbidden` on both sessions. The
  * organisation's reference is built by the client from the URL's org id. The
  * return URLs are the vendor portal's root on its own origin, never anything
- * the request names, with the org id and how the vendor left as query
- * parameters (`?org=<id>&billing=done|cancelled|return`), encoded so an id
- * cannot add or replace a parameter.
+ * the request names, saying only how the vendor left
+ * (`?billing=done|cancelled|return`). They name no organisation: Stripe keeps
+ * them on its sessions, and the portal remembers which organisation it sent.
  *
  * The currency is compared exactly, `AUD` or `INR`; anything else is 400
  * `currency_refused` with no Worker call. The plan id is forwarded as given,
@@ -184,12 +184,9 @@ export interface VendorBillingDeps {
 
 export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: VendorBillingDeps) {
   const { billing, orgMembership, inrEnabled, enforced, limiter } = deps;
-  /** The portal's root, naming the organisation and how the vendor left Stripe. */
-  const back = (orgId: string, how: "done" | "cancelled" | "return") => {
-    const url = new URL("/", deps.vendorPortalOrigin);
-    url.search = new URLSearchParams({ org: orgId, billing: how }).toString();
-    return url.href;
-  };
+  /** The portal's root, saying how the vendor left Stripe and nothing else. */
+  const back = (how: "done" | "cancelled" | "return") =>
+    new URL(`/?billing=${how}`, deps.vendorPortalOrigin).href;
 
   return new Elysia({ prefix: "/api/vendor/orgs/:orgId/billing" })
     .use(osnAuth(osnAuthOptions))
@@ -236,8 +233,8 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
             return yield* billing.checkout(params.orgId, {
               plan,
               currency,
-              successUrl: back(params.orgId, "done"),
-              cancelUrl: back(params.orgId, "cancelled"),
+              successUrl: back("done"),
+              cancelUrl: back("cancelled"),
             });
           }).pipe(
             Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
@@ -256,7 +253,7 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
       if (role !== "admin") return forbidden(set);
 
       return runCire(
-        billing.portal(params.orgId, back(params.orgId, "return")).pipe(
+        billing.portal(params.orgId, back("return")).pipe(
           Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
           Effect.catchDefect(() => internal(set)),
           Effect.withSpan("cire.billing_routes.portal"),

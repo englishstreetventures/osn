@@ -487,8 +487,8 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
             ref: REF,
             plan: "vendor_pro_annual",
             currency,
-            successUrl: `${PORTAL}/?org=${ORG}&billing=done`,
-            cancelUrl: `${PORTAL}/?org=${ORG}&billing=cancelled`,
+            successUrl: `${PORTAL}/?billing=done`,
+            cancelUrl: `${PORTAL}/?billing=cancelled`,
           },
         },
       ]);
@@ -588,58 +588,52 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
         ref: REF,
         plan: "vendor_pro_monthly",
         currency: "AUD",
-        successUrl: `${PORTAL}/?org=${ORG}&billing=done`,
-        cancelUrl: `${PORTAL}/?org=${ORG}&billing=cancelled`,
+        successUrl: `${PORTAL}/?billing=done`,
+        cancelUrl: `${PORTAL}/?billing=cancelled`,
       },
-      { ref: REF, returnUrl: `${PORTAL}/?org=${ORG}&billing=return` },
+      { ref: REF, returnUrl: `${PORTAL}/?billing=return` },
     ]);
   });
 
-  it("names an organisation whose id holds &, # and = in the return URLs without adding or replacing a parameter", async () => {
+  // Stripe keeps return URLs on its sessions, after the Worker's `forget` too,
+  // so they must name nothing that ties a session to an organisation: the
+  // portal remembers which one it sent.
+  it("names no organisation in any return URL, raw or encoded", async () => {
     const id = "org_x&billing=evil#billing=done=";
     const { binding, calls } = answering();
     const app = build({
       billingBinding: binding,
       orgMembership: async (_orgId, profileId) => (profileId === ADMIN ? "admin" : null),
     });
-    const base = `/api/vendor/orgs/${encodeURIComponent(id)}/billing`;
-    expect(
-      (
-        await req(app, "POST", `${base}/checkout`, ADMIN, {
-          plan: "vendor_pro_monthly",
-          currency: "AUD",
-        })
-      ).status,
-    ).toBe(200);
-    expect((await req(app, "POST", `${base}/portal`, ADMIN, {})).status).toBe(200);
+    for (const orgId of [ORG, id]) {
+      const base = `/api/vendor/orgs/${encodeURIComponent(orgId)}/billing`;
+      expect(
+        (
+          await req(app, "POST", `${base}/checkout`, ADMIN, {
+            plan: "vendor_pro_monthly",
+            currency: "AUD",
+          })
+        ).status,
+      ).toBe(200);
+      expect((await req(app, "POST", `${base}/portal`, ADMIN, {})).status).toBe(200);
+    }
 
     const urls = calls.flatMap((call) => {
       if (call.method === "checkout") return [call.input.successUrl, call.input.cancelUrl];
       if (call.method === "portal") return [call.input.returnUrl];
       return [];
     });
-    expect(urls).toHaveLength(3);
-    const read = urls.map((href) => {
-      const url = new URL(href);
-      return {
-        origin: url.origin,
-        path: url.pathname,
-        hash: url.hash,
-        org: url.searchParams.getAll("org"),
-        billing: url.searchParams.getAll("billing"),
-        keys: [...url.searchParams.keys()],
-      };
-    });
-    expect(read).toEqual(
-      ["done", "cancelled", "return"].map((billing) => ({
-        origin: PORTAL,
-        path: "/",
-        hash: "",
-        org: [id],
-        billing: [billing],
-        keys: ["org", "billing"],
-      })),
+    expect(urls).toEqual(
+      [ORG, id].flatMap(() =>
+        ["done", "cancelled", "return"].map((how) => `${PORTAL}/?billing=${how}`),
+      ),
     );
+    for (const url of urls) {
+      for (const orgId of [ORG, id, "org_x"]) {
+        expect(url).not.toContain(orgId);
+        expect(url).not.toContain(encodeURIComponent(orgId));
+      }
+    }
   });
 });
 
