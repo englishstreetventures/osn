@@ -79,10 +79,19 @@
  * owns it but no vendor profile is on it. Its first message waits on the
  * listing, the florist joins the wedding's own vendor list, and no claim link
  * is minted for an owned listing. The inbox holds that enquiry and a seeded
- * one a claimed string quartet has quoted. The stack runs no vendor chat, so
- * that thread's messages answer 503 and the thread says messaging is
- * unavailable, while its quote, from the enquiry itself, goes to the budget
- * with Add to budget, and the Budget module lists it.
+ * one a claimed string quartet has quoted. The stack's vendor chat runs
+ * through the Zap stand-in (`src/zap.ts`), which holds that thread with the
+ * quartet's one message, and the thread reads it; its quote, from the
+ * enquiry itself, goes to the budget with Add to budget, and the Budget
+ * module lists it.
+ *
+ * Then vendor billing's gate (`tests/support/cire-vendor-billing.ts`): the
+ * stack's cire-api enforces it against the billing stand-in. A photographer
+ * whose subscription ends between the composer opening and Send gets the
+ * couple's enquiry as an email, once the composer has said the photographer
+ * will receive the couple's address; subscribed again, the next enquiry opens
+ * a thread. The composer saying so is
+ * `screenshots/cire-registry-money/enquire-replies-by-email.png`.
  *
  * Then Fund Wedding (`CIRE_ORGANISER.fund`, `tests/support/cire-fund-gift.ts`),
  * whose published list starts empty: the owner adds a cash fund through the
@@ -118,7 +127,8 @@
  * the cookie the browser still holds, finds no `organiser_sessions` row left
  * for the dev profile, sees the gift list read with that cookie answer 401,
  * and sees the portal, opened again, send the owner to sign in. These steps,
- * like the budget, enquiry and fund ones, share this flow's sign-in rather than
+ * like the budget, enquiry, vendor billing and fund ones, share this flow's
+ * sign-in rather than
  * spend one of their own (`tests/flows.test.ts` caps them), and come last
  * because they end it. A flow after this one signs in afresh.
  */
@@ -128,12 +138,14 @@ import { performance } from "node:perf_hooks";
 import type { Page } from "@playwright/test";
 
 import { CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
+import { SEEDED_CHAT } from "../../src/zap";
 import { giveToANewFund } from "../support/cire-fund-gift";
 import {
   handOverSteps,
   holderSeatSteps,
   replaceAbsentHolderSteps,
 } from "../support/cire-payout-account";
+import { vendorBillingSteps } from "../support/cire-vendor-billing";
 import {
   expect,
   onSuiteClock,
@@ -791,6 +803,7 @@ test("cire-registry-money", async ({ page, browser, flow }) => {
   const planning = await flow.newPage(page.context());
   await budgetSteps(flow, planning);
   await enquirySteps(flow, planning);
+  await vendorBillingSteps(flow, planning);
   await giveToANewFund(flow, planning, browser);
   await replaceAbsentHolderSteps(flow, page.context(), lastStripeCall);
 
@@ -1045,9 +1058,9 @@ async function budgetSteps(flow: Flow, page: Page): Promise<void> {
 /**
  * Enquiries Wedding, on Crimson: the owner enquires with a vendor from the
  * directory whose listing has no vendor profile on it, so its first message
- * waits on the listing, then adds a claimed vendor's quote to the budget. The
- * stack runs no vendor chat, so that vendor's messages answer 503 and the
- * thread says messaging is unavailable; the quote comes from the enquiry row.
+ * waits on the listing, then adds a claimed vendor's quote to the budget. That
+ * vendor's thread reads its one message from the Zap stand-in; the quote
+ * comes from the enquiry row.
  */
 async function enquirySteps(flow: Flow, page: Page): Promise<void> {
   const { weddingId: wedding, open, quoted } = CIRE_ORGANISER.enquiries;
@@ -1141,13 +1154,11 @@ async function enquirySteps(flow: Flow, page: Page): Promise<void> {
     );
     await inboxRow(quoted.name).click();
     const status = (await read).status();
-    await expect(
-      page.getByText("Messaging is temporarily unavailable. Please try again shortly."),
-    ).toBeVisible();
+    await expect(page.getByText(SEEDED_CHAT.message)).toBeVisible();
     await expect(page.getByRole("button", { name: "Add to budget" })).toBeVisible();
     return { status, card: await page.getByText("$4,800", { exact: true }).count() };
   });
-  flow.check("with no vendor chat on this stack, its messages answer 503", 503, quote.status);
+  flow.check("its messages come from the vendor chat", 200, quote.status);
   flow.check("the thread shows the quote", 1, quote.card);
 
   const budgeted = await flow.step("add the quote to the budget", async () => {

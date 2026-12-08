@@ -1,0 +1,289 @@
+/**
+ * Vendor billing's gate, end to end on the stack: cire-api enforces it
+ * (`VENDOR_BILLING_ENFORCED`), asks the billing stand-in (`src/billing.ts`)
+ * whether a listing's organisation holds `vendor_pro`, and sends an enquiry
+ * to a vendor that does not as an email, telling the couple first that the
+ * vendor will get their address.
+ *
+ * The listing is Lumen Photography (`CIRE_ORGANISER.vendorBilling`), claimed,
+ * its organisation subscribed when the run starts. On Email Enquiry Wedding
+ * the owner opens the composer: cire-api's read of the listing says the
+ * vendor replies in Cire, and the composer says nothing of email. Then the
+ * subscription ends, as a webhook would record it, before the owner sends.
+ * cire-api refuses the send, 409 `replies_by_email`, writing no enquiry,
+ * sending no mail and opening no chat; the composer keeps the words and says
+ * the vendor replies by email and will receive the couple's address. That
+ * composer is `screenshots/cire-registry-money/enquire-replies-by-email.png`.
+ * The owner sends again: the enquiry is stored routed by email, with no chat
+ * and the message kept, and its one email reaches the listing's address with
+ * the message, the wedding's name and the owner's address, replying to that
+ * address. Its thread in the inbox says so and offers no reply box.
+ *
+ * The vendor subscribes again. On Thread Enquiry Wedding the composer says
+ * nothing of email, and the enquiry opens a thread: a chat in the Zap
+ * stand-in holding the owner and the vendor's claimant and the message, and a
+ * notice to the vendor that carries no address and no reply-to.
+ *
+ * cire-api asked billing about Lumen five times, each with the reference
+ * `<osn-api origin>:org_e2e_lumen_photo`: the two composer reads, the refused
+ * send and the two sends. These steps join `cire-registry-money`'s sign-in.
+ * Every id the run makes is compared, never recorded.
+ */
+
+import type { Page } from "@playwright/test";
+
+import { billingRef, CIRE_ORGANISER, DB_FILES, ORIGINS } from "../../src/config";
+import type { CapturedMail } from "../../src/mail";
+import { shoot } from "./cire-fund-gift";
+import { expect, mailFor, queryOne, type Flow } from "./fixtures";
+
+const { email: EMAIL_WEDDING, thread: THREAD_WEDDING, listing } = CIRE_ORGANISER.vendorBilling;
+const REF = billingRef(listing.orgId);
+const LINE = "This vendor replies by email and will receive your email address.";
+const OWNER_ADDRESS = CIRE_ORGANISER.email;
+
+interface BillingCall {
+  readonly method: string;
+  readonly ref: string;
+  readonly feature: string;
+}
+
+interface StandInChat {
+  readonly memberProfileIds: readonly string[];
+  readonly messages: ReadonlyArray<{ readonly senderProfileId: string; readonly body: string }>;
+}
+
+/** Lumen's `check` calls the billing stand-in has served. */
+async function lumenChecks(): Promise<BillingCall[]> {
+  const calls = (await (
+    await fetch(`${ORIGINS.billing}/__e2e/billing/calls`)
+  ).json()) as BillingCall[];
+  return calls.filter((call) => call.method === "check" && call.ref === REF);
+}
+
+async function setSubscribed(active: boolean): Promise<number> {
+  const response = await fetch(`${ORIGINS.billing}/__e2e/billing/state`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ ref: REF, active }),
+  });
+  return response.status;
+}
+
+async function chats(): Promise<StandInChat[]> {
+  return (await (await fetch(`${ORIGINS.zap}/__e2e/zap/chats`)).json()) as StandInChat[];
+}
+
+/** Every message sent to the listing's address so far, without waiting for one. */
+async function lumenMail(): Promise<CapturedMail[]> {
+  const url = `${ORIGINS.mail}/__e2e/mail?to=${encodeURIComponent(listing.email)}`;
+  return (await (await fetch(url)).json()) as CapturedMail[];
+}
+
+/** The enquiry stored for `weddingId` and Lumen, as the flow checks it. */
+function storedEnquiry(weddingId: string) {
+  return queryOne<{
+    routing: string;
+    chat: string | null;
+    body: string | null;
+    emailed: number;
+    address: number;
+  }>(
+    DB_FILES.cire,
+    `SELECT routing, zap_chat_id AS chat, pending_body AS body,
+            emailed_at IS NOT NULL AS emailed, email_carries_address AS address
+       FROM vendor_enquiries WHERE wedding_id = ? AND directory_vendor_id = ?`,
+    weddingId,
+    listing.id,
+  );
+}
+
+const detailUrl = (weddingId: string) =>
+  `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/directory/${listing.id}`;
+const enquiriesUrl = (weddingId: string) =>
+  `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/enquiries`;
+
+/**
+ * Opens Lumen's composer from `weddingId`'s directory and answers what
+ * cire-api's read of the listing said and whether the email line shows.
+ */
+async function openComposer(page: Page, weddingId: string) {
+  await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/vendors/browse`);
+  const enquire = page.getByRole("button", { name: `Enquire with ${listing.name}` });
+  await expect(enquire).toBeVisible({ timeout: 60_000 });
+  const read = page.waitForResponse(
+    (r) => r.request().method() === "GET" && r.url() === detailUrl(weddingId),
+  );
+  await enquire.click();
+  const response = await read;
+  const body = (await response.json()) as {
+    listing?: { repliesByEmail?: boolean; canReceive?: boolean };
+  };
+  const dialog = page.getByRole("dialog", { name: `Enquire with ${listing.name}` });
+  await expect(dialog).toBeVisible();
+  return {
+    dialog,
+    status: response.status(),
+    repliesByEmail: body.listing?.repliesByEmail ?? null,
+    canReceive: body.listing?.canReceive ?? null,
+    line: await dialog.getByText(LINE).count(),
+  };
+}
+
+/** Presses Send and answers cire-api's status and error code. */
+async function send(page: Page, weddingId: string) {
+  const answered = page.waitForResponse(
+    (r) => r.request().method() === "POST" && r.url() === enquiriesUrl(weddingId),
+  );
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const response = await answered;
+  const body = (await response.json()) as { error?: string };
+  return { status: response.status(), error: body.error ?? "none" };
+}
+
+export async function vendorBillingSteps(flow: Flow, page: Page): Promise<void> {
+  const message = "We marry on 14 March 2099 in Sydney. Could you photograph the day?";
+  const chatsAtStart = (await chats()).length;
+
+  const subscribed = await flow.step(
+    `open ${listing.name}'s composer while it subscribes`,
+    async () => openComposer(page, EMAIL_WEDDING.weddingId),
+  );
+  flow.check("cire-api reads the listing for the composer", 200, subscribed.status);
+  flow.check("a subscriber does not reply by email", false, subscribed.repliesByEmail ?? "absent");
+  flow.check("the composer says nothing of email", 0, subscribed.line);
+  const firstCheck = await lumenChecks();
+  flow.check("billing was asked once about the listing's organisation", 1, firstCheck.length);
+  flow.check(
+    "by its customer reference, for vendor_pro",
+    `${REF} vendor_pro`,
+    `${firstCheck[0]?.ref ?? "none"} ${firstCheck[0]?.feature ?? "none"}`,
+  );
+
+  flow.check("the subscription ends", 204, await setSubscribed(false));
+
+  const refused = await flow.step(
+    "send: cire-api refuses an email the couple was not told of",
+    async () => {
+      await subscribed.dialog.getByLabel("Your message", { exact: true }).fill(message);
+      const answer = await send(page, EMAIL_WEDDING.weddingId);
+      await expect(subscribed.dialog.getByText(LINE)).toBeVisible();
+      return {
+        ...answer,
+        kept: await subscribed.dialog.getByLabel("Your message", { exact: true }).inputValue(),
+      };
+    },
+  );
+  flow.check("cire-api refuses the send", 409, refused.status);
+  flow.check("because the vendor replies by email", "replies_by_email", refused.error);
+  flow.check("the composer keeps the words", message, refused.kept);
+  flow.check(
+    "no enquiry is stored",
+    "none",
+    storedEnquiry(EMAIL_WEDDING.weddingId)?.routing ?? "none",
+  );
+  flow.check("no mail reaches the vendor", 0, (await lumenMail()).length);
+  flow.check("no chat is opened", chatsAtStart, (await chats()).length);
+  await shoot(page, "cire-registry-money", "enquire-replies-by-email.png");
+
+  const emailed = await flow.step("send again: the enquiry goes by email", async () => {
+    const answer = await send(page, EMAIL_WEDDING.weddingId);
+    await expect(page.getByText("Enquiry sent")).toBeVisible();
+    await expect(subscribed.dialog).toBeHidden();
+    return answer;
+  });
+  flow.check("cire-api opens the enquiry", 201, emailed.status);
+  const stored = storedEnquiry(EMAIL_WEDDING.weddingId);
+  flow.check(
+    "stored routed by email, with no chat, its email sent with the couple's address",
+    "email none 1 1",
+    `${stored?.routing} ${stored?.chat ?? "none"} ${stored?.emailed} ${stored?.address}`,
+  );
+  flow.check("its message is kept", message, stored?.body ?? "none");
+  const [enquiryMail] = await mailFor(listing.email);
+  flow.check("one email reaches the vendor", 1, (await lumenMail()).length);
+  flow.check(
+    "it names the wedding",
+    `New enquiry from ${EMAIL_WEDDING.name}`,
+    enquiryMail?.subject ?? "none",
+  );
+  flow.check("it carries the message", true, enquiryMail?.text.includes(message) ?? false);
+  flow.check(
+    "it carries the owner's address",
+    true,
+    enquiryMail?.text.includes(OWNER_ADDRESS) ?? false,
+  );
+  flow.check("the vendor's reply goes to the owner", OWNER_ADDRESS, enquiryMail?.replyTo ?? "none");
+  flow.check("still no chat", chatsAtStart, (await chats()).length);
+
+  const thread = await flow.step("the inbox shows the enquiry as sent by email", async () => {
+    await page.goto(`${ORIGINS.cireHost}/#/w/${EMAIL_WEDDING.weddingId}/vendors/enquiries`);
+    const row = page.getByRole("button", { name: new RegExp(`^${listing.name}`) });
+    await expect(row).toBeVisible();
+    const read = page.waitForResponse(
+      (r) => r.request().method() === "GET" && /\/enquiries\/[^/]+\/messages$/.test(r.url()),
+    );
+    await row.click();
+    const status = (await read).status();
+    await expect(page.getByText(message).first()).toBeVisible();
+    await expect(
+      page.getByText(
+        `Sent to ${listing.name} by email with your email address; they reply to you there.`,
+      ),
+    ).toBeVisible();
+    return { status, replyBox: await page.getByPlaceholder(/write a reply/i).count() };
+  });
+  flow.check("the thread reads its message", 200, thread.status);
+  flow.check("an email enquiry offers no reply box", 0, thread.replyBox);
+
+  flow.check("the vendor subscribes again", 204, await setSubscribed(true));
+
+  const threadMessage = "We marry on 2 May 2099 in Sydney. Are you free that day?";
+  const again = await flow.step(`open ${listing.name}'s composer from a second wedding`, async () =>
+    openComposer(page, THREAD_WEDDING.weddingId),
+  );
+  flow.check("cire-api reads the listing again", 200, again.status);
+  flow.check("a subscriber still does not reply by email", false, again.repliesByEmail ?? "absent");
+  flow.check("the composer says nothing of email again", 0, again.line);
+  const opened = await flow.step("send: the enquiry opens a thread", async () => {
+    await again.dialog.getByLabel("Your message", { exact: true }).fill(threadMessage);
+    const answer = await send(page, THREAD_WEDDING.weddingId);
+    await expect(page.getByText("Enquiry sent")).toBeVisible();
+    return answer;
+  });
+  flow.check("cire-api opens the thread", 201, opened.status);
+  const threadRow = storedEnquiry(THREAD_WEDDING.weddingId);
+  flow.check(
+    "stored as a thread with a chat and nothing held",
+    "thread true none",
+    `${threadRow?.routing} ${threadRow?.chat !== null && threadRow?.chat !== undefined} ${threadRow?.body ?? "none"}`,
+  );
+  const opener = (await chats()).find((chat) =>
+    chat.messages.some((m) => m.body === threadMessage),
+  );
+  flow.check("the Zap stand-in opened one more chat", chatsAtStart + 1, (await chats()).length);
+  flow.check(
+    "between the owner and the vendor's claimant",
+    `${CIRE_ORGANISER.profileId} ${listing.claimantProfileId}`,
+    opener?.memberProfileIds.join(" ") ?? "none",
+  );
+  flow.check(
+    "holding the owner's message alone",
+    `1 ${CIRE_ORGANISER.profileId}`,
+    `${opener?.messages.length ?? 0} ${opener?.messages[0]?.senderProfileId ?? "none"}`,
+  );
+  const notices = await mailFor(listing.email, (m) => m.subject.includes(THREAD_WEDDING.name));
+  const notice = notices.find((m) => m.subject.includes(THREAD_WEDDING.name));
+  flow.check(
+    "the vendor's notice of the thread carries no address",
+    false,
+    notice?.text.includes(OWNER_ADDRESS) ?? true,
+  );
+  flow.check("and no reply-to", "", notice?.replyTo ?? "none");
+
+  flow.check(
+    "billing was asked about the listing's organisation five times",
+    5,
+    (await lumenChecks()).length,
+  );
+}
