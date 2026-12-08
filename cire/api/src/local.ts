@@ -15,6 +15,7 @@ import {
   repointDevOwnerSeat,
   seedDb,
 } from "./db/setup";
+import { localBillingBinding } from "./lib/local-billing";
 import { localClientAddress } from "./lib/local-client-address";
 import { localStripeOrigins } from "./lib/local-stripe";
 import { oidcConfigFromEnv } from "./lib/oidc";
@@ -25,6 +26,7 @@ import {
 import { localResendConfig } from "./lib/resend-email";
 import { siteOriginOptions } from "./lib/web-origin";
 import { runCireSync } from "./observability";
+import { vendorBillingFlags } from "./services/billing";
 import { createAssetsStub } from "./services/invite-assets";
 import {
   createOrganiserEmailLookupFromEnv,
@@ -33,6 +35,7 @@ import {
 import { createR2Stub } from "./services/r2-imports";
 import { createStripeClientFromEnv } from "./services/stripe";
 import { stripeConnectOAuthFromEnv } from "./services/stripe-connect-oauth";
+import { createZapChatClientFromEnv } from "./services/zap-bridge";
 
 // In memory unless CIRE_LOCAL_DB_PATH names a file, which lets another process
 // (the E2E suite) read the rows this server writes. The seed runs on every
@@ -227,6 +230,49 @@ const removalBridge = await createRemovalBridgeFromEnv({
   arcKeyId: process.env.CIRE_API_ARC_KEY_ID,
 });
 if (removalBridge) appOptions.accountRemovalBridge = removalBridge;
+
+// Vendor billing's three switches, read as the Worker reads them (index.ts):
+// each on only as the exact text `true`. `bun run dev` sets none.
+const billingFlags = vendorBillingFlags({
+  VENDOR_BILLING_CHECKOUT_ENABLED: process.env.VENDOR_BILLING_CHECKOUT_ENABLED,
+  VENDOR_BILLING_ENFORCED: process.env.VENDOR_BILLING_ENFORCED,
+  VENDOR_BILLING_INR_ENABLED: process.env.VENDOR_BILLING_INR_ENABLED,
+});
+appOptions.vendorBillingCheckoutEnabled = billingFlags.checkoutEnabled;
+appOptions.vendorBillingEnforced = billingFlags.enforced;
+appOptions.vendorBillingInrEnabled = billingFlags.inrEnabled;
+
+// The `BILLING` binding, answered by a stand-in over HTTP: `BILLING_HTTP_URL`,
+// a loopback origin only (lib/local-billing.ts), which the E2E suite sets to
+// its own. Unset, nothing is bound, and an enforced gate finds billing
+// unavailable.
+const billingBinding = localBillingBinding({ BILLING_HTTP_URL: process.env.BILLING_HTTP_URL });
+if (billingBinding) {
+  appOptions.billingBinding = billingBinding;
+  runCireSync(Effect.logInfo("dev: billing binding answered by a local stand-in"));
+}
+
+// Vendor chat, as the Worker builds it (index.ts), only when
+// `CIRE_LOCAL_VENDOR_CHAT` is `true`: the E2E suite sets it, with ZAP_API_URL
+// at its Zap stand-in. `bun run dev` sets ZAP_API_URL too, but not the switch,
+// so its enquiries to a claimed vendor still answer 503 as they always have.
+if (process.env.CIRE_LOCAL_VENDOR_CHAT === "true") {
+  const zap = await createZapChatClientFromEnv({
+    zapApiUrl: process.env.ZAP_API_URL,
+    arcPrivateKeyJwk: process.env.CIRE_API_ARC_PRIVATE_KEY,
+    arcKeyId: process.env.CIRE_API_ARC_KEY_ID,
+  });
+  if (zap) {
+    appOptions.enquiryZapClient = zap;
+    runCireSync(Effect.logInfo("dev: vendor chat bound"));
+  } else {
+    runCireSync(
+      Effect.logWarning(
+        "dev: CIRE_LOCAL_VENDOR_CHAT is on but ZAP_API_URL or the ARC key is missing; no vendor chat",
+      ),
+    );
+  }
+}
 
 // The local D1 binding runs over the same bun connection as `db`, so the Effect
 // handle and the promise handle see one database, as they do in the test suite.

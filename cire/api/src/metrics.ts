@@ -272,6 +272,9 @@ export const CIRE_METRICS = {
   // when it was opened again, or when the daily hand-off took it
   // (`services/enquiries.ts`, `services/claim-review.ts`).
   enquiryRouting: "cire.enquiry.routing.count",
+  // New enquiries refused because they would go by email with the couple's
+  // address while the composer had not said so (`services/enquiries.ts`).
+  enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -2136,6 +2139,15 @@ const enquiryRouting = createCounter<{ routing: EnquiryRouting; at: EnquiryRouti
 
 export const metricEnquiryRouting = (routing: EnquiryRouting, at: EnquiryRoutingAt): void =>
   enquiryRouting.inc({ routing, at });
+
+const enquiryDisclosureRefused = createCounter<Record<string, never>>({
+  name: CIRE_METRICS.enquiryDisclosureRefused,
+  description:
+    "New enquiries refused because they would go by email with the couple's address unannounced",
+  unit: "{enquiry}",
+});
+
+export const metricEnquiryDisclosureRefused = (): void => enquiryDisclosureRefused.inc({});
 
 /** Re-export the canonical `Result` union for any future cire metric that needs
  *  the full HTTP-shaped outcome set rather than the bespoke unions above. */

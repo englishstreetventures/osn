@@ -343,6 +343,14 @@ const defaultDirectoryLimiter = createRateLimiter({ maxRequests: 60, windowMs: 6
  */
 const defaultEnquiryLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
 /**
+ * Default per-USER limiter for the enquiry composer's read of a listing
+ * (`POST …/directory/:directoryVendorId/reach`), which may cost a billing call
+ * or two. Its own bucket, so opening the composer never spends the budget the
+ * enquiry writes need; 20/min is well past opening composers by hand while
+ * capping the billing calls one organiser can drive.
+ */
+const defaultEnquiryReachLimiter = createRateLimiter({ maxRequests: 20, windowMs: 60_000 });
+/**
  * Default per-USER limiter for the registry link preview. Tighter than any other
  * organiser write (10/min) because it is the only one that spends an OUTBOUND
  * fetch on a URL the caller chose: without a cap, one authenticated organiser
@@ -779,6 +787,8 @@ export interface AppOptions {
   enquiryEmailLayer?: Layer.Layer<EmailService>;
   /** Override the couple-side enquiry write rate limiter (useful for testing). */
   enquiryLimiter?: RateLimiterBackend;
+  /** Override the enquiry composer's listing-read rate limiter (useful for testing). */
+  enquiryReachLimiter?: RateLimiterBackend;
   /** Override the registry link-preview rate limiter (useful for testing). */
   registryPreviewLimiter?: RateLimiterBackend;
   /** Override the registry image-save rate limiter (useful for testing). */
@@ -1003,6 +1013,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     enquiryZapClient = null,
     enquiryEmailLayer: enquiryEmailLayerOption,
     enquiryLimiter = defaultEnquiryLimiter,
+    enquiryReachLimiter = defaultEnquiryReachLimiter,
     registryPreviewLimiter = defaultRegistryPreviewLimiter,
     registryImageLimiter = defaultRegistryImageLimiter,
     registryThumbLimiter = defaultRegistryThumbLimiter,
@@ -1629,12 +1640,14 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       // Couple-side vendor enquiries. Reads (list + messages) admit
       // any member (weddingMember); writes (open / reply / add-to-budget) require
       // editor or owner (weddingEditor; viewer → 403 read_only_role) behind a
-      // per-user limiter. The enquiry service was built once above with its zap
+      // per-user limiter, and the composer's read of a listing behind one of
+      // its own. The enquiry service was built once above with its zap
       // client + email sender; if zap is null, open/reply degrade to 503.
       .use(
         createOrganiserEnquiriesRoutes(db, osnAuthOptions, {
           enquiryService,
           limiter: enquiryLimiter,
+          reachLimiter: enquiryReachLimiter,
           directoryService: vendorDirectoryService,
         }),
       )

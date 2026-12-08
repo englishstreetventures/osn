@@ -1,0 +1,144 @@
+---
+title: Vendor billing — Cire Vendor Pro and the enquiry gate
+tags: [systems, cire, vendors, billing]
+related:
+  - "[[cire-vendors]]"
+  - "[[billing-api]]"
+  - "[[billing]]"
+  - "[[email]]"
+  - "[[production-deploy]]"
+  - "[[testing-patterns]]"
+last-reviewed: 2026-12-08
+---
+# Vendor billing — Cire Vendor Pro and the enquiry gate
+
+A vendor organisation subscribes to Cire Vendor Pro, the feature `vendor_pro`, through the billing Worker ([[billing-api]]). The subscription buys tools, not visibility: every listing stays in the directory whether or not its organisation pays. What it buys today is the enquiry inside Cire. A couple's enquiry to a vendor that subscribes opens a conversation in Cire; one to a vendor that does not goes to the listing's address by email, and the couple is told so before they send. The design and its reasons are in [`docs/superpowers/specs/2026-12-05-vendor-billing-design.md`](../../docs/superpowers/specs/2026-12-05-vendor-billing-design.md); the listings, claims and enquiries themselves are in [[cire-vendors]].
+
+## Flags and bindings
+
+cire-api reaches the Worker over the `BILLING` service binding, which the cire stack declares on dev and on investigation stages only (`cireDeclaration` in [`declaration.ts`](../../cire/infra/src/declaration.ts)). Three flags govern it, each on only when exactly `"true"` ([`index.ts`](../../cire/api/src/index.ts)):
+
+| Flag | On | Dev |
+|---|---|---|
+| `VENDOR_BILLING_CHECKOUT_ENABLED` | mounts the three billing routes below, when `BILLING` is bound | `"true"` |
+| `VENDOR_BILLING_ENFORCED` | routes each new enquiry by the vendor gate | `"false"` |
+| `VENDOR_BILLING_INR_ENABLED` | lists INR prices on the billing routes | `"false"` |
+
+Production declares neither the binding nor the flags. The client ([`billing.ts`](../../cire/api/src/services/billing.ts)) builds an organisation's reference from `OSN_ISSUER_URL`'s origin and its id, and bounds each call at 3 seconds; a call that is refused, throws, times out or has no binding fails with the Worker's reason or `unavailable`.
+
+Two more variables exist for the local server alone ([`local.ts`](../../cire/api/src/local.ts)), and the secret inventory forbids both on dev and production (`shared/infra/src/secrets/inventory.ts`):
+
+| Variable | What `local.ts` does with it |
+|---|---|
+| `BILLING_HTTP_URL` | answers the `BILLING` binding from a stand-in over HTTP: each call is `POST <origin>/<method>` with its arguments as a JSON array ([`local-billing.ts`](../../cire/api/src/lib/local-billing.ts)). It must be a loopback origin; anything else stops the server, naming the variable and never its value. A non-2xx answer or a closed port fails the call, which the client reads as `unavailable` |
+| `CIRE_LOCAL_VENDOR_CHAT` | when exactly `"true"`, builds the vendor chat client from `ZAP_API_URL` and cire-api's ARC key, as the Worker does. Unset, the local server runs no vendor chat, so `bun run dev`, which exports `ZAP_API_URL`, is unchanged |
+
+The E2E suite sets both (§[[#End to end]]). The local server also reads the three flags from its environment.
+
+## Routes
+
+### Billing routes
+
+[`vendor-billing.ts`](../../cire/api/src/routes/vendor-billing.ts):
+
+| Method | Route | Who | Answers |
+|---|---|---|---|
+| `GET` | `/api/vendor/orgs/:orgId/billing` | any member | `{ status, plans, canManage }`: subscriptions, grants and feature answers without Stripe ids or the operator who granted a comp; plans with their prices |
+| `POST` | `/api/vendor/orgs/:orgId/billing/checkout` | admin | takes `{ plan, currency }`, answers `{ url }`, a Stripe Checkout session |
+| `POST` | `/api/vendor/orgs/:orgId/billing/portal` | admin | `{ url }`, a Stripe customer-portal session |
+
+Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in each isolate's memory (`defaultVendorBillingLimiter` in [`app.ts`](../../cire/api/src/app.ts)), and checks the caller's role before any Worker call: 403 `not_org_member` for a non-member, 403 `forbidden` for a member on either `POST`. The currency must be exactly `AUD` or `INR`, else 400 `currency_refused`; the plan id goes to the Worker, which refuses one it does not sell (400 `unknown_plan`). The return URLs are `/billing?checkout=done`, `/billing?checkout=cancelled` and `/billing` on the vendor portal's origin, never anything the request names; the portal has no `/billing` page yet ([#1176](https://github.com/englishstreetventures/osn/issues/1176)). A Worker refusal keeps its code: 409 for `already_subscribed`, `checkout_in_flight` and `no_billing_customer`; 503 for `checkout_disabled`, `return_url_refused`, `plan_unavailable` and `invalid_ref`, each logged as an error since it means the Worker is set up wrong for cire; 503 `billing_unavailable` for the rest. On dev the Worker's own `BILLING_CHECKOUT_ENABLED` is off, so checkout answers 503 `checkout_disabled`.
+
+### What the composer asks before a send
+
+`POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`, in its own group of [`organiser-enquiries.ts`](../../cire/api/src/routes/organiser-enquiries.ts): an owner or editor (a viewer gets 403), a Crimson wedding (402 below it), and a per-user budget of its own, 20 a minute (`enquiryReachLimiter` in [`app.ts`](../../cire/api/src/app.ts)), apart from the enquiry writes', so opening the composer never spends what sending needs. Each refusal comes before the listing is read, so it asks billing nothing. It writes nothing and is still a `POST`: each read may cost a billing call, organiser auth is a `SameSite=Lax` cookie, and the origin guard checks the `Origin` of every `POST`, so no other page can make the request with an editor's cookie. It answers `{ listing: { id, repliesByEmail, canReceive } }`:
+
+- It reads live listings only, three columns on the primary key (`directoryService.getLiveListingReach`). A missing or unlisted one answers 404 `listing_not_found` and asks billing nothing.
+- It asks the gate once, through the same `gateFor` the open path uses, so `repliesByEmail` is true exactly when `routesByEmail` would send the enquiry by email.
+- `canReceive` is false only when the gate would route by email and the listing has no address. A thread or a buffer needs none, so a listing an organisation owns with no address stays sendable while that organisation subscribes.
+
+## The vendor gate
+
+`vendor_enquiries.routing` says how an enquiry reaches its vendor: `thread`, a chat in Cire or a buffer waiting for one, or `email`. With `VENDOR_BILLING_ENFORCED` on, a new enquiry to a listing with an `owner_org_id` asks billing whether that organisation holds `vendor_pro`, and asks once more when billing cannot answer, both inside one 3-second limit, so a call that timed out is not asked again ([`enquiries.ts`](../../cire/api/src/services/enquiries.ts)):
+
+| Answer | The enquiry |
+|---|---|
+| it holds `vendor_pro` | a chat with a claimant, a buffer without |
+| it does not | `routing = 'email'`: the whole message and the couple's address go to the listing's address, Reply goes to the couple, the message stays in `pending_body`, and no chat or Zap call is made |
+| billing could not say, twice, or is not bound | as for a subscriber, with one error line, so an outage never sends a paying vendor to email |
+| the gate is off, or the listing has no owner organisation | as for a subscriber; billing is not asked |
+
+`routesByEmail` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts) is the one test of that second row: the open path, the composer's read and the hand-off all route by it. A new enquiry goes to a live listing only: to any other, `open` answers 404 `enquiry_not_found` before billing is asked, and the route mints no claim token, so the answer says nothing of whether a hidden listing's organisation pays; an enquiry stored while its listing was live still opens again. The email route refuses before any write: 409 `vendor_cannot_receive` when the listing has no address; 409 `replies_by_email` when the request does not say the couple was told (§[[#What the couple sees]]); 503 `couple_email_unavailable` when osn-api does not give the couple's address within 3 seconds, or no lookup is wired, as on a tier without Resend; 409 `couple_email_missing` when the couple's account holds none. A reply or a quote on an email enquiry answers 409 `awaiting_vendor`. Opening an email enquiry again once its organisation subscribes, or once the gate is off, makes it a thread: with a claimant and Zap, its stored message is posted into a new chat once; without a claimant it waits for the hand-off. Opening one again while its organisation still does not subscribe answers the stored enquiry and sends nothing more.
+
+## What the couple sees
+
+**Before they send.** The enquiry composer (`EnquireDialog` in [`cire/host`](../../cire/host/src/components/EnquireDialog.tsx)) reads the route above when it opens, and aborts the read when it closes first. When `repliesByEmail` is true it shows, under the message box and above Send, and named by the box as its description, "This vendor replies by email and will receive your email address." When `canReceive` is false it turns off the message box and Send, and says "This vendor can't take enquiries yet: their listing has no email address." A read that fails shows nothing and leaves both on, since the open route still guards the send. The look is in [`cire/host/DESIGN.md`](../../cire/host/DESIGN.md) §An enquiry thread.
+
+**The send.** `POST …/enquiries` takes `repliesByEmailShown`, which must be a boolean (anything else is 400). An enquiry the gate would send by email, without it set to `true`, is refused with 409 `replies_by_email`: nothing is written, mailed or posted, and `cire.enquiry.disclosure_refused.count` counts it. That answer is itself the disclosure. The composer shows the line from it, announced and ending "Send again to go ahead.", with no toast, keeps the message, and the next Send carries `repliesByEmailShown: true`. This covers a vendor whose subscription ended between the read and the send, and a composer whose read failed. The flag guards that race for an honest host; it is not a record that anyone read the line, and nothing stores it.
+
+**After the send.** An email enquiry's thread has no reply box. In its place a note says what happened:
+
+| The enquiry | The note |
+|---|---|
+| given up (`emailFailed`) | We couldn't email the vendor. Try contacting them another way. |
+| not emailed yet (`emailed` false) | Sending to the vendor by email. |
+| emailed with the sender's address (`emailCarriesAddress`), read by the host who sent it | Sent to the vendor by email with your email address; they reply to you there. |
+| the same, read by another host | Sent to the vendor by email with the email address of the host who sent it; they reply to that host there. |
+| emailed without it | Sent to the vendor by email. They can reply once they subscribe to Cire Vendor Pro. |
+
+The enquiry list answer carries `routing`, `emailed`, `emailFailed` and `emailCarriesAddress` for this (`EnquiryDto` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)); the address is always the one of the host who sent the enquiry (`createdBy`). A re-open that turns an email enquiry into a thread keeps `emailed` and `emailCarriesAddress`. An email sent at open always carries the couple's address. Only the sweep below sends one without it: the hand-off, for an enquiry the couple sent before anything could tell them, and a retry whose sender holds no seat or address now; each writes `email_carries_address` to match the email that went. `open` answers what the row holds after its send: if a re-open, the sweep or an erasure moved the row while the email was in flight, it answers that row, or 404.
+
+## Retries and the daily hand-off
+
+**The hand-off.** The daily cron's hand-off ([[cire-vendors#Email-verification claim flow]]) takes buffered threads only, and asks the gate too: once per organisation a run, with no second try, so it adds at most one billing call per organisation. A buffered enquiry to an organisation without `vendor_pro` is sent as an email instead, without the couple's address and without a reply-to. That email says their contact details are not included and asks the vendor to subscribe to Cire Vendor Pro to reply in Cire. One it cannot send, for want of a listing address or Resend, stays buffered and moves to the back of the queue, with one warning a run ([`claim-review.ts`](../../cire/api/src/services/claim-review.ts)). An enquiry whose email already went out once (`emailed_at`), and which a re-open has since made a thread, becomes an email again with nothing sent, keeping whether that email carried the address. The conversion keeps any `handoff_chat_id` an earlier hand-off left, so a later re-open reuses that chat.
+
+**Retries.** An email the transport refuses is retried. Until the transport accepts it, the enquiry holds `email_due_at`, the time it may next be tried, and the couple still gets 201 `routing: "email"`. Every writer that sends claims the row first by setting `email_due_at` 15 minutes ahead, in an UPDATE that matches only the state it read, and once the transport accepts clears it and writes `emailed_at`, once. The daily sweep sends up to five owed emails a run once their time has passed, least recently tried first, so two runs never send one enquiry twice and emails that keep failing cannot hold every slot. Its claims and its clear are one UPDATE each for the whole run; the clear also writes `email_carries_address` to 0 for each send that went without the couple's address. An email routed at open goes again with the couple's address and reply-to while its creator still holds a seat on the wedding and osn-api has an address for them; otherwise it goes without them, and while osn-api does not answer it waits. `email_attempts` counts the sends; an email refused on its fifth (`EMAIL_ATTEMPTS`), or whose listing has lost its address, is given up: `email_failed_at` is set, nothing is owed, and one error line a run counts them. The enquiry answer says so as `emailFailed`, and the couple's note warns that the email did not go. A re-open does not turn an enquiry into a thread while a claim holds; once it has run out, including on a given-up email, the thread delivers the message and nothing is owed. CHECKs keep `email_due_at` off threads and a given-up email neither owed nor sent.
+
+## Observability
+
+| Signal | What it shows |
+|---|---|
+| span `cire.billing.<method>` | one billing call; its parent span says who asked: `cire.enquiries.open`, `cire.enquiries.reopen`, `cire.directory.enquiryRouting` or the sweep's `cire.claimReview.sweep` |
+| span `cire.directory.enquiryRouting` | the composer's read, annotated `gate` with the gate's answer (`subscribed`, `free`, `unavailable` or `ungated`) |
+| span `cire.billing_routes.<op>` | a billing route: `read`, `checkout`, `portal` |
+| counter `cire.billing.call.count` | billing calls, by method and outcome |
+| counter `cire.enquiry.routing.count` | where an enquiry went, and at which step |
+| counter `cire.enquiry.disclosure_refused.count` | sends refused with 409 `replies_by_email`; no attributes |
+
+Names and attributes are in [`metrics.ts`](../../cire/api/src/metrics.ts). A refused send also annotates `cire.enquiries.open` with `refused: replies_by_email`. The composer's read logs nothing when billing cannot answer; the open path logs that once.
+
+## End to end
+
+`cire-registry-money` proves the gate end to end, on that flow's sign-in, after its enquiry steps ([`cire-vendor-billing.ts`](../../tools/e2e/tests/support/cire-vendor-billing.ts)). The suite's cire-api runs with `VENDOR_BILLING_ENFORCED` on, `BILLING_HTTP_URL` at the suite's billing stand-in and `CIRE_LOCAL_VENDOR_CHAT` on with `ZAP_API_URL` at its Zap stand-in ([[testing-patterns#What one run does]]). The billing stand-in ([`billing.ts`](../../tools/e2e/src/billing.ts)) answers `check` in the Worker's own shape: an organisation holds `vendor_pro` when its reference is in `BILLING_ACTIVE_AT_BOOT` (`tools/e2e/src/config.ts`) or the flow has switched it on, and any other does not. It stands in for the Worker rather than running it, so the flow does not exercise a Stripe webhook or the RPC binding; the billing Worker's own tests cover those.
+
+On three Crimson weddings and one claimed listing, Lumen Photography:
+
+1. The composer opens with no line while Lumen subscribes, after one `check` with Lumen's reference. Send is off while the message box is empty, here and on each composer after.
+2. The subscription ends. The first Send answers 409 `replies_by_email`, writes nothing and mails nothing, and the line appears announced, ending "Send again to go ahead.", under the message box and above Send, with the message kept and no toast. The screenshot is `e2e-artifacts/screenshots/cire-registry-money/enquire-replies-by-email.png`.
+3. The second Send goes by email: one mail to Lumen with the wedding's name, the message and the couple's address, with Reply to the couple, and no chat. The thread shows the emailed-with-address note and no reply box.
+4. Still unsubscribed, the composer on the second wedding shows the line as it opens, and the message box names it as its description (`enquire-replies-by-email-on-open.png`). The first Send goes by email with no refusal, since the composer sends what its read said: a second mail to Lumen, naming that wedding.
+5. Lumen subscribes again. On the third wedding the composer shows no line, and the send opens a chat with the couple and Lumen as members; the notice mail Lumen gets carries no address.
+6. The stand-in served exactly seven `check` calls for Lumen.
+
+The results go to `e2e-artifacts/results.json` with no ids, thread URLs or whole mail texts, so a rerun matches it byte for byte.
+
+## Launch order
+
+Each step needs the one before it. Production checkout stays off until step 3 ships.
+
+1. The billing Worker on dev ([#2692](https://github.com/englishstreetventures/osn/pull/2692), merged), and cire-api's billing routes and gate ([#1175](https://github.com/englishstreetventures/osn/issues/1175)), with the disclosure above.
+2. A dev check of `check` over the real binding before any production enforcement, since the E2E suite answers it over HTTP: turn enforcement on for dev, open the composer on a listing whose organisation holds no subscription, and turn enforcement off again. The line shows only when `check` answered over the binding (`free`); a call that failed answers `unavailable` and shows none, and `cire.billing.call.count` counts its outcome. Do not send: dev cire-api has no Resend or Zap, so a send answers 503 (`couple_email_unavailable`, or `vendor_chat_unavailable` for a claimed listing that subscribes).
+3. [#2732](https://github.com/englishstreetventures/osn/issues/2732) (osn-api calls the billing Worker's forget on organisation deletion); production checkout stays off until it ships.
+4. The vendor portal's billing screen ([#1176](https://github.com/englishstreetventures/osn/issues/1176)), which the checkout return URLs already name.
+5. [#1177](https://github.com/englishstreetventures/osn/issues/1177) (GST, Stripe Tax and the billing compliance work), then checkout on the Worker, then INR prices.
+6. Enforcement only on a tier with Resend and Zap, and only once checkout is on there, so a vendor sent to email can subscribe.
+7. Production: the Worker's own production steps ([[billing-api#Production]]); a pull request that declares `BILLING` and the three flags, all off, on the production cire stack; then checkout; enforcement last ([[production-deploy#3.10 Vendor billing (cire-api)]]).
+
+## Related
+
+- [[cire-vendors]] — listings, claims, the hand-off and the enquiry routes
+- [[billing-api]] — the billing Worker: `check`, `status`, `checkout`, `portal`, `catalogue` and `forget`
+- [[billing]] — `@shared/billing`, which the Worker runs
+- [[email]] — the reply-to an email enquiry carries
+- [[production-deploy]] — §3.10, turning vendor billing on in production
+- [[testing-patterns]] — the E2E stand-ins this flow runs against

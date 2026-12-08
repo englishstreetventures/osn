@@ -342,6 +342,16 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         CIRE_INTERNAL_REVOKE_SECRET,
         // osn-api's ARC key ids are checked under it before any key fetch.
         OSN_ARC_KID_SECRET,
+        // The vendor gate, enforced: an enquiry to a listing an organisation
+        // owns asks the billing stand-in (`src/billing.ts`) whether it holds
+        // `vendor_pro`, and goes by email when it does not.
+        VENDOR_BILLING_ENFORCED: "true",
+        BILLING_HTTP_URL: ORIGINS.billing,
+        // Vendor chat, through the Zap stand-in (`src/zap.ts`), signed with
+        // the ARC key above: an enquiry to a claimed vendor who subscribes
+        // opens a thread, and a thread's messages read back.
+        CIRE_LOCAL_VENDOR_CHAT: "true",
+        ZAP_API_URL: ORIGINS.zap,
       },
     },
     {

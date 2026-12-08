@@ -10,6 +10,7 @@ related:
   - "[[coordination-store]]"
   - "[[email]]"
   - "[[cire-vendors]]"
+  - "[[cire-vendor-billing]]"
   - "[[musubi-identity-migration]]"
   - "[[dev-environment]]"
   - "[[cire-entitlements]]"
@@ -960,6 +961,24 @@ not live-mode (`sk_live_` or `rk_live_`). The swap to live
 values, with the live endpoint and its ten events, is in
 [[billing-api#Test-mode values until the owner swaps them]]; it is on the launch checklist
 (englishstreetventures/osn#1177) and comes before checkout turns on.
+
+---
+
+### 3.10 Vendor billing (cire-api)
+
+Cire Vendor Pro: the billing routes a vendor admin subscribes through, and the gate that sends an enquiry to a vendor without a subscription by email. cire-api holds no Stripe key for it; it asks the billing Worker over the `BILLING` service binding ([[billing-api]]). Production declares neither the binding nor the three flags, so production mounts no billing route and routes every enquiry as for a subscriber. The system, the order of the steps and what each waits on: [[cire-vendor-billing#Launch order]].
+
+**Before anything here:** the billing Worker exists in production ([[billing-api#Production]]), and [#2732](https://github.com/englishstreetventures/osn/issues/2732) has shipped, so deleting an organisation erases its billing. Production checkout stays off until it has.
+
+**Then, each in its own release:**
+
+1. **Bind, all off.** A pull request adds `BILLING` (`{ kind: "service", target: BILLING_SERVICE }`) and `VENDOR_BILLING_CHECKOUT_ENABLED`, `VENDOR_BILLING_ENFORCED` and `VENDOR_BILLING_INR_ENABLED`, each `"false"`, to `cireProductionApis` in [`cire/infra/src/declaration.ts`](../../cire/infra/src/declaration.ts), and drops their four exceptions from `cire/infra/tests/parity.test.ts`. The plan fails while the musubi production stack has not deployed the Worker.
+2. **Checkout.** Set `VENDOR_BILLING_CHECKOUT_ENABLED` to `"true"` once the Worker's own checkout is on and the vendor portal has its billing screen. INR stays off until the tax work in [#1177](https://github.com/englishstreetventures/osn/issues/1177) allows it.
+3. **Enforcement, last.** Set `VENDOR_BILLING_ENFORCED` to `"true"` only when cire-api in production can send the email enquiry (an email transport, and osn-api giving the couple's address over ARC) and reach Zap, and only after the dev check in [[cire-vendor-billing#Launch order]]. Without the address lookup every email enquiry answers 503 `couple_email_unavailable`.
+
+**Turning it off.** Set the flag back to `"false"` and release. Turning enforcement off reroutes no email enquiry already sent; opening one again makes it a thread.
+
+**Smoke check after enforcement:** as an editor of a Crimson wedding, open the composer on a listing whose organisation holds no subscription and read "This vendor replies by email and will receive your email address."; on a listing whose organisation subscribes, no line. Do not send to a real vendor to test.
 
 ---
 

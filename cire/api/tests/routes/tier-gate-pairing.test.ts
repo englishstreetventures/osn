@@ -275,7 +275,7 @@ describe("weddingTier mounts in cire/api/src", () => {
     // A new gated route, or one un-gated, changes this list on purpose.
     expect(inventory).toEqual({
       "routes/budget.ts": 3,
-      "routes/organiser-enquiries.ts": 2,
+      "routes/organiser-enquiries.ts": 3,
       "routes/registry-stripe-oauth.ts": 1,
       "routes/registry-stripe.ts": 1,
       "routes/registry.ts": 6,

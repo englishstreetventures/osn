@@ -30,6 +30,10 @@ const enquiry = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   updatedAt: Date.now(),
   vendorName: "Blue Roses",
   category: "florals",
+  routing: "thread",
+  emailCarriesAddress: false,
+  emailed: false,
+  emailFailed: false,
   ...o,
 });
 
@@ -89,6 +93,75 @@ describe("EnquiryThread", () => {
     const sent = screen.getByText("Hello vendor").closest("[data-message-id]");
     expect(waiting).toHaveTextContent(/not delivered yet/);
     expect(sent).not.toHaveTextContent(/not delivered yet/);
+  });
+
+  describe("an enquiry sent by email", () => {
+    const stored = [msg({ id: "pending", body: "Are you free in March?" })];
+    const emailed = (o: Partial<EnquiryListItem>) =>
+      render(() => (
+        <EnquiryThread
+          {...base}
+          enquiry={enquiry({ routing: "email", quotedMinor: null, ...o })}
+          messages={stored}
+        />
+      ));
+
+    it("says the vendor got the couple's address only when the email carried it", () => {
+      emailed({ emailed: true, emailCarriesAddress: true });
+      expect(
+        screen.getByText(
+          "Sent to Blue Roses by email with your email address; they reply to you there.",
+        ),
+      ).toBeInTheDocument();
+      cleanup();
+      emailed({ emailed: true, emailCarriesAddress: false });
+      expect(
+        screen.getByText(
+          "Sent to Blue Roses by email. They can reply once they subscribe to Cire Vendor Pro.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/with your email address/)).not.toBeInTheDocument();
+    });
+
+    it("says it is still sending until the email has gone", () => {
+      emailed({ emailed: false, emailCarriesAddress: true });
+      expect(screen.getByText("Sending to Blue Roses by email.")).toBeInTheDocument();
+      expect(screen.queryByText(/^Sent to/)).not.toBeInTheDocument();
+      // Nothing has reached the vendor yet, so the message says so.
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).toHaveTextContent(/not delivered yet/);
+    });
+
+    it("tells a co-host who did not send it that the vendor replies to the sender, not to them", () => {
+      emailed({ emailed: true, emailCarriesAddress: true, createdBy: "p_cohost" });
+      expect(
+        screen.getByText(
+          "Sent to Blue Roses by email with the email address of the host who sent it; they reply to that host there.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/your email address/)).not.toBeInTheDocument();
+    });
+
+    it("warns once the email was given up, and never says it is still sending", () => {
+      emailed({ emailed: false, emailFailed: true, emailCarriesAddress: true });
+      expect(
+        screen.getByText("We couldn't email Blue Roses. Try contacting them another way."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/^Sending to/)).not.toBeInTheDocument();
+      // The vendor never got it.
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).toHaveTextContent(/not delivered yet/);
+    });
+
+    it("offers no reply box, and does not call an emailed message undelivered", () => {
+      emailed({ emailed: true, emailCarriesAddress: true });
+      expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).not.toHaveTextContent(/not delivered yet/);
+    });
   });
 
   it("tags the vendor's name with its category's name, in sentence case", () => {

@@ -196,9 +196,17 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
           "CIRE_MEMBER_STEP_EXCLUDED_WEDDING_IDS",
           "STRIPE_CONNECT_CLIENT_ID",
         ],
-        // RESEND_API_URL, STRIPE_API_URL, STRIPE_CONNECT_URL: local stand-ins
-        // only; the last two would send the platform's Stripe key elsewhere.
-        forbidden: ["RESEND_API_URL", "STRIPE_API_URL", "STRIPE_CONNECT_URL"],
+        // RESEND_API_URL, STRIPE_API_URL, STRIPE_CONNECT_URL, BILLING_HTTP_URL,
+        // CIRE_LOCAL_VENDOR_CHAT: local stand-ins only, read by the Bun dev
+        // server alone; STRIPE_API_URL and STRIPE_CONNECT_URL would send the
+        // platform's Stripe key elsewhere.
+        forbidden: [
+          "BILLING_HTTP_URL",
+          "CIRE_LOCAL_VENDOR_CHAT",
+          "RESEND_API_URL",
+          "STRIPE_API_URL",
+          "STRIPE_CONNECT_URL",
+        ],
         // osn-api's dev origin, derived from the dev domain; a secret on production.
         plainVars: ["OSN_API_URL"],
       },
@@ -226,7 +234,11 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         // and deleted after it. Forbidden here so a release that ships
         // cire-api refuses while one is left behind: the route answers 503
         // without it.
+        // BILLING_HTTP_URL, CIRE_LOCAL_VENDOR_CHAT: the Bun dev server's
+        // stand-ins, as on dev.
         forbidden: [
+          "BILLING_HTTP_URL",
+          "CIRE_LOCAL_VENDOR_CHAT",
           "CIRE_OPERATOR_ERASURE_SECRET",
           "RESEND_API_URL",
           "STRIPE_API_URL",

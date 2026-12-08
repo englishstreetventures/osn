@@ -14,6 +14,21 @@ export interface EnquiryListItem {
   directoryVendorId: string;
   vendorId: string;
   zapChatId: string | null;
+  /** `thread`: a conversation in Cire, or one waiting for its vendor. `email`: sent to the vendor as an email. */
+  routing: "thread" | "email";
+  /**
+   * Whether its email carried the address of `createdBy`, so the vendor
+   * replies to them there. False on an enquiry that has only ever been a
+   * thread; a re-open that made an email enquiry a thread keeps it.
+   */
+  emailCarriesAddress: boolean;
+  /**
+   * Whether its email has gone. False on an enquiry that has only ever been
+   * a thread; a re-open that made an email enquiry a thread keeps it.
+   */
+  emailed: boolean;
+  /** Whether Cire gave its email up, so the vendor never got it. */
+  emailFailed: boolean;
   /** open | quoted | closed */
   status: "open" | "quoted" | "closed";
   createdBy: string;

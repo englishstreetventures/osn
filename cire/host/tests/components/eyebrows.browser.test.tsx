@@ -134,6 +134,13 @@ describe("a view's heading stands without an eyebrow", () => {
 
   it("in the enquiry dialog", async () => {
     useFallbackFonts();
+    // The composer's read of the listing: a vendor that replies in a thread.
+    authFetch.mockResolvedValue(
+      new Response(
+        JSON.stringify({ listing: { id: "dv_bloom", repliesByEmail: false, canReceive: true } }),
+        { headers: { "Content-Type": "application/json" } },
+      ),
+    );
     render(() => (
       <EnquireDialog
         open

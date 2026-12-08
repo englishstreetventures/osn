@@ -1275,9 +1275,10 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
 
 /**
  * The weddings for the E2E suite's organiser flows, each on Gold but
- * `wed_e2e_enquiries`, on Crimson, and the two upgrade weddings, the two
- * bound weddings and `wed_e2e_seating_locked`, on Ivory, plus three with no
- * seat whose guests open an envelope (`seedE2eEnvelope`). The dev profile,
+ * `wed_e2e_enquiries` and the two vendor billing weddings, on Crimson, and
+ * the two upgrade weddings, the two bound weddings and
+ * `wed_e2e_seating_locked`, on Ivory, plus three with no seat whose guests
+ * open an envelope (`seedE2eEnvelope`). The dev profile,
  * which osn-api's `/dev/login` signs in as, owns every seated one but
  * `wed_e2e_rs_helper`, where it is a helper, and `wed_e2e_leaver`:
  *
@@ -1350,6 +1351,11 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
  *   made in the vendor portal with no vendor profile on it and one whose
  *   enquiry has a quote, for enquiring with a vendor and adding a quote to the
  *   budget (`seedE2eEnquiries`).
+ * - `wed_e2e_vendor_billing`, `wed_e2e_vendor_billing_told` and
+ *   `wed_e2e_vendor_billing_after`: on Crimson, with one live listing a
+ *   claimed vendor's organisation owns, for two enquiries sent by email
+ *   while the vendor does not subscribe and one that opens a thread once it
+ *   does (`seedE2eVendorBilling`).
  * - `wed_e2e_legacy_event`: an event saved before the editor checked one
  *   (`seedE2eLegacyEvent`).
  * - `wed_e2e_bound` and `wed_e2e_bound_empty`: on Ivory, created close to
@@ -1965,6 +1971,7 @@ function seedE2eOrganiser(db: TestDb): void {
   seedE2eFund(db, now);
   seedE2ePayoutAccounts(db, now);
   seedE2eEnquiries(db, now);
+  seedE2eVendorBilling(db, now);
   seedE2eEnvelope(db, now);
   seedE2eLegacyEvent(db, now);
   seedE2eCreationBound(db, now);
@@ -2230,13 +2237,14 @@ function seedE2eFund(db: TestDb, now: Date): void {
  *
  * - Willow & Fern Florals, not yet in the wedding, listed as the vendor portal
  *   lists one: its organisation owns it and no vendor profile is on it
- *   (`claimed_by_profile_id` NULL). An enquiry to it waits on the listing
- *   (`pending_body`), so sending one needs no vendor chat, which this stack
- *   does not run; and since the listing is owned, it mints no claim link.
+ *   (`claimed_by_profile_id` NULL). Its organisation holds `vendor_pro` on the
+ *   suite's billing stand-in, so an enquiry to it waits on the listing
+ *   (`pending_body`); and since the listing is owned, it mints no claim link.
  * - Harbour Strings, claimed, whose enquiry from this wedding the vendor has
  *   already answered with a $4,800 quote. A quote reaches a couple only
- *   through the vendor chat, so it is seeded; Add to budget reads the quote
- *   from the enquiry row and needs no chat either.
+ *   through the vendor chat, so it is seeded, and the suite's Zap stand-in
+ *   holds its chat (`chat_e2e_harbour_strings`) with the vendor's message;
+ *   Add to budget reads the quote from the enquiry row.
  *
  * Directory listings are not a wedding's own rows, but only the E2E stack seeds
  * these two, and no other flow opens the directory.
@@ -2315,6 +2323,64 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
       createdAt: now,
       updatedAt: now,
     })
+    .run();
+}
+
+/**
+ * `wed_e2e_vendor_billing`, `wed_e2e_vendor_billing_told` and
+ * `wed_e2e_vendor_billing_after`, for {@link seedE2eOrganiser}: three Crimson
+ * weddings, comped, that the dev profile owns alone, for
+ * `cire-registry-money`'s vendor billing steps. One listing is live in the
+ * directory, Lumen Photography, claimed by `usr_e2e_lumen` and owned by
+ * `org_e2e_lumen_photo`, with an address an email enquiry can go to. Whether
+ * the organisation holds `vendor_pro` is the suite's billing stand-in's to
+ * say, not a row here. No wedding holds an enquiry or a vendor yet.
+ */
+function seedE2eVendorBilling(db: TestDb, now: Date): void {
+  const weddings = [
+    { id: "wed_e2e_vendor_billing", slug: "email-enquiry-wedding", name: "Email Enquiry Wedding" },
+    {
+      id: "wed_e2e_vendor_billing_told",
+      slug: "told-enquiry-wedding",
+      name: "Told Enquiry Wedding",
+    },
+    {
+      id: "wed_e2e_vendor_billing_after",
+      slug: "thread-enquiry-wedding",
+      name: "Thread Enquiry Wedding",
+    },
+  ];
+  for (const wedding of weddings) {
+    db.insert(schema.weddings)
+      .values({
+        id: wedding.id,
+        slug: wedding.slug,
+        displayName: wedding.name,
+        tier: "crimson",
+        tierSource: "comp",
+        tierGrantedBy: "script:e2e-seed",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    seatDevOwner(db, wedding.id, `whost_${wedding.id}_owner`, now);
+  }
+  db.insert(schema.directoryVendors)
+    .values({
+      id: "dir_e2e_billing_lumen",
+      ownerOrgId: "org_e2e_lumen_photo",
+      claimedByProfileId: "usr_e2e_lumen",
+      name: "Lumen Photography",
+      description: "Documentary photography, from the getting ready to the last dance.",
+      email: "lumen@e2e.test",
+      locationText: "Sydney",
+      listed: "live",
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+  db.insert(schema.directoryVendorCategories)
+    .values({ directoryVendorId: "dir_e2e_billing_lumen", category: "photography" })
     .run();
 }
 

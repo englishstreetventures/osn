@@ -17,18 +17,23 @@ import { weddingMember } from "../middleware/wedding-member";
 import { weddingTier } from "../middleware/wedding-tier";
 import { runCire } from "../observability";
 import type { createDirectoryService, DirectoryVendorRow } from "../services/directory";
-import type { createEnquiryService, EnquiryRow } from "../services/enquiries";
+import { type createEnquiryService, type EnquiryRow, routesByEmail } from "../services/enquiries";
 
 // Sentinel parse hook: stops Elysia from consuming the body so the handler can
 // parse it by hand — a malformed payload degrades to the schema's 400 instead
 // of Elysia's parser error. Same idiom as the other organiser routes.
 const manualParse = { parse: () => ({}) };
 
-/** POST /enquiries — open a thread. */
+/**
+ * POST /enquiries — open a thread. `repliesByEmailShown`: the composer told
+ * the couple this vendor replies by email and gets their address; absent
+ * reads as not shown.
+ */
 const OpenBody = Schema.Struct({
   directoryVendorId: Schema.String.check(Schema.isMinLength(1)),
   category: Schema.String.check(Schema.isMinLength(1)),
   message: Schema.String.check(Schema.isMinLength(1)),
+  repliesByEmailShown: Schema.optional(Schema.Boolean),
 });
 
 /** POST /enquiries/:id/messages — reply. */
@@ -38,7 +43,10 @@ const ReplyBody = Schema.Struct({
 
 export interface EnquiryRoutesDeps {
   enquiryService: ReturnType<typeof createEnquiryService>;
+  /** Per-user budget of the enquiry writes: open, reply, add-to-budget. */
   limiter: RateLimiterBackend;
+  /** Per-user budget of the composer's read of a listing, apart from the writes'. */
+  reachLimiter: RateLimiterBackend;
   /**
    * Directory service — used to mint the vendor's claim token for the
    * enquiry-new email via the canonical `${vendorPortalOrigin}/claim/?token=…`
@@ -62,6 +70,12 @@ const notFound = (set: { status?: number | string }) =>
   Effect.sync(() => {
     set.status = 404;
     return { error: "enquiry_not_found" };
+  });
+
+const listingNotFound = (set: { status?: number | string }) =>
+  Effect.sync(() => {
+    set.status = 404;
+    return { error: "listing_not_found" };
   });
 
 /**
@@ -97,8 +111,11 @@ const loadEnquiryInWedding = (
  *  - WRITES (`POST /enquiries`, reply, add-to-budget) use `weddingEditor()`
  *    (owner or editor; a viewer co-host gets 403 `read_only_role`) behind a
  *    per-user limiter (spam control §96).
+ *  - The composer's read of a listing
+ *    (`POST /directory/:directoryVendorId/reach`), which may ask billing, is
+ *    an editor's too, behind a per-user limiter of its own.
  *
- * Both groups then require the wedding to be on Crimson, like the vendor CRM
+ * Every group then requires the wedding to be on Crimson, like the vendor CRM
  * and directory routes beside them: a wedding below it gets 402
  * `payment_required`. The order is auth (401) → role (403) → tier (402) →
  * limiter (429), so a wedding below Crimson never sends a vendor email, opens a
@@ -108,14 +125,15 @@ const loadEnquiryInWedding = (
  * Every handler that takes an `:id` re-loads the enquiry scoped to the gated
  * `weddingId` and answers 404 on a mismatch (cross-tenant hidden). Service
  * tagged errors map: EnquiryNotFound→404, EnquiryAwaitingVendor→409
- * `awaiting_vendor`, ZapUnavailable→503.
+ * `awaiting_vendor`, ZapUnavailable→503, EmailNotDisclosed→409
+ * `replies_by_email`.
  */
 export const createOrganiserEnquiriesRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
   deps: EnquiryRoutesDeps,
 ) => {
-  const { enquiryService, limiter, directoryService } = deps;
+  const { enquiryService, limiter, reachLimiter, directoryService } = deps;
 
   return (
     new Elysia({ prefix: "/api/organiser" })
@@ -164,6 +182,55 @@ export const createOrganiserEnquiriesRoutes = (
             );
           }),
       )
+      // What the composer tells the couple before they send: whether this
+      // vendor replies by email, and so gets their address, and whether it
+      // can take an enquiry at all. One gate answer, asked as `open` asks it,
+      // so the notice shows exactly when `open` would route by email. Live
+      // listings only; anything else is 404 and asks billing nothing.
+      //
+      // A POST, though it writes nothing: each read may cost a billing call,
+      // organiser auth is a `SameSite=Lax` cookie, and `originGuard` checks
+      // the `Origin` of every POST, so no other page can make the request
+      // with the editor's cookie. Its own group for its own per-user limiter,
+      // so opening the composer never spends the budget sending takes.
+      .group("/weddings/:weddingId", (group) =>
+        group
+          .use(weddingEditor(db))
+          .use(weddingTier(db, "crimson"))
+          .use(rateLimitMiddlewareByUser(reachLimiter))
+          .post(
+            "/directory/:directoryVendorId/reach",
+            ({ weddingId, params, set }) => {
+              if (!weddingId) return internalSync(set);
+              return runCire(
+                Effect.gen(function* () {
+                  const listing = yield* directoryService.getLiveListingReach(
+                    params.directoryVendorId,
+                  );
+                  if (!listing) return yield* listingNotFound(set);
+                  const gate = yield* enquiryService.gateFor(listing);
+                  yield* Effect.annotateCurrentSpan("gate", gate);
+                  const byEmail = routesByEmail(gate);
+                  // An enquiry routed by email needs the listing's address; a
+                  // thread or a buffer does not.
+                  const canReceive = !byEmail || Boolean(listing.email);
+                  return {
+                    listing: {
+                      id: listing.id,
+                      repliesByEmail: byEmail && canReceive,
+                      canReceive,
+                    },
+                  };
+                }).pipe(
+                  Effect.withSpan("cire.directory.enquiryRouting"),
+                  Effect.provideService(DbService, db),
+                  Effect.catchDefect(() => internal(set)),
+                ),
+              );
+            },
+            manualParse,
+          ),
+      )
       // Writes — owner or editor (weddingEditor; viewer → 403 read_only_role),
       // behind a per-user limiter. Split into a sibling group so the write
       // limiter never gates the reads above.
@@ -196,6 +263,7 @@ export const createOrganiserEnquiriesRoutes = (
                         phone: directoryVendors.phone,
                         claimedByProfileId: directoryVendors.claimedByProfileId,
                         leadForwardEmail: directoryVendors.leadForwardEmail,
+                        listed: directoryVendors.listed,
                       })
                       .from(directoryVendors)
                       .where(eq(directoryVendors.id, body.directoryVendorId))
@@ -214,8 +282,12 @@ export const createOrganiserEnquiriesRoutes = (
                   // consumable by `POST /api/vendor/claims/:token/consume`. Returns
                   // null for an already-claimed (or unknown) listing, in which case
                   // the enquiry-new email omits the CTA anyway (open() only sends it
-                  // when unclaimed). Never hand-roll a `?listing=` URL.
-                  const claim = yield* directoryService.issueClaimForListing(dvRow);
+                  // when unclaimed). Never hand-roll a `?listing=` URL. A listing
+                  // that is not live gets no new enquiry, so no token either.
+                  const claim =
+                    dvRow?.listed === "live"
+                      ? yield* directoryService.issueClaimForListing(dvRow)
+                      : null;
                   const enquiry = yield* enquiryService.open({
                     weddingId,
                     weddingName:
@@ -226,6 +298,7 @@ export const createOrganiserEnquiriesRoutes = (
                     createdBy: osnProfileId,
                     listing: dvRow,
                     claimUrl: claim?.claimUrl ?? "",
+                    repliesByEmailShown: body.repliesByEmailShown === true,
                   });
                   set.status = 201;
                   return { enquiry };
@@ -269,6 +342,14 @@ export const createOrganiserEnquiriesRoutes = (
                       Effect.sync(() => {
                         set.status = 409;
                         return { error: "couple_email_missing" };
+                      }),
+                    // It would go by email with the couple's address, and the
+                    // composer did not say so: it says so now, and the couple
+                    // sends again.
+                    EmailNotDisclosed: () =>
+                      Effect.sync(() => {
+                        set.status = 409;
+                        return { error: "replies_by_email" };
                       }),
                   }),
                   Effect.catchDefect(() => internal(set)),

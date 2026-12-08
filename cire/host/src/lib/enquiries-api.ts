@@ -54,6 +54,47 @@ export async function fetchMessages(
   return body.messages ?? [];
 }
 
+/** What the composer tells the couple about a listing before they send. */
+export interface EnquiryReach {
+  /** The vendor replies by email, and so gets the couple's email address. */
+  repliesByEmail: boolean;
+  /** The vendor can take an enquiry at all. */
+  canReceive: boolean;
+}
+
+/** What the composer assumes when the read fails: no line, and Send stays. The API still refuses an undisclosed email. */
+const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
+
+/**
+ * Whether a listing's vendor replies by email, and whether it can take an
+ * enquiry, as cire-api would route one now. Never rejects: any failure, an
+ * aborted read included, reads as {@link UNKNOWN_REACH}, so a failed read
+ * never blocks a send.
+ */
+export async function fetchEnquiryReach(
+  authFetch: AuthFetch,
+  weddingId: string,
+  directoryVendorId: string,
+  signal?: AbortSignal,
+): Promise<EnquiryReach> {
+  try {
+    const res = await authFetch(
+      apiUrl(weddingPath(weddingId, `/directory/${encodeURIComponent(directoryVendorId)}/reach`)),
+      { method: "POST", signal },
+    );
+    if (!res.ok) return UNKNOWN_REACH;
+    const body = (await res.json()) as {
+      listing?: { repliesByEmail?: unknown; canReceive?: unknown };
+    };
+    return {
+      repliesByEmail: body.listing?.repliesByEmail === true,
+      canReceive: body.listing?.canReceive !== false,
+    };
+  } catch {
+    return UNKNOWN_REACH;
+  }
+}
+
 export async function openEnquiry(
   authFetch: AuthFetch,
   weddingId: string,
@@ -62,6 +103,8 @@ export async function openEnquiry(
     category: string;
     message: string;
     vendorName: string;
+    /** The composer showed the couple that this vendor replies by email and gets their address. */
+    repliesByEmailShown: boolean;
   },
 ): Promise<EnquiryListItem> {
   const res = await authFetch(apiUrl(base(weddingId)), {
@@ -71,6 +114,7 @@ export async function openEnquiry(
       directoryVendorId: input.directoryVendorId,
       category: input.category,
       message: input.message,
+      repliesByEmailShown: input.repliesByEmailShown,
     }),
   });
   await ensureOk(res);
@@ -122,5 +166,11 @@ export function enquiryErrorMessage(err: unknown): string {
   if (code === "vendor_chat_unavailable")
     return "Messaging is temporarily unavailable. Please try again shortly.";
   if (code === "read_only_role") return "You have view-only access to this wedding.";
+  if (code === "vendor_cannot_receive")
+    return "This vendor can't take enquiries yet: their listing has no email address.";
+  if (code === "couple_email_unavailable")
+    return "We couldn't check your email address just now. Please try again shortly.";
+  if (code === "couple_email_missing")
+    return "This vendor replies by email, and your account has no email address for them to reply to.";
   return "Something went wrong. Please try again.";
 }
