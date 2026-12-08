@@ -7,7 +7,7 @@ import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createResource, createSignal } from "solid-js";
+import { createSignal, onFlush, refresh } from "solid-js";
 
 import {
   friendlyEnquiryError,
@@ -38,24 +38,51 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
   const { authFetch } = useAuth();
 
   // ── Messages resource ─────────────────────────────────────────────────────
-  const [messages, { mutate, refetch }] = createResource(() =>
-    getEnquiryMessages(authFetch, props.enquiryId),
+  // Read outside any `<Loading>`: `undefined` until the first answer, then
+  // the list or the failure, kept as a value. Written in place when a reply
+  // the server accepted joins the thread, so the write is the truth, not a
+  // guess to revert.
+  const [messages, setMessages] = createSignal<
+    { list: VendorEnquiryMessage[] } | { error: unknown } | undefined
+  >(
+    async () => {
+      try {
+        return { list: await getEnquiryMessages(authFetch, props.enquiryId) };
+      } catch (error) {
+        return { error };
+      }
+    },
+    { loadingValue: undefined },
   );
+  // Set while the thread is read again, so it draws as loading as it did.
+  const [rereading, setRereading] = createSignal(false);
+  const reading = () => messages() === undefined || rereading();
+  const readFailed = () => {
+    const now = messages();
+    return now !== undefined && "error" in now;
+  };
+  /**
+   * Reads the thread again, drawn as loading until it lands. The read starts
+   * in a flush of its own: started in the caller's, it would hold that
+   * flush's other writes (the quote box clearing) until it landed.
+   */
+  const reread = () => {
+    setRereading(true);
+    onFlush(() => void refresh(messages).finally(() => setRereading(false)));
+  };
 
-  // `latest`, and only once there is a value: reading the resource while it
-  // loads would suspend the view around the card, and reading it once it has
-  // failed would throw.
-  const thread = () =>
-    (messages.state === "ready" || messages.state === "refreshing"
-      ? (messages.latest ?? [])
-      : []
-    ).map((m): MessageThreadItem => ({
+  // The last list read, kept while the thread is read again; none before the
+  // first read lands or once it has failed.
+  const thread = () => {
+    const now = messages();
+    return (now && "list" in now ? now.list : []).map((m): MessageThreadItem => ({
       id: m.id,
       from: m.senderProfileId === props.ownProfileId ? "me" : "them",
       body: m.body,
       sentAt: m.createdAt,
       undelivered: m.id === "pending",
     }));
+  };
 
   // ── Reply ─────────────────────────────────────────────────────────────────
   const [replyError, setReplyError] = createSignal<string | null>(null);
@@ -79,8 +106,9 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
     // because the API lists a thread newest first. A thread not yet read has
     // no list to add it to, and its read may have gone out before the reply,
     // so it is read again.
-    if (messages.state === "ready") mutate((list) => [sent, ...(list ?? [])]);
-    else void refetch();
+    const now = messages();
+    if (now && "list" in now && !reading()) setMessages({ list: [sent, ...now.list] });
+    else reread();
   }
 
   // ── Quote form state ──────────────────────────────────────────────────────
@@ -110,7 +138,7 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
       toast.success("Quote sent");
       props.onQuoted?.();
       setQuoteAmount("");
-      void refetch();
+      reread();
     } catch (err) {
       haptic("reject");
       const message = friendlyEnquiryError(err);
@@ -137,8 +165,8 @@ export default function VendorEnquiryThread(props: VendorEnquiryThreadProps) {
 
       <MessageThread
         messages={thread()}
-        loading={messages.loading}
-        error={messages.error ? "Could not load messages. Please refresh." : null}
+        loading={reading()}
+        error={readFailed() ? "Could not load messages. Please refresh." : null}
         emptyHint="Your reply will start the thread."
         reply={{ onSend: send, error: replyError() }}
       />

@@ -8,11 +8,11 @@ import { WINDOW_ROW, WindowedRows } from "../../src/lib/windowed-rows";
 import "../../src/styles/global.css";
 
 /**
- * The rows `createWindowList` draws today through `@tanstack/solid-virtual`:
- * which rows are drawn at the top of the page and after a scroll, where each
- * sits, the box's height and the line a screen reader reads. A replacement
- * for the library has to draw the same, so these hold whatever works out the
- * rows. Every row is the height the list guesses, so no measurement moves
+ * The rows `createWindowList` drew through `@tanstack/solid-virtual`: which
+ * rows are drawn at the top of the page and after a scroll, where each sits,
+ * the box's height and the line a screen reader reads. Its wrapper over
+ * `@tanstack/virtual-core` replaced the library and has to draw the same, so
+ * these hold whatever works out the rows. Every row is the height the list guesses, so no measurement moves
  * anything, and the rows are drawn as the household list draws its own
  * (`GuestTable`): `WINDOW_ROW`, `data-index` and `top` from `place`.
  */
@@ -34,7 +34,7 @@ function List() {
     <WindowedRows list={list} noun="rows" data-testid="box">
       {(item) => (
         <div
-          ref={(el) => list.row(el, item)}
+          ref={list.row(item)}
           data-index={list.place(item)?.index}
           class={WINDOW_ROW}
           style={{ top: `${list.place(item)?.top ?? 0}px`, height: `${ROW_PX}px` }}
@@ -58,6 +58,14 @@ function drawn(): { run: string; misplaced: string[] } {
 
 const frame = () => new Promise((done) => requestAnimationFrame(done));
 
+/** `el` and every element under it, each element's attributes in name order:
+ *  what is drawn, not the order the compiler writes it in. */
+function markup(el: Element): string {
+  const attrs = [...el.attributes].map((a) => ` ${a.name}="${a.value}"`).toSorted();
+  const inner = el.children.length ? [...el.children].map(markup).join("") : el.textContent;
+  return `<${el.localName}${attrs.join("")}>${inner}</${el.localName}>`;
+}
+
 beforeEach(async () => {
   await page.viewport(1280, 800);
   window.scrollTo(0, 0);
@@ -72,8 +80,8 @@ describe("window-list's rows", () => {
     await frame();
     expect(drawn()).toEqual({ run: "0–23 (24)", misplaced: [] });
     expect(screen.getByTestId("box").style.height).toBe("8000px");
-    expect(screen.getByTestId("box").firstElementChild!.outerHTML).toBe(
-      '<div style="height: 40px; top: 0px;" class="absolute inset-x-0 print:static! print:top-auto!" data-index="0">row-0</div>',
+    expect(markup(screen.getByTestId("box").firstElementChild!)).toBe(
+      '<div class="absolute inset-x-0 print:static! print:top-auto!" data-index="0" style="height: 40px; top: 0px;">row-0</div>',
     );
     expect(document.querySelector("p.sr-only")!.textContent).toBe(
       "Showing rows 1–24 of 200; scroll or Tab for more",

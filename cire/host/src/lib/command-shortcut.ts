@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onCleanup, onSettled } from "solid-js";
 
 /**
  * ⌘K / Ctrl+K, bound at the document.
@@ -27,5 +27,7 @@ export function bindCommandShortcut(toggle: () => void): () => void {
 
 /** `bindCommandShortcut` for the lifetime of the calling component. */
 export function createCommandShortcut(toggle: () => void): void {
-  onMount(() => onCleanup(bindCommandShortcut(toggle)));
+  onSettled(() => {
+    return bindCommandShortcut(toggle);
+  });
 }

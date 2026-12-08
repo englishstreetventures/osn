@@ -1,21 +1,20 @@
 import {
-  createWindowVirtualizer,
   defaultRangeExtractor,
   observeWindowOffset,
   type Range,
   type VirtualItem,
-} from "@tanstack/solid-virtual";
+} from "@tanstack/virtual-core";
 import {
   type Accessor,
-  batch,
-  createComputed,
   createEffect,
   createMemo,
   createSignal,
-  on,
   onCleanup,
-  onMount,
+  onSettled,
+  untrack,
 } from "solid-js";
+
+import { createWindowVirtualizer } from "./window-virtualizer";
 
 /**
  * A long list that draws only the rows near the screen.
@@ -23,7 +22,7 @@ import {
  * The page scrolls the window, as it does everywhere in the portal, and the
  * list keeps its full height: a box as tall as every row, with the rows near
  * the screen drawn in it at their places (`cire/host/DESIGN.md` §Long lists
- * draw near the screen). `@tanstack/solid-virtual` works out which rows those
+ * draw near the screen). `@tanstack/virtual-core` works out which rows those
  * are; this wraps it with what a portal list needs on top:
  *
  * - **Rows are kept by key, never by place.** The library keeps its own items
@@ -73,7 +72,7 @@ import {
  * layout, so there the rows stay in flow, and a spacer before a row and one
  * after the last make up the rows not drawn (`flowSpacing`): the box is as
  * tall as every row without a height of its own. Either way each row carries
- * `data-index` from `place(item).index` and passes its ref to `row`. For
+ * `data-index` from `place(item).index` and takes its ref from `row(item)`. For
  * print, every row is drawn in the page's flow: the absolute box is
  * `height: auto` with its rows `position: static`, and the spacers are not
  * drawn.
@@ -145,8 +144,12 @@ export interface WindowList<T> {
   rows: Accessor<T[]>;
   /** Where `item` is drawn: its index in the list, and its top and foot in the box. */
   place: (item: T) => { index: number; top: number; end: number } | undefined;
-  /** Ref for `item`'s row: measured once drawn, and again when its index or parts change. */
-  row: (el: HTMLElement, item: T) => void;
+  /**
+   * The ref for `item`'s row: measured once drawn, and again when its index or
+   * parts change. Called where the row is made (a `<For>` callback), which owns
+   * what watches it.
+   */
+  row: (item: T) => (el: HTMLElement) => void;
   /** Scroll so row `index` starts `offset` px below the foot of the stuck stack. */
   reveal(index: number, offset?: number): void;
   /**
@@ -262,7 +265,6 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
         joined: sizeKeys.join("\n"),
       };
     },
-    undefined,
     {
       equals: (a, b) => a.joined === b.joined && a.list.every((item, i) => item === b.list[i]),
     },
@@ -277,11 +279,17 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   });
 
   // The focused row leaves the list (a search hid it): it no longer holds
-  // anything drawn.
-  createComputed(() => {
-    const key = active();
-    if (key !== null && !indexed().byKey.has(key)) setActive(null);
-  });
+  // anything drawn. Until this clears it, the range extractor finds no index
+  // for it, so keeps nothing drawn for it.
+  createEffect(
+    () => {
+      const key = active();
+      return key !== null && !indexed().byKey.has(key);
+    },
+    (gone) => {
+      if (gone) setActive(null);
+    },
+  );
 
   // The size keys of the pinned rows, read where the library decides whether
   // a measurement moves the page.
@@ -416,7 +424,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     pending.add(el);
     if (queued) return;
     queued = true;
-    queueMicrotask(flush);
+    queueMicrotask(measurePending);
   }
 
   // Every row drawn this turn, handed to the library once it is in the page:
@@ -425,27 +433,25 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // after the frame's animation callbacks have read the page; a row it has
   // no size for is measured here, in the turn that drew it, so its size and
   // any move of the page it makes land before anything reads the frame.
-  function flush() {
+  function measurePending() {
     queued = false;
     const els = [...pending].filter((el) => el.isConnected);
     pending.clear();
     if (els.length === 0) return;
     const keyOf = getItemKey();
-    batch(() => {
-      for (const el of els) {
-        virtualizer.measureElement(el);
-        const index = Number(el.getAttribute("data-index") ?? Number.NaN);
-        if (!Number.isInteger(index) || index < 0) continue;
-        const key = keyOf(index);
-        if (virtualizer.itemSizeCache.has(key)) continue;
-        const size = el.getBoundingClientRect().height;
-        virtualizer.resizeItem(index, size);
-        // The library caches a size only when it differs from the estimate:
-        // a row exactly its estimate would stay unmeasured, and move when a
-        // fitted estimate replaced the guess.
-        if (!virtualizer.itemSizeCache.has(key)) virtualizer.itemSizeCache.set(key, size);
-      }
-    });
+    for (const el of els) {
+      virtualizer.measureElement(el);
+      const index = Number(el.getAttribute("data-index") ?? Number.NaN);
+      if (!Number.isInteger(index) || index < 0) continue;
+      const key = keyOf(index);
+      if (virtualizer.itemSizeCache.has(key)) continue;
+      const size = el.getBoundingClientRect().height;
+      virtualizer.resizeItem(index, size);
+      // The library caches a size only when it differs from the estimate:
+      // a row exactly its estimate would stay unmeasured, and move when a
+      // fitted estimate replaced the guess.
+      if (!virtualizer.itemSizeCache.has(key)) virtualizer.itemSizeCache.set(key, size);
+    }
     learn(els);
   }
 
@@ -477,10 +483,9 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     setFitted((n) => n + 1);
   }
 
-  function row(el: HTMLElement, item: T) {
+  function row(item: T) {
     const key = o.key(item);
-    rowKeys.set(el, key);
-    elements.set(key, el);
+    let el: HTMLElement | undefined;
     const ident = createMemo(() => {
       const { byKey, sizeKeys } = indexed();
       const index = byKey.get(key);
@@ -490,37 +495,40 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     // library, so a row drawn for it is not measured: each measurement would
     // lay every row after it out again, in a screen layout the printed page
     // does not use. One still drawn after the print is measured then.
-    createEffect(
-      on(ident, (now) => {
-        const sizeKey = now.slice(now.indexOf("|") + 1);
-        const before = rowSizeKeys.get(el);
-        if (before !== undefined && before !== sizeKey) {
-          regrown.delete(before);
-          if (o.inPlace && sizeKey !== "") regrown.add(sizeKey);
-        }
-        rowSizeKeys.set(el, sizeKey);
-        if (printing()) unmeasured.add(el);
-        else queueMeasure(el);
-      }),
-    );
+    createEffect(ident, (now) => {
+      if (!el) return;
+      const sizeKey = now.slice(now.indexOf("|") + 1);
+      const before = rowSizeKeys.get(el);
+      if (before !== undefined && before !== sizeKey) {
+        regrown.delete(before);
+        if (o.inPlace && sizeKey !== "") regrown.add(sizeKey);
+      }
+      rowSizeKeys.set(el, sizeKey);
+      if (printing()) unmeasured.add(el);
+      else queueMeasure(el);
+    });
     onCleanup(() => {
+      if (!el) return;
       if (elements.get(key) === el) elements.delete(key);
       pending.delete(el);
       unmeasured.delete(el);
       const sizeKey = rowSizeKeys.get(el);
       if (sizeKey !== undefined) regrown.delete(sizeKey);
     });
+    return (next: HTMLElement) => {
+      el = next;
+      rowKeys.set(next, key);
+      elements.set(key, next);
+    };
   }
   createEffect(
-    on(
-      printing,
-      (now) => {
-        if (now) return;
-        for (const el of unmeasured) queueMeasure(el);
-        unmeasured.clear();
-      },
-      { defer: true },
-    ),
+    printing,
+    (now) => {
+      if (now) return;
+      for (const el of unmeasured) queueMeasure(el);
+      unmeasured.clear();
+    },
+    { defer: true },
   );
 
   // ── Where rows are ───────────────────────────────────────────────────────
@@ -591,7 +599,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     // from — the box's top, which a change of layout can move, and the key
     // function a layout's first fit renews — goes to it now, not once the
     // update in hand is done and its options are read again.
-    flush();
+    measurePending();
     readMargin();
     pad = footPx + offset;
     virtualizer.setOptions({
@@ -650,46 +658,45 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // made the rows taller, so their feet run into the rows below. Only once
   // the reader has scrolled into the list: a list whose top is still below
   // the stack has no place to keep.
-  let anchor: { key: string; offset: number } | null = null;
-  createComputed(
-    on(
-      o.layout,
-      () => {
-        anchor = null;
-        const foot = stackFoot();
-        if (!boxEl || boxEl.getBoundingClientRect().top >= foot) return;
-        let best: { index: number; key: string; offset: number } | null = null;
-        for (const [key, el] of elements) {
-          const top = el.getBoundingClientRect().top;
-          const index = indexed().byKey.get(key);
-          if (index === undefined || top > foot + AT_FOOT_PX) continue;
-          if (best === null || index > best.index) best = { index, key, offset: top - foot };
-        }
-        anchor = best && {
-          key: best.key,
-          offset: Math.abs(best.offset) <= AT_FOOT_PX ? 0 : best.offset,
-        };
-      },
-      { defer: true },
-    ),
-  );
+  //
+  // The row is read in the effect's first half, which runs before the DOM is
+  // written for the change; the second half runs after.
+  function layoutAnchor(): { key: string; offset: number } | null {
+    const foot = stackFoot();
+    if (!boxEl || boxEl.getBoundingClientRect().top >= foot) return null;
+    let best: { index: number; key: string; offset: number } | null = null;
+    for (const [key, el] of elements) {
+      const top = el.getBoundingClientRect().top;
+      const index = indexed().byKey.get(key);
+      if (index === undefined || top > foot + AT_FOOT_PX) continue;
+      if (best === null || index > best.index) best = { index, key, offset: top - foot };
+    }
+    return (
+      best && {
+        key: best.key,
+        offset: Math.abs(best.offset) <= AT_FOOT_PX ? 0 : best.offset,
+      }
+    );
+  }
+  let laidOut = false;
   createEffect(
-    on(
-      o.layout,
-      (layout) => {
-        layoutNow = layout;
-        footPx = stackFoot();
-        virtualizer.measure();
-        for (const el of elements.values()) queueMeasure(el);
-        const held = anchor;
-        anchor = null;
-        const index = held ? indexed().byKey.get(held.key) : undefined;
-        if (held && index !== undefined) reveal(index, held.offset);
-      },
-      { defer: true },
-    ),
+    () => {
+      const layout = o.layout();
+      const anchor = laidOut ? untrack(layoutAnchor) : null;
+      laidOut = true;
+      return { layout, anchor };
+    },
+    ({ layout, anchor }) => {
+      layoutNow = layout;
+      footPx = stackFoot();
+      virtualizer.measure();
+      for (const el of elements.values()) queueMeasure(el);
+      const index = anchor ? indexed().byKey.get(anchor.key) : undefined;
+      if (anchor && index !== undefined) reveal(index, anchor.offset);
+    },
+    { defer: true },
   );
-  layoutNow = o.layout();
+  layoutNow = untrack(o.layout);
 
   // ── An edit keeps the reader's place ────────────────────────────────────
   // In a list edited in place, any change to which rows there are or how
@@ -698,46 +705,45 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   // list's and where the reader saw them, and how far its top is from the
   // foot. After: if that row is still in the list and the change moved it,
   // the page moves so it is back as far from the foot. A row that left the
-  // list holds nothing, and the rows after it close up. (Not `defer`: a
-  // deferred `on` records no input on its first run, and the first edit
-  // would find no list before it.)
-  let editAnchor: { key: string; offset: number } | null = null;
+  // list holds nothing, and the rows after it close up. The row is read in
+  // the effect's first half, before the DOM is written for the change, from
+  // the list the half before last returned; the second half runs after.
+  function editAnchor(before: Indexed<T>): { key: string; offset: number } | null {
+    if (!boxEl) return null;
+    const foot = footPx;
+    if (boxEl.getBoundingClientRect().top >= foot) return null;
+    let best: { index: number; key: string; offset: number } | null = null;
+    for (const child of boxEl.children) {
+      const key = rowKeys.get(child);
+      const index = key === undefined ? undefined : before.byKey.get(key);
+      if (key === undefined || index === undefined) continue;
+      const top = child.getBoundingClientRect().top;
+      if (top > foot + 0.5) continue;
+      if (best === null || index > best.index) best = { index, key, offset: top - foot };
+    }
+    return best && { key: best.key, offset: best.offset };
+  }
   if (o.inPlace) {
-    createComputed(
-      on(indexed, (_now, before) => {
-        if (editAnchor || !before || !boxEl) return;
-        const foot = footPx;
-        if (boxEl.getBoundingClientRect().top >= foot) return;
-        let best: { index: number; key: string; offset: number } | null = null;
-        for (const child of boxEl.children) {
-          const key = rowKeys.get(child);
-          const index = key === undefined ? undefined : before.byKey.get(key);
-          if (key === undefined || index === undefined) continue;
-          const top = child.getBoundingClientRect().top;
-          if (top > foot + 0.5) continue;
-          if (best === null || index > best.index) best = { index, key, offset: top - foot };
-        }
-        editAnchor = best && { key: best.key, offset: best.offset };
-      }),
-    );
     createEffect(
-      on(
-        indexed,
-        () => {
-          const held = editAnchor;
-          editAnchor = null;
-          const index = held ? indexed().byKey.get(held.key) : undefined;
-          if (!held || index === undefined) return;
-          const item = virtualizer.measurementsCache[index];
-          const top = item ? item.start - window.scrollY : Number.NaN;
-          if (Math.abs(top - (footPx + held.offset)) > 0.5) reveal(index, held.offset);
-        },
-        { defer: true },
-      ),
+      (prev?: { now: Indexed<T>; anchor: { key: string; offset: number } | null }) => {
+        const now = indexed();
+        const before = prev?.now;
+        return { now, anchor: before ? untrack(() => editAnchor(before)) : null };
+      },
+      ({ now, anchor }) => {
+        const index = anchor ? now.byKey.get(anchor.key) : undefined;
+        if (!anchor || index === undefined) return;
+        const item = virtualizer.measurementsCache[index];
+        const top = item ? item.start - window.scrollY : Number.NaN;
+        if (Math.abs(top - (footPx + anchor.offset)) > 0.5) reveal(index, anchor.offset);
+      },
+      { defer: true },
     );
   }
 
   // ── The box ──────────────────────────────────────────────────────────────
+  let moved: MutationObserver | undefined;
+  onCleanup(() => moved?.disconnect());
   function box(el: HTMLElement) {
     boxEl = el;
     // The row holding focus, by key: it and its neighbours stay drawn.
@@ -763,7 +769,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     el.addEventListener("focusout", (event) => {
       blurred = event.relatedTarget === null ? (event.target as Element) : null;
     });
-    const moved = new MutationObserver((records) => {
+    moved?.disconnect();
+    moved = new MutationObserver((records) => {
       if (o.onRowAdded) {
         for (const record of records) {
           for (const node of record.addedNodes) {
@@ -783,10 +790,9 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
       if (wasMoved) target.focus({ preventScroll: true });
     });
     moved.observe(el, { childList: true });
-    onCleanup(() => moved.disconnect());
   }
 
-  onMount(() => {
+  onSettled(() => {
     const el = boxEl;
     if (!el) return;
     const reread = () => {
@@ -804,16 +810,16 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const root = document.documentElement;
     let rootWidth = -1;
     const observer = new ResizeObserver((entries) => {
-      let moved = false;
+      let shifted = false;
       for (const entry of entries) {
-        if (entry.target !== root) moved = true;
+        if (entry.target !== root) shifted = true;
         else {
           const width = entry.contentBoxSize[0]?.inlineSize ?? entry.contentRect.width;
-          if (width !== rootWidth) moved = true;
+          if (width !== rootWidth) shifted = true;
           rootWidth = width;
         }
       }
-      if (moved) reread();
+      if (shifted) reread();
     });
     observer.observe(root);
     for (let node: Element | null = el; node && node !== document.body; node = node.parentElement) {
@@ -825,11 +831,11 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const after = () => setPrinting(false);
     window.addEventListener("beforeprint", before);
     window.addEventListener("afterprint", after);
-    onCleanup(() => {
+    return () => {
       observer.disconnect();
       window.removeEventListener("beforeprint", before);
       window.removeEventListener("afterprint", after);
-    });
+    };
   });
 
   return {

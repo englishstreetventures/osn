@@ -127,7 +127,7 @@ const BEN = {
   deactivatedAt: null,
 };
 
-/** Prime the onMount events + guests + households loads (order-independent —
+/** Prime the onSettled events + guests + households loads (order-independent —
  *  the component requests all three; each URL is matched below). */
 function primeLoad() {
   authFetchMock.mockImplementation((url: string) => {

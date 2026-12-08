@@ -20,7 +20,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createMemo, createSignal, createUniqueId, For, onMount, Show, untrack } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
@@ -376,7 +376,7 @@ export default function RegistryView(props: RegistryViewProps) {
     return { ...snap, items: snap.items.filter((it) => !isPendingDelete(giftKey(it.id))) };
   };
 
-  onMount(() => {
+  onSettled(() => {
     ensureRegistryLoaded(props.weddingId, load).catch((err) => {
       if (isAuthExpired(err)) return redirectToLogin();
       setError("Couldn't load your registry. Refresh to try again.");
@@ -1268,14 +1268,16 @@ export default function RegistryView(props: RegistryViewProps) {
                               // `ref` registers the row without moving it, so the row paints
                               // its own drag offset. `transform` is an accessor — call it.
                               style={maybeTransformStyle(sortable.transform())}
-                              class="border-border bg-surface/10 relative flex flex-col gap-2 rounded-sm border px-3 py-2"
-                              classList={{
-                                "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                                  sortable.isActiveDraggable(),
-                                "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                                  dndState.dragging() && !sortable.isActiveDraggable(),
-                                "row-return": isReturning(giftKey(item.id)),
-                              }}
+                              class={[
+                                "border-border bg-surface/10 relative flex flex-col gap-2 rounded-sm border px-3 py-2",
+                                {
+                                  "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
+                                    sortable.isActiveDraggable(),
+                                  "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+                                    dndState.dragging() && !sortable.isActiveDraggable(),
+                                  "row-return": isReturning(giftKey(item.id)),
+                                },
+                              ]}
                               onAnimationEnd={(e) => {
                                 if (e.target === e.currentTarget) returned(giftKey(item.id));
                               }}

@@ -48,7 +48,7 @@ describe("TurnstileWidget render", () => {
   it("fails closed when render() throws: hint shown, onToken(null)", async () => {
     vi.stubEnv("PUBLIC_TURNSTILE_SITEKEY", "0x4AAAtest");
     // A pre-loaded `window.turnstile` makes loadTurnstileScript resolve
-    // immediately; a throwing render() exercises the onMount catch.
+    // immediately; a throwing render() exercises the onSettled catch.
     (globalThis as { turnstile?: unknown }).turnstile = {
       render: () => {
         throw new Error("render boom");

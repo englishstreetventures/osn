@@ -9,7 +9,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { batch, createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { batch, createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -505,7 +505,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
     });
   }
 
-  onMount(() => {
+  onSettled(() => {
     void (async () => {
       try {
         await ensureRegistryLoaded(props.weddingId, async () => {
@@ -1060,7 +1060,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
           <p class={hintClass}>You can read these settings, but not change them.</p>
         </Show>
 
-        <form class="flex flex-col gap-8" noValidate onSubmit={(event) => void save(event)}>
+        <form class="flex flex-col gap-8" novalidate onSubmit={(event) => void save(event)}>
           {/* ── Visibility ─────────────────────────────────────────────── */}
           {/* The description hangs off the RADIO GROUP, not off the blocked
               radio. A `disabled` radio is out of the tab order and skipped by a
@@ -1116,7 +1116,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   size="form"
                   {...field}
                   value={headline()}
-                  maxLength={120}
+                  maxlength={120}
                   autocomplete="off"
                   onInput={(event) => setHeadline(event.currentTarget.value)}
                 />
@@ -1131,7 +1131,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   {...field}
                   rows={3}
                   value={message()}
-                  maxLength={1000}
+                  maxlength={1000}
                   onInput={(event) => setMessage(event.currentTarget.value)}
                 />
               )}
@@ -1152,7 +1152,7 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
                   {...field}
                   rows={3}
                   value={shippingAddress()}
-                  maxLength={500}
+                  maxlength={500}
                   onInput={(event) => setShippingAddress(event.currentTarget.value)}
                 />
               )}

@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount } from "solid-js";
+import { createSignal, For, onSettled } from "solid-js";
 
 import { generateField, type VineField } from "../lib/vines/generate";
 import { randomSeed } from "../lib/vines/prng";
@@ -35,7 +35,7 @@ export function VineCanvas() {
   const [animated, setAnimated] = createSignal(false);
   let layerRef!: HTMLDivElement;
 
-  onMount(() => {
+  onSettled(() => {
     // A fresh per-load seed, kept STABLE across resizes so a genuine resize
     // re-lays-out the same plant rather than reshuffling into a new one.
     const seed = randomSeed();
@@ -91,23 +91,17 @@ export function VineCanvas() {
 
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize, { passive: true });
-    onCleanup(() => {
+    // First paint at the correct scroll position (avoids a grow-from-zero flash).
+    requestAnimationFrame(update);
+    return () => {
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onResize);
       window.clearTimeout(resizeTimer);
-    });
-
-    // First paint at the correct scroll position (avoids a grow-from-zero flash).
-    requestAnimationFrame(update);
+    };
   });
 
   return (
-    <div
-      ref={layerRef}
-      class="vine-layer"
-      classList={{ "is-animated": animated() }}
-      aria-hidden="true"
-    >
+    <div ref={layerRef} class={["vine-layer", { "is-animated": animated() }]} aria-hidden="true">
       <svg
         width="100%"
         height="100%"

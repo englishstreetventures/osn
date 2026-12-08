@@ -13,7 +13,7 @@ function scrollPageTo(y: number) {
   window.dispatchEvent(new Event("scroll"));
 }
 
-/** `onMount` runs after the root's body, on Solid's queue; let it run. */
+/** `onSettled` runs after the root's body, on Solid's queue; let it run. */
 const flushMount = () => Promise.resolve();
 
 afterEach(() => {

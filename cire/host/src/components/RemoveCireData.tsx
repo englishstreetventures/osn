@@ -6,16 +6,16 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Checkbox } from "@shared/ui/ui/checkbox";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import {
   batch,
   createMemo,
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js";
@@ -400,7 +400,9 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     }
   }
 
-  onMount(() => void load(keptAnswers()));
+  onSettled(() => {
+    void load(keptAnswers());
+  });
 
   /**
    * Keeps the answers, asks for a confirmation and sends the tab to Musubi;
@@ -868,7 +870,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                         size="sm"
                         checked={everything()}
                         disabled={busy()}
-                        aria-invalid={everythingMarked() || undefined}
+                        aria-invalid={everythingMarked() ? "true" : undefined}
                         onChange={answerEverything}
                         label="Delete every wedding only you own"
                         description={
@@ -911,7 +913,7 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
                             size="sm"
                             checked={everything() || answered().has(action()?.id ?? "")}
                             disabled={busy() || everything()}
-                            aria-invalid={marked() || undefined}
+                            aria-invalid={marked() ? "true" : undefined}
                             aria-label={`Delete this wedding: ${wedding.name}`}
                             onChange={(yes) => {
                               const id = action()?.id;

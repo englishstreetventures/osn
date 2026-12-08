@@ -10,7 +10,7 @@ import { Field, Fieldset } from "@shared/ui/ui/field";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createEffect, createSignal, For, on, onCleanup, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -617,7 +617,7 @@ export default function HostsPanel(props: HostsPanelProps) {
     keepPeopleLimit(opened.peopleLimit);
     setLoading(false);
   }
-  onMount(() => {
+  onSettled(() => {
     if (!opened) void loadHosts(true);
   });
 
@@ -1081,13 +1081,13 @@ export default function HostsPanel(props: HostsPanelProps) {
                     size="form"
                     name="osnHandle"
                     value={handle()}
-                    maxLength={64}
+                    maxlength={64}
                     placeholder="alice"
                     autocomplete="off"
                     autocapitalize="none"
-                    spellcheck={false}
+                    spellcheck="false"
                     role="combobox"
-                    aria-expanded={open()}
+                    aria-expanded={open() ? "true" : "false"}
                     aria-controls={LISTBOX_ID}
                     aria-autocomplete="list"
                     aria-activedescendant={
@@ -1124,7 +1124,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                             <li
                               id={optionId(i())}
                               role="option"
-                              aria-selected={activeIdx() === i()}
+                              aria-selected={activeIdx() === i() ? "true" : "false"}
                               // onMouseDown (not click) so the input's onBlur doesn't
                               // close the list before the selection lands.
                               onMouseDown={(e) => {
@@ -1132,10 +1132,12 @@ export default function HostsPanel(props: HostsPanelProps) {
                                 pick(s);
                               }}
                               onMouseEnter={() => setActiveIdx(i())}
-                              class="flex cursor-pointer flex-col gap-0.5 px-3 py-2 text-left"
-                              classList={{
-                                "bg-surface": activeIdx() === i(),
-                              }}
+                              class={[
+                                "flex cursor-pointer flex-col gap-0.5 px-3 py-2 text-left",
+                                {
+                                  "bg-surface": activeIdx() === i(),
+                                },
+                              ]}
                             >
                               <span class="flex flex-wrap items-center gap-2">
                                 <span class="font-body text-gold-ink text-ui-base">
@@ -1207,8 +1209,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                   // under the name and the controls: at phone width there is no
                   // room beside them for a second select at its full width.
                   <li
-                    class={HOST_ROW_CLASS}
-                    classList={{ "border-gold/40 bg-gold/5": host.role === "owner" }}
+                    class={[HOST_ROW_CLASS, { "border-gold/40 bg-gold/5": host.role === "owner" }]}
                   >
                     {/* A handle is one word OSN lets run long: it breaks
                       anywhere rather than run past the row. */}

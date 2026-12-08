@@ -13,7 +13,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
-import { createSignal, For, type JSX, onMount, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import { accountName } from "../lib/account-name";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
@@ -95,7 +96,7 @@ export default function ProfileMenu(props: {
   // dismissable-layer listeners on mount — so a menu that is already open reads
   // its own opening click as an interaction *outside* itself and closes again.
   // One frame puts the open after the event that caused it.
-  onMount(() => {
+  onSettled(() => {
     if (!props.autoOpen) return;
     requestAnimationFrame(() => setOpen(true));
   });

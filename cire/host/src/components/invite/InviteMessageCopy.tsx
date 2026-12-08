@@ -2,7 +2,6 @@ import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Select } from "@shared/ui/ui/select";
-import Copy from "lucide-solid/icons/copy";
 import {
   createEffect,
   createSignal,
@@ -23,6 +22,7 @@ import {
 } from "../../lib/households-store";
 import { buildInviteMessage, copyToClipboard } from "../../lib/invite-message";
 import { markHouseholdShared } from "../../lib/mark-shared";
+import { Copy } from "../icons";
 
 /** Stands where the code goes when no household is chosen. */
 const CODE_PLACEHOLDER = "[household code]";

@@ -5,7 +5,7 @@ import Loading from "@cire/ui/loading";
 import { createSignInPress } from "@cire/ui/sign-in-press";
 import { AuthProvider, useAuth } from "@shared/rp-auth/solid";
 import { Notice } from "@shared/ui/ui/notice";
-import { createResource, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, isPending, onSettled, Show } from "solid-js";
 
 import { CIRE_API_URL } from "../lib/osn";
 import { initTheme } from "../lib/preferences";
@@ -16,7 +16,7 @@ import {
   OrgHasListingError,
   seedClaimedListing,
 } from "../lib/vendor-store";
-import type { OrgSummary } from "../lib/vendor-store";
+import type { ClaimPreview, OrgSummary } from "../lib/vendor-store";
 import OrgPicker from "./OrgPicker";
 /** Where the invite token waits while the vendor is away signing in. */
 const CLAIM_TOKEN_KEY = "cire.vendor.claim-token";
@@ -37,7 +37,7 @@ function ClaimContent() {
   // The org last picked already owns a listing. The token is still live.
   const [ownedBy, setOwnedBy] = createSignal<OrgSummary | null>(null);
 
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
     const fromUrl = params.get("token") ?? "";
@@ -54,10 +54,23 @@ function ClaimContent() {
   });
 
   // Step 2: Fetch invite preview (unauthenticated).
-  const [preview] = createResource(token, async (t) => {
-    if (!t) return null;
-    return await fetchClaimPreview(t);
-  });
+  // Read outside any `<Loading>`: `undefined` until the first answer. A
+  // failed fetch is kept as a value (`ready: false`) and draws nothing, as it
+  // did.
+  const preview = createMemo(
+    async (): Promise<{ ready: boolean; value: ClaimPreview | null }> => {
+      const t = token();
+      if (!t) return { ready: true, value: null };
+      try {
+        return { ready: true, value: await fetchClaimPreview(t) };
+      } catch {
+        return { ready: false, value: null };
+      }
+    },
+    { loadingValue: undefined },
+  );
+  const previewLoading = () => preview() === undefined || isPending(() => preview());
+  const previewReady = () => !previewLoading() && preview()?.ready === true;
 
   // Step 4: Consume the claim on org pick.
   const handleClaim = async (org: OrgSummary) => {
@@ -84,7 +97,7 @@ function ClaimContent() {
     }
   };
 
-  const isDead = () => invalidLink() || (preview.state === "ready" && preview() === null);
+  const isDead = () => invalidLink() || (previewReady() && preview()?.value === null);
 
   return (
     <div class="flex flex-col gap-8">
@@ -99,16 +112,16 @@ function ClaimContent() {
         </Notice>
       </Show>
 
-      <Show when={preview.loading}>
+      <Show when={previewLoading()}>
         <Loading label="Checking invite…" />
       </Show>
 
       {/* Valid preview — show invite banner */}
-      <Show when={preview.state === "ready" && preview() !== null && !invalidLink()}>
+      <Show when={previewReady() && preview()?.value !== null && !invalidLink()}>
         <Card tone="accent">
           <Eyebrow>You've been invited to claim</Eyebrow>
           <p class="font-display text-text text-ui-xl leading-ui-tight font-light">
-            {preview()?.name}
+            {preview()?.value?.name}
           </p>
         </Card>
 
@@ -157,7 +170,9 @@ function ClaimContent() {
 export default function ClaimApp() {
   // This page is its own document, so it needs its own subscription to the OS
   // theme — `VendorApp` is not mounted here to do it.
-  onMount(() => onCleanup(initTheme()));
+  onSettled(() => {
+    return initTheme();
+  });
 
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>

@@ -91,8 +91,7 @@ export default function PreviewPane(props: PreviewPaneProps) {
       <figure
         aria-label="Invite preview"
         style={{ ...props.tokens, "border-color": "var(--color-border)" }}
-        class="overflow-hidden rounded-sm border"
-        classList={{ "mx-auto w-48": device() === "phone" }}
+        class={["overflow-hidden rounded-sm border", { "mx-auto w-48": device() === "phone" }]}
       >
         <Show when={props.hero.state === "shown"} fallback={hiddenStrip("Hero", props.hero.state)}>
           <HeroSample

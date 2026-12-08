@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onMount, type Accessor } from "solid-js";
+import { createEffect, createSignal, onSettled, type Accessor } from "solid-js";
 
 /**
  * Hero backdrop load lifecycle, shared by every design pack's header.
@@ -32,7 +32,7 @@ export function createHeroBackdrop(src: Accessor<string | null>): HeroBackdrop {
     const el = imgEl;
     if (el && el.complete && el.naturalWidth > 0) setState("loaded");
   };
-  onMount(() => {
+  onSettled(() => {
     const el = imgEl;
     if (el?.complete) setState(el.naturalWidth > 0 ? "loaded" : "error");
   });
@@ -49,7 +49,7 @@ export function createHeroBackdrop(src: Accessor<string | null>): HeroBackdrop {
   createEffect(() => {
     const current = src();
     if (prevSrc === undefined) {
-      // First run: adopt the SSR src without forcing pending (the onMount
+      // First run: adopt the SSR src without forcing pending (the onSettled
       // ref check owns the already-finished case).
       prevSrc = current;
       return;

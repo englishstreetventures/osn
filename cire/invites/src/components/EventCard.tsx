@@ -256,7 +256,7 @@ export function EventCard(props: EventCardProps) {
       >
         {/* Text column — always first in the DOM. On `alt` rows it sits on the
             RIGHT on md+ (order-2); on `norm` rows it stays left (order-1). */}
-        <div class="min-w-0" classList={{ "md:order-2": isAlt(), "md:order-1": !isAlt() }}>
+        <div class={["min-w-0", { "md:order-2": isAlt(), "md:order-1": !isAlt() }]}>
           {/* The badge sits beside the heading, never inside it: inside, it
               would rename the heading for anyone moving through the page by
               headings. A plain span with no live region — the events-section
@@ -326,8 +326,10 @@ export function EventCard(props: EventCardProps) {
                 neither pair was measured against. */}
             <Show when={rsvpShown()}>
               <button
-                class="font-body text-ui-sm tracking-ui-normal bg-gold rounded-ui-control transition-ui-colors relative min-h-11 flex-1 overflow-clip border border-transparent px-5 py-3 font-medium underline-offset-4 duration-(--dur-base) ease-(--ease-out) hover:underline sm:flex-none sm:py-2.5"
-                classList={{ "text-bg": confirmed(), "text-on-gold": !confirmed() }}
+                class={[
+                  "font-body text-ui-sm tracking-ui-normal bg-gold rounded-ui-control transition-ui-colors relative min-h-11 flex-1 overflow-clip border border-transparent px-5 py-3 font-medium underline-offset-4 duration-(--dur-base) ease-(--ease-out) hover:underline sm:flex-none sm:py-2.5",
+                  { "text-bg": confirmed(), "text-on-gold": !confirmed() },
+                ]}
                 onClick={() => props.onRespond(props.event)}
                 aria-describedby={props.rsvpClosed ? props.rsvpClosedNoticeId : undefined}
                 // The confirmation state, readable from the DOM. Tailwind classes
@@ -359,8 +361,10 @@ export function EventCard(props: EventCardProps) {
                   // The sweep is `SWEEP_DURATION_MS` in rsvp-responded.ts, timed
                   // with the tick: choreography longer than `--dur-slow`, so its
                   // own time, scaled like every cire duration.
-                  class="bg-bloom absolute inset-0 origin-left transition-transform duration-[calc(500ms*var(--motion-scale))] ease-out"
-                  classList={{ "scale-x-100": confirmed(), "scale-x-0": !confirmed() }}
+                  class={[
+                    "bg-bloom absolute inset-0 origin-left transition-transform duration-[calc(500ms*var(--motion-scale))] ease-out",
+                    { "scale-x-100": confirmed(), "scale-x-0": !confirmed() },
+                  ]}
                 />
                 <span class="relative flex items-center justify-center gap-2">
                   {label()}
@@ -419,8 +423,10 @@ export function EventCard(props: EventCardProps) {
                     sizes="(min-width: 768px) 480px, 100vw"
                     alt={`${props.event.name} event`}
                     loading="lazy"
-                    class="border-border rounded-ui-field max-h-80 w-full border object-cover"
-                    classList={{ "md:order-1": isAlt(), "md:order-2": !isAlt() }}
+                    class={[
+                      "border-border rounded-ui-field max-h-80 w-full border object-cover",
+                      { "md:order-1": isAlt(), "md:order-2": !isAlt() },
+                    ]}
                     onError={() => setFailedUrl(url())}
                   />
                 }
@@ -433,8 +439,10 @@ export function EventCard(props: EventCardProps) {
                     // source dims), so the uniformly-scaled region fills it with no
                     // distortion and no empty bars. A legacy crop (no dims) falls
                     // back to the card's default 4∶3 shape.
-                    class="border-border rounded-ui-field relative max-h-80 w-full overflow-hidden border"
-                    classList={{ "md:order-1": isAlt(), "md:order-2": !isAlt() }}
+                    class={[
+                      "border-border rounded-ui-field relative max-h-80 w-full overflow-hidden border",
+                      { "md:order-1": isAlt(), "md:order-2": !isAlt() },
+                    ]}
                     style={{
                       ...style(),
                       "aspect-ratio": String(

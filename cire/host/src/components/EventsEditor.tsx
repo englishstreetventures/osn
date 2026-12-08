@@ -31,7 +31,7 @@ import {
   createUniqueId,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js";
@@ -314,20 +314,22 @@ export default function EventsEditor(props: { weddingId: string }) {
     }
   }
 
-  onMount(async () => {
-    // Same two-layer guard as the guests editor + invite builder: SPA navigation
-    // asks before switching away, the browser asks on close/reload.
-    onCleanup(registerUnsavedGuard(() => store.dirty()));
-    if (cached) {
-      afterPaint(() => void checkHead());
-      return;
-    }
-    try {
-      await loadInto();
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setLoadError("Could not load the schedule. Is the API running?");
-    }
+  onSettled(() => {
+    void (async () => {
+      // Same two-layer guard as the guests editor + invite builder: SPA navigation
+      // asks before switching away, the browser asks on close/reload.
+      onCleanup(registerUnsavedGuard(() => store.dirty()));
+      if (cached) {
+        afterPaint(() => void checkHead());
+        return;
+      }
+      try {
+        await loadInto();
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setLoadError("Could not load the schedule. Is the API running?");
+      }
+    })();
   });
 
   // The second layer the comment above promises, and it is not decoration here:
@@ -793,18 +795,20 @@ function EventRowCard(props: {
       // `maybeTransformStyle` sees a truthy function and paints
       // `translate3d(undefinedpx, …)`.
       style={maybeTransformStyle(sortable.transform())}
-      class={EVENT_ROW_CLASS}
-      classList={{
-        "border-error/50": props.hasError,
-        "border-warn/50": props.hasStored && !props.hasError,
-        // Lift the row being dragged clear of its neighbours.
-        "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)": sortable.isActiveDraggable(),
-        // Animate the OTHER rows shifting aside, but never the dragged one —
-        // that must track the pointer without easing. Only while a drag is live,
-        // so the post-drop settle isn't double-animated.
-        "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-          dndState.dragging() && !sortable.isActiveDraggable(),
-      }}
+      class={[
+        EVENT_ROW_CLASS,
+        {
+          "border-error/50": props.hasError,
+          "border-warn/50": props.hasStored && !props.hasError,
+          // Lift the row being dragged clear of its neighbours.
+          "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)": sortable.isActiveDraggable(),
+          // Animate the OTHER rows shifting aside, but never the dragged one —
+          // that must track the pointer without easing. Only while a drag is live,
+          // so the post-drop settle isn't double-animated.
+          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+            dndState.dragging() && !sortable.isActiveDraggable(),
+        },
+      ]}
     >
       {/* Re-order controls: a grip you drag, plus two activate-to-move buttons
           that are only rendered for assistive tech. See `moveButton` above for
@@ -1526,12 +1530,14 @@ function RunOfShowRow(props: {
       // The transform is applied here, not by `ref`, so the grip alone is the
       // drag affordance (see `EventRowCard`).
       style={maybeTransformStyle(sortable.transform())}
-      class="flex flex-col gap-1"
-      classList={{
-        "relative z-10": sortable.isActiveDraggable(),
-        "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-          dndState.dragging() && !sortable.isActiveDraggable(),
-      }}
+      class={[
+        "flex flex-col gap-1",
+        {
+          "relative z-10": sortable.isActiveDraggable(),
+          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+            dndState.dragging() && !sortable.isActiveDraggable(),
+        },
+      ]}
       // The row is left when focus moves to something outside it.
       onFocusOut={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) props.onLeave();
@@ -1602,7 +1608,7 @@ function RunOfShowRow(props: {
                 {...field}
                 data-ros-name
                 value={props.item.label}
-                maxLength={MAX_RUN_OF_SHOW_LABEL}
+                maxlength={MAX_RUN_OF_SHOW_LABEL}
                 placeholder="Ceremony"
                 onInput={(e) => props.onLabel(e.currentTarget.value)}
               />

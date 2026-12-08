@@ -2282,9 +2282,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
   function renderWithSignal() {
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="viewer" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     return () => setChanged((n) => n + 1);
   }
@@ -2376,9 +2376,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ removed: true }));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2411,9 +2411,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ hosts: [carol, { ...bob, role: "viewer" }, dee] }));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2450,9 +2450,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ error: "down" }, 500));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2476,9 +2476,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockResolvedValueOnce(json({ hosts: [{ ...bob, role: "viewer" }, carol] }));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 
@@ -2511,9 +2511,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
     function renderAsOwner() {
       const [changed, setChanged] = createSignal(0);
       render(() => (
-        <MembersChangedContext.Provider value={changed}>
+        <MembersChangedContext value={changed}>
           <HostsPanel weddingId="wed_a" callerRole="owner" />
-        </MembersChangedContext.Provider>
+        </MembersChangedContext>
       ));
       return () => setChanged((n) => n + 1);
     }
@@ -2703,9 +2703,9 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
       .mockReturnValueOnce(new Promise<Response>((resolve) => (releaseNewer = resolve)));
     const [changed, setChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={changed}>
+      <MembersChangedContext value={changed}>
         <HostsPanel weddingId="wed_a" callerRole="owner" />
-      </MembersChangedContext.Provider>
+      </MembersChangedContext>
     ));
     await waitFor(() => expect(screen.getByText("@carol")).toBeTruthy());
 

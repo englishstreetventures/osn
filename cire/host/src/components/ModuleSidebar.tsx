@@ -3,24 +3,18 @@ import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
 import { Popover } from "@kobalte/core/popover";
 import { Tooltip } from "@kobalte/core/tooltip";
-import { Portal } from "@solidjs/web";
-import LayoutGrid from "lucide-solid/icons/layout-grid";
-import Lock from "lucide-solid/icons/lock";
-import PanelLeftClose from "lucide-solid/icons/panel-left-close";
-import PanelLeftOpen from "lucide-solid/icons/panel-left-open";
+import { Portal, type ComponentProps, type JSX } from "@solidjs/web";
 import {
-  type ComponentProps,
   createEffect,
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   lazy,
+  Loading,
+  omit,
   on,
   onCleanup,
   Show,
-  splitProps,
-  Suspense,
   untrack,
 } from "solid-js";
 
@@ -31,6 +25,7 @@ import { createPointerDwell } from "../lib/pointer-dwell";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { type Tier, TIER_LABEL } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
+import { LayoutGrid, Lock, PanelLeftClose, PanelLeftOpen } from "./icons";
 import LockedExport from "./LockedExport";
 import ModuleIcon from "./ModuleIcon";
 import UpgradeDialog from "./UpgradeDialog";
@@ -194,7 +189,7 @@ function RailTip(props: {
  * move as `TriggerSpan` in `@shared/ui`'s tooltip.
  */
 function ToggleButton(props: ComponentProps<"button">) {
-  const [, rest] = splitProps(props, ["aria-describedby"]);
+  const rest = omit(props, "aria-describedby");
   return <button {...rest} />;
 }
 
@@ -203,7 +198,7 @@ function ToggleButton(props: ComponentProps<"button">) {
  *  a locked row carries no description on either rail, and its name already
  *  says what the label does. */
 function LockedTrigger(props: ComponentProps<typeof Popover.Trigger>) {
-  const [, rest] = splitProps(props, ["aria-describedby"]);
+  const rest = omit(props, "aria-describedby");
   return <Popover.Trigger {...rest} />;
 }
 
@@ -666,7 +661,7 @@ export default function ModuleSidebar(props: {
             <Tooltip.Trigger
               as={ToggleButton}
               aria-label={collapsed() ? "Expand sidebar" : "Collapse sidebar"}
-              aria-expanded={!collapsed()}
+              aria-expanded={!collapsed() ? "true" : "false"}
               aria-controls={navId}
               onClick={toggleRail}
               class={`${rowIdle} transition-ui-colors flex w-fit items-center rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out)`}
@@ -848,7 +843,7 @@ export default function ModuleSidebar(props: {
                   type="button"
                   ref={sheetTrigger}
                   aria-haspopup="dialog"
-                  aria-expanded={sheetOpen()}
+                  aria-expanded={sheetOpen() ? "true" : "false"}
                   onClick={() => setSheetOpen(true)}
                   aria-label={`${moreWord()}, open wedding navigation`}
                   class={`${tabBase} ${inMenu() ? tabActive : sheetOpen() ? "text-gold-ink" : tabIdle}`}
@@ -864,7 +859,7 @@ export default function ModuleSidebar(props: {
                     bar is, and only once the probe has reported, so a phone
                     fetches it as the bar mounts and a desk never does. */}
                 <Show when={probed()}>
-                  <Suspense>
+                  <Loading>
                     <MenuSheet
                       open={sheetOpen()}
                       onOpenChange={(open) => {
@@ -940,7 +935,7 @@ export default function ModuleSidebar(props: {
                         </ul>
                       </nav>
                     </MenuSheet>
-                  </Suspense>
+                  </Loading>
                 </Show>
               </li>
             </ul>

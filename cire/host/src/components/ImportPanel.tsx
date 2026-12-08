@@ -7,8 +7,8 @@ import FileInput from "@cire/ui/file-input";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
-import type { JSX } from "solid-js";
-import { createEffect, createSignal, Show, For, on, onMount } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, Show, For, on, onSettled } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress, isHeadMoved } from "../lib/change-revision";
@@ -600,11 +600,13 @@ export default function ImportPanel(props: {
 function Col(props: { children: string; required?: boolean }) {
   return (
     <code
-      class="text-ui-xs rounded-hair font-ui-mono border px-1.5 py-0.5"
-      classList={{
-        "text-gold-ink bg-gold/12 border-gold/45": props.required === true,
-        "text-text-muted bg-bg/60 border-border": props.required !== true,
-      }}
+      class={[
+        "text-ui-xs rounded-hair font-ui-mono border px-1.5 py-0.5",
+        {
+          "text-gold-ink bg-gold/12 border-gold/45": props.required === true,
+          "text-text-muted bg-bg/60 border-border": props.required !== true,
+        },
+      ]}
     >
       {props.children}
       <Show when={props.required === true}>
@@ -936,14 +938,14 @@ function CsvFormatHelp(props: { kind: ImportKind }) {
   const firstTime = !hasSeenImportHelp();
   const [touched, setTouched] = createSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     if (firstTime) markImportHelpSeen();
   });
 
   // The glow is the portal's own treatment, so it goes on a wrapper with the
   // guide's corner (its ring is `border-radius: inherit`), never on the part.
   return (
-    <div class="rounded-ui-lg" classList={{ "attention-glow": firstTime && !touched() }}>
+    <div class={["rounded-ui-lg", { "attention-glow": firstTime && !touched() }]}>
       {/* The summary's own click — NOT the details' `toggle` — is what counts as
           "touched". Setting `open` programmatically fires `toggle` too, so a
           toggle listener would call the guide touched at the very moment it

@@ -114,7 +114,7 @@ export function PlusOnePrompt(props: PlusOnePromptProps) {
           id={headingId}
           ref={heading}
           // Focusable by script only: where focus lands when a row goes.
-          tabIndex={-1}
+          tabindex={-1}
           class="font-display text-gold-ink text-ui-lg leading-ui-tight mb-1 font-light italic"
         >
           {props.closed ? (rows().length === 1 ? "Your guest" : "Your guests") : "Bringing a guest"}
@@ -439,11 +439,11 @@ function PlusOneRow(props: PlusOneRowProps) {
               value={first()}
               onInput={(e) => setFirst(e.currentTarget.value)}
               name="firstName"
-              maxLength={NAME_MAX}
+              maxlength={NAME_MAX}
               // Someone else's name: the browser's autofill would offer the
               // guest's own, and a spellchecker marks most names as wrong.
               autocomplete="off"
-              spellcheck={false}
+              spellcheck="false"
               disabled={busy()}
               aria-describedby={firstRefused() ? errorId : undefined}
               aria-invalid={firstRefused() ? "true" : undefined}
@@ -462,9 +462,9 @@ function PlusOneRow(props: PlusOneRowProps) {
               value={last()}
               onInput={(e) => setLast(e.currentTarget.value)}
               name="lastName"
-              maxLength={NAME_MAX}
+              maxlength={NAME_MAX}
               autocomplete="off"
-              spellcheck={false}
+              spellcheck="false"
               disabled={busy()}
             />
           </div>

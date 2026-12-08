@@ -6,8 +6,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@shared/ui/ui/dialog";
-import X from "lucide-solid/icons/x";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+
+import { X } from "./icons";
 
 /**
  * The phone's module menu: `@shared/ui`'s sheet at every width (`bottom`).

@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import { cleanup, render } from "@tools/solid-testing";
-import Copy from "lucide-solid/icons/copy";
 import { afterEach, describe, expect, it } from "vitest";
+
+import { Copy } from "../../src/components/icons";
 
 /**
  * `@shared/ui`'s copy glyph draws lucide's `copy`, so a copy action reads as

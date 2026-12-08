@@ -104,7 +104,7 @@ describe("DatePicker", () => {
 
   it("renders read-only (no popover) for a co-host", () => {
     render(() => (
-      <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} readOnly />
+      <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} readonly />
     ));
     const fixed = screen.getByRole("textbox", { name: "Wedding date" }) as HTMLInputElement;
     expect([fixed.value, fixed.readOnly]).toEqual(["Saturday 20 March 2027", true]);
@@ -113,7 +113,7 @@ describe("DatePicker", () => {
   });
 
   it("read-only shows a placeholder when the date is unset", () => {
-    render(() => <DatePicker label="Wedding date" value={null} onChange={() => {}} readOnly />);
+    render(() => <DatePicker label="Wedding date" value={null} onChange={() => {}} readonly />);
     const fixed = screen.getByRole("textbox", { name: "Wedding date" }) as HTMLInputElement;
     expect([fixed.value, fixed.placeholder]).toEqual(["", "No date set"]);
   });

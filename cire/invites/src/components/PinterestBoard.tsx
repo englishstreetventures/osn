@@ -1,5 +1,5 @@
 import Button, { buttonClass } from "@cire/ui/button";
-import { type Accessor, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 import { grantCategory, withdrawCategory } from "../lib/consent/store";
 import { ConsentGate } from "./consent/ConsentGate";
@@ -345,7 +345,7 @@ function MoodboardBlock(props: { url: string; state: BlockState; onShow?: () => 
  *
  * Splitting this out of `PinterestBoard` is what makes the gate load-bearing
  * rather than cosmetic: `<ConsentGate>` doesn't render its children at all
- * while consent is absent, so this component's `onMount` — and with it the
+ * while consent is absent, so this component's `onSettled` — and with it the
  * injection of `pinit_main.js` — cannot run. A version that mounted always and
  * merely hid its output behind a CSS class would have made the request anyway,
  * which is the failure mode this arrangement forecloses.
@@ -379,7 +379,7 @@ function PinterestEmbed(props: PinterestEmbedProps) {
     props.setStatus("rendered");
   }
 
-  onMount(() => {
+  onSettled(() => {
     injectEmbedScript();
   });
 

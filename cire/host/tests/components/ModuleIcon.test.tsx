@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from "@tools/solid-testing";
-import Store from "lucide-solid/icons/store";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { Store } from "../../src/components/icons";
 import ModuleIcon from "../../src/components/ModuleIcon";
 import NestedDiamondIcon from "../../src/components/NestedDiamondIcon";
 

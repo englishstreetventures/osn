@@ -1,7 +1,7 @@
 import Button, { type ButtonProps } from "@cire/ui/button";
 import { Popper } from "@kobalte/core/popper";
-import { Portal } from "@solidjs/web";
-import { createSignal, type JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
+import { Portal, type JSX } from "@solidjs/web";
+import { createSignal, onCleanup, onSettled, Show, omit } from "solid-js";
 
 /**
  * The tooltip on a control that shows an icon instead of its words, and on a
@@ -37,13 +37,13 @@ const SKIP_DELAY_MS = 300;
 export function IconButton(
   props: Omit<ButtonProps, "aria-label" | "type"> & { label: string; tipDisabled?: boolean },
 ) {
-  const [own, rest] = splitProps(props, ["label", "tipDisabled"]);
+  const rest = omit(props, "label", "tipDisabled");
   return (
     <Button
       type="button"
       {...rest}
-      aria-label={own.label}
-      data-tip={own.tipDisabled ? undefined : own.label}
+      aria-label={props.label}
+      data-tip={props.tipDisabled ? undefined : props.label}
     />
   );
 }
@@ -144,7 +144,7 @@ export function TipLayer() {
     setShown(null);
   }
 
-  onMount(() => {
+  onSettled(() => {
     const over = (e: PointerEvent) => {
       if (e.pointerType === "touch") return;
       const el = tipOf(e.target);
@@ -195,7 +195,7 @@ export function TipLayer() {
     doc.addEventListener("focusout", focusOut);
     doc.addEventListener("keydown", key);
     doc.addEventListener("click", click, true);
-    onCleanup(() => {
+    return () => {
       cancel();
       released();
       doc.removeEventListener("pointerover", over);
@@ -206,7 +206,7 @@ export function TipLayer() {
       doc.removeEventListener("focusout", focusOut);
       doc.removeEventListener("keydown", key);
       doc.removeEventListener("click", click, true);
-    });
+    };
   });
 
   // Its control gone — a confirmation took the icons' place, a view changed —

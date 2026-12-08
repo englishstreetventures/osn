@@ -30,17 +30,16 @@
  */
 
 import type { DistortionWaveHandle } from "@cire/waves/distortion";
-import { Portal } from "@solidjs/web";
+import { Portal, type JSX } from "@solidjs/web";
 import {
   batch,
   createEffect,
   createSignal,
   on,
   onCleanup,
-  onMount,
+  onSettled,
   untrack,
   type Accessor,
-  type JSX,
 } from "solid-js";
 
 import { chromeFoot, scrollToResults } from "../../lib/scroll-to-results";
@@ -315,7 +314,7 @@ export function PreviewView(props: PreviewPaneProps) {
 export function PreviewFrame(props: { preview: NarrowPreview; children: JSX.Element }) {
   let frame!: HTMLElement;
   const p = props.preview;
-  onMount(() => {
+  onSettled(() => {
     p.setRegion(frame);
     // Escape anywhere inside the frame goes back, as the modal's did.
     frame.addEventListener("keydown", p.onKeyDown);
@@ -351,7 +350,7 @@ export function PreviewFrame(props: { preview: NarrowPreview; children: JSX.Elem
         hidden
         data-preview-frame
         aria-label={PREVIEW_REGION}
-        tabIndex={-1}
+        tabindex={-1}
         class={`bg-bg fixed bottom-(--foot-h) z-30 overflow-y-auto overscroll-contain px-4 pt-4 pb-8 ${PREVIEW_REGION_FOCUS}`}
         style={{
           top: `${p.box().top}px`,

@@ -1,8 +1,8 @@
 import { AuthProvider } from "@shared/rp-auth/solid";
-import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
+import type { JSX } from "@solidjs/web";
 import "@testing-library/jest-dom/vitest";
 // @vitest-environment happy-dom
-import { type JSX } from "solid-js";
+import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import OrgPicker from "../../src/components/OrgPicker";

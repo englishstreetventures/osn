@@ -3,11 +3,11 @@ import Wordmark from "@cire/ui/wordmark";
 import type { RpSession } from "@shared/rp-auth";
 import { Chip } from "@shared/ui/ui/chip";
 import { Tooltip } from "@shared/ui/ui/tooltip";
-import Search from "lucide-solid/icons/search";
-import { onMount, Show } from "solid-js";
+import { onSettled, Show } from "solid-js";
 
 import { normaliseWeddingRole, ROLE_COPY, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingSummary } from "./CreateWeddingForm";
+import { Search } from "./icons";
 import PreviewInviteButton from "./PreviewInviteButton";
 import ProfileMenu from "./ProfileMenu";
 import WeddingSwitcher from "./WeddingSwitcher";
@@ -50,7 +50,9 @@ export default function TopBar(props: {
   // arrives, and stands in for it through the session check. It goes the moment
   // the real one exists — mount, not module load, so the two never overlap for
   // a frame and never both go missing.
-  onMount(() => document.getElementById("boot-chrome")?.remove());
+  onSettled(() => {
+    document.getElementById("boot-chrome")?.remove();
+  });
 
   // A role the portal does not know badges as the *least* privileged one it
   // does. Roles come off the API, and a chip that overstates what a co-host may

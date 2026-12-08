@@ -10,7 +10,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, untrack } from "solid-js";
 
 import { friendlyError } from "../lib/api";
 import { categoryLabel, SERVICE_CATEGORIES } from "../lib/service-categories";
@@ -49,11 +49,32 @@ export default function ListingEditor(props: ListingEditorProps) {
   // redirected here leaves the listing held in memory (VendorApp drains it
   // off sessionStorage as the page loads) — use it once instead of
   // re-fetching what consumeClaim already returned.
-  const [listing] = createResource(async () => {
-    const seeded = takeSeededListing(props.orgId);
-    if (seeded !== undefined) return seeded;
-    return fetchListing(authFetch, props.orgId);
-  });
+  //
+  // Read outside any `<Loading>`: `undefined` until it answers, then the
+  // listing or the failure, kept as a value. Loaded once, for the org the
+  // editor opened on.
+  const loaded = createMemo(
+    async (): Promise<{ value: Awaited<ReturnType<typeof fetchListing>> } | { error: unknown }> => {
+      const orgId = untrack(() => props.orgId);
+      const seeded = takeSeededListing(orgId);
+      if (seeded !== undefined) return { value: seeded };
+      try {
+        return { value: await fetchListing(authFetch, orgId) };
+      } catch (error) {
+        return { error };
+      }
+    },
+    { loadingValue: undefined },
+  );
+  const listing = () => {
+    const now = loaded();
+    return now && "value" in now ? now.value : undefined;
+  };
+  const listingLoading = () => loaded() === undefined;
+  const listingError = () => {
+    const now = loaded();
+    return now !== undefined && "error" in now;
+  };
 
   // ── Form signals ─────────────────────────────────────────────────────────
   const [name, setName] = createSignal("");
@@ -84,9 +105,11 @@ export default function ListingEditor(props: ListingEditorProps) {
   const [saveError, setSaveError] = createSignal<string | null>(null);
 
   // Seed form once when the resource settles (idiomatic SolidJS — no reactive side-effects).
-  createEffect(() => {
-    if (!listing.loading && !seeded()) {
-      const data = listing();
+  createEffect(
+    () => (seeded() ? undefined : loaded()),
+    (now) => {
+      if (now === undefined) return;
+      const data = "value" in now ? now.value : null;
       if (data) {
         setName(data.name ?? "");
         setDescription(data.description ?? "");
@@ -104,8 +127,8 @@ export default function ListingEditor(props: ListingEditorProps) {
       }
       // data === null means no listing yet → form stays empty; mark seeded either way.
       setSeeded(true);
-    }
-  });
+    },
+  );
 
   // ── Category toggle ───────────────────────────────────────────────────────
   const toggleCategory = (key: string, isChecked: boolean) => {
@@ -185,11 +208,11 @@ export default function ListingEditor(props: ListingEditorProps) {
         </Show>
       </div>
 
-      <Show when={listing.loading}>
+      <Show when={listingLoading()}>
         <Loading label="Loading listing…" />
       </Show>
 
-      <Show when={listing.error}>
+      <Show when={listingError()}>
         <Notice tone="danger" alert>
           Could not load your listing. Please refresh.
         </Notice>
@@ -205,8 +228,8 @@ export default function ListingEditor(props: ListingEditorProps) {
       </Show>
 
       {/* Form — rendered once seeded (includes empty-form case for new orgs) */}
-      <Show when={!listing.loading && !listing.error && seeded() && !awaitingConfirmation()}>
-        <form class="flex flex-col gap-5" noValidate onSubmit={handleSave}>
+      <Show when={!listingLoading() && !listingError() && seeded() && !awaitingConfirmation()}>
+        <form class="flex flex-col gap-5" novalidate onSubmit={handleSave}>
           <Field
             label={
               <>
@@ -223,7 +246,7 @@ export default function ListingEditor(props: ListingEditorProps) {
                 onInput={(e) => setName(e.currentTarget.value)}
                 required
                 aria-required="true"
-                maxLength={200}
+                maxlength={200}
                 autocomplete="off"
               />
             )}
@@ -262,7 +285,7 @@ export default function ListingEditor(props: ListingEditorProps) {
                 value={description()}
                 onInput={(e) => setDescription(e.currentTarget.value)}
                 rows={3}
-                maxLength={2000}
+                maxlength={2000}
                 // This field sits inside `createAutoSize()`'s frame, whose
                 // reflow guard keys on width only. A `resize-y` textarea has
                 // its height-only drag misread as a content swap and forced

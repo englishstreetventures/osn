@@ -290,11 +290,13 @@ export default function ChangeHistory(props: { weddingId: string }) {
                       </span>
                       <span class="text-text-muted text-ui-sm">{summarise(entry.summary)}</span>
                       <span
-                        class="font-body text-ui-xs tracking-ui-widest uppercase"
-                        classList={{
-                          "text-gold-ink": entry.status === "applied",
-                          "text-text-muted": entry.status !== "applied",
-                        }}
+                        class={[
+                          "font-body text-ui-xs tracking-ui-widest uppercase",
+                          {
+                            "text-gold-ink": entry.status === "applied",
+                            "text-text-muted": entry.status !== "applied",
+                          },
+                        ]}
                       >
                         {STATUS_LABEL[entry.status]}
                       </span>
@@ -306,7 +308,7 @@ export default function ChangeHistory(props: { weddingId: string }) {
                         type="button"
                         onClick={() => void handleRevert(entry)}
                         disabled={revertingId() !== null}
-                        aria-busy={reverting()}
+                        aria-busy={reverting() ? "true" : "false"}
                         class="shrink-0 self-start @lg/panel:self-auto"
                       >
                         {reverting() ? "Reverting…" : "Revert"}

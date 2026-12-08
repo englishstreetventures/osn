@@ -283,7 +283,7 @@ export default function ColorPicker(props: {
                   aria-describedby={discarded() ? hexNoteId : undefined}
                   autocomplete="off"
                   autocorrect="off"
-                  spellcheck={false}
+                  spellcheck="false"
                   placeholder="#RRGGBB"
                   face="code"
                 />

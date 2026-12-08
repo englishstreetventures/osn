@@ -5,17 +5,17 @@ import { Chip, type ChipTone, type ChipVariant } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
 import { Tooltip } from "@shared/ui/ui/tooltip";
+import type { JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   Match,
   on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js";
@@ -160,7 +160,7 @@ export default function RunSheetView(props: RunSheetViewProps) {
     );
   const load = () => void settle(ensureRunSheetLoaded(props.weddingId, fetcher));
 
-  onMount(() => {
+  onSettled(() => {
     if (offered()) load();
   });
   // Someone changed the tasks or the seats: read again. The cache waits out
@@ -371,8 +371,10 @@ function When(props: {
       <Show when={props.when && props.iso}>
         <time
           datetime={props.iso!}
-          class="text-ui-sm font-medium tabular-nums"
-          classList={{ "text-text": !props.muted, "text-text-muted": props.muted }}
+          class={[
+            "text-ui-sm font-medium tabular-nums",
+            { "text-text": !props.muted, "text-text-muted": props.muted },
+          ]}
         >
           {props.when!.time}
         </time>
@@ -506,27 +508,33 @@ function TaskRow(props: TaskRowProps) {
       data-kind="task"
       data-own={mine() || undefined}
       data-coming-up={soon() || undefined}
-      class="run-sheet-row relative grid rounded-sm"
-      classList={{
-        "bg-gold/8": soon(),
-        "before:bg-brand-ink before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-full":
-          mine(),
-      }}
+      class={[
+        "run-sheet-row relative grid rounded-sm",
+        {
+          "bg-gold/8": soon(),
+          "before:bg-brand-ink before:absolute before:inset-y-2 before:start-0 before:w-0.75 before:rounded-full":
+            mine(),
+        },
+      ]}
     >
       <span
         aria-hidden="true"
-        class="run-sheet-mark rounded-full border-2"
-        classList={{
-          "border-gold bg-gold": soon(),
-          "border-transparent bg-text-faint": done(),
-          "border-border-strong bg-bg": !soon() && !done(),
-        }}
+        class={[
+          "run-sheet-mark rounded-full border-2",
+          {
+            "border-gold bg-gold": soon(),
+            "bg-text-faint border-transparent": done(),
+            "border-border-strong bg-bg": !soon() && !done(),
+          },
+        ]}
       />
       <When when={props.row.when} iso={props.task.runAt} showZone={props.showZone} muted={done()} />
       <div class="flex min-w-0 flex-col gap-1">
         <p
-          class="font-body text-ui-base wrap-break-word"
-          classList={{ "text-text-muted line-through": done(), "text-text": !done() }}
+          class={[
+            "font-body text-ui-base wrap-break-word",
+            { "text-text-muted line-through": done(), "text-text": !done() },
+          ]}
         >
           {props.task.title}
         </p>

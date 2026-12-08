@@ -1,4 +1,4 @@
-import { createSignal, onMount, type Accessor } from "solid-js";
+import { createSignal, onSettled, type Accessor } from "solid-js";
 
 /** The hero's built-in title for a hero the organiser gave no title. */
 export const HERO_FALLBACK_TITLE = "You're Invited";
@@ -49,6 +49,8 @@ export function setReturningHousehold(value: boolean): void {
  */
 export function createWelcomeBack(): Accessor<boolean> {
   const [mounted, setMounted] = createSignal(false);
-  onMount(() => setMounted(true));
+  onSettled(() => {
+    setMounted(true);
+  });
   return () => mounted() && returning();
 }

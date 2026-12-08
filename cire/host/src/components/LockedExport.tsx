@@ -1,7 +1,7 @@
 import Button from "@cire/ui/button";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
-import { createSignal, createUniqueId, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, onSettled, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
@@ -38,7 +38,7 @@ export function createModuleRowsProbe(weddingId: string): ModuleRowsProbe {
   const { authFetch } = useAuth();
   const [failed, setFailed] = createSignal(false);
 
-  onMount(() => {
+  onSettled(() => {
     ensureModuleRowsLoaded(weddingId, () => fetchModuleRows(authFetch, weddingId)).catch(
       (err: unknown) => {
         if (sessionExpired(err)) return redirectToLogin();

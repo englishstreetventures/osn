@@ -66,7 +66,7 @@ const executablePath = process.env.VITEST_BROWSER_EXECUTABLE_PATH;
  *
  * Every island here is server-rendered by the Worker before it hydrates, and
  * the `unit` project cannot see that render: it compiles JSX for the DOM and
- * resolves `solid-js` to the browser build, where `onMount` runs and
+ * resolves `solid-js` to the browser build, where `onSettled` runs and
  * `createResource` never reaches its server branch. So a fetch an island makes
  * DURING the server render — a blocking Worker subrequest on the HTML's
  * critical path — passes every unit test. The `ssr` project compiles with

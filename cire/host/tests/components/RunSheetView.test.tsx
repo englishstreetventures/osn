@@ -147,8 +147,8 @@ function view(props: Partial<RunSheetViewProps> = {}) {
   const [membersChanged, setMembersChanged] = createSignal(0);
   const onOpenChecklist = vi.fn();
   render(() => (
-    <MembersChangedContext.Provider value={membersChanged}>
-      <TasksChangedContext.Provider value={tasksChanged}>
+    <MembersChangedContext value={membersChanged}>
+      <TasksChangedContext value={tasksChanged}>
         <RunSheetView
           weddingId="wed_1"
           tier="gold"
@@ -157,8 +157,8 @@ function view(props: Partial<RunSheetViewProps> = {}) {
           onOpenChecklist={onOpenChecklist}
           {...props}
         />
-      </TasksChangedContext.Provider>
-    </MembersChangedContext.Provider>
+      </TasksChangedContext>
+    </MembersChangedContext>
   ));
   return {
     onOpenChecklist,

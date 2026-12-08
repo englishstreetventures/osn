@@ -23,7 +23,7 @@ describe("createHeroBackdrop", () => {
       const hb = createHeroBackdrop(src);
       // The re-arm effect's first run (adopting the initial src into `prevSrc`)
       // is queued, not synchronous outside a component render tree — flush it
-      // before asserting, same as the onMount flush below.
+      // before asserting, same as the onSettled flush below.
       await Promise.resolve();
       hb.onLoad();
       setSrc("/a"); // same value — Solid won't re-run, state stays loaded
@@ -42,7 +42,7 @@ describe("createHeroBackdrop", () => {
       const [src] = createSignal<string | null>("/a");
       const hb = createHeroBackdrop(src);
       hb.setImgRef({ complete: true, naturalWidth: 100 } as HTMLImageElement);
-      // onMount runs after createRoot body in Solid's microtask; flush:
+      // onSettled runs after createRoot body in Solid's microtask; flush:
       await Promise.resolve();
       expect(hb.state()).toBe("loaded");
       dispose();

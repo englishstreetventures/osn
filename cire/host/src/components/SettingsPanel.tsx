@@ -5,7 +5,7 @@ import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, onCleanup, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import type { InAppLink } from "../lib/link-click";
@@ -135,7 +135,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   // Two read-only levels: the owner-only profile fields, and the RSVP-by date
   // an editor co-host may move as well. A viewer has neither, so the form
   // renders exactly as it always did for them.
-  const readOnly = () => !props.canManage;
+  const readonly = () => !props.canManage;
   const rsvpReadOnly = () => !props.canManage && !props.canEditRsvpDeadline;
   // The deadline is the last field to go read-only, so anyone who can still
   // edit it has something to save.
@@ -194,20 +194,22 @@ export default function SettingsPanel(props: SettingsPanelProps) {
     if (!retried) return load(true);
     setLoadError("Could not load the wedding profile. Is the API running?");
   }
-  onMount(async () => {
-    try {
-      await load();
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      // A refused read names its status; anything else is the API out of reach.
-      setLoadError(
-        err instanceof Error && err.message.startsWith("Could not load the wedding profile (")
-          ? err.message
-          : "Could not load the wedding profile. Is the API running?",
-      );
-    } finally {
-      setLoading(false);
-    }
+  onSettled(() => {
+    void (async () => {
+      try {
+        await load();
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        // A refused read names its status; anything else is the API out of reach.
+        setLoadError(
+          err instanceof Error && err.message.startsWith("Could not load the wedding profile (")
+            ? err.message
+            : "Could not load the wedding profile. Is the API running?",
+        );
+      } finally {
+        setLoading(false);
+      }
+    })();
   });
 
   /** The RSVP-by half of the body — the whole patch for an editor co-host, and
@@ -366,7 +368,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
         {/* noValidate: buildBody() mirrors the server's validation with friendlier
             messages, so native constraint UI never fires — and number/step
             constraint math is float-buggy in some DOM engines anyway. */}
-        <form class="flex flex-col gap-5" noValidate onSubmit={save}>
+        <form class="flex flex-col gap-5" novalidate onSubmit={save}>
           <Show when={readOnly()}>
             <p class={hintClass}>
               Only the wedding&apos;s owner can change these settings.
@@ -385,7 +387,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                   size="form"
                   {...field}
                   value={displayName()}
-                  maxLength={120}
+                  maxlength={120}
                   autocomplete="off"
                   onInput={(e) => setDisplayName(e.currentTarget.value)}
                   disabled={disabled()}
@@ -399,7 +401,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
               </span>
               <Input
                 size="form"
-                readOnly
+                readonly
                 aria-labelledby="settings-slug-label"
                 aria-describedby="settings-slug-hint"
                 value={slug()}
@@ -415,7 +417,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 label="Wedding date"
                 value={weddingDate() || null}
                 onChange={(v) => setWeddingDate(v ?? "")}
-                readOnly={readOnly()}
+                readonly={readOnly()}
                 disabled={saving()}
               />
               <Show when={!readOnly()}>
@@ -433,7 +435,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 label="RSVP by"
                 value={rsvpDeadline() || null}
                 onChange={changeRsvpDeadline}
-                readOnly={rsvpReadOnly()}
+                readonly={rsvpReadOnly()}
                 disabled={saving()}
               />
               <Show
@@ -484,7 +486,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                   size="form"
                   {...field}
                   value={currency()}
-                  maxLength={3}
+                  maxlength={3}
                   autocomplete="off"
                   placeholder="AUD"
                   onInput={(e) => setCurrency(e.currentTarget.value.toUpperCase())}

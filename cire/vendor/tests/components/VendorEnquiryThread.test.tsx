@@ -205,6 +205,20 @@ describe("VendorEnquiryThread", () => {
     expect(screen.getByText("First message")).toBeInTheDocument();
   });
 
+  it("shows it is loading while an empty thread is read again after a quote", async () => {
+    mockGetEnquiryMessages.mockResolvedValueOnce([]).mockReturnValueOnce(new Promise(() => {}));
+    mockSubmitQuote.mockResolvedValue({ id: "enq_1", status: "quoted" });
+    render(() => (
+      <VendorEnquiryThread enquiryId="enq_1" ownProfileId="p-vendor" onBack={() => {}} />
+    ));
+    await waitFor(() => expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText("Loading messages…")).toBeNull());
+    fireEvent.input(screen.getByLabelText(/quote amount/i), { target: { value: "15" } });
+    fireEvent.click(screen.getByRole("button", { name: /send quote/i }));
+    await waitFor(() => expect(mockGetEnquiryMessages).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Loading messages…")).toBeInTheDocument();
+  });
+
   it("disables send button when textarea is empty", async () => {
     mockGetEnquiryMessages.mockResolvedValue([]);
     render(() => (
@@ -243,6 +257,12 @@ describe("VendorEnquiryThread", () => {
     expect(haptic).toHaveBeenCalledWith("reject");
     expect(haptic).not.toHaveBeenCalledWith("commit");
     mockReplyToEnquiry.mockResolvedValue(makeMessage({ id: "msg-2", body: "My text" }));
+    // The box takes a send again once the failed one has settled.
+    await waitFor(() =>
+      expect((screen.getByRole("button", { name: /^send$/i }) as HTMLButtonElement).disabled).toBe(
+        false,
+      ),
+    );
     fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
     await waitFor(() => expect(screen.queryByText("network error")).not.toBeInTheDocument());
   });

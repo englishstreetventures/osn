@@ -86,7 +86,7 @@ const GUESTS = [
 
 const EVENTS = [{ id: "evt_1", name: "Ceremony", slug: "ceremony", sortOrder: 0 }];
 
-/** Resolve the onMount guests + events + invite-customisation loads, in call
+/** Resolve the onSettled guests + events + invite-customisation loads, in call
  *  order. The invite read supplies the optional custom message (here null, so
  *  the copied message uses the default prose). */
 function primeLoad(inviteMessage: string | null = null) {

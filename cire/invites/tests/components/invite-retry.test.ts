@@ -23,7 +23,7 @@ const FALLBACK: Painted = { theme: "painted" };
 
 /**
  * Mount the primitive inside a root and hand back the value and the root's
- * dispose. `onMount` runs as the root settles, so the fetch starts here.
+ * dispose. `onSettled` runs as the root settles, so the fetch starts here.
  */
 function mount(options: {
   slug?: () => string | undefined;

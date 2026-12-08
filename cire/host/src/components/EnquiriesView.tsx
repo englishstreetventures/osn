@@ -1,6 +1,6 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
-import { createResource, createSignal, onMount, Show } from "solid-js";
+import { createResource, createSignal, onSettled, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
@@ -31,7 +31,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
   const { authFetch, activeProfileId } = useAuth();
   const [selectedId, setSelectedId] = createSignal<string | null>(null);
 
-  onMount(() => {
+  onSettled(() => {
     ensureEnquiriesLoaded(props.weddingId, () => fetchEnquiries(authFetch, props.weddingId)).catch(
       // Was a hand-inlined copy of this predicate, and a strictly narrower one:
       // it read `_tag` first and returned false for ANY other tag, never falling
@@ -167,7 +167,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
             only on narrow layouts — so widening the panel mid-conversation
             reveals the list without a refetch, and `display: none` keeps its
             buttons out of the tab order when it isn't visible. */}
-        <div classList={{ "@max-3xl/enquiries:hidden": selectedId() !== null }}>
+        <div class={{ "@max-3xl/enquiries:hidden": selectedId() !== null }}>
           <EnquiryInbox
             items={enquiries()}
             currency={props.currency}

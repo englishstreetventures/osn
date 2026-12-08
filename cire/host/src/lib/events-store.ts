@@ -2,7 +2,7 @@
 //
 // Why this exists: the dashboard tabs (`DashboardTabs.tsx`) render each panel
 // behind a `<Show>`, so switching Guests ↔ Events unmounts and remounts
-// `EventTable` — and a naive `onMount` fetch re-fires the
+// `EventTable` — and a naive `onSettled` fetch re-fires the
 // `GET /api/organiser/weddings/:weddingId/events` request on every flip back to
 // Events. This module fetches a wedding's events at most once and reuses the
 // result across remounts, refetching only when the wedding changes or after a

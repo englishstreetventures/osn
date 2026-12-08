@@ -11,6 +11,7 @@
  * read storage at module scope. `navigator.vibrate` is stubbed before the
  * import, the one moment `web-haptics` reads it.
  */
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const OWN = { theme: "cire.vendor.theme", haptics: "cire.vendor.haptics" } as const;
@@ -141,6 +142,7 @@ describe("touch feedback", () => {
     loaded.haptic("commit");
     expect(vibrate).toHaveBeenCalledTimes(1);
     loaded.setHapticsEnabled(false);
+    flush();
     loaded.haptic("commit");
     expect(vibrate).toHaveBeenCalledTimes(1);
   });

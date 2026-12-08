@@ -1,5 +1,6 @@
 import { proseLinkClass } from "@cire/ui/button";
-import { For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, Show } from "solid-js";
 
 import { opensElsewhere } from "../lib/link-click";
 import { ROLE_COPY } from "../lib/wedding-roles";

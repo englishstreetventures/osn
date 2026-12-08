@@ -155,9 +155,9 @@ describe("Overview checklist widget — the open wedding's signals", () => {
   function renderWithSignal(tier: "ivory" | "crimson") {
     const [tasksChanged, setTasksChanged] = createSignal(0);
     render(() => (
-      <TasksChangedContext.Provider value={tasksChanged}>
+      <TasksChangedContext value={tasksChanged}>
         <Overview weddingId="wed_1" tier={tier} onNavigate={() => {}} />
-      </TasksChangedContext.Provider>
+      </TasksChangedContext>
     ));
     return () => setTasksChanged((n) => n + 1);
   }

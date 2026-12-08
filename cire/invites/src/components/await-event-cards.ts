@@ -5,7 +5,7 @@
  * they live in their own chunk. `InvitePage` warms that chunk at idle, but a
  * guest opening their invite for the first time on a phone can easily claim
  * before an idle callback has run, and then the chunk is still in flight when
- * the claim resolves. Solid renders `<Suspense fallback={null}>` — no cards —
+ * the claim resolves. Solid renders `<Loading fallback={null}>` — no cards —
  * and the reveal sequence animates an EMPTY section, finds nothing to stagger,
  * and finishes; the cards slam into the layout at full opacity whenever the
  * chunk lands. That is the "the events just appear, nothing animates" bug.

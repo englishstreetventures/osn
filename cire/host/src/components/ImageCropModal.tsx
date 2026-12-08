@@ -3,7 +3,7 @@ import { Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Cropper } from "cropperjs";
 import type { CropperImage, CropperSelection } from "cropperjs";
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 
 import {
   ASPECT_PRESETS,
@@ -193,7 +193,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     sel.$render();
   }
 
-  onMount(() => {
+  onSettled(() => {
     const el = imgEl;
     if (!el) return;
     cropper = new Cropper(el, {

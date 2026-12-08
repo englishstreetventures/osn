@@ -18,7 +18,16 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createEffect, createMemo, createSignal, For, on, onMount, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
@@ -119,7 +128,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
     return readTaskList(props.weddingId, (await res.json()) as TaskList);
   };
 
-  onMount(() => {
+  onSettled(() => {
     ensureTasksLoaded(props.weddingId, load).catch((err) => {
       if (isAuthExpired(err)) return redirectToLogin();
       setError("Couldn't load your checklist. Refresh to try again.");
@@ -633,15 +642,18 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                     <li
                                       ref={sortable.ref}
                                       style={maybeTransformStyle(sortable.transform())}
-                                      class="border-border bg-surface/10 relative flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border px-3 py-2"
-                                      classList={{
-                                        "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                                          sortable.isActiveDraggable(),
-                                        "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                                          dndState.dragging() && !sortable.isActiveDraggable(),
-                                        "row-return":
-                                          isReturning(taskKey(task.id)) || arriving().has(task.id),
-                                      }}
+                                      class={[
+                                        "border-border bg-surface/10 relative flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border px-3 py-2",
+                                        {
+                                          "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
+                                            sortable.isActiveDraggable(),
+                                          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+                                            dndState.dragging() && !sortable.isActiveDraggable(),
+                                          "row-return":
+                                            isReturning(taskKey(task.id)) ||
+                                            arriving().has(task.id),
+                                        },
+                                      ]}
                                       onAnimationEnd={(e) => {
                                         if (e.target !== e.currentTarget) return;
                                         returned(taskKey(task.id));

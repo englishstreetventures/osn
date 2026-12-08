@@ -203,7 +203,7 @@ export default function DatePicker(props: {
         </span>
         <Input
           size="form"
-          readOnly
+          readonly
           aria-labelledby={labelId}
           value={selected() ? formatLong(selected()!) : ""}
           placeholder="No date set"
@@ -331,17 +331,17 @@ export default function DatePicker(props: {
                             role="gridcell"
                             data-focused={isFocused() ? "true" : undefined}
                             aria-label={formatLong(day)}
-                            aria-selected={isSelected()}
+                            aria-selected={isSelected() ? "true" : "false"}
                             aria-current={isToday() ? "date" : undefined}
                             tabindex={isFocused() ? 0 : -1}
                             onClick={() => commit(day)}
-                            classList={{
-                              "flex h-8 w-8 items-center justify-center rounded-sm text-ui-sm tabular-nums outline-none transition-ui-colors duration-(--dur-fast) ease-(--ease-out) focus-visible:ring-2 focus-visible:ring-gold/50": true,
+                            class={{
+                              "text-ui-sm transition-ui-colors focus-visible:ring-gold/50 flex h-8 w-8 items-center justify-center rounded-sm tabular-nums duration-(--dur-fast) ease-(--ease-out) outline-none focus-visible:ring-2": true,
                               "bg-gold text-bg font-medium": isSelected(),
                               "text-text hover:bg-gold/15": !isSelected() && inMonth(),
                               "text-text-muted opacity-40 hover:opacity-70":
                                 !isSelected() && !inMonth(),
-                              "ring-1 ring-gold/40": isToday() && !isSelected(),
+                              "ring-gold/40 ring-1": isToday() && !isSelected(),
                             }}
                           >
                             {day.getDate()}

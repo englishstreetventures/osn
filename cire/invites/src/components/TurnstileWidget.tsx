@@ -1,5 +1,13 @@
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  on,
+  onCleanup,
+  onSettled,
+  Show,
+} from "solid-js";
 
 /**
  * Cloudflare Turnstile widget — KEY-OPTIONAL Solid island for the guest site.
@@ -212,7 +220,9 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     widgetId = undefined;
   }
 
-  onMount(draw);
+  onSettled(() => {
+    draw();
+  });
 
   // Turnstile fixes the theme at render time and has no call to change it, so
   // a new theme means drawing the challenge again. A challenge the guest has

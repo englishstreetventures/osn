@@ -60,16 +60,15 @@ import {
   DropdownMenuTrigger,
 } from "@shared/ui/ui/dropdown-menu";
 import { Notice } from "@shared/ui/ui/notice";
-import ChevronDown from "lucide-solid/icons/chevron-down";
+import type { JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
   createResource,
   createSignal,
   For,
-  type JSX,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
   createStore,
@@ -84,6 +83,7 @@ import { CIRE_WEB_URL } from "../../lib/osn";
 import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../../lib/save-bar";
 import { haptic } from "../../lib/touch-feedback";
 import { registerUnsavedGuard } from "../../lib/unsaved-guard";
+import { ChevronDown } from "../icons";
 import PaletteField, { resolvedSeeds } from "../PaletteField";
 import { createCompact, useViewBar, ViewBar } from "../ViewBar";
 import { designLayout } from "./design-layout";
@@ -352,7 +352,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
   // A dirty draft is guarded twice: the dashboard's SPA navigation asks before
   // switching away (unsaved-guard), and the browser asks on tab close/reload.
-  onMount(() => {
+  onSettled(() => {
     // The builder stays mounted on every Invite view of its wedding, so a move
     // between them keeps the draft and needs no prompt.
     const unregister = registerUnsavedGuard(
@@ -360,7 +360,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       (next) =>
         next.view === "weddings" && next.weddingId === props.weddingId && next.module === "invite",
     );
-    onCleanup(unregister);
+    return unregister;
   });
   // The beforeunload listener exists ONLY while dirty — a persistently
   // registered one makes the page ineligible for the back/forward cache in
@@ -1203,14 +1203,14 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Couple title"
                   placeholder={DEFAULTS.heroTitle}
                   value={draft.heroTitle}
-                  maxLength={COPY_CAPS.heroTitle}
+                  maxlength={COPY_CAPS.heroTitle}
                   onInput={(v) => setDraft("heroTitle", v)}
                 />
                 <TextField
                   label="Subtitle"
                   placeholder={DEFAULTS.heroSubtitle}
                   value={draft.heroSubtitle}
-                  maxLength={COPY_CAPS.heroSubtitle}
+                  maxlength={COPY_CAPS.heroSubtitle}
                   onInput={(v) => setDraft("heroSubtitle", v)}
                 />
                 <ToneField
@@ -1291,14 +1291,14 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Eyebrow"
                   placeholder={DEFAULTS.storyEyebrow}
                   value={draft.storyEyebrow}
-                  maxLength={COPY_CAPS.storyEyebrow}
+                  maxlength={COPY_CAPS.storyEyebrow}
                   onInput={(v) => setDraft("storyEyebrow", v)}
                 />
                 <TextField
                   label="Heading"
                   placeholder={DEFAULTS.storyHeading}
                   value={draft.storyHeading}
-                  maxLength={COPY_CAPS.storyHeading}
+                  maxlength={COPY_CAPS.storyHeading}
                   onInput={(v) => setDraft("storyHeading", v)}
                 />
                 <TextAreaField
@@ -1306,7 +1306,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   rows={6}
                   placeholder={DEFAULTS.storyBody}
                   value={draft.storyBody}
-                  maxLength={COPY_CAPS.storyBody}
+                  maxlength={COPY_CAPS.storyBody}
                   onInput={(v) => setDraft("storyBody", v)}
                 />
                 <ToneField
@@ -1340,7 +1340,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Welcome greeting"
                   placeholder={DEFAULTS.welcomeMessage}
                   value={draft.welcomeMessage}
-                  maxLength={COPY_CAPS.welcomeMessage}
+                  maxlength={COPY_CAPS.welcomeMessage}
                   onInput={(v) => setDraft("welcomeMessage", v)}
                 />
                 <ToneField
@@ -1375,14 +1375,14 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Events eyebrow"
                   placeholder={DEFAULTS.detailsEyebrow}
                   value={draft.detailsEyebrow}
-                  maxLength={COPY_CAPS.detailsEyebrow}
+                  maxlength={COPY_CAPS.detailsEyebrow}
                   onInput={(v) => setDraft("detailsEyebrow", v)}
                 />
                 <TextField
                   label="Events heading"
                   placeholder={DEFAULTS.detailsHeading}
                   value={draft.detailsHeading}
-                  maxLength={COPY_CAPS.detailsHeading}
+                  maxlength={COPY_CAPS.detailsHeading}
                   onInput={(v) => setDraft("detailsHeading", v)}
                 />
                 <ToneField
@@ -1475,7 +1475,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   rows={3}
                   placeholder="Looking forward to celebrating with you"
                   value={draft.footerMessage}
-                  maxLength={COPY_CAPS.footerMessage}
+                  maxlength={COPY_CAPS.footerMessage}
                   onInput={(v) => setDraft("footerMessage", v)}
                 />
                 {/* No colour picker of its own — the closing section reuses the
@@ -1514,7 +1514,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   rows={4}
                   placeholder="You're invited to our wedding! View your invitation and RSVP below."
                   value={draft.inviteMessage}
-                  maxLength={COPY_CAPS.inviteMessage}
+                  maxlength={COPY_CAPS.inviteMessage}
                   hint="The wedding link and the household's invitation code are appended automatically — don't include them here."
                   onInput={(v) => setDraft("inviteMessage", v)}
                 />
@@ -1636,7 +1636,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                               <section
                                 ref={preview.setRegion}
                                 aria-label={PREVIEW_REGION}
-                                tabIndex={-1}
+                                tabindex={-1}
                                 class={PREVIEW_REGION_FOCUS}
                               >
                                 <PreviewView

@@ -1,5 +1,6 @@
-import { Dynamic } from "@solidjs/web";
-import type { LucideIcon } from "lucide-solid";
+import { dynamic } from "@solidjs/web";
+
+import type { LucideIcon } from "./lucide-icon";
 
 /** One navigation icon, drawn at the portal's single icon size. Every surface
  *  that marks a module — the rail, the sheet, the command palette, Overview's
@@ -10,12 +11,8 @@ import type { LucideIcon } from "lucide-solid";
  *  hidden from assistive tech. Colour comes from the surrounding text
  *  (`currentColor`), so a caller tints it with a text utility on `class`. */
 export default function ModuleIcon(props: { icon: LucideIcon; class?: string }) {
+  const Icon = dynamic(() => props.icon);
   return (
-    <Dynamic
-      component={props.icon}
-      aria-hidden="true"
-      strokeWidth={1.75}
-      class={`size-icon shrink-0 ${props.class ?? ""}`}
-    />
+    <Icon aria-hidden="true" strokeWidth={1.75} class={`size-icon shrink-0 ${props.class ?? ""}`} />
   );
 }

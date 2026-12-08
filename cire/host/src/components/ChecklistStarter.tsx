@@ -235,7 +235,7 @@ export default function ChecklistStarter(props: ChecklistStarterProps) {
         </div>
         <div
           class="flex min-h-0 flex-col gap-4 overflow-y-auto px-6 pb-4"
-          aria-busy={!preview() && !loadError()}
+          aria-busy={!preview() && !loadError() ? "true" : "false"}
         >
           <Show when={loadError()}>
             <Notice tone="danger" alert>

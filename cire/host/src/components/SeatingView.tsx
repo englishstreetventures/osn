@@ -26,17 +26,16 @@ import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { Portal } from "@solidjs/web";
+import { Portal, type JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
-  type JSX,
   on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
 } from "solid-js";
@@ -125,7 +124,7 @@ export default function SeatingView(props: SeatingViewProps) {
     setStatus(message);
   };
 
-  onMount(() => {
+  onSettled(() => {
     ensureEventsLoaded(props.weddingId, async () => {
       const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
       if (res.status === 401) redirectToLogin();
@@ -569,7 +568,7 @@ export default function SeatingView(props: SeatingViewProps) {
   // mark for the same span, and the stylesheet then hides every other child of
   // <body>. The button and the browser's own print both fire the pair.
   const [printing, setPrinting] = createSignal(false);
-  onMount(() => {
+  onSettled(() => {
     const before = () => {
       // With no chart on screen (loading, failed, no events) the page prints
       // as it looks.
@@ -583,11 +582,11 @@ export default function SeatingView(props: SeatingViewProps) {
     };
     window.addEventListener("beforeprint", before);
     window.addEventListener("afterprint", after);
-    onCleanup(() => {
+    return () => {
       window.removeEventListener("beforeprint", before);
       window.removeEventListener("afterprint", after);
       after();
-    });
+    };
   });
 
   // One download at a time, as every page download runs: the button is
@@ -753,7 +752,7 @@ export default function SeatingView(props: SeatingViewProps) {
                         {...field}
                         ref={planNameField}
                         value={planName()}
-                        maxLength={80}
+                        maxlength={80}
                         onInput={(e) => setPlanName(e.currentTarget.value)}
                         class="w-56"
                       />
@@ -838,7 +837,7 @@ export default function SeatingView(props: SeatingViewProps) {
                         {...field}
                         value={newName()}
                         placeholder={`Table ${tables().length + 1}`}
-                        maxLength={80}
+                        maxlength={80}
                         onInput={(e) => setNewName(e.currentTarget.value)}
                         class="w-48"
                       />
@@ -990,8 +989,10 @@ function ArrangeRow(props: {
     <li
       ref={sortable.ref}
       style={maybeTransformStyle(sortable.transform())}
-      class="bg-surface/30 flex items-center gap-2 rounded-sm px-2 py-1"
-      classList={{ "relative z-30 shadow-(--elev-2)": sortable.isActiveDraggable() }}
+      class={[
+        "bg-surface/30 flex items-center gap-2 rounded-sm px-2 py-1",
+        { "relative z-30 shadow-(--elev-2)": sortable.isActiveDraggable() },
+      ]}
     >
       <ReorderControls sortable={sortable} item={props.item} />
       <span class="font-body text-text text-ui-sm">{props.table.name}</span>
@@ -1041,8 +1042,7 @@ function Place(props: {
       aria-label={editing() ? props.title : undefined}
       data-table-id={props.table?.id}
       data-over={zone.isOver() ? "true" : "false"}
-      class={`${PLACE_CLASS} ${props.class ?? ""}`}
-      classList={{ "border-gold bg-gold/10": zone.isOver() }}
+      class={[`${PLACE_CLASS} ${props.class ?? ""}`, { "border-gold bg-gold/10": zone.isOver() }]}
     >
       <Show
         when={!editing()}
@@ -1052,7 +1052,7 @@ function Place(props: {
               size="form"
               aria-label={`Name of ${props.title}`}
               value={name()}
-              maxLength={80}
+              maxlength={80}
               onInput={(e) => setName(e.currentTarget.value)}
               class="w-44"
             />
@@ -1168,8 +1168,10 @@ function GuestRow(props: {
     <li
       ref={item.ref}
       style={maybeTransformStyle(item.transform())}
-      class="bg-surface flex items-center gap-2 rounded-sm px-2 py-1.5"
-      classList={{ "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() }}
+      class={[
+        "bg-surface flex items-center gap-2 rounded-sm px-2 py-1.5",
+        { "relative z-30 shadow-(--elev-2)": item.isActiveDraggable() },
+      ]}
     >
       <Show when={props.canEdit && !props.guest.withdrawn}>
         {/* Pointer only. The menu beside it is the keyboard path, so the
@@ -1268,7 +1270,9 @@ function GuestMenu(props: {
     >
       {(open) => {
         let trigger!: HTMLButtonElement;
-        onMount(() => open()(trigger));
+        onSettled(() => {
+          open()(trigger);
+        });
         return (
           <DropdownMenu placement="bottom-end" gutter={4}>
             <DropdownMenuTrigger

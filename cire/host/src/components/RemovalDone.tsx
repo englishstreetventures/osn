@@ -6,7 +6,7 @@ import {
   signInHeaderClass,
   signInTitleClass,
 } from "@cire/ui/sign-in-card-class";
-import { onMount } from "solid-js";
+import { onSettled } from "solid-js";
 
 import { OSN_ACCOUNT_URL } from "../lib/osn";
 
@@ -23,12 +23,14 @@ import { OSN_ACCOUNT_URL } from "../lib/osn";
  */
 export default function RemovalDone() {
   let heading: HTMLHeadingElement | undefined;
-  onMount(() => heading?.focus());
+  onSettled(() => {
+    heading?.focus();
+  });
   return (
     <main class={signInFrameClass} data-removal-done>
       <header class={signInHeaderClass}>
         <Eyebrow>Cire · Host portal</Eyebrow>
-        <h1 ref={heading} tabIndex={-1} class={`${signInTitleClass} leading-ui-tight`}>
+        <h1 ref={heading} tabindex={-1} class={`${signInTitleClass} leading-ui-tight`}>
           Your Cire data is removed
         </h1>
       </header>

@@ -11,10 +11,10 @@ import {
   createUniqueId,
   For,
   lazy,
+  Loading,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js";
 
 import { createClaimCode } from "./claim-code";
@@ -295,7 +295,7 @@ export function LoginSection(props: LoginSectionProps) {
   // is about to open the invite without a code, so warm the controls beside
   // that request — the plus-one prompt only when the claim behind the hint
   // showed it.
-  onMount(() => {
+  onSettled(() => {
     if (hasClaimedHint()) warmHouseholdControls(hasPlusOneHint());
   });
 
@@ -544,7 +544,7 @@ export function LoginSection(props: LoginSectionProps) {
             value={claim.code()}
             onInput={(e) => claim.setCode(e.currentTarget.value)}
             disabled={claim.loading()}
-            maxLength={48}
+            maxlength={48}
             // NB: the hyphen must be escaped — Chrome compiles `pattern` with
             // the `v` flag, where a trailing unescaped `-` is a syntax error
             // that voids the whole pattern.
@@ -666,7 +666,7 @@ export function LoginSection(props: LoginSectionProps) {
             act on. */}
         <Show when={props.onPlusOneChange && offersPlusOne() ? props.onPlusOneChange : null}>
           {(onChange) => (
-            <Suspense fallback={null}>
+            <Loading fallback={null}>
               <PlusOnePrompt
                 apiUrl={props.apiUrl}
                 members={members()}
@@ -675,7 +675,7 @@ export function LoginSection(props: LoginSectionProps) {
                 onChange={onChange()}
                 class={`mb-8 ${layout().measure} ${layout().box}`}
               />
-            </Suspense>
+            </Loading>
           )}
         </Show>
         {/* "Who are you?" — the household says which member is at the
@@ -763,7 +763,7 @@ export function LoginSection(props: LoginSectionProps) {
                 (props.result ? readMemberEmail(props.result) : null) !== null;
               return (
                 <Show when={offered}>
-                  <Suspense fallback={null}>
+                  <Loading fallback={null}>
                     <GuestEmailBox
                       apiUrl={props.apiUrl}
                       member={m}
@@ -775,7 +775,7 @@ export function LoginSection(props: LoginSectionProps) {
                       }
                       class={`mb-8 ${layout().measure} ${layout().box}`}
                     />
-                  </Suspense>
+                  </Loading>
                 </Show>
               );
             }}
@@ -784,7 +784,7 @@ export function LoginSection(props: LoginSectionProps) {
             {(state) => (
               <Show when={chosen()}>
                 {(m) => (
-                  <Suspense fallback={null}>
+                  <Loading fallback={null}>
                     <PulseAccountLink
                       apiUrl={props.apiUrl}
                       member={m()}
@@ -794,7 +794,7 @@ export function LoginSection(props: LoginSectionProps) {
                       onNotYou={() => void handleNotYou()}
                       class={`mb-8 ${layout().measure} ${layout().box}`}
                     />
-                  </Suspense>
+                  </Loading>
                 )}
               </Show>
             )}

@@ -842,7 +842,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
                         size="md"
                         class={ANSWER_CLASS}
                         aria-pressed={responses()[guestId]?.attending === "attending"}
-                        aria-disabled={locked() || undefined}
+                        aria-disabled={locked() ? "true" : undefined}
                         onClick={() => setAttending(guestId, "attending")}
                       >
                         Attending
@@ -852,7 +852,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
                         size="md"
                         class={ANSWER_CLASS}
                         aria-pressed={responses()[guestId]?.attending === "declined"}
-                        aria-disabled={locked() || undefined}
+                        aria-disabled={locked() ? "true" : undefined}
                         onClick={() => setAttending(guestId, "declined")}
                       >
                         Not attending
@@ -913,7 +913,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
                         placeholder="e.g. no onion or garlic"
                         value={responses()[guestId]?.dietary ?? ""}
                         onInput={(e) => setDietary(guestId, e.currentTarget.value)}
-                        maxLength={500}
+                        maxlength={500}
                         disabled={locked()}
                       />
                     </label>
@@ -1095,12 +1095,14 @@ export function RsvpPanel(props: RsvpPanelProps) {
                 keyed on `loading()` instead, which is the state that earns it. */}
             <button
               type="submit"
-              class={`border-gold font-body text-gold-ink hover:bg-gold hover:text-on-gold disabled:hover:text-gold-ink text-ui-sm tracking-ui-normal rounded-ui-control transition-ui-colors border bg-transparent px-5 py-2 font-medium duration-(--dur-fast) ease-(--ease-out) disabled:cursor-not-allowed disabled:hover:bg-transparent ${ANSWER_CLASS}`}
-              classList={{
-                "opacity-40": loading() || blockedByMember(),
-                "cursor-pointer": !saved(),
-                "cursor-default": saved(),
-              }}
+              class={[
+                `border-gold font-body text-gold-ink hover:bg-gold hover:text-on-gold disabled:hover:text-gold-ink text-ui-sm tracking-ui-normal rounded-ui-control transition-ui-colors border bg-transparent px-5 py-2 font-medium duration-(--dur-fast) ease-(--ease-out) disabled:cursor-not-allowed disabled:hover:bg-transparent ${ANSWER_CLASS}`,
+                {
+                  "opacity-40": loading() || blockedByMember(),
+                  "cursor-pointer": !saved(),
+                  "cursor-default": saved(),
+                },
+              ]}
               disabled={loading()}
               // Not `disabled` while nobody has said who is answering: a
               // disabled button takes no focus, so a keyboard or screen-reader
@@ -1112,7 +1114,7 @@ export function RsvpPanel(props: RsvpPanelProps) {
               // back in (the failure the deadline focus rescue exists for). `aria-disabled`
               // states the same thing without moving focus; `handleSubmit`
               // enforces it.
-              aria-disabled={saved() || blockedByMember() || undefined}
+              aria-disabled={saved() || blockedByMember() ? "true" : undefined}
             >
               {saved() ? "Saved" : loading() ? "Saving…" : "Save"}
             </button>

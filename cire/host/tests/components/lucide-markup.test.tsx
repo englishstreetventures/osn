@@ -1,19 +1,17 @@
 // @vitest-environment happy-dom
 import { cleanup, render } from "@tools/solid-testing";
-import List from "lucide-solid/icons/list";
-import Pin from "lucide-solid/icons/pin";
-import X from "lucide-solid/icons/x";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { FilterSearch } from "../../src/components/FilterField";
+import { List, Pin, X } from "../../src/components/icons";
 import { LinkPill } from "../../src/components/LinkPill";
 import ModuleIcon from "../../src/components/ModuleIcon";
 import { StatusDot } from "../../src/components/StatusMark";
 
 /**
- * The markup `lucide-solid` 1.77.0 draws today, once for each set of props the
- * portal draws an icon with. A replacement for the library has to draw the
- * same, so these hold whatever draws the icons.
+ * The markup `lucide-solid` 1.77.0 drew, once for each set of props the portal
+ * draws an icon with. `lucideIcon` over `lucide`'s icon nodes replaced it and
+ * has to draw the same, so these hold whatever draws the icons.
  *
  * The sets, and the places that use each:
  *
@@ -30,7 +28,7 @@ import { StatusDot } from "../../src/components/StatusMark";
  * - in `StatusMark`'s circle, stroke 3: every reply's mark.
  *
  * Attributes are compared in name order, so a pin holds what is drawn, not
- * the order it is written in. `lucide-solid` also writes each shape's `key`
+ * the order it is written in. `lucide-solid` also wrote each shape's `key`
  * from its icon data onto the element, which draws nothing; the pins leave it
  * out.
  */
@@ -49,7 +47,7 @@ function markup(el: Element): string {
 
 const svgIn = (container: HTMLElement) => markup(container.querySelector("svg")!);
 
-describe("lucide-solid's markup", () => {
+describe("the icons' markup, as lucide-solid drew it", () => {
   it("an icon drawn in place", () => {
     const { container } = render(() => <X aria-hidden="true" strokeWidth={1.75} class="size-4" />);
     expect(svgIn(container)).toBe(

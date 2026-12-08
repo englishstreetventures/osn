@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
-import { batch, createEffect, createSignal, type JSX, onCleanup } from "solid-js";
+import { batch, createEffect, createSignal, onCleanup } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";

@@ -6,7 +6,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, For, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { invalidateDirectoryPage } from "../lib/directory-store";
@@ -89,7 +89,7 @@ export default function VendorsView(props: VendorsViewProps) {
     return ((await res.json()) as { vendors: VendorRow[] }).vendors;
   };
 
-  onMount(() => {
+  onSettled(() => {
     ensureVendorsLoaded(props.weddingId, load).catch((err) => {
       if (isAuthExpired(err)) return redirectToLogin();
       setError("Couldn't load your vendors. Refresh to try again.");

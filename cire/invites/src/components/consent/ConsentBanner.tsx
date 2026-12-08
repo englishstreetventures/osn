@@ -1,6 +1,6 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
-import { createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 import {
   acceptAllConsent,
@@ -70,13 +70,15 @@ interface ConsentBannerProps {
  * "Choose" opens a small sheet with the two switches and Save.
  */
 export function ConsentBanner(props: ConsentBannerProps) {
-  onMount(hydrateConsent);
-  onMount(() => {
+  onSettled(() => {
+    hydrateConsent();
+  });
+  onSettled(() => {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) refreshConsentFromDocument();
     };
     window.addEventListener("pageshow", onPageShow);
-    onCleanup(() => window.removeEventListener("pageshow", onPageShow));
+    return () => window.removeEventListener("pageshow", onPageShow);
   });
   const host = claimConsentDialogHost();
   onCleanup(host.release);
@@ -93,7 +95,9 @@ export function ConsentBanner(props: ConsentBannerProps) {
   // own hydration would then not match the server's empty markup, and Solid
   // abandons the island — the prompt never appears.
   const [mounted, setMounted] = createSignal(false);
-  onMount(() => setMounted(true));
+  onSettled(() => {
+    setMounted(true);
+  });
   // The prompt hides while the preferences dialog is open — that dialog
   // supersedes it and carries its own answers, so showing both would leave
   // two competing sets of controls on screen.
@@ -130,7 +134,9 @@ export function ConsentBanner(props: ConsentBannerProps) {
  */
 function BannerPanel() {
   let panel!: HTMLElement;
-  onMount(() => keepScrollPaddingFor(panel));
+  onSettled(() => {
+    keepScrollPaddingFor(panel);
+  });
 
   return (
     <section
@@ -285,7 +291,9 @@ function BannerButton(props: { onClick: () => void; children: string }) {
  * before the guest has any idea what they are agreeing to.
  */
 export function ConsentPreferencesLink(props: { label?: string; class?: string }) {
-  onMount(hydrateConsent);
+  onSettled(() => {
+    hydrateConsent();
+  });
   // Claims the dialog only if no banner already owns it, so a page carrying
   // both never renders two dialogs with two competing drafts.
   const host = claimConsentDialogHost();

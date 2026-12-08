@@ -5,12 +5,12 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  lazy,
-  onCleanup,
-  onMount,
-  Show,
-  Suspense,
   For,
+  lazy,
+  Loading,
+  onCleanup,
+  onSettled,
+  Show,
 } from "solid-js";
 
 import { awaitEventCards } from "../../components/await-event-cards";
@@ -47,7 +47,7 @@ import { Z_CLASS } from "../../lib/z-index";
 // shared chunk, where they were ~44% of its gzipped bytes: downloaded and
 // parsed while the guest is still looking at the hero, competing with the
 // preloaded hero image (the LCP element) on exactly the phones that made this a
-// bug. `lazy` moves them to their own chunk, and `onMount` warms that chunk at
+// bug. `lazy` moves them to their own chunk, and `onSettled` warms that chunk at
 // idle (see the prefetch below) so the split never costs the guest a wait at
 // the moment the event sheet opens.
 //
@@ -148,13 +148,13 @@ export default function InvitePage(props: InvitePageProps) {
   // which both fetches the chunk and primes the same cache the render reads, so
   // a warmed component renders without a suspense gap.
   // Hints only — every call site keeps its own import and its own fallback.
-  onMount(() => {
+  onSettled(() => {
     const cancels = [
       prefetchOnIdle(() => import("./UnlockReveal.motion")),
       prefetchOnIdle(() => EventSheet.preload()),
       prefetchOnIdle(() => EventCard.preload()),
     ];
-    onCleanup(() => cancels.forEach((cancel) => cancel()));
+    return () => cancels.forEach((cancel) => cancel());
   });
 
   // Returning guests: re-open the invite from the 30-day household session
@@ -270,7 +270,7 @@ export default function InvitePage(props: InvitePageProps) {
     setClaimResult(result);
 
     // Start the post-claim chunk NOW, not when the reveal reaches its events
-    // step. `onMount` warms it at idle, but the whole reason this wait exists is
+    // step. `onSettled` warms it at idle, but the whole reason this wait exists is
     // the guest whose phone never ran that idle callback — and for them the
     // sequence would not ask for the chunk until its events step, spending the
     // reveal's chunk load and the layout beat before the request was even sent.
@@ -368,11 +368,13 @@ export default function InvitePage(props: InvitePageProps) {
         {(data) => (
           <section
             ref={eventsSectionRef}
-            class="border-border border-y px-6 py-16 md:px-10 md:py-20"
+            class={[
+              "border-border border-y px-6 py-16 md:px-10 md:py-20",
+              { "opacity-0": !restoredSession() },
+            ]}
             // Hidden until the unlock sequence reveals it — but ONLY on the
             // code-entry path. A restored session has no reveal to wait for, so
             // starting at zero opacity there would leave the invite blank.
-            classList={{ "opacity-0": !restoredSession() }}
             // The section paints whichever derived surface its tone names; the
             // `text-gold-ink` / `font-display` / `border-border` utilities on the
             // header and on every EventCard descendant already resolve the
@@ -413,7 +415,7 @@ export default function InvitePage(props: InvitePageProps) {
                   class="mb-3 text-center"
                 />
                 <div class="flex flex-col gap-5">
-                  <Suspense fallback={null}>
+                  <Loading fallback={null}>
                     <For each={data().events}>
                       {(event) => (
                         <div data-event-card>
@@ -441,7 +443,7 @@ export default function InvitePage(props: InvitePageProps) {
                         </div>
                       )}
                     </For>
-                  </Suspense>
+                  </Loading>
                 </div>
               </div>
             </div>
@@ -465,9 +467,9 @@ export default function InvitePage(props: InvitePageProps) {
           const entries = createMemo(() => faqEntries(faq()?.entries));
           return (
             <Show when={faqState(faq()?.visible, entries()) === "shown"}>
-              <Suspense fallback={null}>
+              <Loading fallback={null}>
                 <FaqSection entries={entries()} themeVars={filterThemeVars(detailsVars())} />
-              </Suspense>
+              </Loading>
             </Show>
           );
         }}
@@ -506,7 +508,7 @@ export default function InvitePage(props: InvitePageProps) {
           dialog, opened on the panel whose button was pressed. */}
       <Show when={sheet()} keyed>
         {(open) => (
-          <Suspense fallback={null}>
+          <Loading fallback={null}>
             <EventSheet
               event={open.event}
               panel={open.panel}
@@ -548,7 +550,7 @@ export default function InvitePage(props: InvitePageProps) {
                 if (current) setClaimResult({ ...current, member: null });
               }}
             />
-          </Suspense>
+          </Loading>
         )}
       </Show>
       {/* Confirmation toasts — mounted at the PAGE ROOT, deliberately, outside

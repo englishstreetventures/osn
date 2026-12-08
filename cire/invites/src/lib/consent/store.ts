@@ -29,7 +29,7 @@ import {
  * ## Hydration rule
  *
  * `record()` starts `null` (= "no decision") and is only populated in
- * {@link hydrateConsent}, which callers run from `onMount`. That is what keeps
+ * {@link hydrateConsent}, which callers run from `onSettled`. That is what keeps
  * the server-rendered markup and the first client render identical: both sit at
  * the required-only floor, and third-party content appears a tick later once
  * the cookie has been read. Seeding the signal at module scope instead would

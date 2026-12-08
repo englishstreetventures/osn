@@ -2,11 +2,11 @@ import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
 import Note from "@cire/ui/note";
 import { Notice, type NoticeSize, type NoticeTone } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import { cleanup, render } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
-import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";
+import { afterEach, describe, expect, it } from "vitest";
 
 /**
  * Every `Notice` tone and `@cire/ui`'s `Note` hold their words to 4.5:1 on each

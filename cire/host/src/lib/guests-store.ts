@@ -3,7 +3,7 @@
 //
 // Why this exists (P-I3, root Performance Backlog): the module shell renders each
 // panel behind a `<Show>`, so navigating Guests ↔ Schedule unmounts and remounts
-// `GuestTable` — a naive `onMount` fetch re-fires
+// `GuestTable` — a naive `onSettled` fetch re-fires
 // `GET /api/organiser/weddings/:weddingId/guests` on every return to Guests.
 // `GuestTable` also over-fetched the full `/events` payload only to build an
 // id→name chip map; with events already cached in `events-store`, that second

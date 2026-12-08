@@ -1,11 +1,11 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cardClass } from "@cire/ui/card";
 import { Chip, type ChipTone, type ChipTreatment, type ChipVariant } from "@shared/ui/ui/chip";
+import type { JSX } from "@solidjs/web";
 import { cleanup, render } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
-import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";
+import { afterEach, describe, expect, it } from "vitest";
 
 /**
  * Every `Chip` the portal draws — each tone, filled and outlined, in small caps

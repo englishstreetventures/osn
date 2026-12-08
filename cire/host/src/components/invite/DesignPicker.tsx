@@ -113,7 +113,7 @@ export default function DesignPicker(props: {
                   ref={(el) => radioRefs.set(design.id, el)}
                   aria-checked={checked()}
                   aria-disabled={isLocked() || props.saving ? "true" : undefined}
-                  tabIndex={activeDesignIdOrDefault() === design.id ? 0 : -1}
+                  tabindex={activeDesignIdOrDefault() === design.id ? 0 : -1}
                   onClick={() => {
                     if (isLocked()) return;
                     setActiveDesignId(design.id);

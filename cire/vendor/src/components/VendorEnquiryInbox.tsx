@@ -4,7 +4,7 @@ import Loading from "@cire/ui/loading";
 import { Chip, type ChipTone } from "@shared/ui/ui/chip";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, For, onMount, Show } from "solid-js";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import type { VendorEnquiryListItem } from "../lib/enquiries-store";
 import type { EnquiryInbox } from "../lib/enquiry-inbox";
@@ -57,7 +57,9 @@ const aud = new Intl.NumberFormat(undefined, { style: "currency", currency: "AUD
 export default function VendorEnquiryInbox(props: VendorEnquiryInboxProps) {
   // Read again on every mount, so a row a thread just changed is fresh; the
   // rows already held show meanwhile.
-  onMount(() => void props.inbox.refresh());
+  onSettled(() => {
+    void props.inbox.refresh();
+  });
   const rows = () => props.inbox.rows();
 
   // After a next page lands, focus moves to its first row and the count is

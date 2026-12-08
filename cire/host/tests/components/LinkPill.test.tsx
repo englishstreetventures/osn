@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@tools/solid-testing";
-import Globe from "lucide-solid/icons/globe";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { Globe } from "../../src/components/icons";
 import { LinkPill } from "../../src/components/LinkPill";
 
 afterEach(cleanup);

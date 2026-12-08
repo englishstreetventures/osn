@@ -241,11 +241,11 @@ describe("ChecklistView — the open wedding's signals", () => {
     const [tasksChanged, setTasksChanged] = createSignal(0);
     const [membersChanged, setMembersChanged] = createSignal(0);
     render(() => (
-      <MembersChangedContext.Provider value={membersChanged}>
-        <TasksChangedContext.Provider value={tasksChanged}>
+      <MembersChangedContext value={membersChanged}>
+        <TasksChangedContext value={tasksChanged}>
           <ChecklistView weddingId="wed_1" canEdit={true} />
-        </TasksChangedContext.Provider>
-      </MembersChangedContext.Provider>
+        </TasksChangedContext>
+      </MembersChangedContext>
     ));
     return {
       tasksChanged: () => setTasksChanged((n) => n + 1),

@@ -1,22 +1,5 @@
 import { createAutoSize } from "@cire/ui/lib/auto-size";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
-import BriefcaseBusiness from "lucide-solid/icons/briefcase-business";
-import Compass from "lucide-solid/icons/compass";
-import FolderDown from "lucide-solid/icons/folder-down";
-import Gift from "lucide-solid/icons/gift";
-import House from "lucide-solid/icons/house";
-import IdCard from "lucide-solid/icons/id-card";
-import Inbox from "lucide-solid/icons/inbox";
-import KeyRound from "lucide-solid/icons/key-round";
-import List from "lucide-solid/icons/list";
-import MailCheck from "lucide-solid/icons/mail-check";
-import PackageCheck from "lucide-solid/icons/package-check";
-import Palette from "lucide-solid/icons/palette";
-import PencilLine from "lucide-solid/icons/pencil-line";
-import Rows3 from "lucide-solid/icons/rows-3";
-import Settings2 from "lucide-solid/icons/settings-2";
-import Type from "lucide-solid/icons/type";
-import UsersRound from "lucide-solid/icons/users-round";
 import {
   type Component,
   createComputed,
@@ -24,11 +7,11 @@ import {
   createMemo,
   createSignal,
   lazy,
+  Loading,
   on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
 } from "solid-js";
 
 import { peekCachedBudget } from "../lib/budget-store";
@@ -52,6 +35,25 @@ import EditWorkspace from "./EditWorkspace";
 import EventTable from "./EventTable";
 import GuestTable from "./GuestTable";
 import HostsPanel from "./HostsPanel";
+import {
+  BriefcaseBusiness,
+  Compass,
+  FolderDown,
+  Gift,
+  House,
+  IdCard,
+  Inbox,
+  KeyRound,
+  List,
+  MailCheck,
+  PackageCheck,
+  Palette,
+  PencilLine,
+  Rows3,
+  Settings2,
+  Type,
+  UsersRound,
+} from "./icons";
 // Type only, and as a whole `import type` statement: under
 // `verbatimModuleSyntax` an inline `type` specifier leaves a bare import of the
 // module behind, which would pull the lazy builder into this eager chunk.
@@ -495,14 +497,14 @@ export default function ModuleShell(props: ModuleShellProps) {
   // known — and then followed.
   const [panelWidth, setPanelWidth] = createSignal<number | null>(null);
   let panelEl: HTMLDivElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     if (!panelEl) return;
     setPanelWidth(panelEl.getBoundingClientRect().width);
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setPanelWidth(entry.contentRect.width);
     });
     observer.observe(panelEl);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
   const iconTabs = () => {
     const width = panelWidth();
@@ -605,7 +607,7 @@ export default function ModuleShell(props: ModuleShellProps) {
     // section's own box, which animates through every frame of the slide — each
     // write restyles the whole shell, and the layers below need only the end.
     // A write equal to the last is skipped.
-    onMount(() => {
+    onSettled(() => {
       const content = barContent;
       if (!bar || !content) return;
       const hairline = parseFloat(getComputedStyle(bar).borderBottomWidth) || 0;
@@ -619,11 +621,11 @@ export default function ModuleShell(props: ModuleShellProps) {
       write();
       const observer = new ResizeObserver(write);
       observer.observe(content, { box: "border-box" });
-      onCleanup(() => {
+      return () => {
         observer.disconnect();
         written = undefined;
         shellEl?.style.removeProperty("--bar-h");
-      });
+      };
     });
     onCleanup(() => {
       setEndMount(undefined);
@@ -756,7 +758,7 @@ export default function ModuleShell(props: ModuleShellProps) {
           {/* One panel for the whole module: the sub-tabs swap what is inside
               it, so the tab contract points at this element. It only claims the
               role when there are tabs to label it. */}
-          <ViewBarContext.Provider value={viewBar}>
+          <ViewBarContext value={viewBar}>
             <div
               ref={(el) => {
                 frameEl = el;
@@ -810,9 +812,9 @@ export default function ModuleShell(props: ModuleShellProps) {
                       kind="events"
                       canManage={props.canManage}
                       editor={() => (
-                        <Suspense fallback={<PanelLoading />}>
+                        <Loading fallback={<PanelLoading />}>
                           <EventsEditor weddingId={props.weddingId} />
-                        </Suspense>
+                        </Loading>
                       )}
                     />
                   </Show>
@@ -829,7 +831,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
                 {/* ── Run sheet: the day, read-only for every role ─────────────── */}
                 <Show when={module() === "run-sheet"}>
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     {/* The run sheet's root is a `Switch`. This one element holds
                       its states — loading, failure, the day — so they swap
                       inside the view, at once, and only the view fades in. */}
@@ -844,7 +846,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         }
                       />
                     </div>
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 {/* ── Budget: per-category items + payments ────────────────────── */}
@@ -861,7 +863,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                   {/* One boundary for all three subs, as the registry does: a sub
                 switch inside the module never re-suspends once its own chunk
                 has landed. */}
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     <Show when={active() === "index"}>
                       <VendorsView
                         weddingId={props.weddingId}
@@ -880,7 +882,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         canEdit={props.canEdit}
                       />
                     </Show>
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 {/* ── Registry: the gift list, the gifts received, settings ────── */}
@@ -891,7 +893,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                 suspends the first time it is opened cold — which is what
                 `warmPanel` on the sub-tab is for, and why the fallback below
                 is the panel-shaped one rather than a spinner. */}
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     <Show when={active() === "list"}>
                       <RegistryView
                         weddingId={props.weddingId}
@@ -916,7 +918,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                         canManage={props.canManage}
                       />
                     </Show>
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 {/* ── Guests: Households + RSVPs ───────────────────────────────── */}
@@ -941,9 +943,9 @@ export default function ModuleShell(props: ModuleShellProps) {
                       kind="guests"
                       canManage={props.canManage}
                       editor={() => (
-                        <Suspense fallback={<PanelLoading />}>
+                        <Loading fallback={<PanelLoading />}>
                           <GuestsEditor weddingId={props.weddingId} />
-                        </Suspense>
+                        </Loading>
                       )}
                     />
                   </Show>
@@ -961,14 +963,14 @@ export default function ModuleShell(props: ModuleShellProps) {
 
                 {/* ── Seating: tables and who sits where, per event ────────────── */}
                 <Show when={module() === "seating"}>
-                  <Suspense fallback={<PanelLoading />}>
+                  <Loading fallback={<PanelLoading />}>
                     <SeatingView
                       weddingId={props.weddingId}
                       weddingSlug={props.weddingSlug}
                       canEdit={props.canEdit}
                       canManage={props.canManage}
                     />
-                  </Suspense>
+                  </Loading>
                 </Show>
 
                 {/* ── Invite: Template, Style, Content, Codes ─────────────────── */}
@@ -996,7 +998,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                       </Show>
                       {/* One builder for the four views, so moving between them
                           keeps the draft; it shows the view's own cards. */}
-                      <Suspense fallback={<PanelLoading />}>
+                      <Loading fallback={<PanelLoading />}>
                         <InviteBuilder
                           weddingId={props.weddingId}
                           weddingSlug={props.weddingSlug}
@@ -1008,7 +1010,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                           inviteMessageLinks={inviteMessageLinks("codes")}
                           codesRevision={codesRevision()}
                         />
-                      </Suspense>
+                      </Loading>
                     </div>
                   </Show>
                 </Show>
@@ -1053,7 +1055,7 @@ export default function ModuleShell(props: ModuleShellProps) {
                 </Show>
               </div>
             </div>
-          </ViewBarContext.Provider>
+          </ViewBarContext>
         </div>
       </div>
       {/* The one tooltip panel for every icon-only control and explained badge

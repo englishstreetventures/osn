@@ -1,4 +1,4 @@
-import { onMount, type Accessor } from "solid-js";
+import { onSettled, type Accessor } from "solid-js";
 
 import type { ClaimResult } from "./types";
 import { isValidClaimResponse } from "./utils";
@@ -205,7 +205,7 @@ interface SessionRestoreOptions {
  * cannot forward it while rendering.
  */
 export function createSessionRestore(options: SessionRestoreOptions): void {
-  onMount(() => {
+  onSettled(() => {
     // The organiser's `?code=` preview deep-link auto-claims in `createClaimCode`
     // on this same mount. Restoring first would paint a stale guest session for
     // a beat before the host claim replaced it, so the explicit code wins and

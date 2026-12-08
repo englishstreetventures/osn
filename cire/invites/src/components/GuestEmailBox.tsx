@@ -281,7 +281,7 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       <h3
         id={headingId}
         ref={heading}
-        tabIndex={-1}
+        tabindex={-1}
         class="font-display text-gold-ink text-ui-lg leading-ui-tight mb-1 font-light italic"
       >
         Wedding emails
@@ -289,11 +289,13 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
       {/* Mounted for the box's whole life, empty until a removal lands: a live
           region inserted already holding its text is not reliably announced. */}
       <output
-        class="text-text-muted text-ui-sm leading-ui-normal block font-light"
-        classList={{
-          "mb-3":
-            status() !== "" && (!isClosed() || props.email !== null || removedAddress() !== null),
-        }}
+        class={[
+          "text-text-muted text-ui-sm leading-ui-normal block font-light",
+          {
+            "mb-3":
+              status() !== "" && (!isClosed() || props.email !== null || removedAddress() !== null),
+          },
+        ]}
       >
         {status()}
       </output>
@@ -327,8 +329,8 @@ export function GuestEmailBox(props: GuestEmailBoxProps) {
                   onBlur={() => setTouched(true)}
                   name="email"
                   autocomplete="email"
-                  spellcheck={false}
-                  readOnly={isClosed()}
+                  spellcheck="false"
+                  readonly={isClosed()}
                   disabled={busy()}
                   aria-invalid={showInvalid() || refused() ? "true" : undefined}
                   aria-describedby={describedBy()}

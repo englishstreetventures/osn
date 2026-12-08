@@ -133,7 +133,7 @@ export default function DeleteWeddingDialog(props: {
                 {...field}
                 value={typed()}
                 autocomplete="off"
-                spellcheck={false}
+                spellcheck="false"
                 onInput={(e) => {
                   setTyped(e.currentTarget.value);
                   setError(null);

@@ -12,7 +12,6 @@ import { Popover, PopoverContent } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Portal } from "@solidjs/web";
-import Plus from "lucide-solid/icons/plus";
 import {
   type Accessor,
   createComputed,
@@ -23,10 +22,10 @@ import {
   createUniqueId,
   For,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  splitProps,
   untrack,
+  omit,
 } from "solid-js";
 
 import { afterPaint } from "../lib/after-paint";
@@ -81,6 +80,7 @@ import ChangePreview, {
   type ChangePlan,
   type ClearedHalves,
 } from "./ChangePreview";
+import { Plus } from "./icons";
 import SectionIntro from "./SectionIntro";
 import { createCompact, holdUntilReady, ViewBar } from "./ViewBar";
 
@@ -267,7 +267,7 @@ export default function GuestsEditor(props: {
     if (box) box.scrollLeft = left;
     if (strip) strip.scrollLeft = left;
   }
-  onMount(() => {
+  onSettled(() => {
     const follow = (event: Event) => {
       const box = event.target;
       if (!(box instanceof HTMLElement) || !box.matches("[data-edit-card] section")) return;
@@ -281,7 +281,7 @@ export default function GuestsEditor(props: {
       else sideways.delete(key);
     };
     document.addEventListener("scroll", follow, { capture: true, passive: true });
-    onCleanup(() => document.removeEventListener("scroll", follow, { capture: true }));
+    return () => document.removeEventListener("scroll", follow, { capture: true });
   });
 
   // Which event heads do not fit their column, read from the first card's
@@ -309,7 +309,9 @@ export default function GuestsEditor(props: {
   let headObserver: ResizeObserver | undefined;
   onCleanup(() => headObserver?.disconnect());
   // The words change width when the face arrives, the columns do not.
-  onMount(() => void document.fonts?.ready.then(measureHeads));
+  onSettled(() => {
+    void document.fonts?.ready.then(measureHeads);
+  });
 
   // One popover for every cut-short head in every card: a head is a plain
   // button that opens it at itself, so a long event name on a 300-household
@@ -517,23 +519,25 @@ export default function GuestsEditor(props: {
     }
   }
 
-  onMount(async () => {
-    // A dirty draft is guarded twice: the dashboard's SPA navigation asks before
-    // switching module/tab (unsaved-guard), and the browser asks on tab close /
-    // reload. Without this, every unsaved edit — including a deletion — was
-    // dropped silently by a stray sidebar click, which reads exactly like "the
-    // guest I deleted came back".
-    onCleanup(registerUnsavedGuard(() => store.dirty()));
-    if (cached) {
-      afterPaint(() => void checkHead());
-      return;
-    }
-    try {
-      await loadInto();
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setLoadError("Could not load the guest list. Is the API running?");
-    }
+  onSettled(() => {
+    void (async () => {
+      // A dirty draft is guarded twice: the dashboard's SPA navigation asks before
+      // switching module/tab (unsaved-guard), and the browser asks on tab close /
+      // reload. Without this, every unsaved edit — including a deletion — was
+      // dropped silently by a stray sidebar click, which reads exactly like "the
+      // guest I deleted came back".
+      onCleanup(registerUnsavedGuard(() => store.dirty()));
+      if (cached) {
+        afterPaint(() => void checkHead());
+        return;
+      }
+      try {
+        await loadInto();
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setLoadError("Could not load the guest list. Is the API running?");
+      }
+    })();
   });
 
   // The beforeunload listener exists ONLY while dirty — a persistently
@@ -649,35 +653,38 @@ export default function GuestsEditor(props: {
         }}
         data-edit-rows=""
       >
-        {(family) => (
-          <div
-            ref={(el) => {
-              windowed.row(el, family);
-              // The strip the heads were read from may have left with its
-              // card: read them from one in the page.
-              queueMicrotask(() => {
-                if (!firstStrip?.isConnected) measureHeads();
-              });
-            }}
-            data-index={windowed.place(family)?.index}
-            data-family-key={cardKey(family)}
-            class={`${WINDOW_ROW}${
-              windowed.place(family)?.index === store.draft.families.length - 1 ? "" : " pb-6"
-            }`}
-            style={{ top: `${windowed.place(family)?.top ?? 0}px` }}
-          >
-            <FamilyCard
-              family={family}
-              events={eventColumns()}
-              errorsByKey={errorsByKey()}
-              store={store}
-              compact={compact}
-              clipped={clipped}
-              onHead={toggleHead}
-              isOpenHead={isOpenHead}
-            />
-          </div>
-        )}
+        {(family) => {
+          const measure = windowed.row(family);
+          return (
+            <div
+              ref={(el) => {
+                measure(el);
+                // The strip the heads were read from may have left with its
+                // card: read them from one in the page.
+                queueMicrotask(() => {
+                  if (!firstStrip?.isConnected) measureHeads();
+                });
+              }}
+              data-index={windowed.place(family)?.index}
+              data-family-key={cardKey(family)}
+              class={`${WINDOW_ROW}${
+                windowed.place(family)?.index === store.draft.families.length - 1 ? "" : " pb-6"
+              }`}
+              style={{ top: `${windowed.place(family)?.top ?? 0}px` }}
+            >
+              <FamilyCard
+                family={family}
+                events={eventColumns()}
+                errorsByKey={errorsByKey()}
+                store={store}
+                compact={compact}
+                clipped={clipped}
+                onHead={toggleHead}
+                isOpenHead={isOpenHead}
+              />
+            </div>
+          );
+        }}
       </WindowedRows>
     );
   }
@@ -1111,7 +1118,7 @@ function ClippedHead(
     isOpenHead: (el: HTMLElement | undefined) => boolean;
   },
 ) {
-  const [own, rest] = splitProps(props, ["name", "onHead", "isOpenHead"]);
+  const rest = omit(props, "name", "onHead", "isOpenHead");
   let el: HTMLButtonElement | undefined;
   return (
     <button
@@ -1119,11 +1126,11 @@ function ClippedHead(
       type="button"
       {...rest}
       aria-haspopup="dialog"
-      aria-expanded={own.isOpenHead(el)}
-      onClick={(e) => own.onHead(e.currentTarget, own.name)}
+      aria-expanded={props.isOpenHead(el) ? "true" : "false"}
+      onClick={(e) => props.onHead(e.currentTarget, props.name)}
       class="block w-full truncate uppercase underline decoration-dotted underline-offset-4"
     >
-      {own.name}
+      {props.name}
     </button>
   );
 }

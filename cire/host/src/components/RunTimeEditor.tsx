@@ -351,8 +351,8 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
           <form
             class="droplet-popover-body flex flex-col gap-4 p-4"
             onSubmit={save}
-            noValidate
-            aria-busy={saving() || undefined}
+            novalidate
+            aria-busy={saving() ? "true" : undefined}
           >
             {/* The heading alone in sight. The task's title is said to a
                 screen reader, which cannot see the row the popover grew from. */}
@@ -486,7 +486,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
                             size="form"
                             {...field}
                             type="number"
-                            inputMode="numeric"
+                            inputmode="numeric"
                             min="0"
                             max={String(MAX_OFFSET_MINUTES)}
                             step="1"
@@ -548,7 +548,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
                   type="submit"
                   variant="primary"
                   size="sm"
-                  aria-disabled={saving() || undefined}
+                  aria-disabled={saving() ? "true" : undefined}
                 >
                   {saving() ? "Saving…" : "Save"}
                 </Button>

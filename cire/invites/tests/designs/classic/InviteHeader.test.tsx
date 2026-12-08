@@ -389,7 +389,7 @@ describe("InviteHeader render", () => {
   it("reveals the hero when the image is ALREADY complete on hydrate (SSR race)", async () => {
     // On an SSR page the browser can finish loading the server-rendered <img>
     // BEFORE the island hydrates, so the `load` event never reaches onLoad. The
-    // ref check in onMount must catch this `complete && naturalWidth > 0` case
+    // ref check in onSettled must catch this `complete && naturalWidth > 0` case
     // and reveal the image — otherwise it stays at opacity 0 forever (the live
     // bug). Force both getters true so the mount check sees an already-loaded img.
     const completeSpy = vi
@@ -415,7 +415,7 @@ describe("InviteHeader render", () => {
     ));
 
     // No `load` event is ever dispatched here — the only way it becomes visible
-    // is the onMount complete-check.
+    // is the onSettled complete-check.
     await waitFor(() => {
       const img = container.querySelector("section img") as HTMLImageElement;
       expect(img?.className).toContain("opacity-100");

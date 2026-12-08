@@ -1,4 +1,5 @@
-import { type Accessor, createMemo, For, type JSX, splitProps } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { type Accessor, createMemo, For, omit } from "solid-js";
 
 import type { WindowList } from "./window-list";
 
@@ -58,24 +59,24 @@ export function WindowedRows<T>(
     children: (item: T) => JSX.Element;
   } & Omit<JSX.HTMLAttributes<HTMLDivElement>, "ref" | "children" | "class" | "style">,
 ) {
-  const [own, attrs] = splitProps(p, ["list", "noun", "frame", "ref", "children"]);
+  const attrs = omit(p, "list", "noun", "frame", "ref", "children");
   const box = (
     <div
       {...attrs}
       ref={(el) => {
-        own.list.box(el);
-        own.ref?.(el);
+        p.list.box(el);
+        p.ref?.(el);
       }}
       class="relative [overflow-anchor:none] print:h-auto!"
-      style={{ height: `${own.list.totalSize()}px` }}
+      style={{ height: `${p.list.totalSize()}px` }}
     >
-      <For each={own.list.rows()}>{(item) => own.children(item)}</For>
+      <For each={p.list.rows()}>{(item) => p.children(item)}</For>
     </div>
   );
   return (
     <>
-      <RangeLine range={own.list.range} noun={own.noun} />
-      {own.frame ? own.frame(box) : box}
+      <RangeLine range={p.list.range} noun={p.noun} />
+      {p.frame ? p.frame(box) : box}
     </>
   );
 }

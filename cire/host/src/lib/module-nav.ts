@@ -1,15 +1,16 @@
-import type { LucideIcon } from "lucide-solid";
-import Armchair from "lucide-solid/icons/armchair";
-import CalendarClock from "lucide-solid/icons/calendar-clock";
-import CalendarDays from "lucide-solid/icons/calendar-days";
-import Gift from "lucide-solid/icons/gift";
-import ListChecks from "lucide-solid/icons/list-checks";
-import MailOpen from "lucide-solid/icons/mail-open";
-import PiggyBank from "lucide-solid/icons/piggy-bank";
-import Settings from "lucide-solid/icons/settings";
-import Store from "lucide-solid/icons/store";
-import Users from "lucide-solid/icons/users";
-
+import {
+  Armchair,
+  CalendarClock,
+  CalendarDays,
+  Gift,
+  ListChecks,
+  MailOpen,
+  PiggyBank,
+  Settings,
+  Store,
+  Users,
+} from "../components/icons";
+import type { LucideIcon } from "../components/lucide-icon";
 import NestedDiamondIcon from "../components/NestedDiamondIcon";
 import type { Module } from "./dashboard-route";
 import { type PaidTier, type Tier, tierAtLeast } from "./tiers";

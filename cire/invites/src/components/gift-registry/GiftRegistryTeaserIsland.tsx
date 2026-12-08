@@ -31,7 +31,7 @@
  * re-reads: without it, a guest who enters their code would have to reload
  * before the band the couple wrote appeared.
  */
-import { createSignal, lazy, onCleanup, onMount, Show, Suspense, type Component } from "solid-js";
+import { type Component, createSignal, lazy, Loading, onCleanup, onSettled, Show } from "solid-js";
 
 import { fetchGiftRegistry, type GiftRegistry } from "../../lib/gift-registry-read";
 import { CLAIM_SESSION_EVENT, hasClaimedHint } from "../claim-session";
@@ -91,11 +91,11 @@ export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
     else if (result.kind === "signed-out" || result.kind === "hidden") setRegistry(null);
   }
 
-  onMount(() => {
+  onSettled(() => {
     void load();
     const onSessionChange = () => void load();
     window.addEventListener(CLAIM_SESSION_EVENT, onSessionChange);
-    onCleanup(() => window.removeEventListener(CLAIM_SESSION_EVENT, onSessionChange));
+    return () => window.removeEventListener(CLAIM_SESSION_EVENT, onSessionChange);
   });
 
   return (
@@ -126,7 +126,7 @@ export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
     <div data-gift-teaser-island>
       <Show when={registry()}>
         {(list) => (
-          <Suspense fallback={null}>
+          <Loading fallback={null}>
             <GiftRegistryTeaser
               apiUrl={props.apiUrl}
               slug={props.slug}
@@ -136,7 +136,7 @@ export function GiftRegistryTeaserIsland(props: GiftRegistryTeaserIslandProps) {
               body={props.body}
               themeVars={props.themeVars}
             />
-          </Suspense>
+          </Loading>
         )}
       </Show>
     </div>

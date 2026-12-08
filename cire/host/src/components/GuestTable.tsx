@@ -18,14 +18,7 @@ import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Switch } from "@shared/ui/ui/switch";
 import { Table, Td, Th } from "@shared/ui/ui/table";
-import Ban from "lucide-solid/icons/ban";
-import Copy from "lucide-solid/icons/copy";
-import Ellipsis from "lucide-solid/icons/ellipsis";
-import Eye from "lucide-solid/icons/eye";
-import RotateCcw from "lucide-solid/icons/rotate-ccw";
-import Send from "lucide-solid/icons/send";
-import UserCheck from "lucide-solid/icons/user-check";
-import UserX from "lucide-solid/icons/user-x";
+import type { JSX } from "@solidjs/web";
 import {
   createComputed,
   createEffect,
@@ -34,11 +27,10 @@ import {
   createSignal,
   createUniqueId,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   For,
   createMemo,
-  type JSX,
   untrack,
   createStore,
   reconcile,
@@ -82,6 +74,7 @@ import { WINDOW_ROW, WindowedRows } from "../lib/windowed-rows";
 import { IconButton, TipNote } from "./ActionTip";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch } from "./FilterField";
+import { Ban, Copy, Ellipsis, Eye, RotateCcw, Send, UserCheck, UserX } from "./icons";
 import type { InviteCustomisation } from "./invite/model";
 import SectionIntro from "./SectionIntro";
 import { StatusMark } from "./StatusMark";
@@ -529,42 +522,44 @@ export default function GuestTable(props: GuestTableProps) {
     return (await res.json()) as OrganiserGuestRow[];
   }
 
-  onMount(async () => {
-    try {
-      // Guests, events and the invite all flow through their shared caches (one
-      // fetch each per wedding, deduped across module switches). Events are
-      // needed only for the chip map; the invite only for the message's first
-      // line, which is non-essential: a failed read leaves the default prose.
-      await Promise.all([
-        ensureGuestsLoaded(props.weddingId, fetchGuests),
-        ensureEventsLoaded(props.weddingId, async () => {
-          const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
-          if (res.status === 401) {
-            redirectToLogin();
-            throw new Error("unauthenticated");
-          }
-          if (!res.ok) throw new Error("Failed to load");
-          return (await res.json()) as CachedEventRow[];
-        }),
-        ensureInviteLoaded(props.weddingId, async () => {
-          const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/invite")));
-          if (res.status === 401) {
-            redirectToLogin();
-            throw new Error("unauthenticated");
-          }
-          if (!res.ok) throw new Error(`invite ${res.status}`);
-          return (await res.json()) as InviteCustomisation;
-        }).catch((err: unknown) => {
-          if (isAuthExpired(err)) throw err;
-        }),
-      ]);
-    } catch (err) {
-      if (isAuthExpired(err)) return redirectToLogin();
-      setError("Could not load guest list. Is the API running?");
-    } finally {
-      setMessageSettled(true);
-      setLoading(false);
-    }
+  onSettled(() => {
+    void (async () => {
+      try {
+        // Guests, events and the invite all flow through their shared caches (one
+        // fetch each per wedding, deduped across module switches). Events are
+        // needed only for the chip map; the invite only for the message's first
+        // line, which is non-essential: a failed read leaves the default prose.
+        await Promise.all([
+          ensureGuestsLoaded(props.weddingId, fetchGuests),
+          ensureEventsLoaded(props.weddingId, async () => {
+            const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/events")));
+            if (res.status === 401) {
+              redirectToLogin();
+              throw new Error("unauthenticated");
+            }
+            if (!res.ok) throw new Error("Failed to load");
+            return (await res.json()) as CachedEventRow[];
+          }),
+          ensureInviteLoaded(props.weddingId, async () => {
+            const res = await authFetch(apiUrl(weddingPath(props.weddingId, "/invite")));
+            if (res.status === 401) {
+              redirectToLogin();
+              throw new Error("unauthenticated");
+            }
+            if (!res.ok) throw new Error(`invite ${res.status}`);
+            return (await res.json()) as InviteCustomisation;
+          }).catch((err: unknown) => {
+            if (isAuthExpired(err)) throw err;
+          }),
+        ]);
+      } catch (err) {
+        if (isAuthExpired(err)) return redirectToLogin();
+        setError("Could not load guest list. Is the API running?");
+      } finally {
+        setMessageSettled(true);
+        setLoading(false);
+      }
+    })();
   });
 
   /** Best-effort: tell the API the family's code was just shared. Never blocks
@@ -1004,7 +999,7 @@ export default function GuestTable(props: GuestTableProps) {
                     variant="quiet"
                     size="icon"
                     label="Allow everyone"
-                    aria-disabled={permission().allowed === permission().total}
+                    aria-disabled={permission().allowed === permission().total ? "true" : "false"}
                     aria-busy={isBusy(busyKey(householdScope)) ? "true" : undefined}
                     onClick={() => requestPermission(householdScope, true)}
                   >
@@ -1014,7 +1009,7 @@ export default function GuestTable(props: GuestTableProps) {
                     variant="quiet"
                     size="icon"
                     label="Allow no one"
-                    aria-disabled={permission().allowed === 0}
+                    aria-disabled={permission().allowed === 0 ? "true" : "false"}
                     aria-busy={isBusy(busyKey(householdScope)) ? "true" : undefined}
                     onClick={() => requestPermission(householdScope, false)}
                   >
@@ -1390,7 +1385,9 @@ export default function GuestTable(props: GuestTableProps) {
         <Show when={shownConfirm()}>
           {(family) => {
             let cancel: HTMLButtonElement | undefined;
-            onMount(() => cancel?.focus());
+            onSettled(() => {
+              cancel?.focus();
+            });
             return (
               <div class="flex flex-col gap-4">
                 <p id={confirmTitleId} class="font-display text-text text-ui-md font-light">
@@ -1445,7 +1442,9 @@ export default function GuestTable(props: GuestTableProps) {
             // So Cancel takes focus here; `autofocus` covers a reopen during the
             // exit, when the body is still mounted as the dialog opens.
             let cancel: HTMLButtonElement | undefined;
-            onMount(() => cancel?.focus());
+            onSettled(() => {
+              cancel?.focus();
+            });
             const single = () =>
               removal().scope.kind === "guest" && removal().plusOnes.length === 1
                 ? removal().plusOnes[0]!
@@ -1630,7 +1629,7 @@ export default function GuestTable(props: GuestTableProps) {
             index: () => windowed.place(family)?.index,
             top: () => windowed.place(family)?.top ?? 0,
             last: () => windowed.place(family)?.index === p.list().length - 1,
-            ref: (el) => windowed.row(el, family),
+            ref: windowed.row(family),
           })
         }
       </WindowedRows>
@@ -1674,7 +1673,7 @@ export default function GuestTable(props: GuestTableProps) {
         label={labelHidden ? `${fullName(member)} may bring a plus-one` : "+1"}
         labelHidden={labelHidden}
         aria-label={labelHidden ? undefined : `${fullName(member)} may bring a plus-one`}
-        readOnly={!canEdit()}
+        readonly={!canEdit()}
         busy={isBusy(`guest:${member.guestId}`) || isBusy(busyKey(householdScope))}
         onChange={(allowed) =>
           requestPermission({ kind: "guest", guestId: member.guestId }, allowed)

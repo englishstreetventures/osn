@@ -1,5 +1,6 @@
 import Eyebrow from "@cire/ui/eyebrow";
-import { createMemo, createSignal, For, onMount, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 
 import { AddToCalendar } from "./AddToCalendar";
 import { isValidColor, truncateSwatchName } from "./dress-code-render";
@@ -193,7 +194,9 @@ export function DetailsPanel(props: DetailsPanelProps) {
   // The guest's own clock is read in the browser, once mounted, so the first
   // render matches a server render whatever zone the server ran in.
   const [guestZone, setGuestZone] = createSignal<string | null>(null);
-  onMount(() => setGuestZone(browserTimeZone()));
+  onSettled(() => {
+    setGuestZone(browserTimeZone());
+  });
   const localTime = createMemo(() => {
     const theirs = guestZone();
     return theirs ? guestLocalTime(props.event, theirs) : null;
@@ -216,7 +219,7 @@ export function DetailsPanel(props: DetailsPanelProps) {
     <>
       {/* Room under it only while it says something: with RSVPs open the
           header is an empty live region, and the facts start at the top. */}
-      <header classList={{ "mb-6": props.rsvpClosed === true }}>
+      <header class={{ "mb-6": props.rsvpClosed === true }}>
         {/* Rendered whether or not RSVPs have closed, and empty while they
             are open: assistive tech announces a change inside a live region
             it was already watching, so a deadline that passes with this

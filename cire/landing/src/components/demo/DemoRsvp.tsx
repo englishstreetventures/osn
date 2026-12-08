@@ -7,7 +7,7 @@ import Reveal from "@cire/ui/reveal";
 import { Input } from "@shared/ui/ui/input";
 import { heldWhileClosing } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { DemoModal } from "./DemoModal";
 
@@ -168,21 +168,19 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
    * guard would never fire, with nothing on screen looking wrong.
    */
   createEffect(
-    on(
-      () => shownEvent()?.id,
-      () => {
-        setResponses(
-          Object.fromEntries(
-            eventMembers().map((m) => [
-              m.guestId,
-              { attending: null, dietary: "", dietaryPresets: [] } as MemberState,
-            ]),
-          ),
-        );
-        setError(null);
-        setSubmitted(false);
-      },
-    ),
+    () => shownEvent()?.id,
+    () => {
+      setResponses(
+        Object.fromEntries(
+          eventMembers().map((m) => [
+            m.guestId,
+            { attending: null, dietary: "", dietaryPresets: [] } as MemberState,
+          ]),
+        ),
+      );
+      setError(null);
+      setSubmitted(false);
+    },
   );
 
   function setAttending(guestId: string, attending: Attending) {
@@ -268,7 +266,9 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
                         variant="choice"
                         size="md"
                         class="min-h-11 flex-1"
-                        aria-pressed={responses()[guestId]?.attending === "attending"}
+                        aria-pressed={
+                          responses()[guestId]?.attending === "attending" ? "true" : "false"
+                        }
                         onClick={() => setAttending(guestId, "attending")}
                       >
                         Attending
@@ -277,7 +277,9 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
                         variant="choice"
                         size="md"
                         class="min-h-11 flex-1"
-                        aria-pressed={responses()[guestId]?.attending === "declined"}
+                        aria-pressed={
+                          responses()[guestId]?.attending === "declined" ? "true" : "false"
+                        }
                         onClick={() => setAttending(guestId, "declined")}
                       >
                         Not attending
@@ -309,7 +311,7 @@ function DemoRsvpModal(props: DemoRsvpModalProps) {
                           placeholder="e.g. no onion or garlic"
                           value={responses()[guestId]?.dietary ?? ""}
                           onInput={(e) => setDietary(guestId, e.currentTarget.value)}
-                          maxLength={500}
+                          maxlength={500}
                         />
                       </label>
                     </Reveal>

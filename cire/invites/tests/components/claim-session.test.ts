@@ -30,7 +30,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 /**
- * `createSessionRestore` does its work in `onMount`, so it needs a real mount —
+ * `createSessionRestore` does its work in `onSettled`, so it needs a real mount —
  * `createRoot` alone would not run it. Render a component that is nothing but
  * the primitive, and hand back the `result` setter so a test can change the
  * claim state mid-flight.

@@ -68,6 +68,9 @@ export function createEnquiryInbox(
   let pagesHeld = 0;
   /** Bumped by each re-read; an answer to a request made before it is dropped. */
   let generation = 0;
+  /** A next page is on its way. Kept apart from `loadingMore`, which shows a
+   *  write only once flushed: a second ask in the same turn reads this. */
+  let fetchingMore = false;
 
   function clear(): void {
     setRows(null);
@@ -104,8 +107,9 @@ export function createEnquiryInbox(
   async function loadMore(): Promise<void> {
     const cursor = nextCursor();
     const held = rows();
-    if (cursor === null || held === null || loadingMore()) return;
+    if (cursor === null || held === null || fetchingMore) return;
     const started = generation;
+    fetchingMore = true;
     setLoadingMore(true);
     try {
       const page = await fetchPage(cursor);
@@ -116,6 +120,7 @@ export function createEnquiryInbox(
     } catch {
       if (started === generation) clear();
     } finally {
+      fetchingMore = false;
       setLoadingMore(false);
     }
   }

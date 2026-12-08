@@ -173,7 +173,7 @@ describe("RemintPanel", () => {
     fireEvent.click(remintBtn);
     await waitFor(() => expect(screen.getByRole("button", { name: /Yes, re-mint/i })).toBeTruthy());
 
-    // Only the onMount GET so far — no remint POST.
+    // Only the onSettled GET so far — no remint POST.
     expect(
       authFetchMock.mock.calls.some(
         (c) => String(c[0]) === "https://api.test/api/organiser/weddings/wed_a/remint",

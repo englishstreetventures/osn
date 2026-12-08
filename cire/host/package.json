@@ -40,10 +40,10 @@
     "@shared/ui": "workspace:*",
     "@solidjs/web": "^2.0.5",
     "@tailwindcss/vite": "^4.3.3",
-    "@tanstack/solid-virtual": "3.13.59",
+    "@tanstack/virtual-core": "3.19.17",
     "astro": "7.4.14",
     "cropperjs": "2.3.1",
-    "lucide-solid": "1.77.0",
+    "lucide": "1.77.0",
     "solid-js": "^2.0.5",
     "tailwindcss": "^4.3.3"
   },

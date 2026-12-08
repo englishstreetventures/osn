@@ -20,15 +20,7 @@ import { Select } from "@shared/ui/ui/select";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Textarea } from "@shared/ui/ui/textarea";
 import { Tooltip } from "@shared/ui/ui/tooltip";
-import ArrowDown from "lucide-solid/icons/arrow-down";
-import ArrowUp from "lucide-solid/icons/arrow-up";
-import ChevronsUpDown from "lucide-solid/icons/chevrons-up-down";
-import Info from "lucide-solid/icons/info";
-import Link2 from "lucide-solid/icons/link-2";
-import PencilLine from "lucide-solid/icons/pencil-line";
-import UserRoundPen from "lucide-solid/icons/user-round-pen";
-import UsersRound from "lucide-solid/icons/users-round";
-import Utensils from "lucide-solid/icons/utensils";
+import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
   batch,
@@ -41,10 +33,9 @@ import {
   mapArray,
   on,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   untrack,
-  type JSX,
   createStore,
   reconcile,
   unwrap,
@@ -96,6 +87,17 @@ import { createWindowList, type WindowList } from "../lib/window-list";
 import { flowSpacing, RangeLine } from "../lib/windowed-rows";
 import { CsvExportButton } from "./CsvExportButton";
 import { FilterSearch, FilterSelect } from "./FilterField";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronsUpDown,
+  Info,
+  Link2,
+  PencilLine,
+  UserRoundPen,
+  UsersRound,
+  Utensils,
+} from "./icons";
 import { type MarkTone, StatusDot, StatusMark } from "./StatusMark";
 import { createCompact, holdUntilReady, useViewBar, ViewBar } from "./ViewBar";
 
@@ -596,7 +598,7 @@ export default function RsvpView(props: RsvpViewProps) {
   onCleanup(() => {
     gone = true;
   });
-  onMount(() => {
+  onSettled(() => {
     const drawn = hasTableRsvps(props.weddingId);
     if (drawn) {
       ready();
@@ -1745,7 +1747,7 @@ export default function RsvpView(props: RsvpViewProps) {
     const at = (item: ReplyItem) => ({
       key: item.key,
       index: () => list.place(item)?.index,
-      ref: (el: HTMLElement) => list.row(el, item),
+      ref: list.row(item),
     });
 
     if (table) {
@@ -1753,7 +1755,7 @@ export default function RsvpView(props: RsvpViewProps) {
       const spacer = (px: Accessor<number>) => (
         <tr data-spacer aria-hidden="true" class="print:hidden">
           <td
-            colSpan={cols}
+            colspan={cols}
             aria-hidden="true"
             class="border-0 p-0"
             style={{ height: `${px()}px` }}
@@ -2174,7 +2176,7 @@ export default function RsvpView(props: RsvpViewProps) {
         data-row-key={at.key}
         aria-rowindex={(at.index() ?? 0) + 2}
       >
-        <td colSpan={props.canEdit ? 5 : 4} class="border-border border-b px-4 py-3">
+        <td colspan={props.canEdit ? 5 : 4} class="border-border border-b px-4 py-3">
           {renderEditorForm({ firstName: firstName ?? "", lastName: rest.join(" ") }, target)}
         </td>
       </tr>

@@ -7,11 +7,11 @@ import {
   createEffect,
   createSignal,
   lazy,
+  Loading as LoadingBoundary,
   onCleanup,
-  onMount,
+  onSettled,
   type ParentProps,
   Show,
-  Suspense,
 } from "solid-js";
 
 import { redirectToLogin, signOutToLogin } from "../lib/api";
@@ -43,9 +43,12 @@ const VendorEnquiryThread = lazy(loadThread);
 function RequireAuth(props: ParentProps) {
   const { session } = useAuth();
 
-  createEffect(() => {
-    if (session() === null) redirectToLogin();
-  });
+  createEffect(
+    () => session() === null,
+    (signedOut) => {
+      if (signedOut) redirectToLogin();
+    },
+  );
 
   return (
     <Show
@@ -102,9 +105,12 @@ function Dashboard() {
 
   // Warm the thread's chunk while the vendor reads the inbox. The import is
   // fetched once; every later call returns the same promise.
-  createEffect(() => {
-    if (view() === "enquiries") void loadThread();
-  });
+  createEffect(
+    () => view() === "enquiries",
+    (onEnquiries) => {
+      if (onEnquiries) void loadThread();
+    },
+  );
 
   function goEnquiries() {
     setView("enquiries");
@@ -170,7 +176,7 @@ function Dashboard() {
     }
   }
 
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("hashchange", onHashChange);
     // If there's a hash on load but no org selected yet, leave selectedOrg null
     // and let OrgPicker render. OrgPicker's onPick will fill it in.
@@ -249,13 +255,13 @@ function Dashboard() {
                         // Its own boundary, with no fallback, so only the
                         // thread waits on its chunk: nothing else in the island
                         // falls back while it loads.
-                        <Suspense>
+                        <LoadingBoundary>
                           <VendorEnquiryThread
                             enquiryId={id()}
                             ownProfileId={activeProfileId() ?? ""}
                             onBack={() => setSelectedEnquiryId(null)}
                           />
-                        </Suspense>
+                        </LoadingBoundary>
                       )}
                     </Show>
                   </Show>
@@ -279,18 +285,22 @@ function Dashboard() {
  */
 export default function VendorApp() {
   // A claim that just redirected here left its listing in sessionStorage. Take
-  // it off storage now, in the body rather than an `onMount`: `ListingEditor`
-  // reads the held seed while it renders, which comes before any `onMount`,
+  // it off storage now, in the body rather than an `onSettled`: `ListingEditor`
+  // reads the held seed while it renders, which comes before any `onSettled`,
   // and this runs before anything renders, signed in or not. The island is
   // `client:only`, so this never runs on the server.
   drainClaimedListing();
 
   // Keep following the OS after the boot script's one-shot resolution: a vendor
   // on "system" whose machine flips at sunset sees the portal flip with it.
-  onMount(() => onCleanup(initTheme()));
+  onSettled(() => {
+    return initTheme();
+  });
   // Back after sign-out must not bring the signed-in page back from the
   // back/forward cache; see `lib/bfcache.ts`.
-  onMount(() => onCleanup(reloadOnRestore()));
+  onSettled(() => {
+    return reloadOnRestore();
+  });
 
   return (
     <AuthProvider config={{ apiBase: CIRE_API_URL }}>

@@ -5,7 +5,7 @@ import Loading from "@cire/ui/loading";
 import { useAuth } from "@shared/rp-auth/solid";
 import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice } from "@shared/ui/ui/notice";
-import { createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 
 import { friendlyError } from "../lib/api";
 import { OSN_ACCOUNT_URL } from "../lib/osn";
@@ -21,27 +21,29 @@ interface OrgPickerProps {
  * vendor portal. A vendor with no organisation sees the empty state below and
  * must create one in musubi first.
  *
- * The empty state is where the redesign changed behaviour rather than just
- * looks: it used to be two paragraphs telling the vendor to "create one in your
- * OSN account, then return here" with nothing to click — a dead end that named
- * its own exit and didn't open it. `OSN_ACCOUNT_URL` has been sitting in
- * `lib/osn.ts` the whole time, so the exit is now a link.
+ * The empty state opens its own exit: a link to `OSN_ACCOUNT_URL`, where the
+ * vendor creates an organisation, rather than words naming a place with
+ * nothing to click.
  */
 export default function OrgPicker(props: OrgPickerProps) {
   const { authFetch } = useAuth();
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
-  const [orgs] = createResource(async () => {
-    try {
-      return await listMyOrgs(authFetch);
-    } catch (err) {
-      setLoadError(friendlyError(err));
-      return [];
-    }
-  });
+  // Read outside any `<Loading>`: `undefined` until it answers.
+  const orgs = createMemo(
+    async () => {
+      try {
+        return await listMyOrgs(authFetch);
+      } catch (err) {
+        setLoadError(friendlyError(err));
+        return [];
+      }
+    },
+    { loadingValue: undefined },
+  );
 
   // Loaded, no error, and the caller belongs to no organisations.
-  const isEmpty = () => !orgs.loading && !loadError() && (orgs() ?? []).length === 0;
+  const isEmpty = () => orgs() !== undefined && !loadError() && orgs()!.length === 0;
 
   return (
     <div class="flex flex-col gap-6">
@@ -53,7 +55,7 @@ export default function OrgPicker(props: OrgPickerProps) {
         )}
       </Show>
 
-      <Show when={orgs.loading}>
+      <Show when={orgs() === undefined}>
         <Loading label="Loading your organisations…" />
       </Show>
 

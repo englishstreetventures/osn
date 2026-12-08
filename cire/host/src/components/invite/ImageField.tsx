@@ -9,7 +9,7 @@
 import Button from "@cire/ui/button";
 import FileInput from "@cire/ui/file-input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createSignal, lazy, Show, Suspense } from "solid-js";
+import { createSignal, lazy, Loading, Show } from "solid-js";
 
 import {
   CROP_ASPECT,
@@ -159,7 +159,7 @@ export default function ImageField(props: {
       </Show>
       <Show when={cropping() === "desktop" && absoluteUrl()}>
         {(url) => (
-          <Suspense>
+          <Loading>
             <ImageCropModal
               imageUrl={url()}
               slot={props.slot}
@@ -171,12 +171,12 @@ export default function ImageField(props: {
                 setCropping(null);
               }}
             />
-          </Suspense>
+          </Loading>
         )}
       </Show>
       <Show when={cropping() === "mobile" && absoluteUrl()}>
         {(url) => (
-          <Suspense>
+          <Loading>
             <ImageCropModal
               imageUrl={url()}
               slot="hero-mobile"
@@ -188,7 +188,7 @@ export default function ImageField(props: {
                 setCropping(null);
               }}
             />
-          </Suspense>
+          </Loading>
         )}
       </Show>
     </div>

@@ -248,7 +248,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       src={src()}
                       shown={heroBackdrop.state() === "loaded"}
                       breakpoint="hidden md:block"
-                      crossOrigin={props.imageCrossOrigin}
+                      crossorigin={props.imageCrossOrigin}
                     />
                   )}
                 </Show>
@@ -259,7 +259,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       src={src()}
                       shown={heroBackdrop.state() === "loaded"}
                       breakpoint="md:hidden"
-                      crossOrigin={props.imageCrossOrigin}
+                      crossorigin={props.imageCrossOrigin}
                     />
                   )}
                 </Show>
@@ -286,11 +286,13 @@ export default function InviteHeader(props: InviteHeaderProps) {
               set a validated colour) else a dark scrim, applied at the chosen
               opacity. */}
             <div
-              class="flex max-w-2xl flex-col items-start gap-5 text-left"
-              classList={{
-                "rounded-ui-lg px-[clamp(1.5rem,6vw,4rem)] py-[clamp(1.25rem,5vw,3rem)]":
-                  showTitleBackdrop(),
-              }}
+              class={[
+                "flex max-w-2xl flex-col items-start gap-5 text-left",
+                {
+                  "rounded-ui-lg px-[clamp(1.5rem,6vw,4rem)] py-[clamp(1.25rem,5vw,3rem)]":
+                    showTitleBackdrop(),
+                },
+              ]}
               style={
                 showTitleBackdrop()
                   ? {

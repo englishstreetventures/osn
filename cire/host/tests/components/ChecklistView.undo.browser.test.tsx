@@ -116,12 +116,12 @@ afterEach(async () => {
 function mount() {
   const [changed, setChanged] = createSignal(0);
   render(() => (
-    <TasksChangedContext.Provider value={changed}>
+    <TasksChangedContext value={changed}>
       <div style={{ padding: "16px" }}>
         <ChecklistView weddingId="wed_1" canEdit={true} />
       </div>
       <Toaster position="bottom-right" topLayer />
-    </TasksChangedContext.Provider>
+    </TasksChangedContext>
   ));
   return { tasksChanged: () => setChanged((n) => n + 1) };
 }

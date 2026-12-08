@@ -1,13 +1,5 @@
-import { Portal } from "@solidjs/web";
-import {
-  type Accessor,
-  createContext,
-  createMemo,
-  type JSX,
-  onCleanup,
-  Show,
-  useContext,
-} from "solid-js";
+import { Portal, type JSX } from "@solidjs/web";
+import { type Accessor, createContext, createMemo, onCleanup, Show, useContext } from "solid-js";
 
 /**
  * The module shell's view bar, as a view sees it.

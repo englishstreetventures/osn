@@ -110,11 +110,13 @@ export function MapPreview(props: MapPreviewProps) {
               // takes three lines in the narrowest column this row renders in.
               // The name above takes two lines at most, for the same reason.
               <p
-                class="font-body text-ui-base line-clamp-4 wrap-anywhere"
-                classList={{
-                  "text-text font-light": !name(),
-                  "text-text-muted mt-0.5": Boolean(name()),
-                }}
+                class={[
+                  "font-body text-ui-base line-clamp-4 wrap-anywhere",
+                  {
+                    "text-text font-light": !name(),
+                    "text-text-muted mt-0.5": Boolean(name()),
+                  },
+                ]}
               >
                 {line()}
               </p>

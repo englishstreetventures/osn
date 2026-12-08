@@ -1,6 +1,6 @@
 import { DESIGNS } from "@cire/invite-designs";
-import { renderToStringAsync } from "@solidjs/web";
-import { Suspense, type JSX } from "solid-js";
+import { renderToStringAsync, type JSX } from "@solidjs/web";
+import { Loading } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -28,7 +28,7 @@ const initial: InviteCustomisation = {
  * island starts. A fetch made here is a Worker subrequest the HTML waits on.
  */
 function serverRender(island: () => JSX.Element): Promise<string> {
-  return renderToStringAsync(() => <Suspense>{island()}</Suspense>);
+  return renderToStringAsync(() => <Loading>{island()}</Loading>);
 }
 
 /** The opening tag of the element whose text is `text`, from server HTML. */

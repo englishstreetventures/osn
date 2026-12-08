@@ -1,7 +1,8 @@
 import Button from "@cire/ui/button";
 import { CATEGORY_META, type ConsentCategory } from "@cire/ui/consent-categories";
 import { vendorById } from "@cire/ui/consent-vendors";
-import { type JSX, onMount, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { onSettled, Show } from "solid-js";
 
 import {
   grantCategory,
@@ -45,7 +46,7 @@ interface ConsentGateProps {
  * old arrangement could offer that for Pinterest and nothing else.
  *
  * Children are not rendered — not hidden — while the category is off, so a
- * gated component's `onMount`/`createEffect` never runs and no request can
+ * gated component's `onSettled`/`createEffect` never runs and no request can
  * escape. That is what makes a refusal real for something like Pinterest, whose
  * entire tracker is injected from inside such an effect; a version that mounted
  * always and hid its output behind a CSS class would have made the request
@@ -57,7 +58,9 @@ export function ConsentGate(props: ConsentGateProps) {
   // on any page — including one that never shows the banner because the guest
   // already decided. Until this runs the store sits at the required-only floor,
   // so a stored refusal is never briefly overridden by a default.
-  onMount(hydrateConsent);
+  onSettled(() => {
+    hydrateConsent();
+  });
 
   // Which vendor's code this gate actually ran decides whether a later refusal
   // needs a reload to tear it down — see `noteGatedContentLoaded`. Read inside

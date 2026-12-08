@@ -19,7 +19,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, For, onMount, Show, untrack } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -118,7 +118,7 @@ export default function BudgetView(props: BudgetViewProps) {
     };
   };
 
-  onMount(() => {
+  onSettled(() => {
     revalidateBudget(props.weddingId, load).catch((err) => {
       if (isAuthExpired(err)) return redirectToLogin();
       setError("Couldn't load your budget. Refresh to try again.");
@@ -772,14 +772,16 @@ export default function BudgetView(props: BudgetViewProps) {
                                       <li
                                         ref={sortable.ref}
                                         style={maybeTransformStyle(sortable.transform())}
-                                        class="border-border bg-surface/10 relative flex flex-col rounded-sm border py-1 pr-2 pl-3"
-                                        classList={{
-                                          "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
-                                            sortable.isActiveDraggable(),
-                                          "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
-                                            dndState.dragging() && !sortable.isActiveDraggable(),
-                                          "row-return": isReturning(budgetKey(item.id)),
-                                        }}
+                                        class={[
+                                          "border-border bg-surface/10 relative flex flex-col rounded-sm border py-1 pr-2 pl-3",
+                                          {
+                                            "border-gold/60 bg-surface/80 z-10 shadow-(--elev-2)":
+                                              sortable.isActiveDraggable(),
+                                            "transition-transform duration-(--dur-base) ease-(--ease-in-out)":
+                                              dndState.dragging() && !sortable.isActiveDraggable(),
+                                            "row-return": isReturning(budgetKey(item.id)),
+                                          },
+                                        ]}
                                         onAnimationEnd={(e) => {
                                           if (e.target === e.currentTarget)
                                             returned(budgetKey(item.id));
@@ -840,7 +842,9 @@ export default function BudgetView(props: BudgetViewProps) {
                                           <Button
                                             variant="bare"
                                             type="button"
-                                            aria-expanded={expanded() === item.id}
+                                            aria-expanded={
+                                              expanded() === item.id ? "true" : "false"
+                                            }
                                             onClick={() =>
                                               setExpanded(expanded() === item.id ? null : item.id)
                                             }
@@ -852,7 +856,9 @@ export default function BudgetView(props: BudgetViewProps) {
                                               data-per-head-toggle={item.id}
                                               variant="bare"
                                               type="button"
-                                              aria-expanded={perHeadOpen() === item.id}
+                                              aria-expanded={
+                                                perHeadOpen() === item.id ? "true" : "false"
+                                              }
                                               onClick={() =>
                                                 setPerHeadOpen(
                                                   perHeadOpen() === item.id ? null : item.id,

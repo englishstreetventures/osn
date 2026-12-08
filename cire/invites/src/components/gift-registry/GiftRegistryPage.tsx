@@ -7,11 +7,11 @@ import {
   createSignal,
   For,
   lazy,
+  Loading,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  Suspense,
   Switch,
 } from "solid-js";
 
@@ -226,7 +226,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
     setMine(await fetchGiftRegistryHousehold(props.apiUrl, props.slug));
   }
 
-  onMount(() => {
+  onSettled(() => {
     const arrived = new URLSearchParams(window.location.search).get("gift");
     if (arrived === "thanks" || arrived === "cancelled") setPayment(arrived);
 
@@ -247,7 +247,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
       void loadHousehold();
     };
     window.addEventListener(CLAIM_SESSION_EVENT, onSessionChange);
-    onCleanup(() => window.removeEventListener(CLAIM_SESSION_EVENT, onSessionChange));
+    return () => window.removeEventListener(CLAIM_SESSION_EVENT, onSessionChange);
   });
 
   // Sorted client-side by `sortOrder` then `id`, so a refetched list keeps the
@@ -537,7 +537,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
             <Show when={registry()?.cashGiftsEnabled && signedIn()}>
               {/* No fallback: a placeholder for a panel most guests will not
                   use would push the shelves down and then snap them back. */}
-              <Suspense fallback={null}>
+              <Loading fallback={null}>
                 <GiftMoneyPanel
                   apiUrl={props.apiUrl}
                   slug={props.slug}
@@ -550,7 +550,7 @@ export function GiftRegistryPage(props: GiftRegistryPageProps) {
                   // the fund, and the panel's choice goes back to the couple.
                   refreshList={() => void loadList()}
                 />
-              </Suspense>
+              </Loading>
             </Show>
 
             <Show

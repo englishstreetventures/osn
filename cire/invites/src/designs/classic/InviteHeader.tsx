@@ -245,7 +245,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       src={src()}
                       shown={heroBackdrop.state() === "loaded"}
                       breakpoint="hidden md:block"
-                      crossOrigin={props.imageCrossOrigin}
+                      crossorigin={props.imageCrossOrigin}
                     />
                   )}
                 </Show>
@@ -256,7 +256,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       src={src()}
                       shown={heroBackdrop.state() === "loaded"}
                       breakpoint="md:hidden"
-                      crossOrigin={props.imageCrossOrigin}
+                      crossorigin={props.imageCrossOrigin}
                     />
                   )}
                 </Show>
@@ -284,11 +284,13 @@ export default function InviteHeader(props: InviteHeaderProps) {
               opacity. TODO(future): auto contrast-check the title colour vs the
               image and auto-tune the panel — tracked as an open issue. */}
             <div
-              class="flex max-w-full flex-col items-center gap-4"
-              classList={{
-                "rounded-ui-lg px-[clamp(1.5rem,6vw,4rem)] py-[clamp(1.25rem,5vw,3rem)]":
-                  showTitleBackdrop(),
-              }}
+              class={[
+                "flex max-w-full flex-col items-center gap-4",
+                {
+                  "rounded-ui-lg px-[clamp(1.5rem,6vw,4rem)] py-[clamp(1.25rem,5vw,3rem)]":
+                    showTitleBackdrop(),
+                },
+              ]}
               style={
                 showTitleBackdrop()
                   ? {

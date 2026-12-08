@@ -1,5 +1,5 @@
-import { renderToStringAsync } from "@solidjs/web";
-import { Suspense, type JSX } from "solid-js";
+import { renderToStringAsync, type JSX } from "@solidjs/web";
+import { Loading } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClassicInvitePage from "../../src/designs/classic/InvitePage";
@@ -15,7 +15,7 @@ afterEach(() => {
  * island starts. A fetch made here is a Worker subrequest the HTML waits on.
  */
 function serverRender(island: () => JSX.Element): Promise<string> {
-  return renderToStringAsync(() => <Suspense>{island()}</Suspense>);
+  return renderToStringAsync(() => <Loading>{island()}</Loading>);
 }
 
 const packs = [

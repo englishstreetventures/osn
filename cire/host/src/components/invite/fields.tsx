@@ -20,8 +20,10 @@ import { Chip } from "@shared/ui/ui/chip";
 import { Input } from "@shared/ui/ui/input";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
-import EyeOff from "lucide-solid/icons/eye-off";
-import { createUniqueId, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createUniqueId, For, Show } from "solid-js";
+
+import { EyeOff } from "../icons";
 
 const LABEL_CLASS = "font-body text-text-muted text-ui-sm";
 
@@ -35,11 +37,13 @@ function CapCounter(props: { length: number; max: number; always?: boolean }) {
   return (
     <Show when={visible()}>
       <span
-        class="font-body text-ui-xs tabular-nums"
-        classList={{
-          "text-error": props.length >= props.max,
-          "text-text-muted": props.length < props.max,
-        }}
+        class={[
+          "font-body text-ui-xs tabular-nums",
+          {
+            "text-error": props.length >= props.max,
+            "text-text-muted": props.length < props.max,
+          },
+        ]}
       >
         {props.length}/{props.max}
       </span>

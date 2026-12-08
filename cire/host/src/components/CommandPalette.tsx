@@ -1,12 +1,5 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { Dialog } from "@kobalte/core/dialog";
-import type { LucideIcon } from "lucide-solid";
-import Heart from "lucide-solid/icons/heart";
-import KeyRound from "lucide-solid/icons/key-round";
-import List from "lucide-solid/icons/list";
-import LogOut from "lucide-solid/icons/log-out";
-import Moon from "lucide-solid/icons/moon";
-import Sun from "lucide-solid/icons/sun";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 
 import type { Module } from "../lib/dashboard-route";
@@ -16,6 +9,8 @@ import { tierOf } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
 import { normaliseWeddingRole, surfacesFor } from "../lib/wedding-roles";
 import type { WeddingSummary } from "./CreateWeddingForm";
+import { Heart, KeyRound, List, LogOut, Moon, Sun } from "./icons";
+import type { LucideIcon } from "./lucide-icon";
 import ModuleIcon from "./ModuleIcon";
 
 /** One runnable row. `group` is the heading it sits under; `keywords` widen the
@@ -255,7 +250,7 @@ export default function CommandPalette(props: {
                 aria-label="Search commands"
                 autocomplete="off"
                 autocapitalize="off"
-                spellcheck={false}
+                spellcheck="false"
                 placeholder="Jump to…"
                 value={query()}
                 onInput={(event) => {
@@ -293,7 +288,7 @@ export default function CommandPalette(props: {
                     <li
                       id={OPTION_ID(index())}
                       role="option"
-                      aria-selected={active() === index()}
+                      aria-selected={active() === index() ? "true" : "false"}
                       onPointerMove={() => setActive(index())}
                       onClick={() => run(index())}
                       class={`font-body transition-ui-colors flex cursor-pointer items-center gap-3 rounded-sm px-3 py-2 duration-(--dur-fast) ease-(--ease-out) ${

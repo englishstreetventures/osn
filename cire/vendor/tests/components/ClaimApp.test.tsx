@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { proseLinkClass } from "@cire/ui/button";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import "@testing-library/jest-dom/vitest";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // ─── Mutable mock state ────────────────────────────────────────────────────
@@ -71,6 +71,8 @@ vi.mock("../../src/components/OrgPicker", () => ({
 }));
 
 // ─── Helpers ───────────────────────────────────────────────────────────────
+
+import type { JSX } from "@solidjs/web";
 
 import ClaimApp from "../../src/components/ClaimApp";
 
@@ -215,16 +217,20 @@ describe("ClaimApp", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
 
     button.click();
+    flush();
     expect(button).toHaveTextContent("Connecting to musubi…");
     expect(screen.getByRole("status")).toHaveTextContent("Connecting to musubi…");
     button.click();
+    flush();
     expect(signInMock).toHaveBeenCalledTimes(1);
 
     const restore = new Event("pageshow") as PageTransitionEvent;
     Object.defineProperty(restore, "persisted", { value: true });
     window.dispatchEvent(restore);
+    flush();
     expect(button).toHaveTextContent("Continue with musubi");
     button.click();
+    flush();
     expect(signInMock).toHaveBeenCalledTimes(2);
   });
 

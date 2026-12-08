@@ -93,8 +93,8 @@ export default function UnlockCodeDialog(props: {
                 value={code()}
                 autocomplete="off"
                 autocapitalize="off"
-                spellcheck={false}
-                maxLength={64}
+                spellcheck="false"
+                maxlength={64}
                 placeholder="xxxx-xxxx-xxxx-xxxx"
                 onInput={(e) => {
                   setCode(e.currentTarget.value);

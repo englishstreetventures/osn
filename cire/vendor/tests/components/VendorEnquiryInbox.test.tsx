@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import VendorEnquiryInbox from "../../src/components/VendorEnquiryInbox";
@@ -207,7 +207,9 @@ describe("VendorEnquiryInbox", () => {
     await screen.findByText("Kim & Lee");
 
     setShown(false);
+    flush();
     setShown(true);
+    flush();
 
     // Shown at once from what is held, and still there once page one is back.
     expect(screen.getByText("Kim & Lee")).toBeInTheDocument();

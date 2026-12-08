@@ -2,12 +2,12 @@ import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import Button, { type ButtonVariant } from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import { Notice } from "@shared/ui/ui/notice";
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
+import { userEvent } from "vitest/browser";
 
 /*
  * Every pill that sits on `--pill-ground` (DESIGN.md §4, One pill language)
@@ -109,7 +109,11 @@ describe("a grounded pill's word in this portal's palette", () => {
           wrap(
             <>
               {CASES.map((c) => (
-                <Button variant={c.variant} aria-pressed={c.pressed} aria-expanded={c.expanded}>
+                <Button
+                  variant={c.variant}
+                  aria-pressed={c.pressed}
+                  aria-expanded={c.expanded ? "true" : undefined}
+                >
                   {c.name}
                 </Button>
               ))}

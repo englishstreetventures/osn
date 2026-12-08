@@ -128,7 +128,7 @@ export default function EnvelopePicker(props: {
                   ref={(el) => (radioRefs[index()] = el)}
                   aria-checked={checked()}
                   aria-disabled={isLocked() || props.saving ? "true" : undefined}
-                  tabIndex={tabbableIndex() === index() ? 0 : -1}
+                  tabindex={tabbableIndex() === index() ? 0 : -1}
                   onClick={() => {
                     if (isLocked()) return;
                     setActiveIndex(index());

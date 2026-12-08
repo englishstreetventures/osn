@@ -2,7 +2,7 @@ import { avatarTriggerClass } from "@cire/ui/avatar-trigger-class";
 import PersonAvatar from "@cire/ui/person-avatar";
 import Wordmark from "@cire/ui/wordmark";
 import type { RpSession } from "@shared/rp-auth";
-import { createSignal, lazy, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 
 import { accountName } from "../lib/account-name";
 import ViewTabs, { type VendorView } from "./ViewTabs";
@@ -56,7 +56,9 @@ export default function TopBar(props: {
   // arrives, and stands in for it through the session check. It goes the moment
   // the real one exists — mount, not module load, so the two never overlap for
   // a frame and never both go missing.
-  onMount(() => document.getElementById("boot-chrome")?.remove());
+  onSettled(() => {
+    document.getElementById("boot-chrome")?.remove();
+  });
 
   // Whether the real menu has been asked for. Once true it stays true.
   const [wantMenu, setWantMenu] = createSignal(false);
@@ -68,24 +70,23 @@ export default function TopBar(props: {
   // reaches for the avatar it has already landed and there is nothing to wait
   // for. This is a prefetch, not a render — it does not mount Kobalte, and the
   // placeholder stays until something actually wants the menu.
-  onMount(() => {
+  onSettled(() => {
     const warm = () => void import("./ProfileMenu");
     // Safari still has no requestIdleCallback, and Safari is most of this
     // traffic — the timer is the real path, not the fallback.
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 3000 });
-      onCleanup(() => cancelIdleCallback(id));
-      return;
+      return () => cancelIdleCallback(id);
     }
     const id = setTimeout(warm, 1500);
-    onCleanup(() => clearTimeout(id));
+    return () => clearTimeout(id);
   });
 
   /**
    * The avatar button, without the menu behind it.
    *
    * Stands in twice: before anything has asked for the menu, and again for the
-   * Suspense window while the chunk is in flight. Same class and same contents
+   * `Loading` window while the chunk is in flight. Same class and same contents
    * as the real Kobalte trigger, so neither swap moves a pixel.
    *
    * Pointer-enter and focus ask for the menu ahead of the click, covering the
@@ -146,19 +147,19 @@ export default function TopBar(props: {
           */}
           <Show when={wantMenu()} fallback={<AccountPlaceholder />}>
             {/*
-              The same placeholder covers the Suspense window. It must be the
+              The same placeholder covers the `Loading` window. It must be the
               *button*, not a decorative circle: a keyboard user who focused the
               placeholder is the reason the chunk is loading at all, and swapping
               their focused element for a non-focusable one drops focus to
               `<body>` mid-interaction.
             */}
-            <Suspense fallback={<AccountPlaceholder />}>
+            <Loading fallback={<AccountPlaceholder />}>
               <ProfileMenu
                 session={props.session}
                 onSignOut={props.onSignOut}
                 autoOpen={autoOpen()}
               />
-            </Suspense>
+            </Loading>
           </Show>
         </div>
       </div>

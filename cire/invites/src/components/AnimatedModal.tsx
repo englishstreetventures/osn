@@ -1,6 +1,7 @@
 import Button from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
-import { createSignal, onCleanup, onMount, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, onCleanup, onSettled, Show } from "solid-js";
 
 import { filterThemeVars } from "./invite-theme";
 
@@ -181,7 +182,7 @@ export function AnimatedModal(props: AnimatedModalProps) {
   // round it. Before the first observation, and in an engine with no
   // `ResizeObserver`, the padding falls back to the bar's 3.75rem floor; the
   // first callback lands before the first paint.
-  onMount(() => {
+  onSettled(() => {
     if (!bar || !scroller || typeof ResizeObserver === "undefined") return;
     const port = scroller;
     const observer = new ResizeObserver(([entry]) => {
@@ -189,10 +190,10 @@ export function AnimatedModal(props: AnimatedModalProps) {
       if (height !== undefined) port.style.setProperty("--sheet-bar", `${height}px`);
     });
     observer.observe(bar, { box: "border-box" });
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
 
-  onMount(() => {
+  onSettled(() => {
     const root = document.documentElement;
     const previousOverflow = root.style.overflow;
     const previousGutter = root.style.scrollbarGutter;
@@ -208,11 +209,11 @@ export function AnimatedModal(props: AnimatedModalProps) {
     // with no scrollbar to give back, the gutter would itself narrow the page
     // as the sheet opens.
     if (showsScrollbar) root.style.scrollbarGutter = "stable";
-    onCleanup(() => {
+    return () => {
       root.style.overflow = previousOverflow;
       root.style.scrollbarGutter = previousGutter;
       root.style.overscrollBehavior = previousOverscroll;
-    });
+    };
   });
 
   return (

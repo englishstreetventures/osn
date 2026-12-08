@@ -2,11 +2,11 @@ import { contrastRatio } from "@cire/theme";
 import Button from "@cire/ui/button";
 import { cardClass } from "@cire/ui/card";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
-import { afterEach, describe, expect, it } from "vitest";
 
 import "../../src/styles/global.css";
+import { afterEach, describe, expect, it } from "vitest";
 
 /*
  * The chosen glass stands apart from what it sits on by 3:1 in the light theme

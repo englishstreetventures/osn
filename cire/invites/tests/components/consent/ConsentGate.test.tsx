@@ -295,7 +295,7 @@ describe("ConsentGate", () => {
     // so the gate must deny — and a grant on file must not be honoured before
     // it has been read either: the floor, not a guess, applies.
     //
-    // A render() can't observe this directly (onMount hydrates immediately), so
+    // A render() can't observe this directly (onSettled hydrates immediately), so
     // this asserts the store contract the gate depends on.
     seedConsentForTest({ pinterest: true });
     expect(isCategoryGranted("pinterest")).toBe(false);

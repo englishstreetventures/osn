@@ -1,7 +1,8 @@
 import Disclosure from "@cire/ui/disclosure";
 import { AUTO_SIZE_CAP, createAutoSize } from "@cire/ui/lib/auto-size";
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal, type JSX, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 

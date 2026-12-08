@@ -12,13 +12,13 @@ import {
   createResource,
   createSignal,
   lazy,
+  Loading as LoadingBoundary,
   on,
   onCleanup,
-  onMount,
+  onSettled,
   type ParentProps,
   type Setter,
   Show,
-  Suspense,
   untrack,
 } from "solid-js";
 
@@ -327,14 +327,14 @@ function RunSheetSeat(props: {
         <Show when={props.askedForExport}>
           <OwnerOnlyNote />
         </Show>
-        <Suspense fallback={<PanelLoading />}>
+        <LoadingBoundary fallback={<PanelLoading />}>
           <RunSheetView
             weddingId={props.weddingId}
             tier={tierOf(props.wedding)}
             callerRole={props.wedding.role}
             canEdit={false}
           />
-        </Suspense>
+        </LoadingBoundary>
         {/* A helper never reaches the co-host panel, so their way out lives here. */}
         <LeaveWedding weddingId={props.weddingId} onLeft={props.onLeft} />
       </div>
@@ -536,7 +536,7 @@ function Dashboard(props: {
     await readsSince(newest);
   }
 
-  onMount(() => {
+  onSettled(() => {
     const onVisibility = () => {
       if (document.visibilityState !== "visible") return;
       shownAt = performance.now();
@@ -544,7 +544,7 @@ function Dashboard(props: {
       recheckIfDue();
     };
     document.addEventListener("visibilitychange", onVisibility);
-    onCleanup(() => document.removeEventListener("visibilitychange", onVisibility));
+    return () => document.removeEventListener("visibilitychange", onVisibility);
   });
 
   // Whether every event can be dated decides the guest-data warning the list
@@ -552,7 +552,9 @@ function Dashboard(props: {
   // once: the warning goes as the fix lands, and comes as soon as a save
   // removes the last event of a wedding past its three years. `Date.now()`, so
   // a read already in flight, which may predate the change, is not joined.
-  onMount(() => onCleanup(onScheduleChanged(() => void recheckWeddings(Date.now()))));
+  onSettled(() => {
+    return onScheduleChanged(() => void recheckWeddings(Date.now()));
+  });
 
   // Everything below the dashboard fetches through this: the same `authFetch`,
   // plus a recheck of the list whenever the API refuses a wedding route.
@@ -600,7 +602,7 @@ function Dashboard(props: {
   // frame it is pressed rather than after a round trip. Idle, not eager: the
   // point of the split is to keep it off the path to first paint, and putting
   // it back on that path with a bare `import()` at mount would undo it.
-  onMount(() => {
+  onSettled(() => {
     const warm = () => void import("./CommandPalette");
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 4000 });
@@ -639,7 +641,7 @@ function Dashboard(props: {
     takeRemovalCode();
     setRouteSignal(parseRoute(window.location.hash));
   }
-  onMount(() => {
+  onSettled(() => {
     window.addEventListener("hashchange", onHashChange);
     // Normalise a legacy / shorthand hash (e.g. `#security`, `#guests`, or "")
     // into the canonical `#/…` form without adding a history entry.
@@ -950,7 +952,7 @@ function Dashboard(props: {
    * wedding's registry settings, which read the account as stored. The word is
    * stripped first, for the same reason the upgrade receipt is.
    */
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return;
     const outcome = readStripeConnectReturn(window.location.search);
     if (!outcome) return;
@@ -971,7 +973,7 @@ function Dashboard(props: {
    * `search` through, so leaving them would re-run this on every later
    * navigation, refresh and bookmark.
    */
-  onMount(() => {
+  onSettled(() => {
     if (typeof window === "undefined") return;
     const receipt = readUpgradeReturn(window.location.search);
     if (!receipt) return;
@@ -1114,9 +1116,9 @@ function Dashboard(props: {
   };
 
   return (
-    <AuthContext.Provider value={watchedAuth}>
-      <MembersChangedContext.Provider value={membersChanged}>
-        <TasksChangedContext.Provider value={tasksChanged}>
+    <AuthContext value={watchedAuth}>
+      <MembersChangedContext value={membersChanged}>
+        <TasksChangedContext value={tasksChanged}>
           {/* The top bar and the page under it share one `--chrome-h` (global.css,
               §The stuck stack): `contents`, so the wrapper adds no box and the bar
               still sticks to the page. */}
@@ -1138,7 +1140,7 @@ function Dashboard(props: {
           spinner where an overlay is about to be is worse than the overlay
           arriving a frame later. */}
             <Show when={paletteSummoned()}>
-              <Suspense>
+              <LoadingBoundary>
                 <CommandPalette
                   open={paletteOpen()}
                   onOpenChange={setPalette}
@@ -1150,7 +1152,7 @@ function Dashboard(props: {
                   onSecurity={() => selectView("security")}
                   onSignOut={() => void signOut()}
                 />
-              </Suspense>
+              </LoadingBoundary>
             </Show>
 
             {/* `@container/page` is the outermost query context for the views that sit
@@ -1163,7 +1165,7 @@ function Dashboard(props: {
               </Show>
 
               <Show when={view() === "remove-data"}>
-                <Suspense fallback={<PanelLoading />}>
+                <LoadingBoundary fallback={<PanelLoading />}>
                   <RemoveCireData
                     code={takeArrivedCode()}
                     canOpen={(weddingId) => weddings()?.some((w) => w.id === weddingId) ?? false}
@@ -1175,7 +1177,7 @@ function Dashboard(props: {
                     onCancel={backToList}
                     onDone={props.onRemoved}
                   />
-                </Suspense>
+                </LoadingBoundary>
               </Show>
 
               <Show when={view() === "weddings"}>
@@ -1252,9 +1254,9 @@ function Dashboard(props: {
               </Show>
             </main>
           </div>
-        </TasksChangedContext.Provider>
-      </MembersChangedContext.Provider>
-    </AuthContext.Provider>
+        </TasksChangedContext>
+      </MembersChangedContext>
+    </AuthContext>
   );
 }
 
@@ -1266,10 +1268,14 @@ export default function OrganiserApp() {
   // The inline boot script already put the right theme on `data-theme` before
   // first paint; this takes over from it, so a host who follows their system
   // theme sees the portal change with it rather than at the next reload.
-  onMount(() => onCleanup(initTheme()));
+  onSettled(() => {
+    return initTheme();
+  });
   // Back after sign-out must not bring the signed-in page back from the
   // back/forward cache; see `lib/bfcache.ts`.
-  onMount(() => onCleanup(reloadOnRestore()));
+  onSettled(() => {
+    return reloadOnRestore();
+  });
   // Once the person has removed their Cire data, their sessions are gone: the
   // dashboard, which would ask the API again and be sent to sign in, gives way
   // to the page that says so.
