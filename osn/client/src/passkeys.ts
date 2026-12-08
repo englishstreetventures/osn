@@ -1,11 +1,3 @@
-/**
- * Passkey management client. Drives Settings → Passkeys: list the
- * account's credentials, rename the user-editable label, or delete one.
- * `rename` and `delete` require a fresh step-up token — by default only a
- * passkey step-up, unless the server's config admits more; the caller
- * threads it through from the step-up ceremony.
- */
-
 import { OsnApiError } from "./api-error";
 import { reach, readJson, responseError } from "./auth-fetch";
 import type { AuthFetch } from "./runtime";
@@ -130,9 +122,6 @@ export function createPasskeysClient(config: PasskeysClientConfig): PasskeysClie
           step_up_token: input.stepUpToken,
         }),
       });
-      // No shape check on the 2xx body: the options are forwarded
-      // exactly as the server sent them, and the browser is the thing that
-      // rejects malformed ones.
       return readJson<PublicKeyCredentialCreationOptionsJSON>(PasskeysError, res);
     },
     registerComplete: async (input) => {

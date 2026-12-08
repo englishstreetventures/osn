@@ -1,16 +1,3 @@
-/**
- * Email account recovery through the emailed link, over the routes: what the
- * link can and cannot do, and that an address with no account answers exactly
- * as one with.
- *
- * Each case is a refusal the recovery flow must make: a `GET` never approves,
- * wrong secrets and wrong picks are counted against the account, the device
- * that confirms gets no session, only the tab holding the claim secret gets
- * one — and only the restricted recovery session — and the limits hold
- * without letting a stranger spend the owner's. The happy path end to end is
- * the E2E flow `musubi-recovery`.
- */
-
 import { Database } from "bun:sqlite";
 
 import { accounts, securityEvents, sessions } from "@osn/db/schema";
@@ -66,18 +53,14 @@ afterEach(() => {
 const WRONG_SECRET = "0".repeat(64);
 const MINUTE = 60_000;
 
-/** A client address of its own: each per-address limit is keyed on it. */
 const from = (n: number): Record<string, string> => ({ "x-forwarded-for": `198.51.100.${n}` });
 
-/** A route app, a service and the raw database over one layer. */
 function harness(overrides: Partial<AuthConfig> = {}, emailLayer?: Layer.Layer<EmailService>) {
   const sqlite = new Database(":memory:");
   applySchema(sqlite);
   const db = drizzle({ client: sqlite });
   const mail = makeLogEmailLive();
   const layer = Layer.merge(Layer.succeed(Db, { db }), emailLayer ?? mail.layer);
-  // One set of ceremony stores for the routes and the service, so a request
-  // the routes opened is the one the service reads.
   const merged = { ...config, ceremonyStores: createDefaultCeremonyStores(), ...overrides };
   const app = createAuthRoutes(merged, layer);
   const auth = createAuthService(merged);
@@ -93,7 +76,6 @@ function harness(overrides: Partial<AuthConfig> = {}, emailLayer?: Layer.Layer<E
 
 type Harness = ReturnType<typeof harness>;
 
-/** A begun recovery for `email` from address `n`, and the link mailed for it. */
 async function begun(h: Harness, email: string, n: number) {
   const before = recoveryLinksTo(h.recorded(), email);
   const { res, body } = await beginRecoveryThroughRoutes(h.app, email, from(n));
@@ -107,12 +89,10 @@ async function begun(h: Harness, email: string, n: number) {
 const confirm = (h: Harness, requestId: string, linkSecret: string, pick: string, n = 50) =>
   confirmThroughRoutes(h.app, requestId, linkSecret, pick, from(n));
 
-/** A typed number that is not `right`. */
 function wrongNumber(right: string): string {
   return right === "00" ? "01" : "00";
 }
 
-/** A poll's body with its number reduced to its shape, as two requests draw different numbers. */
 function pollShape(body: unknown): unknown {
   const { pairingCode, ...rest } = body as { pairingCode?: unknown };
   if (pairingCode === undefined) return rest;
@@ -262,7 +242,6 @@ describe("the limits on recovery mail", () => {
     await h.seed("rl-owner@example.com", "rlowner");
     const owner = "rl-owner@example.com";
 
-    // One address uses up its allowance...
     const theirs = [];
     for (let i = 0; i < RECOVERY_LINKS_PER_ADDRESS_MAX; i++) theirs.push(await begun(h, owner, 1));
     const fourth = await beginRecoveryThroughRoutes(h.app, owner, from(1));
@@ -275,7 +254,6 @@ describe("the limits on recovery mail", () => {
     ]);
     expect(recoveryLinksTo(h.recorded(), owner)).toBe(RECOVERY_LINKS_PER_ADDRESS_MAX);
 
-    // ...and, from other addresses, the account's Resends for the day.
     for (let i = 0; i < RECOVERY_RESENDS_PER_ACCOUNT_MAX; i++) {
       const r = theirs[i % theirs.length]!;
       const res = await recoveryResendThroughRoutes(
@@ -297,7 +275,6 @@ describe("the limits on recovery mail", () => {
     const mailed = RECOVERY_LINKS_PER_ADDRESS_MAX + RECOVERY_RESENDS_PER_ACCOUNT_MAX;
     expect(recoveryLinksTo(h.recorded(), owner)).toBe(mailed);
 
-    // A begin from another address still gets its link.
     await begun(h, owner, 2);
     expect(recoveryLinksTo(h.recorded(), owner)).toBe(mailed + 1);
   });
@@ -323,7 +300,6 @@ describe("the limits on recovery mail", () => {
     expect(Object.keys(over.body).toSorted()).toEqual(Object.keys(nobody.body).toSorted());
     expect(recoveryLinksTo(h.recorded(), owner)).toBe(RECOVERY_LINKS_PER_ACCOUNT_CEILING);
 
-    // Another account's mail is its own.
     await begun(h, "rl-other@example.com", fresh);
   });
 });
@@ -339,7 +315,6 @@ describe("the account lockout", () => {
       const res = await confirm(h, stranger.requestId, WRONG_SECRET, stranger.pairingCode, 2);
       expect(await res.json()).toEqual({ status: "expired" });
     }
-    // Five wrong secrets ended the stranger's request...
     const late = await confirm(
       h,
       stranger.requestId,
@@ -349,7 +324,6 @@ describe("the account lockout", () => {
     );
     expect(await late.json()).toEqual({ status: "expired" });
 
-    // ...and nothing else: the owner's request confirms and completes.
     const right = await confirm(h, owner.requestId, owner.link.linkSecret, owner.pairingCode, 1);
     expect(await right.json()).toEqual({ status: "confirmed" });
     const done = await recoveryStatusThroughRoutes(
@@ -365,7 +339,6 @@ describe("the account lockout", () => {
   it("five wrong typed numbers lock the account: a right number is refused, nothing more is mailed", async () => {
     const h = harness();
     const profile = await h.seed("rl-lock@example.com", "rllock");
-    // Seven requests, each mailed from an address of its own, before any strike.
     const requests = [];
     for (let n = 1; n <= 7; n++) requests.push(await begun(h, "rl-lock@example.com", n));
     const [a, b, c, d, e, held, extra] = requests as [
@@ -387,7 +360,6 @@ describe("the account lockout", () => {
         30 + i,
       );
       expect(await res.json()).toEqual({ status: "expired" });
-      // A wrong number ends its request at once.
       const after = await confirm(h, r.requestId, r.link.linkSecret, r.pairingCode, 30 + i);
       expect(await after.json()).toEqual({ status: "expired" });
     }
@@ -395,8 +367,6 @@ describe("the account lockout", () => {
 
     const right = await confirm(h, held.requestId, held.link.linkSecret, held.pairingCode);
     expect(await right.json()).toEqual({ status: "expired" });
-    // The refused number ends the request; the tab reads it as one nobody
-    // acted on, and gets no session.
     const polled = await recoveryStatusThroughRoutes(
       h.app,
       held.requestId,
@@ -410,7 +380,6 @@ describe("the account lockout", () => {
     expect(after.res.status).toBe(202);
     expect(recoveryLinksTo(h.recorded(), "rl-lock@example.com")).toBe(7);
 
-    // One more wrong number past the threshold writes no second row.
     await confirm(h, extra.requestId, extra.link.linkSecret, wrongNumber(extra.pairingCode));
     expect(await h.events(profile.accountId)).toEqual(["recovery_otp_lockout"]);
   });
@@ -442,7 +411,6 @@ describe("the account lockout", () => {
       from(1),
     );
     expect(await unknown.json()).toEqual({ status: "expired" });
-    // The read spent nothing.
     const right = await confirm(h, r.requestId, r.link.linkSecret, r.pairingCode);
     expect(await right.json()).toEqual({ status: "confirmed" });
   });
@@ -454,7 +422,6 @@ describe("the account lockout", () => {
       const r = await begun(h, "rl-decline@example.com", n);
       const res = await confirm(h, r.requestId, r.link.linkSecret, "none", n);
       expect(await res.json()).toEqual({ status: "declined" });
-      // The same decline sent again is answered the same, and recorded once.
       const again = await confirm(h, r.requestId, r.link.linkSecret, "none", n);
       expect(await again.json()).toEqual({ status: "declined" });
       const polled = await recoveryStatusThroughRoutes(h.app, r.requestId, r.claimSecret, from(n));
@@ -613,8 +580,6 @@ describe("a poll whose finish fails after the claim", () => {
     const r = await begun(h, "rl-fault@example.com", 1);
     await confirm(h, r.requestId, r.link.linkSecret, r.pairingCode, 9);
 
-    // The wipe, the audit row and the cooldown commit; the session's insert
-    // fails, as a database fault would.
     h.sqlite.run(`
       CREATE TRIGGER refuse_sessions BEFORE INSERT ON sessions
       BEGIN SELECT RAISE(ABORT, 'CHECK constraint failed: sessions'); END;
@@ -629,7 +594,6 @@ describe("a poll whose finish fails after the claim", () => {
       .where(eq(accounts.id, profile.accountId));
     expect(committed!.lastRecoveredAt).not.toBeNull();
 
-    // The next poll is the same recovery, not a second one the cooldown refuses.
     const done = await recoveryStatusThroughRoutes(h.app, r.requestId, r.claimSecret, from(1));
     expect(done.status).toBe(201);
     expect(done.headers.getSetCookie().some((c) => c.startsWith("osn_session="))).toBe(true);
@@ -644,7 +608,6 @@ describe("a poll whose finish fails after the claim", () => {
       .where(eq(accounts.id, profile.accountId));
     expect(after!.lastRecoveredAt).toBe(committed!.lastRecoveredAt);
 
-    // Delivered once: the request is spent.
     const again = await recoveryStatusThroughRoutes(h.app, r.requestId, r.claimSecret, from(1));
     expect(again.headers.getSetCookie()).toEqual([]);
     expect(await again.json()).toEqual({ status: "expired" });
@@ -664,7 +627,6 @@ describe("a poll whose finish fails after the claim", () => {
     expect(failed.status).toBe(500);
     h.sqlite.run("DROP TRIGGER refuse_sessions");
 
-    // Another recovery lands before the retry, as a recovery code's does.
     h.sqlite.run("UPDATE accounts SET last_recovered_at = last_recovered_at + 60 WHERE id = ?", [
       profile.accountId,
     ]);
@@ -679,7 +641,6 @@ describe("a poll whose finish fails after the claim", () => {
 });
 
 describe("a request belongs to its own flow", () => {
-  /** What a status route answers for an id of the other flow: its params pattern refuses it. */
   const REQUEST_ID_REFUSED = { type: "validation", on: "params", property: "/requestId" };
 
   it("a recovery request polled as a sign-up, and a sign-up polled as a recovery, are unknown", async () => {
@@ -693,8 +654,6 @@ describe("a request belongs to its own flow", () => {
     );
     const signUpLink = latestLinkTo(h.recorded(), "rl-signup@example.com")!;
 
-    // Both confirmed. The route's id pattern refuses each first; the service
-    // calls below pin the flow check itself.
     await confirm(h, recovery.requestId, recovery.link.linkSecret, recovery.pairingCode, 1);
     await confirm(h, signUp.requestId, signUpLink.linkSecret, signUp.pairingCode, 2);
 
@@ -728,7 +687,6 @@ describe("a request belongs to its own flow", () => {
     expect(await asRecovery.json()).toMatchObject(REQUEST_ID_REFUSED);
     expect(asRecovery.headers.getSetCookie()).toEqual([]);
 
-    // Neither poll spent the other flow's request: each finishes its own.
     const mine = await recoveryStatusThroughRoutes(
       h.app,
       recovery.requestId,
@@ -792,8 +750,6 @@ describe("completion", () => {
 
   it(
     "answers begin without waiting for the send, and the send still lands",
-    // Shorter than the send's own 10-second timeout, so an awaited send fails
-    // here rather than passing slowly.
     { timeout: 4000 },
     async () => {
       let release!: () => void;
@@ -811,8 +767,6 @@ describe("completion", () => {
       const h = harness({}, hanging);
       await h.seed("rl-hang@example.com", "rlhang");
 
-      // The request's background work is collected rather than awaited, so
-      // the answer cannot wait on the held send.
       const pending: Promise<unknown>[] = [];
       const res = await withBackgroundSink(
         {
@@ -841,11 +795,6 @@ describe("completion", () => {
   );
 });
 
-/**
- * The tab that began is answered alike whatever the link's reader does: a
- * real account's request its reader declined or mistyped reads as an unknown
- * address's, which is never mailed, until both expire.
- */
 describe("a request its reader ended", () => {
   const scenario = async (act: "decline" | "wrong number") => {
     vi.useFakeTimers({ toFake: ["Date"] });
@@ -909,7 +858,6 @@ describe("a request its reader ended", () => {
     expect(soon.known.poll.body).toEqual({ status: "pending", pairingCode: "two digits" });
     expect(soon.known.resend.body).toEqual({ status: "sent" });
     expect(after.known.poll.body).toEqual({ status: "expired" });
-    // Nothing went out after the reader acted.
     expect(h.recorded().length).toBe(mailed);
   };
 
@@ -934,12 +882,10 @@ describe("the per-address allowance on IPv6", () => {
     }
     expect(recoveryLinksTo(h.recorded(), owner)).toBe(RECOVERY_LINKS_PER_ADDRESS_MAX);
 
-    // Another address in the same /64 gets no new allowance.
     const rotated = await beginRecoveryThroughRoutes(h.app, owner, v6("2001:db8:1:1:ffff::9"));
     expect(rotated.res.status).toBe(202);
     expect(recoveryLinksTo(h.recorded(), owner)).toBe(RECOVERY_LINKS_PER_ADDRESS_MAX);
 
-    // Another /64 has its own.
     await beginRecoveryThroughRoutes(h.app, owner, v6("2001:db8:1:2::1"));
     expect(recoveryLinksTo(h.recorded(), owner)).toBe(RECOVERY_LINKS_PER_ADDRESS_MAX + 1);
   });

@@ -40,11 +40,6 @@ export interface ChangeEmailFormProps {
 
 type Phase = "enter_email" | "check_email" | "step_up" | "finishing" | "done";
 
-/**
- * Seconds before Resend unlocks. A mailbox gets three resent links a day
- * (`osn/api/src/services/auth/constants.ts`); at the 30-second default a
- * person would spend them in under two minutes.
- */
 const RESEND_WAIT_SECONDS = 120;
 
 const LIMIT_LINE =
@@ -55,7 +50,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
   const [phase, setPhase] = createSignal<Phase>("enter_email");
   const [newEmail, setNewEmail] = createSignal("");
   const [busy, setBusy] = createSignal(false);
-  // The address phase's line sits under its field, tied to it.
   const [error, setError] = createSignal<FieldError | null>(null);
   const errorId = createUniqueId();
   const [request, setRequest] = createSignal<EmailChangeRequest | null>(null);
@@ -64,7 +58,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
   const linkPoll = createLinkPoll(pollLink);
 
-  /** A new request to the address typed, with its own number, and the wait on it. */
   async function sendLink() {
     const begun = await props.accountClient.changeEmailBegin({ newEmail: newEmail() });
     setRequest(begun);
@@ -88,7 +81,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     }
   }
 
-  /** One poll: still waiting, gone, or confirmed — then on to the step-up. */
   async function pollLink(): Promise<LinkPollStep> {
     const current = request();
     if (!current) return "stop";
@@ -109,11 +101,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     return "stop";
   }
 
-  /**
-   * Resend in the waiting view. A live request gets another link of its own;
-   * an expired one is replaced by a new request, with a new number. A
-   * rejection is how the view learns that no new link went.
-   */
   async function resendLink() {
     const current = request();
     if (!current) return;
@@ -154,7 +141,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     throw new Error("The link expired");
   }
 
-  /** Back to the address, kept. The request is left to expire. */
   function changeAddress() {
     linkPoll.stop();
     setRequest(null);
@@ -180,8 +166,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       setPhase("done");
       props.onChanged?.(result.email);
     } catch (e) {
-      // Back to the wait: the poll says whether the request can still be
-      // completed (a step-up again) or is spent (a new link).
       setLinkError(describeAuthError(e));
       setLinkStatus("error");
       setPhase("check_email");
@@ -191,7 +175,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
     }
   }
 
-  /** The address phase's error line, under its field. */
   const errorLine = () => (
     <Show when={error()}>
       {(line) => (
@@ -201,12 +184,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
       )}
     </Show>
   );
-  /** Puts focus on a line once it is in the document. */
   const takeFocus = (line: HTMLElement) => queueMicrotask(() => line.focus());
-  /**
-   * For the address field: its id, the field's own description, then the
-   * line, and a mark on a refused input.
-   */
   const tie = (field: FieldControlProps) => ({
     id: field.id,
     "aria-describedby": describedBy(field["aria-describedby"], error() && errorId),
@@ -239,8 +217,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         </Button>
       </Show>
 
-      {/* Mounted inside the panel that is already open, so the view's heading
-          keeps the focus it takes. */}
       <Show when={phase() === "check_email"}>
         <CheckEmailView
           purpose="email-change"
@@ -265,9 +241,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
         />
       </Show>
 
-      {/* The sheet's close leaves focus nowhere: the wait's heading that
-          opened it is gone. Each line takes focus as it appears, so focus
-          never falls to the page and a screen reader reads where things are. */}
       <Show when={phase() === "finishing"}>
         <p
           ref={takeFocus}
@@ -284,8 +257,6 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
           tabindex="-1"
           class="text-ui-sm leading-ui-snug text-ui-ink-secondary focus:outline-none"
         >
-          {/* The address as the wait draws it: full ink, broken anywhere,
-              never translated. */}
           Your email is now{" "}
           <strong class="text-ui-ink font-medium wrap-anywhere" translate="no">
             {newEmail()}

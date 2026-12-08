@@ -1,14 +1,3 @@
-/**
- * The display-name bound `@osn/client` exports against the one osn-api
- * declares on every route that takes a display name, as
- * `shared/openapi/osn.json` (regenerated from the routes, CI failing on any
- * difference) states it. A form that holds a name to the client's number
- * then never sends one the route refuses, nor stops one it would take.
- *
- * Reads a file outside the package, so it runs as the `repo` project
- * (`test:repo`), which turbo reruns when the spec changes.
- */
-
 import { describe, expect, it } from "vitest";
 
 import openapi from "../../../shared/openapi/osn.json";

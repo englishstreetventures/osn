@@ -18,19 +18,10 @@ import {
   graphRequestSummary,
 } from "./response-schemas";
 
-// ---------------------------------------------------------------------------
-// Rate limiter — per-user fixed window (write operations only). The budget is
-// `OSN_RATE_LIMITS.graphWrite`; a deployed Worker passes a native binding.
-// ---------------------------------------------------------------------------
-
 /** Default in-memory graph rate limiter, single process only. */
 export function createDefaultGraphRateLimiter(): RateLimiterBackend {
   return memoryLimiter(OSN_RATE_LIMITS.graphWrite);
 }
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function extractToken(authorization: string | undefined): string | null {
   if (!authorization) return null;
@@ -38,22 +29,17 @@ function extractToken(authorization: string | undefined): string | null {
   return match ? match[1] : null;
 }
 
-// Expose only tagged GraphError / NotFoundError messages; swallow DB internals.
-// Only a typed failure reaches the tag check — see `makeSafeError`.
 const safeError = makeSafeError(["GraphError", "NotFoundError"]);
 
-// TypeBox schema for validated handle params
 const HandleParam = t.Object({
   handle: t.String({ minLength: 1, maxLength: 30, pattern: "^[a-z0-9_]+$" }),
 });
 
-// TypeBox schema for paginated list queries
 const PaginationQuery = t.Object({
   limit: t.Optional(t.String()),
   offset: t.Optional(t.String()),
 });
 
-// Shared projection for profile fields in list responses (displayName typed as nullable)
 function profileProjection(u: Profile) {
   return {
     id: u.id,
@@ -62,7 +48,6 @@ function profileProjection(u: Profile) {
   };
 }
 
-// Parse pagination query params
 function parsePagination(query: { limit?: string; offset?: string }) {
   const limit = query.limit !== undefined ? parseInt(query.limit, 10) : undefined;
   const offset = query.offset !== undefined ? parseInt(query.offset, 10) : undefined;
@@ -75,18 +60,10 @@ function parsePagination(query: { limit?: string; offset?: string }) {
 export function createGraphRoutes(
   authConfig: AuthConfig,
   dbLayer: Layer.Layer<Db> = DbLive,
-  /** See `createAuthRoutes` — same semantics. */
   loggerLayer: Layer.Layer<never> = Layer.empty,
-  /**
-   * Rate limiter backend for graph write operations (connections / blocks
-   * mutations, keyed by user ID). Default is a fresh in-memory limiter;
-   * a deployed Worker supplies one that every isolate shares.
-   */
   rateLimiter: RateLimiterBackend = createDefaultGraphRateLimiter(),
-  /** Shared application runtime (see `createAuthRoutes`). */
   runtime?: AppRuntime,
 ) {
-  // Fail-fast: validate the injected rate limiter at construction time.
   if (typeof rateLimiter?.check !== "function") {
     throw new Error("Graph rateLimiter must have a check() method");
   }
@@ -96,7 +73,6 @@ export function createGraphRoutes(
 
   const { run } = makeAppRunner(runtime, Layer.merge(dbLayer, loggerLayer));
 
-  // Verify token and return caller claims, or set 401
   async function requireAuth(
     authorization: string | undefined,
     set: { status?: number | string },
@@ -114,8 +90,6 @@ export function createGraphRoutes(
     }
   }
 
-  // Enforce rate limit; set 429 on breach.
-  // Fail-closed: if the backend rejects, treat as rate-limited.
   async function requireRateLimit(
     profileId: string,
     set: { status?: number | string },
@@ -133,7 +107,6 @@ export function createGraphRoutes(
     return true;
   }
 
-  // Resolve a handle to a full profile row, or set 404
   async function resolveHandle(
     handle: string,
     set: { status?: number | string },
@@ -151,416 +124,345 @@ export function createGraphRoutes(
     }
   }
 
-  return (
-    new Elysia({ prefix: "/graph" })
-      // -------------------------------------------------------------------------
-      // Connections
-      // -------------------------------------------------------------------------
-      .post(
-        "/connections/:handle",
-        async ({ params, headers, set }) => {
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          if (!(await requireRateLimit(caller.profileId, set)))
-            return { error: "Too many requests" };
+  return new Elysia({ prefix: "/graph" })
+    .post(
+      "/connections/:handle",
+      async ({ params, headers, set }) => {
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        if (!(await requireRateLimit(caller.profileId, set))) return { error: "Too many requests" };
 
+        const target = await resolveHandle(params.handle, set);
+        if (!target) return { error: "Profile not found" };
+
+        try {
+          await run(graph.sendConnectionRequest(caller.profileId, target.id));
+          set.status = 201;
+          return { ok: true };
+        } catch (e) {
+          set.status = 400;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        params: HandleParam,
+        response: {
+          201: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "sendConnectionRequest", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .patch(
+      "/connections/:handle",
+      async ({ params, body, headers, set }) => {
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        if (!(await requireRateLimit(caller.profileId, set))) return { error: "Too many requests" };
+
+        const requester = await resolveHandle(params.handle, set);
+        if (!requester) return { error: "Profile not found" };
+
+        try {
+          if (body.action === "accept") {
+            await run(graph.acceptConnection(caller.profileId, requester.id));
+          } else {
+            await run(graph.rejectConnection(caller.profileId, requester.id));
+          }
+          return { ok: true };
+        } catch (e) {
+          set.status = 400;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        params: HandleParam,
+        body: t.Object({ action: t.Union([t.Literal("accept"), t.Literal("reject")]) }),
+        response: {
+          200: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "respondToConnectionRequest", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .delete(
+      "/connections/:handle",
+      async ({ params, headers, set }) => {
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        if (!(await requireRateLimit(caller.profileId, set))) return { error: "Too many requests" };
+
+        const other = await resolveHandle(params.handle, set);
+        if (!other) return { error: "Profile not found" };
+
+        try {
+          await run(graph.removeConnection(caller.profileId, other.id));
+          return { ok: true };
+        } catch (e) {
+          set.status = 400;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        params: HandleParam,
+        response: {
+          200: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "removeConnection", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .get(
+      "/connections",
+      async ({ query, headers, set }) => {
+        set.headers["cache-control"] = "private, no-store";
+
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        try {
+          const list = await run(graph.listConnections(caller.profileId, parsePagination(query)));
+          return {
+            connections: list.map((c) =>
+              Object.assign({}, profileProjection(c.profile), {
+                connectedAt: c.connectedAt.toISOString(),
+              }),
+            ),
+          };
+        } catch (e) {
+          set.status = 500;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ connections: t.Array(graphConnectionSummary) }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listConnections", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .get(
+      "/connections/pending",
+      async ({ query, headers, set }) => {
+        set.headers["cache-control"] = "private, no-store";
+
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        try {
+          const list = await run(
+            graph.listPendingRequests(caller.profileId, parsePagination(query)),
+          );
+          return {
+            pending: list.map((r) =>
+              Object.assign({}, profileProjection(r.profile), {
+                requestedAt: r.requestedAt.toISOString(),
+              }),
+            ),
+          };
+        } catch (e) {
+          set.status = 500;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ pending: t.Array(graphRequestSummary) }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listPendingConnectionRequests", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .get(
+      "/connections/sent",
+      async ({ query, headers, set }) => {
+        set.headers["cache-control"] = "private, no-store";
+
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        try {
+          const list = await run(
+            graph.listOutgoingRequests(caller.profileId, parsePagination(query)),
+          );
+          return {
+            sent: list.map((r) =>
+              Object.assign({}, profileProjection(r.profile), {
+                requestedAt: r.requestedAt.toISOString(),
+              }),
+            ),
+          };
+        } catch (e) {
+          set.status = 500;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ sent: t.Array(graphRequestSummary) }),
+          401: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "listSentConnectionRequests", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .get(
+      "/connections/:handle",
+      async ({ params, headers, set }) => {
+        set.headers["cache-control"] = "private, no-store";
+
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        try {
           const target = await resolveHandle(params.handle, set);
           if (!target) return { error: "Profile not found" };
+          const status = await run(graph.getConnectionStatus(caller.profileId, target.id));
+          return { status };
+        } catch (e) {
+          set.status = 500;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        params: HandleParam,
+        response: {
+          200: t.Object({ status: graphConnectionStatus }),
+          401: errorResponse,
+          404: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getConnectionStatus", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .post(
+      "/blocks/:handle",
+      async ({ params, headers, set }) => {
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        if (!(await requireRateLimit(caller.profileId, set))) return { error: "Too many requests" };
 
-          try {
-            await run(graph.sendConnectionRequest(caller.profileId, target.id));
-            set.status = 201;
-            return { ok: true };
-          } catch (e) {
-            set.status = 400;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          params: HandleParam,
-          response: {
-            // 201 rather than 200: a request row now exists, and the sender
-            // sees it in `/connections/sent`.
-            201: okResponse,
-            // Every refusal the service raises — already connected, request
-            // already pending, blocked in either direction, self-connect —
-            // arrives here through `safeError`, which keeps a tagged
-            // `GraphError` message and swallows anything else.
-            400: errorResponse,
-            401: errorResponse,
-            // No profile with that handle. Note the block cases do NOT land
-            // here: a blocked target still resolves, and the refusal is a 400.
-            404: errorResponse,
-            429: errorResponse,
-            // Only from `resolveHandle`'s catch — the mutation's own failures
-            // are already 400s.
-            500: errorResponse,
-          },
-          detail: { operationId: "sendConnectionRequest", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .patch(
-        "/connections/:handle",
-        async ({ params, body, headers, set }) => {
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          if (!(await requireRateLimit(caller.profileId, set)))
-            return { error: "Too many requests" };
+        const blocked = await resolveHandle(params.handle, set);
+        if (!blocked) return { error: "Profile not found" };
 
-          const requester = await resolveHandle(params.handle, set);
-          if (!requester) return { error: "Profile not found" };
+        try {
+          await run(graph.blockProfile(caller.profileId, blocked.id));
+          set.status = 201;
+          return { ok: true };
+        } catch (e) {
+          set.status = 400;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        params: HandleParam,
+        response: {
+          201: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "blockProfile", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .delete(
+      "/blocks/:handle",
+      async ({ params, headers, set }) => {
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        if (!(await requireRateLimit(caller.profileId, set))) return { error: "Too many requests" };
 
-          try {
-            if (body.action === "accept") {
-              await run(graph.acceptConnection(caller.profileId, requester.id));
-            } else {
-              await run(graph.rejectConnection(caller.profileId, requester.id));
-            }
-            return { ok: true };
-          } catch (e) {
-            set.status = 400;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          params: HandleParam,
-          body: t.Object({ action: t.Union([t.Literal("accept"), t.Literal("reject")]) }),
-          response: {
-            // Accept and reject both answer `{ ok: true }` — the caller
-            // already knows which it asked for, and neither leaves anything
-            // to report.
-            200: okResponse,
-            // Includes "there was no pending request from that profile",
-            // which is what a double-accept looks like.
-            400: errorResponse,
-            401: errorResponse,
-            404: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "respondToConnectionRequest", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .delete(
-        "/connections/:handle",
-        async ({ params, headers, set }) => {
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          if (!(await requireRateLimit(caller.profileId, set)))
-            return { error: "Too many requests" };
+        const blocked = await resolveHandle(params.handle, set);
+        if (!blocked) return { error: "Profile not found" };
 
-          const other = await resolveHandle(params.handle, set);
-          if (!other) return { error: "Profile not found" };
+        try {
+          await run(graph.unblockProfile(caller.profileId, blocked.id));
+          return { ok: true };
+        } catch (e) {
+          set.status = 400;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        params: HandleParam,
+        response: {
+          200: okResponse,
+          400: errorResponse,
+          401: errorResponse,
+          404: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "unblockProfile", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .get(
+      "/blocks",
+      async ({ query, headers, set }) => {
+        set.headers["cache-control"] = "private, no-store";
 
-          try {
-            await run(graph.removeConnection(caller.profileId, other.id));
-            return { ok: true };
-          } catch (e) {
-            set.status = 400;
-            return { error: safeError(e) };
-          }
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        try {
+          const list = await run(graph.listBlocks(caller.profileId, parsePagination(query)));
+          return { blocks: list.map(profileProjection) };
+        } catch (e) {
+          set.status = 500;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        query: PaginationQuery,
+        response: {
+          200: t.Object({ blocks: t.Array(graphProfileSummary) }),
+          401: errorResponse,
+          500: errorResponse,
         },
-        {
-          params: HandleParam,
-          response: {
-            // Removal is symmetric — it deletes the edge, not the caller's
-            // half of it, so the other profile loses the connection too.
-            200: okResponse,
-            // "Not connected" is a 400, not a 404: the profile exists, the
-            // edge doesn't.
-            400: errorResponse,
-            401: errorResponse,
-            404: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "removeConnection", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .get(
-        "/connections",
-        async ({ query, headers, set }) => {
-          // Per-user connection list — never cached or stored.
-          set.headers["cache-control"] = "private, no-store";
+        detail: { operationId: "listBlocks", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .get(
+      "/is-blocked/:handle",
+      async ({ params, headers, set }) => {
+        set.headers["cache-control"] = "private, no-store";
 
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          try {
-            const list = await run(graph.listConnections(caller.profileId, parsePagination(query)));
-            return {
-              connections: list.map((c) =>
-                Object.assign({}, profileProjection(c.profile), {
-                  connectedAt: c.connectedAt.toISOString(),
-                }),
-              ),
-            };
-          } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
-          }
+        const caller = await requireAuth(headers.authorization, set);
+        if (!caller) return { error: "Unauthorized" };
+        try {
+          const target = await resolveHandle(params.handle, set);
+          if (!target) return { error: "Profile not found" };
+          const blocked = await run(graph.isBlocked(caller.profileId, target.id));
+          return { blocked };
+        } catch (e) {
+          set.status = 500;
+          return { error: safeError(e) };
+        }
+      },
+      {
+        params: HandleParam,
+        response: {
+          200: t.Object({ blocked: t.Boolean() }),
+          401: errorResponse,
+          404: errorResponse,
+          500: errorResponse,
         },
-        {
-          query: PaginationQuery,
-          response: {
-            200: t.Object({ connections: t.Array(graphConnectionSummary) }),
-            // Reads aren't rate limited and take no handle, so this route
-            // cannot 404 or 429 — the only two failures are "no token" and
-            // "the query blew up".
-            401: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "listConnections", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .get(
-        "/connections/pending",
-        async ({ query, headers, set }) => {
-          // Per-user pending-request list — never cached or stored.
-          set.headers["cache-control"] = "private, no-store";
-
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          try {
-            const list = await run(
-              graph.listPendingRequests(caller.profileId, parsePagination(query)),
-            );
-            return {
-              pending: list.map((r) =>
-                Object.assign({}, profileProjection(r.profile), {
-                  requestedAt: r.requestedAt.toISOString(),
-                }),
-              ),
-            };
-          } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          query: PaginationQuery,
-          response: {
-            // Requests waiting on the caller to accept or reject.
-            200: t.Object({ pending: t.Array(graphRequestSummary) }),
-            401: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "listPendingConnectionRequests", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .get(
-        "/connections/sent",
-        async ({ query, headers, set }) => {
-          // Per-user sent-request list — never cached or stored.
-          set.headers["cache-control"] = "private, no-store";
-
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          try {
-            const list = await run(
-              graph.listOutgoingRequests(caller.profileId, parsePagination(query)),
-            );
-            return {
-              sent: list.map((r) =>
-                Object.assign({}, profileProjection(r.profile), {
-                  requestedAt: r.requestedAt.toISOString(),
-                }),
-              ),
-            };
-          } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          query: PaginationQuery,
-          response: {
-            // The mirror of `pending` — requests the caller sent and nobody
-            // has answered yet. Same row shape, different direction.
-            200: t.Object({ sent: t.Array(graphRequestSummary) }),
-            401: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "listSentConnectionRequests", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .get(
-        "/connections/:handle",
-        async ({ params, headers, set }) => {
-          // Per-user connection status — never cached or stored.
-          set.headers["cache-control"] = "private, no-store";
-
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          try {
-            const target = await resolveHandle(params.handle, set);
-            if (!target) return { error: "Profile not found" };
-            const status = await run(graph.getConnectionStatus(caller.profileId, target.id));
-            return { status };
-          } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          params: HandleParam,
-          response: {
-            // Directional: `pending_sent` and `pending_received` are the same
-            // row read from opposite ends, so a client can label the button
-            // "Cancel" or "Accept" without a second call.
-            200: t.Object({ status: graphConnectionStatus }),
-            401: errorResponse,
-            404: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "getConnectionStatus", security: [{ bearerAuth: [] }] },
-        },
-      )
-      // -------------------------------------------------------------------------
-      // Blocks
-      // -------------------------------------------------------------------------
-      .post(
-        "/blocks/:handle",
-        async ({ params, headers, set }) => {
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          if (!(await requireRateLimit(caller.profileId, set)))
-            return { error: "Too many requests" };
-
-          const blocked = await resolveHandle(params.handle, set);
-          if (!blocked) return { error: "Profile not found" };
-
-          try {
-            await run(graph.blockProfile(caller.profileId, blocked.id));
-            set.status = 201;
-            return { ok: true };
-          } catch (e) {
-            set.status = 400;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          params: HandleParam,
-          response: {
-            // 201 for the same reason as a connection request: a block row now
-            // exists. Blocking also tears down any connection or pending
-            // request between the two, which the empty body doesn't report —
-            // clients refetch rather than patch state from this.
-            201: okResponse,
-            400: errorResponse,
-            401: errorResponse,
-            404: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "blockProfile", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .delete(
-        "/blocks/:handle",
-        async ({ params, headers, set }) => {
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          if (!(await requireRateLimit(caller.profileId, set)))
-            return { error: "Too many requests" };
-
-          const blocked = await resolveHandle(params.handle, set);
-          if (!blocked) return { error: "Profile not found" };
-
-          try {
-            await run(graph.unblockProfile(caller.profileId, blocked.id));
-            return { ok: true };
-          } catch (e) {
-            set.status = 400;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          params: HandleParam,
-          response: {
-            // 200, not 201: unblocking deletes a row rather than creating one.
-            // Note it does NOT restore the connection the block tore down —
-            // that has to be requested again.
-            200: okResponse,
-            // `unblockProfile` fails with NotFoundError when no block exists,
-            // and the handler maps every service failure here to 400.
-            400: errorResponse,
-            401: errorResponse,
-            404: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "unblockProfile", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .get(
-        "/blocks",
-        async ({ query, headers, set }) => {
-          // Per-user block list — never cached or stored.
-          set.headers["cache-control"] = "private, no-store";
-
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          try {
-            const list = await run(graph.listBlocks(caller.profileId, parsePagination(query)));
-            return { blocks: list.map(profileProjection) };
-          } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          query: PaginationQuery,
-          response: {
-            // The caller's own block list, so it carries the full profile
-            // projection rather than a timestamp — there is no "blockedAt" in
-            // the service's return type.
-            200: t.Object({ blocks: t.Array(graphProfileSummary) }),
-            // A read: no rate limiter, and no handle to resolve, so 429 and
-            // 404 can't happen here.
-            401: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "listBlocks", security: [{ bearerAuth: [] }] },
-        },
-      )
-      // -------------------------------------------------------------------------
-      // Block status check
-      // User-facing endpoint reports only whether *caller* has blocked *target*.
-      // The symmetric eitherBlocked check is reserved for ARC token (service-to-service) calls.
-      // -------------------------------------------------------------------------
-      .get(
-        "/is-blocked/:handle",
-        async ({ params, headers, set }) => {
-          // Per-user block-status check — never cached or stored.
-          set.headers["cache-control"] = "private, no-store";
-
-          const caller = await requireAuth(headers.authorization, set);
-          if (!caller) return { error: "Unauthorized" };
-          try {
-            const target = await resolveHandle(params.handle, set);
-            if (!target) return { error: "Profile not found" };
-            const blocked = await run(graph.isBlocked(caller.profileId, target.id));
-            return { blocked };
-          } catch (e) {
-            set.status = 500;
-            return { error: safeError(e) };
-          }
-        },
-        {
-          params: HandleParam,
-          response: {
-            // One direction only, per the block-status note above: `blocked` is true when
-            // the CALLER has blocked the target. A client can't learn from this
-            // that it has been blocked.
-            200: t.Object({ blocked: t.Boolean() }),
-            401: errorResponse,
-            // `resolveHandle` runs inside the try here, so a miss still sets
-            // 404 and a lookup failure still sets 500.
-            404: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "isProfileBlocked", security: [{ bearerAuth: [] }] },
-        },
-      )
-  );
+        detail: { operationId: "isProfileBlocked", security: [{ bearerAuth: [] }] },
+      },
+    );
 }

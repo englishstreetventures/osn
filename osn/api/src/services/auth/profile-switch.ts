@@ -1,8 +1,3 @@
-/**
- * Profile switching (multi-account): list an account's profiles and
- * mint a profile-scoped access token, per-account rate capped.
- */
-
 import { accounts, users } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { eq } from "drizzle-orm";
@@ -26,11 +21,6 @@ export function createProfileSwitchModule(
   const { findProfileById } = profiles;
   const { issueAccessToken } = tokens;
 
-  /**
-   * Lists all profiles belonging to the given account, with the most it may
-   * hold (`accounts.maxProfiles`, the cap `createProfile` enforces) — accountId
-   * is never exposed in the response.
-   */
   const listAccountProfiles = (
     accountId: string,
   ): Effect.Effect<
@@ -59,14 +49,6 @@ export function createProfileSwitchModule(
       };
     }).pipe(withProfileSwitch("list"));
 
-  /**
-   * Switches to a different profile under the same account. Confirms the
-   * target profile belongs to the given account, then issues a new access
-   * token scoped to that profile and bound to `sessionHash`: the caller's
-   * live, ordinary session, which the route resolves through
-   * `resolveLiveOrdinarySession` before it calls this. Every token it mints
-   * is bound to a session.
-   */
   const switchProfile = (
     accountId: string,
     targetProfileId: string,
@@ -77,9 +59,6 @@ export function createProfileSwitchModule(
     Db
   > =>
     Effect.gen(function* () {
-      // Per-account rate limit: bounds damage from a stolen token. It is routed
-      // through the rate-limiter family so the window is shared across
-      // pods. `check` returns false once the cap is exceeded.
       const switchAllowed = yield* Effect.promise(() => profileSwitchCap.check(accountId));
       if (!switchAllowed) {
         return yield* Effect.fail(new AuthError({ message: "Too many profile switches" }));
@@ -93,9 +72,6 @@ export function createProfileSwitchModule(
           new AuthError({ message: "Profile does not belong to this account" }),
         );
       }
-      // The session is account-scoped and unchanged, but its binding is
-      // per-profile: re-derive it for the profile being switched to. Issue
-      // only a new access token; the session token is unchanged.
       const accessToken = yield* issueAccessToken(
         profile.id,
         profile.email,

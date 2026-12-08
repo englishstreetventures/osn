@@ -5,20 +5,11 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { makeDbLive, makeD1DbLive, type Db as DbHandle } from "@shared/db-utils";
 import { Context, type Layer } from "effect";
 
-/**
- * bun:sqlite path, resolved LAZILY. `fileURLToPath(import.meta.url)` throws on
- * workerd (`import.meta.url` is undefined there), so it must not run at module
- * load — it would crash the Worker isolate at startup even though the Workers
- * path never builds `DbLive` (it uses `makeDbD1Live`). Computed inside the
- * `makeDbLive` thunk, which only runs on Bun.
- */
 const resolveLocalDbPath = (): string =>
   process.env.OSN_DATABASE_URL ||
   resolve(dirname(fileURLToPath(import.meta.url)), "../../../data/osn.db");
 
 export interface DbService {
-  // Broadened over both SQLite result kinds so the same query code runs against
-  // bun:sqlite (the `local` env) and Cloudflare D1 (`dev`/`staging`/`prod`).
   readonly db: DbHandle;
 }
 

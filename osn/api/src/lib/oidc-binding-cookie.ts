@@ -1,22 +1,5 @@
-/**
- * Browser-binding cookie for parked OIDC authorization requests.
- *
- * When `/authorize` parks a request and redirects to the consent UI, the
- * response also sets a short-TTL HttpOnly cookie carrying a per-request
- * secret; the parked request stores only the secret's SHA-256. The decision
- * (and context read) must arrive with the matching cookie, so a request id
- * that leaks — a forwarded link, a referrer log, a lucky guess — cannot be
- * approved from any browser except the one that started the flow.
- *
- * One cookie PER REQUEST (the name embeds the request id) so two authorize
- * flows racing in one browser cannot clobber each other's binding. The
- * `__Host-` prefix rules match `cookie-session.ts`: Secure + Path=/ + no
- * Domain in non-local envs, prefix dropped locally where there is no TLS.
- */
-
 import type { CookieSessionConfig } from "./cookie-session";
 
-/** Lifetime matches AUTHORIZE_REQUEST_TTL_MS — the cookie outlives nothing. */
 const BINDING_COOKIE_MAX_AGE_SEC = 600;
 
 function bindingCookieName(requestId: string, config: CookieSessionConfig): string {

@@ -2,14 +2,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createEmailLinkClient, EmailLinkError, emailLinkPurpose } from "../src/email-link";
 
-/**
- * The confirm page's calls. What each answer maps to is the page's contract:
- * every refusal reads as `expired`, which ends the page, and only a rate limit,
- * a server error or no answer throws, which offers Try again. A refusal read
- * as an error would invite presses that spend the request; a transient read as
- * a refusal would show a dead link over a live one.
- */
-
 const client = createEmailLinkClient({ issuerUrl: "https://osn.example.com/" });
 const requestId = "signup_0123456789ab";
 const linkSecret = "a".repeat(64);

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { StepUpClient, TotpClient } from "@osn/client";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,16 +16,7 @@ import { dialogDescription } from "./helpers/dialog";
 import { CODE, WAIT, alertsText, apiError } from "./helpers/errors";
 import { withoutAnimations } from "./helpers/motion";
 
-// The step-up sheet closes at once, as under reduced motion, and hands its
-// outcome over then (`helpers/motion.ts`).
 withoutAnimations();
-
-/**
- * Settings → Authenticator app. The orchestration is what is covered here:
- * the step-up gate on both ceremonies, the one-and-only appearance of the
- * shared secret, and the manual-entry path that has to work for anyone who
- * cannot scan.
- */
 
 interface TotpStub {
   enrollBegin: ReturnType<typeof vi.fn>;
@@ -45,7 +35,6 @@ interface StepUpStub {
 }
 
 const SECRET = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
-/** The key as the panel draws it: groups of four, a space between. */
 const GROUPED = "JBSW Y3DP EHPK 3PXP JBSW Y3DP EHPK 3PXP";
 const KEY_LABEL = "Or enter this setup key by hand";
 const URI = `otpauth://totp/Musubi:alice@example.com?secret=${SECRET}&issuer=Musubi&algorithm=SHA1&digits=6&period=30`;
@@ -86,24 +75,17 @@ function mount() {
   ));
 }
 
-/** Drives the step-up dialog's passkey factor to completion. */
 async function passStepUp() {
   await waitFor(() => screen.getByRole("button", { name: /Use passkey/i }));
   fireEvent.click(screen.getByRole("button", { name: /Use passkey/i }));
 }
 
-/** Waits for the setup key, as the panel draws it. */
 const keyShown = () => waitFor(() => screen.getByText(GROUPED));
 
-/**
- * The key is on screen nowhere, grouped or whole: the page's text with every
- * space taken out holds no run of it.
- */
 function expectKeyGone() {
   expect((document.body.textContent ?? "").replace(/\s+/g, "")).not.toContain(SECRET);
 }
 
-/** Every accessible name on the page, as a screen reader would read it. */
 function accessibleNames(): string[] {
   const names: string[] = [];
   for (const role of [
@@ -127,7 +109,6 @@ function accessibleNames(): string[] {
   return names;
 }
 
-/** Sets `navigator.clipboard` for one test; returns the restore. */
 function stubClipboard(clipboard: { writeText: (text: string) => Promise<void> } | undefined) {
   const own = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", { value: clipboard, configurable: true });
@@ -137,17 +118,14 @@ function stubClipboard(clipboard: { writeText: (text: string) => Promise<void> }
   };
 }
 
-/** A fresh enrolment for each begin, as the server's are. */
 const enrolment = () => ({ otpauthUri: URI, totpSecret: SECRET });
 
-/** Opens the setup panel from a status with nothing set up. */
 async function openSetup() {
   fireEvent.click(await screen.findByRole("button", { name: /Add an authenticator app/i }));
   await passStepUp();
   return keyShown();
 }
 
-/** Types a six-digit code into the segmented input. */
 function typeCode(value: string) {
   const boxes = screen.getAllByLabelText(/^Digit \d$/);
   for (const [i, ch] of [...value].entries()) {
@@ -205,7 +183,6 @@ describe("TotpView", () => {
     );
   });
 
-  // The sheet says why, in one line under its title.
   it("says why on the sheet before an authenticator is added", async () => {
     totp.status.mockResolvedValue(notEnrolled);
     mount();
@@ -222,9 +199,6 @@ describe("TotpView", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Add an authenticator app/i }));
     await passStepUp();
 
-    // The base32 key is the QR's text alternative and the only path for
-    // anyone who cannot photograph their own screen: in fours, so it is read
-    // and typed a group at a time, inside a figure its caption names.
     const key = await keyShown();
     expect(key.tagName.toLowerCase()).toBe("code");
     expect(key.getAttribute("translate")).toBe("no");
@@ -232,8 +206,6 @@ describe("TotpView", () => {
 
     const qr = screen.getByRole("img");
     expect(qr.getAttribute("aria-label")).toMatch(/setup key below/i);
-    // The accessible name is read aloud and copied into tooling, so it must
-    // never carry the URI — which contains the whole shared secret.
     expect(qr.getAttribute("aria-label")).not.toContain(SECRET);
   });
 
@@ -256,8 +228,6 @@ describe("TotpView", () => {
         label: undefined,
       }),
     );
-    // `GET /totp/status` does not return the secret, so this is the last
-    // moment it could ever be on screen. It must not be.
     await waitFor(() => expect(screen.queryByText(GROUPED)).toBeNull());
     expectKeyGone();
     expect(screen.queryByRole("img")).toBeNull();
@@ -279,7 +249,6 @@ describe("TotpView", () => {
       fireEvent.click(await screen.findByRole("button", { name: /Add an authenticator app/i }));
       await passStepUp();
       await keyShown();
-      // The group is named by the label above it.
       const boxes = await enterCode("Code from the app", "000000");
       fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
 
@@ -288,13 +257,10 @@ describe("TotpView", () => {
       expect(alertsText()).not.toContain("PLANTED");
       expect(toast.error).not.toHaveBeenCalled();
       expectTied(boxes, alert.id, invalid);
-      // The user has already scanned; taking the QR away would force a restart.
       expect(screen.getByText(GROUPED)).toBeTruthy();
     },
   );
 
-  // A read under a host's Suspense boundary would hand the whole boundary to
-  // the host's fallback; the view shows its own placeholder instead.
   it("holds its place under a host's Suspense while the status loads", async () => {
     totp.status.mockReturnValue(new Promise(() => {}));
     render(() => (
@@ -448,7 +414,6 @@ describe("TotpView", () => {
         mount();
         await openSetup();
         const copy = screen.getByRole("button", { name: "Copy setup key" });
-        // The words seen are the words heard first.
         expect(copy.textContent).toBe("Copy");
         const region = within(screen.getByRole("figure", { name: KEY_LABEL })).getByRole("status");
         expect(region.textContent).toBe("");
@@ -457,7 +422,6 @@ describe("TotpView", () => {
         await waitFor(() => expect(region.textContent).toBe("Copied"));
         expect(writeText).toHaveBeenCalledTimes(1);
         expect(writeText).toHaveBeenCalledWith(SECRET);
-        // Read aloud and copied into tooling: no name carries the key, in any form.
         expect(accessibleNames().join("|").replace(/\s+/g, "")).not.toContain(SECRET);
       } finally {
         restore();
@@ -500,7 +464,6 @@ describe("TotpView", () => {
         mount();
         await openSetup();
         fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
-        // Landed at once, or still out.
         await waitFor(() =>
           expect(screen.getByRole("status").textContent).toBe(late ? "" : "Copied"),
         );
@@ -532,7 +495,6 @@ describe("TotpView", () => {
         fireEvent.click(screen.getByRole("button", { name: /^Cancel$/i }));
         await waitFor(() => expect(screen.queryByText(GROUPED)).toBeNull());
         await openSetup();
-        // The first panel's write lands while the second is on screen.
         lands[0]!();
         await Promise.resolve();
         await Promise.resolve();
@@ -556,7 +518,6 @@ describe("TotpView", () => {
         fireEvent.click(copy);
         fireEvent.click(copy);
         const region = screen.getByRole("status");
-        // The first press's write lands after the second press: it says nothing.
         lands[0]!();
         await Promise.resolve();
         await Promise.resolve();
@@ -581,7 +542,6 @@ describe("TotpView", () => {
         await waitFor(() => expect(screen.queryByText(GROUPED)).toBeNull());
         await openSetup();
         fireEvent.click(screen.getByRole("button", { name: "Copy setup key" }));
-        // VoiceOver skips a message the same as the last it read.
         await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Copied\u00a0"));
       } finally {
         restore();
@@ -592,8 +552,6 @@ describe("TotpView", () => {
       ["as the panel shows it, in lower case", ` ${GROUPED.toLowerCase()} `],
       ["with hyphens between the groups", (SECRET.match(/.{4}/g) ?? []).join("-")],
       ["among other words", `My key ${SECRET} here`],
-      // A drag from the caption into the key, cut to the field's 64 characters:
-      // 26 of the key's 32 characters.
       ["cut short after its caption", `${KEY_LABEL} ${GROUPED}`.slice(0, 64)],
       ["with underscores between the groups", (SECRET.match(/.{4}/g) ?? []).join("_")],
       ["with zero-width spaces between the groups", (SECRET.match(/.{4}/g) ?? []).join("\u200b")],
@@ -616,7 +574,6 @@ describe("TotpView", () => {
       expect(name.getAttribute("aria-invalid")).toBe("true");
       expect(document.activeElement).toBe(name);
       expect(totp.enrollComplete).not.toHaveBeenCalled();
-      // The line goes as the name is changed, and the fixed name goes through.
       fireEvent.input(name, { target: { value: "Pixel" } });
       expect(screen.queryByRole("alert")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /^Confirm$/i }));
@@ -627,13 +584,10 @@ describe("TotpView", () => {
   });
 
   describe("the set-up row's dates, in the passkey rows' words", () => {
-    // Used at noon three calendar days ago, so "3 days ago" holds across a
-    // change of the clocks.
     const today = new Date();
     const threeDaysAgo = Math.floor(
       new Date(today.getFullYear(), today.getMonth(), today.getDate() - 3, 12).getTime() / 1000,
     );
-    /** The row's words: its name and the meta lines under it. */
     const rowText = async () => {
       const name = await waitFor(() => screen.getByText("iPhone"));
       return name.parentElement?.textContent ?? "";

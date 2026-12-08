@@ -70,10 +70,6 @@ export class AuthFetchTransportError extends Data.TaggedError("AuthFetchTranspor
   readonly cause: unknown;
 }> {}
 
-/**
- * The tag as an error NAME at the head of the printout — bare, or behind the
- * `(FiberFailure)` prefix Effect v3 used to add. Not "anywhere in the string".
- */
 const TAGGED_ERROR_PRINTOUT = /^(?:\(FiberFailure\)\s*)?AuthExpiredError\b/;
 
 /**
@@ -108,9 +104,6 @@ export function isAuthExpiredError(err: unknown): boolean {
   if (typeof err === "object" && err !== null && "_tag" in err) {
     if ((err as { _tag: unknown })._tag === "AuthExpiredError") return true;
   }
-  // `String(x)` throws on a null-prototype object — there is no `toString` to
-  // reach. This predicate runs inside `catch` blocks, so a throw here would
-  // swap a recoverable expiry for an unhandled rejection.
   try {
     return TAGGED_ERROR_PRINTOUT.test(String(err));
   } catch {

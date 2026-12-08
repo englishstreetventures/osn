@@ -3,16 +3,6 @@ import { describe, expect, it } from "vitest";
 
 import { classifyError, OSN_METRICS } from "../src/metrics";
 
-/**
- * `classifyError` is the cardinality firewall between OSN's rich tagged-
- * error taxonomy and the bounded `Result` string-literal union used as a
- * metric attribute. It's pure, so tests are fast and table-driven.
- *
- * These tests lock the classification contract: if an error message
- * keyword moves and causes everything to collapse to `"error"`, dashboards
- * silently go blank. This file is the tripwire.
- */
-
 class RateLimited extends Data.TaggedError("RateLimited")<{ message?: string }> {}
 class NotFoundError extends Data.TaggedError("NotFoundError")<{ message?: string }> {}
 class ValidationError extends Data.TaggedError("ValidationError")<{ cause?: unknown }> {}
@@ -55,8 +45,6 @@ describe("classifyError", () => {
   });
 
   describe("metricResult override", () => {
-    // The message matches the "invalid" substring rule (validation_error), but
-    // a metricResult set by the caller wins.
     it("an explicit metricResult beats the message-keyword match", () => {
       const err = new AuthErrorLike({
         message: "Invalid or expired code",
@@ -65,17 +53,11 @@ describe("classifyError", () => {
       expect(classifyError(err)).toBe("conflict");
     });
 
-    // Precedence pin, not just an outcome pin: with no override present,
-    // the same tag/message combination must still fall through to the
-    // ordinary instanceof-Error / message-keyword path.
     it("falls through to message classification when metricResult is absent", () => {
       const err = new AuthErrorLike({ message: "Invalid or expired code" });
       expect(classifyError(err)).toBe("validation_error");
     });
 
-    // Only error classes declared in this repo may steer a bucket. An error
-    // rebuilt from an upstream payload can carry any key it likes; if that
-    // were enough, a remote fault could report itself as a success.
     it("ignores metricResult on an error this repo did not tag", () => {
       const foreign = { _tag: "UpstreamFailure", message: "gateway blew up", metricResult: "ok" };
       expect(classifyError(foreign)).toBe("error");

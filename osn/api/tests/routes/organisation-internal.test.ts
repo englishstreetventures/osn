@@ -93,10 +93,6 @@ describe("internal organisation routes (ARC-protected)", () => {
     org = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(undefined) });
   });
 
-  // -------------------------------------------------------------------------
-  // ARC auth guard
-  // -------------------------------------------------------------------------
-
   describe("ARC auth guard", () => {
     it("returns 401 without authorization header", async () => {
       const res = await app.handle(
@@ -158,10 +154,6 @@ describe("internal organisation routes (ARC-protected)", () => {
     });
   });
 
-  // -------------------------------------------------------------------------
-  // GET /organisations/internal/profile-orgs
-  // -------------------------------------------------------------------------
-
   describe("GET /organisations/internal/profile-orgs", () => {
     it("returns org summaries for a user with orgs", async () => {
       const { token } = await setupArcService();
@@ -179,8 +171,6 @@ describe("internal organisation routes (ARC-protected)", () => {
         organisations: { id: string; handle: string; name: string }[];
       };
       expect(json.organisations).toHaveLength(2);
-      // The id + display fields are what cire-api's vendor portal renders and
-      // addresses listings by, so assert them rather than just the count.
       expect(json.organisations.map((o) => o.handle).toSorted()).toEqual(["acme", "globex"]);
       for (const o of json.organisations) {
         expect(o.id).toMatch(/^org_/);
@@ -191,8 +181,6 @@ describe("internal organisation routes (ARC-protected)", () => {
     it("returns empty list for user with no orgs", async () => {
       const { token } = await setupArcService();
       const profileId = await registerProfile("alice@example.com", "alice");
-      // An organisation alice is not in: a list that ignored the profile would
-      // return it.
       const bob = await registerProfile("bob@example.com", "bob");
       await runWithLayer(org.createOrganisation(bob, "acme", "Acme Corp"));
 
@@ -206,10 +194,6 @@ describe("internal organisation routes (ARC-protected)", () => {
       expect(json.organisations).toHaveLength(0);
     });
   });
-
-  // -------------------------------------------------------------------------
-  // GET /organisations/internal/membership
-  // -------------------------------------------------------------------------
 
   describe("GET /organisations/internal/membership", () => {
     it("returns role for an org member", async () => {
@@ -259,7 +243,6 @@ describe("internal organisation routes (ARC-protected)", () => {
       expect(refused.status).toBe(401);
       expect(await refused.json()).toEqual({ error: "Unauthorized" });
 
-      // Control: the same call with a valid token answers the role.
       const allowed = await app.handle(
         new Request(url, { headers: { Authorization: `ARC ${token}` } }),
       );
@@ -269,9 +252,7 @@ describe("internal organisation routes (ARC-protected)", () => {
 
     it("refuses a token without org:read, and one addressed to another service, with 401 and no role", async () => {
       const { token } = await setupArcService();
-      // A service the registry lets hold `graph:read` only, presenting that scope.
       const { token: graphOnly } = await setupArcService("zap-api", "graph:read");
-      // A service holding `org:read`, presenting a token minted for another audience.
       const { token: elsewhere } = await setupArcService("cire-api", "org:read", "pulse-api");
       const profileId = await registerProfile("alice@example.com", "alice");
       const organisation = await runWithLayer(
@@ -287,7 +268,6 @@ describe("internal organisation routes (ARC-protected)", () => {
         expect(await refused.json()).toEqual({ error: "Unauthorized" });
       }
 
-      // Control: the same call with a token for this audience and scope answers the role.
       const allowed = await app.handle(
         new Request(url, { headers: { Authorization: `ARC ${token}` } }),
       );

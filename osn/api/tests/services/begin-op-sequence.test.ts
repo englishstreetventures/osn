@@ -1,13 +1,3 @@
-/**
- * Passkey sign-in `begin` and registration `begin` answer the same whether or
- * not an identifier names an account (or an address is free), and they must
- * cost the same too. Each store call is a Durable Object round trip, so a
- * branch that makes a call the other skips can be told apart with a
- * stopwatch — and while the store is failing, it answers 503 where the other
- * answers 200. A recording namespace logs every call as `<store>.<op>`; every
- * branch must make the same calls, and every branch must fail together.
- */
-
 import { it, expect, describe } from "@effect/vitest";
 import type { CoordinationNamespace } from "@shared/coordination";
 import { makeLogEmailLive } from "@shared/email";
@@ -21,8 +11,6 @@ import { createFakeIssuer } from "../helpers/email-verification";
 import { signUpCaller } from "../helpers/passkey-row";
 import { linksTo } from "../helpers/registration";
 
-// Registration's verifier is stubbed so an account can hold a passkey: a unit
-// test cannot produce a real attestation.
 vi.mock("@simplewebauthn/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@simplewebauthn/server")>();
   return {
@@ -56,18 +44,12 @@ beforeAll(async () => {
   base = await makeTestAuthConfig();
 });
 
-/** The per-address limits a sign-up link's send reads, after the answer. */
 const SEND_LIMIT_STORES = [
   "auth.registration_send_cap",
   "registration_link_lockout",
   "auth.registration_first_link_cap",
 ];
 
-/**
- * `ns` with every call to a send-limit store waiting until `release()`, so
- * the ops a begin or a Resend makes before it answers can be told apart from
- * the ones its forked send makes after.
- */
 function holdingSendLimits(ns: CoordinationNamespace) {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => {
@@ -106,9 +88,6 @@ function harness() {
     registrationFirstLinkCap: bundle.registrationFirstLinkCap,
   });
   const email = makeLogEmailLive();
-  // The work each call forks after its answer, collected so a count waits for
-  // it rather than for the clock. Never closed: a send held at the send-limit
-  // stores cannot finish before `release()`.
   const pending: Promise<unknown>[] = [];
   const sink = Layer.succeed(CurrentBackgroundSink, {
     add: (work: Promise<unknown>) => {
@@ -116,7 +95,6 @@ function harness() {
     },
   });
   const layer = Layer.mergeAll(createTestLayer(), email.layer, sink);
-  /** The calls `run` makes, and how it ended. */
   const record = <A, E extends { readonly _tag: string }, R>(run: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
       const from = fake.calls.length;
@@ -126,10 +104,6 @@ function harness() {
         outcome: result._tag === "Success" ? "ok" : result.failure._tag,
       };
     });
-  /**
-   * Lets the held send-limit calls go, waits for every forked send to finish,
-   * and answers how many send-limit calls were made.
-   */
   const sendLimitCalls = () =>
     Effect.gen(function* () {
       limits.release();
@@ -139,7 +113,6 @@ function harness() {
       }
       return fake.calls.filter((call) => SEND_LIMIT_STORES.includes(call.store)).length;
     });
-  /** The request's entry as the store holds it. */
   const entry = (requestId: string) =>
     Effect.promise(() => bundle.ceremonyStores.emailLinks.get(requestId));
   return { fake, auth, layer, record, recorded: () => email.recorded(), sendLimitCalls, entry };
@@ -175,8 +148,6 @@ describe("POST /login/passkey/begin with an identifier", () => {
   );
 
   it.live("makes the same calls for an address typed in capitals, whoever it names", () => {
-    // An address with capitals is looked up as typed and lower-cased; that
-    // must cost the same whether or not either names an account.
     const h = harness();
     return Effect.gen(function* () {
       const withKey = yield* h.auth.registerProfile("seq-pkcaps@example.com", "seqpkcaps");
@@ -220,11 +191,6 @@ describe("POST /login/passkey/complete with an identifier", () => {
   it.live(
     "makes the same calls and statements refusing a stranger's credential, whoever the identifier names",
     () => {
-      // A known identifier's `begin` parks its challenge where `complete`
-      // reads it, and an unknown one's at the probe key, where nothing does.
-      // The refusal of a credential the caller does not hold must still cost
-      // the same, or `begin` then `complete` reads out whether an address has
-      // an account.
       const fake = createFakeNamespace();
       const bundle = createDurableCoordination(fake.ns, () => {});
       const auth = createAuthService({ ...base, ceremonyStores: bundle.ceremonyStores });
@@ -303,9 +269,6 @@ describe("POST /register/begin", () => {
         });
         expect(pending).toEqual(free);
         expect(taken).toEqual(free);
-        // Only the free address's send reads its limits: the lockout, and the
-        // mailbox's first-link window. A begin's first link does not count
-        // against the Resend cap.
         expect(yield* h.sendLimitCalls()).toBe(2);
       }).pipe(Effect.provide(h.layer));
     },
@@ -331,7 +294,6 @@ describe("POST /register/begin", () => {
 });
 
 describe("POST /register/begin with `previous`", () => {
-  /** A begin's own calls, after the one read a `previous` costs. */
   const AFTER_READ = ["email_link.read", "email_link.write", "pending_registration.swap"];
 
   it.live(
@@ -356,7 +318,6 @@ describe("POST /register/begin with `previous`", () => {
           "1990-01-01",
         );
         const tries = [
-          // The right secret, from a begin for another address.
           [
             "seq-prev-elsewhere@example.com",
             { requestId: live.requestId, retireSecret: live.retireSecret },
@@ -365,7 +326,6 @@ describe("POST /register/begin with `previous`", () => {
             "seq-prev-elsewhere2@example.com",
             { requestId: decoy.requestId, retireSecret: decoy.retireSecret },
           ],
-          // A begin for the request's own address, without its secret.
           ["seq-prev@example.com", { requestId: live.requestId, retireSecret: "0".repeat(64) }],
           [
             "seq-prev-taken@example.com",
@@ -395,7 +355,6 @@ describe("POST /register/begin with `previous`", () => {
           );
           expect(Object.keys(answered).toSorted()).toEqual(Object.keys(bare).toSorted());
         }
-        // Nothing was retired: both requests are as they were.
         expect((yield* h.entry(live.requestId))?.status).toBe("pending");
         expect((yield* h.entry(decoy.requestId))?.status).toBe("pending");
       }).pipe(Effect.provide(h.layer));
@@ -447,7 +406,6 @@ describe("POST /register/begin with `previous`", () => {
         expect(runs[0]!.outcome).toBe("ok");
         expect(runs[0]!.ops).not.toEqual(AFTER_READ);
         for (const begun of [held, taken, free]) expect(yield* h.entry(begun.requestId)).toBeNull();
-        // Retiring the held request left the address with the sign-up holding it.
         expect((yield* h.entry(holder.requestId))?.status).toBe("pending");
       }).pipe(Effect.provide(h.layer));
     },
@@ -479,7 +437,6 @@ describe("a send-limit store that cannot answer", () => {
 
       h.fake.failWhen((call) => call.store === "auth.registration_send_cap");
       yield* h.auth.resendRegistration(begun.requestId, begun.claimSecret);
-      // The Resend reads the lockout, then the cap, which fails.
       expect(yield* h.sendLimitCalls()).toBe(4);
       expect(linksTo(h.recorded(), "seq-capdown@example.com")).toHaveLength(1);
     }).pipe(Effect.provide(h.layer));
@@ -523,8 +480,6 @@ describe("POST /register/:requestId/resend", () => {
         const heldResend = yield* h.record(
           h.auth.resendRegistration(held.requestId, held.claimSecret),
         );
-        // A request its reader declined: its Resend parks a decoy away from
-        // the address and mails nothing, with the same calls.
         const declined = yield* h.auth.beginRegistration(
           "seq-rdeclined@example.com",
           "seqrdeclined",
@@ -545,7 +500,6 @@ describe("POST /register/:requestId/resend", () => {
         const takenPoll = yield* h.record(
           h.auth.registrationStatus(taken.requestId, taken.claimSecret),
         );
-        // The holder ends; the held request's next Resend parks its sign-up.
         yield* h.auth.beginRegistration(
           "seq-rheld-2@example.com",
           "seqrholder",
@@ -578,18 +532,10 @@ describe("POST /register/:requestId/resend", () => {
   );
 });
 
-/**
- * A wrong pick, or a decline, whose writes the store fails: a request one
- * wrong pick has ended never stays confirmable. The mark is tried twice; then
- * the request is deleted; and when the delete is not answered either, this
- * process refuses the request until it expires.
- */
 describe("an ending whose writes the store fails", () => {
-  /** A begun sign-up, its link, and a wrong pick for it. */
   const begunWithLink = (h: ReturnType<typeof harness>, address: string, handle: string) =>
     Effect.gen(function* () {
       const begun = yield* h.auth.beginRegistration(address, handle, "1990-01-01");
-      // The send waits on the held send-limit store; let it go and land.
       yield* h.sendLimitCalls();
       const link = linksTo(h.recorded(), address)[0]!;
       const wrong = String(Number(begun.pairingCode) === 99 ? 10 : Number(begun.pairingCode) + 1);
@@ -658,7 +604,6 @@ describe("an ending whose writes the store fails", () => {
       const address = "seq-stuck@example.com";
       return Effect.gen(function* () {
         const { begun, link, wrong } = yield* begunWithLink(h, address, "seqstuck");
-        // Confirmed first, so a claim is all the tab's poll would need.
         yield* h.auth.confirmEmailLink(link.requestId, {
           linkSecret: link.linkSecret,
           pairingPick: begun.pairingCode,
@@ -715,17 +660,7 @@ describe("an ending whose writes the store fails", () => {
   );
 });
 
-/**
- * Two begins for one address at once: the first parks its sign-up, the second
- * finds it live and sends nothing. The two begins are held at the
- * pending-registration store until both arrive, so they reach it together on
- * every run, and a begin that read and then wrote would let both through.
- */
 describe("POST /register/begin, twice at once for one address", () => {
-  /**
-   * `ns` with the first `n` calls to the pending-registration objects held
-   * until all `n` have arrived, then run together in the order they came.
-   */
   const meetingAtPendingRegistrations = (
     ns: CoordinationNamespace,
     n: number,
@@ -781,12 +716,6 @@ describe("POST /register/begin, twice at once for one address", () => {
   });
 });
 
-/**
- * A begin whose browser token verified makes one more write on its request
- * whatever the address: it confirms a free address's request, and writes a
- * taken or held one's back unchanged. So a verified begin costs the same for
- * all three, and mails nothing for any of them.
- */
 describe("POST /register/begin with a browser token that verifies", () => {
   it.live("makes the same calls whether the address is free, taken, or already pending", () => {
     const fake = createFakeNamespace();
@@ -796,7 +725,6 @@ describe("POST /register/begin with a browser token that verifies", () => {
       const issuer = yield* Effect.promise(() => createFakeIssuer());
       const auth = createAuthService({
         ...base,
-        // `frontendOrigin` reads the first WebAuthn origin: the token's audience.
         origin: "http://localhost:5173",
         ceremonyStores: bundle.ceremonyStores,
         registrationSendCap: bundle.registrationSendCap,
@@ -819,8 +747,6 @@ describe("POST /register/begin with a browser token that verifies", () => {
         Effect.gen(function* () {
           const input = yield* tokenFor(address);
           const from = fake.calls.length;
-          // Waits for every send the begin forks, so the mail check below
-          // reads them all.
           yield* settle(
             auth.beginRegistration(address, handle, "1990-01-01", undefined, undefined, input),
           );
@@ -848,12 +774,6 @@ describe("POST /register/begin with a browser token that verifies", () => {
   });
 });
 
-/**
- * Wrong link secrets on a taken address's request and on one whose reader
- * declined: the reader's confirm counted a guess and its write restarted the
- * count, so the two counts differ. Every wrong secret must still cost the one
- * counting call on both, the one that reaches the cap included.
- */
 describe("POST /email-link/:requestId/confirm with wrong secrets", () => {
   it.live("makes the same calls on a taken address's request and a declined one's", () => {
     const h = harness();

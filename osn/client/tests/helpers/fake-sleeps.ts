@@ -16,7 +16,6 @@ export function fakeSleeps(): void {
  * ends fails here rather than at the test's timeout.
  */
 export async function untilSettled<T>(promise: Promise<T>, limitMs = 10_000): Promise<T> {
-  // An object, not a `let`: the callbacks below set it between loop turns.
   const state = { settled: false };
   promise.then(
     () => (state.settled = true),

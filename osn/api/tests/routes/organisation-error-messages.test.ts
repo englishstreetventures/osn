@@ -1,11 +1,3 @@
-/**
- * The organisation routes' error contract: a tagged `OrgError` or
- * `NotFoundError` message survives the `FiberFailure` that
- * `ManagedRuntime.runPromise` rejects with and reaches the client in place of
- * "Request failed". The graph routes' contract is in
- * `tests/routes/graph-error-messages.test.ts`.
- */
-
 import type { Db } from "@osn/db/service";
 import { Effect } from "effect";
 import { describe, it, expect, beforeEach, beforeAll } from "vitest";
@@ -96,7 +88,6 @@ describe("organisation route error messages", () => {
     const alice = await registerAndGetToken("alice@example.com", "alice");
     await createOrg(alice.token, "acme");
 
-    // The owner is already a member; adding them again trips the OrgError.
     const res = await orgApp.handle(
       new Request("http://localhost/organisations/acme/members/alice", {
         method: "POST",

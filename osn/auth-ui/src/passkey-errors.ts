@@ -5,12 +5,6 @@ export type PasskeyCeremony = "registration" | "authentication";
 
 const GENERAL = "Something went wrong with the passkey. Try again.";
 
-/**
- * One sentence per `DOMException` name a WebAuthn ceremony fails with, the
- * same for both ceremonies. `@simplewebauthn/browser` wraps the browser's
- * error in a `WebAuthnError` that keeps its `name`, so the name is all this
- * reads.
- */
 const BY_NAME = {
   AbortError: "The passkey request was stopped. Try again.",
   SecurityError: "Your browser didn't allow a passkey here. Try another browser or device.",
@@ -18,19 +12,6 @@ const BY_NAME = {
   ConstraintError: "This device can't use a passkey here. Try another device or a security key.",
 } as const satisfies Record<string, string>;
 
-/**
- * The names whose sentence depends on the ceremony.
- *
- * `NotAllowedError` covers a closed prompt and a timeout in both. Signing in,
- * it also covers no passkey for this site on this device and a passkey that
- * no longer signs in here, so its sentence names no cause, and a view that
- * offers another way in shows that way beside it. Adding a passkey, no
- * passkey was made, so the sentence says that instead.
- *
- * `InvalidStateError` means "this device already holds a passkey for the
- * account" only when adding one (`excludeCredentials`); signing in, it gets
- * the general sentence.
- */
 const BY_CEREMONY = {
   authentication: {
     NotAllowedError: "That passkey didn't work. Try again.",
@@ -41,7 +22,6 @@ const BY_CEREMONY = {
   },
 } as const satisfies Record<PasskeyCeremony, Record<string, string>>;
 
-/** The `describeAuthError` context for a server refusal during each ceremony. */
 const SERVER_CONTEXT = {
   authentication: "passkey",
   registration: "new-passkey",
@@ -75,7 +55,6 @@ export function describePasskeyError(err: unknown, ceremony: PasskeyCeremony): s
     if (typeof name !== "string") return GENERAL;
     return lookup(BY_CEREMONY[ceremony], name) ?? lookup(BY_NAME, name) ?? GENERAL;
   } catch {
-    // A throwing getter or a revoked Proxy is not a known failure.
     return GENERAL;
   }
 }

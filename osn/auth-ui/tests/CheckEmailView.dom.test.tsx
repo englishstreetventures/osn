@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,19 +8,8 @@ import {
   type CheckEmailStatus,
 } from "../src/CheckEmailView";
 
-/**
- * The waiting view a flow shows after it emails a link. The parent owns the
- * sending and the status; what is covered here is what the view alone decides:
- * when Resend may be pressed, what the live region says and when, where focus
- * goes, and that its timer lives and dies with it.
- *
- * Fake timers throughout, Date included, so the wait can be stepped and the
- * clock can jump without a tick (a tab left in the background).
- */
-
 const EMAIL = "ada@example.com";
 
-/** The one Resend control, whatever it is called this second. */
 function resend(): HTMLButtonElement {
   return screen.getByRole("button", {
     name: /^(Resend|Sending|Send a new link)/,
@@ -36,7 +24,6 @@ function heading(): HTMLElement {
   return screen.getByRole("heading", { level: 3 });
 }
 
-/** The error line, an alert of its own; absent when there is none. */
 function errorLine(): HTMLElement | null {
   return screen.queryByRole("alert");
 }
@@ -51,21 +38,18 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-/** Lets an awaited `onResend` settle and Solid write what follows it. */
 async function settle() {
   await vi.advanceTimersByTimeAsync(0);
 }
 
 const CAPTION = "Pick this number on the page the link opens.";
 
-/** The paragraph that draws the number, found by all of its text. */
 function numberParagraph(code: string): HTMLParagraphElement | undefined {
   return Array.from(document.querySelectorAll("p")).find(
     (p) => p.textContent === `Your number: ${code}`,
   );
 }
 
-/** Every attribute in the document whose value holds `value`, as `TAG[name]`. */
 function attributesHolding(value: string): string[] {
   const hits: string[] = [];
   for (const element of document.querySelectorAll("*")) {
@@ -95,8 +79,6 @@ describe("CheckEmailView — the wait before Resend", () => {
     expect(resend().disabled).toBe(true);
     expect(resend().textContent).toContain("30s");
 
-    // The label is one element, since the button is a flex row that spaces
-    // each child of its own. An empty text node takes no room in the row.
     const shown = Array.from(resend().childNodes).filter(
       (node) => node.nodeType !== Node.TEXT_NODE || node.textContent !== "",
     );
@@ -120,8 +102,6 @@ describe("CheckEmailView — the wait before Resend", () => {
       <CheckEmailView email={EMAIL} purpose="sign-up" status="waiting" onResend={() => {}} />
     ));
 
-    // The clock runs 5 ms ahead of the timers, so the last tick lands 995 ms
-    // short of the deadline.
     vi.setSystemTime(Date.now() + 5);
     vi.advanceTimersByTime(29_000);
     expect(resend().disabled).toBe(true);
@@ -146,7 +126,6 @@ describe("CheckEmailView — the wait before Resend", () => {
   });
 
   it("calls onResend once while a resend is still pending, however often it is clicked", async () => {
-    // No wait, so the pending resend is the only thing that can lock the button.
     const pending = deferred();
     const onResend = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
     render(() => (
@@ -251,8 +230,6 @@ describe("CheckEmailView — the wait before Resend", () => {
       <CheckEmailView email={EMAIL} purpose="sign-up" status="waiting" onResend={() => {}} />
     ));
 
-    // The browser held every timer while the tab was hidden: two minutes pass
-    // with no tick, then one tick lands.
     vi.setSystemTime(Date.now() + 120_000);
     vi.advanceTimersByTime(1_000);
     expect(resend().disabled).toBe(false);
@@ -393,10 +370,8 @@ describe("CheckEmailView — what the live region says", () => {
     ));
 
     expect(errorLine()?.textContent).toContain("Too many requests. Try again later.");
-    // Its own live region, not inside the status one, so it is read once.
     expect(region().contains(errorLine())).toBe(false);
     expect(region().textContent).toContain(`We sent a link to ${EMAIL}.`);
-    // Under the sentence: the region comes first in the page's order.
     expect(
       region().compareDocumentPosition(errorLine() as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
@@ -839,8 +814,6 @@ describe("CheckEmailView — controls and focus", () => {
       />
     ));
 
-    // A heading with no tabindex cannot take focus in a browser, though
-    // happy-dom lets it: the attribute is half of the guarantee.
     expect(heading().getAttribute("tabindex")).toBe("-1");
     expect(document.activeElement).toBe(heading());
 
@@ -848,7 +821,6 @@ describe("CheckEmailView — controls and focus", () => {
     resend().focus();
     expect(document.activeElement).toBe(resend());
     fireEvent.click(resend());
-    // Busy through the send, so it keeps focus.
     expect(document.activeElement).toBe(resend());
     pending.resolve();
     await settle();
@@ -871,7 +843,6 @@ describe("CheckEmailView — controls and focus", () => {
       </>
     ));
 
-    // The send ends with the wait disabling Resend, as in the case above.
     vi.advanceTimersByTime(5_000);
     fireEvent.click(resend());
     const elsewhere = screen.getByRole("textbox", { name: "elsewhere" });
@@ -918,7 +889,6 @@ describe("CheckEmailView — controls and focus", () => {
 describe("CheckEmailView — where a missing email may be", () => {
   const JUNK = "Can't find it? Look in your junk or spam folder for an email about Musubi.";
 
-  /** The junk line, found by its opening words; null when it is not drawn. */
   function junkLine(): HTMLElement | null {
     return screen.queryByText(/^Can't find it\?/);
   }
@@ -1062,11 +1032,6 @@ describe("CheckEmailView — where a missing email may be", () => {
   });
 });
 
-/**
- * The standing line on how many links one request may send. It states the
- * rule osn-api keeps for every request, the same whatever the address, so a
- * person knows before they spend a Resend; it never counts what was sent.
- */
 describe("CheckEmailView — the link limit", () => {
   const LIMIT = "We can send up to 3 links for this request.";
   const limitLine = () => screen.queryByText(/^We can send up to/);

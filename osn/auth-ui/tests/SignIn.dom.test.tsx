@@ -1,13 +1,5 @@
-// @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
-
-/**
- * SignIn.tsx drives WebAuthn (passkey / security key) primary login through
- * an injected `LoginClient`, with a "Lost your passkey?" escape hatch that
- * routes into `RecoveryLoginForm`. When WebAuthn is unsupported it shows an
- * informational screen instead of a broken form.
- */
 
 const hoisted = vi.hoisted(() => ({
   webauthnSupported: true,
@@ -118,8 +110,6 @@ describe("SignIn component", () => {
     expect(screen.getByLabelText(/Email or @handle/).getAttribute("autocapitalize")).toBe("none");
   });
 
-  // On a page nothing moves — Continue spans the column and "Lost your
-  // passkey?" sits under it, as `/authorize`'s placeholder draws them.
   it("puts Lost your passkey? under Continue on a page", () => {
     render(() => (
       <SignIn
@@ -188,10 +178,6 @@ describe("SignIn component", () => {
     });
   });
 
-  // A sign-in replaces the browser's session, so a sign-up kept in this
-  // browser has nothing left to resume: what was typed on its form and the
-  // account its passkey step was for both go, on every host, the `/authorize`
-  // page included.
   describe("a sign-in under a kept sign-up", () => {
     const DRAFT = "osn.signup.draft";
     const ENROLLING = "osn.signup.enrolling";
@@ -233,7 +219,6 @@ describe("SignIn component", () => {
       login.passkeyComplete.mockResolvedValue({ session: sampleSession, user: sampleUser });
       let published = false;
       hoisted.adoptSession.mockImplementation(async () => {
-        // Still there while the session is being published.
         expect(sessionStorage.getItem(DRAFT)).not.toBeNull();
         expect(localStorage.getItem(ENROLLING)).not.toBeNull();
         published = true;
@@ -322,7 +307,6 @@ describe("SignIn component", () => {
       const field = screen.getByLabelText(/Email or @handle/);
       expect(alert.id).not.toBe("");
       expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
-      // A 400 refused what was typed.
       expect(field.getAttribute("aria-invalid")).toBe("true");
     });
 
@@ -372,12 +356,10 @@ describe("SignIn component", () => {
 
     it("drops the sign-in error on the way to recovery, so it is gone on the way back", async () => {
       await submitAndFail(apiError("PLANTED-signin-switch"));
-      // The standalone link below Continue.
       const links = screen.getAllByRole("button", { name: /Lost your passkey/i });
       fireEvent.click(links[links.length - 1]!);
       await waitFor(() => screen.getByRole("button", { name: /Use a recovery code/i }));
       expect(screen.queryByRole("alert")).toBeNull();
-      // The error's own view unmounts on the way, so only the way back shows it.
       fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
       const field = await screen.findByLabelText(/Email or @handle/);
       expect(screen.queryByRole("alert")).toBeNull();
@@ -457,11 +439,6 @@ describe("SignIn component", () => {
   });
 
   describe("Turnstile single-use token (login-loop regression)", () => {
-    // A minimal stand-in for Cloudflare's `window.turnstile`. `render` issues
-    // a fresh token synchronously; `reset` issues another and re-fires the
-    // callback — exactly Cloudflare's contract. This lets us prove the form
-    // never replays a redeemed (single-use) token, which is what trapped
-    // organisers on the login screen once the prod sitekey went live (#160).
     function installTurnstileStub() {
       let n = 0;
       let cb: ((token: string) => void) | undefined;
@@ -515,7 +492,6 @@ describe("SignIn component", () => {
       const { reset } = installTurnstileStub();
 
       login.passkeyBegin.mockResolvedValue({ options: { challenge: "ch" } });
-      // First ceremony fails (user cancels / wrong passkey); second succeeds.
       hoisted.startAuthentication
         .mockRejectedValueOnce(new Error("ceremony cancelled"))
         .mockResolvedValueOnce({ id: "cred", rawId: "raw" });
@@ -533,18 +509,14 @@ describe("SignIn component", () => {
       ));
 
       fillIdentifier("alice");
-      // Wait for the widget to deliver its first token + enable the button.
       const button = () => screen.getByRole("button", { name: /^Continue$/ }) as HTMLButtonElement;
       await waitFor(() => expect(button().disabled).toBe(false));
 
-      // Attempt 1 — begin consumes tok-1, then the ceremony fails.
       fireEvent.click(button());
       await waitFor(() => expect(login.passkeyBegin).toHaveBeenCalledTimes(1));
       expect(login.passkeyBegin).toHaveBeenLastCalledWith("alice", "tok-1");
-      // The widget must have been reset so a retry gets a fresh token.
       await waitFor(() => expect(reset).toHaveBeenCalled());
 
-      // Attempt 2 — must carry a DIFFERENT (fresh) token, not the redeemed tok-1.
       await waitFor(() => expect(button().disabled).toBe(false));
       fireEvent.click(button());
       await waitFor(() => expect(login.passkeyBegin).toHaveBeenCalledTimes(2));
@@ -553,8 +525,6 @@ describe("SignIn component", () => {
       await waitFor(() => expect(hoisted.adoptSession).toHaveBeenCalledWith(sampleSession));
     });
 
-    // The server checks the token before it answers, so a refused begin has
-    // spent it too. Retrying with it would earn `turnstile_failed`.
     it("asks for a fresh token when begin itself is refused, and waits for it", async () => {
       let cb: ((token: string) => void) | undefined;
       const reset = vi.fn();
@@ -591,9 +561,6 @@ describe("SignIn component", () => {
       await waitFor(() => expect(button().disabled).toBe(false));
     });
 
-    // Begin spends the token and the widget drops it at once, while the
-    // passkey prompt is still open. The button that started the wait stays
-    // busy, not disabled, so it keeps focus for the whole ceremony.
     it("keeps Continue busy, and not disabled, while the passkey prompt is open", async () => {
       (globalThis as unknown as { turnstile?: unknown }).turnstile = {
         render: vi.fn((_el: HTMLElement, opts: { callback?: (t: string) => void }) => {
@@ -641,17 +608,12 @@ describe("SignIn component", () => {
       await waitFor(() => {
         expect(screen.queryByLabelText(/Email or @handle/)).toBeNull();
       });
-      // Plain words, with no browser jargon and no way forward (a QR code, a
-      // security key) that needs the passkey support this browser lacks.
       expect(
         screen.getByText(/You sign in to Musubi with a passkey, and this browser can't use one/i),
       ).toBeTruthy();
       expect(screen.getByText(/open it in your browser instead/i)).toBeTruthy();
       expect(document.body.textContent).not.toMatch(/WebAuthn|FIDO2|QR|ceremony|cross-device/i);
       fireEvent.click(screen.getByRole("button", { name: /Use a recovery code/i }));
-      // The recovery surface opens on a factor chooser. With no WebAuthn it
-      // offers only the recovery code, because the other two mint a session
-      // whose one permitted action is a ceremony this browser cannot run.
       await waitFor(() => screen.getByRole("button", { name: /Use a recovery code/i }));
       expect(screen.queryByRole("button", { name: /Email me a link/i })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: /Use a recovery code/i }));
@@ -721,8 +683,6 @@ describe("SignIn component", () => {
       expect(onCancel).toHaveBeenCalled();
     });
 
-    // A page's Cancel would unmount the recovery form and drop a session the
-    // person has just proved they own, so it goes while one is held.
     it("hides a page's Cancel while a recovery session is held", async () => {
       const withTotp = {
         ...recovery,
@@ -773,7 +733,6 @@ describe("SignIn component", () => {
   describe("in a dialog", () => {
     withoutAnimations();
 
-    /** The one element the dialog takes its name from, read through its id. */
     function dialogNamedOnce(name: string) {
       const dialog = screen.getByRole("dialog", { name });
       const id = dialog.getAttribute("aria-labelledby");
@@ -804,11 +763,6 @@ describe("SignIn component", () => {
       expect(screen.getByLabelText(/Email or @handle/)).toBeTruthy();
     });
 
-    /**
-     * The view in an open sheet, as musubi's sign-in dialog holds it. Like
-     * every real host it passes `onOpenChange`, so a test can show that Cancel
-     * never asks the dialog to close: only the view's handler decides that.
-     */
     function renderInDialog(onCancel = vi.fn(), onOpenChange = vi.fn()) {
       render(() => (
         <Dialog open onOpenChange={onOpenChange}>
@@ -826,14 +780,11 @@ describe("SignIn component", () => {
       return { onCancel, onOpenChange };
     }
 
-    /** The buttons in the footer Cancel sits in, by name, in order. */
     function footer(): string[] {
       const cancel = screen.getByRole("button", { name: "Cancel" });
       return [...cancel.parentElement!.querySelectorAll("button")].map((b) => b.textContent ?? "");
     }
 
-    // The header holds the title alone; Cancel leads the footer pair,
-    // calls the view's handler once and leaves closing to it.
     it("puts Cancel first in the footer, beside Continue, with no button in the header", () => {
       const { onCancel, onOpenChange } = renderInDialog();
       const title = screen.getByRole("heading", { name: "Sign in to Musubi" });
@@ -844,7 +795,6 @@ describe("SignIn component", () => {
       expect(onOpenChange).not.toHaveBeenCalled();
     });
 
-    // The footer sits inside the form, so Enter in the field submits.
     it("keeps Continue the form's submit, so Enter in the field sends it", () => {
       renderInDialog();
       const field = screen.getByLabelText(/Email or @handle/) as HTMLInputElement;
@@ -862,12 +812,9 @@ describe("SignIn component", () => {
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
       expect(onCancel).toHaveBeenCalledTimes(1);
       expect(onOpenChange).not.toHaveBeenCalled();
-      // Cancel leaves the dialog; it does not go back to sign-in.
       expect(screen.getByRole("heading", { name: "Recover your account" })).toBeTruthy();
     });
 
-    // The footer's Cancel is the dialog's way out, so it holds while the
-    // passkey call runs.
     it("holds the footer's Cancel while the passkey call runs", async () => {
       login.passkeyBegin.mockReturnValue(new Promise(() => {}));
       const { onCancel } = renderInDialog();
@@ -880,12 +827,6 @@ describe("SignIn component", () => {
       expect(onCancel).not.toHaveBeenCalled();
     });
 
-    /**
-     * The owner's "Continue when filled" (#2050, 2026-11-30): a sign-in view
-     * that comes back with the identifier already in its field puts focus on
-     * Continue, so a phone's keyboard does not rise for a field with nothing
-     * left to type; an empty field still takes focus.
-     */
     describe("coming back to sign-in with the identifier filled in", () => {
       function renderBack(turnstileSiteKey?: string) {
         render(() => (
@@ -916,8 +857,6 @@ describe("SignIn component", () => {
         expect(document.activeElement).toBe(screen.getByRole("button", { name: "Continue" }));
       });
 
-      // With the challenge on, as Musubi ships, so the identifier check is
-      // what keeps focus off the challenge.
       it("puts focus in the field when it comes back empty", () => {
         (globalThis as unknown as { turnstile?: unknown }).turnstile = {
           render: vi.fn(() => "widget-1"),
@@ -929,10 +868,6 @@ describe("SignIn component", () => {
         fireEvent.click(screen.getByRole("button", { name: "Back to sign in" }));
         expect(document.activeElement).toBe(screen.getByLabelText(/Email or @handle/));
       });
-
-      // Waiting on the verification challenge's token, focus is held on the
-      // challenge and handed to Continue: `SignInFlow.browser.test.tsx`, since
-      // happy-dom's focus() does not tell Kobalte's focus trap where focus is.
     });
 
     it("takes no Cancel words in a dialog", () => {

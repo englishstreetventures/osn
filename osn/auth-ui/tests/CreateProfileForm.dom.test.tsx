@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent, waitFor } from "@solidjs/testing-library";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
@@ -173,7 +172,6 @@ describe("CreateProfileForm", () => {
 
   it.each([
     ["a refusal", apiError("PLANTED Handle taken"), DETAILS, "true"],
-    // Not about the handle: the account had reached its cap in another tab.
     [
       "a create past the account's cap",
       apiError("PLANTED Maximum profiles reached", 400, "profile_limit_reached"),
@@ -197,13 +195,11 @@ describe("CreateProfileForm", () => {
       const field = screen.getByLabelText(/Handle/);
       expect(field.getAttribute("aria-describedby")?.split(" ")).toContain(alert.id);
       expect(field.getAttribute("aria-invalid")).toBe(invalid);
-      // Above the submit, so it is read before the button again.
       const submit = screen.getByRole("button", { name: /Create profile/i });
       expect(alert.compareDocumentPosition(submit) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     },
   );
 
-  // Create holds focus through the wait: `busy`, not `disabled`; Cancel waits too.
   it("keeps Create profile busy, not disabled, while it creates", async () => {
     hoisted.createProfile.mockReturnValue(new Promise(() => {}));
     render(() => <CreateProfileForm onCancel={vi.fn()} />);

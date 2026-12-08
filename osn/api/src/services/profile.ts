@@ -21,10 +21,6 @@ import type { AuthService, PublicProfile } from "./auth";
 import { DELETED_HANDLE_PREFIX } from "./auth/constants";
 import { normaliseDisplayName } from "./display-name";
 
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
-
 class AuthError extends Data.TaggedError("AuthError")<{
   readonly message: string;
 }> {}
@@ -37,17 +33,7 @@ class ValidationError extends Data.TaggedError("ValidationError")<{
   readonly cause: unknown;
 }> {}
 
-/**
- * The account already holds as many profiles as its cap (`accounts.maxProfiles`)
- * allows. Its own tag, not an {@link AuthError}, so the route answers it with
- * its own code (`profile_limit_reached`) while every other refusal stays
- * `invalid_request`.
- */
 class ProfileLimitError extends Data.TaggedError("ProfileLimitError")<{}> {}
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function genId(prefix: string): string {
   return prefix + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -86,21 +72,10 @@ const RESERVED_HANDLES = new Set([
   "status",
   "null",
   "undefined",
-  // The dev sign-in principal — see `routes/auth/dev-login.ts` and the copy of
-  // this set in `services/auth/constants.ts`.
   "dev_bootstrap",
-  // Its organisation. Org creation consults this same set, so neither name can
-  // be squatted before provisioning runs.
   "dev_bootstrap_org",
 ]);
 
-/**
- * The account row while its deletion is not pending: no tombstone, and no
- * deletion job. A soft delete writes its job before its tombstone, and a
- * cancel removes the job before it clears the tombstone, so on bun:sqlite,
- * which runs each of those batches a statement at a time, a write guarded by
- * this lands wholly before the deletion or wholly after its cancel.
- */
 const liveAccount = (db: DbService["db"], accountId: string) =>
   and(
     eq(accounts.id, accountId),
@@ -113,16 +88,7 @@ const liveAccount = (db: DbService["db"], accountId: string) =>
     ),
   );
 
-// ---------------------------------------------------------------------------
-// Profile service factory
-// ---------------------------------------------------------------------------
-
 export function createProfileService(authService: AuthService) {
-  /**
-   * Creates a new profile under the given account.
-   * Enforces `maxProfiles` limit and validates handle availability
-   * against both user and organisation handles (shared namespace).
-   */
   const createProfile = (
     accountId: string,
     handle: string,
@@ -136,7 +102,6 @@ export function createProfileService(authService: AuthService) {
       yield* Schema.decodeUnknownEffect(HandleSchema)(handle).pipe(
         Effect.mapError((cause) => new ValidationError({ cause })),
       );
-      // The prefix is the form the soft delete gives a profile (`isReservedHandle`).
       if (RESERVED_HANDLES.has(handle) || handle.startsWith(DELETED_HANDLE_PREFIX)) {
         return yield* Effect.fail(new AuthError({ message: "Handle is reserved" }));
       }
@@ -146,16 +111,6 @@ export function createProfileService(authService: AuthService) {
 
       const { db } = yield* Db;
 
-      // Check-and-insert. D1 has no interactive transaction, so the pre-checks
-      // run as one trip — the account row with its cap and profile count, and
-      // the handle's lookup, side by side — and the create as one write. The
-      // UNIQUE constraint on users.handle (mirrored against organisations.handle)
-      // is the authoritative, race-safe guard — a concurrent create racing the
-      // same handle hits the constraint and is mapped to "Handle already taken"
-      // below. The maxProfiles count check is best-effort: a rare simultaneous
-      // double-create could exceed the cap by one, which is not
-      // security-sensitive. A handle a deleted account holds answers as a taken
-      // one.
       const [accountRows, spokenFor] = yield* Effect.tryPromise({
         try: () => {
           const [profile, organisation, hold] = handleArms(
@@ -186,8 +141,6 @@ export function createProfileService(authService: AuthService) {
       const id = genId("usr_");
       const ts = now();
 
-      // The cap before the handle: at the cap a person told the handle is
-      // taken would change it and be refused again.
       if (account.profileCount >= account.maxProfiles) {
         return yield* Effect.fail(new ProfileLimitError());
       }
@@ -195,9 +148,6 @@ export function createProfileService(authService: AuthService) {
         return yield* Effect.fail(new AuthError({ message: "Handle already taken" }));
       }
 
-      // Selected from the account row while its deletion is not pending: a
-      // soft delete that commits after the reads above, whose redaction and
-      // holds cannot see this profile, leaves nothing for this insert to write.
       const inserted = yield* Effect.tryPromise({
         try: () =>
           db.insert(users).select(
@@ -215,7 +165,6 @@ export function createProfileService(authService: AuthService) {
               .where(liveAccount(db, accountId)),
           ),
         catch: (cause) => {
-          // UNIQUE constraint is the final safety net against a handle race.
           const msg = driverErrorText(cause);
           if (msg.includes("UNIQUE constraint failed")) {
             return new AuthError({ message: "Handle already taken" });
@@ -230,39 +179,14 @@ export function createProfileService(authService: AuthService) {
       return { id, handle, email: account.email, displayName: dn, avatarUrl: null };
     }).pipe(withProfileCrud("create"));
 
-  /**
-   * Deletes a profile and cascade-deletes all owned social graph data.
-   * Cannot delete the last profile on an account or a profile that owns
-   * an organisation (the organisation must be deleted first).
-   *
-   * Returns the account's default profile once this one is gone: the default
-   * as it was, or, when the deleted profile was the default or the account
-   * had none, the oldest remaining profile, made the default here. A client
-   * that deleted the profile it was acting as names this one in its next
-   * grant.
-   *
-   * Cross-DB data (Pulse RSVPs, Zap chat members) is not cleaned up here —
-   * orphaned rows are inert. A `profile.deleted` domain event will handle
-   * cross-service cleanup in a later phase.
-   */
   const deleteProfile = <E = never>(
     accountId: string,
     targetProfileId: string,
-    /**
-     * Runs once the delete is accepted — every refusal below has passed — and
-     * before anything is written; its failure fails the delete with nothing
-     * written. The route records the deletion here; a caller re-applying a
-     * recorded one passes none.
-     */
     beforeWrite: (deletion: { readonly at: number }) => Effect.Effect<void, E> = () => Effect.void,
   ): Effect.Effect<{ defaultProfileId: string }, AuthError | DatabaseError | E, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
 
-      // Parallel pre-checks: the target, the organisations it owns, and
-      // whether the account has another profile. All are keyed on what the
-      // caller sent, so they run together and the refusals below apply in
-      // order afterwards.
       const [profile, ownedOrgs, another] = yield* Effect.all(
         [
           authService.findProfileById(targetProfileId),
@@ -309,25 +233,6 @@ export function createProfileService(authService: AuthService) {
 
       yield* beforeWrite({ at: Date.now() });
 
-      // D1 has no interactive transaction, so another delete or default
-      // change can land between the reads above and this batch. Each
-      // statement therefore carries its own condition rather than a fact read
-      // earlier:
-      //  - every delete runs only while the account has another profile, so
-      //    two deletes at once never leave it with none, and a delete that
-      //    finds itself the last removes nothing;
-      //  - and only while the profile owns no organisation: an organisation
-      //    passes to another member by succession (the hard delete of its
-      //    owner's account, or a decline) between the read above and this
-      //    batch, and a profile that has just become an owner is not deleted;
-      //  - the promotion runs only while the account has no default, and
-      //    makes its oldest profile the default, so the account ends with
-      //    exactly one whichever request lands first.
-      // Child rows go before the profile row (FK safety). Atomic batch on
-      // D1; sequential on bun:sqlite, where each statement still checks.
-      // The batch ends with a read of what it did: the target first if it is
-      // still there (it was the account's last profile), otherwise the
-      // account's default.
       const others = alias(users, "others");
       const otherProfileRemains = exists(
         db
@@ -415,7 +320,6 @@ export function createProfileService(authService: AuthService) {
       });
       const first = after[0];
       if (!first || first.id === targetProfileId) {
-        // Nothing was deleted: refused as the checks would refuse now.
         const ownsNow = yield* Effect.tryPromise({
           try: () =>
             db
@@ -437,10 +341,6 @@ export function createProfileService(authService: AuthService) {
       return { defaultProfileId: first.id };
     }).pipe(withProfileCrud("delete"));
 
-  /**
-   * Changes which profile is the default for an account. The default profile
-   * is used when issuing tokens via `refreshTokens()`.
-   */
   const setDefaultProfile = (
     accountId: string,
     targetProfileId: string,
@@ -460,12 +360,6 @@ export function createProfileService(authService: AuthService) {
       const ts = now();
       const target = alias(users, "target");
 
-      // Clear the current default then set the new one, and read back
-      // whether the target is the default now. The clear runs only while the
-      // target is still the account's, so a delete of the target landing
-      // first leaves the old default in place rather than none, and the read
-      // then finds no target: refused, not answered as done. Atomic batch on
-      // D1; sequential on bun:sqlite.
       const writes = [
         db
           .update(users)
@@ -519,17 +413,6 @@ export function createProfileService(authService: AuthService) {
       };
     }).pipe(withProfileCrud("set_default"));
 
-  /**
-   * Changes a profile's display name: trimmed, at most
-   * `DISPLAY_NAME_MAX_LENGTH`, and none at all for a name of spaces. Answers
-   * the profile as it now stands.
-   *
-   * The write names its owner and the account's live state in its WHERE, so a
-   * profile of another account, one that does not exist, and one whose
-   * account's deletion went pending after the caller was resolved are all
-   * refused with the same `AuthError` and nothing written — the refusal says
-   * nothing about which profiles exist.
-   */
   const updateProfile = (
     accountId: string,
     targetProfileId: string,
@@ -543,10 +426,6 @@ export function createProfileService(authService: AuthService) {
       const live = liveAccount(db, accountId);
       const owned = and(eq(users.id, targetProfileId), eq(users.accountId, accountId));
 
-      // The write, then a read of the profile as it now stands under the same
-      // conditions. Atomic batch on D1; sequential on bun:sqlite, where the
-      // write's own count decides: a read that matches only because a cancel
-      // landed between the two answers nothing it wrote.
       const write = db
         .update(users)
         .set({ displayName: dn, updatedAt: now() })

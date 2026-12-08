@@ -59,22 +59,12 @@ export interface AuthorizeCallOptions {
 
 /** The error codes the consent screen has to branch on. */
 export type AuthorizeErrorCode =
-  /** Expired (10 min), consumed, or this browser lacks the binding cookie. Terminal. */
   | "invalid_request"
-  /** The flow needs a session newer than the parked request. The request survives — re-auth, then retry the same id. */
   | "login_required"
-  /** No session at all. First sign-in, then retry the same id. */
   | "unauthorized"
-  /** Client disabled mid-flow. Terminal. */
   | "invalid_client"
-  /**
-   * An approval from an account whose deletion is pending. The request
-   * survives: read the context again, which says `pendingDeletion`.
-   */
   | "access_denied"
-  /** Rate limited. */
   | "rate_limited"
-  /** Anything else, including a transport failure. */
   | "unknown";
 
 export class AuthorizeError extends OsnApiError {
@@ -191,25 +181,10 @@ export function createAuthorizeClient(config: AuthorizeClientConfig): AuthorizeC
   const base = config.issuerUrl.replace(/\/$/, "");
   const timeoutMs = config.timeoutMs ?? DEFAULT_AUTHORIZE_TIMEOUT_MS;
 
-  /**
-   * One fetch under two deadlines: the caller's `signal` and our own timeout.
-   * `AbortSignal.any` + `AbortSignal.timeout` would say this in one line, but
-   * hand-rolling keeps the client working on the older mobile browsers that
-   * still reach a consent screen — and it lets the timer be cleared, so a
-   * settled call leaves nothing pending.
-   *
-   * A timeout is surfaced as an `AuthorizeError` the page can render and
-   * retry; a caller abort is re-thrown untouched, because a component that
-   * cancelled its own read does not want an error screen for it.
-   */
   const send = async (
     url: string,
     init: RequestInit,
     options: AuthorizeCallOptions | undefined,
-    /**
-     * 0 disables the deadline for this call. Only the idempotent read opts in
-     * — see the note on `submitDecision`.
-     */
     callTimeoutMs: number,
   ): Promise<{ res: Response; json: unknown }> => {
     const caller = options?.signal;
@@ -230,16 +205,9 @@ export function createAuthorizeClient(config: AuthorizeClientConfig): AuthorizeC
 
     try {
       const res = await fetch(url, { ...init, signal: controller.signal });
-      // The body read is INSIDE the guarded window on purpose. `fetch` settles
-      // when response HEADERS arrive, so clearing the deadline here would leave
-      // a server that flushes headers and then stalls mid-body free to hang for
-      // the browser's own multi-minute timeout — reintroducing exactly the
-      // indefinite spinner this deadline exists to bound.
       try {
         return { res, json: await res.json() };
       } catch (cause) {
-        // A malformed/empty body is not a failure — the status still classifies
-        // the response. An ABORT mid-body is, so let that one through.
         if (controller.signal.aborted) throw cause;
         return { res, json: {} };
       }
@@ -248,8 +216,6 @@ export function createAuthorizeClient(config: AuthorizeClientConfig): AuthorizeC
       if (timedOut) {
         throw new AuthorizeError("unknown", 0, "This is taking too long. Try again.");
       }
-      // A transport failure is the "anything else" arm of AuthorizeErrorCode:
-      // wrap it so every caller has one error type to branch on.
       throw new AuthorizeError("unknown", 0, "Could not reach the server. Check your connection.");
     } finally {
       if (timer !== undefined) clearTimeout(timer);
@@ -294,19 +260,6 @@ export function createAuthorizeClient(config: AuthorizeClientConfig): AuthorizeC
         body: JSON.stringify(input),
       },
       options,
-      // NO default deadline on this one, deliberately.
-      //
-      // Aborting a fetch does not un-send the request. This POST is the
-      // state-changing call: the server consumes the parked request, writes
-      // the consent row and mints the code. A client-side timeout that fires
-      // while the server is committing produces a RETRYABLE error, which
-      // re-enables Allow/Cancel — so a user who then clicks Cancel is told the
-      // request expired while a live consent grant sits in their Connected
-      // apps. The read is safely retryable and is the call that actually
-      // justified a deadline; presenting a non-idempotent write as retryable
-      // is what manufactures the mismatch.
-      //
-      // A caller may still pass its own `signal` and accept that trade.
       0,
     );
     const json = body as { redirectTo?: string } & ErrorBody;
@@ -329,9 +282,6 @@ export function createAuthorizeClient(config: AuthorizeClientConfig): AuthorizeC
         body: JSON.stringify({ requestId }),
       },
       options,
-      // No default deadline, for the reason `submitDecision` gives: the
-      // server spends the request, and a timeout that fires while it does
-      // would show a retry for a refusal already made.
       0,
     );
     const json = body as { redirectTo?: string } & ErrorBody;

@@ -1,13 +1,5 @@
-/**
- * A round trip through the coordination store, for `GET /health/coordination`:
- * write a value under a fresh key the server makes, read it back, remove it.
- * No caller input reaches the store, so the probe can only ever touch its own
- * entries.
- */
-
 import type { CoordinationClient } from "@shared/coordination";
 
-/** How long a probe entry lives if its remove never lands. */
 const PROBE_TTL_MS = 60_000;
 
 export interface CoordinationProbe {

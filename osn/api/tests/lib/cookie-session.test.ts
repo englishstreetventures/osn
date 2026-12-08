@@ -126,8 +126,6 @@ describe("buildSessionMarkerCookie", () => {
   });
 
   it("drops a domain that is not a bare hostname", () => {
-    // The domain is written straight into a response header, so ";" or CR/LF
-    // would add attributes or a second cookie. Only a bare hostname is used.
     const spliced = buildSessionMarkerCookie({
       secure: true,
       markerDomain: "musubi.social; HttpOnly",
@@ -139,8 +137,6 @@ describe("buildSessionMarkerCookie", () => {
       buildSessionMarkerCookie({ secure: true, markerDomain: "evil\r\nSet-Cookie: a=b" }),
     ).not.toContain("Domain=");
 
-    // Fail CLOSED, not open: a host-only marker costs a cold-start sign-in on a
-    // split-host deployment. A spliced header is a defect.
     expect(buildSessionMarkerCookie({ secure: true, markerDomain: "dev.musubi.social" })).toContain(
       "Domain=dev.musubi.social",
     );

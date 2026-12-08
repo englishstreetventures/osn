@@ -1,8 +1,3 @@
-/**
- * Promise client for the recommendations API. Mirrors the pattern in
- * `./graph.ts` and `./organisations.ts`.
- */
-
 import { OsnApiError } from "./api-error";
 import { createAuthFetchers } from "./auth-fetch";
 import type { AuthFetch } from "./runtime";
@@ -85,10 +80,6 @@ export function createRecommendationClient(
   config: RecommendationClientConfig,
 ): RecommendationClient {
   const base = `${config.issuerUrl.replace(/\/$/, "")}/recommendations`;
-  // Built here, not at module scope: a top-level `createAuthFetchers(...)` is
-  // a call no bundler will drop, which pinned this module into the entry
-  // chunk of every app importing the barrel. `/* @__PURE__ */` does not fix
-  // that on a destructuring declarator.
   const { authGet } = createAuthFetchers(RecommendationClientError, config.authFetch);
 
   return {

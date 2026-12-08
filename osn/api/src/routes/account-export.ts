@@ -26,14 +26,6 @@ import { NO_DELETION_APPS, type DeletionAppsConfig } from "../services/deletion-
 import { memoryLimiter, OSN_RATE_LIMITS } from "./auth/limiters";
 import { errorResponse, stepUpRequiredResponse } from "./auth/response-schemas";
 
-/**
- * The export's download name, led by the instance's name so a user who has
- * exported from several services can tell the files apart:
- * "Musubi" → `musubi-account-export.ndjson`. Accents fold to their plain letter
- * and anything else outside ASCII letters and digits becomes a hyphen, because
- * the name goes into a `Content-Disposition` header and a value outside Latin-1
- * fails the response; a name left with nothing falls back to the bare name.
- */
 function exportFileName(instanceName: string): string {
   const slug = instanceName
     .normalize("NFKD")
@@ -59,29 +51,13 @@ function exportFileName(instanceName: string): string {
  */
 export function createAccountExportRoutes(
   authConfig: AuthConfig,
-  /**
-   * Names the session cookie the live-session check reads. Required, with no
-   * default: a deployed tier's cookie carries the `__Host-` prefix, and a
-   * defaulted value would read a name no browser sends.
-   */
   cookieConfig: CookieSessionConfig,
   dbLayer: Layer.Layer<Db> = DbLive,
   loggerLayer: Layer.Layer<never> = Layer.empty,
-  /**
-   * Per-ACCOUNT limiter — 1 export / 24 h. Keyed on the server-derived
-   * accountId (never client-supplied), so it can't be sidestepped by rotating
-   * IPs. In-memory default; a deployed Worker passes one every isolate shares.
-   */
   exportRateLimiter: RateLimiterBackend = memoryLimiter(OSN_RATE_LIMITS.accountExport),
-  /**
-   * Per-IP guard on the pre-auth surface so an unauthenticated flood can't
-   * spin up JWKS verification cost. Generous; the per-account limiter is the
-   * real 1/24h cap.
-   */
   ipRateLimiter: RateLimiterBackend = memoryLimiter(OSN_RATE_LIMITS.accountExportIp),
   clientIpConfig: Omit<ClientIpOptions, "socketIp"> = {},
   runtime?: AppRuntime,
-  /** Where each app is on this tier, and the ARC kid secret its call carries. */
   deletionApps: DeletionAppsConfig = NO_DELETION_APPS,
 ) {
   const downstreams = exportDownstreams(deletionApps);
@@ -101,7 +77,6 @@ export function createAccountExportRoutes(
   return new Elysia({ prefix: "/account" }).get(
     "/export",
     async ({ headers, set, server, request }) => {
-      // Pre-auth per-IP throttle (fail-closed).
       const ip = getClientIp(headers, {
         ...clientIpConfig,
         socketIp: socketIpOf({ server, request }),
@@ -130,8 +105,6 @@ export function createAccountExportRoutes(
           metricAccountExportRequested("unauthorized");
           return { error: "unauthorized" };
         }
-        // An ordinary token finds no profile of an account whose deletion is
-        // pending; a pending-deletion token finds one only while it is.
         const profile = await run(
           claims.pendingDeletion
             ? auth.findProfileByIdIncludingTombstoned(claims.profileId)
@@ -143,8 +116,6 @@ export function createAccountExportRoutes(
           return { error: "unauthorized" };
         }
 
-        // Before the step-up token is read: one minted while the session was
-        // live is not spent once it has ended.
         const staleErr = await liveSessionGate(
           "account_export",
           profile.accountId,
@@ -166,8 +137,6 @@ export function createAccountExportRoutes(
         try {
           await run(auth.verifyStepUpForAccountExport(profile.accountId, stepUpToken));
         } catch (e) {
-          // A refused token asks for a fresh step-up; a database fault in the
-          // verifier is the route's 500, never "step up again".
           if (!isAuthError(e)) throw e;
           set.status = 403;
           metricAccountExportRequested("step_up_failed");
@@ -175,8 +144,6 @@ export function createAccountExportRoutes(
           return { error: "step_up_required", detail: errBody };
         }
 
-        // Per-account 1/24h cap — consumed only AFTER a successful step-up so a
-        // fumbled ceremony never burns the user's daily allowance.
         let allowed: boolean;
         try {
           allowed = await exportRateLimiter.check(profile.accountId);
@@ -190,10 +157,6 @@ export function createAccountExportRoutes(
         }
 
         const { db } = await run(Db);
-        // Every app verifies osn-api's call against the key it publishes, so
-        // the key is written before the stream signs anything, and the stream
-        // signs with that key. A failure here leaves each app's section
-        // degraded rather than failing the export.
         const key = downstreams.some((ds) => ds.url !== null)
           ? await run(publishOutboundKey(deletionApps.arc)).catch(() => null)
           : null;
@@ -229,22 +192,11 @@ export function createAccountExportRoutes(
       }
     },
     {
-      // No 200 in this map, and that is on purpose. The success path returns a
-      // raw `Response` wrapping an NDJSON stream, and a `response` schema is a
-      // runtime validator as much as a document — putting one on 200 would
-      // make Elysia try to validate a stream it cannot read without consuming
-      // it. The 200 is described in `detail.responses` below instead, which
-      // reaches the spec without touching the wire.
       response: {
         400: errorResponse,
         401: errorResponse,
         403: stepUpRequiredResponse,
-        // `session_stale`: the access token's session has ended.
         409: errorResponse,
-        // Two different limits, same status: the pre-auth per-IP throttle, and
-        // the per-account 1-per-24h cap. The second is consumed only AFTER a
-        // successful step-up, so a fumbled ceremony never burns the day's
-        // allowance.
         429: errorResponse,
         500: errorResponse,
       },

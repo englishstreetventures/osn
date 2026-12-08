@@ -23,14 +23,6 @@ import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { registerWithPasskey } from "../helpers/passkey-row";
 
-/**
- * Rotation records on real D1. bun:sqlite runs `commitBatch` statement by
- * statement; D1 runs it as one batch, which is a transaction, and enforces
- * foreign keys. What depends on either is proven here: a rotation's inserts
- * and its delete commit together or not at all, the sweep's `rowid` subquery runs on
- * D1, and erasure removes the records before the account row they reference.
- */
-
 const MF_TIMEOUT_MS = 30_000;
 setDefaultTimeout(MF_TIMEOUT_MS);
 
@@ -43,7 +35,6 @@ let auth: ReturnType<typeof createAuthService>;
 const run = <A, E>(eff: Effect.Effect<A, E, Db>): Promise<A> =>
   Effect.runPromise(eff.pipe(Effect.provide(layer)));
 
-/** Effect's failure value, or a thrown error if the effect succeeded. */
 const failure = <A, E>(eff: Effect.Effect<A, E, Db>): Promise<E> => run(Effect.flip(eff));
 
 beforeAll(async () => {
@@ -65,7 +56,6 @@ afterAll(async () => {
   await mf?.dispose();
 });
 
-/** Registers an account on D1 and opens one session; returns its refresh token. */
 async function signIn(email: string, handle: string) {
   return run(
     Effect.gen(function* () {
@@ -103,7 +93,6 @@ describe("rotation records on D1", () => {
 
   it("when the record cannot be written, the new session is not written either", async () => {
     const { profile, refreshToken } = await signIn("d1-atomic@example.com", "d1atomic");
-    // A record already holding this token's hash fails the second insert.
     await db.insert(rotatedSessions).values({
       tokenHash: hashSessionToken(refreshToken),
       familyId: "sfam_other",
@@ -115,9 +104,6 @@ describe("rotation records on D1", () => {
     const error = await failure(auth.refreshTokens(refreshToken));
 
     expect(error._tag).toBe("DatabaseError");
-    // The whole rotation is one batch: the new session rolled back with the
-    // record, and the old session, whose delete was in the same batch, stays
-    // and still verifies.
     expect((await sessionsOf(profile.accountId)).map((s) => s.id)).toEqual([
       hashSessionToken(refreshToken),
     ]);
@@ -205,7 +191,6 @@ describe("the 6-hourly cron on D1", () => {
     } as unknown as ExecutionContext;
     const event = { scheduledTime: now, cron: "0 */6 * * *", noRetry: () => {} };
 
-    // One chunk of 500 a run: the default of 10 would have taken all 510.
     await handler.scheduled(
       event as unknown as ScheduledController,
       { DB: d1, OSN_ENV: "local", OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS: "1" },
@@ -217,14 +202,7 @@ describe("the 6-hourly cron on D1", () => {
   });
 });
 
-/**
- * Logout and a revoke's "was it the caller's own device" answer on D1, where a
- * refresh is one batch: it lands whole between the cookie read and the write,
- * never part way. The revoke reads the caller's family in the same batch as
- * its delete, which only this driver runs.
- */
 describe("the caller's device on D1", () => {
-  /** A second device on the same account. */
   async function openAnother(profile: Awaited<ReturnType<typeof signIn>>["profile"]) {
     const tokens = await run(
       auth.issueTokens(
@@ -349,12 +327,6 @@ describe("the caller's device on D1", () => {
     expect(await recordsOf(profile.accountId)).toEqual([]);
   });
 
-  /**
-   * A device revoked by handle keeps its rotation records, then its first
-   * token is replayed past the grace window. The info line is written only by
-   * the request whose delete removed those records, so it shows the D1 row
-   * count of that delete is read.
-   */
   async function revokedByHandle(email: string, handle: string) {
     const { profile, refreshToken } = await signIn(email, handle);
     const next = await run(auth.refreshTokens(refreshToken));
@@ -408,7 +380,6 @@ describe("the caller's device on D1", () => {
 });
 
 describe("a restricted session ended by its own token on D1", () => {
-  /** A recovery session on D1, and the `osn_sid` its access token carries. */
   async function recover(email: string, handle: string) {
     const { profile } = await signIn(email, handle);
     const restricted = await run(
@@ -434,7 +405,6 @@ describe("a restricted session ended by its own token on D1", () => {
     );
 
     expect(result).toEqual({ ended: true, endedCookieSession: true });
-    // The ordinary session `signIn` opened stays.
     expect((await sessionsOf(profile.accountId)).map((s) => s.restrictedUntil)).toEqual([null]);
   });
 

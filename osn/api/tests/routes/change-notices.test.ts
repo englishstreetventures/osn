@@ -1,21 +1,3 @@
-/**
- * `POST /internal/change-notices/:noticeId/send`: the operator's run that
- * mails a change notice to every account, one batch a call.
- *
- * What it must never do: answer anyone without the operator's secret; mail an
- * erased account, a restricted one, or one created after the run began; mail
- * anyone twice, or pass anyone without mailing them, however a call dies;
- * guess when it cannot know whether a batch went; or put an address or an
- * account id in a log line or a response.
- *
- * The mail provider is a fake that behaves as Resend does with idempotency
- * keys: a key it has accepted answers its stored result for the same payload
- * and delivers nothing; a different payload under it answers 409
- * `invalid_idempotent_request`; a second request while the first is in flight
- * answers 409 `concurrent_idempotent_requests`. Each test scripts the answers
- * it needs and reads what was delivered.
- */
-
 import { Database } from "bun:sqlite";
 
 import { Db } from "@osn/db/service";
@@ -40,7 +22,6 @@ const REGISTRY = {
   },
 };
 const DIGEST = await noticeDigest(parseChangeNotices(REGISTRY).get(NOTICE_ID)!);
-/** 2026-12-01 00:00 UTC, in seconds. */
 const T0 = Date.UTC(2026, 11, 1) / 1_000;
 
 interface LogLine {
@@ -84,7 +65,6 @@ function setup(
   );
 
   let created = 0;
-  /** An account, created a day before the run starts unless `createdAt` says otherwise. */
   function account(
     address: string,
     extra: { deletedAt?: number; restrictedAt?: number; createdAt?: number; id?: string } = {},
@@ -125,7 +105,6 @@ function setup(
     return { status: response.status, body: text === "" ? {} : JSON.parse(text) };
   }
 
-  /** Calls until the run finishes; the answers, in order. */
   async function sendAll(body: Record<string, unknown> = { dryRun: false }) {
     const answers: { status: number; body: Record<string, unknown> }[] = [];
     for (let i = 0; i < 20; i += 1) {
@@ -147,10 +126,8 @@ function setup(
   return { app, sqlite, resend, logs, clock, account, erase, send, sendAll, run };
 }
 
-/** Every address, as delivered, in order. */
 const recipients = (h: ReturnType<typeof setup>) => h.resend.delivered.map((d) => d.to);
 
-/** No address and no account id anywhere in the logs or the answers. */
 function expectRedacted(
   h: ReturnType<typeof setup>,
   values: readonly string[],
@@ -162,7 +139,6 @@ function expectRedacted(
   }
 }
 
-/** A response holds integer counts, booleans and fixed tokens only. */
 function expectCountsOnly(body: Record<string, unknown>) {
   const outOfShape = Object.entries(body).filter(([key, value]) =>
     key === "error"
@@ -285,14 +261,12 @@ describe("who is mailed", () => {
     h.erase(h.account("dee@example.test"));
     const first = await h.send({ dryRun: false, limit: 1 });
     expect(first.status).toBe(200);
-    // Signs up after the run began.
     h.clock.now = T0 + 60;
     h.account("eve@example.test", { createdAt: T0 + 30 });
     const rest = await h.sendAll();
     expect(rest.at(-1)?.body.finished).toBe(true);
     expect(recipients(h)).toEqual(["ada@example.test", "bea@example.test"]);
     expect(h.resend.delivered.every((d) => d.subject === "change-notice")).toBe(true);
-    // The email carries the notice's own words, day and page.
     for (const { data } of h.resend.delivered) {
       expect(data).toEqual({
         instanceName: "Acme",
@@ -406,19 +380,16 @@ describe("neither skipped nor mailed twice, however a call ends", () => {
     h.account("bea@example.test");
     h.resend.script.push("accept-then-503");
     expect((await h.send({ dryRun: false })).status).toBe(503);
-    // An address changes before the retry, so its payload differs.
     h.sqlite.run("UPDATE accounts SET email = 'ada.new@example.test' WHERE id = ?", [ada]);
     const unsure = await h.send({ dryRun: false });
     expect(unsure).toEqual({ status: 409, body: { error: "unconfirmed_batch", unconfirmed: 2 } });
     expect(h.run()).toMatchObject({ pending_state: "unconfirmed", sent: 0 });
-    // Without the operator's word it answers the same, and sends nothing.
     expect((await h.send({ dryRun: false })).body).toEqual({
       error: "unconfirmed_batch",
       unconfirmed: 2,
     });
     const dry = await h.send({ dryRun: true });
     expect(dry.body).toMatchObject({ unconfirmed: 2 });
-    // With it, the batch goes again under a new key.
     const resent = await h.send({ dryRun: false, resendUnconfirmed: true });
     expect(resent.status).toBe(200);
     const keys = new Set(h.resend.calls.map((c) => c.key));
@@ -579,7 +550,6 @@ describe("the audience's edge", () => {
     h.account("cy@example.test", { id: "acc_c" });
     h.resend.script.push("503");
     expect((await h.send({ dryRun: false, limit: 2 })).status).toBe(503);
-    // A sign-up that took its time before it committed, inside the batch's range.
     h.account("bea@example.test", { id: "acc_b", createdAt: T0 - 3_600 });
     const grown = await h.send({ dryRun: false, limit: 2 });
     expect(grown).toEqual({ status: 409, body: { error: "unconfirmed_batch", unconfirmed: 2 } });

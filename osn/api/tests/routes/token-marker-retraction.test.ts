@@ -9,26 +9,8 @@ import { AuthError, DatabaseError } from "../../src/services/auth/errors";
 import { hashSessionToken } from "../../src/services/auth/helpers";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { createTestLayerWithSqlite } from "../helpers/db";
-// Wrapped factory (trust XFF under app.handle). See helpers/routes.
 import { registeredResponse } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
-
-/**
- * `POST /token` is the only endpoint that retracts `osn_has_session`, and a
- * browser with no local account state consults nothing else — retract it
- * wrongly and that browser is signed out until the user signs in by hand, even
- * though its 30-day session cookie is alive. So "which failures retract" is a
- * response-header contract, not an internal detail, and it is pinned here on
- * the real Elysia route rather than only on the predicate.
- *
- * The failures worth distinguishing can't be produced through the full
- * register-then-grant path: a DB outage and the concurrent-rotation CAS loss
- * are both races against infrastructure. The route factory reads exactly three
- * fields off its context (`auth`, `run`, `cookieConfig`), so a stub context
- * gives a deterministic test of the branch that matters. `run` is a real
- * `ManagedRuntime`, so the handler catches the `FiberFailure` wrapper it sees
- * in production — a plain `Promise.reject` would not exercise the unwrap.
- */
 
 const cookieConfig: CookieSessionConfig = { secure: false };
 const runtime = ManagedRuntime.make(Layer.empty);
@@ -54,9 +36,6 @@ function grant(app: ReturnType<typeof createTokenRoutes>) {
 
 describe("POST /token marker retraction", () => {
   it("keeps the marker when the database failed", async () => {
-    // The grant failed, but nothing here says the cookie is dead. Retracting
-    // would turn one bad minute of storage into a permanent logout for every
-    // cold-start browser that refreshed during it.
     const res = await grant(appFailingWith(new DatabaseError({ cause: "down" })));
 
     expect(res.status).toBe(400);
@@ -64,9 +43,6 @@ describe("POST /token marker retraction", () => {
   });
 
   it("keeps the marker on the benign concurrent-rotation race", async () => {
-    // Two tabs grant the same token; the loser's CAS matches 0 rows.
-    // The winner already set a fresh session cookie — this browser is signed
-    // in, and the loser must not tell it otherwise.
     const res = await grant(appFailingWith(new AuthError({ message: ROTATION_RACE_MESSAGE })));
 
     expect(res.status).toBe(400);
@@ -74,9 +50,6 @@ describe("POST /token marker retraction", () => {
   });
 
   it("retracts the marker when the token genuinely did not verify", async () => {
-    // Here the cookie really is gone, expired or revoked. Left standing, the
-    // marker re-arms this same doomed grant on every page load — the request
-    // flood this whole branch exists to stop.
     const res = await grant(
       appFailingWith(new AuthError({ message: "Invalid or expired session" })),
     );
@@ -84,8 +57,6 @@ describe("POST /token marker retraction", () => {
     expect(res.status).toBe(400);
     const cookies = res.headers.getSetCookie();
     expect(cookies.some((c) => c.startsWith("osn_has_session=;"))).toBe(true);
-    // Still never the session cookie: only the client can decide to give up on
-    // a credential the server merely failed to verify once.
     expect(cookies.some((c) => c.startsWith("osn_session="))).toBe(false);
   });
 
@@ -96,9 +67,6 @@ describe("POST /token marker retraction", () => {
     expect(res.headers.getSetCookie().some((c) => c.startsWith("osn_has_session=;"))).toBe(true);
   });
 
-  // The rotation record is written in the same batch as the new session, so
-  // failing to write it fails the grant — as a storage failure, which says
-  // nothing about the cookie.
   it("keeps the marker when the real service fails to record the rotation", async () => {
     const { layer, sqlite, email } = createTestLayerWithSqlite();
     const app = createAuthRoutes(await makeTestAuthConfig(), layer);
@@ -111,8 +79,6 @@ describe("POST /token marker retraction", () => {
     );
     const sessionToken = completed.headers.get("set-cookie")?.match(/osn_session=([^;]+)/)?.[1];
     expect(sessionToken).toBeTruthy();
-    // A record already holding this token's hash makes the rotation's insert
-    // fail on the primary key.
     sqlite.run(
       `INSERT INTO rotated_sessions (token_hash, family_id, account_id, rotated_at, expires_at)
        SELECT ?, 'sfam_other', account_id, 0, ? FROM sessions LIMIT 1`,
@@ -132,10 +98,6 @@ describe("POST /token marker retraction", () => {
   });
 });
 
-/**
- * Logout is the one place that MUST clear both cookies: leave the marker behind and every later page load fires a grant
- * against a session the server has already destroyed.
- */
 describe("POST /logout", () => {
   function logoutApp(invalidate: (token: string) => Effect.Effect<unknown, unknown>) {
     const seen: string[] = [];
@@ -174,9 +136,6 @@ describe("POST /logout", () => {
   });
 
   it("still clears both cookies when the session was already gone", async () => {
-    // Idempotent by design: the response must not leak whether the session
-    // existed, and a browser holding a stale cookie pair must still end up
-    // clean — otherwise the marker outlives the session it advertises.
     const { app } = logoutApp(() => Effect.fail(new AuthError({ message: "no such session" })));
 
     const res = await call(app, "osn_session=ses_dead");
@@ -194,7 +153,6 @@ describe("POST /logout", () => {
     const res = await call(app);
 
     expect(res.status).toBe(200);
-    // Nothing to destroy — but the marker may still be sitting in the browser.
     expect(seen).toEqual([]);
     const cookies = res.headers.getSetCookie();
     expect(cookies.some((c) => c.startsWith("osn_session=;"))).toBe(true);

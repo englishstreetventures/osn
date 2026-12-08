@@ -1,14 +1,7 @@
-// @vitest-environment happy-dom
 import { render, cleanup, screen, waitFor } from "@solidjs/testing-library";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { TurnstileWidget, turnstileEnabled } from "../src/TurnstileWidget";
-
-/**
- * Key-optional render contract for the OSN auth Turnstile widget. When no
- * sitekey is provided it must render NOTHING (and never inject the Cloudflare
- * script tag) so the surrounding auth forms behave exactly as before Turnstile.
- */
 
 afterEach(() => {
   cleanup();
@@ -62,9 +55,7 @@ describe("TurnstileWidget — single-use reset (onReady)", () => {
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("first-token"));
 
     controls!.reset();
-    // The stale token is dropped synchronously (null) so the form can't replay it,
     expect(onToken).toHaveBeenCalledWith(null);
-    // and the underlying Cloudflare widget is reset to mint a fresh challenge.
     expect(reset).toHaveBeenCalledWith("wid-1");
   });
 });
@@ -84,7 +75,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     else delete (globalThis as unknown as { turnstile?: unknown }).turnstile;
   }
 
-  /** An api.js whose `render` hands back a token at once. */
   function workingApi(): Api {
     return {
       render: vi.fn((_el: HTMLElement, opts: { callback?: (t: string) => void }) => {
@@ -96,10 +86,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     };
   }
 
-  /**
-   * Holds every `<script>` the widget appends instead of putting it in the
-   * page, so nothing is fetched; a test fires its `load` or `error` itself.
-   */
   function heldScripts(): HTMLScriptElement[] {
     const held: HTMLScriptElement[] = [];
     const append = document.head.appendChild.bind(document.head);
@@ -113,7 +99,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     return held;
   }
 
-  /** The line's words, without the hidden "Error:" mark `Notice` reads before them. */
   function lineText(alert: HTMLElement): string {
     return (alert.textContent ?? "").replace(/^Error: /, "");
   }
@@ -152,7 +137,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
 
     tryAgain().click();
     expect(screen.queryByRole("alert")).toBeNull();
-    // Focus goes to the challenge, not to the page, as the line it held goes.
     expect(document.activeElement).toBe(
       screen.getByRole("group", { name: "Human verification challenge" }),
     );
@@ -181,7 +165,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
 
     tryAgain().click();
     expect(scripts).toHaveLength(2);
-    // Settles the second load, so no load is left in flight for the next test.
     scripts[1]!.dispatchEvent(new Event("error"));
     await vi.advanceTimersByTimeAsync(0);
     expect(screen.getByRole("alert")).toBeTruthy();
@@ -218,8 +201,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
   });
 
   it("removes a failed script from the page, so Try again appends a new one rather than waiting on it", async () => {
-    // A script element already in the page, as an earlier load left it: inert
-    // here (no `src`), so nothing is fetched.
     const stale = document.createElement("script");
     stale.id = "cf-turnstile-script";
     document.head.append(stale);
@@ -246,8 +227,6 @@ describe("TurnstileWidget — a challenge that fails to load", () => {
     document.head.append(stale);
     heldScripts();
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={() => {}} />);
-    // The load 25 ms in puts the 50 ms looks off the deadline's beat, so one
-    // is still waiting when the deadline fails the load, and has to be cleared.
     await vi.advanceTimersByTimeAsync(25);
     stale.dispatchEvent(new Event("load"));
     await vi.advanceTimersByTimeAsync(14_975);

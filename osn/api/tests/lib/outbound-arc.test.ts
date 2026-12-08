@@ -22,14 +22,6 @@ import {
 } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
 
-/**
- * osn-api's outbound ARC key: minted per isolate, written to
- * `arc_outbound_keys` before anything is signed with it, and replaced before
- * its expiry. Apps verify osn-api's tokens against those rows
- * (`GET /.well-known/arc-jwks.json`), so a token signed with a key that is not
- * there would be refused by every app.
- */
-
 const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
 const arc = { kidSecret: KID_SECRET };
 
@@ -45,7 +37,6 @@ const kidOf = (header: string): string => {
   return (JSON.parse(json) as { kid: string }).kid;
 };
 
-/** A database whose every call fails. */
 const brokenDb = new Proxy(
   {},
   {
@@ -55,7 +46,6 @@ const brokenDb = new Proxy(
   },
 ) as DbService["db"];
 
-/** The expiry, unix seconds, a kid carries. */
 const expiryOf = (keyId: string): number => Number(keyId.split(".")[1]);
 
 beforeEach(() => _resetOutboundKeyForTests());
@@ -80,7 +70,6 @@ describe("outbound ARC key", () => {
       const row = rows[0]!;
       const header = yield* Effect.promise(() => arcAuthHeader(key, "zap-api", "account:erase"));
       expect(kidOf(header)).toBe(row.keyId);
-      // An app holding the kid secret accepts the kid, and one holding another value does not.
       expect(row.keyId.split(".")).toHaveLength(3);
       expect(
         yield* Effect.promise(() => checkArcKid(row.keyId, arc, row.createdAt)),
@@ -237,18 +226,14 @@ describe("outbound ARC key", () => {
   }
 });
 
-/** One structured log line, as `Logger.formatStructured` writes it. */
 type LogLine = { level: string; message: unknown; annotations?: unknown };
 
-/** A logger layer that keeps every line in `lines`. */
 const keepLines = (lines: LogLine[]) =>
   Logger.layer([Logger.map(Logger.formatStructured, (line) => void lines.push(line as LogLine))]);
 
-/** The lines whose message contains `text`. */
 const linesWith = (lines: LogLine[], text: string): LogLine[] =>
   lines.filter((line) => JSON.stringify(line.message).includes(text));
 
-/** The `run` the Worker hands the background publish: the app runtime, here a test layer. */
 const runOn =
   (layer: Layer.Layer<Db>, lines: LogLine[] = []) =>
   (effect: Effect.Effect<void, never, Db>): Promise<void> =>
@@ -257,20 +242,12 @@ const runOn =
 const inserts = (captured: ReadonlyArray<{ sql: string }>) =>
   captured.filter((statement) => statement.sql.startsWith(`insert into "arc_outbound_keys"`));
 
-/**
- * The Worker publishes the isolate's key on its first request of any kind,
- * after the response, through `ctx.waitUntil` (`src/index.ts`). These pin what
- * that background publish guarantees: one write per key, never a rejection,
- * a pause after a failure, the replacement once the key is due, and the
- * outbound path still writing before it signs.
- */
 describe("the background publish on a request", () => {
   it("writes the key once: the first call answers the write, a later call answers null", async () => {
     const { layer, captured } = createCapturingTestLayer();
     const run = runOn(layer);
     const first = publishOutboundKeyInBackground(arc, run);
     expect(first).not.toBeNull();
-    // A second request before the write settles shares it.
     const second = publishOutboundKeyInBackground(arc, run);
     await Promise.all([first, second]);
     expect(publishOutboundKeyInBackground(arc, run)).toBeNull();
@@ -349,16 +326,9 @@ describe("the background publish on a request", () => {
   });
 });
 
-/**
- * `GET /.well-known/arc-jwks.json` reads the published keys with a bound:
- * past it, the newest are kept, so a key written a moment ago is always
- * served. A warning says when the set nears the bound and when it passes it,
- * at most once a minute, since anyone may call the route.
- */
 describe("the bounded read of the published keys", () => {
   const jwk = JSON.stringify({ kty: "EC", crv: "P-256", x: "xx", y: "yy" });
 
-  /** `count` live keys, `key-0` expiring first and each next one a second later. */
   const seed = async (db: DbService["db"], count: number): Promise<void> => {
     const now = Math.floor(Date.now() / 1000);
     const rows = Array.from({ length: count }, (_, i) => ({
@@ -421,16 +391,9 @@ describe("the bounded read of the published keys", () => {
   });
 });
 
-/**
- * Past the bound the read serves only the newest keys, so a busy isolate's key
- * can fall out of the list. Before it signs, a call checks its key is still
- * served, and replaces it when it is not: nothing signs with a key the apps
- * cannot find.
- */
 describe("a key the published set does not serve", () => {
   const jwk = JSON.stringify({ kty: "EC", crv: "P-256", x: "xx", y: "yy" });
 
-  /** `count` live keys, every one expiring at `expiresAt`. */
   const seedExpiringAt = async (
     db: DbService["db"],
     count: number,
@@ -469,7 +432,6 @@ describe("a key the published set does not serve", () => {
   it("is replaced before the next call signs, by a key the set serves", async () => {
     const { layer, db } = createTestLayerWithSqlite();
     const first = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
-    // A full set of keys that expire after it, and before any key minted now.
     await seedExpiringAt(db, PUBLISHED_OUTBOUND_KEYS_BOUND, expiryOf(first.keyId) + 1);
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
     const lines: LogLine[] = [];
@@ -523,7 +485,6 @@ describe("a key the published set does not serve", () => {
     const result = await post(Layer.succeed(Db, { db: noReads }));
     expect(result._tag).toBe("Failure");
     expect(fetchSpy).not.toHaveBeenCalled();
-    // The failed check is not kept: a call on a readable set checks and signs.
     expect((await post(layer))._tag).toBe("Success");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
@@ -531,7 +492,6 @@ describe("a key the published set does not serve", () => {
   it("keeps a key with exactly the bound of live keys at or after its expiry", async () => {
     const { layer, db } = createTestLayerWithSqlite();
     const first = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
-    // With the key itself, the bound exactly: the read still serves it.
     await seedExpiringAt(db, PUBLISHED_OUTBOUND_KEYS_BOUND - 1, expiryOf(first.keyId) + 1);
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 31_000);
     const again = await Effect.runPromise(publishOutboundKey(arc).pipe(Effect.provide(layer)));
@@ -553,7 +513,6 @@ describe("a key the published set does not serve", () => {
   });
 });
 
-/** The background publish's own edges: a runtime that rejects, and the reason it logs. */
 describe("the background publish's failures", () => {
   it("a run that rejects resolves and pauses background writes", async () => {
     const rejecting = publishOutboundKeyInBackground(arc, () =>
@@ -586,11 +545,6 @@ describe("the background publish's failures", () => {
   });
 });
 
-/**
- * A key is written, and served, only as the key it is: one whose first write
- * failed is dropped, one whose row was deleted is replaced, and callers that
- * find their key unserved together mint one replacement between them.
- */
 describe("which key a call signs with", () => {
   const jwk = JSON.stringify({ kty: "EC", crv: "P-256", x: "xx", y: "yy" });
 

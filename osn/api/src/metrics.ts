@@ -1,13 +1,3 @@
-/**
- * OSN Core domain metrics.
- *
- * Single source of truth — every counter/histogram for auth + social graph
- * lives here. Handlers and services use the `with*` helper wrappers below,
- * which attach a span AND record the result in one call.
- *
- * See `CLAUDE.md` "Observability" section for the full rules.
- */
-
 import type { CoordinationOp } from "@shared/coordination";
 import type {
   DeletionRecordKind,
@@ -139,13 +129,9 @@ export const OSN_METRICS = {
   profileSwitchAttempts: "osn.auth.profile_switch.attempts",
   profileCrudOps: "osn.profile.crud.operations",
   profileCrudDuration: "osn.profile.crud.duration",
-  // Account data export (DSAR Art. 15 / 20)
   accountExportRequested: "osn.account.export.requested",
-  // `GET /.well-known/arc-jwks.json` refusals, by lane and the budget that refused
   arcJwksRefused: "osn.arc.jwks.refused",
-  // `GET /.well-known/arc-jwks.json?kid=` answers, by lane and where the answer came from
   arcJwksKeyLookups: "osn.arc.jwks.key_lookups",
-  // Account deletion (Flow A)
   accountDeletionRequested: "osn.account.deletion.requested",
   accountDeletionCompleted: "osn.account.deletion.completed",
   accountDeletionDuration: "osn.account.deletion.duration",
@@ -153,26 +139,17 @@ export const OSN_METRICS = {
   accountDeletionFanoutOldestAge: "osn.account.deletion.fanout_oldest_age",
   accountDeletionAppPreview: "osn.account.deletion.app_preview",
   accountDeletionAppSessionsEnded: "osn.account.deletion.app_sessions_ended",
-  // Erasure requests recorded outside the database (lib/deletion-records.ts)
   deletionRecordWrites: "osn.deletion.record.writes",
-  // Records a replay after a database restore read (services/deletion-replay.ts)
   deletionReplayRecords: "osn.deletion.replay.records",
-  // Deletion jobs a replay held, and the operator released
   deletionReplayHolds: "osn.deletion.replay.holds",
   accountDeletionOrganisation: "osn.account.deletion.organisation",
-  // App enrollments
   appEnrollmentJoined: "osn.account.app_enrollment.joined",
   appEnrollmentLeft: "osn.account.app_enrollment.left",
-  // OIDC provider
   oidcAuthorize: "osn.oidc.authorize",
   oidcToken: "osn.oidc.token",
   oidcConsentGranted: "osn.oidc.consent.granted",
   oidcManageDataLinkRefused: "osn.oidc.manage_data_link.refused",
 } as const;
-
-// ---------------------------------------------------------------------------
-// Attribute shapes
-// ---------------------------------------------------------------------------
 
 type RegisterAttrs = { step: RegisterStep; result: Result };
 type LoginAttrs = { method: AuthMethod; result: Result };
@@ -191,10 +168,6 @@ type OrgAttrs = { action: OrgAction; result: Result };
 type OrgMemberAttrs = { action: OrgMemberAction; result: Result };
 type ProfileSwitchAttrs = { action: ProfileSwitchAction; result: Result };
 type ProfileCrudAttrs = { action: ProfileCrudAction; result: Result };
-
-// ---------------------------------------------------------------------------
-// Counters / histograms
-// ---------------------------------------------------------------------------
 
 const authRegisterAttempts = createCounter<RegisterAttrs>({
   name: OSN_METRICS.authRegisterAttempts,
@@ -301,10 +274,6 @@ const profileCrudDuration = createHistogram<ProfileCrudAttrs>({
   boundaries: LATENCY_BUCKETS_SECONDS,
 });
 
-// ---------------------------------------------------------------------------
-// Error classification + sanitisation
-// ---------------------------------------------------------------------------
-
 /**
  * The three annotation keys {@link safeErrorSummary} may emit. `_tag` and
  * `message` come off an error object; `error` is the stringified value when
@@ -334,28 +303,14 @@ export const safeErrorSummary = (err: unknown): SafeErrorSummary => {
   return summary;
 };
 
-/**
- * Map any caught error (usually an Effect tagged error) into a bounded
- * `Result` string. Keeps metric cardinality bounded even when the underlying
- * error taxonomy grows. Matches are best-effort and intentionally conservative
- * — unknown error shapes collapse to `"error"`.
- */
 const RESULT_SET: ReadonlySet<string> = new Set(RESULT_VALUES);
 const isResult = (v: unknown): v is Result => typeof v === "string" && RESULT_SET.has(v);
 
 export const classifyError = (err: unknown): Result => {
   if (!err || typeof err !== "object") return "error";
 
-  // Effect tagged errors expose `_tag`.
   const tag = (err as { _tag?: unknown })._tag;
 
-  // An explicit override beats every inference below — set where the
-  // caller-facing message is deliberately vague and the true outcome would
-  // otherwise be unobservable (see AuthError.metricResult). Only error
-  // classes declared in this repo may steer a metric bucket, so the override
-  // is read off a known tag rather than off any object: an error rebuilt from
-  // an upstream JSON body must not be able to reclassify itself. Add a tag
-  // here when another class declares the field.
   if (tag === "AuthError") {
     const override = (err as { metricResult?: unknown }).metricResult;
     if (isResult(override)) return override;
@@ -383,19 +338,6 @@ export const classifyError = (err: unknown): Result => {
   return "error";
 };
 
-// ---------------------------------------------------------------------------
-// Effect helper wrappers — attach a span AND record the outcome in one call.
-//
-// Curried / pipe-friendly: call with the label first, then use in a `.pipe()`.
-//
-//   const beginRegistration = (email: string) =>
-//     Effect.gen(function* () {
-//       // ... existing body ...
-//     }).pipe(withAuthRegister("begin"));
-//
-// The wrapper preserves the Effect's type signature unchanged.
-// ---------------------------------------------------------------------------
-
 const measureSeconds =
   (onDuration: (seconds: number, outcome: "ok" | "error") => void) =>
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
@@ -421,8 +363,6 @@ export const withAuthRegister =
   <A, E, Ctx>(effect: Effect.Effect<A, E, Ctx>): Effect.Effect<A, E, Ctx> =>
     effect.pipe(
       measureSeconds((seconds, outcome) => {
-        // Duration result dimension is coarsened to ok/error to keep
-        // histogram cardinality low.
         authRegisterDuration.record(seconds, {
           step,
           result: outcome === "ok" ? "ok" : "error",
@@ -488,12 +428,6 @@ export const withGraphBlockOp =
         ]),
       ),
     );
-
-// ---------------------------------------------------------------------------
-// Simple fire-and-forget recording helpers (for code paths that can't be
-// cleanly wrapped — e.g. handle-check which returns a plain boolean, or
-// OTP-sent which happens as a side effect mid-flow).
-// ---------------------------------------------------------------------------
 
 export const metricAuthHandleCheck = (result: "available" | "taken" | "invalid"): void =>
   authHandleCheck.inc({ result });
@@ -599,10 +533,6 @@ const authTurnstileRejected = createCounter<AuthTurnstileRejectedAttrs>({
 /** Records a fail-closed Turnstile rejection on a configured gate. */
 export const metricAuthTurnstileRejected = (endpoint: AuthTurnstileEndpoint): void =>
   authTurnstileRejected.inc({ endpoint });
-
-// ---------------------------------------------------------------------------
-// Session rotation (Copenhagen Book C2)
-// ---------------------------------------------------------------------------
 
 type SessionRotationAttrs = { result: Result };
 type SecurityInvalidationAttrs = { trigger: SecurityInvalidationTrigger };
@@ -740,15 +670,10 @@ const authSessionPasskeylessRefused = createCounter<PasskeylessRefusedAttrs>({
 export const metricSessionPasskeylessRefused = (reader: PasskeylessRefusedReader): void =>
   authSessionPasskeylessRefused.inc({ reader });
 
-// ---------------------------------------------------------------------------
-// cire organiser-session revocation (back-channel to cire-api)
-// ---------------------------------------------------------------------------
-
 /** What made osn-api end the account's cire organiser sessions. */
 export type CireSessionRevokeTrigger =
   | "sign_out_everywhere"
   | "connection_revoked"
-  /** The account asked for its deletion: its cire sessions end at the soft delete. */
   | "account_deletion";
 /**
  * One request's outcome: `ok` (cire answered 2xx), `rejected` (any other
@@ -773,10 +698,6 @@ export const metricCireSessionRevocation = (
   result: CireSessionRevokeResult,
 ): void => authCireSessionRevocations.inc({ trigger, result });
 
-// ---------------------------------------------------------------------------
-// App step-up requests (services/auth/app-step-up.ts)
-// ---------------------------------------------------------------------------
-
 /** Which step of an app's step-up request: begun by the app, confirmed on Musubi, verified by the app. */
 export type AppStepUpStage = "begin" | "confirm" | "verify";
 /** `ok`, `refused` (any answer that was not ok), or `error` (a store or database fault). */
@@ -791,15 +712,6 @@ const authAppStepUpRequests = createCounter<AppStepUpAttrs>({
 
 export const metricAppStepUpRequest = (stage: AppStepUpStage, result: AppStepUpResult): void =>
   authAppStepUpRequests.inc({ stage, result });
-
-// ---------------------------------------------------------------------------
-// Ceremony / pending-state stores
-//
-// Every challenge / pending-registration / OTP / email-change / cross-device
-// store shares one bounded metric surface: set / get / delete by the store's
-// name and its backend — `memory` in one process, `durable_object` on the
-// coordination store.
-// ---------------------------------------------------------------------------
 
 type CeremonyStoreBackend = "memory" | "durable_object";
 type CeremonyStoreOp = "set" | "get" | "delete" | "guess" | "take" | "swap";
@@ -818,14 +730,6 @@ const authCeremonyStoreOps = createCounter<CeremonyStoreOpAttrs>({
 export const metricCeremonyStoreOp = (attrs: CeremonyStoreOpAttrs): void =>
   authCeremonyStoreOps.inc(attrs);
 
-// ---------------------------------------------------------------------------
-// Coordination store (the `COORDINATION` Durable Object)
-//
-// One count per call an object answers or fails, retries included, by the
-// store's name, the operation and the outcome. Every attribute comes from a
-// closed union: a key, an IP, an account or a stored value is never one.
-// ---------------------------------------------------------------------------
-
 type CoordinationStoreOpAttrs = {
   store: CoordinationStoreName;
   op: CoordinationOp;
@@ -840,10 +744,6 @@ const coordinationStoreOps = createCounter<CoordinationStoreOpAttrs>({
 
 export const metricCoordinationStoreOp = (attrs: CoordinationStoreOpAttrs): void =>
   coordinationStoreOps.inc(attrs);
-
-// ---------------------------------------------------------------------------
-// Retention sweeps
-// ---------------------------------------------------------------------------
 
 /** A table a retention sweep deletes expired rows from. */
 export type RetentionTable =
@@ -876,10 +776,6 @@ export function metricRetentionSweep(
   retentionRowsDeleted.add(deleted, { table });
   retentionCycleDuration.record(durationSeconds, { table });
 }
-
-// ---------------------------------------------------------------------------
-// Recovery-code per-account lockout
-// ---------------------------------------------------------------------------
 
 /**
  * `unavailable`: the counter could not be read or written, so the attempt was
@@ -936,15 +832,6 @@ const authRecoveryEmailBegin = createCounter<RecoveryEmailBeginAttrs>({
 export const metricRecoveryEmailBegin = (result: RecoveryEmailBeginAttrs["result"]): void =>
   authRecoveryEmailBegin.inc({ result });
 
-/**
- * Every refusal by the post-recovery cooldown.
- *
- * Needed for the same reason `authRecoveryEmailBegin` is: the caller gets one
- * generic message on all three branches, so a dashboard is the only place they
- * are told apart — and "the provenance rule is firing on real users" and "an
- * attacker is walking the register-then-assert pivot" look identical from a
- * status code. Counts only; no account, credential or address.
- */
 const authRecoveryCooldown = createCounter<{ outcome: RecoveryCooldownOutcome }>({
   name: OSN_METRICS.authRecoveryCooldown,
   description: "Actions refused by the post-recovery cooldown, by which rule refused them",
@@ -954,11 +841,6 @@ const authRecoveryCooldown = createCounter<{ outcome: RecoveryCooldownOutcome }>
 export const metricRecoveryCooldown = (outcome: RecoveryCooldownOutcome): void =>
   authRecoveryCooldown.inc({ outcome });
 
-/**
- * Outcome of `POST /recovery/disown`. Every branch answers 202, so this is the
- * only signal that separates a real revocation from a guessed token — and
- * `store_error`, which revokes nothing, from either.
- */
 const authRecoveryDisown = createCounter<{ result: RecoveryDisownResult }>({
   name: OSN_METRICS.authRecoveryDisown,
   description: "Recovery disown attempts by outcome (all answer 202)",
@@ -968,11 +850,6 @@ const authRecoveryDisown = createCounter<{ result: RecoveryDisownResult }>({
 export const metricRecoveryDisown = (result: RecoveryDisownResult): void =>
   authRecoveryDisown.inc({ result });
 
-/**
- * Outcome of `POST /login/recovery/end`. Every call answers 204, so this is
- * the one signal that separates a restricted session ended by its own token
- * from a call that found nothing to end.
- */
 const authRecoverySessionEnd = createCounter<{ result: RecoverySessionEndResult }>({
   name: OSN_METRICS.authRecoverySessionEnd,
   description: "Restricted sessions ended by their own access token, by outcome (all answer 204)",
@@ -982,13 +859,6 @@ const authRecoverySessionEnd = createCounter<{ result: RecoverySessionEndResult 
 export const metricRecoverySessionEnd = (result: RecoverySessionEndResult): void =>
   authRecoverySessionEnd.inc({ result });
 
-/**
- * How a restricted recovery session's enrolment fared against the passkey
- * ceiling. None of the three values is a refusal — a recovery is never refused
- * for want of a slot. `ceiling_yielded` is the one to alert on: the account
- * ended above the ceiling because it held nothing this episode had lent, and an
- * account reaching it repeatedly is accumulating credentials nobody prunes.
- */
 const authRecoveryPasskeyReclaim = createCounter<{ result: RecoveryPasskeyReclaimResult }>({
   name: OSN_METRICS.authRecoveryPasskeyReclaim,
   description: "Recovery-session passkey enrolments by how they met the ceiling",
@@ -997,10 +867,6 @@ const authRecoveryPasskeyReclaim = createCounter<{ result: RecoveryPasskeyReclai
 
 export const metricRecoveryPasskeyReclaim = (result: RecoveryPasskeyReclaimResult): void =>
   authRecoveryPasskeyReclaim.inc({ result });
-
-// ---------------------------------------------------------------------------
-// Recovery codes (Copenhagen Book M2)
-// ---------------------------------------------------------------------------
 
 type RecoveryConsumeAttrs = { result: RecoveryCodeConsumeResult };
 type RecoveryStepAttrs = { step: RecoveryCodeStep; result: Result };
@@ -1042,10 +908,6 @@ export const withAuthRecovery =
       Effect.withSpan(`auth.recovery.${step}`),
     );
 
-// ---------------------------------------------------------------------------
-// Origin guard
-// ---------------------------------------------------------------------------
-
 type OriginGuardAttrs = { reason: OriginGuardRejectionReason };
 
 const authOriginGuardRejections = createCounter<OriginGuardAttrs>({
@@ -1057,10 +919,6 @@ const authOriginGuardRejections = createCounter<OriginGuardAttrs>({
 export const metricOriginGuardRejection = (reason: OriginGuardRejectionReason): void =>
   authOriginGuardRejections.inc({ reason });
 
-// ---------------------------------------------------------------------------
-// JWKS
-// ---------------------------------------------------------------------------
-
 const authJwksServed = createCounter<Record<never, never>>({
   name: OSN_METRICS.authJwksServed,
   description: "JWKS public key endpoint served (GET /.well-known/jwks.json)",
@@ -1068,10 +926,6 @@ const authJwksServed = createCounter<Record<never, never>>({
 });
 
 export const metricAuthJwksServed = (): void => authJwksServed.inc({});
-
-// ---------------------------------------------------------------------------
-// OIDC provider
-// ---------------------------------------------------------------------------
 
 type OidcAuthorizeAttrs = { result: OidcAuthorizeResult; clientKind: OidcClientKind };
 type OidcTokenAttrs = { result: OidcTokenResult; clientKind: OidcClientKind };
@@ -1111,16 +965,7 @@ const oidcManageDataLinkRefused = createCounter<{ reason: ManageDataRefusal }>({
 export const metricOidcManageDataLinkRefused = (reason: ManageDataRefusal): void =>
   oidcManageDataLinkRefused.inc({ reason });
 
-// ---------------------------------------------------------------------------
-// Step-up (sudo mode)
-// ---------------------------------------------------------------------------
-
 type StepUpIssuedAttrs = { factor: StepUpFactor };
-/**
- * The purpose the gate named, or `none` for a gate that names none: bounded by
- * `StepUpPurpose`, so a dashboard can tell, say, removing an app's data from
- * the rest.
- */
 type StepUpVerifiedAttrs = { result: StepUpVerifyResult; purpose: StepUpPurpose | "none" };
 type SessionOpAttrs = { action: SessionAction; result: Result };
 type EmailChangeAttrs = { step: EmailChangeStep; result: Result };
@@ -1208,11 +1053,6 @@ export const withEmailChange =
       ),
     );
 
-// ---------------------------------------------------------------------------
-// Security events — out-of-band audit trail for account-level
-// security actions so the client can surface "did you do this?" banners.
-// ---------------------------------------------------------------------------
-
 type SecurityEventAttrs = { kind: SecurityEventKind };
 type SecurityEventNotifyAttrs = {
   kind: SecurityEventKind;
@@ -1259,11 +1099,6 @@ export const metricSecurityEventAcknowledged = (kind: SecurityEventKind): void =
 export const metricSecurityEventNotifyDuration = (seconds: number, result: "ok" | "error"): void =>
   authSecurityEventNotifyDuration.record(seconds, { result });
 
-// ---------------------------------------------------------------------------
-// Passkey management — caller-initiated list / rename / delete on
-// existing credentials. Login/register flows keep their own metric families.
-// ---------------------------------------------------------------------------
-
 type PasskeyOpAttrs = { action: PasskeyAction; result: Result };
 type PasskeyDurationAttrs = { action: PasskeyAction; result: "ok" | "error" };
 type PasskeyLoginDiscoverableAttrs = { result: Result };
@@ -1307,25 +1142,8 @@ export const withPasskeyOp =
 export const metricPasskeyLoginDiscoverable = (result: Result): void =>
   authPasskeyLoginDiscoverable.inc({ result });
 
-// ---------------------------------------------------------------------------
-// TOTP (RFC 6238)
-//
-// Nothing here is dimensioned by account, credential id, step counter or code.
-// `authTotpVerified` is the only place the reason for a rejection is recorded
-// at all: every failing path answers one generic error on the wire, so a
-// response that distinguished them would say whether an account has a second
-// factor. The dashboard gets the distinction; the caller does not.
-// ---------------------------------------------------------------------------
-
 type TotpOpAttrs = { op: TotpOp; result: Result };
 type TotpVerifiedAttrs = { result: TotpVerifyResult };
-/**
- * How a key rotation is watched. `ok` is a credential moved off the outgoing
- * key; when it stops climbing while `osn.auth.totp.verified{result=ok}` keeps
- * going, the drain is done and `OSN_TOTP_ENCRYPTION_KEY_PREVIOUS` can be
- * deleted. Two values, no version and no account: the row count is the signal,
- * and a version attribute would grow a series per rotation forever.
- */
 type TotpRekeyedAttrs = { result: TotpRekeyResult };
 /**
  * `scope` separates the two surfaces that check TOTP codes. They keep separate
@@ -1401,10 +1219,6 @@ export const withTotpOp =
       ),
     );
 
-// ---------------------------------------------------------------------------
-// Cross-device login
-// ---------------------------------------------------------------------------
-
 type CrossDeviceAttrs = { step: CrossDeviceStep; result: Result };
 type CrossDeviceDurationAttrs = { step: CrossDeviceStep; result: "ok" | "error" };
 
@@ -1444,10 +1258,6 @@ export const withCrossDeviceOp =
       ),
     );
 
-// ---------------------------------------------------------------------------
-// Account deletion (GDPR Art. 17)
-// ---------------------------------------------------------------------------
-
 type DeletionRequestedAttrs = { result: DeletionRequestResult };
 /** Bounded outcome enum for the account data-export endpoint. */
 export type ExportRequestResult =
@@ -1481,7 +1291,6 @@ type DeletionCompletedAttrs = {
 type DeletionDurationAttrs = { phase: DeletionPhase; result: "ok" | "error" };
 type DeletionFanoutAttrs = { service: DeletionFanoutService; result: DeletionFanoutResult };
 type DeletionFanoutOldestAgeAttrs = { service: DeletionFanoutService };
-/** One app's answer to a deletion preview, or to the soft delete's session end. */
 type DeletionAppCallAttrs = {
   service: DeletionFanoutService;
   result: DeletionFanoutResult;
@@ -1525,7 +1334,6 @@ const accountDeletionFanoutOldestAge = createHistogram<DeletionFanoutOldestAgeAt
   description:
     "Seconds since the oldest deletion job an app has not finished became due, recorded per app on every fan-out sweep; 0 when none",
   unit: "s",
-  // Hours to the month a deletion must finish within.
   boundaries: [0, 3600, 21600, 43200, 86400, 172800, 604800, 1209600, 2592000],
 });
 
@@ -1697,10 +1505,6 @@ export const withAccountDeletion =
       ),
     );
 
-// ---------------------------------------------------------------------------
-// Change notices
-// ---------------------------------------------------------------------------
-
 /** What one call of a change-notice run did with its batch. */
 export type ChangeNoticeBatchResult =
   | "sent"
@@ -1729,10 +1533,6 @@ export const metricChangeNoticeEmails = (accepted: number, refused: number): voi
   if (accepted > 0) changeNoticeEmails.add(accepted, { outcome: "accepted" });
   if (refused > 0) changeNoticeEmails.add(refused, { outcome: "refused" });
 };
-
-// ---------------------------------------------------------------------------
-// Display-name runs
-// ---------------------------------------------------------------------------
 
 /** What a display-name run decided for a stored name it changes, or would change. */
 export type DisplayNameSweepOutcome =

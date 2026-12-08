@@ -30,23 +30,6 @@ import {
   seeded,
 } from "./model";
 
-/**
- * The account-deletion model (laws/account-deletion/account.bend, holds.bend)
- * against osn-api's services. Each trace is a list of events: a request, a
- * cancel, a fan-out pass with each app's reply, a hard-delete pass, and
- * another account trying the deleted account's handle. Every event goes
- * through the model and through requestErasure, cancelErasure,
- * runFanOutRetrySweep, runHardDeleteSweep and the handle check every
- * registration path runs (handleArms) on bun:sqlite, with the apps answered by
- * stand-ins, and the two must agree after every event: the account, its job
- * and every app's mark, the erasure calls each app received, the handle's hold
- * and who holds the handle.
- *
- * Every request here passes the route's checks: requestErasure applies no
- * verdict, so the verdict is compared through the route in
- * deletion-request.test.ts.
- */
-
 const digest = makeHeldHandleDigest(undefined);
 const HANDLE = "keepme";
 const ERASED = 1;
@@ -55,7 +38,6 @@ const DAY = 86_400;
 const START = 1_900_000_000;
 const APPS = ["pulse", "zap", "cire"] as const satisfies ReadonlyArray<DeletionApp>;
 
-/** What the apps answer the next fan-out pass. */
 let replies: Record<DeletionApp, Reply["$"]> = {
   pulse: "Answers",
   zap: "Answers",
@@ -78,7 +60,6 @@ const accept = (everything: boolean): Req => ({
   unchecked: false,
 });
 
-/** The event, and the time it happens at, in a form a failure message can print. */
 type Event =
   | { kind: "ask"; now: number; everything: boolean }
   | { kind: "keep"; now: number }
@@ -92,7 +73,6 @@ interface World {
   readonly claimantId: string;
   acct: Acct;
   hold: H;
-  /** The code's `job_id` for each model job, by the model's job number. */
   readonly jobIds: Map<number, string>;
 }
 
@@ -149,7 +129,6 @@ async function world(): Promise<World> {
   return w;
 }
 
-/** The hold event an account transition implies, if any. */
 const holdEventOf = (before: Acct, after: Acct, now: number): HoldEv | null => {
   if (before.$ === "Live" && after.$ === "Scheduled") return { $: "Delete", acct: ERASED, now };
   if (before.$ === "Scheduled" && after.$ === "Live") return { $: "Restore", acct: ERASED, now };
@@ -164,7 +143,6 @@ const markOf = (done: number | null, outcome: unknown): Mark["$"] => {
     : "Confirmed";
 };
 
-/** The account as the database holds it, in the model's terms. */
 async function codeAccount(w: World): Promise<Record<string, unknown>> {
   return run(
     w,
@@ -207,7 +185,6 @@ const modelAccount = (s: Acct): Record<string, unknown> =>
       }
     : { $: s.$ };
 
-/** The hold and the handle's holder as the database has them, in the model's terms. */
 async function codeHold(w: World): Promise<{ hold: Hold; owner: number | null }> {
   return run(
     w,
@@ -241,7 +218,6 @@ async function codeHold(w: World): Promise<{ hold: Hold; owner: number | null }>
 
 const modelOwner = (s: H): number | null => (s.owner.$ === "Some" ? s.owner.value : null);
 
-/** Applies one event to the code; answers the tag of the error requestErasure failed with, if it did. */
 async function applyToCode(w: World, e: Event): Promise<string | null> {
   atTime(e.now);
   switch (e.kind) {
@@ -293,7 +269,6 @@ async function applyToCode(w: World, e: Event): Promise<string | null> {
             unionAll(...handleArms(db, digest, HANDLE, e.now)),
           );
           if (taken.length > 0) return null;
-          // What profile creation writes once the handle check finds it free.
           yield* Effect.promise(() =>
             db.insert(users).values({
               id: `usr_${w.claimantId.slice(4)}`,
@@ -315,8 +290,6 @@ const toModel = (w: World, e: Event): AcctEv | HoldEv => {
     case "ask":
       return { $: "Ask", now: e.now, req: accept(e.everything) };
     case "keep":
-      // The cancel reads the job that stands; a cancel that read a replaced
-      // job is a race inside one call, which this test does not drive.
       return { $: "Keep", now: e.now, read: w.acct.$ === "Scheduled" ? w.acct.job : 0 };
     case "fanout":
       return {
@@ -333,7 +306,6 @@ const toModel = (w: World, e: Event): AcctEv | HoldEv => {
   }
 };
 
-/** Runs `trace` through both and checks them against each other after every event. */
 async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
   vi.useFakeTimers({ toFake: ["Date"] });
   try {
@@ -353,8 +325,6 @@ async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
       }
 
       const { jobId, ...account } = await codeAccount(w);
-      // A new job in the model is a job_id the code never used before; a
-      // job the model keeps keeps its job_id.
       const job = w.acct.$ === "Scheduled" ? w.acct.job : null;
       const known = job === null ? undefined : w.jobIds.get(job);
       const jobIdHolds =
@@ -362,8 +332,6 @@ async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
         (known === undefined ? ![...w.jobIds.values()].includes(jobId as string) : jobId === known);
       if (job !== null && known === undefined) w.jobIds.set(job, jobId as string);
 
-      // The erasure call reaches exactly the apps whose marks the model moved
-      // from pending this event, with the request's own "delete everything".
       const erasures = apps.calls
         .slice(calls)
         .filter((call: AppCall) => call.path === "/internal/account-deleted");
@@ -388,7 +356,6 @@ async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
         owner,
       }).toEqual({
         at,
-        // requestErasure refuses only an account already gone.
         refusal: e.kind === "ask" && before.$ === "Erased" ? "AccountNotFoundError" : null,
         account: modelAccount(w.acct),
         jobIdHolds: true,
@@ -406,9 +373,6 @@ async function expectModelAgrees(trace: ReadonlyArray<Event>): Promise<void> {
 const all = (r: Reply["$"]): Record<DeletionApp, Reply["$"]> => ({ pulse: r, zap: r, cire: r });
 const due = START + 7 * DAY;
 
-// A replay after a database restore applies a recorded withdrawal as a cancel
-// that names its job and takes the record's time (`services/deletion-replay.ts`).
-// The model's Keep is that cancel: it read the job `read`, at `now`.
 describe("a replayed cancel and the model's Keep agree", () => {
   it("cancels only the job it names, inside its window as at the record's time, never once claimed", async () => {
     const pending: Mark = { $: "Pending" };
@@ -443,7 +407,6 @@ describe("a replayed cancel and the model's Keep agree", () => {
             }),
           );
           const asOf = due + offset;
-          // The replay runs long after the record: only its time counts.
           atTime(due + 30 * DAY);
           // oxlint-disable-next-line no-await-in-loop -- one world each
           const result = await run(
@@ -537,10 +500,6 @@ describe("the deletion model and osn-api agree", () => {
     ]);
   });
 
-  // Seeded traces. Each event's time is drawn around the edges the model is
-  // at: the pending job's window end, the hold's release, or a little after
-  // the last event; every reply mix. The model runs alongside the draw only
-  // to know where those edges are.
   const traceFrom = (seed: number): Event[] => {
     const rand = seeded(seed);
     const events: Event[] = [];
@@ -554,8 +513,6 @@ describe("the deletion model and osn-api agree", () => {
       if (hold.hold.$ === "Until")
         edges.push(hold.hold.release - 1, hold.hold.release, hold.hold.release + DAY);
       now = Math.max(now, rand.pick(edges));
-      // Once the account is gone, only another account's claim can still
-      // change anything.
       const kind =
         acct.$ === "Erased"
           ? rand.pick(["claim", "claim", "claim", "ask"] as const)
@@ -597,8 +554,6 @@ describe("the deletion model and osn-api agree", () => {
     return events;
   };
 
-  // The draw must keep reaching every transition, or a trace that would have
-  // caught a change to it never runs.
   it("the seeded traces reach every account transition, and a claim both refused and granted", () => {
     const reached = new Set<string>();
     for (let seed = 1; seed <= 40; seed++) {

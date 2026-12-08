@@ -1,10 +1,3 @@
-/**
- * Passkey management — the Settings surface over an account's
- * existing credentials: list (public-safe summary), rename (label only),
- * delete (last-passkey guarded, revokes other sessions, audited). None of
- * these methods accept or emit secret material.
- */
-
 import { accounts, passkeys, securityEvents } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { commitBatch, rowsChanged } from "@shared/db-utils";
@@ -30,7 +23,6 @@ export function createPasskeyManagementModule(
 ) {
   const { hashIp } = ctx;
   const { invalidateOtherAccountSessions } = sessions_;
-  /** See {@link SecurityEventsModule.notifySecurityEventByAccountId}. */
   const notifyPasskeyDeletedByAccountId = (accountId: string) =>
     securityEventsModule.notifySecurityEventByAccountId(
       accountId,
@@ -44,13 +36,6 @@ export function createPasskeyManagementModule(
   ): Effect.Effect<{ passkeys: PasskeySummary[] }, DatabaseError, Db> =>
     Effect.gen(function* () {
       const { db } = yield* Db;
-      // Explicit projection so the public type never widens by accident —
-      // adding publicKey / counter later must be an intentional edit here.
-      // `credentialId` is intentionally excluded from the projection.
-      // The Settings UI only needs the opaque `pk_<hex>` `id` to drive
-      // rename/delete; emitting credentialIds would let a malicious bundled
-      // dependency exfiltrate authenticator-model fingerprints for targeted
-      // phishing.
       const rows = yield* Effect.tryPromise({
         try: () =>
           db
@@ -106,39 +91,15 @@ export function createPasskeyManagementModule(
             .where(and(eq(passkeys.id, passkeyId), eq(passkeys.accountId, accountId))),
         catch: (cause) => new DatabaseError({ cause }),
       });
-      // Treat 0 rows updated as not-found without leaking whether another
-      // account owns the id. Driver shapes differ — `rowsChanged` normalises
-      // them; reading only the top-level field made every production rename
-      // answer "Passkey not found" after a successful update.
       const affected = rowsChanged(result);
       if (affected === 0) {
         return yield* Effect.fail(new AuthError({ message: "Passkey not found" }));
       }
     }).pipe(withPasskeyOp("rename"));
 
-  /**
-   * Deletes a single passkey, records a security event, and revokes every
-   * OTHER session so an attacker who stole one passkey cannot piggyback on
-   * a stale access token to keep working after the legitimate user
-   * remediates.
-   *
-   * Last-passkey guard: refuses unconditionally if this would leave the
-   * account with zero passkeys. The account-level invariant is "every
-   * account always has ≥1 WebAuthn credential"; recovery codes are the
-   * "my device is gone" escape hatch, not a substitute credential. Users
-   * who want to rotate a compromised passkey enroll the replacement
-   * first, then delete the old one.
-   */
   const deletePasskey = (
     accountId: string,
     passkeyId: string,
-    /**
-     * Hashed id of the caller's own live session, whose device the sweep of
-     * the account's other sessions spares. The route's live-session check
-     * resolves it from the HttpOnly cookie or the access token's `osn_sid`
-     * binding — never from body input. A hash no live session holds spares
-     * nothing.
-     */
     currentSessionHash: string,
     eventMeta?: SessionMeta,
   ): Effect.Effect<{ remaining: number }, AuthError | DatabaseError, Db | EmailService> =>
@@ -150,19 +111,9 @@ export function createPasskeyManagementModule(
 
       const nowSec = Math.floor(Date.now() / 1000);
 
-      // Gate-then-delete inside one transaction so two concurrent
-      // DELETEs cannot race past the last-passkey guard.
       type TxResult =
         | { ok: true; remaining: number }
         | { ok: false; reason: "not_found" | "lockout" };
-      // D1 has no interactive transaction, so the gate is split: read the set
-      // for the not-found / lockout decisions, then issue a COUNT-GUARDED delete
-      // whose WHERE clause re-asserts ">1 passkey" in the same statement. That
-      // guard is what keeps the last-passkey invariant race-safe on D1 — two
-      // concurrent deletes can't both succeed, because the second's subquery
-      // sees the count would drop to 1 and deletes nothing. The audit row is
-      // written only once the passkey is gone, and a racer whose delete found
-      // nothing to delete is refused below, before any event, sweep or mail.
       const accountPasskeys = yield* Effect.tryPromise({
         try: () =>
           db.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.accountId, accountId)),
@@ -217,8 +168,6 @@ export function createPasskeyManagementModule(
             ]),
           catch: (cause) => new DatabaseError({ cause }),
         });
-        // A concurrent delete of the account's other passkey can leave this
-        // one the last, and the guarded delete then removes nothing.
         const stillThere = yield* Effect.tryPromise({
           try: () =>
             db
@@ -248,12 +197,8 @@ export function createPasskeyManagementModule(
 
       metricSecurityEventRecorded("passkey_delete");
 
-      // Revoke other sessions. An attacker who stole a session + the
-      // passkey shouldn't keep working after the credential goes away.
       yield* invalidateOtherAccountSessions(accountId, currentSessionHash, "passkey_delete");
 
-      // Fire-and-forget email notification; a slow or failed send never
-      // fails the delete.
       yield* forkBackground(
         notifyPasskeyDeletedByAccountId(accountId).pipe(
           Effect.timeout("10 seconds"),

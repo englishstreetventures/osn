@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { render, cleanup, screen, waitFor } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { vi, describe, it, expect, afterEach } from "vitest";
@@ -18,12 +17,6 @@ import type { LoginClient, RecoveryClient, RegistrationClient } from "@osn/clien
 import { Register } from "../src/Register";
 import { SignIn } from "../src/SignIn";
 import { TurnstileWidget } from "../src/TurnstileWidget";
-
-/**
- * The host picks the challenge's theme: the views pass `turnstileTheme` to the
- * widget, which hands it to Turnstile's `render` call. A host that sets none
- * gets `"auto"`, the device's own scheme.
- */
 
 type RenderOptions = { theme?: string };
 

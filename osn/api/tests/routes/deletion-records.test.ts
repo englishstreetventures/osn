@@ -19,11 +19,6 @@ import { holdQueries } from "../helpers/held-query";
 import { createAccountErasureRoutes, createProfileRoutes } from "../helpers/routes";
 import { mintStepUpToken } from "../helpers/step-up-session";
 
-// Every account deletion osn-api accepts, its cancel, and every profile
-// deletion are recorded outside the database before they are written, so a
-// D1 restore cannot lose them (lib/deletion-records.ts). Each case seeds a
-// second account and checks that its rows and records are untouched.
-
 let config: Awaited<ReturnType<typeof makeTestAuthConfig>>;
 
 beforeAll(async () => {
@@ -42,7 +37,6 @@ const allowAll = (): AccountErasureRateLimiters => {
 
 const IP = { "x-forwarded-for": "1.2.3.4" };
 
-/** A store that refuses writes of the kinds named, and records the rest. */
 function failingFor(
   kinds: ReadonlyArray<DeletionRecord["kind"]>,
 ): DeletionRecordStore & { records: () => DeletionRecord[] } {
@@ -140,7 +134,6 @@ async function seed(store: DeletionRecordStore, layerOf = createTestLayerWithSql
   };
 }
 
-/** The bystander's account, untouched: live, with no job and no record naming it. */
 function expectBystanderUntouched(
   h: Awaited<ReturnType<typeof seed>>,
   records: ReadonlyArray<DeletionRecord>,

@@ -39,7 +39,6 @@ export const LINK_LOCKOUT = {
   "email-change": ADDRESS,
 } as const satisfies Record<CheckEmailPurpose, LinkLockout>;
 
-/** A window in words: "a day", "2 hours", "15 minutes". */
 function span(ms: number): string {
   const [unit, size] =
     ms % DAY_MS === 0

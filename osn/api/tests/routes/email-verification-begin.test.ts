@@ -1,11 +1,3 @@
-/**
- * Sign-up with a browser Email Verification API token, over the routes. Each
- * case is a refusal or a uniformity the token path must keep: a taken address
- * answers as a free one and is mailed nothing, the flag off ignores a token
- * entirely, and a token is accepted once. The happy path end to end is the
- * E2E flow `musubi-email-verification`.
- */
-
 import { makeLogEmailLive } from "@shared/email";
 import { Effect, Layer } from "effect";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -26,14 +18,12 @@ import {
 } from "../helpers/registration";
 import { createAuthRoutes } from "../helpers/routes";
 
-/** The test config's origin, which `frontendOrigin` answers: the token's audience. */
 const AUDIENCE = "http://localhost:5173";
 
 let base: AuthConfig;
 let issuer: FakeIssuer;
 
 beforeAll(async () => {
-  // One pepper, so a nonce one app minted opens in another.
   base = { ...(await makeTestAuthConfig()), sessionIpPepper: "test-pepper-email-verification" };
   issuer = await createFakeIssuer();
 });
@@ -62,7 +52,6 @@ async function nonceFrom(app: App) {
   };
 }
 
-/** A begin carrying a token the stand-in issuer minted for `email` and this app's nonce. */
 async function beginWithToken(app: App, email: string, handle: string, nonceApp: App = app) {
   const { body: minted } = await nonceFrom(nonceApp);
   if (!minted) throw new Error("no nonce");
@@ -105,8 +94,6 @@ describe("a taken address with a valid token", () => {
     expect(takenShape).toEqual(shape(free.body as never));
     expect(takenShape).toEqual(shape(linkPath.body as never));
 
-    // The free address verified: no link; the link path mailed one; the taken
-    // address got nothing.
     expect(linksTo(h.recorded(), `free@${issuer.domain}`)).toHaveLength(0);
     expect(linksTo(h.recorded(), "plain@example.com")).toHaveLength(1);
     expect(
@@ -135,7 +122,6 @@ describe("the flag off", () => {
     expect((await nonceFrom(off.app)).res.status).toBe(404);
 
     const email = `off@${issuer.domain}`;
-    // A token that would verify on the flag-on app, sent to the flag-off one.
     const begun = await beginWithToken(off.app, email, "offone", on.app);
     expect(begun.res.status).toBe(200);
     expect(linksTo(off.recorded(), email)).toHaveLength(1);
@@ -161,8 +147,6 @@ describe("a token sent twice", () => {
 
 describe("a begin with a token", () => {
   it("still runs the age gate first, and spends no nonce on a refused begin", async () => {
-    // One claim store for the service and the module below, so a nonce the
-    // begin spent would be refused there.
     const config: AuthConfig = {
       ...flagOn(),
       emailVerificationNonceClaims: createInMemoryChallengeClaimStore("email_verification_nonce"),
@@ -185,7 +169,6 @@ describe("a begin with a token", () => {
       ),
     );
     expect(tooYoung._tag).toBe("Failure");
-    // The nonce was not spent: the same token verifies after the refusal.
     const module = createEmailVerificationModule(createAuthContext(config));
     expect(
       await Effect.runPromise(

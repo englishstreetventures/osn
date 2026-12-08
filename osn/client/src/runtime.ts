@@ -49,11 +49,6 @@ export type AuthFetch = (input: string, init?: RequestInit) => Promise<Response>
 export type SessionChange =
   | { readonly kind: "ended" }
   | { readonly kind: "profile-reset"; readonly profileId: string }
-  /**
-   * A renewal brought a token on the other audience than the one the page
-   * held: `pending` true when the account's deletion is now pending (this
-   * device or another asked for it), false when it is no longer (it was kept).
-   */
   | { readonly kind: "pending-deletion"; readonly pending: boolean };
 
 export interface OsnAuthRuntime {
@@ -84,8 +79,6 @@ export function createOsnAuthRuntime(
   const listeners = new Set<(change: SessionChange) => void>();
   const onSessionChange = (change: SessionChange) => {
     for (const listener of listeners) {
-      // A listener's fault is its own: report it on its own task, after every
-      // other listener has heard the change.
       try {
         listener(change);
       } catch (err) {
@@ -110,9 +103,6 @@ export function createOsnAuthRuntime(
       throw err instanceof AuthFetchTransportError ? err.cause : err;
     });
 
-  // A browser tells every other tab when one changes the stored account, or
-  // clears storage (`key` null). A sign-out there, or a sign-in after it,
-  // ends this page's session at once rather than at its next request.
   if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
     window.addEventListener("storage", (event: { key: string | null }) => {
       if (event.key !== null && event.key !== ACCOUNT_SESSION_KEY) return;

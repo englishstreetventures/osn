@@ -41,7 +41,6 @@ export interface UnsavedCodes {
   readonly askToLeave: () => Promise<boolean>;
 }
 
-/** The fewest codes left before the panel warns that they are running out. */
 const LOW_CODES = 3;
 const COPY_FAILED = "Couldn't copy the codes. Copy them by hand or download the .txt.";
 
@@ -156,42 +155,25 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   const [acknowledged, setAcknowledged] = createSignal(false);
   const [pending, setPending] = createSignal(false);
   const [confirmRotate, setConfirmRotate] = createSignal(false);
-  // Generate pressed while the count is read again: busy until it lands.
   const [checking, setChecking] = createSignal(false);
-  // The copy row's live region, empty until a write lands, and the codes
-  // step's own line, so a refused copy never shows above Generate.
   const clip = createCopy(COPY_FAILED);
   const [asking, setAsking] = createSignal(false);
   const rotateLineId = createUniqueId();
   const leaveLineId = createUniqueId();
   let heading: HTMLHeadingElement | undefined;
 
-  // The freshly-shown codes are the ONLY copy the client ever holds, and the
-  // previous set is already revoked server-side by the time they render — so
-  // leaving before the user saves loses the codes silently. That holds from
-  // the moment Generate's request leaves: the server may mint the set and
-  // revoke the old one whether or not the page is still here to show it.
-  // Ticking "I've saved these" is the person saying they are safe.
   const unsaved = () => busy() || (codes() !== null && !acknowledged());
-  // Generate's request, while it is out: a question waits for its codes.
   let generating: Promise<void> | null = null;
   let disposed = false;
 
   function handleBeforeUnload(e: BeforeUnloadEvent) {
     if (!unsaved()) return;
     e.preventDefault();
-    // Legacy browsers gate the native prompt on a set `returnValue`.
     e.returnValue = "";
   }
 
-  // One question at a time, from the ask until its answer is handed over: a
-  // second ask meanwhile is refused, so the host never runs two navigations
-  // off one Leave.
   let questionOut = false;
   let settleAsk: ((leave: boolean) => void) | null = null;
-  // Leave chosen, and the sheet on its way out: the answer waits for its exit
-  // to end, as `StepUpDialog` hands over its token (`sheet-exit.ts`), so the
-  // move it lets run never cuts the slide short.
   let leaving: (() => void) | null = null;
   let leaveFallback: ReturnType<typeof setTimeout> | undefined;
   let leavePanel: HTMLDivElement | undefined;
@@ -200,8 +182,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     if (questionOut) return false;
     questionOut = true;
     try {
-      // Codes on their way: ask about them once they are here, or not at all
-      // if none come.
       if (generating) await generating;
       if (disposed) return false;
       if (!unsaved()) return true;
@@ -231,9 +211,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   }
   const unsavedCodes: UnsavedCodes = { askToLeave };
 
-  // Reported on a change only, never as the view mounts, and cleared on the
-  // way out only when this view's own report stands: a view going never wipes
-  // what another told the host.
   let reported = false;
   createEffect(
     on(
@@ -247,8 +224,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     ),
   );
 
-  // Listened for only while codes are unsaved: a page holding a
-  // `beforeunload` listener can be kept out of the back/forward cache.
   createEffect(
     on(unsaved, (now) => {
       if (typeof window === "undefined") return;
@@ -260,16 +235,12 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   onCleanup(() => {
     disposed = true;
     answer(false);
-    // Leave was chosen: the move it lets run goes ahead.
     leaving?.();
     if (reported) props.onUnsavedChange?.(null);
     if (typeof window === "undefined") return;
     window.removeEventListener("beforeunload", handleBeforeUnload);
   });
 
-  // Fails soft: a status read that errors leaves the count unknown rather than
-  // stranding the user on an error screen with no way to make codes. The
-  // failure is never a count: it shows in the count's place, with Try again.
   const status = props.read ?? ownRead(() => props.client.getRecoveryCodesStatus());
 
   const count = () => status.value() ?? null;
@@ -278,33 +249,20 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     const s = count();
     return s != null && s.total > 0;
   };
-  // Known to hold none: the one state where generating is the panel's ask.
   const noCodes = () => count()?.total === 0;
 
-  // An unreadable status counts as "might have codes". Rotation is
-  // destructive, so a failed count must not silently skip the warning.
   const mayHaveCodes = () => {
     const s = count();
     return s == null || s.total > 0;
   };
 
-  // The skeleton and the disabled "Checking…" stand for a count not yet
-  // known: before the first read lands, and after a new set until it is read
-  // again — the old set's count is never shown once it is gone. A read behind
-  // a count already shown leaves it on screen.
   const firstLoad = () => status.state() === "pending";
 
-  // Freezes the generate button while a ceremony is in flight, so a double
-  // click can't queue a second rotation behind the first — and while the
-  // count is unknown, since then the panel can't tell a first set from a
-  // rotation and would warn a brand-new user about codes they don't have.
   const locked = () => busy() || pending() || checking() || firstLoad();
 
   async function requestGenerate() {
     if (locked()) return;
     setError(null);
-    // The count on screen may be one remembered and being read again: wait
-    // for that read, busy from the press, and decide from what it says.
     setChecking(true);
     try {
       await status.settled();
@@ -312,9 +270,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
       setChecking(false);
     }
     if (locked()) return;
-    // Rotation is destructive — the existing set is revoked the moment the new
-    // one is minted. Gate it behind an explicit confirmation dialog. A brand-new
-    // account (no codes to lose) skips straight to the ceremony.
     if (mayHaveCodes()) {
       setConfirmRotate(true);
       return;
@@ -341,10 +296,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
       clip.reset();
       setCodes(res.codes);
       setAcknowledged(false);
-      // The old set's count goes now, and the new one is read behind the
-      // codes on screen. The codes themselves never reach the read.
       finish("unknown");
-      // Generate, which held focus, went with the panel it sat in.
       heading?.focus();
     } catch (e) {
       finish(writeEnd(e));
@@ -383,7 +335,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
     setCodes(null);
     clip.reset();
     props.onSaved?.();
-    // Done went with the codes.
     heading?.focus();
   }
 
@@ -404,11 +355,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         when={codes() !== null}
         fallback={
           <>
-            {/* The first `GET /recovery/status` read gates the button (it is
-                what tells a rotation from a first set), so on a slow link the
-                panel would otherwise show a blank gap above a disabled
-                button — indistinguishable from a broken one. Reserve the
-                line's height so nothing shifts when the count lands. */}
             <div aria-busy={firstLoad() || undefined} class="flex flex-col gap-3">
               <Show
                 when={!firstLoad()}
@@ -423,7 +369,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
                     />
                   )}
                 </Show>
-                {/* The count, kept on screen while it is read again behind it. */}
                 <Show when={count()}>
                   {(s) => (
                     <Show
@@ -459,12 +404,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
                 </Notice>
               )}
             </Show>
-            {/* At its own width. Filled only when the count says there are no
-                codes, the one state where generating is what the panel asks
-                for; otherwise a set may exist and this replaces it.
-                Busy only for a wait this button started — its generate, or
-                the read again it waits on; a count not yet known and an open
-                step-up hold it disabled. */}
             <Button
               variant={noCodes() ? "default" : "secondary"}
               class="self-start max-md:h-10"
@@ -474,9 +413,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
             >
               {busy()
                 ? "Generating…"
-                : // Same reason as the skeleton: say why the button is
-                  // disabled instead of leaving it looking dead.
-                  checking() || firstLoad()
+                : checking() || firstLoad()
                   ? "Checking…"
                   : hasCodes()
                     ? "Generate new codes"
@@ -488,9 +425,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
         <p class="text-ui-sm leading-ui-snug text-ui-ink-secondary">
           Save these codes somewhere safe. You will not see them again.
         </p>
-        {/* The codes are already the person's, held here to copy: a well. One
-            column on a phone, so no code breaks across lines; the list is not
-            for translating. */}
         <Card variant="muted" radius="md" padding="sm">
           <ul
             translate="no"
@@ -515,10 +449,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
             Download .txt
           </Button>
         </div>
-        {/* "Copied" is said under the buttons, outside them (a button's
-            content is not reliably read out), by a region drawn before any
-            copy so the words arriving are announced. Its line is held empty,
-            so nothing under it moves as the word comes and goes. */}
         <output
           aria-live="polite"
           aria-atomic="true"
@@ -533,7 +463,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
           onChange={setAcknowledged}
           label="I've saved these codes somewhere safe."
         />
-        {/* At its own width, as every action in the Security panels. */}
         <Button class="self-start max-md:h-10" onClick={acknowledge} disabled={!acknowledged()}>
           Done
         </Button>
@@ -563,9 +492,6 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
           </ViewStep>
         </DialogContent>
       </Dialog>
-      {/* Asked by the host before it leaves codes unsaved (`askToLeave`).
-          Cancel, Escape, a press outside and a drag down all stay; Leave
-          answers once the sheet has left. */}
       <Dialog
         open={asking()}
         onOpenChange={(open) => {

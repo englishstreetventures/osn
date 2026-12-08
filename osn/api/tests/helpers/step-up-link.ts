@@ -1,11 +1,3 @@
-/**
- * Step-up and email change through the emailed link, the way a person does
- * them: begin from the signed-in tab, read the link out of the mail, confirm
- * it with the number that tab shows, then let the tab finish. Tests that need
- * a step-up token or a changed address drive this rather than a shortcut into
- * the store.
- */
-
 import type { RecordedEmail } from "@shared/email";
 import type { StepUpPurpose } from "@shared/observability/metrics";
 import { Effect } from "effect";

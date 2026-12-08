@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,17 +8,6 @@ import {
   type ConfirmOutcome,
 } from "../src/ConfirmLinkPage";
 
-/**
- * The page an emailed link opens. The host reads the link and the numbers to
- * pick from, and makes the confirm call; what is covered here is what the page
- * alone decides: that it never confirms without a tap, sends the number tapped
- * once, draws the numbers as given, refuses a set it cannot offer, what each
- * answer shows and says aloud, where focus goes, and that its one timer dies
- * with it.
- *
- * Fake timers throughout, so the slow-confirm line can be stepped.
- */
-
 const EMAIL = "ada@example.com";
 
 const CANDIDATES = ["4821", "0730", "1956"] as const;
@@ -28,19 +16,15 @@ const PICK_LINE = "Pick the number shown on the screen where you started.";
 const ERROR_LINE = "We couldn't confirm this email just now.";
 const SLOW_LINE = "This is taking longer than usual. Keep this page open.";
 const EXPIRED_HEADING = "This link no longer works";
-/** Sign-up's, recovery's and email change's: their waiting screen keeps waiting, so the way on is Start again. */
 const EXPIRED_BODY =
   "It has expired or was already used. If you confirmed it already, go back to where you started and carry on. If not, go back to where you started and choose Start again.";
-/** Step-up's: its waiting screen learns of the refusal and offers a new link. */
 const STEP_UP_EXPIRED_BODY =
   "It has expired or was already used. If you confirmed it already, go back to where you started and carry on. If not, go back and ask for a new link.";
 
 const STEP_UP_EXPIRED_WARNING =
   "If you didn't ask for this link, someone else may be signed in to your account, so sign out your other sessions.";
 
-/** The lockout rule, as sign-up and email change state it: per address, three a day. */
 const ADDRESS_RULE = "After 3 wrong numbers in a day, links to this address stop for up to a day.";
-/** As recovery and step-up state it: per account, five in 15 minutes. */
 const ACCOUNT_RULE =
   "After 5 wrong numbers in 15 minutes, links like this one for this account stop for up to 15 minutes.";
 const RULE = {
@@ -49,14 +33,9 @@ const RULE = {
   "step-up": ACCOUNT_RULE,
   "email-change": ADDRESS_RULE,
 } as const satisfies Record<ConfirmLinkPurpose, string>;
-/** What the expired page adds: the rule, after the reason a link ends. */
 const expiredRule = (purpose: ConfirmLinkPurpose) =>
   `A wrong number ends a link too. ${RULE[purpose]}`;
 
-/**
- * The page's text without the lockout rule: fixed copy the same in every
- * state, so what is left is what the page says about this attempt.
- */
 function aboutThisAttempt(container: HTMLElement, purpose: ConfirmLinkPurpose): string {
   return (container.textContent ?? "")
     .replaceAll(expiredRule(purpose), "")
@@ -74,28 +53,24 @@ function candidates(): HTMLButtonElement[] {
   return group ? ([...group.querySelectorAll("button")] as HTMLButtonElement[]) : [];
 }
 
-/** "I didn't ask for this", or "Cancelling…" while it is busy. */
 function decline(): HTMLButtonElement {
   return screen.getByRole("button", {
     name: /^(I didn't ask for this|Cancelling…)$/,
   }) as HTMLButtonElement;
 }
 
-/** "Try again", or the wait it names while it is busy. */
 function tryAgain(): HTMLButtonElement {
   return screen.getByRole("button", {
     name: /^(Try again|Confirming…|Cancelling…)$/,
   }) as HTMLButtonElement;
 }
 
-/** Busy as `Button` draws it: announced busy and unavailable, still enabled, so it keeps focus. */
 function expectBusy(button: HTMLButtonElement) {
   expect(button.getAttribute("aria-busy")).toBe("true");
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(button.disabled).toBe(false);
 }
 
-/** The error line: an alert of its own. */
 function errorAlert(): HTMLElement | null {
   return screen.queryByRole("alert");
 }
@@ -104,18 +79,12 @@ function heading(): HTMLElement {
   return screen.getByRole("heading", { level: 1 });
 }
 
-/**
- * A paragraph on the page that reads `text` in full, a number or an address
- * inside it included. The spoken `<output>` repeats some lines, and is not a
- * paragraph.
- */
 function paragraph(text: string): HTMLElement | null {
   return (
     screen.queryAllByText((_, el) => el?.tagName === "P" && el.textContent === text)[0] ?? null
   );
 }
 
-/** Elements outside the spoken `<output>` whose own text reads `text`. */
 function shown(text: string): HTMLElement[] {
   return screen.queryAllByText(text).filter((el) => !el.closest("output"));
 }
@@ -126,7 +95,6 @@ function announcer(container: HTMLElement): HTMLOutputElement {
   return output;
 }
 
-/** Every attribute in the document whose value holds `value`, as `TAG[name]`. */
 function attributesHolding(value: string): string[] {
   const hits: string[] = [];
   for (const element of document.querySelectorAll("*")) {
@@ -137,7 +105,6 @@ function attributesHolding(value: string): string[] {
   return hits;
 }
 
-/** Each number's button as markup with its digits blanked: what tells one from another. */
 function candidateShapes(): string[] {
   return candidates().map((button) => {
     const copy = button.cloneNode(true) as HTMLElement;
@@ -157,7 +124,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-/** Lets an awaited `onConfirm` settle and Solid write what follows it. */
 async function settle() {
   await vi.advanceTimersByTimeAsync(0);
 }
@@ -276,7 +242,6 @@ describe("ConfirmLinkPage — the numbers", () => {
     expect(candidateShapes()).toHaveLength(3);
     expect(new Set(candidateShapes()).size).toBe(1);
     fireEvent.click(candidate("0730"));
-    // Only the one tapped differs, by the wait it shows; the others stay alike.
     const [first, tapped, third] = candidateShapes();
     expect(first).toBe(third);
     expect(tapped).not.toBe(first);
@@ -379,7 +344,6 @@ describe("ConfirmLinkPage — what each answer shows", () => {
 
     expect(heading().textContent).toBe("Confirm this email");
     expect(shown(ERROR_LINE)).toHaveLength(1);
-    // An alert of its own, directly above Try again, and not said twice.
     expect(errorAlert()?.textContent).toContain(ERROR_LINE);
     expect(errorAlert()?.parentElement?.nextElementSibling?.contains(tryAgain())).toBe(true);
     expect(announcer(container).textContent).toBe("");
@@ -397,7 +361,6 @@ describe("ConfirmLinkPage — what each answer shows", () => {
     expect(onConfirm).toHaveBeenCalledTimes(2);
     expect(onConfirm).toHaveBeenLastCalledWith("1956");
     expect(shown(ERROR_LINE)).toHaveLength(0);
-    // Try again started the wait, so Try again is the busy one, and keeps focus.
     expectBusy(tryAgain());
     expect(tryAgain().textContent).toBe("Confirming…");
     expect(document.activeElement).toBe(tryAgain());
@@ -445,8 +408,6 @@ describe("ConfirmLinkPage — what each answer shows", () => {
     expect(tryAgain().disabled).toBe(false);
   });
 
-  // A host's async function with a missing `return` resolves `undefined`; one
-  // typed through `any` can resolve a truthy value such as a `Response`.
   it.each([undefined, "ok", true])(
     "treats an answer that is neither outcome (%s) as an error",
     async (answer) => {
@@ -704,7 +665,6 @@ describe("ConfirmLinkPage — typing the number", () => {
     return screen.getByLabelText(TYPE_LINE) as HTMLInputElement;
   }
 
-  /** Confirm, or "Confirming…" while it is busy. */
   function confirmButton(): HTMLButtonElement {
     return screen.getByRole("button", { name: /^Confirm(ing…)?$/ }) as HTMLButtonElement;
   }
@@ -713,7 +673,6 @@ describe("ConfirmLinkPage — typing the number", () => {
     fireEvent.input(field(), { target: { value } });
   }
 
-  /** Dispatches a `beforeinput` at the end of the field; true when the page cancelled it. */
   function refused(init: InputEventInit): boolean {
     const input = field();
     input.setSelectionRange(input.value.length, input.value.length);
@@ -746,8 +705,6 @@ describe("ConfirmLinkPage — typing the number", () => {
     expect(refused({ inputType: "insertText", data: "7" })).toBe(true);
     expect(refused({ inputType: "deleteContentBackward" })).toBe(false);
     expect(field().value).toBe("123456");
-    // A value that got a non-digit past the check, through autofill, can
-    // still be deleted.
     enter("12a");
     expect(refused({ inputType: "deleteContentBackward" })).toBe(false);
   });
@@ -766,7 +723,6 @@ describe("ConfirmLinkPage — typing the number", () => {
     fireEvent.keyDown(field(), { key: "Enter" });
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenCalledWith("4821");
-    // The field disables for the wait, so focus goes to the heading, not the page.
     expectBusy(confirmButton());
     expect(document.activeElement).toBe(heading());
   });
@@ -870,7 +826,6 @@ describe("ConfirmLinkPage — typing the number", () => {
     fireEvent.click(tryAgain());
     expect(onConfirm).toHaveBeenCalledTimes(2);
     expect(onConfirm).toHaveBeenLastCalledWith("4821");
-    // Try again is the busy one; Confirm does not come back beside it.
     expectBusy(tryAgain());
     expect(screen.getAllByRole("button", { name: "Confirming…" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
@@ -1107,8 +1062,6 @@ describe("ConfirmLinkPage — focus and what is said aloud", () => {
     const pending = deferred<ConfirmOutcome>();
     page(() => pending.promise);
 
-    // A heading with no tabindex cannot take focus in a browser, though
-    // happy-dom lets it: the attribute is half of the guarantee.
     expect(heading().getAttribute("tabindex")).toBe("-1");
     expect(document.activeElement).toBe(heading());
 
@@ -1118,7 +1071,6 @@ describe("ConfirmLinkPage — focus and what is said aloud", () => {
     expectBusy(candidate("0730"));
     expect(document.activeElement).toBe(candidate("0730"));
 
-    // The error disables every number, so focus goes to the heading.
     pending.reject(new Error("down"));
     await settle();
     expect(candidate("0730").disabled).toBe(true);
@@ -1127,8 +1079,6 @@ describe("ConfirmLinkPage — focus and what is said aloud", () => {
 
   it("moves focus to the heading when the tap leaves it on nothing busy", () => {
     page(() => new Promise(() => {}));
-    // A browser that does not focus a button on click, as Safari does not:
-    // focus stays where it was, here on a number that is about to disable.
     candidate("4821").focus();
     fireEvent.click(candidate("0730"));
     expect(candidate("4821").disabled).toBe(true);
@@ -1191,7 +1141,6 @@ describe("ConfirmLinkPage — focus and what is said aloud", () => {
     first.reject(new Error("down"));
     await settle();
     expect(announcer(container)).toBe(region);
-    // The error is its own alert, so the region does not say it again.
     expect(region.textContent).toBe("");
     expect(errorAlert()?.textContent).toContain(ERROR_LINE);
 
@@ -1224,8 +1173,6 @@ describe("ConfirmLinkPage — focus and what is said aloud", () => {
   });
 
   it("says a slow confirm is still working after 10 s, and stops saying it once the answer comes", async () => {
-    // Both answers are errors, because the error page keeps the lines the slow
-    // one sits among: it must leave them by itself, not with the page.
     const slow = deferred<ConfirmOutcome>();
     const quick = deferred<ConfirmOutcome>();
     const onConfirm = vi
@@ -1247,7 +1194,6 @@ describe("ConfirmLinkPage — focus and what is said aloud", () => {
     await settle();
     expect(paragraph(SLOW_LINE)).toBeNull();
 
-    // An answer inside the 10 s: the line never comes, then or later.
     fireEvent.click(tryAgain());
     await vi.advanceTimersByTimeAsync(5_000);
     quick.reject(new Error("down"));
@@ -1401,7 +1347,6 @@ describe("ConfirmLinkPage — around the page", () => {
 });
 
 describe("ConfirmLinkPage — the rule on wrong numbers", () => {
-  /** The text of every element `element` names in `aria-describedby`. */
   function description(element: Element): string {
     return (element.getAttribute("aria-describedby") ?? "")
       .split(" ")
@@ -1421,7 +1366,6 @@ describe("ConfirmLinkPage — the rule on wrong numbers", () => {
       expect(rule).toHaveLength(1);
       expect(group.contains(rule[0]!)).toBe(true);
       expect(description(group)).toBe(RULE[purpose]);
-      // Above the numbers, so it is read before a pick.
       expect(
         rule[0]!.compareDocumentPosition(candidate("4821")) & Node.DOCUMENT_POSITION_FOLLOWING,
       ).toBeTruthy();

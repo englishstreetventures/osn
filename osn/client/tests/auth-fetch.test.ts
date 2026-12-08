@@ -56,7 +56,6 @@ describe("createAuthFetchers — sends through authFetch", () => {
       expect(authFetch).toHaveBeenCalledTimes(1);
       expect(authFetch.mock.calls[0]![0]).toBe(url);
       expect(headersOf()).not.toHaveProperty("Authorization");
-      // These routes read no cookie; `authFetch` would otherwise default to "include".
       expect(initOf().credentials).toBe("same-origin");
     },
   );
@@ -243,7 +242,6 @@ describe("withDeadline — the caller's own abort", () => {
       1_000,
       (signal) => {
         seen = signal;
-        // As `fetch` does: pending until aborted, then the signal's reason.
         return new Promise<never>((_, reject) => {
           signal.addEventListener("abort", () => reject(signal.reason), { once: true });
         });
@@ -256,8 +254,6 @@ describe("withDeadline — the caller's own abort", () => {
     expect(seen?.aborted).toBe(true);
     expect(seen?.reason).toBe(reason);
     expect(vi.getTimerCount()).toBe(0);
-    // Nothing is left to fire: a deadline rejection here would go unhandled
-    // and fail the run.
     await vi.advanceTimersByTimeAsync(2_000);
   });
 

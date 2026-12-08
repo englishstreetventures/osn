@@ -1,10 +1,3 @@
-/**
- * Errors shaped as the views meet them, each carrying planted text that must
- * never reach the screen: the views show a sentence from `describeAuthError`
- * or `describePasskeyError`, which read the error's `status`, `code` and
- * `name`, never its `message`.
- */
-
 /** A refusal from an `@osn/client` call, as `OsnApiError` carries it. */
 export function apiError(planted: string, status = 400, code = "invalid_request"): Error {
   return Object.assign(new Error(planted), { status, code });

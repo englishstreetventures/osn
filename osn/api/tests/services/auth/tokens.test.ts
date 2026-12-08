@@ -23,17 +23,6 @@ import { createCapturingTestLayer, createTestLayerWithSqlite } from "../../helpe
 import { holdQueries } from "../../helpers/held-query";
 import { registerWithPasskey } from "../../helpers/passkey-row";
 
-/**
- * Rotated-session reuse detection on the `rotated_sessions` table: the record
- * a rotation writes, what a replay of a rotated-out token does with it, how a
- * failure to write or read it surfaces, and the sweep that clears it — in
- * chunks, pausing between them, counted on the `osn.retention.*` metrics.
- *
- * bun:sqlite runs `commitBatch` statement by statement, so whether the two
- * inserts of a rotation commit together is proven on real D1 in
- * `tests/d1/rotated-sessions.test.ts`, not here.
- */
-
 let auth: ReturnType<typeof createAuthService>;
 
 beforeAll(async () => {
@@ -46,7 +35,6 @@ afterEach(() => {
 
 const REFRESH_TTL_MS = 2_592_000 * 1000;
 
-/** Registers an account and opens one session on it. */
 const signIn = (email: string, handle: string) =>
   Effect.gen(function* () {
     const profile = yield* registerWithPasskey(auth, email, handle);
@@ -60,7 +48,6 @@ const signIn = (email: string, handle: string) =>
     return { profile, refreshToken: tokens.refreshToken };
   });
 
-/** Adds a non-default profile to the account. */
 const addProfile = (accountId: string, handle: string) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -81,7 +68,6 @@ const addProfile = (accountId: string, handle: string) =>
     return id;
   });
 
-/** The unverified payload of a JWT. */
 const payloadOf = (jwt: string): Record<string, unknown> =>
   JSON.parse(Buffer.from(jwt.split(".")[1]!, "base64url").toString("utf8")) as Record<
     string,
@@ -119,10 +105,6 @@ describe("refreshTokens: the profile a grant names", () => {
     }).pipe(Effect.provide(createTestLayerWithSqlite().layer)),
   );
 
-  /**
-   * The grant was refused before anything rotated: the old session is still
-   * there under its own id, no rotation record names it, and it renews.
-   */
   const rotatedNothing = (
     sqlite: ReturnType<typeof createTestLayerWithSqlite>["sqlite"],
     refreshToken: string,
@@ -145,7 +127,6 @@ describe("refreshTokens: the profile a grant names", () => {
 
       expect(error._tag).toBe("AuthError");
       expect(error.message).toBe("Invalid or expired session");
-      // Counted apart from a dead cookie: the cookie is live, the grant refused.
       expect(metrics.classifyError(error)).toBe("forbidden");
       expect(sessionStatusUnknown(error)).toBe(false);
       yield* rotatedNothing(sqlite, refreshToken);
@@ -212,8 +193,6 @@ describe("refreshTokens: the profile a grant names", () => {
   );
 
   it.effect("sends the same statements for another account's profile as for a missing one", () => {
-    // Equal work for both, so neither the answer nor its cost tells whether
-    // a profile id exists on another account.
     const { layer, captured } = createCapturingTestLayer();
     return Effect.gen(function* () {
       const { refreshToken } = yield* signIn("reads@example.com", "reads");
@@ -231,7 +210,6 @@ describe("refreshTokens: the profile a grant names", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  /** The statements of a rotation, in the order `refreshTokens` runs them. */
   const ROTATION_STEPS: ReadonlyArray<{ readonly step: string; readonly pattern: RegExp }> = [
     { step: "insert of the new session", pattern: /^insert into "sessions"/ },
     { step: "rotation record", pattern: /^insert into "rotated_sessions"/ },
@@ -265,7 +243,6 @@ describe("refreshTokens: the profile a grant names", () => {
           .all(profile.accountId) as { id: string }[];
         expect(left.map((row) => row.id)).toEqual([hashSessionToken(refreshToken)]);
         expect(sqlite.query("SELECT token_hash FROM rotated_sessions").all()).toEqual([]);
-        // The retry reads the profile gone, and is refused.
         const retry = yield* Effect.flip(auth.refreshTokens(refreshToken, second));
         expect(retry.message).toBe("Invalid or expired session");
       }).pipe(Effect.provide(layer));
@@ -324,8 +301,6 @@ describe("refreshTokens: the rotation record", () => {
       const { layer, db } = createTestLayerWithSqlite();
       return Effect.gen(function* () {
         const { profile, refreshToken } = yield* signIn("write-fail@example.com", "writefail");
-        // A row already holding this token's hash makes the rotation's own
-        // insert fail on the primary key.
         yield* Effect.promise(() =>
           db.insert(rotatedSessions).values({
             tokenHash: hashSessionToken(refreshToken),
@@ -340,16 +315,12 @@ describe("refreshTokens: the rotation record", () => {
 
         expect(error._tag).toBe("DatabaseError");
         expect(sessionStatusUnknown(error)).toBe(true);
-        // The record that failed this grant is not the grant's own, so its
-        // clean-up leaves it.
         const records = yield* Effect.promise(() => db.select().from(rotatedSessions));
         expect(records.map((row) => row.familyId)).toEqual(["sfam_other"]);
       }).pipe(Effect.provide(layer));
     },
   );
 
-  // The clean-up that removes the new row after a failed write can fail too,
-  // on the statement-at-a-time driver; the row it leaves is held by no one.
   it.effect("logs at error, naming no session, when its new row cannot be removed", () => {
     const { layer, db, sqlite } = createTestLayerWithSqlite();
     const lines: { level: string; message: unknown; annotations: unknown }[] = [];
@@ -368,7 +339,6 @@ describe("refreshTokens: the rotation record", () => {
         profile.displayName,
         "otp",
       );
-      // The record insert fails on its key, after the new row is in.
       yield* Effect.promise(() =>
         db.insert(rotatedSessions).values({
           tokenHash: hashSessionToken(refreshToken),
@@ -378,7 +348,6 @@ describe("refreshTokens: the rotation record", () => {
           expiresAt: Date.now() + 60_000,
         }),
       );
-      // And the clean-up's delete of that row is refused.
       sqlite.run(
         `CREATE TRIGGER refuse_restricted_delete BEFORE DELETE ON sessions
          WHEN OLD.restricted_until IS NOT NULL BEGIN SELECT RAISE(ABORT, 'refused'); END`,
@@ -406,9 +375,6 @@ describe("refreshTokens: the rotation record", () => {
     }).pipe(Effect.provide(layer), Effect.provide(logged));
   });
 
-  // On the statement-at-a-time driver the swap can fail after the record is
-  // in; the grant then removes the record with its new row, so the device's
-  // next grant of the same token can write it again.
   it.live("a swap that fails after its record lands leaves the token able to rotate", () => {
     const { db, sqlite, email } = createTestLayerWithSqlite();
     const queries = holdQueries(db);
@@ -422,7 +388,6 @@ describe("refreshTokens: the rotation record", () => {
       const swap = queries.hold(/^delete from "sessions"/);
       const failing = yield* Effect.forkChild(Effect.result(auth.refreshTokens(refreshToken)));
       yield* Effect.promise(() => swap.reached);
-      // The record is in, and the swap that comes next is refused.
       expect(records()).toHaveLength(1);
       sqlite.run(
         `CREATE TRIGGER refuse_swap BEFORE DELETE ON sessions
@@ -440,7 +405,6 @@ describe("refreshTokens: the rotation record", () => {
         .all(profile.accountId) as { id: string }[];
       expect(left.map((row) => row.id)).toEqual([oldHash]);
 
-      // The device's next grant rotates the token it still holds.
       const next = yield* auth.refreshTokens(refreshToken);
       yield* auth.verifyRefreshToken(next.refreshToken);
     }).pipe(Effect.provide(layer));
@@ -457,8 +421,6 @@ describe("refreshTokens: the rotation record", () => {
     return Effect.gen(function* () {
       const { profile, refreshToken } = yield* signIn("record-left@example.com", "recordleft");
       const oldHash = hashSessionToken(refreshToken);
-      // The swap is refused after the record lands, and so is the clean-up's
-      // delete of that record.
       sqlite.run(
         `CREATE TRIGGER refuse_swap BEFORE DELETE ON sessions
          WHEN OLD.id = '${oldHash}' BEGIN SELECT RAISE(ABORT, 'refused'); END`,
@@ -557,7 +519,6 @@ describe("refreshTokens: a replayed rotated-out token", () => {
     return Effect.gen(function* () {
       const { profile, refreshToken: t0 } = yield* signIn("reuse-gone@example.com", "reusegone");
       const t1 = (yield* auth.refreshTokens(t0)).refreshToken;
-      // Revoked by handle: the family's sessions go, its records stay.
       yield* auth.revokeAccountSession(profile.accountId, hashSessionToken(t1).slice(0, 16), null);
       const u0 = (yield* auth.issueTokens(
         profile.id,
@@ -617,7 +578,6 @@ describe("refreshTokens: a replayed rotated-out token", () => {
       const onTable = captured.filter(
         (s) => /"rotated_sessions"/.test(s.sql) && /^\s*(select|delete)/i.test(s.sql),
       );
-      // The record read, then the family's records deleted.
       expect(onTable.map((s) => s.sql.trim().split(/\s+/)[0]!.toLowerCase())).toEqual([
         "select",
         "delete",
@@ -652,7 +612,6 @@ describe("refreshTokens: a replayed rotated-out token", () => {
 });
 
 describe("runRotatedSessionSweep", () => {
-  /** Inserts `count` rotation records for one account, all expiring at `expiresAt`. */
   const seed = (
     sqlite: ReturnType<typeof createTestLayerWithSqlite>["sqlite"],
     accountId: string,
@@ -684,7 +643,6 @@ describe("runRotatedSessionSweep", () => {
     }).pipe(Effect.provide(layer));
   });
 
-  /** Rows left in `rotated_sessions`, or -1 once the table is gone. */
   const rowsLeft = (sqlite: ReturnType<typeof createTestLayerWithSqlite>["sqlite"]): number => {
     try {
       return (sqlite.query("SELECT COUNT(*) AS n FROM rotated_sessions").get() as { n: number }).n;
@@ -693,26 +651,15 @@ describe("runRotatedSessionSweep", () => {
     }
   };
 
-  /**
-   * Gives the sweep turns until `done` holds, at most 100. A bun:sqlite chunk
-   * delete settles in a few microtasks, and each turn runs every one queued.
-   */
   const until = (done: () => boolean) =>
     Effect.gen(function* () {
       for (let i = 0; i < 100 && !done(); i++) yield* Effect.yieldNow;
     });
 
-  /** Enough turns for the sweep to reach its next pause. */
   const settle = Effect.gen(function* () {
     for (let i = 0; i < 20; i++) yield* Effect.yieldNow;
   });
 
-  /**
-   * Runs one sweep on the test clock. Each time the sweep stops deleting and
-   * waits, the clock moves on by one pause, and the pause is counted; a sweep
-   * that waited without needing to (after its last chunk) is counted too.
-   * `atPauseEnd` runs just before each pause ends.
-   */
   const sweepCountingPauses = (
     sqlite: ReturnType<typeof createTestLayerWithSqlite>["sqlite"],
     nowMs: number,
@@ -736,7 +683,6 @@ describe("runRotatedSessionSweep", () => {
         yield* settle;
         if (finished) break;
         seen = rowsLeft(sqlite);
-        // Nothing more is deleted until the pause has passed.
         yield* TestClock.adjust(ROTATED_SESSION_SWEEP_PAUSE_MS - 1);
         yield* settle;
         expect(rowsLeft(sqlite)).toBe(seen);
@@ -759,14 +705,12 @@ describe("runRotatedSessionSweep", () => {
 
       const first = yield* sweepCountingPauses(sqlite, nowMs);
       expect(first.exit).toMatchObject({ _tag: "Success", value: { deleted: cap } });
-      // One pause between each two chunks, none after the tenth.
       expect(first.pauses).toBe(ROTATED_SESSION_SWEEP_MAX_CHUNKS - 1);
       const expiredLeft = yield* Effect.promise(() =>
         db.select().from(rotatedSessions).where(lte(rotatedSessions.expiresAt, nowMs)),
       );
       expect(expiredLeft).toHaveLength(200);
 
-      // A short chunk is the last: no pause after it.
       const second = yield* sweepCountingPauses(sqlite, nowMs);
       expect(second.exit).toMatchObject({ _tag: "Success", value: { deleted: 200 } });
       expect(second.pauses).toBe(0);
@@ -810,7 +754,6 @@ describe("runRotatedSessionSweep", () => {
       const nowMs = 1_000_000;
       seed(sqlite, profile.accountId, "dead_", 2 * ROTATED_SESSION_SWEEP_CHUNK, nowMs - 1);
 
-      // The table goes away during the first pause, so the second chunk fails.
       const { exit } = yield* sweepCountingPauses(sqlite, nowMs, () =>
         sqlite.run("DROP TABLE rotated_sessions"),
       );
@@ -840,13 +783,11 @@ describe("verifyRefreshToken: an expired session's delete", () => {
       const id = hashSessionToken(refreshToken);
       const expiresAt = expiryOf(id)!;
 
-      // One verify reads the session at its expiry second and is held at its delete.
       const clock = vi.spyOn(Date, "now").mockReturnValue(expiresAt * 1000);
       const remove = queries.hold(/^delete from "sessions"/);
       const late = yield* Effect.forkChild(Effect.result(auth.verifyRefreshToken(refreshToken)));
       yield* Effect.promise(() => remove.reached);
 
-      // Another, a second earlier, finds it live and extends it.
       clock.mockReturnValue((expiresAt - 1) * 1000);
       yield* auth.verifyRefreshToken(refreshToken);
       remove.release();

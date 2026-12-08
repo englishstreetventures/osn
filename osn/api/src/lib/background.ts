@@ -23,13 +23,6 @@ interface BackgroundSink {
   readonly add: (work: Promise<unknown>) => void;
 }
 
-/**
- * Drops each completion promise, and only the promise: the forked work still
- * runs. This is the sink anywhere there is no `ExecutionContext` — the Bun dev
- * server, unit tests, and any two-argument caller of the Worker handler — and
- * making it the default is what lets {@link withBackgroundSink} degrade
- * instead of throwing.
- */
 const NOOP_SINK: BackgroundSink = { add: () => {} };
 
 /**

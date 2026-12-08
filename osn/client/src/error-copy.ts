@@ -50,11 +50,6 @@ const CHANGED = "Something changed. Reload and try again.";
 const SERVER = "Something went wrong on our side. Try again.";
 const INPUT = "That didn't work. Try again.";
 
-/**
- * The sentence for a refused input, by what was submitted. The server answers
- * a wrong code and a locked-out account the same way, so the `code` and
- * `recovery` sentences say to wait when the code keeps failing.
- */
 const INPUT_BY_CONTEXT = {
   code: "That code didn't work. Check it or get a new one, then try again. If it keeps failing, wait a while first.",
   recovery:
@@ -64,18 +59,12 @@ const INPUT_BY_CONTEXT = {
   details: "Check the details you entered and try again.",
 } as const satisfies Record<AuthErrorContext, string>;
 
-/** Stands in a table entry for "the refused-input sentence for the caller's context". */
 const REFUSED_INPUT = "refused-input";
 
-/** One code's sentences, by the HTTP status it is sent with. */
 interface SentenceByStatus {
   readonly [status: number]: string;
 }
 
-/**
- * The sentence for each code at each status the server sends it with. A code
- * at a status it is not listed under takes its status's class sentence.
- */
 const BY_CODE = {
   invalid_request: {
     400: REFUSED_INPUT,
@@ -99,11 +88,9 @@ const BY_CODE = {
     401: "This app is no longer available.",
     404: "This app is no longer available.",
   },
-  // No number: a sentence reads the status and code alone, never the body.
   profile_limit_reached: { 400: "You've reached this account's limit of profiles." },
 } as const satisfies Record<OsnApiErrorCode, SentenceByStatus>;
 
-/** The sentence `code` maps to at `status`, if the table lists that pair. */
 function sentenceFor(code: string, status: number): string | undefined {
   if (!Object.hasOwn(BY_CODE, code)) return undefined;
   return sentenceAt(BY_CODE[code as OsnApiErrorCode], status);

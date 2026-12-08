@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import type { SessionsClient, SessionSummary } from "@osn/client";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@solidjs/testing-library";
 import { createSignal, Suspense } from "solid-js";
@@ -10,16 +9,7 @@ import { dialogDescription } from "./helpers/dialog";
 import { SERVER, WAIT, alertsText, apiError } from "./helpers/errors";
 import { withoutAnimations } from "./helpers/motion";
 
-// A closed sheet unmounts at once, as under reduced motion (`helpers/motion.ts`).
 withoutAnimations();
-
-/**
- * Settings → Security's session list. One case per way it can fail, as the
- * branch's plan lists them: the current device's row and its place, the
- * confirm sheet in place of the browser's dialog, the sheet's busy and failed
- * ends, a row's sign-out and what it tells the read, a press while the list is
- * read again, and the loading and failed reads.
- */
 
 interface ClientStub {
   list: ReturnType<typeof vi.fn>;
@@ -46,7 +36,6 @@ const row = (id: string, uaLabel: string | null, isCurrent: boolean): SessionSum
   isCurrent,
 });
 
-// The server orders by last use, so this device is not always first.
 const sessions = [
   row("deadbeef87654321", "Safari on iOS", false),
   row("cafebabe12345678", "Firefox on macOS", true),
@@ -64,7 +53,6 @@ let confirmSpy: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   stub = makeStub();
-  // The browser's own dialog is never the question: a call fails the test.
   confirmSpy = vi.fn(() => {
     throw new Error("window.confirm was called");
   });
@@ -73,18 +61,12 @@ beforeEach(() => {
 
 afterEach(() => cleanup());
 
-/** The list, landed, through the view's own read. */
 async function landed(list: SessionSummary[] = sessions) {
   stub.list.mockResolvedValueOnce({ sessions: list });
   render(() => <SessionsView client={asClient(stub)} />);
   await screen.findByText("Firefox on macOS");
 }
 
-/**
- * A read the test drives, as a host's cache hands one in: `write` records each
- * end it is told, `setRows` stands for a read landing, and `readOut` for one
- * still out.
- */
 function hostRead(rows: SessionSummary[]) {
   const [value, setValue] = createSignal<SessionSummary[] | undefined>(rows);
   const ends: { steppedUp: boolean | undefined; end?: WriteEnd<SessionSummary[]> }[] = [];
@@ -110,7 +92,6 @@ function hostRead(rows: SessionSummary[]) {
     read,
     ends,
     setRows: (next: SessionSummary[]) => setValue(() => next),
-    /** A read that never lands, behind the rows on screen. */
     readOut() {
       out = new Promise(() => {});
     },
@@ -183,14 +164,12 @@ describe("signing out every other device", () => {
     ).toBe(true);
     fireEvent.click(busy);
     expect(stub.revokeAllOther).toHaveBeenCalledTimes(1);
-    // Escape does not leave it while the call runs either.
     fireEvent.keyDown(sheet, { key: "Escape" });
     await Promise.resolve();
     expect(screen.getByRole("dialog", { name: SHEET })).toBeTruthy();
 
     finish();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    // The outcome is written at once; the read again behind it never lands here.
     expect(screen.queryByText("Safari on iOS")).toBeNull();
     expect(screen.getByText("Firefox on macOS")).toBeTruthy();
     expect(screen.getByText(THIS_DEVICE)).toBeTruthy();
@@ -211,8 +190,6 @@ describe("signing out every other device", () => {
     expect(end.outcome(sessions).map((s) => s.id)).toEqual(["cafebabe12345678"]);
   });
 
-  // osn-api spares the cookie's device, or the token's with no cookie: a list
-  // that marks no row as this device cannot say which row stays.
   it("tells the read it cannot know the rows when none is marked as this device", async () => {
     stub.revokeAllOther.mockResolvedValue({ success: true });
     const host = hostRead(sessions.map((s) => ({ ...s, isCurrent: false })));
@@ -267,12 +244,9 @@ describe("signing out one other device", () => {
     fireEvent.click(press);
     await waitFor(() => expect(screen.queryByText("Safari on iOS")).toBeNull());
     expect(screen.getByText("Firefox on macOS")).toBeTruthy();
-    // The pressed button went with its row; focus never falls to the page.
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Active sessions" }));
   });
 
-  // Session ids change with every renewal, and osn-api finds a device by one
-  // it has moved on from: the handle pressed is the one to send, at once.
   it("signs out at once while the list is read again, busy as Signing out…", async () => {
     let answer!: (v: { revokedSelf: boolean }) => void;
     stub.revoke.mockReturnValue(new Promise((resolve) => (answer = resolve)));
@@ -297,14 +271,11 @@ describe("signing out one other device", () => {
     render(() => <SessionsView client={asClient(stub)} read={host.read} />);
     fireEvent.click(await screen.findByRole("button", { name: "Sign out Safari on iOS" }));
 
-    // The device renewed meanwhile: the read that landed lists it under a new id.
     host.setRows([row("0123456789abcdef", "Safari on iOS", false), sessions[1]!]);
     answer({ revokedSelf: false });
     await waitFor(() => expect(host.ends[0]?.end).toBe("unknown"));
   });
 
-  // The cookie can be one osn-api no longer ties to this device's row, which
-  // then carries a Sign out; pressing it signs this page out.
   it("hands the host the end of this page's session when the device signed out was this one", async () => {
     stub.revoke.mockResolvedValue({ revokedSelf: true });
     const signedOutHere = vi.fn();
@@ -341,11 +312,9 @@ describe("signing out one other device", () => {
 });
 
 describe("the dates on a row", () => {
-  // Noon, so a day either side never crosses midnight.
   const NOW = new Date(2026, 10, 30, 12, 0, 0);
   const at = (daysAgo: number, hour = 12, minute = 0) =>
     Math.floor(new Date(2026, 10, 30 - daysAgo, hour, minute).getTime() / 1000);
-  /** The time as the row writes it: the reader's own clock, no seconds. */
   const time = (unixSeconds: number) =>
     new Date(unixSeconds * 1000).toLocaleTimeString(undefined, {
       hour: "numeric",
@@ -357,7 +326,6 @@ describe("the dates on a row", () => {
     signedInAt: number,
     lastUsedAt: number | null,
   ): SessionSummary => ({ ...row(id, uaLabel, false), signedInAt, lastUsedAt });
-  /** A row's words, found by its Sign out, which carries the device's name. */
   const wordsOf = (device: string) =>
     screen.getByRole("button", { name: `Sign out ${device}` }).closest("li")!.textContent ?? "";
 
@@ -382,7 +350,6 @@ describe("the dates on a row", () => {
     expect(wordsOf("Phone")).toContain(`Last used today at ${time(at(0, 11, 4))}`);
     expect(wordsOf("Laptop")).toContain(`Signed in 6 days ago at ${time(at(6, 18, 30))}`);
     expect(wordsOf("Laptop")).toContain(`Last used yesterday at ${time(at(1, 23, 59))}`);
-    // From a week back the days name no one day, so no time follows them.
     expect(wordsOf("Tablet")).toContain("Signed in 2 weeks ago");
     expect(wordsOf("Tablet")).toContain("Last used 1 week ago");
     expect(wordsOf("Tablet")).not.toContain(" at ");
@@ -392,12 +359,9 @@ describe("the dates on a row", () => {
     const list = screen.getByRole("list").textContent ?? "";
     expect(list).not.toMatch(/Last used never/i);
     expect(list).not.toContain("Created");
-    // A time of day, never its seconds.
     expect(list).not.toMatch(/\d:\d{2}:\d{2}/);
   });
 
-  // An osn-api older than the sign-in time sends none: the row says only what
-  // it knows.
   it("draws only the last use when the list carries no sign-in time", async () => {
     const { signedInAt: _, ...older } = dated("0000000000000005", "Phone", at(2), at(0, 9, 30));
     await landed([row("cafebabe12345678", "Firefox on macOS", true), older as SessionSummary]);
@@ -409,7 +373,6 @@ describe("the dates on a row", () => {
 });
 
 describe("the list's read", () => {
-  /** The list's place, marked busy while a read is out. */
   const busyRegion = () => document.querySelector('[aria-busy="true"]');
 
   it("holds one row's placeholder in a busy region until the first read lands", async () => {
@@ -425,8 +388,6 @@ describe("the list's read", () => {
     expect(busyRegion()).toBeNull();
   });
 
-  // A read under a host's Suspense boundary would hand the whole boundary to
-  // the host's fallback; the view shows its own placeholder instead.
   it("holds its place under a host's Suspense while the list loads", async () => {
     stub.list.mockReturnValue(new Promise(() => {}));
     render(() => (
@@ -444,7 +405,6 @@ describe("the list's read", () => {
   it("names a device with no label Unknown device, on the row and its Sign out", async () => {
     await landed([...sessions, row("f00dfeed00112233", null, false)]);
     const nameless = screen.getByRole("button", { name: "Sign out Unknown device" });
-    // The name carries the device; the words on the button stay the action.
     expect(nameless.textContent).toBe("Sign out");
   });
 

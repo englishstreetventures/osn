@@ -88,13 +88,6 @@ function formatTs(ts: number): string {
   return new Date(ts * 1000).toLocaleString();
 }
 
-/**
- * Each kind's headline, in plain words, all in the one warning tone (the
- * owner's D18 A). Where osn-api emails a notice for the kind, the headline is
- * that email's subject (`shared/email/src/templates/security.ts`), so the two
- * say the same thing. A `Record`, so a kind the client lists without a
- * headline fails the type check.
- */
 const HEADLINES = {
   recovery_code_generate: (p) => `Your ${p} recovery codes were regenerated`,
   recovery_code_consume: (p) => `A recovery code was used on your ${p} account`,
@@ -125,11 +118,6 @@ const HEADLINES = {
   email_changed: (p) => `The email on your ${p} account was changed`,
 } satisfies Record<SecurityEventKind, (product: string) => string>;
 
-/**
- * The event's headline, or a general one for a kind this client does not
- * list: osn-api types `kind` as a plain string, so it can send a kind before
- * the client learns of it.
- */
 function headlineFor(kind: string, productName: string): string {
   return Object.hasOwn(HEADLINES, kind)
     ? HEADLINES[kind as SecurityEventKind](productName)
@@ -137,24 +125,15 @@ function headlineFor(kind: string, productName: string): string {
 }
 
 export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
-  // `events` loads once on mount, and once more after each acknowledgement:
-  // osn-api acknowledges every event it holds except an email change still in
-  // its hold, which stays on show whatever is acknowledged, and an event the
-  // banner never drew may have been acknowledged with the rest. What the list
-  // says afterwards is what stays on screen.
   const [serverEvents, { mutate }] = createResource(async () => {
     const res = await props.client.list();
     return res.events;
   });
   const visibleEvents = (): readonly SecurityEventSummary[] => {
-    // `.error` before the value: reading a rejected resource rethrows, and
-    // this component renders inside an application shell.
     if (serverEvents.error) return [];
     return serverEvents() ?? [];
   };
 
-  // Reported after the read settles, never during it, so a host stacking its
-  // own banners under this one can distinguish "none" from "not yet known".
   createEffect(() => {
     if (serverEvents.loading) return;
     props.onVisibleCountChange?.(visibleEvents().length);
@@ -172,8 +151,6 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
       await props.client.acknowledgeAll({ stepUpToken: token.token });
       mutate((await props.client.list()).events);
     } catch (e) {
-      // Whichever call failed, what was shown stays, with the reason: which
-      // events osn-api still holds is known only from the list.
       setError(describeAuthError(e));
     } finally {
       setBusy(false);
@@ -183,8 +160,6 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
   return (
     <>
       <Show when={visibleEvents().length > 0}>
-        {/* The error sits on the page ground, never on the warn wash: danger ink
-            on the wash falls under the 4.5:1 text floor in light. */}
         <div class="flex flex-col gap-2">
           <Show when={error()}>
             {(msg) => (
@@ -193,8 +168,6 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
               </Notice>
             )}
           </Show>
-          {/* The one message box drawn by hand: the warn edge and wash with
-              the ink left alone, which `Notice tone="warn"` would paint warn. */}
           <div class="border-ui-warn/40 bg-ui-warn/10 rounded-ui-md flex flex-col gap-2 border p-3">
             <For each={visibleEvents()}>
               {(event: SecurityEventSummary) => (
