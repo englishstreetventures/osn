@@ -1619,6 +1619,24 @@ choice):
   ring. The button is clipped only while hidden; shown, its clip sits 4px
   outside it, so the focus ring shows whole. A failed send keeps the words; a
   caller's error shows under the box.
+- **An email enquiry has no reply box.** The vendor answers by email, so
+  `EnquiryThread` leaves out `MessageThread`'s `reply` and sets a `Notice` at
+  `sm` in its place, under the messages: `info` while the email is sending or
+  sent, `warn` once Cire has given it up, never `alert`, since it stands
+  rather than answers anything. Its words, one sentence per state, are in
+  [cire-vendor-billing](../../wiki/cire/cire-vendor-billing.md) §What the
+  couple sees; they hold the vendor's name, so they wrap anywhere, as the
+  thread header's name does.
+- **The composer says how a vendor replies before the couple sends.**
+  `EnquireDialog` draws at most one `Notice` at `sm`, `info`, under the
+  message box and above Send and Cancel: the read that decides it answers
+  after the dialog opens, and a line there moves only the buttons, never the
+  box being typed in. "This vendor replies by email and will receive your
+  email address." names the vendor as "This vendor", since the title names
+  it; the box names the notice in its `aria-describedby`. After a refused
+  send the same notice takes `alert` and adds "Send again to go ahead.", and
+  no toast repeats it. A vendor that can't take an enquiry turns off the box
+  and Send, and the notice says why.
 - **The reply box stays a 34px field, and the pill is one line away.** The
   owner kept §4's form-field height for the box and its button (2026-11-04),
   over the round-three demo's 36px pill. `message-composer.tsx` holds both

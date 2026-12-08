@@ -332,9 +332,9 @@ Adds a directory listing to the wedding's Vendor CRM. The handler:
 
 Routes in `cire/api/src/routes/vendor-directory.ts`.
 
-### `GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId`
+### `POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/reach`
 
-Gate: `weddingEditor()`, Crimson and the enquiry routes' per-user limiter; it lives with them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. Live listings only; anything else is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
+Gate: `weddingEditor()`, Crimson and a per-user limiter of its own (`enquiryReachLimiter`), apart from the enquiry writes'; it lives beside them in `cire/api/src/routes/organiser-enquiries.ts`. The enquiry composer reads it when it opens: whether the vendor replies by email, and so would get the couple's address, and whether it can take an enquiry at all. It writes nothing; it is a `POST` so the origin guard covers it, since each read may cost a billing call. Live listings only; anything else is 404 `listing_not_found`. See [[cire-vendor-billing#What the composer asks before a send]].
 
 ---
 
