@@ -390,6 +390,76 @@ describe("GET /api/vendor/orgs/:orgId/billing", () => {
     ]);
   });
 
+  it("answers whether the enquiry gate is enforced, from VENDOR_BILLING_ENFORCED", async () => {
+    const enforced = async (flag: boolean | undefined) => {
+      const { binding } = answering();
+      const res = await req(
+        build({ billingBinding: binding, vendorBillingEnforced: flag }),
+        "GET",
+        BILLING,
+        MEMBER,
+      );
+      expect(res.status).toBe(200);
+      return ((await res.json()) as { enforced: unknown }).enforced;
+    };
+    expect(await enforced(true)).toBe(true);
+    expect(await enforced(false)).toBe(false);
+    expect(await enforced(undefined)).toBe(false);
+  });
+
+  // The vendor portal decodes this file (`cire/vendor/tests/fixtures/billing-read.json`)
+  // in its store's tests, so a change to the read's shape fails here first.
+  it("answers exactly the read the vendor portal's fixture holds", async () => {
+    const trialStart = at("2026-12-01T00:00:00Z");
+    const trialEnd = at("2026-12-15T00:00:00Z");
+    const { binding } = answering({
+      status: async (ref) => ({
+        ok: true,
+        customerRef: ref,
+        subscriptions: [
+          {
+            subscriptionId: "sub_secret_2",
+            planId: "vendor_pro_monthly",
+            group: "vendor",
+            status: "trialing",
+            interval: "month",
+            currency: "AUD",
+            currentPeriod: { start: trialStart, end: trialEnd },
+            trialEnd,
+            cancelAtPeriodEnd: false,
+            pastDueSince: null,
+            paidPeriod: null,
+            currentPeriodPaid: false,
+          },
+        ],
+        grants: [],
+        features: {
+          vendor_pro: {
+            allowed: true,
+            reason: "trial",
+            status: "trialing",
+            until: at("2026-12-17T00:00:00Z"),
+          },
+        },
+      }),
+    });
+    const res = await req(
+      build({
+        billingBinding: binding,
+        vendorBillingInrEnabled: true,
+        vendorBillingEnforced: false,
+      }),
+      "GET",
+      BILLING,
+      ADMIN,
+    );
+    expect(res.status).toBe(200);
+    const fixture: unknown = await Bun.file(
+      new URL("../../../vendor/tests/fixtures/billing-read.json", import.meta.url),
+    ).json();
+    expect(await res.json()).toEqual(fixture);
+  });
+
   it("answers 503 billing_unavailable when the Worker cannot say", async () => {
     const { binding } = answering({ status: async () => ({ ok: false, error: "unavailable" }) });
     const res = await req(build({ billingBinding: binding }), "GET", BILLING, ADMIN);
@@ -415,8 +485,8 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
             ref: REF,
             plan: "vendor_pro_annual",
             currency,
-            successUrl: `${PORTAL}/billing?checkout=done`,
-            cancelUrl: `${PORTAL}/billing?checkout=cancelled`,
+            successUrl: `${PORTAL}/?org=${ORG}&billing=done`,
+            cancelUrl: `${PORTAL}/?org=${ORG}&billing=cancelled`,
           },
         },
       ]);
@@ -516,11 +586,58 @@ describe("POST /api/vendor/orgs/:orgId/billing/checkout", () => {
         ref: REF,
         plan: "vendor_pro_monthly",
         currency: "AUD",
-        successUrl: `${PORTAL}/billing?checkout=done`,
-        cancelUrl: `${PORTAL}/billing?checkout=cancelled`,
+        successUrl: `${PORTAL}/?org=${ORG}&billing=done`,
+        cancelUrl: `${PORTAL}/?org=${ORG}&billing=cancelled`,
       },
-      { ref: REF, returnUrl: `${PORTAL}/billing` },
+      { ref: REF, returnUrl: `${PORTAL}/?org=${ORG}&billing=return` },
     ]);
+  });
+
+  it("names an organisation whose id holds &, # and = in the return URLs without adding or replacing a parameter", async () => {
+    const id = "org_x&billing=evil#billing=done=";
+    const { binding, calls } = answering();
+    const app = build({
+      billingBinding: binding,
+      orgMembership: async (_orgId, profileId) => (profileId === ADMIN ? "admin" : null),
+    });
+    const base = `/api/vendor/orgs/${encodeURIComponent(id)}/billing`;
+    expect(
+      (
+        await req(app, "POST", `${base}/checkout`, ADMIN, {
+          plan: "vendor_pro_monthly",
+          currency: "AUD",
+        })
+      ).status,
+    ).toBe(200);
+    expect((await req(app, "POST", `${base}/portal`, ADMIN, {})).status).toBe(200);
+
+    const urls = calls.flatMap((call) => {
+      if (call.method === "checkout") return [call.input.successUrl, call.input.cancelUrl];
+      if (call.method === "portal") return [call.input.returnUrl];
+      return [];
+    });
+    expect(urls).toHaveLength(3);
+    const read = urls.map((href) => {
+      const url = new URL(href);
+      return {
+        origin: url.origin,
+        path: url.pathname,
+        hash: url.hash,
+        org: url.searchParams.getAll("org"),
+        billing: url.searchParams.getAll("billing"),
+        keys: [...url.searchParams.keys()],
+      };
+    });
+    expect(read).toEqual(
+      ["done", "cancelled", "return"].map((billing) => ({
+        origin: PORTAL,
+        path: "/",
+        hash: "",
+        org: [id],
+        billing: [billing],
+        keys: ["org", "billing"],
+      })),
+    );
   });
 });
 

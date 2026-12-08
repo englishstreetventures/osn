@@ -19,7 +19,7 @@ import type { OsnOrgMembershipResolver } from "../services/osn-bridge";
 /**
  * Vendor billing, over the billing Worker (`services/billing.ts`):
  *
- *   GET  /api/vendor/orgs/:orgId/billing           — billing state and plans (any member)
+ *   GET  /api/vendor/orgs/:orgId/billing           — billing state, plans and whether the gate is enforced (any member)
  *   POST /api/vendor/orgs/:orgId/billing/checkout  — `{ plan, currency }` → Checkout `{ url }` (admin)
  *   POST /api/vendor/orgs/:orgId/billing/portal    — customer-portal `{ url }` (admin)
  *
@@ -27,8 +27,11 @@ import type { OsnOrgMembershipResolver } from "../services/osn-bridge";
  * budget (`rateLimitMiddlewareByUser`), then checks the caller's role in the
  * organisation before any Worker call: none is 403 `not_org_member`, and a
  * member who is not an admin is 403 `forbidden` on both sessions. The
- * organisation's reference is built by the client from the URL's org id, and
- * the return URLs from the vendor portal's origin, never from the request.
+ * organisation's reference is built by the client from the URL's org id. The
+ * return URLs are the vendor portal's root on its own origin, never anything
+ * the request names, with the org id and how the vendor left as query
+ * parameters (`?org=<id>&billing=done|cancelled|return`), encoded so an id
+ * cannot add or replace a parameter.
  *
  * The currency is compared exactly, `AUD` or `INR`; anything else is 400
  * `currency_refused` with no Worker call. The plan id is forwarded as given,
@@ -173,16 +176,20 @@ export interface VendorBillingDeps {
   readonly vendorPortalOrigin: string;
   /** `VENDOR_BILLING_INR_ENABLED`: list INR prices. */
   readonly inrEnabled: boolean;
+  /** `VENDOR_BILLING_ENFORCED`: the read says whether the enquiry gate routes by `vendor_pro`. */
+  readonly enforced: boolean;
   /** Per profile, across all three routes. */
   readonly limiter: RateLimiterBackend;
 }
 
 export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: VendorBillingDeps) {
-  const { billing, orgMembership, inrEnabled, limiter } = deps;
-  const back = (path: string) => new URL(path, deps.vendorPortalOrigin).href;
-  const successUrl = back("/billing?checkout=done");
-  const cancelUrl = back("/billing?checkout=cancelled");
-  const returnUrl = back("/billing");
+  const { billing, orgMembership, inrEnabled, enforced, limiter } = deps;
+  /** The portal's root, naming the organisation and how the vendor left Stripe. */
+  const back = (orgId: string, how: "done" | "cancelled" | "return") => {
+    const url = new URL("/", deps.vendorPortalOrigin);
+    url.search = new URLSearchParams({ org: orgId, billing: how }).toString();
+    return url.href;
+  };
 
   return new Elysia({ prefix: "/api/vendor/orgs/:orgId/billing" })
     .use(osnAuth(osnAuthOptions))
@@ -200,6 +207,7 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
             status: statusView(status),
             plans: plans.map((plan) => planView(plan, inrEnabled)),
             canManage: role === "admin",
+            enforced,
           })),
           Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
           Effect.catchDefect(() => internal(set)),
@@ -225,7 +233,12 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
             const { plan } = yield* Schema.decodeUnknownEffect(CheckoutPlanBody)(raw).pipe(
               Effect.mapError(() => "unknown_plan" as const),
             );
-            return yield* billing.checkout(params.orgId, { plan, currency, successUrl, cancelUrl });
+            return yield* billing.checkout(params.orgId, {
+              plan,
+              currency,
+              successUrl: back(params.orgId, "done"),
+              cancelUrl: back(params.orgId, "cancelled"),
+            });
           }).pipe(
             Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
             Effect.catch((field) => Effect.sync(() => badRequest(set, field))),
@@ -243,7 +256,7 @@ export function createVendorBillingRoutes(osnAuthOptions: OsnAuthOptions, deps: 
       if (role !== "admin") return forbidden(set);
 
       return runCire(
-        billing.portal(params.orgId, returnUrl).pipe(
+        billing.portal(params.orgId, back(params.orgId, "return")).pipe(
           Effect.catchTag("BillingRefused", (failure) => refused(set, failure)),
           Effect.catchDefect(() => internal(set)),
           Effect.withSpan("cire.billing_routes.portal"),
