@@ -15,6 +15,7 @@ import {
   REPLAY_MAX_RECORDS,
   SWEEP_STOP_KEY,
 } from "@shared/db-utils/deletion-replay";
+import { createRateLimiter, type RateLimiterBackend } from "@shared/rate-limit";
 import { eq, sql } from "drizzle-orm";
 import { Effect } from "effect";
 
@@ -31,6 +32,9 @@ const SECRET = "deletion-replay-".repeat(3);
 const WRONG = "wrong-bearer-".repeat(4);
 const PATH = "/internal/deletion-records/replay";
 const OFF = { error: "The deletion replay is off on this instance" };
+const UNAUTHORIZED = { error: "Unauthorized" };
+const TOO_MANY = { error: "Too many requests" };
+const IP = "203.0.113.7";
 
 const S = 1_000;
 const MIN = 60 * S;
@@ -170,12 +174,26 @@ function counted(bucket: DeletionRecordBucket, use: BucketUse): DeletionRecordBu
   };
 }
 
+function countedLimiter(
+  backend: RateLimiterBackend = { check: () => Promise.resolve(true) },
+): RateLimiterBackend & { readonly checks: string[] } {
+  const checks: string[] = [];
+  return {
+    checks,
+    check: (key: string) => {
+      checks.push(key);
+      return backend.check(key);
+    },
+  };
+}
+
 interface SetupOptions {
   readonly secret?: string | null;
   readonly bucket?: "bound" | null;
   readonly noStop?: boolean;
   readonly records?: ReadonlyArray<DeletionRecord>;
   readonly wrap?: (bucket: DeletionRecordBucket) => DeletionRecordBucket;
+  readonly limiter?: RateLimiterBackend & { readonly checks: string[] };
   readonly app?: AppOptions;
 }
 
@@ -191,13 +209,15 @@ async function setup(options: SetupOptions = {}) {
   }
   const use: BucketUse = { calls: 0 };
   const wrapped = counted((options.wrap ?? ((b) => b))(raw), use);
+  const limiter = options.limiter ?? countedLimiter();
   const app = createApp(db, {
     deletionReplaySecret: options.secret === undefined ? SECRET : options.secret,
     deletionRecordBucket: options.bucket === null ? null : wrapped,
+    deletionReplayLimiter: limiter,
     ...options.app,
   });
   const statements = recordStatements(db);
-  return { db, raw, app, use, statements };
+  return { db, raw, app, use, statements, limiter };
 }
 
 type Setup = Awaited<ReturnType<typeof setup>>;
@@ -209,13 +229,22 @@ interface Answer {
 
 const answered: Answer[] = [];
 
+let lastRetryAfter: string | null = null;
+
 async function call(
   h: Pick<Setup, "app">,
   body: unknown,
   authorization: string | null = `Bearer ${SECRET}`,
-  extraHeaders: Record<string, string> = {},
+  extraHeaders: Record<string, string | null> = {},
 ): Promise<Answer> {
-  const headers: Record<string, string> = { "content-type": "application/json", ...extraHeaders };
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries({
+    "content-type": "application/json",
+    "cf-connecting-ip": IP,
+    ...extraHeaders,
+  })) {
+    if (value !== null) headers[name] = value;
+  }
   if (authorization !== null) headers.authorization = authorization;
   const res = await h.app.handle(
     new Request(`http://localhost${PATH}`, {
@@ -225,6 +254,7 @@ async function call(
     }),
   );
   expect(res.headers.get("cache-control")).toBe("no-store");
+  lastRetryAfter = res.headers.get("retry-after");
   const answer = { status: res.status, body: await jsonBody(res) };
   answered.push(answer);
   return answer;
@@ -317,6 +347,7 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
         });
         expect(h.use.calls).toBe(0);
         expect(h.statements).toEqual([]);
+        expect(h.limiter.checks).toEqual([]);
       }
     },
   );
@@ -335,6 +366,7 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
       body: OFF,
     });
     expect(h.statements).toEqual([]);
+    expect(h.limiter.checks).toEqual([]);
   });
 
   it("is on with a secret of exactly 32 characters", async () => {
@@ -351,17 +383,71 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
     ["the secret under a lower-case scheme", `bearer ${SECRET}`],
     ["the secret with a character after it", `Bearer ${SECRET}x`],
     ["the secret cut short by one character", `Bearer ${SECRET.slice(0, -1)}`],
-  ])("answers 401 to %s, before the bucket or the database", async (_label, authorization) => {
-    const h = await setup({ bucket: null });
-    expect(await call(h, replayBody(), authorization)).toEqual({
-      status: 401,
-      body: { error: "Unauthorized" },
-    });
-    expect(await call(h, { release: ["a".repeat(32)], dryRun: true }, authorization)).toEqual({
-      status: 401,
-      body: { error: "Unauthorized" },
-    });
+  ])(
+    "answers 401 to %s, spending the limiter, before the bucket or the database",
+    async (_label, authorization) => {
+      const h = await setup({ bucket: null });
+      expect(await call(h, replayBody(), authorization)).toEqual({
+        status: 401,
+        body: UNAUTHORIZED,
+      });
+      expect(await call(h, { release: ["a".repeat(32)], dryRun: true }, authorization)).toEqual({
+        status: 401,
+        body: UNAUTHORIZED,
+      });
+      expect(h.statements).toEqual([]);
+      expect(h.limiter.checks).toEqual([IP, IP]);
+    },
+  );
+
+  it("answers 429 with retry-after once a refused address has spent its limit, before the bucket; the operator's bearer never spends it", async () => {
+    const limiter = countedLimiter(createRateLimiter({ maxRequests: 2, windowMs: 60_000 }));
+    const h = await setup({ limiter });
+    const statuses: number[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      const answer = await call(h, replayBody(), `Bearer ${WRONG}`);
+      statuses.push(answer.status);
+    }
+    expect(statuses).toEqual([401, 401, 429]);
+    expect(lastRetryAfter).toBe("60");
+    expect(answered.at(-1)?.body).toEqual(TOO_MANY);
+    expect(h.use.calls).toBe(0);
     expect(h.statements).toEqual([]);
+    expect(limiter.checks).toEqual([IP, IP, IP]);
+    expect((await call(h, replayBody({ dryRun: true }))).status).toBe(200);
+    expect((await call(h, { release: ["a".repeat(32)], dryRun: true })).status).toBe(200);
+    expect(limiter.checks).toEqual([IP, IP, IP]);
+    expect((await call(h, replayBody(), null, { "cf-connecting-ip": "203.0.113.8" })).status).toBe(
+      401,
+    );
+  });
+
+  it("answers 429 to a refused bearer from an address it cannot resolve, without spending the limiter", async () => {
+    const h = await setup({ bucket: null });
+    for (const address of [null, "not-an-address"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      expect(
+        await call(h, replayBody(), `Bearer ${WRONG}`, { "cf-connecting-ip": address }),
+      ).toEqual({ status: 429, body: TOO_MANY });
+      expect(lastRetryAfter).toBe("60");
+    }
+    expect(h.limiter.checks).toEqual([]);
+  });
+
+  it("lets ten refused bearers a minute through from one address by default, then answers 429", async () => {
+    const db = createDb(":memory:");
+    const app = createApp(db, {
+      deletionReplaySecret: SECRET,
+      deletionRecordBucket: memoryDeletionRecordBucket(),
+    });
+    const own = { "cf-connecting-ip": "203.0.113.99" };
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      statuses.push((await call({ app }, replayBody(), `Bearer ${WRONG}`, own)).status);
+    }
+    expect(statuses).toEqual([...Array.from({ length: 10 }, () => 401), 429]);
   });
 
   it("answers 501 no_bucket with no bucket bound, before the window's bounds or the release's keys", async () => {

@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, setDefaultTimeout } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
 
 import { organiserSessions, weddingHosts, weddingReplayHolds, weddings } from "@cire/db";
 import {
@@ -123,7 +123,11 @@ async function replay(
   const tally: Tally = { statements: 0 };
   const request = new Request(PATH, {
     method: "POST",
-    headers: { authorization, "content-type": "application/json" },
+    headers: {
+      authorization,
+      "content-type": "application/json",
+      "cf-connecting-ip": "203.0.113.9",
+    },
     body: JSON.stringify(body),
   }) as unknown as Parameters<NonNullable<typeof handler.fetch>>[0];
   const res = await handler.fetch!(request, envOf(tally, extra), ctx);
@@ -187,6 +191,23 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await mf?.dispose();
+});
+
+beforeEach(async () => {
+  for (const table of ["wedding_replay_holds", "organiser_sessions", "wedding_hosts", "weddings"]) {
+    // oxlint-disable-next-line no-await-in-loop -- children before their weddings
+    await d1.prepare(`DELETE FROM "${table}"`).run();
+  }
+  let cursor: string | undefined;
+  do {
+    // oxlint-disable-next-line no-await-in-loop -- one page at a time
+    const page = await bucket.list(cursor === undefined ? {} : { cursor });
+    if (page.objects.length > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- one page at a time
+      await bucket.delete(page.objects.map((object) => object.key));
+    }
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor !== undefined);
 });
 
 const outcome = (fields: Partial<ErasureOutcome>): ErasureOutcome => ({
@@ -322,6 +343,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
       },
     });
     expect(dry.statements).toBeGreaterThan(0);
+    expect(CALL_LIMIT).toBe(43);
     expect(dry.statements).toBeLessThanOrEqual(CALL_LIMIT);
     expect(await rowsBesideHolds()).toEqual(before);
     expect(await db.select().from(weddingReplayHolds)).toEqual([]);
@@ -412,6 +434,7 @@ describe("the Worker entry's deletion replay, on D1 and R2", () => {
   });
 
   it("reads a window at the cap and stops inside the call's statements", async () => {
+    expect(CALL_LIMIT).toBe(43);
     const since = Date.now() - 5 * HOUR;
     const restoredAt = since + HOUR;
     const run = since + 2 * HOUR;
