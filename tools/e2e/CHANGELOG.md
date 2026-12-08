@@ -1,5 +1,12 @@
 # @tools/e2e
 
+## 0.0.166
+
+### Patch Changes
+
+- Updated dependencies [b8fc677]
+  - @osn/db@0.33.2
+
 ## 0.0.165
 
 ### Patch Changes
