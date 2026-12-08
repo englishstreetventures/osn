@@ -295,6 +295,37 @@ describe("drainOrganisationBilling", () => {
     }).pipe(Effect.provide(layer));
   });
 
+  it.effect(
+    "two passes at once over one row, one answered unavailable and one ok, end with it gone",
+    () => {
+      const { layer, sqlite } = seeded();
+      const logs = capturedLogs();
+      const down = worker([], () => ({ ok: false, error: "unavailable" }));
+      const up = worker([ref("org_gone")]);
+      return Effect.gen(function* () {
+        // The route's pass for its own organisation and the cron's pass, together.
+        const [route, cron] = yield* Effect.all(
+          [
+            drainOrganisationBilling(configFor(down.binding), { nowSec: NOW, only: "org_gone" }),
+            drainOrganisationBilling(configFor(up.binding), { nowSec: NOW }),
+          ],
+          { concurrency: "unbounded" },
+        );
+        expect(down.calls).toEqual([ref("org_gone")]);
+        expect(up.calls).toEqual([ref("org_gone")]);
+        expect(route).toEqual({ called: 1, cleared: 0, kept: 1 });
+        expect(cron).toEqual({ called: 1, cleared: 1, kept: 0 });
+        expect(queued(sqlite)).toEqual([]);
+        expect(up.held.size).toBe(0);
+        expect(
+          logs.lines.filter(
+            (line) => (line.message as unknown[])[0] === "org.billing drain failed",
+          ),
+        ).toEqual([]);
+      }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
+    },
+  );
+
   it.each([
     ["ok", { ok: true, forgotten: true }],
     ["unavailable", { ok: false, error: "unavailable" }],

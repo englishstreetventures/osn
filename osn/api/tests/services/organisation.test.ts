@@ -934,6 +934,7 @@ describe("a membership write holds only while what it checked still holds", () =
       expect((yield* org.getOrganisation(orgId)).ownerId).toBe(bob.id);
       expect(yield* org.getMemberRole(orgId, bob.id)).toBe("admin");
       expect(yield* org.getMemberRole(orgId, carol.id)).toBe("member");
+      expect(yield* queuedForgets).toEqual([]);
     }).pipe(Effect.provide(h.layer));
   });
 
@@ -951,6 +952,7 @@ describe("a membership write holds only while what it checked still holds", () =
       expect(deleted).toBe("Only the owner can delete the organisation");
       expect((yield* org.getOrganisation(orgId)).ownerId).toBe(bob.id);
       expect(yield* org.getMemberRole(orgId, bob.id)).toBe("admin");
+      expect(yield* queuedForgets).toEqual([]);
     }).pipe(Effect.provide(h.layer));
   });
 });
