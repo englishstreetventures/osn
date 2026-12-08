@@ -100,7 +100,7 @@ on:
   workflow_dispatch:
     inputs:
       surfaces:
-        description: "Surfaces to consider, comma or space separated: cire_api cire_invites cire_host cire_vendor cire_landing osn_api osn_social musubi_landing zap_api. Empty means all."
+        description: "Surfaces to consider, comma or space separated: cire_api cire_invites cire_host cire_vendor cire_landing osn_api billing_api osn_social musubi_landing zap_api. Empty means all."
         type: string
         required: false
         default: ""
@@ -149,6 +149,7 @@ jobs:
       cire_vendor: ${{ steps.plan.outputs.cire_vendor }}
       cire_landing: ${{ steps.plan.outputs.cire_landing }}
       osn_api: ${{ steps.plan.outputs.osn_api }}
+      billing_api: ${{ steps.plan.outputs.billing_api }}
       osn_social: ${{ steps.plan.outputs.osn_social }}
       musubi_landing: ${{ steps.plan.outputs.musubi_landing }}
       zap_api: ${{ steps.plan.outputs.zap_api }}
@@ -516,7 +517,7 @@ jobs:
       # other workspace's, and no cache: the cache is shared with jobs that
       # hold no secret.
       - name: Install the production stacks' dependencies
-        run: bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @zap/infra --filter @zap/api
+        run: bun install --frozen-lockfile --filter @cire/infra --filter @cire/api --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api --filter @zap/infra --filter @zap/api
 
       # The stacks check each site's build for the production origins it
       # bakes in before they declare it.
@@ -562,7 +563,7 @@ jobs:
       - name: Record the musubi Workers' newest deployments
         id: snapshot_musubi
         if: needs.plan.outputs.stack_musubi == 'true'
-        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments-musubi.json" --tier production osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments-musubi.json" --tier production osn_api billing_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -573,7 +574,7 @@ jobs:
       - name: Read the musubi Workers' custom domains
         id: worker_domains_musubi
         if: needs.plan.outputs.stack_musubi == 'true'
-        run: bun run scripts/worker-deployments.ts domains "$RUNNER_TEMP/domains-musubi.json" --tier production osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts domains "$RUNNER_TEMP/domains-musubi.json" --tier production osn_api billing_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -775,7 +776,7 @@ jobs:
   #     order they were created, which is what lets the planner read the
   #     newest successful record as what production runs.
 
-  # ═══ musubi stack, production: osn-api with its database, musubi social and musubi landing ═══
+  # ═══ musubi stack, production: osn-api and the billing Worker with their databases, musubi social and musubi landing ═══
   stack-musubi-production:
     name: Alchemy musubi stack — production
     needs: [plan, build, sites, alchemy-plan]
@@ -792,6 +793,7 @@ jobs:
       # lost a secret, must not record success.
       deployed: ${{ steps.deploy.outcome == 'success' && steps.deployments.outcome == 'success' && steps.kept.outcome == 'success' }}
       osn_api_healthy: ${{ steps.smoke_osn_api.outcome == 'success' }}
+      billing_api_healthy: ${{ steps.smoke_billing_api.outcome == 'success' }}
       osn_social_healthy: ${{ steps.smoke_osn_social.outcome == 'success' }}
       musubi_landing_healthy: ${{ steps.smoke_musubi_landing.outcome == 'success' }}
     steps:
@@ -803,10 +805,10 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      # The musubi stack's tree and the API Worker it bundles and migrates,
+      # The musubi stack's tree and the API Workers it bundles and migrates,
       # and no cache: the cache is shared with jobs that hold no secret.
       - name: Install the musubi stack's dependencies
-        run: bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db
+        run: bun install --frozen-lockfile --filter @musubi/infra --filter @osn/api --filter @osn/db --filter @musubi/billing-api
 
       - name: Fetch the built sites
         uses: actions/download-artifact@v4
@@ -855,7 +857,7 @@ jobs:
 
       - name: Record each Worker's newest deployment
         id: snapshot
-        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" --tier production osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts snapshot "$RUNNER_TEMP/deployments.json" --tier production osn_api billing_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -864,7 +866,7 @@ jobs:
       # change to the one approved, as it holds the plan.
       - name: Read the musubi Workers' custom domains
         id: worker_domains
-        run: bun run scripts/worker-deployments.ts domains "$RUNNER_TEMP/domains.json" --tier production osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts domains "$RUNNER_TEMP/domains.json" --tier production osn_api billing_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -910,15 +912,17 @@ jobs:
           # A release started by its schedule adds no host to a Worker.
           SCHEDULED: ${{ github.event_name == 'schedule' && 'yes' || '' }}
 
-      # Alchemy is osn-db-prod's one migrator. This deploys the database alone
-      # (`--include OsnDb`, forced), so every release reads the database's own
-      # ledger and applies what it lacks before any Worker or site of the stack
-      # uploads, and a migration that fails stops the job here, before the
-      # deploy. The guard has already refused a ledger Alchemy could not
-      # convert or would replay from (the live read's counts). It runs whenever
-      # the stack ships; with nothing to apply it changes nothing. Production
-      # is never reset and never seeded.
-      - name: Apply osn-db-prod's migrations with Alchemy
+      # Alchemy is osn-db-prod's and billing-db-prod's one migrator. This
+      # deploys the databases alone (`--include OsnDb --include BillingDb`,
+      # forced), so every release reads each database's own ledger and applies
+      # what it lacks before any Worker or site of the stack uploads, and a
+      # migration that fails stops the job here, before the deploy. The guard
+      # has already refused a ledger Alchemy could not convert or would replay
+      # from (the live read's counts), and passed a database with no ledger
+      # only when the release adopts it and it holds nothing of its own. It
+      # runs whenever the stack ships; with nothing to apply it changes
+      # nothing. Production is never reset and never seeded.
+      - name: Apply the musubi databases' migrations with Alchemy
         id: migrate
         working-directory: musubi/infra
         run: bun run migrate:production > "$RUNNER_TEMP/migrate.log" 2>&1
@@ -971,7 +975,7 @@ jobs:
         id: deployments
         if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
         continue-on-error: true
-        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" --tier production osn_api osn_social musubi_landing
+        run: bun run scripts/worker-deployments.ts compare "$RUNNER_TEMP/deployments.json" --tier production osn_api billing_api osn_social musubi_landing
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -1008,6 +1012,20 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
+      # One unsigned POST to the webhook, which answers 400 invalid_signature
+      # without reading D1 or calling Stripe, whichever key the Worker holds.
+      - name: Smoke check musubi/billing-api, rolling back on failure
+        id: smoke_billing_api
+        if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
+        continue-on-error: true
+        timeout-minutes: 5
+        run: bun run scripts/smoke-check.ts billing_api production
+        env:
+          SMOKE_ORIGIN: ${{ steps.hosts.outputs.billing_api_origin }}
+          SMOKE_DEPLOYMENT: ${{ steps.deployments.outputs.billing_api_deployment }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+
       - name: Smoke check musubi/social, rolling back on failure
         id: smoke_osn_social
         if: ${{ !cancelled() && steps.deploy.outcome != 'skipped' }}
@@ -1033,7 +1051,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
 
       - name: Fail when any check failed
-        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.kept.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
+        if: ${{ !cancelled() && (steps.deployments.outcome == 'failure' || steps.kept.outcome == 'failure' || steps.smoke_osn_api.outcome == 'failure' || steps.smoke_billing_api.outcome == 'failure' || steps.smoke_osn_social.outcome == 'failure' || steps.smoke_musubi_landing.outcome == 'failure') }}
         run: |
           echo "::error::A smoke check or the secret check failed, or the deployments could not be read; see the steps above."
           exit 1
@@ -1053,6 +1071,17 @@ jobs:
     steps:
       - name: Record the production deploy
         run: echo "osn-api deployed and passed its smoke check in this run's musubi stack job."
+
+  record-billing-api:
+    name: Record musubi/billing-api — production
+    needs: [stack-musubi-production]
+    if: ${{ !cancelled() && needs.stack-musubi-production.outputs.deployed == 'true' && needs.stack-musubi-production.outputs.billing_api_healthy == 'true' }}
+    runs-on: ubuntu-latest
+    environment: production-records
+    timeout-minutes: 2
+    steps:
+      - name: Record the production deploy
+        run: echo "billing-api-production deployed and passed its smoke check in this run's musubi stack job."
 
   record-osn-social:
     name: Record musubi/social — production

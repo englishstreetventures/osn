@@ -530,6 +530,7 @@ const PRODUCTION_DATABASES: ReadonlySet<string> = new Set([
   "cire-db",
   "osn-db",
   "osn-db-prod",
+  "billing-db-prod",
   "zap-db-prod",
   "pulse-db-prod",
 ]);

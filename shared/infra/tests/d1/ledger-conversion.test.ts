@@ -61,7 +61,10 @@ import {
   CIRE_DB_MIGRATIONS,
   CIRE_DB_PRODUCTION_MIGRATIONS,
 } from "../../../../cire/infra/src/declaration";
-import { OSN_DB_PRODUCTION_MIGRATIONS } from "../../../../musubi/infra/src/declaration";
+import {
+  BILLING_DB_MIGRATIONS,
+  OSN_DB_PRODUCTION_MIGRATIONS,
+} from "../../../../musubi/infra/src/declaration";
 import { ZAP_DB_PRODUCTION_MIGRATIONS } from "../../../../zap/infra/src/declaration";
 import {
   FREEZE_MIGRATION,
@@ -466,13 +469,13 @@ const reconcile = (fetch: typeof globalThis.fetch, news: object, output: Attribu
 const writes = (sent: readonly string[]) =>
   sent.filter((sql) => !/^\s*(?:PRAGMA table_info|SELECT )/.test(sql));
 
-/** The live read's counts over the database, and what the plan guard makes of them. */
-async function counted(DB: LocalD1, target: Target) {
+/** The live read's counts over the database, and what the plan guard makes of them, the release building it or not. */
+async function counted(DB: LocalD1, target: Target, building = false) {
   const ledger = await readLedger(
     async (sql) => (await DB.prepare(sql).all()).results as LedgerRow[],
     migrationFiles(target.sources, target.stack),
   );
-  return { ledger, judged: judgeLedger(target.name, ledger) };
+  return { ledger, judged: judgeLedger(target.name, ledger, building) };
 }
 
 /** A database converted by the migrate step, ready for what comes after. */
@@ -548,6 +551,7 @@ describe.skipIf(!TIER)(
             wranglerRows: wranglerLedger.length,
             frozenMissing: 0,
             thawed: false,
+            objects: null,
           } satisfies LedgerCounts);
           expect(pre.judged.refusals).toEqual([]);
 
@@ -939,6 +943,173 @@ describe.skipIf(!TIER)(
     });
   },
 );
+
+/**
+ * billing-db-prod: a database the owner made empty, which the first release
+ * that declares it adopts. It never had Wrangler's ledger, so the migrate step
+ * builds it from every migration, and the plan guard passes it only because it
+ * holds no ledger row and no schema object of its own, and only while the
+ * release builds it: adopts it, or adopts the billing Worker that binds it.
+ */
+describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts", () => {
+  const BILLING: Target = {
+    name: "billing-db-prod",
+    stack: join(REPO, "musubi", "infra"),
+    sources: BILLING_DB_MIGRATIONS,
+    // Never applied: the config names a directory, and nothing migrates from it.
+    history: [join(REPO, "musubi/billing-api/migrations")],
+    readReplication: "disabled",
+  };
+
+  test("B1: a new database reads no ledger and no object of its own, passes the guard while adopted, is built by the migrate step, then holds nothing to apply", async () => {
+    const dir = join(root, "billing-db-prod-new");
+    mkdirSync(join(dir, "persist"), { recursive: true });
+    const db: LocalDb = { target: BILLING, dir, persist: join(dir, "persist") };
+    const local = await open(db);
+    try {
+      const { DB } = local.env;
+      const files = migrationFiles(BILLING.sources, BILLING.stack);
+
+      // The release check on the database as the owner made it.
+      const pre = await counted(DB, BILLING, true);
+      record(BILLING, "countsBeforeTheBuild", pre.ledger);
+      expect(pre.ledger).toMatchObject({
+        table: "none",
+        rows: 0,
+        pending: files.length,
+        skipped: 0,
+        foreign: 0,
+        objects: 0,
+      } satisfies Partial<LedgerCounts>);
+      expect(pre.judged.refusals).toEqual([]);
+      expect(pre.judged.notices).toContain(
+        `billing-db-prod is empty: no migration ledger and no schema object of its own, so the migrate step builds it from its ${files.length === 1 ? "1 migration" : `${files.length} migrations`}`,
+      );
+      // The same database on a release that does not adopt it: refused.
+      const kept = await counted(DB, BILLING);
+      expect(kept.judged.refusals.join("\n")).toContain("billing-db-prod has no migration ledger");
+
+      const migrations = flattened(BILLING, join(dir, "stack"));
+      const news = productionProps(BILLING, migrations);
+      const api = cloudflare(DB, BILLING);
+      const adopted = await adoptedState(api.fetch, BILLING);
+      expect(adopted.migrationsTable).toBeUndefined();
+      api.sent.length = 0;
+      const built = value(await reconcile(api.fetch, news, adopted));
+      const sent = writes(api.sent);
+      record(BILLING, "writesOfTheBuild", sent);
+      // The ledger's table, then each migration with its ledger row, one query apiece.
+      expect(sent).toHaveLength(1 + files.length);
+      expect(sent[0]).toMatch(/^CREATE TABLE IF NOT EXISTS "__alchemy_migrations" \(/);
+      for (const [at, file] of files.entries()) {
+        expect(sent[at + 1]).toContain(`'${file.name}', datetime('now'));`);
+      }
+      expect(built.migrationsTable).toBe("__alchemy_migrations");
+
+      const post = await counted(DB, BILLING);
+      record(BILLING, "countsAfterTheBuild", post.ledger);
+      expect(post.ledger).toMatchObject({
+        table: "__alchemy_migrations",
+        rows: files.length,
+        matched: files.length,
+        unmatched: 0,
+        rewritten: 0,
+        pending: 0,
+        skipped: 0,
+        objects: null,
+      } satisfies Partial<LedgerCounts>);
+      expect(post.judged.refusals).toEqual([]);
+
+      // The next release's migrate step writes nothing.
+      api.sent.length = 0;
+      value(await reconcile(api.fetch, news, built));
+      expect(writes(api.sent)).toEqual([]);
+    } finally {
+      await local.dispose();
+    }
+  });
+
+  /** A fresh local billing-db-prod under `label`, and its binding. */
+  async function fresh(label: string) {
+    const dir = join(root, `billing-db-prod-${label}`);
+    mkdirSync(join(dir, "persist"), { recursive: true });
+    const local = await open({ target: BILLING, dir, persist: join(dir, "persist") });
+    return { dir, local, DB: local.env.DB };
+  }
+
+  test("B2: a first build whose migration fails leaves an empty __alchemy_migrations, which passes the guard only while the release builds the database; the next migrate step builds it", async () => {
+    const { dir, local, DB } = await fresh("failed-build");
+    try {
+      const files = migrationFiles(BILLING.sources, BILLING.stack);
+      const news = productionProps(BILLING, flattened(BILLING, join(dir, "stack")));
+      // The ledger's table lands in a query of its own; each migration's query,
+      // which carries its ledger row, is refused.
+      const failing = cloudflare(DB, BILLING, (sql) =>
+        sql.includes("datetime('now')") ? "refuse" : "run",
+      );
+      const adopted = await adoptedState(failing.fetch, BILLING);
+      expect(Exit.isFailure(await reconcile(failing.fetch, news, adopted))).toBe(true);
+
+      const left = await counted(DB, BILLING, true);
+      record(BILLING, "countsAfterAFailedBuild", left.ledger);
+      expect(left.ledger).toMatchObject({
+        table: "__alchemy_migrations",
+        rows: 0,
+        pending: files.length,
+        skipped: 0,
+        objects: 0,
+      } satisfies Partial<LedgerCounts>);
+      expect(left.judged.refusals).toEqual([]);
+      expect(left.judged.notices).toContain(
+        `billing-db-prod is empty: an empty __alchemy_migrations and no other schema object of its own, so the migrate step builds it from its ${files.length === 1 ? "1 migration" : `${files.length} migrations`}`,
+      );
+      expect((await counted(DB, BILLING)).judged.refusals.join("\n")).toContain(
+        "billing-db-prod's __alchemy_migrations is empty",
+      );
+
+      const api = cloudflare(DB, BILLING);
+      expect(value(await reconcile(api.fetch, news, adopted)).migrationsTable).toBe(
+        "__alchemy_migrations",
+      );
+      const post = await counted(DB, BILLING);
+      expect(post.ledger).toMatchObject({
+        rows: files.length,
+        pending: 0,
+        objects: null,
+      } satisfies Partial<LedgerCounts>);
+      expect(post.judged.refusals).toEqual([]);
+    } finally {
+      await local.dispose();
+    }
+  });
+
+  test("B3: a table and an index of its own are both counted and refused, built by the release or not; no table of its own can take a `_cf_` name; once the table is dropped the database counts none", async () => {
+    const { local, DB } = await fresh("own-objects");
+    try {
+      // `scfg` is what `LIKE '_cf_%'` would pass over.
+      await DB.prepare("CREATE TABLE scfg (id INTEGER PRIMARY KEY, note TEXT)").run();
+      await DB.prepare("CREATE INDEX scfg_note ON scfg (note)").run();
+      // D1 keeps the `_cf_` prefix to itself, so the count's skip of it hides
+      // no table of the database's own.
+      await expect(DB.prepare("CREATE TABLE _cf_probe (id INTEGER)").run()).rejects.toThrow(
+        /not authorized/i,
+      );
+      for (const building of [true, false]) {
+        const held = await counted(DB, BILLING, building);
+        expect(held.ledger).toMatchObject({ table: "none", objects: 2 });
+        expect(held.judged.refusals.join("\n")).toContain(
+          "billing-db-prod has no migration ledger",
+        );
+      }
+      await DB.prepare("DROP TABLE scfg").run();
+      const dropped = await counted(DB, BILLING, true);
+      expect(dropped.ledger).toMatchObject({ table: "none", objects: 0 });
+      expect(dropped.judged.refusals).toEqual([]);
+    } finally {
+      await local.dispose();
+    }
+  });
+});
 
 /**
  * The live directories the squash cases run over: the repository's own, and

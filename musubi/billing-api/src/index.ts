@@ -27,7 +27,10 @@ export interface Env {
   readonly STRIPE_BILLING_WEBHOOK_SECRET?: string;
   /** Comma-separated origins Checkout and the portal may return a buyer to. */
   readonly BILLING_RETURN_ORIGINS?: string;
-  /** `true` turns checkout on; any other value, or none, leaves it off. */
+  /**
+   * `true` turns checkout on; any other value, or none, leaves it off. On
+   * production a test-mode key leaves it off too (`checkoutOn`).
+   */
   readonly BILLING_CHECKOUT_ENABLED?: string;
   /** The portal configuration id `syncPlans` printed; Stripe's default when unset. */
   readonly BILLING_PORTAL_CONFIGURATION?: string;
@@ -49,6 +52,26 @@ const REQUIRED = [
   "STRIPE_BILLING_WEBHOOK_SECRET",
   "BILLING_RETURN_ORIGINS",
 ] as const;
+
+/** A Stripe live-mode key, secret or restricted. */
+const LIVE_MODE_KEY = /^(?:sk|rk)_live_/;
+
+/**
+ * Whether checkout is on: `BILLING_CHECKOUT_ENABLED` is `true`, and on
+ * production the key is a live-mode one. Any other key there, a test-mode
+ * one included, where Stripe's test cards would buy a paid plan, is logged
+ * without its value and leaves checkout off.
+ */
+function checkoutOn(env: Env): boolean {
+  if (env.BILLING_CHECKOUT_ENABLED !== "true") return false;
+  if (env.OSN_ENV === "production" && !LIVE_MODE_KEY.test(env.BILLING_STRIPE_SECRET_KEY ?? "")) {
+    void runBilling(
+      Effect.logError("billing_api: checkout left off: no live-mode Stripe key on production"),
+    );
+    return false;
+  }
+  return true;
+}
 
 function build(env: Env): Parts | null {
   const missing = REQUIRED.filter((name) => !env[name]);
@@ -75,7 +98,7 @@ function build(env: Env): Parts | null {
       billing,
       deps: {
         billing,
-        checkoutEnabled: env.BILLING_CHECKOUT_ENABLED === "true",
+        checkoutEnabled: checkoutOn(env),
         run: runBilling,
       },
       app: createWebhookApp(billing, runBilling),

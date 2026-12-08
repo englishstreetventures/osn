@@ -213,6 +213,13 @@ export class DeletionRecordWriteError extends Data.TaggedError("DeletionRecordWr
   readonly reason: "failed" | "timeout" | "no_bucket";
   /** The record's key, which names no one: an operator removes a stray record by it. */
   readonly key?: string;
+  /**
+   * A withdrawal's put that did not answer in time and may still land. The
+   * withdrawal goes ahead without its record (`neverBlocking`), so a record
+   * that lands is kept while the withdrawal stands; `withDeletionRecord`
+   * deletes it once it lands if the database refused the withdrawal.
+   */
+  readonly landing?: Promise<unknown>;
 }> {}
 
 /** The record holds a value that is not an id, a time, a flag or a token: a bug in its caller. */
@@ -274,9 +281,21 @@ export interface R2BucketLike {
 export const DELETION_RECORD_TIMEOUT_MS = 5_000;
 
 /**
+ * The withdrawal kinds: their routes go ahead when the record cannot be
+ * written (`neverBlocking`), so a record of one that lands late is true
+ * unless the database refused the withdrawal itself.
+ */
+const WITHDRAWAL_KINDS: ReadonlySet<DeletionRecordKind> = new Set([
+  "account_deletion_withdrawn",
+  "wedding_restored",
+]);
+
+/**
  * The product's R2 bucket. A put that fails or does not answer in time is a
  * write error. A put that has not answered in time may still land, after its
- * request was refused, so its key is deleted once it settles.
+ * request was refused, so its key is deleted once it settles. A withdrawal's
+ * is not: its error carries the put (`landing`), and `withDeletionRecord`
+ * deletes the key once it lands only if the withdrawal was refused.
  */
 export function r2DeletionRecordStore(
   bucket: R2BucketLike,
@@ -288,6 +307,7 @@ export function r2DeletionRecordStore(
     key: string,
     run: () => Promise<A>,
     late?: () => void,
+    handBack = false,
   ) =>
     Effect.suspend(() => {
       const pending = run();
@@ -302,7 +322,16 @@ export function r2DeletionRecordStore(
               if (late) void pending.then(late, () => undefined);
             }).pipe(
               Effect.andThen(
-                Effect.fail(new DeletionRecordWriteError({ kind, reason: "timeout", key })),
+                Effect.fail(
+                  handBack
+                    ? new DeletionRecordWriteError({
+                        kind,
+                        reason: "timeout",
+                        key,
+                        landing: pending,
+                      })
+                    : new DeletionRecordWriteError({ kind, reason: "timeout", key }),
+                ),
               ),
             ),
         }),
@@ -313,11 +342,13 @@ export function r2DeletionRecordStore(
       Effect.gen(function* () {
         const body = yield* encode(record);
         const key = recordKey(record);
+        const withdrawal = WITHDRAWAL_KINDS.has(record.kind);
         yield* call(
           record.kind,
           key,
           () => bucket.put(key, body, { httpMetadata: { contentType: "application/json" } }),
-          () => void bucket.delete(key).catch(() => undefined),
+          withdrawal ? undefined : () => void bucket.delete(key).catch(() => undefined),
+          withdrawal,
         );
         return { key, kind: record.kind };
       }),
@@ -487,6 +518,8 @@ export function withDeletionRecord<I, A, E, R>(
 ): Effect.Effect<A, E, R> {
   return Effect.suspend(() => {
     let written: Written | undefined;
+    /** Withdrawal puts that timed out and may still land, each with its key. */
+    const landing: { readonly written: Written; readonly put: Promise<unknown> }[] = [];
     const write: WriteDeletionRecord<I> = (input) =>
       store.write(options.build(input)).pipe(
         Effect.tap((done) =>
@@ -494,8 +527,30 @@ export function withDeletionRecord<I, A, E, R>(
             written = done;
           }),
         ),
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (
+              error._tag === "DeletionRecordWriteError" &&
+              error.landing !== undefined &&
+              error.key !== undefined
+            ) {
+              landing.push({ written: { key: error.key, kind: error.kind }, put: error.landing });
+            }
+          }),
+        ),
         Effect.asVoid,
       );
+    // A refused withdrawal's record that may still land is deleted once it
+    // does, best effort: nothing holds the request open for it.
+    const discardLanding = Effect.sync(() => {
+      for (const late of landing) {
+        void late.put.then(
+          () =>
+            Effect.runPromise(store.discard(late.written).pipe(Effect.catch(() => Effect.void))),
+          () => undefined,
+        );
+      }
+    });
     const discard = Effect.suspend(() => {
       const held = written;
       if (held === undefined) return Effect.void;
@@ -516,7 +571,11 @@ export function withDeletionRecord<I, A, E, R>(
     };
     return options
       .perform(write)
-      .pipe(Effect.onExit((exit) => (isRefusal(exit) ? discard : Effect.void)));
+      .pipe(
+        Effect.onExit((exit) =>
+          isRefusal(exit) ? discard.pipe(Effect.andThen(discardLanding)) : Effect.void,
+        ),
+      );
   });
 }
 

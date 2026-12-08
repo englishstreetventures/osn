@@ -1,4 +1,5 @@
-import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { r2DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { memoryDeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { initObservability, PrettyLoggerLive } from "@shared/observability";
 import { Effect } from "effect";
 
@@ -25,11 +26,14 @@ if (nonLocal && DEFAULT_JWKS_URL.startsWith("http://")) {
 const corsOrigins = resolveCorsOrigins(process.env);
 assertCorsOriginsConfigured(corsOrigins, nonLocal);
 
-// No bucket in a local run: the records of erasures are kept in this process.
+// No bucket in a local run: the records of erasures are kept in this
+// process, where the replay reads them too.
+const bucket = memoryDeletionRecordBucket();
 const app = createApp({
   verification: DEFAULT_VERIFICATION,
   corsOrigins,
-  deletionRecords: memoryDeletionRecordStore(),
+  deletionRecords: r2DeletionRecordStore(bucket),
+  deletionRecordBucket: bucket,
 });
 
 const port = process.env.PORT || 3002;

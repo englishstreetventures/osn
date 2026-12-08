@@ -230,10 +230,15 @@ export function deletionAppVars(hosts: StageHosts): DeletionAppVars {
   };
 }
 
-/** osn-api's logical id, the dev one, which keys its state row on every stage. */
-export const API_LOGICAL_IDS = { osn_api: "OsnApi" } as const satisfies Readonly<
-  Partial<Record<ApiSurface, string>>
->;
+/**
+ * Each musubi API Worker's logical id, the dev one, which keys its state row
+ * on every stage. `BillingApi` is also the id a product's service binding
+ * names in this stack (`BILLING_SERVICE`).
+ */
+export const API_LOGICAL_IDS = {
+  osn_api: "OsnApi",
+  billing_api: "BillingApi",
+} as const satisfies Readonly<Partial<Record<ApiSurface, string>>>;
 
 /** Every resource the musubi stack declares on production at `modes`, by logical id, with its kind for the plan guard. */
 export const productionResourceKinds = (
@@ -242,6 +247,8 @@ export const productionResourceKinds = (
   OsnApi: "api-worker",
   OsnDb: "d1",
   OsnDeletionRecords: "r2",
+  BillingApi: "api-worker",
+  BillingDb: "d1",
   ...productionSiteKinds(SITE_LOGICAL_IDS, modes),
 });
 
@@ -255,21 +262,27 @@ const PRODUCTION_RATE_LIMITS: typeof RATE_LIMITS = RATE_LIMITS.map((limit) => ({
   namespaceId: limit.namespaceId - 100,
 }));
 
-/** osn-api and its database on production. */
+/** osn-api, the billing Worker and their storage on production. */
 interface MusubiProductionApis {
   readonly osnApi: ApiDeclaration;
   readonly osnDb: RetainedD1Input;
   readonly osnDeletionRecords: RetainedBucketInput;
+  readonly billingApi: ApiDeclaration;
+  readonly billingDb: RetainedD1Input;
 }
 
 /**
- * What the musubi stack declares on production beside its sites: osn-api and
- * its database, each under today's name and adopted in place. Every var,
- * binding, domain, cron and setting is `[env.production]`'s in
- * `osn/api/wrangler.toml` (tests/parity.test.ts holds them equal), plus
- * `legacy_module_registry` for the bundled Worker. No secret: production's
- * stay on the Worker. The database imports nothing; Alchemy migrates it from
- * `OSN_DB_PRODUCTION_MIGRATIONS`, flattened into `generatedDir`, in the stack
+ * What the musubi stack declares on production beside its sites: osn-api,
+ * the billing Worker and their storage, each under the name the owner made it
+ * with and adopted in place. osn-api's every var, binding, domain, cron and
+ * setting is `[env.production]`'s in `osn/api/wrangler.toml`
+ * (tests/parity.test.ts holds them equal), plus `legacy_module_registry` for
+ * the bundled Worker; the billing Worker's are dev's, with production's
+ * environment, return origin and host, and native traces off. No secret:
+ * production's stay on the Worker. Neither
+ * database imports anything; Alchemy migrates osn-db-prod from
+ * `OSN_DB_PRODUCTION_MIGRATIONS` and billing-db-prod from
+ * `BILLING_DB_MIGRATIONS`, each flattened into `generatedDir`, in the stack
  * job's migrate step before the deploy. Pure; every host comes from `hosts`.
  */
 export function musubiProductionApis(input: {
@@ -347,6 +360,54 @@ export function musubiProductionApis(input: {
       importFiles: [],
     },
     osnDeletionRecords: deletionRecordsBucket("osn-deletion-records", "production"),
+    billingApi: {
+      worker: "billing-api",
+      name: "billing-api-production",
+      stage: "production",
+      // Exports the handler and `BillingService`, the entrypoint products bind.
+      main: "../billing-api/src/entry.ts",
+      bundle: true,
+      assets: null,
+      compatibility: {
+        date: "2025-03-01",
+        flags: ["nodejs_compat", "nodejs_compat_populate_process_env", "legacy_module_registry"],
+      },
+      // Stripe's production webhook endpoint: `<domain>/webhook`.
+      domain: hosts.billingApi,
+      // Reconcile, sweep, prune (musubi/billing-api/src/cron.ts).
+      crons: ["*/15 * * * *"],
+      workersDev: false,
+      previewUrls: false,
+      vars: {
+        OSN_ENV: "production",
+        // Off until the launch checklist turns it on (englishstreetventures/osn#1177),
+        // after the owner swaps the Worker's test-mode Stripe values for live
+        // ones (wiki/musubi/billing-api.md §Production).
+        BILLING_CHECKOUT_ENABLED: "false",
+        // Where Checkout and the portal may send a buyer back: Cire's vendor portal.
+        BILLING_RETURN_ORIGINS: origin(hosts.cireVendor),
+      },
+      bindings: { DB: { kind: "d1" } },
+      // Native traces stay off on production (ProductionObservabilityError);
+      // query strings are redacted.
+      observability: {
+        logs: true,
+        headSamplingRate: 1,
+        redactQueryString: true,
+        traces: { enabled: false },
+        invocationLogs: true,
+        issues: true,
+      },
+    },
+    billingDb: {
+      name: "billing-db-prod",
+      stage: "production",
+      readReplication: "disabled",
+      jurisdiction: "default",
+      locationHint: null,
+      migrations: join(input.generatedDir, "migrations", "billing-db"),
+      importFiles: [],
+    },
   };
 }
 
@@ -381,31 +442,42 @@ export function musubiProductionSites(input: {
 }
 
 /** The host each musubi Worker, site or API, is declared with on production, which the plan guard reads. */
-export const PRODUCTION_DOMAINS: DeclaredDomains = declaredDomains(
-  { ...SITE_LOGICAL_IDS, ...API_LOGICAL_IDS },
-  {
-    ...musubiProductionSites({
-      modes: PRODUCTION_SITE_MODES,
-      holds: PRODUCTION_HOST_HOLDS,
-      hosts: PRODUCTION_STAGE_HOSTS,
-    }).sites,
-    [API_LOGICAL_IDS.osn_api]: musubiProductionApis({
-      hosts: PRODUCTION_STAGE_HOSTS,
-      generatedDir: ".generated",
-    }).osnApi,
-  },
-);
+export const PRODUCTION_DOMAINS: DeclaredDomains = (() => {
+  const apis = musubiProductionApis({ hosts: PRODUCTION_STAGE_HOSTS, generatedDir: ".generated" });
+  return declaredDomains(
+    { ...SITE_LOGICAL_IDS, ...API_LOGICAL_IDS },
+    {
+      ...musubiProductionSites({
+        modes: PRODUCTION_SITE_MODES,
+        holds: PRODUCTION_HOST_HOLDS,
+        hosts: PRODUCTION_STAGE_HOSTS,
+      }).sites,
+      [API_LOGICAL_IDS.osn_api]: apis.osnApi,
+      [API_LOGICAL_IDS.billing_api]: apis.billingApi,
+    },
+  );
+})();
 
 /** The musubi stack's adopted resources on production, by logical id, as the live read and the plan guard compare them. */
 export const PRODUCTION_ADOPTED: AdoptedResources = (() => {
   const apis = musubiProductionApis({ hosts: PRODUCTION_STAGE_HOSTS, generatedDir: ".generated" });
   return {
-    workers: { [API_LOGICAL_IDS.osn_api]: adoptedWorkerOf(apis.osnApi) },
+    workers: {
+      [API_LOGICAL_IDS.osn_api]: adoptedWorkerOf(apis.osnApi),
+      [API_LOGICAL_IDS.billing_api]: adoptedWorkerOf(apis.billingApi),
+    },
     databases: {
       OsnDb: {
         name: apis.osnDb.name,
         readReplication: apis.osnDb.readReplication,
         migrations: OSN_DB_PRODUCTION_MIGRATIONS,
+        boundBy: [API_LOGICAL_IDS.osn_api],
+      },
+      BillingDb: {
+        name: apis.billingDb.name,
+        readReplication: apis.billingDb.readReplication,
+        migrations: BILLING_DB_MIGRATIONS,
+        boundBy: [API_LOGICAL_IDS.billing_api],
       },
     },
     buckets: { OsnDeletionRecords: adoptedBucketOf(apis.osnDeletionRecords) },

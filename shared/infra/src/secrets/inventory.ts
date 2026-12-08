@@ -122,10 +122,15 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         // Kept off ENVIRONMENT_WORKER_SECRETS, though the production
         // Environment holds it for the operator workflow, since
         // `secrets:check-github` would then require a secret that is optional.
+        // OSN_DELETION_REPLAY_SECRET: the bearer of the operator's replay of
+        // the deletion records after a restore (wiki/compliance/backup-dr.md);
+        // unset, that route answers 501. Kept off ENVIRONMENT_WORKER_SECRETS
+        // for the same reason.
         optional: [
           "CIRE_INTERNAL_REVOKE_SECRET",
           "OSN_ARC_KID_SECRET",
           "OSN_CHANGE_NOTICE_SECRET",
+          "OSN_DELETION_REPLAY_SECRET",
           "OSN_TOTP_ENCRYPTION_KEY_PREVIOUS",
         ],
         forbidden: ["DEV_LOGIN_SECRET", "OSN_EMAIL_VERIFICATION_EMULATOR_URL", "RESEND_API_URL"],
@@ -147,13 +152,16 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         // cire-api's Connect platform key: the billing Worker reads none.
         forbidden: ["STRIPE_SECRET_KEY"],
       },
-      // No production Worker: the owner creates it (wiki/musubi/billing-api.md).
+      // The same names, set on the Worker by the owner: no rule reads a
+      // value, so a test-mode key and a live one pass alike. Checkout stays
+      // off on production until the launch checklist turns it on
+      // (wiki/musubi/billing-api.md §Production).
       production: {
-        scriptName: null,
+        scriptName: "billing-api-production",
         source: "worker",
-        secrets: [],
+        secrets: ["BILLING_STRIPE_SECRET_KEY", "STRIPE_BILLING_WEBHOOK_SECRET"],
         optional: [],
-        forbidden: [],
+        forbidden: ["STRIPE_SECRET_KEY"],
       },
     },
   },
@@ -249,7 +257,10 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         scriptName: "zap-api-production",
         source: "worker",
         secrets: ["INTERNAL_SERVICE_SECRET"],
-        optional: ["OSN_ARC_KID_SECRET"],
+        // ZAP_DELETION_REPLAY_SECRET: the bearer of the operator's replay of
+        // zap-api's deletion records after a restore; unset, that route
+        // answers 501. Put with `wrangler secret put`: no workflow sets it.
+        optional: ["OSN_ARC_KID_SECRET", "ZAP_DELETION_REPLAY_SECRET"],
         // No zap code reads a GrowthBook key; the release refuses zap-api
         // while it is live (englishstreetventures/osn#1532).
         forbidden: ["GROWTHBOOK_CLIENT_KEY"],

@@ -1,5 +1,19 @@
 # @cire/host
 
+## 0.63.5
+
+### Patch Changes
+
+- Updated dependencies [be28952]
+  - @cire/ui@0.6.19
+
+## 0.63.4
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+
 ## 0.63.3
 
 ### Patch Changes

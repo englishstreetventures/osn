@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-08
 ---
 
 # Dev environment (cire + OSN identity)
@@ -57,7 +57,7 @@ its value. Each run's summary prints every host under **Dev hosts**.
 | Vendor portal | `vendor.cire.<D>` | `cire-vendor-dev` (cire) | `vendor.cireweddings.com` |
 | Cire marketing | `cire.<D>` | `cire-landing-dev` (cire) | `cireweddings.com` (apex) |
 | OSN identity API | `id.musubi.<D>` | `osn-api-dev` (musubi) | `id.musubi.social` |
-| Billing Worker, Stripe's webhook only ([[billing-api]]) | `billing.musubi.<D>` | `billing-api-dev` (musubi) | none yet |
+| Billing Worker, Stripe's webhook only ([[billing-api]]) | `billing.musubi.<D>` | `billing-api-dev` (musubi) | `billing.musubi.social` |
 | OSN social / consent | `musubi.<D>` | `osn-social-dev` (musubi) | `musubi.social` |
 | Musubi marketing | `www.musubi.<D>` | `musubi-landing-dev` (musubi) | `www.musubi.social` |
 | Zap API | `zap.cire.<D>` | `zap-api-dev` (zap) | `zap.cireweddings.com` |
@@ -73,7 +73,7 @@ Backing resources, all in the dev account:
 |---|---|---|
 | D1 | `cire-db-dev` | `cire-db` |
 | D1 | `osn-db-dev` | `osn-db-prod` |
-| D1 | `billing-db-dev` | none yet |
+| D1 | `billing-db-dev` | `billing-db-prod` |
 | D1 | `zap-db-dev` | `zap-db-prod` |
 | R2 | `cire-sheets-dev`, `cire-assets-dev` | `cire-sheets`, `cire-assets` |
 | R2, deletion records ([[backup-dr#Deletion records outside the databases]]) | `osn-deletion-records-dev`, `cire-deletion-records-dev`, `zap-deletion-records-dev` | `osn-deletion-records`, `cire-deletion-records`, `zap-deletion-records` |

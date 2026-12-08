@@ -333,8 +333,12 @@ export const SMOKE_TARGETS = {
       needsMarketing: false,
     },
   },
-  // No production target: no production stack declares the billing Worker.
   billing_api: {
+    production: {
+      worker: "billing-api-production",
+      probes: ({ origin }) => [unsignedWebhook(origin)],
+      needsMarketing: false,
+    },
     dev: {
       worker: "billing-api-dev",
       access: false,

@@ -98,13 +98,14 @@ function writeSeed(path: string, sql: string): void {
 }
 
 /**
- * The musubi stack on production: osn-api and its database, each adopted
- * under today's name, and each site `modes` does not turn off, built for
- * production and checked to be, with no custom domain while `holds` holds
- * its host. It reads no secret or seed value (production's secrets stay on
- * the Worker), and writes only osn-db-prod's migrations, which Alchemy
- * applies in the stack job's migrate step, before the deploy. Anything else
- * declared fails the scope check before the plan.
+ * The musubi stack on production: osn-api, the billing Worker and their
+ * storage, each adopted under the name the owner made it with, and each site
+ * `modes` does not turn off, built for production and checked to be, with no
+ * custom domain while `holds` holds its host. It reads no secret or seed
+ * value (production's secrets stay on the Workers), and writes only
+ * osn-db-prod's and billing-db-prod's migrations, which Alchemy applies in
+ * the stack job's migrate step, before the deploy. Anything else declared
+ * fails the scope check before the plan.
  */
 const musubiProductionStack = (input: {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -123,8 +124,10 @@ const musubiProductionStack = (input: {
       assertSiteBuiltFor({ ...site, directory: join(input.workingDir, site.directory) });
     }
     const secrets = requireSecrets({ worker: "osn-api", stage, env: input.env });
+    const billingSecrets = requireSecrets({ worker: "billing-api", stage, env: input.env });
 
     flattenMigrations({ ...OSN_DB_PRODUCTION_MIGRATIONS, target: apis.osnDb.migrations });
+    flattenMigrations({ ...BILLING_DB_MIGRATIONS, target: apis.billingDb.migrations });
 
     // Binding `db` makes osn-api wait for the database's reconcile, which
     // applies its migrations.
@@ -138,18 +141,30 @@ const musubiProductionStack = (input: {
       }),
       secrets,
     });
-    const workers = [osnApi];
+    // The billing Worker owns billing-db-prod alone; binding it makes the
+    // Worker wait for the database's migrations, as osn-api does.
+    const billingDb = yield* retainedD1("BillingDb", apis.billingDb);
+    const billingApi = yield* apiWorker(BILLING_SERVICE.worker, {
+      ...apis.billingApi,
+      bindings: toBindings(apis.billingApi.bindings, {
+        databases: { DB: billingDb },
+        buckets: {},
+      }),
+      secrets: billingSecrets,
+    });
+    const workers = [osnApi, billingApi];
     for (const [logicalId, site] of Object.entries(declared.sites)) {
       workers.push(yield* siteWorker(logicalId, site));
     }
-    assertStackRetained({ stage, storage: [db, deletionRecords], workers });
+    assertStackRetained({ stage, storage: [db, deletionRecords, billingDb], workers });
     assertProductionScope({
       stage,
-      resources: [db, deletionRecords, ...workers],
+      resources: [db, deletionRecords, billingDb, ...workers],
       allowed: Object.keys(productionResourceKinds(input.modes)),
     });
     return {
       osnApi: apis.osnApi.domain,
+      billingApi: apis.billingApi.domain,
       ...Object.fromEntries(
         Object.entries(declared.sites).map(([logicalId, site]) => [logicalId, site.domain]),
       ),
