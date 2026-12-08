@@ -66,12 +66,17 @@ describe("liveExpectations", () => {
       "osn-api-dev",
       "zap-api-dev",
     ]);
-    // The billing Worker has no production Worker to compare.
     expect(
       liveExpectations("production")
         .map((expectation) => expectation.scriptName)
         .toSorted(),
-    ).toEqual(["cire-api-production", "cire-invites", "osn-api-production", "zap-api-production"]);
+    ).toEqual([
+      "billing-api-production",
+      "cire-api-production",
+      "cire-invites",
+      "osn-api-production",
+      "zap-api-production",
+    ]);
   });
 
   test("zap-api production as it is live today fails on the GrowthBook key it must not hold", () => {

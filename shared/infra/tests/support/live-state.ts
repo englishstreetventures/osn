@@ -26,6 +26,7 @@ export const CONVERTED_LEDGER: LedgerCounts = {
   wranglerRows: 11,
   frozenMissing: 0,
   thawed: false,
+  objects: null,
 };
 
 export function matchingLive(adopted: AdoptedResources): LiveState {

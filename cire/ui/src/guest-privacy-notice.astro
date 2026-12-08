@@ -29,7 +29,7 @@ const { level = 2 } = Astro.props
 const Section = level === 2 ? 'h2' : 'h3'
 const Sub = level === 2 ? 'h3' : 'h4'
 
-const updated = '2026-11-19'
+const updated = '2026-12-08'
 
 // The third-party lists are generated from the consent vendor registry, so the
 // notice cannot disagree with what the guest site's consent framework governs:
@@ -419,6 +419,12 @@ const ph = (value: string) => (isPlaceholder(value) ? 'placeholder' : undefined)
       <span class={ph(LEGAL_ENTITY.privacyEmail)}>{LEGAL_ENTITY.privacyEmail}</span></a> and we will act on it
     ourselves and tell your hosts only what we must. We respond as soon as we
     reasonably can, and within a month at the outside.
+  </p>
+  <p>
+    If you linked your invitation to your Musubi account, you can remove the link, and the
+    note that a reply was sent while you were signed in, from Remove my Cire data in
+    Cire&rsquo;s organiser portal, after confirming on Musubi. Your replies stay with the
+    wedding; ask the couple to change them.
   </p>
 
   <Section>Complaints</Section>

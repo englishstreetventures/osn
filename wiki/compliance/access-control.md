@@ -14,6 +14,7 @@ related:
   - "[[subprocessors]]"
   - "[[infrastructure-as-code]]"
   - "[[realtime]]"
+  - "[[billing-api]]"
 last-reviewed: 2026-12-08
 ---
 
@@ -70,6 +71,7 @@ The matrix that needs to exist, by environment + system + role.
 | Cire Cloudflare R2 (`cire-sheets`, raw guest CSVs) | Read-write (operator) | <named humans> | ✓ | Manual + audit log | Quarterly |
 | Domain registrar | Owner | <named humans> | ✓ | Manual | Annual |
 | Stripe platform Dashboard (cire gift registry — first live use once the PR #760/#762 keys are set; Pulse ticketing later). Dashboard access reaches every couple's connected-account view and the API/webhook secrets below | Admin | <named humans> | ✓ | Manual | Quarterly |
+| Stripe Dashboard for billing's own account (vendor subscriptions through the billing Worker, [[billing-api]]). Dashboard access reaches every subscribing organisation's customer, subscription and invoice records, and mints the billing Worker's key and webhook secret below | Admin | <named humans> | ✓ | Manual | Quarterly |
 | Email provider (Resend today; Cloudflare Email Service is the legacy fallback) | Admin | <named humans> | ✓ | Manual | Quarterly |
 
 This page is the template; the matrix with named humans lives in
@@ -101,6 +103,27 @@ cire-api production holding exactly its names in
 |---|---|---|---|
 | `STRIPE_SECRET_KEY` | Unset ⇒ the organiser Connect routes are **not mounted** (no payment surface, not a broken one). Guests are offered money gifts only with this key **and** `STRIPE_WEBHOOK_SECRET`. The portal reads that from `takesPayments` on `GET /registry`: without both, the Money-gifts panel says money gifts aren't available on this site, and with no key the Connect button answers 404 as a toast. Set ⇒ account creation, onboarding links, live account reads — calls that act on the platform's Stripe account — and, where upgrades are sold, platform Checkout Sessions for a plan tier and **automatic refunds of them** (`POST /v1/refunds`): from the platform webhook, and from the daily cron's upgrade reconciliation, which runs wherever the key is set. A restricted key needs Checkout Sessions: write, PaymentIntents: read, Charges: read and Refunds: write ([[stripe-webhooks]]). Refunds use this one key; a separate platform-only key is an open owner question. | First add the name to cire-api's production row in `shared/infra/src/secrets/inventory.ts`, in a pull request, so the release expects it ([[infrastructure-as-code#Secrets]]). Then `bunx wrangler secret put STRIPE_SECRET_KEY --env production` from `cire/api`; no `production` Environment copy, since no stack uploads a production secret and every deploy keeps the live one ([[production-deploy#5.9 Setting a production secret 🔑]], which also says when a warm isolate sees it). Requires Cloudflare access per the matrix above + Stripe Dashboard access to mint the key. Live key on production only; the dev value (`STRIPE_SECRET_KEY` in the `dev` Environment, uploaded by the cire stack) must be a test-mode key, and the cire stack refuses to deploy one that does not start `sk_test_` or `rk_test_` ([[infrastructure-as-code#GitHub Environment secrets]]). | Roll the key in the Stripe Dashboard (Developers, then API keys) with an expiry window, `wrangler secret put` the new value, let a release deploy cire-api ([[production-deploy#5.9 Setting a production secret 🔑]]), let the old key expire. Immediate revocation (suspected compromise): roll with no window — the Worker 502s Stripe calls until the new value is deployed, which is the correct failure. |
 | `STRIPE_WEBHOOK_SECRET` | Unset or blank ⇒ `POST /api/stripe/webhook` **does not exist**. Nothing else authenticates that endpoint — the signature IS the authentication — so without a signing secret it must not be reachable. Guests are then offered no money gift either, since nothing would record one, and a Worker holding `STRIPE_SECRET_KEY` logs `money gifts disabled: …` when it builds the app. | Same path: inventory row first, then `wrangler secret put`. The value comes from the Dashboard webhook endpoint (created in checklist step 6). | **Zero-downtime by design, worth writing down:** when a secret is rolled in the Dashboard with an overlap window, Stripe signs each delivery with BOTH secrets, and the verifier (`cire/api/src/services/stripe.ts`) checks every `v1` digest in the header against its one configured secret — so deliveries verify throughout, whichever value the Worker holds. Sequence: roll the secret in the Dashboard with an overlap window, then `wrangler secret put` the new value, then dispatch a release with `force` for `cire_api` to deploy it, then let the old secret expire. |
+
+## Worker secrets — Stripe (`billing-api-production`)
+
+Two Cloudflare Workers secrets gate vendor billing, on billing's own Stripe
+account, never cire's platform account: the inventory forbids cire-api's
+`STRIPE_SECRET_KEY` on this Worker ([[billing-api#Configuration]]).
+`billing-api-dev`, in the dev account, holds test-mode values that the musubi
+stack uploads from the `dev` Environment. `billing-api-production` holds both
+names, set by the owner on the Worker; today both are test-mode values, and the
+Worker refuses checkout on production until its key is a live-mode one
+([[billing-api#Test-mode values until the owner swaps them]]). They are
+secrets, never `[vars]`: the key reads and deletes billing's Stripe customers,
+and the signing secret is the only thing that stops anyone else's body at
+`POST https://billing.musubi.social/webhook` being believed. The Worker has no
+Wrangler config, so each goes on by name: `bunx wrangler secret put <NAME>
+--name billing-api-production` from `musubi/billing-api`.
+
+| Secret | What it gates | Provisioned | Rotation |
+|---|---|---|---|
+| `BILLING_STRIPE_SECRET_KEY` | Every Stripe call the Worker makes: the catalogue's prices, checkout, the portal, the webhook's and the cron's reads of subscriptions and invoices, and `forget`'s customer delete. Unset ⇒ the Worker builds nothing: the webhook answers 503 and every binding call answers `unavailable`, and the release's plan guard refuses to deploy a Worker missing it. A restricted key needs the permissions [[billing-api#Configuration]] lists | The name is already in the Worker's production row in `shared/infra/src/secrets/inventory.ts`; set the value from your Cloudflare login on the production account, keeping your own copy. Requires Cloudflare access per the matrix above, and Dashboard access to billing's Stripe account to mint the key | Roll the key in billing's Stripe Dashboard (Developers, then API keys) with an expiry window, put the new value, dispatch a release with `force` for `billing_api` so warm isolates take it ([[production-deploy#5.9 Setting a production secret 🔑]]), let the old key expire. Immediate revocation (suspected compromise): roll with no window; the Worker's Stripe calls fail until the new value is in place |
+| `STRIPE_BILLING_WEBHOOK_SECRET` | The signature check on `POST /webhook`, the Worker's one public route. Unset ⇒ the Worker builds nothing and the webhook answers 503, so Stripe retries until it is set | Same path. The value comes from the endpoint on billing's account at `https://billing.musubi.social/webhook`, subscribed to the ten events [[billing-api#Test-mode values until the owner swaps them]] lists | Zero-downtime in the same way as cire's: Stripe signs each delivery with both secrets during an overlap window, and the verifier (`shared/billing/src/stripe/verify.ts`) checks every `v1` digest in the header. Roll the secret in the Dashboard with an overlap window, put the new value, dispatch a release with `force` for `billing_api`, let the old secret expire |
 
 ## Deploy credentials and secret copies
 

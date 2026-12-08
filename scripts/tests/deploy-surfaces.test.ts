@@ -84,7 +84,7 @@ describe("the surface map", () => {
     expect(surface("osn_social").production?.name).toBe("Record musubi/social — production");
   });
 
-  test("DS1: every API Worker on production and every site whose Worker serves its host ships through its stack, recorded by a record job; the dev-only billing Worker and an off site not at all", () => {
+  test("DS1: every API Worker on production and every site whose Worker serves its host ships through its stack, recorded by a record job; an off site not at all", () => {
     expect(
       Object.fromEntries(
         SURFACES.map((s) => [s.key, s.production === undefined ? "none" : s.production.id]),
@@ -96,7 +96,7 @@ describe("the surface map", () => {
       cire_vendor: "record-cire-vendor",
       cire_landing: "record-cire-landing",
       osn_api: "record-osn-api",
-      billing_api: "none",
+      billing_api: "record-billing-api",
       osn_social: "record-osn-social",
       musubi_landing: "record-musubi-landing",
       zap_api: "record-zap-api",
@@ -104,6 +104,7 @@ describe("the surface map", () => {
     });
     expect(surface("musubi_landing").production?.name).toBe("Record musubi/landing — production");
     expect(surface("osn_api").production?.name).toBe("Record osn/api — production");
+    expect(surface("billing_api").production?.name).toBe("Record musubi/billing-api — production");
   });
 
   test("DS4: a stack has a production job exactly when one of its surfaces ships to production", () => {
@@ -122,6 +123,7 @@ describe("the surface map", () => {
       "cire_vendor",
       "cire_landing",
       "osn_api",
+      "billing_api",
       "osn_social",
       "musubi_landing",
       "zap_api",

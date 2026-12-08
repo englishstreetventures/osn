@@ -27,6 +27,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   ZAP_API_ARC_KEY_ID: UNSET_ON_PRODUCTION_TOO,
   ZAP_API_ARC_PRIVATE_KEY: UNSET_ON_PRODUCTION_TOO,
   ZAP_ENV: "OSN_ENV marks the tier instead; zap-api reads ZAP_ENV first and OSN_ENV after it",
+  ZAP_DELETION_REPLAY_SECRET:
+    "the operator replays production's deletion records alone: unset, the replay route answers 501 (routes/deletionReplay.ts); put by hand for a dev drill",
 };
 
 interface WranglerConfig {

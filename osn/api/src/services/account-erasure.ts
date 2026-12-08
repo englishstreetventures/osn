@@ -167,7 +167,35 @@ interface RequestErasureInput {
    * every app, which erases their data soonest; `choices` is then empty.
    */
   readonly deleteEverything?: boolean;
+  /**
+   * A request accepted before a database restore, scheduled again from its
+   * deletion record (`services/deletion-replay.ts`): the job keeps the
+   * record's job id, its window ends when the record says, and every row the
+   * soft delete stamps carries the second the request was accepted, so a
+   * later cancel puts back what this one closed. Absent, the request is new.
+   */
+  readonly replay?: {
+    readonly jobId: string;
+    /** When the request was accepted, in unix milliseconds. */
+    readonly at: number;
+    /** When its window ends, in unix seconds. */
+    readonly hardDeleteAt: number;
+    /** The replay's restore point, unix milliseconds: the job's `replay_since`. */
+    readonly since: number;
+    /** Writes the job held: no sweep purges it until the operator releases it. */
+    readonly hold: boolean;
+  };
 }
+
+/** A random key naming one job's replay hold: 32 hex characters, names no one. */
+export const newReplayHoldKey = (): string => crypto.randomUUID().replace(/-/g, "");
+
+/**
+ * The job carries no replay hold: the deletion sweeps read and claim only
+ * such jobs, so a job a replay after a database restore held waits for the
+ * operator's release (`services/deletion-replay.ts`).
+ */
+const notHeld = (): SQL => isNull(deletionJobs.replayHold);
 
 /** The job a soft delete is about to write, for the record written ahead of it. */
 export interface ErasureJobAhead {
@@ -303,9 +331,10 @@ export const requestErasure = <E = never>(
       choices,
       deleteEverything = false,
       beforeWrite = () => Effect.void,
+      replay,
     } = input;
     const { db } = yield* Db;
-    const nowMs = Date.now();
+    const nowMs = replay?.at ?? Date.now();
     const now = Math.floor(nowMs / 1_000);
 
     // One read: the account (none means it does not exist), its job if any,
@@ -347,8 +376,8 @@ export const requestErasure = <E = never>(
     // no hold.
     const held = rows.flatMap((row) => (row.handle === null ? [] : [heldHandleDigest(row.handle)]));
 
-    const hardDeleteAt = now + ACCOUNT_DELETION_GRACE_SECONDS;
-    const jobId = newJobId();
+    const hardDeleteAt = replay?.hardDeleteAt ?? now + ACCOUNT_DELETION_GRACE_SECONDS;
+    const jobId = replay?.jobId ?? newJobId();
     yield* beforeWrite({ jobId, at: nowMs, hardDeleteAt });
     // A deletion of everything stores no answers: the apps and the hard
     // delete each apply their soonest-erasing rule instead. The database
@@ -394,6 +423,11 @@ export const requestErasure = <E = never>(
             choices: bound(storedChoices, deletionJobs.choices),
             jobId: bound(jobId, deletionJobs.jobId),
             deleteEverything: bound(deleteEverything, deletionJobs.deleteEverything),
+            // A request scheduled again by a replay after a restore carries
+            // the replay's restore point, and a hold when it is to wait for
+            // the operator; a new request carries neither.
+            replayHold: bound(replay?.hold ? newReplayHoldKey() : null, deletionJobs.replayHold),
+            replaySince: bound(replay?.since ?? null, deletionJobs.replaySince),
           })
           .from(accounts)
           .where(eq(accounts.id, accountId)),
@@ -571,6 +605,14 @@ export const cancelErasure = <E = never>(
     readonly jobId: string | null;
     readonly at: number;
   }) => Effect.Effect<void, E> = () => Effect.void,
+  /**
+   * A withdrawal accepted before a database restore, applied again from its
+   * deletion record (`services/deletion-replay.ts`): cancels only the job it
+   * names (`jobId` null: a job written before jobs had an id), and only if
+   * that job's window was open at `asOf`, the unix milliseconds the
+   * withdrawal was accepted. The purge guard holds as for any cancel.
+   */
+  only?: { readonly jobId: string | null; readonly asOf: number },
 ): Effect.Effect<{ cancelled: boolean }, AccountErasureDbError | E, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -580,8 +622,9 @@ export const cancelErasure = <E = never>(
       catch: (cause) => new AccountErasureDbError({ cause }),
     });
     if (!existing[0]) return { cancelled: false };
+    if (only !== undefined && existing[0].jobId !== only.jobId) return { cancelled: false };
 
-    const nowMs = Date.now();
+    const nowMs = only?.asOf ?? Date.now();
     const now = Math.floor(nowMs / 1_000);
 
     // Cancellation is only honoured INSIDE the grace window and before any
@@ -1202,8 +1245,9 @@ const stampFanOutFailure = (accountId: string, nowSec: number): Effect.Effect<vo
 /**
  * Marks the account's purge as begun, before a sweep purges anything, and
  * answers whether the sweep may go on: true when this call wrote the mark —
- * the job still exists, no other sweep has marked it, and its grace window
- * has passed by `nowSec`. A cancel that comes after is refused; one that came
+ * the job still exists, no other sweep has marked it, its grace window has
+ * passed by `nowSec`, and it carries no replay hold (a sweep that read the job
+ * before the hold was written claims nothing). A cancel that comes after is refused; one that came
  * before has removed the job, and this answers false.
  *
  * For the hard delete (`appsDone`), the mark is written only while every
@@ -1239,6 +1283,7 @@ const claimPurge = (
               eq(deletionJobs.accountId, accountId),
               isNull(deletionJobs.purgeStartedAt),
               lte(deletionJobs.hardDeleteAt, nowSec),
+              notHeld(),
               appsDone ? allAppsDone() : undefined,
             ),
           ),
@@ -1684,7 +1729,7 @@ export const runHardDeleteSweep = (
           })
           .from(deletionJobs)
           .innerJoin(accounts, eq(accounts.id, deletionJobs.accountId))
-          .where(and(lte(deletionJobs.hardDeleteAt, nowSec), allAppsDone()))
+          .where(and(lte(deletionJobs.hardDeleteAt, nowSec), allAppsDone(), notHeld()))
           .orderBy(
             sql`${deletionJobs.hardDeleteFailedAt} ASC NULLS FIRST`,
             asc(deletionJobs.hardDeleteAt),
@@ -2007,7 +2052,9 @@ const FANOUT_OVERDUE_SECONDS = 86_400;
 /**
  * Records, for each app, how long ago its oldest unfinished job became due
  * (0 when it has none), and logs an app whose oldest is more than a day old.
- * One read over every due job.
+ * A job a replay after a database restore holds is left out of the ages, and
+ * counted: while any due job is held, every run logs how many, until the
+ * operator releases them. One read over every due job.
  */
 const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasureDbError, Db> =>
   Effect.gen(function* () {
@@ -2015,21 +2062,26 @@ const recordOldestPending = (nowSec: number): Effect.Effect<void, AccountErasure
     const rows = yield* Effect.tryPromise({
       try: () =>
         db
-          .select(
-            Object.fromEntries(
+          .select({
+            ...Object.fromEntries(
               DELETION_APPS.map((entry) => [
                 entry.app,
                 sql<
                   number | null
-                >`min(CASE WHEN ${markPending(entry.done)} THEN ${deletionJobs.hardDeleteAt} END)`,
+                >`min(CASE WHEN ${markPending(entry.done)} AND ${notHeld()} THEN ${deletionJobs.hardDeleteAt} END)`,
               ]),
             ),
-          )
+            held: sql<number>`count(${deletionJobs.replayHold})`,
+          })
           .from(deletionJobs)
           .where(lte(deletionJobs.hardDeleteAt, nowSec)),
       catch: (cause) => new AccountErasureDbError({ cause }),
     });
-    const oldest = rows[0] ?? {};
+    const held = Number(rows[0]?.held ?? 0);
+    if (held > 0) {
+      yield* Effect.logWarning("account.deletion jobs held after a restore", { held });
+    }
+    const oldest: Readonly<Record<string, number | null>> = rows[0] ?? {};
     for (const entry of DELETION_APPS) {
       const due = oldest[entry.app];
       const age = typeof due === "number" ? Math.max(0, nowSec - due) : 0;
@@ -2087,7 +2139,7 @@ export const runFanOutRetrySweep = (opts: {
                 profileIds: sql<string>`(SELECT json_group_array(p.id) FROM users p WHERE p.account_id = ${sql`${deletionJobs.accountId}`})`,
               })
               .from(deletionJobs)
-              .where(and(lte(deletionJobs.hardDeleteAt, nowSec), someAppPending()))
+              .where(and(lte(deletionJobs.hardDeleteAt, nowSec), someAppPending(), notHeld()))
               .orderBy(
                 sql`${deletionJobs.fanoutFailedAt} ASC NULLS FIRST`,
                 asc(deletionJobs.hardDeleteAt),

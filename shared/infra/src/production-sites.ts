@@ -102,6 +102,8 @@ export const PRODUCTION_ADOPTIONS: readonly string[] = [
   "osn-api-production",
   "osn-db-prod",
   "osn-deletion-records",
+  "billing-api-production",
+  "billing-db-prod",
   // cire
   "cire-api-production",
   "cire-invites",
@@ -125,8 +127,8 @@ export const PRODUCTION_ADOPTIONS: readonly string[] = [
 export const PRODUCTION_HOSTS = {
   musubiSocial: "musubi.social",
   osnApi: "id.musubi.social",
-  // The billing Worker's host on production, where no stack declares it:
-  // wiki/musubi/billing-api.md §Production holds the steps.
+  // The billing Worker's custom domain: Stripe's production webhook endpoint
+  // is `https://billing.musubi.social/webhook`.
   billingApi: "billing.musubi.social",
   musubiLanding: "www.musubi.social",
   cireLanding: "cireweddings.com",
@@ -159,12 +161,13 @@ export const SITE_BUILDS: PerSite<SiteBuild> = {
 };
 
 /** Every API Worker a production stack deploys, by its key in scripts/deploy-surfaces.ts. */
-export type ApiSurface = "cire_api" | "cire_invites" | "osn_api" | "zap_api";
+export type ApiSurface = "cire_api" | "cire_invites" | "osn_api" | "billing_api" | "zap_api";
 
 export const API_SURFACES: readonly ApiSurface[] = [
   "cire_api",
   "cire_invites",
   "osn_api",
+  "billing_api",
   "zap_api",
 ];
 
@@ -173,6 +176,7 @@ export const API_HOST_KEYS = {
   cire_api: "cireApi",
   cire_invites: "cireInvites",
   osn_api: "osnApi",
+  billing_api: "billingApi",
   zap_api: "zapApi",
 } as const satisfies Readonly<Record<ApiSurface, keyof typeof PRODUCTION_HOSTS>>;
 
