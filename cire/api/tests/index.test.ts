@@ -1163,7 +1163,7 @@ describe("D1 session routing at the entry points", () => {
     expect(sweep).toHaveLength(1);
   }, 30_000);
 
-  it("gives the wedding purge a session of its own, and skips it alone while sweep/stop stands", async () => {
+  it("gives the wedding purge a session of its own, and skips it alone while sweep/stop stands or a deployed tier binds no bucket", async () => {
     const purgeQueries = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
       probe.sessionQueries.filter((queries) => queries.some((q) => /deleted_at" <= \?/.test(q)));
     const { probe, opened } = await runCron();
@@ -1186,6 +1186,17 @@ describe("D1 session routing at the entry points", () => {
     expect(stopped!.opened).toContain("cire.retention.sweepExpiredGuestData");
     expect(purgeQueries(stopped!.probe)).toHaveLength(0);
     expect(logs).toMatch(/WARN[^\n]*deletion sweeps stopped\n\{"age_days":0\}/);
+
+    let unbound: Awaited<ReturnType<typeof runCron>> | undefined;
+    const unboundLogs = await captureLogs(async () => {
+      unbound = await runCron({ DELETION_RECORDS: undefined });
+    });
+    expect(unbound!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
+    expect(unbound!.opened).toContain("cire.retention.sweepExpiredGuestData");
+    expect(purgeQueries(unbound!.probe)).toHaveLength(0);
+    expect(unboundLogs).toMatch(
+      /ERROR[^\n]*deletion sweep stop unreadable; the wedding purge waits/,
+    );
   }, 30_000);
 
   it("gives the cire-sheets reconciliation a session of its own: a live sample read first, then one lookup", async () => {
