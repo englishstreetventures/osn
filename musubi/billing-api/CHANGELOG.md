@@ -1,5 +1,13 @@
 # @musubi/billing-api
 
+## 0.1.3
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @shared/db-utils@0.14.0
+  - @shared/billing@0.2.3
+
 ## 0.1.2
 
 ### Patch Changes

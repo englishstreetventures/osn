@@ -391,7 +391,6 @@
           "osn/api/tests/d1/waituntil.test.ts": 1,
           "osn/auth-ui/tests/turnstile-theme.test.tsx": 2,
           "shared/billing/tests/billing/access.test.ts": 1,
-          "shared/db-utils/tests/deletion-records.test.ts": 1,
           "shared/observability/tests/plugin.test.ts": 1,
           "shared/observability/tests/wrangler/workers-observability.e2e.ts": 1,
           "shared/ui/tests/button-busy-preload-no-idle.browser.test.tsx": 1,

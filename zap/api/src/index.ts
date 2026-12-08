@@ -33,6 +33,12 @@ export interface Env {
    */
   DELETION_RECORDS?: R2Bucket;
   /**
+   * The bearer of the operator's replay of the deletion records after a
+   * restore (`routes/deletionReplay.ts`), read from `process.env` per request.
+   * Optional, production only; unset or under 32 characters ⇒ 501.
+   */
+  ZAP_DELETION_REPLAY_SECRET?: string;
+  /**
    * JWKS endpoint of the OSN issuer that signs access tokens (W1/W2 — ES256
    * verification). Required in deployed envs so the Worker verifies Bearer
    * tokens against the real OSN key set; an unset URL would otherwise leave
@@ -125,6 +131,7 @@ function buildApp(env: Env): App {
     deletionRecords: env.DELETION_RECORDS
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
+    deletionRecordBucket: env.DELETION_RECORDS ?? null,
   });
 }
 
