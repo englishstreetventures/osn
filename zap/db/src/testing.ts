@@ -11,21 +11,9 @@ import {
 
 import * as schema from "./schema";
 
-/**
- * Build CREATE TABLE + CREATE INDEX statements for the live Zap Drizzle schema,
- * in foreign-key-respecting order. Tests run these against a fresh in-memory
- * SQLite (bun:sqlite) or a Miniflare-backed D1 so that adding a column is a
- * one-file change in `src/schema/` rather than a hand-rolled DDL block.
- *
- * Mirrors `@pulse/db/testing` — keep the two in sync if the emitter is extended.
- */
 let cachedSchemaSql: string[] | undefined;
 
 export function createSchemaSql(): string[] {
-  // The Drizzle schema is a static module-level import, so the emitted DDL is
-  // constant for the process lifetime. Reflecting it per test DB made ~24% of
-  // setup pure recomputation, scaling with both test count and schema size.
-  // Frozen: the array is shared by every caller, so a stray mutation must be loud.
   return (cachedSchemaSql ??= Object.freeze(buildSchemaSql()) as string[]);
 }
 
@@ -46,12 +34,6 @@ function buildSchemaSql(): string[] {
 
 /** Apply the full Zap schema to an in-memory bun:sqlite handle. */
 export function applySchema(sqlite: Database): void {
-  // SQLite defaults `foreign_keys` to OFF. D1 enforces them, so without this a
-  // test database accepts writes production rejects — a statement that orphans
-  // a row, or deletes a parent before its children, passes the whole suite and
-  // fails on deploy with `FOREIGN KEY constraint failed`. Applied here rather
-  // than at each call site so every test database built from the live schema
-  // agrees with production about what is a legal write.
   sqlite.run("PRAGMA foreign_keys = ON");
   for (const stmt of createSchemaSql()) sqlite.run(stmt);
 }
@@ -75,7 +57,6 @@ function topoSortByForeignKey(tables: SQLiteTable[]): SQLiteTable[] {
   return sorted;
 }
 
-/** Stateless with respect to a single `sqlToQuery` call — one instance is enough. */
 const DIALECT = new SQLiteDialect();
 
 function emitCreateTable(table: SQLiteTable): string {
@@ -110,10 +91,6 @@ function emitColumn(col: AnySQLiteColumn): string {
   const parts = [`"${col.name}"`, col.getSQLType()];
   if (col.primary) parts.push("PRIMARY KEY");
   if (col.notNull) parts.push("NOT NULL");
-  // Column-level `.unique()` lands on `col.isUnique`, not in the table config's
-  // `uniqueConstraints` (table-level only). Zap's schema currently uses
-  // `uniqueIndex()`/table-level `unique()` throughout, so this is latent here —
-  // keep it so a future column-level `.unique()` isn't silently dropped.
   if (col.isUnique) parts.push("UNIQUE");
   if (col.hasDefault && col.default !== undefined) {
     parts.push(`DEFAULT ${formatDefault(col, col.default)}`);
@@ -156,9 +133,6 @@ function emitCreateIndex(idx: IndexLike, table: SQLiteTable): string {
       return `"${colName}"`;
     })
     .join(", ");
-  // Partial indexes: without the WHERE clause a partial index silently becomes
-  // a full one. Latent here (no `.where()` in this schema yet) — kept in step
-  // with @osn/db/testing so a future partial index isn't silently widened.
   const where = cfg.where ? ` WHERE ${DIALECT.sqlToQuery(cfg.where).sql}` : "";
   return `CREATE ${cfg.unique ? "UNIQUE " : ""}INDEX "${cfg.name}" ON "${tableName}" (${cols})${where};`;
 }

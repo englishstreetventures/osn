@@ -6,23 +6,6 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * Musubi's sign-in and create-account dialogs, `AuthDialogs` with the real
- * `@osn/auth-ui` views inside, in a real browser at a phone's widths and a
- * desktop's, light and dark.
- *
- * Each dialog has one layout (`osn/auth-ui/DESIGN.md` §4, `DESIGN.md`
- * §Responsive layout, Dialogs): the title alone in the header, centred; the
- * step's body; then a footer whose Cancel, `secondary`, comes first, beside
- * the step's one action, both `sm`, 40px tall below `md` and 32px from it.
- * It opens with focus on the dialog itself. Where the title sits, which
- * variant paints Cancel and whether the pair fits a 320px sheet are computed
- * style and layout, which happy-dom cannot see.
- *
- * Each case writes a shot under the gitignored `e2e-artifacts/musubi-dialogs/`.
- */
-
-// Every call the views make waits for ever, so each holds its first step.
 vi.mock("../../src/lib/authClients", () => {
   const wait = () => new Promise<never>(() => {});
   return {
@@ -36,10 +19,8 @@ const never = () => new Promise<never>(() => {});
 
 import { AuthDialogs } from "../../src/components/AuthDialogs";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/musubi-dialogs";
 
-/** Signed out, as anyone who opens these dialogs is. */
 function signedOut() {
   const resource = <T,>(value: T) =>
     Object.assign(() => value, {
@@ -58,7 +39,6 @@ function signedOut() {
   };
 }
 
-/** One of the two dialogs open, with a `secondary` `sm` probe outside it. */
 async function openDialog(which: "signIn" | "register", width: number, theme: string) {
   document.documentElement.classList.toggle("dark", theme === "dark");
   await page.viewport(width, width < 768 ? 844 : 900);
@@ -82,12 +62,6 @@ async function openDialog(which: "signIn" | "register", width: number, theme: st
   return sheet;
 }
 
-/**
- * Waits for every animation that ends: the card's entry fade or, below `md`,
- * the sheet's rise over `--ui-dur-slow`, and its scrim's. A read of where the
- * sheet sits must wait for it, since below `md` it starts its own height below
- * the bottom edge.
- */
 async function settle() {
   const ending = document
     .getAnimations()
@@ -95,7 +69,6 @@ async function settle() {
   await Promise.all(ending.map((a) => a.finished.catch(() => {})));
 }
 
-/** A button's paint, to compare one variant with another. */
 function look(element: Element) {
   const style = getComputedStyle(element);
   return {
@@ -105,18 +78,11 @@ function look(element: Element) {
   };
 }
 
-/** The names of the buttons in the footer the dialog's Cancel sits in, in order. */
 function footerRow(sheet: HTMLElement): string[] {
   const cancel = within(sheet).getByRole("button", { name: "Cancel" });
   return [...cancel.parentElement!.querySelectorAll("button")].map((b) => b.textContent ?? "");
 }
 
-/**
- * The dialog's layout, checked against `DESIGN.md`: the header holds the
- * title alone, centred in the sheet; the footer's Cancel `secondary`, every
- * footer button inside the sheet's 16px padding at the height the width calls
- * for, on one row; nothing scrolls sideways.
- */
 function expectLayout(sheet: HTMLElement, width: number) {
   const title = within(sheet).getByRole("heading", { level: 2 });
   const header = title.parentElement!;
@@ -135,7 +101,6 @@ function expectLayout(sheet: HTMLElement, width: number) {
   for (const button of row) {
     const rect = button.getBoundingClientRect();
     expect(rect.height).toBeCloseTo(tall, 0);
-    // One line: the pair shares a row.
     expect(rect.top).toBeCloseTo(row[0]!.getBoundingClientRect().top, 0);
     expect(rect.right).toBeLessThanOrEqual(box.right - 16 + 0.5);
     expect(button.scrollWidth).toBeLessThanOrEqual(button.clientWidth);
@@ -143,7 +108,6 @@ function expectLayout(sheet: HTMLElement, width: number) {
   expect(sheet.scrollWidth).toBeLessThanOrEqual(sheet.clientWidth);
 }
 
-/** The box the words of `element` take, line boxes and all, not the element's. */
 function textBox(element: Element): DOMRect {
   const range = document.createRange();
   range.selectNodeContents(element);
@@ -166,7 +130,6 @@ describe("the sign-in dialog", () => {
         const sheet = await openDialog("signIn", width, theme);
         expect(footerRow(sheet)).toEqual(["Cancel", "Continue"]);
         expectLayout(sheet, width);
-        // "Lost your passkey?" is the body's, centred under the field.
         const link = within(sheet).getByRole("button", { name: "Lost your passkey?" });
         const field = within(sheet).getByLabelText("Email or @handle");
         const linkBox = link.getBoundingClientRect();
@@ -193,7 +156,6 @@ describe("the sign-in dialog", () => {
     const renamed = await waitFor(() =>
       screen.getByRole("dialog", { name: "Recover your account" }),
     );
-    // The emailed link is the chooser's action (the owner's D22).
     expect(footerRow(renamed)).toEqual(["Cancel", "Email me a link"]);
     expectLayout(renamed, 320);
     await page.screenshot({ path: `${SHOTS}/recovery-chooser-320-light.png` });
@@ -208,8 +170,6 @@ describe("the create-account dialog", () => {
         const sheet = await openDialog("register", width, theme);
         expect(footerRow(sheet)).toEqual(["Cancel", "Send verification link"]);
         expectLayout(sheet, width);
-        // The body's column, 16px in from each edge: `CheckEmailView`'s layout
-        // test copies it, and this is what holds the copy to the real one.
         const column = within(sheet).getByLabelText("Email").getBoundingClientRect().width;
         expect(column).toBeCloseTo(sheet.clientWidth - 32, 0);
         await page.screenshot({ path: `${SHOTS}/create-account-${width}-${theme}.png` });
@@ -223,11 +183,6 @@ describe("the create-account dialog", () => {
   });
 });
 
-/**
- * How far the focus mark of `element` reaches above its box: its outline's
- * width and offset, or the widest spread among its box shadows, a ring and its
- * offset drawn as two.
- */
 function focusReach(element: Element): number {
   const style = getComputedStyle(element);
   const outline =
@@ -240,14 +195,6 @@ function focusReach(element: Element): number {
   return Math.max(outline, 0, ...spreads);
 }
 
-/**
- * On a phone short enough that the create-account sheet is taller than its 85%
- * cap, the sheet scrolls under its title (`DESIGN.md` §Responsive layout,
- * Dialogs): the title row stays at the top with no line under it, and once the
- * body has passed under it a 16px fade from Musubi's own sheet colour, `--card`,
- * sits there instead, in light and dark. 480px tall: the sheet is 454px at
- * 390px wide, over a 408px cap.
- */
 describe("the create-account dialog on a short phone", () => {
   for (const theme of THEMES) {
     it(`scrolls under its title, with a fade in the sheet's colour (${theme})`, async () => {
@@ -280,13 +227,11 @@ describe("the create-account dialog on a short phone", () => {
     await settle();
     const header = within(sheet).getByRole("heading", { level: 2 }).parentElement!;
     const email = within(sheet).getByLabelText("Email");
-    // The control after Email in the tab order.
     const tabbable = [...sheet.querySelectorAll<HTMLElement>("input, button, a[href]")].filter(
       (el) =>
         el.tabIndex >= 0 && !el.hasAttribute("disabled") && !el.hasAttribute("data-focus-trap"),
     );
     const next = tabbable[tabbable.indexOf(email) + 1]!;
-    // Scroll until the Email field sits half under the title row, then Shift+Tab to it.
     sheet.scrollTop +=
       email.getBoundingClientRect().top -
       header.getBoundingClientRect().bottom +
@@ -297,12 +242,10 @@ describe("the create-account dialog on a short phone", () => {
     await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
     expect(document.activeElement).toBe(email);
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    // Musubi's own focus mark on the field, read from the page.
     const reach = focusReach(email);
     expect(reach).toBeGreaterThan(0);
     const clear = header.getBoundingClientRect().bottom + 16 - 0.5;
     expect(email.getBoundingClientRect().top - reach).toBeGreaterThanOrEqual(clear);
-    // Its label row, "Email" and the i beside it, clear of the fade too.
     const label = within(sheet).getByText("Email", { exact: true });
     expect(label.getBoundingClientRect().top).toBeGreaterThanOrEqual(clear);
     await page.screenshot({ path: `${SHOTS}/create-account-short-focus-back.png` });

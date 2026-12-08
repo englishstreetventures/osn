@@ -17,9 +17,6 @@ import { setShowCreateForm } from "../lib/createEventSignal";
 import { displayNameOf, initialOf, safeAvatarUrl } from "../lib/utils";
 
 export function Header() {
-  // Pulse is a relying party: the passkey lives on `musubi.social`, so there
-  // is no ceremony to run here and no sign-in dialog. `signIn()` is a
-  // full-page trip to the issuer and back through Pulse's own API.
   const { session, signIn, logout } = useAuth();
   const navigate = useNavigate();
 
@@ -30,28 +27,19 @@ export function Header() {
 
   return (
     <header class="flex w-full items-center justify-between px-6 py-4">
-      {/* Left: logo */}
       <A href="/" class="text-foreground text-xl font-bold tracking-tight select-none">
         Pulse
       </A>
 
-      {/* Right: actions */}
       <div class="flex items-center gap-3">
         <Show
           when={session()}
-          // No `returnTo`: the default is the current URL, and the API
-          // re-validates it against its own allowlist.
           fallback={
             <Button size="sm" onClick={() => signIn()}>
               Continue with musubi
             </Button>
           }
         >
-          {/* Expanding "+" → "Create new event" pill.
-              Pure CSS transition on max-width. Inline style for the collapsed
-              max-width so the transition target is explicit. All properties
-              used (max-width, overflow, transition, opacity) have baseline
-              browser support across all evergreen browsers. */}
           <button
             type="button"
             onClick={() => setShowCreateForm((v) => !v)}
@@ -81,7 +69,6 @@ export function Header() {
             </span>
           </button>
 
-          {/* Avatar dropdown */}
           <DropdownMenu>
             <DropdownMenuTrigger treatment="pill">
               <Avatar class="h-9 w-9">

@@ -26,9 +26,6 @@ export function CalendarEventCard(props: { entry: CalendarEntry; onChanged: () =
   const event = () => props.entry.event;
   const [submitting, setSubmitting] = createSignal(false);
 
-  // No signed-in check here: the calendar page itself only renders for a
-  // signed-in viewer, and the RSVP call carries the session cookie. A stale
-  // session surfaces as the expiry message `upsertMyRsvp` already returns.
   async function confirm(status: "going" | "not_going") {
     setSubmitting(true);
     try {
@@ -103,7 +100,6 @@ export function CalendarEventCard(props: { entry: CalendarEntry; onChanged: () =
         </div>
       </A>
 
-      {/* Reminder strip — only for unconfirmed "maybe" RSVPs. */}
       <Show when={props.entry.myStatus === "maybe"}>
         <div class="border-border bg-secondary/30 flex flex-wrap items-center gap-2 border-t px-4 py-2.5">
           <span class="text-muted-foreground text-ui-sm mr-auto">Can you make it?</span>

@@ -17,12 +17,6 @@ import {
   WEBHOOK_SECRET,
 } from "../support/stripe";
 
-/**
- * The Worker's webhook and `check` on real D1 semantics (workerd through
- * Miniflare), on a database built from the package's own migrations. One
- * database for the file, emptied before each case.
- */
-
 const RETURN_ORIGIN = "https://vendor.cire.example.test";
 const REF = customerRef("https://id.musubi.example.test", "org_vendor");
 const DAY_S = 24 * 60 * 60;
@@ -49,10 +43,6 @@ async function worker() {
   return { db, stripe, deps, app };
 }
 
-/**
- * Checkout for REF, then the subscription Stripe would hold once the buyer
- * paid: the completion event's body, and the period's end in epoch seconds.
- */
 async function subscribed(stripe: ReturnType<typeof scriptedStripe>, deps: ServiceDeps) {
   const opened = await checkout(deps, {
     ref: REF,
@@ -100,7 +90,6 @@ describe("webhook on D1", () => {
       allowed: true,
       reason: "subscription",
       status: "active",
-      // The period's end and the policy's 48-hour leeway, in epoch milliseconds.
       until: (periodEnd + 48 * 3600) * 1000,
     });
   });

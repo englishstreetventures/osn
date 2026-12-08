@@ -24,7 +24,6 @@ export function Sidebar() {
   const { session, profiles, activeProfileId } = useAuth();
   const dialogs = useShellDialogs();
 
-  // Claims are read for display only; no request carries this token.
   const claims = createMemo(() => getTokenClaims(session()?.accessToken ?? null));
   const activeProfile = createMemo(
     () => profiles()?.find((p) => p.id === activeProfileId()) ?? null,
@@ -34,13 +33,10 @@ export function Sidebar() {
     <RailAside>
       <RailHead toggle={<ThemeToggle />} />
 
-      {/* Search — signed-in only; the endpoint needs a session, and an
-            input that can only fail is worse than no input. */}
       <Show when={session()}>
         <GlobalSearch />
       </Show>
 
-      {/* Navigation */}
       <nav class="flex flex-1 flex-col gap-0.5 px-3 pt-5">
         <For each={DESKTOP_NAV_ITEMS}>
           {(item) => (
@@ -66,13 +62,10 @@ export function Sidebar() {
         </For>
       </nav>
 
-      {/* User section */}
       <div class="border-border border-t px-3 py-3">
         <Show
           when={session()}
           fallback={
-            // Invisible until the dialogs they open have loaded: they hold
-            // their place, and never offer a dialog that cannot open.
             <div class={clsx("flex flex-col gap-1.5", !dialogs.ready() && "invisible")}>
               <Button
                 size="sm"
@@ -108,8 +101,6 @@ export function Sidebar() {
             </div>
           </AccountMenu>
         </Show>
-        {/* The legal pages, under the account, signed in or out. Not a `nav`:
-            the rail's one `nav` is the app's own pages. */}
         <div class="mt-2 flex justify-center">
           <A href="/terms" class={buttonVariants({ variant: "link", size: "sm" })}>
             Terms

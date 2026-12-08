@@ -72,9 +72,6 @@ describe("venue routes", () => {
   });
 
   it("GET /venues/:org/:venue returns the venue when it exists", async () => {
-    // Seed via direct DB access on the layer's underlying drizzle instance.
-    // We use `app.handle` for the venue read so that the same Db Tag
-    // resolves on both sides.
     const { Layer, Effect: E } = await import("effect");
     const { Db } = await import("@pulse/db/service");
     const program = E.gen(function* () {
@@ -224,8 +221,6 @@ describe("venue routes", () => {
     expect(body.slots.map((s) => s.artistName)).toEqual(["Opener", "Headliner"]);
   });
 
-  // --- Anonymous surface returns the public allowlist only ---
-
   it("GET /venues/:org/:venue/events omits organiser-internal fields", async () => {
     const { Effect: E } = await import("effect");
     const { Db } = await import("@pulse/db/service");
@@ -281,8 +276,6 @@ describe("venue routes", () => {
       expect(event, `field "${leaked}" must not leak`).not.toHaveProperty(leaked);
     }
   });
-
-  // --- Scope/limit query params at the HTTP layer ---
 
   describe("events query params", () => {
     async function seedProgramme() {
@@ -390,8 +383,6 @@ describe("venue routes", () => {
     });
   });
 
-  // --- Lineup visibility / containment gate ---
-
   describe("lineup access gate", () => {
     async function seedLineupFixtures() {
       const { Effect: E } = await import("effect");
@@ -482,8 +473,6 @@ describe("venue routes", () => {
       expect(res.status).toBe(404);
     });
 
-    // The fixtures give the private event slots and this one none, so the
-    // lineup read must filter on the event asked for.
     it("returns 200 + [] for a public event with no programmed slots", async () => {
       await seedLineupFixtures();
       const res = await get(app, "/venues/org-one/the-spot/events/evt_bare/lineup");
@@ -498,8 +487,6 @@ describe("venue routes", () => {
       expect(res.status).toBe(404);
     });
   });
-
-  // --- Per-IP rate limit on the /venues group ---
 
   it("returns 429 once the per-IP rate limit is exhausted", async () => {
     const layer = createTestLayer();

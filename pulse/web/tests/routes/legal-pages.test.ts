@@ -3,22 +3,14 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * The same hole that opened on the cire guest pages, closed where it is most
- * likely to reopen: a legal page that hardcodes a contact address instead of
- * taking it from the shared module drifts silently, and the only symptom is a
- * reader emailing an address nobody reads.
- */
 const routes = {
   "privacy.tsx": { names: "privacyEmail", not: "supportEmail" },
   "terms.tsx": { names: "supportEmail", not: "privacyEmail" },
 } as const;
 const dir = join(import.meta.dirname, "..", "..", "src", "routes");
 
-/** Any literal address in the body. The real one arrives via LEGAL_ENTITY. */
 const LITERAL_EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/;
 
-/** The rendered JSX alone: the header comment is for maintainers. */
 function body(source: string): string {
   return source.slice(source.indexOf("export default")).replace(/\s+/g, " ");
 }
@@ -33,7 +25,6 @@ describe.each(Object.entries(routes))("%s", (route, mailbox) => {
   });
 
   it("hardcodes no email address", () => {
-    // Strip the mailto template that renders the mailbox itself.
     expect(source.replaceAll(`\${LEGAL_ENTITY.${mailbox.names}}`, "")).not.toMatch(LITERAL_EMAIL);
   });
 
@@ -41,7 +32,6 @@ describe.each(Object.entries(routes))("%s", (route, mailbox) => {
     expect(source).not.toContain("shared/legal/src/index.ts");
   });
 
-  /** The account a reader signs in with is a Musubi account. */
   it("does not call the reader's account an OSN account", () => {
     expect(body(source)).not.toMatch(/\bOSN\b/);
   });
@@ -61,13 +51,6 @@ describe("terms.tsx", () => {
     expect(text).not.toMatch(/accepted when you created/);
   });
 
-  /**
-   * Pulse's readers sign in with a Musubi account, and the operator's
-   * change-notice run emails every Musubi account's address
-   * (`wiki/osn/change-notices.md`). The page shows nothing of a change but the
-   * date, so the terms say their date changes and that a change that matters
-   * is emailed to the Musubi account before it takes effect.
-   */
   it("says its date changes and a change that matters is emailed", () => {
     const changes = text.slice(
       text.indexOf("<h2>Changes</h2>"),
@@ -84,32 +67,15 @@ describe("terms.tsx", () => {
 describe("privacy.tsx", () => {
   const source = readFileSync(join(dir, "privacy.tsx"), "utf8");
 
-  /**
-   * Both fire from the browser, so both are disclosures the reader is owed.
-   * The notice claimed the map was the only third-party content; Photon had
-   * been sending keystrokes to Komoot the whole time.
-   */
   it("names the third parties the browser contacts directly", () => {
     expect(source).toContain("OpenStreetMap");
     expect(source).toContain("Komoot");
   });
 
-  /**
-   * `wiki/compliance/data-map.md` asks for an explicit consent banner on RSVPs
-   * to sensitive-category events. It does not exist yet, and the notice must not
-   * claim it does. Delete this test when the ask ships — and change the copy.
-   */
   it("does not claim a consent ask that pulse has not built", () => {
     expect(source).not.toMatch(/ask before recording it/i);
   });
 
-  /**
-   * An OSN account deletion reaches Pulse at the end of its 7 days
-   * (`pulse/api/src/services/accountErasure.ts`, `purgeAccount`): the person's
-   * RSVPs, close friends, messages and Pulse profile go; each upcoming event
-   * they host is cancelled and kept 14 days for its guests, or deleted then if
-   * they answered delete; past events they hosted go.
-   */
   it("says what deleting the Musubi account does to Pulse data", () => {
     const text = source.replace(/\s+/g, " ");
     expect(text).toMatch(/If you delete your Musubi account/);

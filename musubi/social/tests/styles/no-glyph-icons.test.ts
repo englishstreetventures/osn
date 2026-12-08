@@ -3,27 +3,11 @@ import { join, relative } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * Every icon in the app is an inline SVG (`DESIGN.md` §Icons), never a font
- * glyph: a "✕" or "›" takes the font's shape, size and baseline, which differ
- * from face to face and from the 14px and 20px icon boxes the app draws, and
- * a screen reader may read its Unicode name. So the source is read for a
- * symbol a glyph icon would be, outside comments:
- *
- * - an HTML character reference for one (`&#10005;`, `&times;`, `&rsaquo;`);
- * - a character from the blocks glyph icons come from: × and the angle
- *   quotes, the arrows, the technical symbols, and the geometric shapes,
- *   symbols and dingbats (U+25A0 to U+27BF).
- *
- * Words keep their punctuation: "…", "·" and "—" are not in these blocks.
- */
-
 const SRC = new URL("../../src/", import.meta.url).pathname;
 
 const GLYPH =
   /&#x?[0-9a-f]+;|&(?:times|check|cross|rarr|larr|uarr|darr|rsaquo|lsaquo|raquo|laquo);|[×«»‹›←-⇿⌀-⏿■-➿]/i;
 
-/** The source with its comments blanked, line breaks kept so line numbers hold. */
 function withoutComments(source: string): string {
   return source
     .replace(/\/\*[\s\S]*?\*\//g, (block) => block.replace(/[^\n]/g, " "))

@@ -19,12 +19,6 @@ const ROLE_LABEL = {
   guest: "Guest",
 } satisfies Record<LineupRole, string>;
 
-/**
- * Format an ISO timestamp as "HH:MM" in the venue's local timezone.
- * Slot timestamps may cross midnight, so we deliberately render the
- * wall-clock time only — the date band on the parent component sets
- * the night's calendar context.
- */
 function formatSlotTime(iso: string, timezone: string): string {
   return new Date(iso).toLocaleTimeString(undefined, {
     timeZone: timezone,

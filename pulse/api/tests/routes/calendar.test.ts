@@ -10,8 +10,6 @@ import { createEventsRoutes } from "../../src/routes/events";
 import type { ProfileDisplay } from "../../src/services/graphBridge";
 import { createTestLayer } from "../helpers/db";
 
-// Db layer over a schema-less SQLite — every query fails, so the calendar
-// route hits its catch-all → 500 branch.
 const brokenLayer = () => Layer.succeed(Db, { db: drizzle({ client: new Database(":memory:") }) });
 
 vi.mock("../../src/services/graphBridge", () => ({
@@ -93,7 +91,6 @@ describe("GET /events/calendar", () => {
   });
 
   it("returns events the viewer is going to and hosting", async () => {
-    // Alice hosts an event; "me" RSVPs going.
     const created = await post(
       app,
       "/events",
@@ -102,13 +99,11 @@ describe("GET /events/calendar", () => {
     );
     const { event } = (await created.json()) as { event: { id: string } };
     await post(app, `/events/${event.id}/rsvps`, { status: "going" }, meToken);
-    // "me" hosts their own event.
     await post(app, "/events", { title: "My Workshop", startTime: FUTURE }, meToken);
 
     const res = await get(app, "/events/calendar", meToken);
     expect(res.status).toBe(200);
     const body = (await res.json()) as CalendarBody;
-    // Ordered by start time: FUTURE (my workshop) before LATER (Alice's party).
     expect(body.entries.map((e) => e.event.title)).toEqual(["My Workshop", "Alice's Party"]);
 
     const mine = body.entries.find((e) => e.event.title === "My Workshop")!;
@@ -134,7 +129,6 @@ describe("GET /events/calendar", () => {
     await post(app, "/events", { title: "Second", startTime: LATER }, meToken);
 
     const res = await get(app, "/events/calendar?limit=abc", meToken);
-    // NaN must not reach the SQL LIMIT — the route falls back to the default.
     expect(res.status).toBe(200);
     const body = (await res.json()) as CalendarBody;
     expect(body.entries).toHaveLength(2);

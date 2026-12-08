@@ -10,10 +10,7 @@ function CalendarPage() {
   const { session } = useAuth();
   const signedIn = () => session() != null;
 
-  // Bumped after a maybe-confirmation so the agenda refetches.
   const [refreshKey, setRefreshKey] = createSignal(0);
-  // The calendar is personal, so it's only fetched for a signed-in viewer —
-  // the request itself is authorised by the session cookie.
   const source = createMemo(() =>
     signedIn() ? { profileId: session()!.osnProfileId, key: refreshKey() } : null,
   );

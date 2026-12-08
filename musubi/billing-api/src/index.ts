@@ -1,16 +1,3 @@
-/**
- * The Worker's handlers: `fetch` serves the Stripe webhook and nothing else,
- * `scheduled` runs the cron. The calls products make go through
- * `BillingService` in `entry.ts`, over the same per-isolate billing instance.
- *
- * Kept apart from `entry.ts`, which imports `cloudflare:workers` and so loads
- * only on workerd; tests import this file.
- *
- * A Worker missing a binding, a secret or its return origins builds nothing:
- * the webhook answers 503 (Stripe retries for days, so deliveries land once
- * the secret is set) and every call over the binding answers `unavailable`.
- */
-
 import { createD1Db } from "@shared/db-utils";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { Effect } from "effect";
@@ -43,7 +30,6 @@ interface Parts {
   readonly app: WebhookApp;
 }
 
-/** Each env's parts, built on first use: one billing instance, and its catalogue cache, per isolate. */
 const built = new WeakMap<Env, Parts | null>();
 
 const REQUIRED = [
@@ -53,15 +39,8 @@ const REQUIRED = [
   "BILLING_RETURN_ORIGINS",
 ] as const;
 
-/** A Stripe live-mode key, secret or restricted. */
 const LIVE_MODE_KEY = /^(?:sk|rk)_live_/;
 
-/**
- * Whether checkout is on: `BILLING_CHECKOUT_ENABLED` is `true`, and on
- * production the key is a live-mode one. Any other key there, a test-mode
- * one included, where Stripe's test cards would buy a paid plan, is logged
- * without its value and leaves checkout off.
- */
 function checkoutOn(env: Env): boolean {
   if (env.BILLING_CHECKOUT_ENABLED !== "true") return false;
   if (env.OSN_ENV === "production" && !LIVE_MODE_KEY.test(env.BILLING_STRIPE_SECRET_KEY ?? "")) {
@@ -104,8 +83,6 @@ function build(env: Env): Parts | null {
       app: createWebhookApp(billing, runBilling),
     };
   } catch {
-    // `createBilling` throws only on its own options: here, a return origin
-    // that is not an origin.
     void runBilling(Effect.logError("billing_api: configuration refused; serving nothing"));
     return null;
   }
@@ -126,7 +103,6 @@ interface Invocation {
 
 const handler = {
   async fetch(request: Request, env: Env, ctx: Invocation): Promise<Response> {
-    // First, before anything can open a span.
     installWorkersTracing(ctx.tracing);
     const parts = partsFor(env);
     if (parts === null) return new Response(null, { status: 503 });

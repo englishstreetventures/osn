@@ -19,7 +19,7 @@ import { events } from "./events";
 export const eventLineup = sqliteTable(
   "event_lineup",
   {
-    id: text("id").primaryKey(), // "lnp_" prefix
+    id: text("id").primaryKey(),
     eventId: text("event_id")
       .notNull()
       .references(() => events.id),
@@ -47,10 +47,7 @@ export const eventLineup = sqliteTable(
       .notNull()
       .$defaultFn(() => new Date()),
   },
-  (t) => [
-    // Powers `GET /events/:id/lineup` — walk a single event's slots in time order.
-    index("event_lineup_event_id_idx").on(t.eventId, t.slotStart),
-  ],
+  (t) => [index("event_lineup_event_id_idx").on(t.eventId, t.slotStart)],
 );
 
 export type EventLineupSlot = typeof eventLineup.$inferSelect;

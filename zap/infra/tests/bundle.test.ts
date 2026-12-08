@@ -10,7 +10,6 @@ import { evaluateZap, removeEvaluations, resourcesOf, stackEnv } from "./evaluat
 
 afterAll(removeEvaluations);
 
-/** Workers Free's limit on a Worker's compressed size: 3 MiB. */
 const FREE_LIMIT = 3 * 1024 * 1024;
 
 function textOf(file: { readonly content: string | Uint8Array }): string {
@@ -24,8 +23,6 @@ describe("zap-api's bundle", () => {
     if (props?.main === undefined) throw new Error("zap-api declares no main");
     const main = props.main;
 
-    // What the Worker provider does for a bundled Worker declared by props
-    // alone (`@alchemy.run/cloudflare` src/Workers/WorkerProvider.ts, prepareBundle).
     const bundle = await Effect.runPromise(
       Effect.gen(function* () {
         const bundler = yield* WorkerBundle;
@@ -47,19 +44,12 @@ describe("zap-api's bundle", () => {
       .map((file) => file.path);
     expect(naming).toEqual([]);
 
-    // zap-api's osn-api origin check (`isLocalEnv` in
-    // zap/api/src/services/zapGraphBridge.ts) counts a Worker as deployed by
-    // `NODE_ENV=production` when no tier var says so. The bundle carries that
-    // value compiled in, so the check's `NODE_ENV` half is constant false and
-    // no module reads `NODE_ENV` at run time.
     const code = modules.map(textOf).join("\n");
     expect(code).not.toContain("process.env.NODE_ENV");
     expect(code).toMatch(
       /function isLocalEnv\(\)\s*\{\s*return\s*!isNonLocalEnv\(process\.env\)\s*&&\s*(?:!1|false)\s*;?\s*\}/,
     );
 
-    // Workers Free refuses a Worker over 3 MiB compressed, and Alchemy
-    // uploads every file the bundle holds, source maps included.
     const gzipBytes = bundle.files.reduce(
       (sum, file) => sum + gzipSync(file.content).byteLength,
       0,

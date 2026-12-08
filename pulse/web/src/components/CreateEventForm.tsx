@@ -92,13 +92,8 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
     try {
       const p = parsedPrice();
       const includePrice = p !== null && !Number.isNaN(p) && p > 0;
-      // No headers: the Eden client carries the session cookie, which is the
-      // only credential the browser holds.
       const { error } = await api.events.post({
         title: title(),
-        // The inputs are `datetime-local`, so their value carries no offset and
-        // `new Date` reads it as the organiser's wall clock. `toISOString` is
-        // what pins that to a real instant for the API's `date-time` fields.
         startTime: new Date(startTime()).toISOString(),
         endTime: endTime() ? new Date(endTime()).toISOString() : undefined,
         location: location() || undefined,
@@ -128,7 +123,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
   return (
     <Card padding="sm" class="mb-4">
       <form onSubmit={handleSubmit} class="flex flex-col gap-4">
-        {/* Title */}
         <div class="flex flex-col gap-1">
           <Label for="title">Title</Label>
           <Input
@@ -140,7 +134,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           />
         </div>
 
-        {/* Time: stacked on a phone, side by side from md up */}
         <div class="flex flex-col gap-3 md:flex-row">
           <div class="flex flex-1 flex-col gap-1">
             <Label for="startTime">Start time</Label>
@@ -168,7 +161,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </div>
         </div>
 
-        {/* Duration prompt — only visible when the organiser hasn't picked an end time. */}
         <Show when={!endTime()}>
           <div class="flex flex-col gap-1">
             <div class="flex items-center">
@@ -201,7 +193,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </div>
         </Show>
 
-        {/* Location */}
         <div class="flex flex-col gap-1">
           <Label for="location">Location</Label>
           <LocationInput
@@ -218,7 +209,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           />
         </div>
 
-        {/* Description */}
         <div class="flex flex-col gap-1">
           <Label for="description">Description</Label>
           <Textarea
@@ -230,7 +220,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           />
         </div>
 
-        {/* Price */}
         <div class="flex flex-col gap-1">
           <div class="flex items-center">
             <Label for="priceAmount">Price</Label>
@@ -270,7 +259,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </Show>
         </div>
 
-        {/* Event visibility */}
         <div class="flex flex-col gap-1">
           <div class="flex items-center">
             <Label>Event visibility</Label>
@@ -289,7 +277,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        {/* Guest list visibility */}
         <div class="flex flex-col gap-1">
           <div class="flex items-center">
             <Label>Guest list visibility</Label>
@@ -309,7 +296,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        {/* Join policy */}
         <div class="flex flex-col gap-1">
           <div class="flex items-center">
             <Label>Who can RSVP?</Label>
@@ -328,7 +314,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        {/* Allow maybe */}
         <div class="flex flex-col gap-1">
           <div class="flex items-center">
             <Label>Allow "Maybe" replies?</Label>
@@ -347,7 +332,6 @@ export function CreateEventForm(props: { onSuccess: () => void; onCancel: () => 
           </RadioGroup>
         </div>
 
-        {/* Comms channels */}
         <div class="flex flex-col gap-1">
           <div class="flex items-center">
             <Label>How to reach guests</Label>

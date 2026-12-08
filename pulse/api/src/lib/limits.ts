@@ -1,13 +1,4 @@
 /**
- * Platform-wide limits for Pulse.
- *
- * These are intentionally exposed as named constants so they can be
- * referenced by schemas, route bodies, documentation, and error messages
- * from a single source of truth. Changing a cap here should be a
- * deliberate, auditable edit — never inline these into a schema.
- */
-
-/**
  * Maximum number of guests any single event can hold across all RSVP
  * statuses. Also used to cap:
  *   - `POST /events/:id/invite` batch size (can't invite more people than

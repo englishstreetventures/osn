@@ -25,14 +25,8 @@ export function appHolds(holds: ArcKidSecrets): void {
   else process.env.OSN_ARC_KID_SECRET = holds.kidSecret;
 }
 
-/** How far ahead osn-api reads a kid's expiry: a key's life and five minutes. */
 const MAX_KEY_LIFE_SECONDS = 4 * 3_600 + 300;
 
-/**
- * osn-api's answer to the key route, as it gives it: with `?kid=`, the keys
- * published under the ask's `<uuid>.<expiry>`, none for an ask osn-api cannot
- * read; without, the whole list. It checks no MAC here: osn-api's own tests do.
- */
 function answerFor(keys: { kid: string }[], ask: string | null): { kid: string }[] {
   if (ask === null) return keys;
   const id = readArcKeyAsk(ask, Math.floor(Date.now() / 1000), MAX_KEY_LIFE_SECONDS);
@@ -88,7 +82,6 @@ export async function osnArc(
   };
   return {
     verification,
-    /** `Authorization: ARC <token>` for `scope`, from osn-api to Zap unless told otherwise. */
     token: async (scope: string, claims: { iss?: string; aud?: string } = {}) =>
       `ARC ${await signArcToken(pair.privateKey, {
         iss: claims.iss ?? "osn-api",
@@ -96,20 +89,9 @@ export async function osnArc(
         scope,
         kid,
       })}`,
-    /** The kid of the published key. */
     kid,
-    /** How many times the app has fetched the key set. */
     fetches: () => fetches,
-    /**
-     * A token signed with the published key under `otherKid`, which the set
-     * then also lists: only a check of the kid itself can refuse it.
-     */
     tokenUnderKid,
-    /**
-     * A token signed with a published key whose kid osn-api minted holding
-     * `minterHolds`; with `secondMac`, followed by a MAC-shaped part the app
-     * holds no key for, as an earlier osn-api wrote a 4-part kid.
-     */
     tokenFromOsnHolding: async (
       scope: string,
       minterHolds: ArcKidSecrets,

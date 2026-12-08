@@ -1,16 +1,3 @@
-/**
- * Format an event price for display.
- *
- * Events store price in minor units (cents/pence/yen). Free events have
- * both fields null. The rule: null OR 0 → "Free". Otherwise format via
- * Intl with the stored ISO currency.
- *
- * Kept deliberately permissive on the currency arg — the API restricts
- * to the SUPPORTED_CURRENCIES allowlist, but this helper accepts any
- * string so legacy / future codes don't crash the UI.
- */
-// Keyed by a value that is open at runtime (see the `??` fallback at the
-// read site), so the contract is an index signature, not a closed union.
 interface CurrencyExponents {
   readonly [currency: string]: number;
 }
@@ -24,9 +11,6 @@ const EXPONENT: CurrencyExponents = {
   JPY: 0,
 };
 
-// Cache formatters instead of reconstructing on every call. With
-// ~6 currencies × a small number of locales this caps at a handful of
-// entries; keeps the helper cheap on long feeds.
 const formatterCache = new Map<string, Intl.NumberFormat>();
 
 function getFormatter(

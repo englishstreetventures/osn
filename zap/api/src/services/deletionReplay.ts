@@ -1,22 +1,4 @@
 import { jsonEachIn } from "@shared/db-utils";
-/**
- * Applies zap-api's deletion records again after a restore of its database.
- *
- * A D1 Time Travel restore takes `zap-db-prod` back to an earlier minute, and
- * with it every account erasure Zap made since. Each was recorded in
- * `zap-deletion-records` before Zap erased anything (`routes/internal.ts`).
- * The operator's replay reads the records from a minute before the restore
- * point to the minute the restore finished and erases each account again:
- * every write `purgeAccount` makes is bounded by the profile ids its records
- * list, or deletes a chat whose only members on the restored rows are those
- * profiles (`wiki/compliance/backup-dr.md` §Deletion records outside the
- * databases). An account Zap's ledger already shows erased is unchanged. A
- * record no one can read is left to the operator, in the run's list in the
- * bucket.
- *
- * Answers counts by outcome, the number of records in the window and the
- * cursor to go on from: never an id.
- */
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import type {
   DeletionRecordBucket,
@@ -86,7 +68,6 @@ export interface ZapReplayResult {
 const isZapRecord = (record: DeletionRecord): record is ZapRecord =>
   record.kind === "account_erased";
 
-/** The accounts Zap's ledger shows erased, of `accountIds`: one statement. */
 const erasedBefore = (accountIds: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -101,10 +82,6 @@ const erasedBefore = (accountIds: ReadonlyArray<string>) =>
     return new Set(rows.map((row) => row.accountId));
   });
 
-/**
- * Zap's part of a replay call: one subject per account. A live call erases
- * the account again; a dry run reads whether it would, writing nothing.
- */
 const zapReplay: ReplayProduct<
   ZapRecord,
   ZapReplayKind,
@@ -119,8 +96,6 @@ const zapReplay: ReplayProduct<
   subjectOf: (record) => record.accountId,
   budget: ZAP_REPLAY_STATEMENT_BUDGET,
   metric: (_kind, outcome, dryRun) => metricDeletionReplayRecord(outcome, dryRun),
-  // A dry run reads the ledger for every account it has left in one
-  // statement, and decides each in one call: it writes nothing.
   context: ({ pending, dryRun }) =>
     dryRun
       ? erasedBefore(pending.map(({ subject }) => subject.id))
@@ -132,12 +107,9 @@ const zapReplay: ReplayProduct<
       if (dryRun) {
         applied = !erased.has(subject.id);
       } else {
-        // Room for the most an erasure costs, so a call never passes the budget.
         if (ZAP_REPLAY_STEP_COST.live > budgetLeft) {
           return { spent: 0, stoppedAt: subject.records[fromIndex]!.key };
         }
-        // Every profile any of the account's records names: each erasure call
-        // named the account's profiles as osn-api read them then.
         const profileIds = [...new Set(subject.records.flatMap((r) => r.record.profileIds))];
         const alreadyProcessed = yield* purgeAccount(subject.id, profileIds).pipe(
           Effect.map((result) => result.alreadyProcessed),
@@ -146,8 +118,6 @@ const zapReplay: ReplayProduct<
         spent = alreadyProcessed ? ZAP_REPLAY_STEP_COST.erasedBefore : ZAP_REPLAY_STEP_COST.live;
         applied = !alreadyProcessed;
       }
-      // The account's newest record carries what the erasure did; its
-      // earlier records, one erasure asked for again, change nothing more.
       const records = subject.records.slice(fromIndex);
       records.forEach((r, index) => {
         record({

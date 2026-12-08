@@ -1,10 +1,3 @@
-/**
- * The checks every caller's step-up sheet answers to in the browser walk
- * (`osn/auth-ui/DESIGN.md` §8): described by the caller's own line, its title
- * and that line inside the sheet, nothing scrolling sideways, and no browser
- * dialog asked first. Then a shot of it, for the walk at 320px and 768px.
- */
-
 import { within } from "@solidjs/testing-library";
 import { expect, vi } from "vitest";
 import { page } from "vitest/browser";

@@ -52,22 +52,13 @@ export function ConnectionsPage() {
   usePageTitle(() => "Connections");
   const [tab, setTab] = createSignal<Tab>("all");
 
-  // Each tab reads its own list through the page cache, and only while it is
-  // shown: a tab seen before draws its last rows at once and is read again
-  // behind them.
   const all = connectionsList.use(() => (tab() === "all" ? [] : undefined));
   const pending = pendingRequests.use(() => (tab() === "pending" ? [] : undefined));
   const sent = sentRequests.use(() => (tab() === "sent" ? [] : undefined));
   const blocked = blockedProfiles.use(() => (tab() === "blocked" ? [] : undefined));
 
   const actions = createRowActions();
-  // A refused row action, as one line above the tab's list: the row's handle,
-  // then the copy map's sentence. Each press clears it first, so a second
-  // refusal is announced again. It is about a row of the tab it was pressed
-  // on, so a tab change takes it away, and a refusal that answers once
-  // another tab shows says nothing there.
   const [failure, setFailure] = createSignal<string | null>(null);
-  /** Clears the line at a press, and returns what says that press's refusal. */
   function pressed(lead: string) {
     setFailure(null);
     const from = tab();
@@ -86,12 +77,6 @@ export function ConnectionsPage() {
       [key]: value[key].filter((row) => row.handle !== handle),
     });
 
-  // Two-step friend removal: clicking "Remove" on a row opens a confirmation
-  // dialog rather than mutating immediately, guarding against accidental
-  // removals. The pending target (full ConnectionEntry) is kept in local
-  // state so the dialog can render the friend's display name / handle. It
-  // stays set while the dialog closes, so the closing title keeps the name;
-  // whether the dialog is open is its own signal.
   const [removeTarget, setRemoveTarget] = createSignal<ConnectionEntry | null>(null);
   const [removeOpen, setRemoveOpen] = createSignal(false);
 
@@ -225,7 +210,6 @@ export function ConnectionsPage() {
           )}
         </Show>
 
-        {/* All connections */}
         <Show when={tab() === "all"}>
           <div aria-busy={all.busy || undefined}>
             <Show when={all()} fallback={<LoadingSkeleton count={all.rows} />}>
@@ -274,7 +258,6 @@ export function ConnectionsPage() {
           </div>
         </Show>
 
-        {/* Pending requests */}
         <Show when={tab() === "pending"}>
           <div aria-busy={pending.busy || undefined}>
             <Show when={pending()} fallback={<LoadingSkeleton count={pending.rows} />}>
@@ -331,7 +314,6 @@ export function ConnectionsPage() {
           </div>
         </Show>
 
-        {/* Sent requests */}
         <Show when={tab() === "sent"}>
           <div aria-busy={sent.busy || undefined}>
             <Show when={sent()} fallback={<LoadingSkeleton count={sent.rows} />}>
@@ -372,10 +354,6 @@ export function ConnectionsPage() {
           </div>
         </Show>
 
-        {/* Remove-friend confirmation dialog. Rendered once at the page
-            level and driven by the `removeOpen` signal, naming `removeTarget`,
-            so a single instance handles removal from any row in the "All"
-            tab. */}
         <Dialog
           open={removeOpen()}
           onOpenChange={(open) => {
@@ -406,7 +384,6 @@ export function ConnectionsPage() {
           </ResponsiveDialogContent>
         </Dialog>
 
-        {/* Blocked */}
         <Show when={tab() === "blocked"}>
           <div aria-busy={blocked.busy || undefined}>
             <Show when={blocked()} fallback={<LoadingSkeleton count={blocked.rows} />}>
@@ -446,11 +423,6 @@ export function ConnectionsPage() {
   );
 }
 
-/**
- * `count` rows' placeholders, spaced as the list is: as many as the tab last
- * landed, one when nothing is known. A row is 56px, and 60px below `md`, where
- * its buttons take the touch height.
- */
 function LoadingSkeleton(props: { count: number }) {
   return (
     <div class="flex flex-col gap-1">

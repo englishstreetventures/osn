@@ -39,15 +39,6 @@ export interface CompleteOnboardingPayload {
   locationPerm: PermOutcome;
 }
 
-// ---------------------------------------------------------------------------
-// API wrappers
-// ---------------------------------------------------------------------------
-
-// The Eden client sends the session cookie on every call, so neither of
-// these carries a credential of its own. Both are for signed-in callers;
-// a visitor's request comes back 401 and `fetchOnboardingStatus` reads
-// that as "nothing to show", which is what the gate wants anyway.
-
 export async function fetchOnboardingStatus(): Promise<OnboardingStatus | null> {
   const { data, error } = await api.me.onboarding.get();
   if (error || !data || !("completedAt" in data)) return null;
@@ -71,14 +62,6 @@ export async function completeOnboarding(
   return data as OnboardingStatus;
 }
 
-// ---------------------------------------------------------------------------
-// Platform permission helpers
-//
-// Standard browser APIs — this module only ever runs in a browser tab.
-// The native iOS app is a separate Swift target with its own permission
-// prompts; it does not load this bundle.
-// ---------------------------------------------------------------------------
-
 /**
  * Asks the platform for geolocation permission AND a one-shot fix.
  * The fix itself is discarded — discovery re-acquires location at
@@ -95,9 +78,6 @@ export async function requestLocationPermission(): Promise<PermOutcome> {
     navigator.geolocation.getCurrentPosition(
       () => resolve("granted"),
       (err) => {
-        // PERMISSION_DENIED = 1; everything else (POSITION_UNAVAILABLE,
-        // TIMEOUT) means the user *could* grant later — don't flag as
-        // denied, leave the door open by reporting prompt.
         resolve(err.code === err.PERMISSION_DENIED ? "denied" : "prompt");
       },
       { timeout: 8000, maximumAge: 60_000, enableHighAccuracy: false },
@@ -114,9 +94,6 @@ export async function requestNotificationPermission(): Promise<PermOutcome> {
   if (typeof window === "undefined" || typeof Notification === "undefined") {
     return "unsupported";
   }
-  // Already-granted / already-denied states should be respected — calling
-  // requestPermission again on those is a no-op in modern browsers, but
-  // skipping it avoids the user seeing nothing happen.
   if (Notification.permission === "granted") return "granted";
   if (Notification.permission === "denied") return "denied";
   try {
@@ -129,25 +106,12 @@ export async function requestNotificationPermission(): Promise<PermOutcome> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// Local "skip-this-session" hint — does NOT persist across sessions, so a
-// user who skips will still be re-prompted next time they open Pulse. The
-// authoritative state is server-side via POST /me/onboarding/complete.
-// ---------------------------------------------------------------------------
-
-// Session-level "the user has dealt with onboarding this tab" flag.
-// Set when the user either skips or completes — the gate uses it to stop
-// the createResource cache from looping the redirect. Server state stays
-// authoritative across sessions.
 const RESOLVED_KEY = "pulse:onboarding-resolved";
 
 export function markOnboardingResolvedThisSession(): void {
   try {
     sessionStorage.setItem(RESOLVED_KEY, "1");
-  } catch {
-    /* sessionStorage unavailable (e.g. private mode) — onboarding will
-     * just re-prompt on next mount; that's acceptable. */
-  }
+  } catch {}
 }
 
 export function isOnboardingResolvedThisSession(): boolean {

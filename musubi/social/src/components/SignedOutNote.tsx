@@ -26,8 +26,6 @@ export function SignedOutNote(props: { children: JSX.Element }) {
         <Button
           variant="secondary"
           size="sm"
-          // One class string, not `classList`: Button writes `class` itself,
-          // and a rewrite of it would drop a `classList` entry.
           class={clsx("max-md:h-10", !dialogs.ready() && "invisible")}
           onClick={() => dialogs.open("sign-in")}
         >

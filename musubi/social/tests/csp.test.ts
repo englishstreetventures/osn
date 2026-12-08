@@ -15,26 +15,14 @@ import {
   withBuildDirectives,
 } from "../vite.config";
 
-/**
- * The Content-Security-Policy the build writes into `_headers`
- * (`contentSecurityPolicy` in `vite.config.ts`). This origin serves
- * `/authorize`, the consent screen, so its `script-src` and `connect-src` are
- * what stand between an injected script and a stolen grant. Every way they
- * break is silent until a page is blocked or let through: a hash that stops
- * matching blocks the theme script, a missing issuer blocks sign-in, a stray
- * source admits a host. One test per way (NEW-FEAT.md C1–C7).
- */
-
 const ROOT = resolve(import.meta.dirname, "..");
 const ISSUER = "https://id.example.test";
 
-/** The four directives `public/_headers` sets by hand. */
 const COMMITTED = "frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'";
 
 const sha256 = (text: string) =>
   `'sha256-${createHash("sha256").update(text, "utf8").digest("base64")}'`;
 
-/** The `/*` rule's policy in a `_headers` file. */
 function policyOf(headers: string): string {
   const match = /^\/\*\n(?:\s+.*\n)*?\s+Content-Security-Policy:\s*(.*)$/m.exec(headers);
   if (!match) throw new Error("no /* Content-Security-Policy");
@@ -49,7 +37,6 @@ afterEach(async () => {
   outDirs = [];
 });
 
-/** `vite build` of this app, as a deploy runs it, with `env`; the built `_headers`. */
 async function buildWith(env: Record<string, string | undefined>): Promise<string> {
   for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
   const outDir = await mkdtemp(join(tmpdir(), "musubi-csp-"));
@@ -63,8 +50,6 @@ async function buildWith(env: Record<string, string | undefined>): Promise<strin
   return readFile(join(outDir, "_headers"), "utf8");
 }
 
-// A whole `vite build` takes about a second here and up to ten on a loaded CI
-// runner, so the one test that runs it has a minute.
 describe("the built policy", () => {
   it(
     "C7: the committed files build to the production policy, and nothing looser",
@@ -76,7 +61,6 @@ describe("the built policy", () => {
       });
       const hashes = inlineScriptHashes(await readFile(resolve(ROOT, "index.html"), "utf8"));
 
-      // The theme script.
       expect(hashes).toHaveLength(1);
       expect(policyOf(headers)).toBe(
         `${COMMITTED}; script-src 'self' ${hashes.join(" ")} ${TURNSTILE_ORIGIN}; connect-src 'self' https://id.musubi.social`,
@@ -157,10 +141,6 @@ describe("the policy's parts", () => {
 });
 
 describe("the plugin's own checks", () => {
-  /**
-   * Runs the plugin's two hooks over `bundle` with Vite's resolved `env`,
-   * writing into a temporary dist; the `_headers` it leaves.
-   */
   async function writeBundle(
     bundle: Record<string, unknown>,
     env: Record<string, string | undefined> = { VITE_OSN_ISSUER_URL: ISSUER },

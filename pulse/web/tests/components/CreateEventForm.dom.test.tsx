@@ -1,0 +1,175 @@
+import { render, cleanup, fireEvent, screen } from "@solidjs/testing-library";
+import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
+
+import { CreateEventForm } from "../../src/components/CreateEventForm";
+
+vi.mock("@shared/toast", async () => {
+  const { toastMock } = await import("../helpers/toast");
+  return toastMock();
+});
+import { mockToastError } from "../helpers/toast";
+
+const mockPost = vi.fn();
+vi.mock("../../src/lib/api", () => ({
+  api: {
+    events: {
+      post: (...args: unknown[]) => mockPost(...args),
+    },
+  },
+}));
+
+vi.stubGlobal(
+  "fetch",
+  vi.fn(() => new Promise(() => {})),
+);
+
+describe("CreateEventForm", () => {
+  beforeEach(() => {
+    mockPost.mockReset();
+    mockToastError.mockReset();
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders title, start time, end time, location, description fields + Cancel/Create buttons", () => {
+    const { getByLabelText, getByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+    expect(getByLabelText("Title")).toBeTruthy();
+    expect(getByLabelText("Start time")).toBeTruthy();
+    expect(getByLabelText("End time")).toBeTruthy();
+    expect(getByLabelText("Location")).toBeTruthy();
+    expect(getByLabelText("Description")).toBeTruthy();
+    expect(getByText("Cancel")).toBeTruthy();
+    expect(getByText("Create")).toBeTruthy();
+  });
+
+  it("end-time error shown when end ≤ start; hidden when end > start", () => {
+    const { getByLabelText, queryByText, getByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+    const startInput = getByLabelText("Start time") as HTMLInputElement;
+    const endInput = getByLabelText("End time") as HTMLInputElement;
+
+    fireEvent.input(startInput, { target: { value: "2030-06-01T12:00" } });
+    fireEvent.input(endInput, { target: { value: "2030-06-01T10:00" } });
+    expect(getByText("End time must be after start time")).toBeTruthy();
+
+    fireEvent.input(endInput, { target: { value: "2030-06-01T14:00" } });
+    expect(queryByText("End time must be after start time")).toBeNull();
+  });
+
+  it("submit with end-time error → does NOT call api.events.post", async () => {
+    const { getByLabelText, getByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+    const startInput = getByLabelText("Start time") as HTMLInputElement;
+    const endInput = getByLabelText("End time") as HTMLInputElement;
+
+    fireEvent.input(startInput, { target: { value: "2030-06-01T12:00" } });
+    fireEvent.input(endInput, { target: { value: "2030-06-01T10:00" } });
+
+    const form = getByText("Create").closest("form")!;
+    fireEvent.submit(form);
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("API error → does not call onSuccess; calls toast.error", async () => {
+    mockPost.mockResolvedValue({ error: new Error("server error") });
+    const onSuccess = vi.fn();
+    const { getByLabelText, getByText } = render(() => (
+      <CreateEventForm onSuccess={onSuccess} onCancel={() => {}} />
+    ));
+
+    fireEvent.input(getByLabelText("Title"), { target: { value: "Event" } });
+    fireEvent.input(getByLabelText("Start time"), { target: { value: "2030-06-01T10:00" } });
+
+    fireEvent.submit(getByText("Create").closest("form")!);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(mockToastError).toHaveBeenCalledWith("Failed to create event");
+  });
+
+  it("RadioGroup: clicking 'Private (link only)' changes visibility in submit payload", async () => {
+    mockPost.mockResolvedValue({ error: null });
+    const { getByLabelText, getByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+
+    fireEvent.input(getByLabelText("Title"), { target: { value: "Event" } });
+    fireEvent.input(getByLabelText("Start time"), { target: { value: "2030-06-01T10:00" } });
+
+    fireEvent.click(screen.getByText("Private (link only)"));
+
+    fireEvent.submit(getByText("Create").closest("form")!);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const [body] = mockPost.mock.calls[0] as [Record<string, unknown>];
+    expect(body.visibility).toBe("private");
+  });
+
+  it("price 0 → submit omits priceAmount/priceCurrency (free)", async () => {
+    mockPost.mockResolvedValue({ error: null });
+    const { getByLabelText, getByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+    fireEvent.input(getByLabelText("Title"), { target: { value: "Event" } });
+    fireEvent.input(getByLabelText("Start time"), { target: { value: "2030-06-01T10:00" } });
+    fireEvent.input(getByLabelText("Price"), { target: { value: "0" } });
+    fireEvent.submit(getByText("Create").closest("form")!);
+    await Promise.resolve();
+    await Promise.resolve();
+    const [body] = mockPost.mock.calls[0] as [Record<string, unknown>];
+    expect(body.priceAmount).toBeUndefined();
+    expect(body.priceCurrency).toBeUndefined();
+  });
+
+  it("price 18.50 + default currency → submit includes priceAmount + priceCurrency", async () => {
+    mockPost.mockResolvedValue({ error: null });
+    const { getByLabelText, getByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+    fireEvent.input(getByLabelText("Title"), { target: { value: "Event" } });
+    fireEvent.input(getByLabelText("Start time"), { target: { value: "2030-06-01T10:00" } });
+    fireEvent.input(getByLabelText("Price"), { target: { value: "18.50" } });
+    fireEvent.submit(getByText("Create").closest("form")!);
+    await Promise.resolve();
+    await Promise.resolve();
+    const [body] = mockPost.mock.calls[0] as [Record<string, unknown>];
+    expect(body.priceAmount).toBe(18.5);
+    expect(body.priceCurrency).toBe("USD");
+  });
+
+  it("price > 99999.99 → validation error shown, does NOT call api.events.post", async () => {
+    const { getByLabelText, getByText, queryByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+    fireEvent.input(getByLabelText("Title"), { target: { value: "Event" } });
+    fireEvent.input(getByLabelText("Start time"), { target: { value: "2030-06-01T10:00" } });
+    fireEvent.input(getByLabelText("Price"), { target: { value: "100000" } });
+    expect(queryByText(/Max price/)).toBeTruthy();
+    fireEvent.submit(getByText("Create").closest("form")!);
+    await Promise.resolve();
+    expect(mockPost).not.toHaveBeenCalled();
+  });
+
+  it("button shows 'Creating…' while mockPost is pending", async () => {
+    mockPost.mockReturnValue(new Promise(() => {}));
+    const { getByLabelText, getByText } = render(() => (
+      <CreateEventForm onSuccess={() => {}} onCancel={() => {}} />
+    ));
+
+    fireEvent.input(getByLabelText("Title"), { target: { value: "Event" } });
+    fireEvent.input(getByLabelText("Start time"), { target: { value: "2030-06-01T10:00" } });
+
+    fireEvent.submit(getByText("Create").closest("form")!);
+    await Promise.resolve();
+
+    expect(getByText("Creating…")).toBeTruthy();
+  });
+});

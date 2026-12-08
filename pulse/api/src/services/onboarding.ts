@@ -17,10 +17,6 @@ import {
 import { askJoinedOnOnboarding, sendPendingEnrollmentNotice } from "./enrollmentNotices";
 import { getAccountIdForProfile, GraphBridgeError, ProfileNotFoundError } from "./graphBridge";
 
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
-
 class DatabaseError extends Data.TaggedError("OnboardingDatabaseError")<{
   readonly cause: unknown;
 }> {}
@@ -28,10 +24,6 @@ class DatabaseError extends Data.TaggedError("OnboardingDatabaseError")<{
 class ValidationError extends Data.TaggedError("OnboardingValidationError")<{
   readonly cause: unknown;
 }> {}
-
-// ---------------------------------------------------------------------------
-// Schemas
-// ---------------------------------------------------------------------------
 
 /**
  * Allowed interest categories. Mirrors the subset of `ALLOWED_CATEGORIES`
@@ -68,10 +60,6 @@ const CompleteOnboardingSchema = Schema.Struct({
   locationPerm: PermOutcomeSchema,
 });
 
-// ---------------------------------------------------------------------------
-// Public types
-// ---------------------------------------------------------------------------
-
 export interface OnboardingStatus {
   completedAt: Date | null;
   interests: readonly InterestCategory[];
@@ -89,10 +77,6 @@ const DEFAULT_STATUS: OnboardingStatus = {
   notificationsPerm: "prompt",
   locationPerm: "prompt",
 };
-
-// ---------------------------------------------------------------------------
-// profileId → accountId resolver (cached locally)
-// ---------------------------------------------------------------------------
 
 /**
  * Resolves the OSN accountId for `profileId`, hitting the local
@@ -148,10 +132,6 @@ export const resolveAccountId = (
     return accountId;
   }).pipe(Effect.withSpan("pulse.onboarding.profile_account.resolve"));
 
-// ---------------------------------------------------------------------------
-// Status read
-// ---------------------------------------------------------------------------
-
 const parseInterests = (raw: string): readonly InterestCategory[] => {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -200,10 +180,6 @@ export const getOnboardingStatus = (
     metricOnboardingStatusFetched(row.completedAt !== null);
     return rowToStatus(row);
   }).pipe(Effect.withSpan("pulse.onboarding.status.get"));
-
-// ---------------------------------------------------------------------------
-// Complete
-// ---------------------------------------------------------------------------
 
 /**
  * Marks onboarding complete for the account that owns `profileId`.
@@ -257,17 +233,9 @@ export const completeOnboarding = (
       return rowToStatus(existing[0]);
     }
 
-    // SQLite `integer + timestamp` truncates to seconds, so build the
-    // value with the same precision we'll read back. Without this, the
-    // first call returns ms-precise `now` while a subsequent re-read of
-    // the same row returns the second-truncated value.
     const now = new Date(Math.floor(Date.now() / 1000) * 1000);
     const interestsJson = JSON.stringify(validated.interests);
     yield* Effect.tryPromise({
-      // Atomic batch (D1) / sequential (bun:sqlite). The join ask reads the
-      // onboarding row, so it comes after the insert. An account this Pulse
-      // has erased (`pulse_account_purges`) keeps neither: the ask checks the
-      // ledger, and the last statement takes the row back out.
       try: () =>
         commitBatch(db, [
           db
@@ -298,13 +266,6 @@ export const completeOnboarding = (
       catch: (cause) => new DatabaseError({ cause }),
     });
 
-    // Re-read the persisted row before returning. With
-    // `onConflictDoNothing`, two concurrent first-completions both see
-    // "no row" in the read above and both attempt to insert; one wins
-    // and the other's payload is silently discarded. Returning `validated`
-    // would tell the loser their preferences were saved when in fact the
-    // winner's were. Re-selecting guarantees the response matches durable
-    // state.
     const finalRows = yield* Effect.tryPromise({
       try: () =>
         db
@@ -314,8 +275,6 @@ export const completeOnboarding = (
           .limit(1),
       catch: (cause) => new DatabaseError({ cause }),
     });
-    // The insert just ran with `onConflictDoNothing`, so a row exists unless
-    // the account has been erased here.
     const finalRow = finalRows[0];
     if (!finalRow) return yield* Effect.fail(new ProfileNotFoundError({ profileId }));
     const finalStatus = rowToStatus(finalRow);
@@ -329,11 +288,6 @@ export const completeOnboarding = (
       interestsCount: finalStatus.interests.length,
     });
 
-    // Sends the account's ask to osn-api, which opens the account's Pulse row
-    // in `app_enrollments`, its record of the apps the account uses.
-    // Detached so a slow or unavailable osn-api never holds up completion and
-    // the call outlives this request's fiber; it never fails, and the
-    // enrolment-notice sweep sends the ask again until osn-api has it.
     yield* Effect.forkDetach(sendPendingEnrollmentNotice(accountId));
 
     return finalStatus;

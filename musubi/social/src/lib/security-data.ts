@@ -5,16 +5,6 @@ import { passkeysClient, recoveryClient, sessionsClient, totpClient } from "./au
 import { invalidatePages, pageQuery, scopeMark, type PageQuery } from "./page-cache";
 import { PAGE_DATA } from "./page-names";
 
-// Settings → Security's reads, on the page cache (`page-cache.ts`), so the
-// tab shown again draws its passkeys, its authenticator, its recovery count
-// and its sessions at once and reads them again behind them. Its own module, beside
-// `page-data.ts`, so the Security chunk loads only the clients it uses.
-//
-// None of the four reads takes a step-up token, so nothing here outlives a
-// step-up or needs one; every entry goes with the session that read it, as
-// every page's does. A write on the tab tells the read how it ended
-// (`WriteEnd`), and the tab never shows a row the write may have changed.
-
 /** The account's passkeys. */
 export const passkeyList = pageQuery(
   PAGE_DATA.passkeys,
@@ -45,15 +35,12 @@ export const sessionList = pageQuery(
   PAGE_DATA.sessions,
   async () => (await sessionsClient.list()).sessions,
   (value) => value.length,
-  // As the panel draws them, this device's first: its row ends in a tag, the
-  // others in a Sign out, and below `md` the two differ in height.
   (value) => [
     ...value.filter((s) => s.isCurrent).map(() => "current"),
     ...value.filter((s) => !s.isCurrent).map(() => "other"),
   ],
 );
 
-/** The tab's three factor reads, by name: a step-up moves one of their "Last used". */
 const FACTOR_PAGES = [PAGE_DATA.passkeys, PAGE_DATA.authenticator, PAGE_DATA.recoveryCodes];
 
 /**
@@ -89,7 +76,6 @@ export function useSettingsRead<T>(
   const read = query.use(() => []);
   const landed = () => read.state === "ready" || read.state === "refreshing";
   let mounted = true;
-  /** The session under which rows an unchanged end kept are being read again. */
   let doubtedUnder: number | null = null;
   onCleanup(() => {
     mounted = false;
@@ -114,7 +100,6 @@ export function useSettingsRead<T>(
         if (mark !== scopeMark() || (end === "unchanged" && !mounted) || end === "unknown") {
           query.drop();
         } else if (typeof end === "object") query.update([], end.outcome, mark);
-        // A step-up moved a factor's "Last used", on any of the three.
         if (steppedUp) invalidatePages(...FACTOR_PAGES);
         else query.invalidate();
         if (reads?.alsoChanges) invalidatePages(...reads.alsoChanges);

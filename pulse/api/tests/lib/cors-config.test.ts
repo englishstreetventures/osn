@@ -23,14 +23,10 @@ describe("resolveCorsOrigins", () => {
   it("falls back to the local dev origin when unset in a non-secure env", () => {
     const origins = resolveCorsOrigins({}, false);
     expect(origins).toEqual([...LOCAL_DEV_CORS_ORIGINS]);
-    // Spelled out, not just `[...LOCAL_DEV_CORS_ORIGINS]` — that comparison
-    // would pass even if the list were emptied.
     expect(origins).toEqual(["http://localhost:1420"]);
   });
 
   it("never allowlists a literal `null` origin", () => {
-    // Nothing needs `null` — allowlisting it would admit every sandboxed
-    // iframe on the web.
     expect(resolveCorsOrigins({}, false)).not.toContain("null");
     expect(
       resolveCorsOrigins({ PULSE_CORS_ORIGIN: "https://app.pulse.example" }, true),

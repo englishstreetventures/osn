@@ -2,17 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { issuerPreconnect } from "../vite.config";
 
-/**
- * Every failure mode of this plugin is silent: a dropped
- * `crossorigin` opens a *second* connection instead of reusing one (the exact
- * opposite of the optimisation), and a typo'd env var emits no tag and no
- * warning. Nothing about `/authorize` looks broken in any of those cases — the
- * handshake is just paid again. So the attributes are pinned here.
- */
-
 type Descriptor = { tag: string; attrs?: Record<string, string>; injectTo?: string };
 
-/** Drive the plugin's two hooks directly — it is a plain factory. */
 function emit(issuerUrl: string | undefined): Descriptor[] {
   const plugin = issuerPreconnect();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- only `env` is read
@@ -30,19 +21,11 @@ describe("issuerPreconnect", () => {
     expect(tags[0]!.attrs?.href).toBe("https://id.musubi.social");
   });
 
-  // The connection-pool key includes the credentials flag, and
-  // `GET /authorize/context` is `credentials: "include"`. An anonymous
-  // preconnect (`crossorigin=""`) lands in a different bucket, so the socket is
-  // not reused AND an extra idle TLS connection is opened — strictly worse than
-  // emitting nothing. This assertion is the only thing standing between the
-  // feature and that regression.
   it("opens the connection in credentialed CORS mode", () => {
     expect(emit("https://id.musubi.social")[0]!.attrs?.crossorigin).toBe("use-credentials");
   });
 
   it("preconnects to the origin only, never a path", () => {
-    // A configured URL carrying a path must not become the href — preconnect
-    // takes an origin, and a path-bearing value would be a wrong-shaped hint.
     const tags = emit("https://id.musubi.social/authorize?x=1#f");
     expect(tags[0]!.attrs?.href).toBe("https://id.musubi.social");
   });
@@ -52,8 +35,6 @@ describe("issuerPreconnect", () => {
   });
 
   it("emits nothing rather than a dead tag when the issuer is unset or malformed", () => {
-    // Local dev leaves the var unset; the app falls back to localhost but the
-    // plugin stays silent. Divergent, but in the safe direction.
     expect(emit(undefined)).toEqual([]);
     expect(emit("")).toEqual([]);
     expect(emit("not a url")).toEqual([]);

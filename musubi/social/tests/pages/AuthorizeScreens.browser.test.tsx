@@ -7,23 +7,8 @@ import { page, userEvent } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * `/authorize` as one layout, screen by screen, in a real browser: each
- * screen that decides draws its one notice slot directly above its actions,
- * holds one Cancel (on the way to another account, Back in its place), and
- * leads with the app's name as an `h1` larger than every other heading (the
- * owner's D2). Each screen's notice is raised the way the page raises it: a
- * decision or a Cancel that fails, drawn in the danger ink, or one that asks for a fresh
- * sign-in, drawn in the info tone's secondary ink; on the way to another
- * account the slot carries the guidance, in the info tone. Then the spacing
- * DESIGN.md §Layout and §Choices fix, read off the rendered page at 390 and
- * 1440px. Shots at 390 and 1440px, light and dark, go to `__screenshots__/`
- * beside this file.
- */
-
 const api = vi.hoisted(() => ({
   context: null as unknown,
-  /** When set, the context read fails with it instead. */
   contextError: null as unknown,
   submitDecision: (() => Promise.resolve({ redirectTo: "" })) as (body: unknown) => Promise<{
     redirectTo: string;
@@ -44,14 +29,11 @@ vi.mock("../../src/lib/auth", () => ({
   PRODUCT_NAME: "Musubi",
   TURNSTILE_SITEKEY: undefined,
 }));
-// The panel's provider bootstraps a session over the network; the page's own
-// context below stands in for it.
 vi.mock("@osn/client/solid", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@osn/client/solid")>()),
   AuthProvider: (props: { children: unknown }) => props.children,
 }));
 vi.mock("../../src/lib/authClients", () => ({
-  // Sign-in starts the autofill ceremony on mount; it waits here for ever.
   loginClient: { passkeyBegin: () => new Promise(() => {}) },
   recoveryClient: {},
   registrationClient: { checkHandle: () => Promise.resolve({ available: true }) },
@@ -118,7 +100,6 @@ function renderAt(search: string) {
   ));
 }
 
-/** A decision or a decline that fails without ending the request: the copy map's sentence. */
 const failing = () => Promise.reject(new AuthorizeError("rate_limited", 429, "Too many attempts."));
 
 async function settled() {
@@ -134,7 +115,6 @@ async function settled() {
 
 const px = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
 
-/** The colour `value` resolves to, read off a probe in the page. */
 function resolved(value: string): string {
   const probe = document.createElement("span");
   probe.style.color = value;
@@ -144,7 +124,6 @@ function resolved(value: string): string {
   return colour;
 }
 
-/** The ink each notice tone draws its words in. */
 const INK = {
   danger: "var(--color-ui-danger)",
   info: "var(--color-ui-ink-secondary)",
@@ -154,17 +133,12 @@ type Screen = {
   name: string;
   search: string;
   context: Record<string, unknown>;
-  /** Raises the screen's notice the way the page does. */
   raise: () => Promise<void>;
-  /** On screen once the notice is up. */
   ready: () => HTMLElement;
   cancels: number;
-  /** The notice's tone: a failure is `danger`, a request to sign in again `info`. */
   tone: keyof typeof INK;
-  /** What follows the notice: the last of the actions, or the panel's heading. */
   after: (next: HTMLElement) => string | null | undefined;
   expectedAfter: string;
-  /** The notice's words, where the screen's own guidance is what it says. */
   text?: string;
 };
 
@@ -217,8 +191,6 @@ const SCREENS: Screen[] = [
     name: "sign-in",
     search: "",
     context: {},
-    // A decision that asks for a fresh sign-in brings the sign-in screen up
-    // with "Please sign in again to continue."
     raise: async () => {
       api.submitDecision = () =>
         Promise.reject(new AuthorizeError("login_required", 400, "Re-authentication required"));
@@ -234,7 +206,6 @@ const SCREENS: Screen[] = [
     name: "another-account",
     search: "&reason=select_account",
     context: { linkedProfileId: "usr_ada" },
-    // "Use another account" brings the sign-in screen up with its guidance.
     raise: async () => {
       await userEvent.click(await screen.findByRole("button", { name: "Use another account" }));
     },
@@ -267,11 +238,8 @@ describe.each(SCREENS)("/authorize's $name screen", (where) => {
     await waitFor(() => expect(where.ready()).toBeTruthy());
     const notice = await screen.findByRole("alert");
     expect(notice.textContent).toContain(where.text ?? "");
-    // One notice slot: the guidance is in it, and nowhere else on screen.
     expect(screen.getAllByRole("alert")).toHaveLength(1);
 
-    // The slot sits directly above the screen's actions: on the sign-in
-    // screen, the panel; elsewhere, the column of buttons, Cancel last.
     const after = notice.nextElementSibling as HTMLElement;
     expect(after).not.toBeNull();
     expect(where.after(after)).toBe(where.expectedAfter);
@@ -279,7 +247,6 @@ describe.each(SCREENS)("/authorize's $name screen", (where) => {
 
     const h1 = screen.getByRole("heading", { level: 1 });
     expect(h1.textContent).toBe("Cire");
-    // The consent screen has no heading but the app's name.
     const others = screen.getAllByRole("heading").filter((heading) => heading !== h1);
     for (const heading of others) expect(px(h1)).toBeGreaterThan(px(heading));
 
@@ -289,7 +256,6 @@ describe.each(SCREENS)("/authorize's $name screen", (where) => {
         document.documentElement.classList.toggle("dark", theme === "dark");
         await settled();
         expect(document.documentElement.scrollWidth).toBe(viewport.width);
-        // The two inks differ in each theme, so the tone is what decides.
         expect(resolved(INK.danger)).not.toBe(resolved(INK.info));
         expect(getComputedStyle(notice).color).toBe(resolved(INK[where.tone]));
         await page.screenshot({ path: `${SHOTS}/${where.name}-${viewport.width}-${theme}.png` });
@@ -298,14 +264,12 @@ describe.each(SCREENS)("/authorize's $name screen", (where) => {
   });
 });
 
-/** The page column's width inside its side padding. */
 function columnWidth(): number {
   const main = document.querySelector("main")!;
   const style = getComputedStyle(main);
   return main.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
 }
 
-/** The column of buttons that ends with Cancel. */
 const actionButtons = () =>
   [
     ...screen.getAllByRole("button", { name: "Cancel" }).at(-1)!.parentElement!.children,
@@ -317,9 +281,7 @@ type Spaced = {
   name: string;
   search: string;
   context: Record<string, unknown>;
-  /** The decision that fails, so the screen's slot fills. */
   raise: string;
-  /** How many `ProfileChoice` rows it draws. */
   rows: number;
 };
 
@@ -335,11 +297,6 @@ const SPACED: Spaced[] = [
   { name: "consent", search: "", context: {}, raise: "Allow", rows: 0 },
 ];
 
-// DESIGN.md §Layout: the actions are one column as wide as the page's, 24px
-// under what they act on and 8px apart, 44px tall below 768px and 40px from
-// it, with the notice slot 16px above them. §Choices: a profile's row is
-// padded 12px by 10px, 8px from the next, and 58px tall: the 36px avatar (or
-// the name over the handle, 20px and 16px), the padding and the hairline.
 describe.each(SPACED)("/authorize's $name screen, measured", (where) => {
   it.each([PHONE, DESKTOP])("holds DESIGN.md's spacing at $width px", async (viewport) => {
     await page.viewport(viewport.width, viewport.height);
@@ -354,7 +311,6 @@ describe.each(SPACED)("/authorize's $name screen, measured", (where) => {
     const actions = buttons[0]!.parentElement!.parentElement!;
     expect(box(actions).top - box(actions.previousElementSibling!).bottom).toBe(24);
     expect(box(buttons[0]!).top).toBe(box(actions).top);
-    /** The space between each element and the one before it. */
     const gaps = (elements: HTMLElement[]) =>
       elements.slice(1).map((element, i) => box(element).top - box(elements[i]!).bottom);
     expect(buttons.length).toBeGreaterThan(1);
@@ -397,10 +353,6 @@ describe("/authorize's sign-in screen, measured", () => {
   );
 });
 
-// DESIGN.md §Busy buttons: while Cancel's decline is out it reads
-// "Cancelling…" and stays focusable, and every other way on (Allow, Continue,
-// a profile, another account) waits with it, so nothing answers the request a
-// second time.
 describe.each([
   { name: "account", search: "&reason=select_account", context: SPACED[0]!.context },
   { name: "picker", search: "", context: SPACED[1]!.context },
@@ -422,16 +374,9 @@ describe.each([
   });
 });
 
-// DESIGN.md §Layout: the sign-in screen's Cancel sits 24px under the panel,
-// as wide as the column and 44px tall below 768px, 40px from it. §Empty
-// states: the ended card's line sits 8px under its heading and "Go to Musubi"
-// 24px under the line, as wide as the card's inside, at the same heights.
-// Every screen ends with the legal foot, 40px under the screen and centred
-// with it, its links 40px tall below 768px and 32px from it.
 describe("/authorize's sign-in screen and ended card, measured", () => {
   const touch = (viewport: { width: number }) => (viewport.width < 768 ? 44 : 40);
 
-  /** The foot sits 40px under the screen's last block, centred, its links one height. */
   function expectFoot(viewport: { width: number }) {
     const main = document.querySelector("main")!;
     const foot = main.querySelector(":scope > footer")!;

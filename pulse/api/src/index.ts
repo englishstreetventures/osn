@@ -14,8 +14,6 @@ import { makeMemoryRateLimiters, type PulseRateLimiters } from "./lib/rate-limit
 import { makeArcKeyKeeper, type LogRuntime } from "./lib/worker-arc-keys";
 import { registerNewGraphKey } from "./services/graphBridge";
 
-// Re-export the Eden treaty type so `@pulse/api` consumers and `./client` keep
-// importing `App` from the package entry point.
 export type { App };
 export { createApp } from "./app";
 
@@ -56,14 +54,6 @@ export interface Env {
   PULSE_LOGIN_URL?: string;
 }
 
-/**
- * Client-IP trust policy for the per-IP limiters on the unauthenticated
- * discover / share / exposure surfaces. `PULSE_TRUSTED_PROXY_COUNT` is the
- * number of trusted reverse proxies in front of the Worker: the keying IP is
- * taken that many hops from the right of `x-forwarded-for` (the only
- * spoofing-resistant strategy). Unset → direct mode (socket peer). When fronted
- * by Cloudflare proper, key off `cf-connecting-ip` via `trustCloudflare`.
- */
 function resolveClientIpConfig(env: Env): Omit<ClientIpOptions, "socketIp"> {
   const raw = env.PULSE_TRUSTED_PROXY_COUNT;
   if (raw === undefined || raw.trim() === "") return { trustedProxyCount: 0 };
@@ -76,28 +66,8 @@ function resolveClientIpConfig(env: Env): Omit<ClientIpOptions, "socketIp"> {
   return { trustedProxyCount: n };
 }
 
-// Build the Elysia graph once per isolate — `env` bindings are stable within an
-// isolate, and `aot: false` means none of the graph is amortised by
-// compilation. Rebuild defensively if the D1 binding identity ever changes.
-// The logger is built alongside it, as a runtime, for the same reason and with
-// the same lifetime: one per isolate, not one per log line. A runtime it
-// replaces is left undisposed: its layer holds nothing to release, and a
-// registration still running may yet write through it.
-//
-// Rate limiters use in-memory counters per isolate. The W4 limiters remain the
-// correct policy + call sites; a globally-shared throttle on Workers belongs on
-// a durable backing store (KV / Durable Object / Workers rate-limit binding) —
-// tracked as an open issue. We never silently downgrade an explicitly-configured
-// distributed limiter because none is wired here yet.
 let cached: { app: App; dbBinding: D1Database; logs: LogRuntime } | undefined;
 
-/**
- * The redacting logger for this Worker's own lines, its tier read from the
- * `env` binding, never `process.env`, which workerd fills only on first access
- * inside a handler. A tier that reads as `local` logs as `dev`: `local` is the
- * Bun host (`local.ts`), and anything running this file writes to Workers
- * Logs, where one structured object per entry is what can be queried.
- */
 function loggerLayerFor(env: Env): Layer.Layer<never> {
   const tier = parseDeploymentEnvironment(env.OSN_ENV);
   return makeLoggerLayer(
@@ -105,10 +75,6 @@ function loggerLayerFor(env: Env): Layer.Layer<never> {
   );
 }
 
-// pulse-api's two outbound ARC keys, kept registered with osn-api by the
-// requests this isolate serves (`lib/worker-arc-keys.ts`): a new isolate holds
-// each request until both are registered or `BLOCK_BUDGET_MS` passes, and
-// replaces a key before it ends.
 const keepArcKeysRegistered = makeArcKeyKeeper([
   { name: "graph", register: registerNewGraphKey },
   { name: "leave-app", register: registerNewLeaveAppKey },
@@ -123,40 +89,21 @@ const misconfigured = (detail: string): Response =>
 function buildApp(env: Env, logs: LogRuntime): App {
   const secure = !!env.OSN_ENV && env.OSN_ENV !== "local";
 
-  // Mirrors zap-api: fetching JWKS over plaintext HTTP in a deployed env
-  // lets any process with network access serve a forged key set and mint
-  // acceptable access tokens. Fail closed on a missing/plaintext URL.
   const jwksUrl = env.OSN_JWKS_URL;
   if (secure && (!jwksUrl || jwksUrl.startsWith("http://"))) {
     throw new Error("OSN_JWKS_URL must be set and use HTTPS in non-local environments");
   }
 
-  // The JWKS proves a key is genuine; `iss` proves the token was minted for
-  // this deployment rather than another OSN install. Required in a deployed
-  // env for the same reason the JWKS URL is: an unset expected issuer is not
-  // a soft default, it is the check not running. It must equal osn-api's own
-  // `OSN_ISSUER_URL` byte for byte, so the two flip in the same deploy.
-  // `||`, not `??`: an empty `OSN_ISSUER_URL` var is a misconfiguration, and
-  // `??` would carry the empty string straight through to the verifier. The
-  // presence check is ungated for the same reason as zap's — a tier that
-  // reads as local because its env block is incomplete must still not run
-  // with the check off.
   const issuerUrl = env.OSN_ISSUER_URL || DEFAULT_ISSUER_URL;
   if (secure && (!env.OSN_ISSUER_URL || issuerUrl.startsWith("http://"))) {
     throw new Error("OSN_ISSUER_URL must be set and use HTTPS in non-local environments");
   }
 
-  // CORS allowlist — fail closed in non-local envs where PULSE_CORS_ORIGIN is
-  // unset (an empty allowlist in a secure env is a misconfiguration).
   const corsOrigins = resolveCorsOrigins({ PULSE_CORS_ORIGIN: env.PULSE_CORS_ORIGIN }, secure);
   assertCorsOriginsConfigured(corsOrigins, secure);
 
   const rateLimiters: PulseRateLimiters = makeMemoryRateLimiters();
 
-  // Browser sign-in (OIDC relying party). All five pieces or none — see
-  // `lib/oidc.ts`. On a deployed tier an incomplete set is a misconfiguration
-  // worth a log line, but not worth refusing to serve: every other route works
-  // without it, and the sign-in legs answer `sign_in_unavailable`.
   const oidc = buildPulseOidcConfig(env, corsOrigins);
   if (secure && !oidc) {
     void logs
@@ -176,13 +123,6 @@ function buildApp(env: Env, logs: LogRuntime): App {
     corsOrigins,
     oidc,
     secureCookies: secure,
-    // OpenAPI docs on `local` and `dev` only — see `AppOptions.includeOpenapi`.
-    // Derived from the request-scoped binding, never `process.env`: workerd
-    // leaves that empty during module evaluation, so a decision made at import
-    // time would read every deployed tier as `local` and serve the docs
-    // everywhere. Fails closed — `secure` treats anything that isn't exactly
-    // `local` as deployed, and the parser answers `dev` only for
-    // `dev`/`development`, so an unrecognised tier string is off, not on.
     includeOpenapi: !secure || parseDeploymentEnvironment(env.OSN_ENV) === "dev",
   };
   if (env.PULSE_LOGIN_URL) options.loginFallbackUrl = env.PULSE_LOGIN_URL;
@@ -192,8 +132,6 @@ function buildApp(env: Env, logs: LogRuntime): App {
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    // Fail closed at the edge if the D1 binding is missing rather than falling
-    // back to the bun:sqlite `local` layer in a misconfigured deployment.
     if (!env.DB) return misconfigured("missing DB");
 
     if (!cached || cached.dbBinding !== env.DB) {
