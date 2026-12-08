@@ -20,7 +20,7 @@ Branch: `feat/deletion-records-replay-cire`, from `origin/main`. PR body: `Close
 - No live wedding is left with no owner.
 - Counts only in every answer, log, span, metric and CI output; ids only in `operator/*.json` in `cire-deletion-records`.
 - At most 40 D1 statements a replay call (Workers Free: 50 an invocation).
-- **Every call makes progress** (phase 1 stress-plan, finding 4). An account subject's stages re-run on each call, and a bulk `json_each` statement costs the same whether or not it changes rows, so stages that together cost more than 40 would never finish and the operator script would call up to `REPLAY_MAX_CALLS`. Each finished stage must be skippable for at most one statement (a read that shows nothing is left), and the plan must state the worst-case account (most weddings and seats a record can list) and the number of calls it takes. The engine dies on a call that records nothing and spends nothing; that does not catch a call that spends its budget re-running finished stages, so this constraint does.
+- **Every call makes progress** (phase 1 stress-plan, finding 4). An account subject's stages re-run on each call, and a bulk `json_each` statement costs the same whether or not it changes rows, so stages that together cost more than 40 would never finish and the operator script would call up to `REPLAY_MAX_CALLS`. Each finished stage must be skippable for at most one statement (a read that shows nothing is left), and the plan must state the worst-case account (most weddings and seats a record can list) and the number of calls it takes. The engine dies on a call that records nothing, sends nothing to the operator and spends nothing; that does not catch a call that spends its budget re-running finished stages, nor one that sends a wedding to the operator and stops where it started, so this constraint does.
 - The live erasure's behaviour does not change: `cire/api/tests/services/account-erasure.test.ts` and `wedding-purge.test.ts` pass unedited except where a test pins `purgeHeld`'s comment.
 - `CIRE_DELETION_REPLAY_SECRET` is put per run and forbidden at release (owner, 2026-12-08), modelled on `CIRE_OPERATOR_ERASURE_SECRET`.
 - The hold covers every replayed soft-delete with no later restore record, whatever its age, plus every wedding soft-deleted at the restore point with its window open (owner, 2026-12-08). No `lost_restores_before` input.
@@ -101,6 +101,8 @@ Subject key: `account:<accountId>` for the three erasure kinds and `guest_links_
   - `wedding_deleted then wedding_restored ends restored and unheld`; `a replayed delete with no restore is held`.
   - `guest_email_removed removes the address whatever the restored row holds`.
   - `an account subject over two calls finishes with counts once` (budget forced low).
+  - `a wedding sent through toOperator on two calls of one run is listed once` (budget forced low, so the call that sends it first stops mid-subject and the next sends it again; the run's list holds one `would_leave_no_owner` entry for it).
+  - `an operator entry's subject is the stripped id` (no `account:`, `wedding:` or `guest:` prefix), on a `record` refusal and on a `toOperator` entry: `operatorSubject` strips the first, and cire writes the second's `subject` itself.
   - `an unreadable wedding_restored goes to the operator and holds nothing more`.
 - [ ] **Step 2–4:** fail, implement, pass; `test:mutation --changed`.
 - [ ] **Step 5:** Commit.

@@ -92,14 +92,18 @@ type World = Awaited<ReturnType<typeof world>>;
 
 function restore(
   w: World,
-  options: { bucket?: DeletionRecordBucket | null; secret?: string | undefined } = {},
+  options: {
+    bucket?: DeletionRecordBucket | null;
+    secret?: string | undefined;
+    now?: () => number;
+  } = {},
 ) {
   const restored = database(w.snapshot.bytes);
   const route = createDeletionReplayRoutes(
     options.bucket === undefined ? w.bucket : options.bucket,
     restored.layer,
     {
-      now: () => Date.now() + 60_000,
+      now: options.now ?? (() => Date.now() + 60_000),
       secret: () => ("secret" in options ? options.secret : SECRET),
     },
   );
@@ -323,6 +327,14 @@ describe("who may call it", () => {
     ] as const) {
       // oxlint-disable-next-line no-await-in-loop -- one at a time
       expect(await r.call({ ...body, ...extra })).toEqual({ status: 400, body: { error } });
+    }
+    // Each bound's own edge is in bounds, read against the route's clock held still.
+    const fixed = Date.now() + 60_000;
+    const edge = restore(w, { now: () => fixed });
+    for (const extra of [{ since: fixed - REPLAY_MAX_AGE_MS }, { restoredAt: fixed }]) {
+      // oxlint-disable-next-line no-await-in-loop -- one at a time
+      const answer = await edge.call({ ...edge.bodyOf(), ...extra });
+      expect({ extra, status: answer.status }).toEqual({ extra, status: 200 });
     }
     expect((await r.call({ ...body, cursor: "acc_x" })).status).toBe(422);
     const none = restore(w, { bucket: null });

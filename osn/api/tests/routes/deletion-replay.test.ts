@@ -1302,10 +1302,47 @@ describe("the hold", () => {
       deleteEverything: true,
       choices: [],
     });
-    const { counts: got } = await r.replay(at - 1_000);
+    const { answers, counts: got } = await r.replay(at - 1_000);
     expect(got.account_deletion_requested?.applied).toBe(1);
     expect(r.holdOf(w.eraser.profile.accountId)).toMatch(/^[0-9a-f]{32}$/);
     expect((await r.holds())?.map((e) => e.reason)).toEqual(["logs_gone"]);
+    // One call, first and last: its holds list is written before the step,
+    // holding nothing, and again after it. The answer gives the second write.
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.body).toMatchObject({ holdsPlaced: 0, held: 1, holdsList: true });
+  });
+
+  it("answers the last holds-list write that failed on a run's last call, though the first was written", async () => {
+    const w = await world();
+    const snap = w.snapshot();
+    let holdsWrites = 0;
+    const secondFails: DeletionRecordBucket = {
+      ...w.bucket,
+      put: (key, value, options) => {
+        if (key === HOLDS_LIST_KEY && ++holdsWrites === 2) {
+          return Promise.reject(new Error("r2 down"));
+        }
+        return w.bucket.put(key, value, options);
+      },
+    };
+    const r = restore(w, snap, { bucket: secondFails });
+    const at = Date.now() - REPLAY_LOG_RETENTION_MS - 3_600_000;
+    await w.record({
+      v: 1,
+      kind: "account_deletion_requested",
+      at,
+      accountId: w.eraser.profile.accountId,
+      jobId: `djob_${"7".repeat(32)}`,
+      hardDeleteAt: Math.floor(at / 1000) + 7 * 86_400,
+      deleteEverything: true,
+      choices: [],
+    });
+    const { answers } = await r.replay(at - 1_000);
+    expect(holdsWrites).toBe(2);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.body).toMatchObject({ held: 1, holdsList: false });
+    // The list as the first write left it, before the step held the job.
+    expect(await r.holds()).toEqual([]);
   });
 
   it("needs the sweep stop for a live call, not for a dry run", async () => {

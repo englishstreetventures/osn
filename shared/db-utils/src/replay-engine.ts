@@ -87,10 +87,12 @@ export interface ApplyInput<R extends DeletionRecord, K extends string, Ctx> {
    */
   readonly record: (evaluated: Evaluated<K>) => void;
   /**
-   * Lists an operator entry that is not one record's outcome. Its `key` must
-   * be the key of a record of this subject: the key joins the call's evaluated
-   * keys, so a later call that lists the same entry replaces it rather than
-   * listing it twice.
+   * Lists an operator entry that is not one record's outcome, and counts as
+   * the call's progress. Its `key` must be the key of a record of this
+   * subject; any other key kills the call once `apply` returns, before the
+   * list is written. The key joins the call's evaluated keys, so a later call
+   * that lists the same entry replaces it. Within one call the list holds one
+   * entry per key and kind: the last one listed.
    */
   readonly toOperator: (entry: OperatorEntry) => void;
 }
@@ -193,14 +195,17 @@ export interface ReplayCallResult<K extends string, B, A> {
 }
 
 const NO_PROGRESS = "deletion replay call made no progress";
+const FOREIGN_ENTRY = "deletion replay operator entry names a record outside its subject";
 
 /**
  * One call of a product's replay. `before` runs first; then the window is
  * read and the subjects from the cursor on run in order, each with what the
- * call's budget has left, until one stops short. A call that had subjects to
- * take and neither recorded a record nor spent a statement dies, before the
- * operator list and `after`: its cursor would never move. A live call then
- * updates the run's operator list and runs `after`.
+ * call's budget has left, until one stops short. Two product faults kill the
+ * call, before the operator list and `after`: a `toOperator` entry whose key
+ * is not a record of the subject being applied, and a call that had subjects
+ * to take and neither recorded a record, sent an entry to the operator nor
+ * spent a statement, whose cursor would never move. A live call then updates
+ * the run's operator list, one entry per key and kind, and runs `after`.
  */
 export const runReplayCall = <
   R extends DeletionRecord,
@@ -245,11 +250,15 @@ export const runReplayCall = <
     if (pending === null) return yield* Effect.fail(new ReplayWindowChanged());
 
     const counts = emptyReplayCounts(product.kinds);
-    const operator: OperatorEntry[] = [];
+    // One entry per key and kind; a later listing replaces an earlier one.
+    const operator = new Map<string, OperatorEntry>();
+    const listEntry = (entry: OperatorEntry) => {
+      operator.set(JSON.stringify([entry.key, entry.kind]), entry);
+    };
     const evaluated: string[] = [];
     if (firstCall) {
       for (const u of unreadable) {
-        operator.push({ key: u.key, kind: u.kind, reason: "unreadable", subject: null });
+        listEntry({ key: u.key, kind: u.kind, reason: "unreadable", subject: null });
         product.metric(u.kind, "unreadable", dryRun);
       }
     }
@@ -258,8 +267,10 @@ export const runReplayCall = <
 
     let spent = 0;
     let recorded = 0;
+    let sent = 0;
     let stoppedAt: ReplayCursor | null = null;
     for (const { subject, fromIndex } of pending) {
+      let foreign = false;
       const run = yield* product.apply({
         subject,
         fromIndex,
@@ -272,7 +283,7 @@ export const runReplayCall = <
           evaluated.push(decided.key);
           product.metric(decided.kind, decided.outcome, dryRun);
           if (decided.outcome === "refused" || decided.outcome === "needs_operator") {
-            operator.push({
+            listEntry({
               key: decided.key,
               kind: decided.kind,
               reason: decided.reason,
@@ -284,17 +295,25 @@ export const runReplayCall = <
           }
         },
         toOperator: (entry) => {
+          if (!subject.records.some((r) => r.key === entry.key)) {
+            foreign = true;
+            return;
+          }
+          sent += 1;
           evaluated.push(entry.key);
-          operator.push(entry);
+          listEntry(entry);
         },
       });
+      // `toOperator` is synchronous inside the product's effect: the fault is
+      // noted there and the call dies here, once `apply` has returned.
+      if (foreign) return yield* Effect.die(new Error(FOREIGN_ENTRY));
       spent += run.spent;
       if (run.stoppedAt !== null) {
         stoppedAt = run.stoppedAt;
         break;
       }
     }
-    if (pending.length > 0 && recorded === 0 && spent === 0) {
+    if (pending.length > 0 && recorded === 0 && sent === 0 && spent === 0) {
       return yield* Effect.die(new Error(NO_PROGRESS));
     }
 
@@ -304,7 +323,7 @@ export const runReplayCall = <
       const list = yield* updateOperatorList(
         input.bucket,
         operatorListKey(input.sinceMs, input.run),
-        { fresh: firstCall, evaluated, entries: operator },
+        { fresh: firstCall, evaluated, entries: [...operator.values()] },
       );
       operatorList = list.written ? list.count : "not_written";
       if (!list.written) yield* Effect.logError("deletion replay operator list not written");
