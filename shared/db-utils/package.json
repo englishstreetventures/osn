@@ -14,7 +14,8 @@
     "./search": "./src/search.ts",
     "./effect/d1": "./src/effect/d1.ts",
     "./deletion-records": "./src/deletion-records.ts",
-    "./deletion-replay": "./src/deletion-replay.ts"
+    "./deletion-replay": "./src/deletion-replay.ts",
+    "./replay-engine": "./src/replay-engine.ts"
   },
   "scripts": {
     "typecheck": "bun check --no-script && bun check --no-script -p tests/tsconfig.json",

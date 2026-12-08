@@ -11,7 +11,8 @@
  * finished, each body checked, grouped by the subject it names; a cursor
  * that pages the work and names no one; the lists of what the replay left to
  * the operator; and the stop object osn-api's deletion sweeps wait on while
- * a restore is under way.
+ * a restore is under way. `./replay-engine` runs one replay call over these
+ * helpers for each product.
  *
  * Workers-safe: no `node:*` import.
  */

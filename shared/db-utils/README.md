@@ -24,8 +24,12 @@ From `@shared/db-utils`:
 
 Subpaths: `@shared/db-utils/search` (query normalisation, `LIKE` escaping,
 handle prefix ranges), `@shared/db-utils/effect/d1` (a Drizzle Effect layer
-over a D1 binding) and `@shared/db-utils/deletion-records` (the erasure
-request records kept outside the database).
+over a D1 binding), `@shared/db-utils/deletion-records` (the erasure
+request records kept outside the database), `@shared/db-utils/deletion-replay`
+(reading those records back after a restore: the window of records, the
+cursor that pages it, the operator lists and the stop the deletion sweeps wait
+on) and `@shared/db-utils/replay-engine` (one replay call, run the same way
+for every product, and the bounds each replay route checks before a call).
 
 ## Consumed by
 

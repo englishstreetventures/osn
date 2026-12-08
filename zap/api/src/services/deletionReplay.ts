@@ -18,21 +18,18 @@ import { jsonEachIn } from "@shared/db-utils";
  * cursor to go on from: never an id.
  */
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
-import {
-  type DeletionRecordBucket,
-  emptyReplayCounts,
-  groupSubjects,
-  type OperatorEntry,
-  operatorListKey,
-  readReplayWindow,
-  type ReadRecord,
-  type ReplayCounts,
-  type ReplayCursor,
+import type {
+  DeletionRecordBucket,
+  ReplayCounts,
+  ReplayCursor,
   ReplayStoreError,
   ReplayWindowTooLarge,
-  subjectsFrom,
-  updateOperatorList,
 } from "@shared/db-utils/deletion-replay";
+import {
+  type ReplayProduct,
+  type ReplayWindowChanged,
+  runReplayCall,
+} from "@shared/db-utils/replay-engine";
 import { zapAccountPurges } from "@zap/db/schema";
 import { Db } from "@zap/db/service";
 import { inArray } from "drizzle-orm";
@@ -62,9 +59,6 @@ export const ZAP_REPLAY_STEP_COST = { live: 8, erasedBefore: 1 } as const;
 export class ZapReplayDbError extends Data.TaggedError("ZapReplayDbError")<{
   readonly cause: unknown;
 }> {}
-
-/** The cursor names a record no longer in the window. */
-export class ZapReplayWindowChanged extends Data.TaggedError("ZapReplayWindowChanged")<{}> {}
 
 export interface ZapReplayInput {
   readonly bucket: DeletionRecordBucket;
@@ -108,65 +102,39 @@ const erasedBefore = (accountIds: ReadonlyArray<string>) =>
   });
 
 /**
- * One call of the replay: reads the window, takes the accounts from the
- * cursor on and erases each again (or, in a dry run, reads whether it would),
- * until the call's budget is spent.
+ * Zap's part of a replay call: one subject per account. A live call erases
+ * the account again; a dry run reads whether it would, writing nothing.
  */
-export const replayZapRecords = (
-  input: ZapReplayInput,
-): Effect.Effect<
-  ZapReplayResult,
-  ReplayWindowTooLarge | ReplayStoreError | ZapReplayWindowChanged | ZapReplayDbError,
+const zapReplay: ReplayProduct<
+  ZapRecord,
+  ZapReplayKind,
+  ReadonlySet<string>,
+  undefined,
+  never,
+  ZapReplayDbError,
   Db
-> =>
-  Effect.gen(function* () {
-    const window = yield* readReplayWindow(input.bucket, {
-      sinceMs: input.sinceMs,
-      untilMs: input.untilMs,
-    });
-    yield* Effect.annotateCurrentSpan({ records: window.length });
-    const readable: ReadRecord<ZapRecord>[] = [];
-    const unreadable: { key: string; kind: string }[] = [];
-    for (const entry of window) {
-      if (entry.record !== null && isZapRecord(entry.record)) {
-        readable.push({ key: entry.key, record: entry.record });
-      } else {
-        unreadable.push({ key: entry.key, kind: entry.kind });
-      }
-    }
-    const pending = subjectsFrom(
-      groupSubjects(readable, (record) => record.accountId),
-      input.cursor,
-    );
-    if (pending === null) return yield* Effect.fail(new ZapReplayWindowChanged());
-
-    const firstCall = input.cursor === null;
-    const counts = emptyReplayCounts(ZAP_REPLAY_KINDS);
-    const operator: OperatorEntry[] = [];
-    const evaluated: string[] = [];
-    if (firstCall) {
-      for (const u of unreadable) {
-        operator.push({ key: u.key, kind: u.kind, reason: "unreadable", subject: null });
-        metricDeletionReplayRecord("unreadable", input.dryRun);
-      }
-    }
-
-    // A dry run reads the ledger for every account it has left in one
-    // statement, and decides each in one call: it writes nothing.
-    const erased = input.dryRun
-      ? yield* erasedBefore(pending.map(({ subject }) => subject.id))
-      : new Set<string>();
-    let spent = 0;
-    let stoppedAt: ReplayCursor | null = null;
-    for (const { subject, fromIndex } of pending) {
+> = {
+  kinds: ZAP_REPLAY_KINDS,
+  isRecord: isZapRecord,
+  subjectOf: (record) => record.accountId,
+  budget: ZAP_REPLAY_STATEMENT_BUDGET,
+  metric: (_kind, outcome, dryRun) => metricDeletionReplayRecord(outcome, dryRun),
+  // A dry run reads the ledger for every account it has left in one
+  // statement, and decides each in one call: it writes nothing.
+  context: ({ pending, dryRun }) =>
+    dryRun
+      ? erasedBefore(pending.map(({ subject }) => subject.id))
+      : Effect.succeed(new Set<string>()),
+  apply: ({ subject, fromIndex, dryRun, budgetLeft, ctx: erased, record }) =>
+    Effect.gen(function* () {
+      let spent = 0;
       let applied: boolean;
-      if (input.dryRun) {
+      if (dryRun) {
         applied = !erased.has(subject.id);
       } else {
         // Room for the most an erasure costs, so a call never passes the budget.
-        if (spent + ZAP_REPLAY_STEP_COST.live > ZAP_REPLAY_STATEMENT_BUDGET) {
-          stoppedAt = subject.records[fromIndex]!.key;
-          break;
+        if (ZAP_REPLAY_STEP_COST.live > budgetLeft) {
+          return { spent: 0, stoppedAt: subject.records[fromIndex]!.key };
         }
         // Every profile any of the account's records names: each erasure call
         // named the account's profiles as osn-api read them then.
@@ -175,36 +143,43 @@ export const replayZapRecords = (
           Effect.map((result) => result.alreadyProcessed),
           Effect.mapError((cause: ZapErasureDbError) => new ZapReplayDbError({ cause })),
         );
-        spent += alreadyProcessed ? ZAP_REPLAY_STEP_COST.erasedBefore : ZAP_REPLAY_STEP_COST.live;
+        spent = alreadyProcessed ? ZAP_REPLAY_STEP_COST.erasedBefore : ZAP_REPLAY_STEP_COST.live;
         applied = !alreadyProcessed;
       }
       // The account's newest record carries what the erasure did; its
       // earlier records, one erasure asked for again, change nothing more.
       const records = subject.records.slice(fromIndex);
       records.forEach((r, index) => {
-        const outcome = index === records.length - 1 && applied ? "applied" : "unchanged";
-        counts.account_erased[outcome] += 1;
-        evaluated.push(r.key);
-        metricDeletionReplayRecord(outcome, input.dryRun);
+        record({
+          key: r.key,
+          kind: r.record.kind,
+          outcome: index === records.length - 1 && applied ? "applied" : "unchanged",
+        });
       });
-    }
+      return { spent, stoppedAt: null };
+    }),
+};
 
-    let operatorList: ZapReplayResult["operatorList"] = null;
-    if (!input.dryRun) {
-      const list = yield* updateOperatorList(
-        input.bucket,
-        operatorListKey(input.sinceMs, input.run),
-        { fresh: firstCall, evaluated, entries: operator },
-      );
-      operatorList = list.written ? list.count : "not_written";
-      if (!list.written) yield* Effect.logError("deletion replay operator list not written");
-    }
-    return {
-      done: stoppedAt === null,
-      cursor: stoppedAt,
-      records: window.length,
-      unreadable: firstCall ? unreadable.length : 0,
-      counts,
-      operatorList,
-    };
-  }).pipe(Effect.withSpan("zap.deletion_replay.call", { attributes: { dry_run: input.dryRun } }));
+/**
+ * One call of the replay: reads the window, takes the accounts from the
+ * cursor on and erases each again (or, in a dry run, reads whether it would),
+ * until the call's budget is spent.
+ */
+export const replayZapRecords = (
+  input: ZapReplayInput,
+): Effect.Effect<
+  ZapReplayResult,
+  ReplayWindowTooLarge | ReplayStoreError | ReplayWindowChanged | ZapReplayDbError,
+  Db
+> =>
+  runReplayCall(zapReplay, input).pipe(
+    Effect.map((result) => ({
+      done: result.done,
+      cursor: result.cursor,
+      records: result.records,
+      unreadable: result.unreadable,
+      counts: result.counts,
+      operatorList: result.operatorList,
+    })),
+    Effect.withSpan("zap.deletion_replay.call", { attributes: { dry_run: input.dryRun } }),
+  );

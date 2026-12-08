@@ -3,8 +3,8 @@ import {
   type DeletionRecordBucket,
   encodeReplayCursor,
   REPLAY_CURSOR_PATTERN,
-  REPLAY_MAX_AGE_MS,
 } from "@shared/db-utils/deletion-replay";
+import { checkReplayWindow } from "@shared/db-utils/replay-engine";
 import { DbLive, type Db } from "@zap/db/service";
 import { Effect, type Layer, ManagedRuntime } from "effect";
 import { Elysia, t } from "elysia";
@@ -64,11 +64,16 @@ export function createDeletionReplayRoutes(
         return { error: "no_bucket" };
       }
       const nowMs = now();
-      if (body.since > nowMs || body.since < nowMs - REPLAY_MAX_AGE_MS) {
+      const outOfBounds = checkReplayWindow({
+        since: body.since,
+        restoredAt: body.restoredAt,
+        nowMs,
+      });
+      if (outOfBounds === "restore_point") {
         set.status = 400;
         return { error: "bad_restore_point" };
       }
-      if (body.restoredAt <= body.since || body.restoredAt > nowMs) {
+      if (outOfBounds === "restored_at") {
         set.status = 400;
         return { error: "bad_restored_at" };
       }
@@ -98,7 +103,7 @@ export function createDeletionReplayRoutes(
                 }),
               ),
             ),
-            Effect.catchTag("ZapReplayWindowChanged", () =>
+            Effect.catchTag("ReplayWindowChanged", () =>
               Effect.succeed({ ok: false as const, error: "window_changed", records: null }),
             ),
           ),

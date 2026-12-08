@@ -5,8 +5,8 @@ import {
   encodeReplayCursor,
   REPLAY_CURSOR_PATTERN,
   REPLAY_LOOKBACK_MS,
-  REPLAY_MAX_AGE_MS,
 } from "@shared/db-utils/deletion-replay";
+import { checkReplayWindow } from "@shared/db-utils/replay-engine";
 import { Effect, Layer } from "effect";
 import { Elysia, t } from "elysia";
 
@@ -94,12 +94,13 @@ export function createDeletionReplayRoutes(
           const answer = await run(releaseOsnHolds({ bucket, keys, dryRun: body.dryRun, nowMs }));
           return { ok: true, dryRun: body.dryRun, ...answer };
         }
-        if (body.since > nowMs || body.since < nowMs - REPLAY_MAX_AGE_MS) {
-          return badRequest(set, "bad_restore_point");
-        }
-        if (body.restoredAt <= body.since || body.restoredAt > nowMs) {
-          return badRequest(set, "bad_restored_at");
-        }
+        const outOfBounds = checkReplayWindow({
+          since: body.since,
+          restoredAt: body.restoredAt,
+          nowMs,
+        });
+        if (outOfBounds === "restore_point") return badRequest(set, "bad_restore_point");
+        if (outOfBounds === "restored_at") return badRequest(set, "bad_restored_at");
         const before = body.holdRequestsBefore;
         if (
           before !== undefined &&

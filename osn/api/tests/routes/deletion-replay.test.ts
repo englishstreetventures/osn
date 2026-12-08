@@ -710,6 +710,117 @@ describe("what the records cannot settle goes to the operator", () => {
       );
     }
   });
+
+  it("an unreadable withdrawal holds back a request on a later call, and each call answers the hold fields its place in the run gives", async () => {
+    const w = await world();
+    const eraserExtra = [];
+    for (const handle of ["erasera", "eraserb", "eraserc"]) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      eraserExtra.push(await w.addProfile(handle));
+    }
+    // Two more accounts, live and with no job at the restore point: one whose
+    // request the first call has no room for, and one whose profile
+    // deletions take a third call.
+    const requester = await runOn(
+      w.layer,
+      w.auth.registerProfile("requester@example.com", "requester", "requester"),
+    );
+    const third = await runOn(
+      w.layer,
+      w.auth.registerProfile("third@example.com", "third", "third"),
+    );
+    const thirdExtra = [];
+    for (const handle of ["thirda", "thirdb", "thirdc", "thirdd"]) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      thirdExtra.push(await runOn(w.layer, w.profiles.createProfile(third.accountId, handle)));
+    }
+    const snap = w.snapshot();
+    const r = restore(w, snap);
+    const bystanderBefore = r.accountRows(w.bystander.profile.accountId);
+    // Each record a millisecond or more apart, so the keys hold their order.
+    const t0 = Date.now();
+    for (const [i, profile] of eraserExtra.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await w.record({
+        v: 1,
+        kind: "profile_deleted",
+        at: t0 + i,
+        accountId: w.eraser.profile.accountId,
+        profileId: profile.id,
+      });
+    }
+    const requestAt = t0 + 10;
+    await w.record({
+      v: 1,
+      kind: "account_deletion_requested",
+      at: requestAt,
+      accountId: requester.accountId,
+      jobId: `djob_${"9".repeat(32)}`,
+      hardDeleteAt: Math.floor(requestAt / 1000) + 7 * 86_400,
+      deleteEverything: true,
+      choices: [],
+    });
+    // After the request: it could have withdrawn it.
+    await w.bucket.put(
+      `records/${String(requestAt + 10)}-account_deletion_withdrawn-${"f".repeat(32)}.json`,
+      "{",
+    );
+    for (const [i, profile] of thirdExtra.entries()) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await w.record({
+        v: 1,
+        kind: "profile_deleted",
+        at: requestAt + 20 + i,
+        accountId: third.accountId,
+        profileId: profile.id,
+      });
+    }
+
+    // The first call spends 1 + 3 × 10 on the eraser and has no room for the
+    // request's read and schedule; the second takes the request and three of
+    // the third account's four deletions; the third call takes the last.
+    const { answers } = await r.replay(snap.at);
+
+    expect(answers.map((a) => a.body.done)).toEqual([false, false, true]);
+    expect(answers[0]?.body.counts).toEqual(counts({ profile_deleted: { applied: 3 } }));
+    expect(answers[1]?.body.counts).toEqual(
+      counts({
+        account_deletion_requested: { needs_operator: 1 },
+        profile_deleted: { applied: 3 },
+      }),
+    );
+    expect(answers[2]?.body.counts).toEqual(counts({ profile_deleted: { applied: 1 } }));
+    // The request is not scheduled on the second call, which lists no
+    // unreadable record of its own.
+    expect(answers.map((a) => a.body.unreadable)).toEqual([1, 0, 0]);
+    expect(
+      r.row<{ deleted_at: number | null }>(
+        "SELECT deleted_at FROM accounts WHERE id = ?",
+        requester.accountId,
+      )?.deleted_at,
+    ).toBeNull();
+    expect(
+      r.row("SELECT 1 FROM deletion_jobs WHERE account_id = ?", requester.accountId),
+    ).toBeNull();
+    expect((await r.list()).map((e) => e.reason).toSorted()).toEqual([
+      "unreadable",
+      "withdrawal_lost",
+    ]);
+    // A run's first live call writes the holds list; a middle call does not;
+    // the last writes it again.
+    expect(
+      answers.map(({ body: { holdsPlaced, held, holdsList } }) => ({
+        holdsPlaced,
+        held,
+        holdsList,
+      })),
+    ).toEqual([
+      { holdsPlaced: 0, held: 0, holdsList: true },
+      { holdsPlaced: 0, held: null, holdsList: null },
+      { holdsPlaced: 0, held: 0, holdsList: true },
+    ]);
+    expect(r.accountRows(w.bystander.profile.accountId)).toBe(bystanderBefore);
+  });
 });
 
 describe("a profile deletion", () => {
@@ -1191,10 +1302,47 @@ describe("the hold", () => {
       deleteEverything: true,
       choices: [],
     });
-    const { counts: got } = await r.replay(at - 1_000);
+    const { answers, counts: got } = await r.replay(at - 1_000);
     expect(got.account_deletion_requested?.applied).toBe(1);
     expect(r.holdOf(w.eraser.profile.accountId)).toMatch(/^[0-9a-f]{32}$/);
     expect((await r.holds())?.map((e) => e.reason)).toEqual(["logs_gone"]);
+    // One call, first and last: its holds list is written before the step,
+    // holding nothing, and again after it. The answer gives the second write.
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.body).toMatchObject({ holdsPlaced: 0, held: 1, holdsList: true });
+  });
+
+  it("answers the last holds-list write that failed on a run's last call, though the first was written", async () => {
+    const w = await world();
+    const snap = w.snapshot();
+    let holdsWrites = 0;
+    const secondFails: DeletionRecordBucket = {
+      ...w.bucket,
+      put: (key, value, options) => {
+        if (key === HOLDS_LIST_KEY && ++holdsWrites === 2) {
+          return Promise.reject(new Error("r2 down"));
+        }
+        return w.bucket.put(key, value, options);
+      },
+    };
+    const r = restore(w, snap, { bucket: secondFails });
+    const at = Date.now() - REPLAY_LOG_RETENTION_MS - 3_600_000;
+    await w.record({
+      v: 1,
+      kind: "account_deletion_requested",
+      at,
+      accountId: w.eraser.profile.accountId,
+      jobId: `djob_${"7".repeat(32)}`,
+      hardDeleteAt: Math.floor(at / 1000) + 7 * 86_400,
+      deleteEverything: true,
+      choices: [],
+    });
+    const { answers } = await r.replay(at - 1_000);
+    expect(holdsWrites).toBe(2);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.body).toMatchObject({ held: 1, holdsList: false });
+    // The list as the first write left it, before the step held the job.
+    expect(await r.holds()).toEqual([]);
   });
 
   it("needs the sweep stop for a live call, not for a dry run", async () => {
