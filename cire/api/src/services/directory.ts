@@ -608,7 +608,7 @@ export function createDirectoryService(config: DirectoryServiceConfig = {}) {
      * mechanism, not a new subsystem.
      */
     issueClaimForListing(
-      dv: DirectoryVendorRow | null,
+      dv: Omit<DirectoryVendorRow, "listed"> | null,
     ): Effect.Effect<{ claimToken: string; claimUrl: string } | null, never, DbService> {
       return Effect.gen(function* () {
         const db = yield* DbService;
