@@ -296,6 +296,15 @@ describe("GET /account/export — bundle", () => {
     // Header first, terminator last.
     expect(lines[0]).toMatchObject({ version: 1 });
     expect(Array.isArray(lines[0]!.sections)).toBe(true);
+    // Pulse's sections, its enrolment notice among them, are named up front.
+    expect(lines[0]!.sections).toEqual(
+      expect.arrayContaining([
+        "pulse.rsvps",
+        "pulse.events_hosted",
+        "pulse.close_friends",
+        "pulse.enrolment",
+      ]),
+    );
     expect(lines[lines.length - 1]).toEqual({ end: true });
 
     const bySection = (name: string) =>

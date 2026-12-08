@@ -157,7 +157,7 @@ export const createInternalRoutes = (
           }
           try {
             const lines = await runtime.runPromise(
-              accountExport.collectExport(body.profile_ids) as Effect.Effect<
+              accountExport.collectExport(body.account_id, body.profile_ids) as Effect.Effect<
                 accountExport.ExportLine[],
                 accountExport.PulseExportDbError,
                 Db

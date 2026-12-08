@@ -1,4 +1,4 @@
-import { eventRsvps, events, pulseWebSessions } from "@pulse/db/schema";
+import { eventRsvps, events, pulseEnrollmentNotices, pulseWebSessions } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
 import { Effect } from "effect";
@@ -318,6 +318,23 @@ describe("internal routes — ARC-gated account-export", () => {
     await Effect.runPromise(
       seedCloseFriend("usr_export", "usr_friend").pipe(Effect.provide(layer)),
     );
+    // The account's enrolment notice, and another account's, which stays out.
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.insert(pulseEnrollmentNotices).values([
+            { accountId: "acc_export", state: "joined", requestedAt: 1_900_000_000, sentAt: null },
+            {
+              accountId: "acc_other",
+              state: "left",
+              requestedAt: 1_900_000_100,
+              sentAt: 1_900_001_000,
+            },
+          ]),
+        );
+      }).pipe(Effect.provide(layer)),
+    );
 
     const token = await exportToken("account:export");
     const res = await post(
@@ -349,6 +366,15 @@ describe("internal routes — ARC-gated account-export", () => {
 
     const cf = lines.find((l) => l.section === "pulse.close_friends");
     expect(cf.record.friendId).toBe("usr_friend");
+
+    // What Pulse last asked osn-api to record about the account, without its id.
+    expect(lines.filter((l) => l.section === "pulse.enrolment")).toEqual([
+      {
+        section: "pulse.enrolment",
+        record: { state: "joined", requestedAt: "2030-03-17T17:46:40.000Z", sentAt: null },
+      },
+    ]);
+    expect(text).not.toContain("acc_export");
   });
 
   it("refuses more profile ids than the erasure route accepts, before any read", async () => {
