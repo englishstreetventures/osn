@@ -12,12 +12,12 @@
 
 Branch: `refactor/deletion-replay-engine`, from `origin/main`. PR body carries `Part of englishstreetventures/osn#2541` (not `Closes`). Changesets: `@shared/db-utils`, `@osn/api`, `@zap/api` (exact names from each `package.json`), written as `.changeset/*.md` files by hand (`bun run changeset` asks questions).
 
-stress-plan: round 1 run 2026-12-08 on `origin/main` a58285664, 13 findings — `docs/superpowers/plans/PLAN-REVIEW-deletion-replay-engine.md`; how each closed is in §Stress-plan findings at the end.
+stress-plan: round 1 and round 2 run 2026-12-08 on `origin/main` a58285664, 13 + 10 findings — `docs/superpowers/plans/PLAN-REVIEW-deletion-replay-engine.md`; how each closed is in §Stress-plan findings at the end.
 
 ## Global Constraints
 
 - **No behaviour change for osn or zap.** Every existing assertion in these files passes with no edit to what it asserts (imports may change): `shared/db-utils/tests/deletion-replay.test.ts`, `osn/api/tests/routes/deletion-replay.test.ts`, `zap/api/tests/routes/deletionReplay.test.ts`, `osn/api/tests/d1/deletion-replay-entry.test.ts`, `osn/api/tests/d1/deletion-job-replay-hold.test.ts` (migration triggers only; it must still pass but guards nothing in the loop), `scripts/tests/production-operator.test.ts`.
-- **RP8** (`scripts/tests/production-operator.test.ts:~2290-2350`) reads, and so these stay as they are: the literals `REPLAY_LOOKBACK_MS`, `REPLAY_MAX_AGE_MS`, `REPLAY_OUTCOMES`, `REPLAY_CURSOR_PATTERN` in `shared/db-utils/src/deletion-replay.ts`; `OSN_REPLAY_KINDS = [ … ]` and `export const REPLAY_RELEASE_MAX = 200;` in `osn/api/src/services/deletion-replay.ts`; `ZAP_REPLAY_KINDS = [ … ]` in `zap/api/src/services/deletionReplay.ts` (a top-level array literal; the product object refers to it by name, never inlines it); the `prefix:` and `.post("…")` and every `error: "…"` / `badRequest(set, "…")` token in both route files; the secret names in `osn/api/src/build-deps.ts` and zap's route; the bucket rows in `wiki/compliance/backup-dr.md`. RP8 gains one input and no assertion: `shared/db-utils/src/replay-engine.ts` joins its route-token scan (Task 1), because the window-bounds tokens move there.
+- **RP8** (`scripts/tests/production-operator.test.ts:~2290-2350`) reads, and so these stay as they are: the literals `REPLAY_LOOKBACK_MS`, `REPLAY_MAX_AGE_MS`, `REPLAY_OUTCOMES`, `REPLAY_CURSOR_PATTERN` in `shared/db-utils/src/deletion-replay.ts`; `OSN_REPLAY_KINDS = [ … ]` and `export const REPLAY_RELEASE_MAX = 200;` in `osn/api/src/services/deletion-replay.ts`; `ZAP_REPLAY_KINDS = [ … ]` in `zap/api/src/services/deletionReplay.ts` (a top-level array literal; the product object refers to it by name, never inlines it); the `prefix:` and `.post("…")` and every `error: "…"` / `badRequest(set, "…")` token in both route files; the secret names in `osn/api/src/build-deps.ts` and zap's route; the bucket rows in `wiki/compliance/backup-dr.md`. RP8 is not edited: the routes keep their refusal tokens as literals (see `checkReplayWindow`).
 - The engine imports no HTTP or schema library (no Elysia, no TypeBox); Workers-safe, no `node:*`. It opens no span of its own: `Effect.annotateCurrentSpan({ records })` lands on the product's span (`osn.deletion_replay.call`, `zap.deletion_replay.call`), which each product keeps.
 - Counts only in any answer, log, span or metric; ids only in operator lists in the product's bucket.
 - osn's per-call statement budget stays `REPLAY_STATEMENT_BUDGET = 40`; zap's `ZAP_REPLAY_STATEMENT_BUDGET = 40`.
@@ -40,7 +40,6 @@ stress-plan: round 1 run 2026-12-08 on `origin/main` a58285664, 13 findings — 
 
 **Files:**
 - Create: `shared/db-utils/src/replay-engine.ts` (exported as `@shared/db-utils/replay-engine` through the package's `exports`, beside `./deletion-replay`)
-- Modify: `scripts/tests/production-operator.test.ts` RP8 — add `shared/db-utils/src/replay-engine.ts` to the files whose `error: "…"` tokens are checked against `REPLAY_ERRORS` (a second loop or list entry; no assertion changes).
 - Test: `shared/db-utils/tests/replay-engine.test.ts` — only the case no route test can reach (below).
 
 **Interfaces:**
@@ -50,14 +49,10 @@ stress-plan: round 1 run 2026-12-08 on `origin/main` a58285664, 13 findings — 
 ```ts
 export interface UnreadableEntry { readonly key: string; readonly kind: string; readonly at: number }
 
-/** One record the product evaluated. */
-export interface Evaluated<K extends string> {
-  readonly key: string;
-  readonly kind: K;
-  readonly outcome: ReplayOutcome;
-  /** Fixed token; required for refused and needs_operator. */
-  readonly reason?: string;
-}
+/** One record the product evaluated. A refusal or an operator case always carries its fixed reason token (an entry without one fails the list schema on the next call, `shared/db-utils/src/deletion-replay.ts:332-343`). */
+export type Evaluated<K extends string> =
+  | { readonly key: string; readonly kind: K; readonly outcome: "applied" | "unchanged" }
+  | { readonly key: string; readonly kind: K; readonly outcome: "refused" | "needs_operator"; readonly reason: string };
 
 export interface SubjectRun {
   readonly spent: number;
@@ -73,7 +68,7 @@ export interface ApplyInput<R, K extends string, Ctx> {
   readonly ctx: Ctx;
   /** Counts the record, emits its metric, and lists it for the operator when refused or needs_operator — at once, so a later failure in the same subject keeps the metrics already emitted. */
   readonly record: (evaluated: Evaluated<K>) => void;
-  /** An operator entry that is not one record's outcome (cire: a wedding a seat removal would leave ownerless). */
+  /** An operator entry that is not one record's outcome (cire: a wedding a seat removal would leave ownerless). Its `key` must be the key of a record of this subject; the engine adds that key to the evaluated list, so a later call that pushes the same entry replaces it instead of listing it twice (`updateOperatorList` drops kept entries by evaluated key, `deletion-replay.ts:399-402`). */
   readonly toOperator: (entry: OperatorEntry) => void;
 }
 
@@ -81,14 +76,14 @@ export interface ReplayProduct<R extends DeletionRecord, K extends string, Ctx, 
   readonly kinds: ReadonlyArray<K>;
   readonly isRecord: (record: DeletionRecord) => record is R;
   readonly subjectOf: (record: R) => string;
-  /** The `subject` written on an operator entry for this subject; defaults to the subject key. cire's keys carry a family prefix it strips here. */
-  readonly operatorSubject?: (subjectKey: string) => string | null;
+  /** The `subject` written on a record's operator entry, from the subject id (`ReplaySubject.id`, never a record key); with no hook, the subject id. cire's ids carry a family prefix it strips here. */
+  readonly operatorSubject?: (subjectId: string) => string | null;
   readonly budget: number;
   /** Called per unreadable record (first call) and per recorded record. */
   readonly metric: (kind: string, outcome: ReplayOutcome | "unreadable", dryRun: boolean) => void;
   /** Runs on every call before the window is read; may fail (osn: SweepsNotStopped). osn: read the sweep stop, place holds (live calls; a dry run's first call counts them), write the holds list on a live first call. */
   readonly before?: (input: { firstCall: boolean; dryRun: boolean }) => Effect.Effect<B, E, Q>;
-  /** Runs on a live call after the operator list update. osn: on the call that finished the run, write the holds list again. */
+  /** Runs on a live call after the operator list update. osn: on the call that finished the run, write the holds list again and return its numbers; on any other call return null. */
   readonly after?: (input: { before: B; firstCall: boolean; finished: boolean }) => Effect.Effect<A, E, Q>;
   /** Built once per call, on every call, from EVERY unreadable record in the window (not only on the first call) and the subjects left. osn: holdBefore, and on a dry run every pending account in one statement. zap: on a dry run the erased set in one statement. */
   readonly context: (input: { unreadable: ReadonlyArray<UnreadableEntry>; pending: ReadonlyArray<{ subject: ReplaySubject<R>; fromIndex: number }>; dryRun: boolean }) => Effect.Effect<Ctx, E, Q>;
@@ -122,32 +117,30 @@ export const runReplayCall: <R extends DeletionRecord, K extends string, Ctx, B,
   input: ReplayCallInput,
 ) => Effect.Effect<ReplayCallResult<K, B, A>, E | ReplayWindowTooLarge | ReplayStoreError | ReplayWindowChanged, Q>;
 
-/** Shared window bounds; null when they pass, else the refusal token. */
+/** Shared window bounds: which bound failed, or null when both pass. */
 export const checkReplayWindow: (input: { since: number; restoredAt: number; nowMs: number }) =>
-  | null
-  | { readonly error: "bad_restore_point" }
-  | { readonly error: "bad_restored_at" };
+  null | "restore_point" | "restored_at";
 ```
 
-`checkReplayWindow` writes its tokens as `error: "bad_restore_point"` / `error: "bad_restored_at"` literals so RP8's `error: "…"` scan reads them. Cursor decoding stays with the existing `decodeReplayCursor`, and each route keeps its own `badRequest(set, "bad_cursor")` and, in osn, `bad_hold_requests_before` — so osn refuses in today's order: `bad_restore_point`, `bad_restored_at`, `bad_hold_requests_before`, `bad_cursor` (`osn/api/src/routes/deletion-replay.ts:97-111`).
+Each route maps the answer to its own literal refusal — osn `badRequest(set, "bad_restore_point")` / `badRequest(set, "bad_restored_at")`, zap its `error: "bad_restore_point"` / `error: "bad_restored_at"` body — so RP8's token scan still reads every token in the route files and needs no edit, and each 400 body stays exactly `{ error }` (osn test `:1516-1531`, zap `:313`). Cursor decoding stays with the existing `decodeReplayCursor`, and each route keeps its own `badRequest(set, "bad_cursor")` and, in osn, `bad_hold_requests_before` — so osn refuses in today's order: `bad_restore_point`, `bad_restored_at`, `bad_hold_requests_before`, `bad_cursor` (`osn/api/src/routes/deletion-replay.ts:97-111`).
 
-`ReplayWindowChanged` moves here from osn and replaces zap's `ZapReplayWindowChanged`; each route's `catchTag` follows the tag, and each answer body stays `{ error: "window_changed" }` (zap route `:101-102`; tests assert the body only).
+`ReplayWindowChanged` moves here from osn (nothing imports it from osn's service; the route matches the tag string, `osn/api/src/routes/deletion-replay.ts:139`, so no re-export) and replaces zap's `ZapReplayWindowChanged`; each route's `catchTag` follows the tag, and each answer body stays `{ error: "window_changed" }` (zap route `:101-102`; tests assert the body only).
 
 Loop rules (reproduce osn's and zap's; where this list and their code differ, their code wins):
 1. `before` (if any) runs first, on every call, dry or live; its failure fails the call.
 2. Read the window; `annotateCurrentSpan({ records })`; split readable records of the product's kinds from unreadable ones; group by `subjectOf`; resume at the cursor (`subjectsFrom`; `null` → `ReplayWindowChanged`).
 3. First call (`cursor === null`) only: each unreadable record goes on the operator list (reason `unreadable`, `subject: null`) and to `metric(kind, "unreadable")`; the answer's `unreadable` is their number, else `0`.
 4. `context` gets every unreadable record, on every call.
-5. Subjects run in order with `budgetLeft = budget - spent`. `record` counts, emits the metric and, for `refused` / `needs_operator`, adds an operator entry with `subject = operatorSubject?.(key) ?? key`; it also adds the key to the evaluated list `updateOperatorList` takes. After each `apply`, add `spent`; stop the call when `stoppedAt` is non-null.
-6. A product that cannot afford even its first step returns `{ spent: 0, stoppedAt: <the record at fromIndex> }` having recorded nothing. **If a call ends having recorded no record and spent nothing while subjects were pending, the engine dies** (`Effect.die`, a message naming no ids): a product that can never make progress would otherwise loop the operator script to `REPLAY_MAX_CALLS` (`scripts/production-operator.ts:1519`). osn and zap cannot reach it (their costliest first step, 12 and 8 statements, fits 40), so no answer of theirs changes.
+5. Subjects run in order with `budgetLeft = budget - spent`. `record` counts, emits the metric and, for `refused` / `needs_operator`, adds an operator entry with `subject = product.operatorSubject ? product.operatorSubject(subject.id) : subject.id`; it also adds the record key to the evaluated list `updateOperatorList` takes. After each `apply`, add `spent`; stop the call when `stoppedAt` is non-null.
+6. A product that cannot afford even its first step returns `{ spent: 0, stoppedAt: <the record at fromIndex> }` having recorded nothing. **If a call ends having recorded no record and spent nothing while subjects were pending, the engine dies** (`Effect.die`, a message naming no ids), checked **before** rule 7, so a dying call writes no operator list and runs no `after`. This catches only a call that does nothing at all — a product bug that would otherwise loop the operator script to `REPLAY_MAX_CALLS` (`scripts/production-operator.ts:1519`); it does not catch a call that spends its budget redoing finished work, which the 7b plan's own constraint covers. osn and zap cannot reach it (osn's entry costs 12 and every entered subject records a step; zap's step costs 8; dry runs record every pending record), so no answer of theirs changes.
 7. Live call: `updateOperatorList(bucket, operatorListKey(sinceMs, run), { fresh: cursor === null, evaluated, entries })`; log `deletion replay operator list not written` when not written; then `after` with `finished = stoppedAt === null`. Dry run: no list write, no `after`, `operatorList: null`.
 
 **Failure modes, listed before the test (AGENTS.md §What to test).** Each is caught by an existing route test (osn `:850` mid-subject resume, zap `:226` unreadable once, zap `:192` / osn `:1106` dry run no list, osn `:1216` / zap `:265` window changed, osn `:680` / `:730` refused and needs_operator, osn `:1516` / zap `:313` bounds refusals, osn `:1485-1514` holds before window) or by Task 3's new two-call test (unreadable withdrawals reach `context` on a later call), except one: a product that makes no progress. That one gets the only engine test.
 
 - [ ] **Step 1: Write the failing test** in `shared/db-utils/tests/replay-engine.test.ts`: `dies when a call records nothing and spends nothing` — a fake product whose `apply` always returns `{ spent: 0, stoppedAt: <first key> }`, over `memoryDeletionRecordBucket` with one readable record (build the record inline or copy the few lines it needs; `erased` / `withRecords` in `tests/deletion-replay.test.ts` are file-local and importing that file would run its suite). Assert the call dies (`Effect.exit` → `Exit.isFailure` with a `Die` cause).
 - [ ] **Step 2:** `bun run --cwd shared/db-utils test:run` — the new file fails: module not found.
-- [ ] **Step 3:** Implement `shared/db-utils/src/replay-engine.ts`; add its `exports` entry; add it to RP8's token scan.
-- [ ] **Step 4:** `bun run --cwd shared/db-utils test:run` and `bun run --cwd shared/db-utils typecheck` pass, `tests/deletion-replay.test.ts` included; `bun run test:scripts` passes (RP8 with the new input).
+- [ ] **Step 3:** Implement `shared/db-utils/src/replay-engine.ts`; add its `exports` entry.
+- [ ] **Step 4:** `bun run --cwd shared/db-utils test:run` and `bun run --cwd shared/db-utils typecheck` pass, `tests/deletion-replay.test.ts` included; `bun run test:scripts` passes.
 - [ ] **Step 5:** Commit `refactor(db-utils): add the shared deletion-replay call engine`.
 
 ### Task 2: zap onto the engine
@@ -170,11 +163,11 @@ zap has no `before` / `after`. Its `context`: on a dry run, one `erasedBefore` r
 - Modify: `osn/api/src/routes/deletion-replay.ts` (window bounds through `checkReplayWindow`; its own `bad_hold_requests_before` and `bad_cursor` after, in today's order)
 - Test: `osn/api/tests/routes/deletion-replay.test.ts` — imports only for existing cases, plus one new case (below)
 
-osn's `before`: read the sweep stop (live call without it fails `SweepsNotStopped`); place holds on every live call and count them on a dry run's first call (`metricDeletionReplayHolds("placed", …)` when > 0); on a live first call read the holds and write the holds list (log `deletion replay holds list not written` when not). It returns `{ stop, holdsPlaced, held, holdsList }`. osn's `after`: when `finished`, read the holds and write the list again; returns `{ held, holdsList }`. `replayOsnRecords` maps the engine's result to today's `OsnReplayResult` (`holdsPlaced`, `held`, `holdsList`, `sweepsStopped` from `before` and `after`, `after` winning for `held` / `holdsList` when it wrote), inside the existing `osn.deletion_replay.call` span.
+osn's `before`: read the sweep stop (live call without it fails `SweepsNotStopped`); place holds on every live call and count them on a dry run's first call (`metricDeletionReplayHolds("placed", …)` when > 0); on a live first call read the holds and write the holds list (log `deletion replay holds list not written` when not). It returns `{ stop, holdsPlaced, held, holdsList }` (`held` / `holdsList` null unless it wrote the list). osn's `after`: when `finished`, read the holds and write the list again and return `{ held, holdsList }` (`holdsList` false when the write failed); otherwise return `null`. `replayOsnRecords` maps the engine's result to today's `OsnReplayResult` inside the existing `osn.deletion_replay.call` span: `holdsPlaced` and `sweepsStopped` from `before`; `held` and `holdsList` from `after` when `after` is not null (keeping `0` and `false`), else from `before`. That gives today's answers (`osn/api/src/services/deletion-replay.ts:573-586`, `:715-717`): live first call that does not finish — `held` N, `holdsList` true/false; live middle call — both null; live finishing call — the second write's values, even when it failed; dry first call — `holdsPlaced` counted, both null; dry later call — all three null. osn's `metric` maps the kind through `kindOf` (`:542-543`, `:621`), so an unreadable record of another product's kind is still labelled `unknown`.
 
 osn's `context`: `holdBefore` from `holdRequestsBefore` and every unreadable `account_deletion_withdrawn` entry's `at` (`:602-607`), and on a dry run every pending account read in one statement. osn's `apply`, live: the subject-entry check (`state + account_deletion_requested` cost against `budgetLeft`, else stop at `steps[fromIndex]`), the per-step decide / cost / stop, holding a job, `perform`, and the `raced` re-read, all as in lines 649–702 today, calling `record` as each step is decided (where `count` is called today). On a dry run: decide every step from the context's states, spend 0.
 
-- [ ] **Step 1: Write the new test first**, in `osn/api/tests/routes/deletion-replay.test.ts`: `an unreadable withdrawal holds back a request on a later call` — two accounts; a window with an unreadable record whose key says `account_deletion_withdrawn` at time T, and enough steps before account B's `account_deletion_requested` (at a time before T) that the first live call stops before B; the second call, with the first's cursor, must not schedule B's request (it is handled as today's single-call case handles it, `:680-712`), and the bystander account is untouched. Run it on `origin/main`'s code first (it passes there — today's code computes `holdBefore` on every call); after the rewrite, check it is a guard by passing `[]` to `context` on a later call once, watching it fail, and reverting.
+- [ ] **Step 1: Write the new test first**, in `osn/api/tests/routes/deletion-replay.test.ts`: `an unreadable withdrawal holds back a request on a later call, and each call answers today's hold fields`. Set-up the test needs (round-2 finding 6): `world()` gives the eraser A and the bystander only (`:89-90`), so register a third account B before the snapshot as `:856-863` does, present and not pending in it; give A at least three applied profile deletions and no request before T, so the first live call stops at B's entry check (1 + 3×10 = 31, then 31 + 12 > 40, `:651-653`); set B's `account_deletion_requested` `at` explicitly through `w.record`, strictly later than A's last deletion (subjects sort by latest key, `shared/db-utils/src/deletion-replay.ts:250-252`; `account_deletion_requested` sorts before `profile_deleted` within one millisecond); put the unreadable `account_deletion_withdrawn` key at T strictly greater than B's `at` (`record.at < holdBefore`, `:463`; do not use `Date.now()+1`, which can tie). Add enough steps that the run takes three live calls. Assert: the call after A's does not schedule B's request (it answers `needs_operator`, as the single-call case `:680-712` does); the bystander is untouched; and each call's `{ holdsPlaced, held, holdsList }` — first call `held` a number and `holdsList` true, middle call both null, last call the second write's values. Run it on `origin/main`'s code first (it passes there — today's code computes `holdBefore` on every call); after the rewrite, check it is a guard by passing `[]` to `context` on a later call once, watching it fail, and reverting.
 - [ ] **Step 2:** Rewrite as above.
 - [ ] **Step 3:** `bun run --cwd osn/api test:run`; `bun run --cwd osn/api test:d1` (osn's whole D1 tier, `bun test tests/d1/`; `deletion-replay-entry.test.ts` is the one that runs the replay); `bun run --cwd osn/api typecheck` — every existing assertion passes unedited.
 - [ ] **Step 4:** `bun run test:scripts` — RP8 and the operator script's tests pass.
@@ -198,11 +191,11 @@ Then `prep-pr`.
 
 ## Stress-plan findings
 
-Round 1 (`PLAN-REVIEW-deletion-replay-engine.md`), all closed; none rejected, none escalated.
+Round 1 (`PLAN-REVIEW-deletion-replay-engine.md`), all closed; none rejected, none escalated. Round 2 (same file, appended) closes below the round-1 list.
 
 1. Fixed: `context` gets every unreadable record on every call (interface doc, loop rule 4, Review Focus 3); Task 3 Step 1 adds a two-call osn route test, seen to fail with `[]`.
 2. Fixed: Review Focus 2 names the route tests; the D1 hold file stays in the constraint list as must-pass, marked as guarding nothing in the loop.
-3. Fixed: `checkReplayWindow` writes `error: "…"` literals and joins RP8's token scan (Task 1); RP8's full input list is in Global Constraints.
+3. Fixed: the routes keep every refusal token as a literal (`checkReplayWindow` returns which bound failed), so RP8's scan still covers them with no edit (round 2 finding 9); RP8's full input list is in Global Constraints.
 4. Fixed in 7a: `toOperator` for entries beyond one per record; `operatorSubject` for prefixed subject keys; a no-progress call dies (loop rule 6), with the one engine test. The rest — a cire account whose stages re-run on every call and together cost more than 40 — is a 7b design matter, written into the 7b plan's Global Constraints: each finished stage must be skippable for at most one statement, and the plan must show a worst-case account finishes in a bounded number of calls.
 5. Fixed: Task 3 runs `bun run --cwd osn/api test:d1`.
 6. Fixed: Task 1 runs `test:run` and `typecheck`; the test builds its own record instead of importing file-local helpers.
@@ -213,3 +206,16 @@ Round 1 (`PLAN-REVIEW-deletion-replay-engine.md`), all closed; none rejected, no
 11. Fixed: `checkReplayWindow` covers only `since` / `restoredAt`; routes keep `bad_hold_requests_before` and `bad_cursor` in today's order; doc comment matches the return type.
 12. Fixed: Review Focus 5 reworded to "a step it cannot afford is not started", with osn's and zap's differing stop points.
 13. Fixed: holds, holds list and sweep stop become the engine's `before` / `after` hooks, as the spec says; `wiki/shared/free-tier-limits.md` added to Task 4.
+
+Round 2, all closed; none rejected, none escalated.
+
+1. Fixed: osn's `after` returns null unless `finished`; the mapping is field by field, `after` over `before`, keeping `0` / `false`, with every call shape's answer listed; Task 3's test asserts each of three calls' hold fields.
+2. Fixed: RP8 is no longer edited (see 9).
+3. Fixed: rule 5 writes `operatorSubject(subject.id)`, with no `??`.
+4. Fixed: a `toOperator` entry's key is a record key of the subject and joins the evaluated list.
+5. Fixed: `Evaluated` is a union; refusals and operator cases require `reason`.
+6. Fixed: Task 3 Step 1 lists the third account, A's step count, and the strict key order the test needs.
+7. Fixed: osn's `metric` maps through `kindOf`.
+8. Fixed: the no-progress check runs before rule 7.
+9. Fixed: `checkReplayWindow` returns which bound failed and routes keep their literal tokens; no `ReplayWindowChanged` re-export.
+10. Fixed: rule 6 says it catches only a call that does nothing, and points at the 7b constraint for the rest.
