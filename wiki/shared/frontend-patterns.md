@@ -26,7 +26,7 @@ packages:
   - "@shared/ui"
   - "@musubi/social"
   - "@osn/auth-ui"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-09
 ---
 
 # Frontend Patterns
@@ -99,6 +99,8 @@ On a cold desktop load of `/discover` with the rail's chunk held back 400ms, the
 **Group dialogs that load together into one dynamic import.** In `@musubi/social`, two `lazy()` dialogs imported from two modules made the bundler split the entry chunk in two and keep client code it otherwise drops. With the shell frames and the dialogs' provider added, the entry closure grew 2.0 KB gzipped that way, and 1.0 KB with both dialogs behind one module (`ShellDialogSet.tsx`).
 
 *Measured 2026-11-09 — `vite build` of `@musubi/social` with and without the split, gzip -9 of every chunk the entry imports statically.*
+
+**Import a lazy module's types with a whole `import type` statement.** Under `verbatimModuleSyntax` an inline specifier (`import { type X } from "./Panel"`) leaves a bare import of the module behind, which pulls the lazy chunk into the eager bundle. In `cire/host`, `ModuleShell.tsx` warms a panel's chunk on hover from `PANEL_LOADERS`, keyed by `module:sub`. A key naming a module or sub that no longer exists raises no error and only loses the warming, so `ModuleShell.test.tsx` checks the sub half, which types cannot reach.
 
 ## Supported browsers
 

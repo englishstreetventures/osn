@@ -11,7 +11,7 @@ related:
   - "[[drag-and-drop]]"
   - "[[cire-host-portal-layout]]"
   - "[[cire-entitlements]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-09
 ---
 # Cire invite builder
 
@@ -1796,6 +1796,8 @@ restores the last committed colour for anything incomplete, so leaving a
 half-typed entry never invents a colour. The cost is that 3-digit shorthand no
 longer expands; that is the deliberate trade, since every full hex passes
 through its own three-digit prefix on the way in.
+
+Kobalte's `parseColor` throws on bad input and does not read `oklch()`, the form every derived token and preset seed uses, so `ColorPicker.tsx` converts a value to hex through the shared parser before Kobalte sees it. A discarded entry sets `aria-invalid` and announces the colour that was kept.
 
 **Hero phone crop (migration `0046`).** The hero is the one full-bleed image
 rendered at both wide-desktop and tall-phone aspects, so a single rectangle
