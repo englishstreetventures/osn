@@ -115,7 +115,9 @@ describe("EnquiryThread", () => {
       cleanup();
       emailed({ emailed: true, emailCarriesAddress: false });
       expect(
-        screen.getByText("Sent to Blue Roses by email. They can reply once they join Cire Pro."),
+        screen.getByText(
+          "Sent to Blue Roses by email. They can reply once they subscribe to Cire Vendor Pro.",
+        ),
       ).toBeInTheDocument();
       expect(screen.queryByText(/with your email address/)).not.toBeInTheDocument();
     });

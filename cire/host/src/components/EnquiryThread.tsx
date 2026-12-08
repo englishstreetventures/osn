@@ -37,7 +37,7 @@ function emailNote(enquiry: EnquiryListItem): string {
   if (!enquiry.emailed) return `Sending to ${enquiry.vendorName} by email.`;
   return enquiry.emailCarriesAddress
     ? `Sent to ${enquiry.vendorName} by email with your email address; they reply to you there.`
-    : `Sent to ${enquiry.vendorName} by email. They can reply once they join Cire Pro.`;
+    : `Sent to ${enquiry.vendorName} by email. They can reply once they subscribe to Cire Vendor Pro.`;
 }
 
 export default function EnquiryThread(props: EnquiryThreadProps) {
