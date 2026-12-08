@@ -5,11 +5,13 @@ import {
   encodeReplayCursor,
 } from "@shared/db-utils/deletion-replay";
 import { checkReplayWindow } from "@shared/db-utils/replay-engine";
+import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect, Option, Schema } from "effect";
 import { Elysia } from "elysia";
 
 import { DbService } from "../db";
 import type { Db } from "../db";
+import { getClientIp, isUnresolvedIp } from "../lib/client-ip";
 import { runCire } from "../observability";
 import {
   CIRE_REPLAY_RELEASE_MAX,
@@ -52,6 +54,8 @@ export interface DeletionReplayRouteOptions {
   readonly secret: string | null;
   /** The `DELETION_RECORDS` bucket; null where none is bound, and every call answers 501. */
   readonly bucket: DeletionRecordBucket | null;
+  /** Per-IP limiter a refused bearer spends (fail-closed on an unresolved IP). */
+  readonly limiter: RateLimiterBackend;
 }
 
 type SetStatus = { status?: number | string; headers: Record<string, string | number> };
@@ -71,8 +75,9 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  * in constant time with the whole `Authorization` header. The operator puts a
  * fresh one on the Worker for a run and deletes it after; absent, or shorter
  * than {@link MIN_DELETION_REPLAY_SECRET_LENGTH} characters, the route answers
- * 501, never opens. Mounted before the CSRF origin guard: the call comes from
- * a terminal, with no browser `Origin`.
+ * 501, never opens. Only a refused caller spends the per-IP limiter, as on
+ * the operator's erasure. Mounted before the CSRF origin guard: the call
+ * comes from a terminal, with no browser `Origin`.
  *
  * **What it takes.** One of two JSON bodies, decoded with Effect Schema and
  * refusing a field neither names. A replay call: `since` (the restore point,
@@ -84,8 +89,10 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  * repeated) and `dryRun`.
  *
  * **Refusals, in order**, each before the bucket or the database is read: a
- * body neither shape takes (422); the secret off (501) or not presented
- * (401); no bucket bound (501 `no_bucket`); a window out of bounds (400
+ * body neither shape takes (422); the secret off (501); a bearer missing or
+ * wrong (401, or 429 with `retry-after: 60` once its address has spent the
+ * limiter, or when its address cannot be resolved); no bucket bound (501
+ * `no_bucket`); a window out of bounds (400
  * `bad_restore_point`, `bad_restored_at`), a cursor that is not one (400
  * `bad_cursor`) or a repeated key (400 `bad_release`). Then a live replay
  * call without the sweep stop answers 409 `sweeps_not_stopped`, a window
@@ -99,7 +106,7 @@ const refuse = <A>(set: SetStatus, status: number, body: A): A => {
  */
 export const createInternalDeletionReplayRoutes = (
   db: Db,
-  { secret, bucket }: DeletionReplayRouteOptions,
+  { secret, bucket, limiter }: DeletionReplayRouteOptions,
 ) =>
   new Elysia({ prefix: PREFIX }).post(
     "/replay",
@@ -116,6 +123,11 @@ export const createInternalDeletionReplayRoutes = (
       }
       const presented = request.headers.get("authorization");
       if (presented === null || !timingSafeEqualString(presented, `Bearer ${secret}`)) {
+        const ip = getClientIp(request.headers);
+        if (isUnresolvedIp(ip) || !(await limiter.check(ip))) {
+          set.headers["retry-after"] = "60";
+          return refuse(set, 429, { error: "Too many requests" });
+        }
         return refuse(set, 401, { error: "Unauthorized" });
       }
       if (bucket === null) return refuse(set, 501, { error: "no_bucket" });

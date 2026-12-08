@@ -187,6 +187,7 @@ const defaultOidcStartLimiter = createRateLimiter({ maxRequests: 15, windowMs: 6
 const defaultOidcSessionLimiter = createRateLimiter({ maxRequests: 60, windowMs: 60_000 });
 const defaultInternalRevokeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 const defaultOperatorErasureLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
+const defaultDeletionReplayLimiter = createRateLimiter({ maxRequests: 10, windowMs: 60_000 });
 const defaultDigestStopLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
 function digestStopKeyOnce(secret: string): () => Promise<CryptoKey> {
@@ -304,6 +305,8 @@ export interface AppOptions {
    * answers 501.
    */
   deletionReplaySecret?: string | null;
+  /** Override the deletion replay's rate limiter (useful for testing). */
+  deletionReplayLimiter?: RateLimiterBackend;
   /**
    * Where the email to a wedding's remaining owners, when an account erasure
    * takes their payout account's holder, is marked with each owner told, so a
@@ -708,6 +711,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     deletionRecords,
     deletionRecordBucket = null,
     deletionReplaySecret = null,
+    deletionReplayLimiter = defaultDeletionReplayLimiter,
     ownerNoticeMarkers,
     assets,
     images,
@@ -926,6 +930,7 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
       createInternalDeletionReplayRoutes(db, {
         secret: deletionReplaySecret,
         bucket: deletionRecordBucket,
+        limiter: deletionReplayLimiter,
       }),
     )
     .use(
