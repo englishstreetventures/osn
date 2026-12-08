@@ -111,7 +111,10 @@ Not `cire.host.*`. `localStorage` is partitioned by origin and the two portals
 are two hosts, so they could not share a value even if the names matched — a
 shared name would only promise a continuity it cannot deliver.
 `tests/lib/preferences.test.ts` pins this, because the obvious way to add a preference
-here is to paste one from the host portal.
+here is to paste one from the host portal. `sessionStorage` keys take the same
+prefix: `cire.vendor.claim-token` and `cire.vendor.claimed-listing` across the
+claim's redirects, and `cire.vendor.billing-trip`, the organisation a tab sent
+to Stripe (`tests/lib/billing-trip.test.ts` pins that one).
 
 ### Navigation: a two-tab strip, no command palette
 
@@ -261,17 +264,27 @@ shows whenever the organisation has any subscription, past or present:
 `primary` when the payment needs fixing (past due, on hold), `quiet` under the
 plans, `outline` otherwise. One request runs at a time, and its button reads
 "Opening Stripe…" while it does. A member who is not an admin sees every
-button off and the line "An organisation admin manages billing." Back from
+button off and the line "An organisation admin manages billing." A plan list
+with nothing on offer is an `EmptyState`, "No plans on offer", naming the
+currency a lapsed organisation is held to; it has no action, since the vendor
+can do nothing to fill it. Back from
 Checkout, the state line and chip give way to "Confirming your subscription…"
 until a read finds the subscription held; Stripe still confirming after the
 poll is an `info` notice with "Check again", never a claim that it is on.
+Checkout closed and the return from the Stripe portal are small `info`
+notices, the second ending in "Refresh". Every line of a return sits in one
+`role="status"` region that stays mounted until the vendor reads again, so
+each outcome replaces "Confirming…" inside it and is announced.
 
 `tests/components/billing.browser.test.tsx` draws the billing view in Chromium
-in every state above, plus a member, a return still confirming and the listing
-view's past-due line, at 390 and 1280px, light and dark. It checks nothing runs
-off the screen, the strip names the view shown, every action is a pill, and
-the plan cards sit side by side only at 1280px, and writes each picture to
-`e2e-artifacts/cire-billing/vendor/`.
+in every state above, plus a member, no plan on offer, the return from the
+Stripe portal, a return still confirming and the listing view's past-due line,
+at 390 and 1280px, light and dark, on a pinned clock so the dates are the same
+on any day. It checks nothing runs off the screen, the strip names the view
+shown, every action is a pill, the plan cards sit side by side only at 1280px,
+and each plan card's corner is 6px, and writes each picture to
+`e2e-artifacts/cire-billing/vendor/`. It also opens a return for an
+organisation the vendor is not in, which must land on the picker.
 
 `tests/components/soft-shapes.browser.test.tsx` renders the dashboard's listing
 editor in Chromium at 390 and 1440px, light and dark, and measures the computed
