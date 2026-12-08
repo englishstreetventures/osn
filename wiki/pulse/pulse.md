@@ -211,7 +211,7 @@ A leave-Pulse cancel unschedules the host's events only while its leave job stil
 
 ### Enrolment notices
 
-osn-api keeps an `app_enrollments` row for each app an account uses: an OSN account deletion closes them and its cancel reopens them, while the deletion's fan-out reaches every app whatever they say ([[account-deletion]]). Pulse tells it the account joined (the first onboarding completion, a restore) or left (a leave), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
+osn-api keeps an `app_enrollments` row for each app an account uses: an OSN account deletion closes them and its cancel reopens them, while the deletion's fan-out reaches every app whatever they say ([[account-deletion]]). A join opens a row only when the account has no open one in that app, checked in the insert's own statement, so two joins at once open one; a leave closes every open row of the account in that app ([`osn/api/src/services/app-enrollments.ts`](../../osn/api/src/services/app-enrollments.ts)). Pulse tells it the account joined (the first onboarding completion, a restore) or left (a leave), from one row per account in `pulse_enrollment_notices` ([`services/enrollmentNotices.ts`](../../pulse/api/src/services/enrollmentNotices.ts)):
 
 | Column | Holds |
 |---|---|
@@ -232,7 +232,7 @@ Limits:
 
 - Only the Bun host runs the sweep, every six hours by default and not at boot; the Worker runs none (englishstreetventures/osn#644). A host restarted more often than that settles nothing, and its leaves reach the hard delete unsettled and count as `abandoned` though osn-api may have them.
 - osn-api answers a join for an account whose OSN deletion is pending with 2xx and `enrolled: false`, and Pulse settles it. A cancel of that deletion reopens only the enrolments the deletion closed.
-- A leave is per profile and the ask per account: one profile's leave closes the account's Pulse enrolment while another of its profiles still uses Pulse (englishstreetventures/osn#2726). Two joins at once can open two osn-api rows (englishstreetventures/osn#2727).
+- A leave is per profile and the ask per account: one profile's leave closes the account's Pulse enrolment while another of its profiles still uses Pulse (englishstreetventures/osn#2726).
 - On bun:sqlite a batch runs one statement at a time, so a crash between a leave job's write and its ask can leave them apart; a D1 batch is atomic.
 
 ### Close Friends UI

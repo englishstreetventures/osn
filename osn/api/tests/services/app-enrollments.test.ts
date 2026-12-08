@@ -1,0 +1,86 @@
+import { it, expect, describe } from "@effect/vitest";
+import { accounts, appEnrollments } from "@osn/db/schema";
+import { Db } from "@osn/db/service";
+import { and, eq, isNull } from "drizzle-orm";
+import { Effect, Fiber, Layer } from "effect";
+
+import { joinApp, leaveApp } from "../../src/services/app-enrollments";
+import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
+import { holdQueries } from "../helpers/held-query";
+
+/** A test database whose statements can be held ({@link holdQueries}). */
+function held() {
+  const { db, email } = createTestLayerWithSqlite();
+  const queries = holdQueries(db);
+  return {
+    layer: Layer.merge(Layer.succeed(Db, { db: queries.db }), email.layer),
+    hold: queries.hold,
+  };
+}
+
+const seedAccount = Effect.gen(function* () {
+  const { db } = yield* Db;
+  const accountId = "acc_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const now = new Date();
+  yield* Effect.promise(() =>
+    db.insert(accounts).values({
+      id: accountId,
+      email: `${accountId}@example.com`,
+      passkeyUserId: crypto.randomUUID(),
+      createdAt: now,
+      updatedAt: now,
+    }),
+  );
+  return accountId;
+});
+
+/** The apps of `accountId`'s open enrolment rows, one entry per row. */
+const openRows = (accountId: string) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const rows = yield* Effect.promise(() =>
+      db
+        .select({ app: appEnrollments.app })
+        .from(appEnrollments)
+        .where(and(eq(appEnrollments.accountId, accountId), isNull(appEnrollments.leftAt)))
+        .orderBy(appEnrollments.app),
+    );
+    return rows.map((row) => row.app);
+  });
+
+describe("app enrolments", () => {
+  it.live("two joins at once for one account and app open one row", () => {
+    const h = held();
+    return Effect.gen(function* () {
+      const accountId = yield* seedAccount;
+
+      // The first join waits at its insert while the second runs to the end.
+      const insert = h.hold(/^insert into "app_enrollments"/);
+      const first = yield* Effect.forkChild(joinApp(accountId, "pulse"));
+      yield* Effect.promise(() => insert.reached);
+      expect(yield* joinApp(accountId, "pulse")).toEqual({ enrolled: true });
+      insert.release();
+
+      expect(yield* Fiber.join(first)).toEqual({ enrolled: false });
+      expect(yield* openRows(accountId)).toEqual(["pulse"]);
+    }).pipe(Effect.provide(h.layer));
+  });
+
+  it.effect("one leave closes every open row of the account and app, and no other app's", () =>
+    Effect.gen(function* () {
+      const accountId = yield* seedAccount;
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db.insert(appEnrollments).values([
+          { id: "aenr_pulse_one", accountId, app: "pulse", joinedAt: 100, leftAt: null },
+          { id: "aenr_pulse_two", accountId, app: "pulse", joinedAt: 101, leftAt: null },
+          { id: "aenr_zap", accountId, app: "zap", joinedAt: 102, leftAt: null },
+        ]),
+      );
+
+      expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: true });
+
+      expect(yield* openRows(accountId)).toEqual(["zap"]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+});
