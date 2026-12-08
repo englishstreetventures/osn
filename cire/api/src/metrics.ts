@@ -4,6 +4,7 @@ import type {
   DeletionRecordKind,
   DeletionRecordWriteResult,
 } from "@shared/db-utils/deletion-records";
+import type { ReplayOutcome } from "@shared/db-utils/deletion-replay";
 import {
   BYTE_BUCKETS,
   createCounter,
@@ -118,6 +119,8 @@ export const CIRE_METRICS = {
   registryLinkThumb: "cire.registry.link_thumb",
   d1SessionMissing: "cire.d1.session_missing",
   deletionRecordWrites: "cire.deletion.record.writes",
+  deletionReplayRecords: "cire.deletion.replay.records",
+  deletionReplayHolds: "cire.deletion.replay.holds",
   billingCalls: "cire.billing.call.count",
   enquiryRouting: "cire.enquiry.routing.count",
   enquiryDisclosureRefused: "cire.enquiry.disclosure_refused.count",
@@ -1917,6 +1920,36 @@ export const metricDeletionRecordWrite = (
   kind: DeletionRecordKind,
   result: DeletionRecordWriteResult,
 ): void => deletionRecordWrites.inc({ kind, result });
+
+const deletionReplayRecords = createCounter<{
+  kind: DeletionRecordKind | "unknown";
+  outcome: ReplayOutcome | "unreadable";
+  dry_run: boolean;
+}>({
+  name: CIRE_METRICS.deletionReplayRecords,
+  description:
+    "Deletion records a replay after a restore of cire-db read, by kind and by what it did with each",
+  unit: "{record}",
+});
+
+export const metricDeletionReplayRecord = (
+  kind: DeletionRecordKind | "unknown",
+  outcome: ReplayOutcome | "unreadable",
+  dryRun: boolean,
+): void => deletionReplayRecords.inc({ kind, outcome, dry_run: dryRun });
+
+const deletionReplayHolds = createCounter<{ action: "placed" | "released"; dry_run: boolean }>({
+  name: CIRE_METRICS.deletionReplayHolds,
+  description:
+    "Weddings a replay after a restore of cire-db held from the purge, and holds the operator released",
+  unit: "{wedding}",
+});
+
+export const metricDeletionReplayHolds = (
+  action: "placed" | "released",
+  count: number,
+  dryRun: boolean,
+): void => deletionReplayHolds.add(count, { action, dry_run: dryRun });
 
 /** The binding methods cire-api calls (`services/billing.ts`). */
 export type BillingCallMethod = "check" | "status" | "checkout" | "portal" | "catalogue";

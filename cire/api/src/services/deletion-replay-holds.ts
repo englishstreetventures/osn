@@ -1,22 +1,3 @@
-/**
- * The purge hold a replay of the deletion records places on soft-deleted
- * weddings after a restore of `cire-db` (`wiki/compliance/backup-dr.md`).
- *
- * A restore brings back every wedding that stood soft-deleted at the restore
- * point, and loses each restore an owner made after it whose record was lost.
- * So the replay holds each such wedding whose restore window was open at the
- * restore point and that still has an owner seat, and the daily purge takes
- * none of them until the operator releases the hold by its key.
- *
- * A hold is a `wedding_replay_holds` row for one (wedding, restore point). It
- * stands while the row is unreleased, the wedding's `deleted_at` still equals
- * the one it was placed for, and an owner seat is left on the wedding
- * ({@link replayHoldStands}): a restore ends it, a later delete is purged on
- * the live rules, and a wedding with no owner left is purged as the live
- * erasure meant. The purge reads it through `replayHeld`
- * (`maintenance-sweeps.ts`). Each function here is one statement.
- */
-
 import { weddingHosts, weddingReplayHolds, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { OperatorEntry } from "@shared/db-utils/deletion-replay";
@@ -46,14 +27,8 @@ export class WeddingHoldError extends Data.TaggedError("WeddingHoldError")<{
 
 const seconds = (ms: number): number => Math.floor(ms / 1_000);
 
-/**
- * A random 32-hex key, made by the database, so it carries nothing of the
- * wedding. Drizzle's types want the alias; the insert names its column from
- * the field's key.
- */
 const newKey = () => sql<string>`lower(hex(randomblob(16)))`.as("key");
 
-/** An owner seat on the wedding `wedding` names: a bound id, or a qualified column. */
 const ownerSeatOn = (wedding: SQL): SQL =>
   sql`EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${wedding} AND ${weddingHosts.role} = 'owner')`;
 
@@ -67,18 +42,9 @@ const ownerSeatOn = (wedding: SQL): SQL =>
 export const replayHoldStands = (): SQL =>
   sql`(${weddingReplayHolds.releasedAt} IS NULL AND ${weddingReplayHolds.deletedAt} = ${outerColumn(weddings.deletedAt)} AND ${ownerSeatOn(outerColumn(weddingReplayHolds.weddingId))})`;
 
-/**
- * The weddings a replay of the restore at `sinceMs`, finished by `untilMs`,
- * holds: soft-deleted before the restore finished (a wedding stamped in the
- * second it finished counts as before it), with its restore window open at
- * the restore point, an owner seat left, and no row yet for this restore
- * point, released or not. A NULL `deleted_at` passes no comparison, so a live
- * wedding is never among them.
- */
 const placeable = (sinceMs: number, untilMs: number): SQL =>
   sql`${weddings.deletedAt} < ${Math.ceil(untilMs / 1_000)} AND ${weddings.deletedAt} > ${seconds(sinceMs) - RESTORE_WINDOW_S} AND ${ownerSeatOn(outerColumn(weddings.id))} AND NOT EXISTS (SELECT 1 FROM ${weddingReplayHolds} WHERE ${weddingReplayHolds.weddingId} = ${outerColumn(weddings.id)} AND ${weddingReplayHolds.since} = ${sinceMs})`;
 
-/** Every `wedding_replay_holds` column but `released_at`, for a hold placed now. */
 const holdColumns = (sinceMs: number, placedAt: Date) => ({
   weddingId: weddings.id,
   since: bound(sinceMs, weddingReplayHolds.since),
@@ -132,16 +98,8 @@ export const placeWeddingHolds = (
     return rowsChanged(result);
   }).pipe(Effect.withSpan("cire.deletion_replay.place_holds", { attributes: { dry_run: dryRun } }));
 
-/**
- * Holds one wedding for the restore at `sinceMs` as it stands now: when it is
- * soft-deleted and has an owner seat, its (wedding, restore point) row is
- * written naming its current `deleted_at`, under a fresh key, or, when the row
- * is there and unreleased, moved to that `deleted_at` under the key it has. A
- * released row is never touched. Answers the rows written: 0 when there is
- * nothing to hold, the row is released, or it already names that `deleted_at`.
- */
-export const holdWedding = (
-  weddingId: string,
+const holdWhere = (
+  which: SQL,
   sinceMs: number,
 ): Effect.Effect<number, WeddingHoldError, DbService> =>
   Effect.gen(function* () {
@@ -157,11 +115,7 @@ export const holdWedding = (
                 .select(holdColumns(sinceMs, placedAt))
                 .from(weddings)
                 .where(
-                  and(
-                    eq(weddings.id, weddingId),
-                    isNotNull(weddings.deletedAt),
-                    ownerSeatOn(outerColumn(weddings.id)),
-                  ),
+                  and(which, isNotNull(weddings.deletedAt), ownerSeatOn(outerColumn(weddings.id))),
                 ),
             )
             .onConflictDoUpdate({
@@ -174,7 +128,37 @@ export const holdWedding = (
       catch: (cause) => new WeddingHoldError({ op: "hold", cause }),
     });
     return rowsChanged(result);
-  }).pipe(Effect.withSpan("cire.deletion_replay.hold_wedding"));
+  });
+
+/**
+ * Holds one wedding for the restore at `sinceMs` as it stands now: when it is
+ * soft-deleted and has an owner seat, its (wedding, restore point) row is
+ * written naming its current `deleted_at`, under a fresh key, or, when the row
+ * is there and unreleased, moved to that `deleted_at` under the key it has. A
+ * released row is never touched. Answers the rows written: 0 when there is
+ * nothing to hold, the row is released, or it already names that `deleted_at`.
+ */
+export const holdWedding = (
+  weddingId: string,
+  sinceMs: number,
+): Effect.Effect<number, WeddingHoldError, DbService> =>
+  holdWhere(eq(weddings.id, weddingId), sinceMs).pipe(
+    Effect.withSpan("cire.deletion_replay.hold_wedding"),
+  );
+
+/**
+ * {@link holdWedding} for every wedding of `weddingIds`, in one statement;
+ * none for an empty list. Answers the rows written.
+ */
+export const holdWeddings = (
+  weddingIds: ReadonlyArray<string>,
+  sinceMs: number,
+): Effect.Effect<number, WeddingHoldError, DbService> =>
+  weddingIds.length === 0
+    ? Effect.succeed(0)
+    : holdWhere(inArray(weddings.id, jsonEachIn(weddingIds)), sinceMs).pipe(
+        Effect.withSpan("cire.deletion_replay.hold_weddings"),
+      );
 
 /**
  * Every hold that still stands ({@link replayHoldStands}), as entries of the

@@ -1,0 +1,777 @@
+import { guests, weddingHosts, weddings } from "@cire/db";
+import { jsonEachIn } from "@shared/db-utils";
+import type { DeletionRecord } from "@shared/db-utils/deletion-records";
+import {
+  type DeletionRecordBucket,
+  type OperatorEntry,
+  type ReadRecord,
+  readSweepStop,
+  type ReplayCounts,
+  type ReplayCursor,
+  type ReplayStoreError,
+  type ReplaySubject,
+  type ReplayWindowTooLarge,
+  writeHoldsList,
+} from "@shared/db-utils/deletion-replay";
+import {
+  type Evaluated,
+  type ReplayCallInput,
+  type ReplayProduct,
+  type ReplayWindowChanged,
+  runReplayCall,
+} from "@shared/db-utils/replay-engine";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
+import { Data, Effect } from "effect";
+
+import { commitBatchResults, DbService } from "../db";
+import { RESTORE_WINDOW_S } from "../db/live-wedding";
+import { metricDeletionReplayHolds, metricDeletionReplayRecord } from "../metrics";
+import {
+  REPLAY_ERASURE_COST,
+  replayCleanUp,
+  replayClearDeleters,
+  replayDeleteWeddings,
+  replayEndSessions,
+  type ReplayErasureError,
+  replayRemoveGuestLinks,
+  replayRemoveSeats,
+  type ReplaySeat,
+} from "./account-erasure";
+import {
+  holdWedding,
+  holdWeddings,
+  placeWeddingHolds,
+  readWeddingHolds,
+  releaseWeddingHolds,
+  type WeddingHoldError,
+} from "./deletion-replay-holds";
+import { suppressCurrentStatement } from "./email-suppression";
+
+/** The kinds cire-api records, the only ones its replay applies. */
+export const CIRE_REPLAY_KINDS = [
+  "organiser_data_removed",
+  "cire_data_erased",
+  "account_erased",
+  "guest_links_removed",
+  "wedding_deleted",
+  "wedding_restored",
+  "guest_email_removed",
+] as const;
+export type CireReplayKind = (typeof CIRE_REPLAY_KINDS)[number];
+type CireRecord = Extract<DeletionRecord, { readonly kind: CireReplayKind }>;
+type ErasureRecord = Extract<
+  CireRecord,
+  { readonly kind: "organiser_data_removed" | "cire_data_erased" | "account_erased" }
+>;
+type AccountRecord = ErasureRecord | Extract<CireRecord, { readonly kind: "guest_links_removed" }>;
+type WeddingRecord = Extract<CireRecord, { readonly kind: "wedding_deleted" | "wedding_restored" }>;
+type GuestRecord = Extract<CireRecord, { readonly kind: "guest_email_removed" }>;
+
+/**
+ * D1 statements one call's subjects may spend, every statement counted singly.
+ * With the hooks' own (at most three: the holds' placement and two reads of
+ * them), a call stays inside Workers Free's 50 D1 queries an invocation.
+ */
+export const CIRE_REPLAY_STATEMENT_BUDGET = 40;
+
+/** At most this many hold keys a release call takes. */
+export const CIRE_REPLAY_RELEASE_MAX = 200;
+
+/**
+ * What the statements this module sends cost, charged to a subject before it
+ * runs, live or dry; the erasure's stages cost `REPLAY_ERASURE_COST`.
+ */
+export const CIRE_REPLAY_COST = {
+  /** A wedding's read, the write of its end state, and its hold. */
+  wedding: 3,
+  /** A guest's opt-out, the address cleared, and the read of whether the seat stands. */
+  guest: 3,
+  /** The read of the seats an account still holds on weddings a later deletion settled. */
+  seatsLeft: 1,
+  /** The hold on the weddings an account's records list as deleted. */
+  holdDeleted: 1,
+  /** The read of the deleters the clean-up's "no seat left" guard kept. */
+  deletersKept: 1,
+} as const;
+
+/**
+ * Why the replay left something to the operator: fixed tokens, never an id.
+ * An entry about one wedding names the wedding; one about the account as a
+ * whole names the account; `unreadable` (the engine's) names nothing.
+ *
+ * - `no_outcome`: an erasure record with no outcome; nothing of it applied
+ *   but the end of the sessions an `account_erased` or `cire_data_erased`
+ *   record asks for.
+ * - `unsettled_wedding`: a wedding whose batch the record leaves unsettled,
+ *   and no later record lists as deleted; nothing applied for it.
+ * - `unsettled_clean_up`: a record whose clean-up batch is unsettled; it adds
+ *   no clean-up, and the weddings and seats it lists still apply.
+ * - `would_leave_no_owner`: a listed seat not taken, since taking it would
+ *   leave a live wedding with no owner on the restored rows.
+ * - `seat_after_later_delete`: a wedding a later deletion settled that still
+ *   holds a seat of the account.
+ * - `deleter_kept`: no record says the erasure finished, and a seat no record
+ *   lists keeps a wedding's deleter naming the account.
+ * - `too_large`: an account whose records cost more than a whole call.
+ * - `refused`: a wedding's delete or restore, or a guest's removal, the
+ *   restored rows refuse.
+ * - `raced`: the wedding's row changed between the replay's read and write.
+ * - `unreadable`: a record no one can read.
+ */
+export const CIRE_REPLAY_REASONS = [
+  "no_outcome",
+  "unsettled_wedding",
+  "unsettled_clean_up",
+  "would_leave_no_owner",
+  "seat_after_later_delete",
+  "deleter_kept",
+  "too_large",
+  "refused",
+  "raced",
+  "unreadable",
+] as const;
+export type CireReplayReason = (typeof CIRE_REPLAY_REASONS)[number];
+
+/** A live call found no sweep stop: the restore runbook was not followed. */
+export class SweepsNotStopped extends Data.TaggedError("SweepsNotStopped")<{}> {}
+
+/**
+ * A statement of this module failed. It names the step alone: the driver's
+ * text can quote the ids the statement was bound with.
+ */
+export class CireReplayDbError extends Data.TaggedError("CireReplayDbError")<{
+  readonly step: "wedding" | "guest" | "seats_left";
+}> {}
+
+export interface CireReplayInput extends ReplayCallInput {
+  readonly nowMs: number;
+  /** Statements one call may spend: {@link CIRE_REPLAY_STATEMENT_BUDGET} unless a test sets it. */
+  readonly statementBudget?: number;
+}
+
+export interface CireReplayResult {
+  readonly done: boolean;
+  readonly cursor: ReplayCursor | null;
+  /** Records in the window. */
+  readonly records: number;
+  /** Records in the window no one can read; counted on a run's first call. */
+  readonly unreadable: number;
+  readonly counts: ReplayCounts<CireReplayKind>;
+  /** Holds this call placed, or on a dry run's first call would place; null on a dry run's later call. */
+  readonly holdsPlaced: number | null;
+  /** Weddings held once this call ended, where it read them (a live run's first and last calls); else null. */
+  readonly held: number | null;
+  /** Entries in the run's list after this call; `not_written` when it could not be updated; null on a dry run. */
+  readonly operatorList: number | "not_written" | null;
+  /** Whether `operator/holds.json` was written; null where this call does not write it. */
+  readonly holdsList: boolean | null;
+  readonly sweepsStopped: boolean;
+}
+
+type CireReplayError =
+  | SweepsNotStopped
+  | ReplayStoreError
+  | WeddingHoldError
+  | ReplayErasureError
+  | CireReplayDbError;
+
+const sec = (ms: number): number => Math.floor(ms / 1_000);
+
+const SUBJECT = { account: "account:", wedding: "wedding:", guest: "guest:" } as const;
+
+const subjectOf = (record: CireRecord): string => {
+  switch (record.kind) {
+    case "wedding_deleted":
+    case "wedding_restored":
+      return `${SUBJECT.wedding}${record.weddingId}`;
+    case "guest_email_removed":
+      return `${SUBJECT.guest}${record.guestId}`;
+    default:
+      return `${SUBJECT.account}${record.accountId}`;
+  }
+};
+
+const idOf = (subjectId: string): string => subjectId.slice(subjectId.indexOf(":") + 1);
+
+const isCireRecord = (record: DeletionRecord): record is CireRecord =>
+  (CIRE_REPLAY_KINDS as ReadonlyArray<string>).includes(record.kind);
+
+const kindOf = (kind: string): CireReplayKind | "unknown" =>
+  (CIRE_REPLAY_KINDS as ReadonlyArray<string>).includes(kind)
+    ? (kind as CireReplayKind)
+    : "unknown";
+
+const writeHolds = (bucket: DeletionRecordBucket, nowMs: number) =>
+  Effect.gen(function* () {
+    const entries = yield* readWeddingHolds(nowMs);
+    const holdsList = yield* writeHoldsList(bucket, entries);
+    if (!holdsList) yield* Effect.logError("deletion replay holds list not written");
+    return { held: entries.length, holdsList };
+  });
+
+const countPlaced = (placed: number) =>
+  Effect.sync(() => {
+    if (placed > 0) metricDeletionReplayHolds("placed", placed, false);
+  });
+
+interface SubjectStep {
+  readonly dryRun: boolean;
+  readonly budget: number;
+  readonly budgetLeft: number;
+  readonly sinceMs: number;
+  readonly record: (evaluated: Evaluated<CireReplayKind>) => void;
+  readonly toOperator: (entry: OperatorEntry) => void;
+}
+
+const applied = (
+  key: string,
+  kind: CireReplayKind,
+  changed: boolean,
+): Evaluated<CireReplayKind> => ({
+  key,
+  kind,
+  outcome: changed ? "applied" : "unchanged",
+});
+
+const operatorCase = (
+  key: string,
+  kind: CireReplayKind,
+  outcome: "refused" | "needs_operator",
+  reason: CireReplayReason,
+): Evaluated<CireReplayKind> => ({ key, kind, outcome, reason });
+
+interface WeddingCase {
+  readonly key: string;
+  readonly kind: ErasureRecord["kind"];
+  readonly weddingId: string;
+}
+
+interface AccountPlan {
+  readonly deletes: ReadonlyArray<{
+    readonly atMs: number;
+    readonly weddingIds: ReadonlyArray<string>;
+    readonly profileIds: ReadonlyArray<string>;
+  }>;
+  readonly deleted: ReadonlyArray<string>;
+  readonly seats: ReadonlyArray<ReplaySeat>;
+  readonly seatRecords: ReadonlyMap<string, ReadonlySet<ReadRecord<ErasureRecord>>>;
+  readonly unsettled: ReadonlyArray<WeddingCase>;
+  readonly settledLater: ReadonlyArray<WeddingCase>;
+  readonly erasureProfiles: ReadonlyArray<string>;
+  readonly cleanUp: {
+    readonly scope: "account" | "all_but_payout" | "host";
+    readonly profileIds: ReadonlyArray<string>;
+    readonly key: string;
+    readonly kind: ErasureRecord["kind"];
+  } | null;
+  readonly sessionProfiles: ReadonlyArray<string>;
+  readonly finishedProfiles: ReadonlyArray<string>;
+  readonly linkProfiles: ReadonlyArray<string> | null;
+  readonly needsOperator: ReadonlyMap<string, CireReplayReason>;
+  readonly cost: number;
+}
+
+const isErasure = (entry: ReadRecord<AccountRecord>): entry is ReadRecord<ErasureRecord> =>
+  entry.record.kind !== "guest_links_removed";
+
+const profilesOf = (records: ReadonlyArray<ReadRecord<AccountRecord>>): string[] => [
+  ...new Set(records.flatMap((r) => r.record.profileIds)),
+];
+
+function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): AccountPlan {
+  const erasures = records.filter(isErasure);
+  const needsOperator = new Map<string, CireReplayReason>();
+  const deletes: Array<AccountPlan["deletes"][number]> = [];
+  const deleted = new Set<string>();
+  const seats = new Map<string, ReplaySeat>();
+  const seatRecords = new Map<string, Set<ReadRecord<ErasureRecord>>>();
+  const unsettled: WeddingCase[] = [];
+  const settledLater: WeddingCase[] = [];
+  const done: Array<ReadRecord<ErasureRecord>> = [];
+  const finished: Array<ReadRecord<ErasureRecord>> = [];
+  erasures.forEach((entry, index) => {
+    const { key, record } = entry;
+    const outcome = record.outcome;
+    if (outcome === undefined) {
+      needsOperator.set(key, "no_outcome");
+      return;
+    }
+    if (outcome.cleanUp === "unsettled") needsOperator.set(key, "unsettled_clean_up");
+    if (outcome.cleanUp === "done") done.push(entry);
+    if (outcome.finished) finished.push(entry);
+    const fresh = outcome.deletedWeddings.filter((w) => !deleted.has(w));
+    if (fresh.length > 0) {
+      for (const w of fresh) deleted.add(w);
+      deletes.push({ atMs: record.at, weddingIds: fresh, profileIds: record.profileIds });
+    }
+    for (const seat of outcome.removedSeats) {
+      seats.set(JSON.stringify([seat.weddingId, seat.profileId]), seat);
+      seatRecords.set(seat.weddingId, (seatRecords.get(seat.weddingId) ?? new Set()).add(entry));
+    }
+    for (const weddingId of outcome.unsettledWeddings) {
+      const later = erasures
+        .slice(index + 1)
+        .some((r) => r.record.outcome?.deletedWeddings.includes(weddingId) === true);
+      (later ? settledLater : unsettled).push({ key, kind: record.kind, weddingId });
+    }
+  });
+
+  const newestDone = done.at(-1);
+  const cleanUp =
+    newestDone === undefined
+      ? null
+      : {
+          scope: done.some((r) => r.record.kind === "account_erased")
+            ? ("account" as const)
+            : done.some((r) => r.record.kind === "cire_data_erased")
+              ? ("all_but_payout" as const)
+              : ("host" as const),
+          profileIds: profilesOf(done),
+          key: newestDone.key,
+          kind: newestDone.record.kind,
+        };
+  const finishedProfiles = profilesOf(finished);
+  const sessionProfiles = profilesOf(
+    erasures.filter(
+      (r) =>
+        r.record.kind === "account_erased" ||
+        r.record.kind === "cire_data_erased" ||
+        r.record.outcome?.finished === true,
+    ),
+  );
+  const links = records.filter((r) => r.record.kind === "guest_links_removed");
+  const linkProfiles = links.length === 0 ? null : profilesOf(links);
+
+  const cost =
+    deletes.length * REPLAY_ERASURE_COST.deleteWeddings +
+    (seats.size > 0 ? REPLAY_ERASURE_COST.removeSeats : 0) +
+    (settledLater.length > 0 ? CIRE_REPLAY_COST.seatsLeft : 0) +
+    (deleted.size > 0 ? CIRE_REPLAY_COST.holdDeleted : 0) +
+    (cleanUp === null ? 0 : REPLAY_ERASURE_COST.cleanUp[cleanUp.scope]) +
+    (finishedProfiles.length > 0
+      ? REPLAY_ERASURE_COST.clearDeleters
+      : cleanUp === null
+        ? 0
+        : CIRE_REPLAY_COST.deletersKept) +
+    (sessionProfiles.length > 0 ? REPLAY_ERASURE_COST.endSessions : 0) +
+    (linkProfiles === null ? 0 : REPLAY_ERASURE_COST.removeGuestLinks);
+
+  return {
+    deletes,
+    deleted: [...deleted],
+    seats: [...seats.values()],
+    seatRecords,
+    unsettled,
+    settledLater,
+    erasureProfiles: profilesOf(erasures),
+    cleanUp,
+    sessionProfiles,
+    finishedProfiles,
+    linkProfiles,
+    needsOperator,
+    cost,
+  };
+}
+
+const seatsLeftOn = (weddingIds: ReadonlyArray<string>, profileIds: ReadonlyArray<string>) =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const rows = yield* Effect.tryPromise({
+      try: () =>
+        Promise.resolve(
+          db
+            .selectDistinct({ weddingId: weddingHosts.weddingId })
+            .from(weddingHosts)
+            .where(
+              and(
+                inArray(weddingHosts.weddingId, jsonEachIn(weddingIds)),
+                inArray(weddingHosts.osnProfileId, jsonEachIn(profileIds)),
+              ),
+            )
+            .all(),
+        ),
+      catch: () => new CireReplayDbError({ step: "seats_left" }),
+    });
+    return new Set(rows.map((row) => row.weddingId));
+  });
+
+const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const accountId = idOf(subject.id);
+    const plan = planAccount(subject.records);
+    const { dryRun } = step;
+    yield* Effect.annotateCurrentSpan({ cost: plan.cost });
+    if (plan.cost > step.budget) {
+      for (const { key, record } of subject.records) {
+        step.record(operatorCase(key, record.kind, "needs_operator", "too_large"));
+      }
+      return { spent: 0, stoppedAt: null };
+    }
+    if (plan.cost > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
+
+    let changed = 0;
+    for (const { atMs, weddingIds, profileIds } of plan.deletes) {
+      changed += (yield* replayDeleteWeddings({ weddingIds, profileIds, atMs, dryRun })).length;
+    }
+    const seats = yield* replayRemoveSeats({ seats: plan.seats, dryRun });
+    changed += seats.removed;
+    const left =
+      plan.settledLater.length === 0
+        ? new Set<string>()
+        : yield* seatsLeftOn(
+            plan.settledLater.map((c) => c.weddingId),
+            plan.erasureProfiles,
+          );
+    if (!dryRun) yield* holdWeddings(plan.deleted, step.sinceMs).pipe(Effect.tap(countPlaced));
+    if (plan.cleanUp !== null) {
+      const { scope, profileIds } = plan.cleanUp;
+      changed += (yield* replayCleanUp({ accountId, profileIds, scope, dryRun })).changed;
+    }
+    changed += yield* replayEndSessions({ profileIds: plan.sessionProfiles, dryRun });
+    const accountEntries: OperatorEntry[] = [];
+    if (plan.finishedProfiles.length > 0) {
+      changed += yield* replayClearDeleters({ profileIds: plan.finishedProfiles, dryRun });
+    } else if (plan.cleanUp !== null) {
+      const { key, kind, profileIds } = plan.cleanUp;
+      if ((yield* replayClearDeleters({ profileIds, dryRun: true })) > 0) {
+        accountEntries.push({ key, kind, reason: "deleter_kept", subject: accountId });
+      }
+    }
+    if (plan.linkProfiles !== null) {
+      const links = yield* replayRemoveGuestLinks({
+        accountId,
+        profileIds: plan.linkProfiles,
+        dryRun,
+      });
+      changed += links.removedLinks + links.clearedReplies;
+    }
+
+    for (const { key, record } of subject.records) {
+      const reason = plan.needsOperator.get(key);
+      step.record(
+        reason === undefined
+          ? applied(key, record.kind, changed > 0)
+          : operatorCase(key, record.kind, "needs_operator", reason),
+      );
+    }
+    const toOperator = (c: WeddingCase, reason: CireReplayReason) =>
+      step.toOperator({ key: c.key, kind: c.kind, reason, subject: c.weddingId });
+    for (const c of plan.unsettled) toOperator(c, "unsettled_wedding");
+    const noOwner = new Set(seats.wouldLeaveNoOwner);
+    for (const [weddingId, listing] of plan.seatRecords) {
+      if (!noOwner.has(weddingId)) continue;
+      for (const { key, record } of listing) {
+        toOperator({ key, kind: record.kind, weddingId }, "would_leave_no_owner");
+      }
+    }
+    for (const c of plan.settledLater) {
+      if (left.has(c.weddingId)) toOperator(c, "seat_after_later_delete");
+    }
+    for (const entry of accountEntries) step.toOperator(entry);
+    return { spent: plan.cost, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.account", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
+interface WeddingState {
+  readonly deletedAtS: number | null;
+  readonly deletedBy: string | null;
+}
+
+interface WeddingStep {
+  readonly refused: boolean;
+  readonly next: WeddingState;
+}
+
+function weddingStep(record: WeddingRecord, state: WeddingState): WeddingStep {
+  if (record.kind === "wedding_deleted") {
+    return {
+      refused: false,
+      next:
+        state.deletedAtS === null
+          ? { deletedAtS: sec(record.at), deletedBy: record.profileId }
+          : state,
+    };
+  }
+  if (state.deletedAtS === null) return { refused: false, next: state };
+  if (state.deletedAtS <= sec(record.at) - RESTORE_WINDOW_S) return { refused: true, next: state };
+  return { refused: false, next: { deletedAtS: null, deletedBy: null } };
+}
+
+const weddingQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "wedding" }),
+  });
+
+const atSeconds = (s: number | null): Date | null => (s === null ? null : new Date(s * 1_000));
+
+const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    if (CIRE_REPLAY_COST.wedding > step.budgetLeft) {
+      return { spent: 0, stoppedAt: subject.records[0]!.key };
+    }
+    const weddingId = idOf(subject.id);
+    const db = yield* DbService;
+    const [row] = yield* weddingQuery(() =>
+      db
+        .select({ deletedAt: weddings.deletedAt })
+        .from(weddings)
+        .where(eq(weddings.id, weddingId))
+        .all(),
+    );
+    if (row === undefined) {
+      for (const { key, record } of subject.records) {
+        step.record(operatorCase(key, record.kind, "refused", "refused"));
+      }
+      return { spent: CIRE_REPLAY_COST.wedding, stoppedAt: null };
+    }
+    const start: WeddingState = {
+      deletedAtS: row.deletedAt === null ? null : sec(row.deletedAt.getTime()),
+      deletedBy: null,
+    };
+
+    const judged: Array<{ readonly refused: boolean; readonly moves: boolean }> = [];
+    let end = start;
+    for (const { record } of subject.records) {
+      const from = step.dryRun ? start : end;
+      const { refused, next } = weddingStep(record, from);
+      judged.push({ refused, moves: next !== from });
+      end = next;
+    }
+    const changed = step.dryRun || end.deletedAtS !== start.deletedAtS;
+    let raced = false;
+    if (!step.dryRun) {
+      if (changed) {
+        const written = yield* weddingQuery(() =>
+          db
+            .update(weddings)
+            .set({ deletedAt: atSeconds(end.deletedAtS), deletedByOsnProfileId: end.deletedBy })
+            .where(
+              and(
+                eq(weddings.id, weddingId),
+                start.deletedAtS === null
+                  ? isNull(weddings.deletedAt)
+                  : eq(weddings.deletedAt, new Date(start.deletedAtS * 1_000)),
+              ),
+            )
+            .returning({ id: weddings.id })
+            .all(),
+        );
+        raced = written.length === 0;
+      }
+      yield* holdWedding(weddingId, step.sinceMs).pipe(Effect.tap(countPlaced));
+    }
+
+    subject.records.forEach(({ key, record }, index) => {
+      const { refused, moves } = judged[index]!;
+      step.record(
+        refused
+          ? operatorCase(key, record.kind, "refused", "refused")
+          : raced
+            ? operatorCase(key, record.kind, "needs_operator", "raced")
+            : applied(key, record.kind, moves && changed),
+      );
+    });
+    return { spent: CIRE_REPLAY_COST.wedding, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.wedding", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
+const guestQuery = <A>(query: () => A | Promise<A>) =>
+  Effect.tryPromise({
+    try: () => Promise.resolve(query()),
+    catch: () => new CireReplayDbError({ step: "guest" }),
+  });
+
+const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
+  Effect.gen(function* () {
+    if (CIRE_REPLAY_COST.guest > step.budgetLeft) {
+      return { spent: 0, stoppedAt: subject.records[0]!.key };
+    }
+    const guestId = idOf(subject.id);
+    const newest = subject.records[subject.records.length - 1]!.record;
+    const db = yield* DbService;
+    let refused: boolean;
+    let changed: boolean;
+    if (step.dryRun) {
+      const [row] = yield* guestQuery(() =>
+        db.select({ email: guests.email }).from(guests).where(eq(guests.id, guestId)).all(),
+      );
+      refused = row === undefined;
+      changed = row !== undefined && row.email !== null;
+    } else {
+      const now = new Date(newest.at);
+      const [, cleared, standing] = yield* guestQuery(() =>
+        commitBatchResults(db, [
+          suppressCurrentStatement(db, { weddingId: newest.weddingId, guestId, now }),
+          db
+            .update(guests)
+            .set({
+              email: null,
+              emailHash: null,
+              emailSource: null,
+              emailConsentAt: null,
+              emailConsentVersion: null,
+              emailAttestedByOsnProfileId: null,
+              updatedAt: now,
+            })
+            .where(and(eq(guests.id, guestId), isNotNull(guests.email)))
+            .returning({ id: guests.id }),
+          db.select({ id: guests.id }).from(guests).where(eq(guests.id, guestId)),
+        ]),
+      );
+      refused = (standing as ReadonlyArray<unknown>).length === 0;
+      changed = (cleared as ReadonlyArray<unknown>).length > 0;
+    }
+    for (const { key, record } of subject.records) {
+      step.record(
+        refused
+          ? operatorCase(key, record.kind, "refused", "refused")
+          : applied(key, record.kind, changed),
+      );
+    }
+    return { spent: CIRE_REPLAY_COST.guest, stoppedAt: null };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.guest", {
+      attributes: { dry_run: step.dryRun, records: subject.records.length },
+    }),
+  );
+
+interface CireBefore {
+  readonly stop: { readonly uploaded: Date } | null;
+  readonly holdsPlaced: number | null;
+  readonly held: number | null;
+  readonly holdsList: boolean | null;
+}
+
+type CireAfter = { readonly held: number; readonly holdsList: boolean } | null;
+
+const cireReplay = (
+  input: CireReplayInput,
+): ReplayProduct<
+  CireRecord,
+  CireReplayKind,
+  undefined,
+  CireBefore,
+  CireAfter,
+  CireReplayError,
+  DbService
+> => {
+  const budget = input.statementBudget ?? CIRE_REPLAY_STATEMENT_BUDGET;
+  return {
+    kinds: CIRE_REPLAY_KINDS,
+    isRecord: isCireRecord,
+    subjectOf,
+    operatorSubject: idOf,
+    budget,
+    metric: (kind, outcome, dryRun) => metricDeletionReplayRecord(kindOf(kind), outcome, dryRun),
+    before: ({ firstCall, dryRun }) =>
+      Effect.gen(function* () {
+        const stop = yield* readSweepStop(input.bucket);
+        if (!dryRun && stop === null) return yield* Effect.fail(new SweepsNotStopped());
+        let holdsPlaced: number | null = null;
+        if (firstCall || !dryRun) {
+          holdsPlaced = yield* placeWeddingHolds(input.sinceMs, input.untilMs, dryRun);
+          if (holdsPlaced > 0) metricDeletionReplayHolds("placed", holdsPlaced, dryRun);
+        }
+        if (!firstCall || dryRun) return { stop, holdsPlaced, held: null, holdsList: null };
+        const { held, holdsList } = yield* writeHolds(input.bucket, input.nowMs);
+        return { stop, holdsPlaced, held, holdsList };
+      }),
+    after: ({ finished }) =>
+      finished ? writeHolds(input.bucket, input.nowMs) : Effect.succeed(null),
+    context: () => Effect.succeed(undefined),
+    apply: ({ subject, dryRun, budgetLeft, record, toOperator }) => {
+      const step: SubjectStep = {
+        dryRun,
+        budget,
+        budgetLeft,
+        sinceMs: input.sinceMs,
+        record,
+        toOperator,
+      };
+      if (subject.id.startsWith(SUBJECT.wedding)) {
+        return applyWedding(subject as ReplaySubject<WeddingRecord>, step);
+      }
+      if (subject.id.startsWith(SUBJECT.guest)) {
+        return applyGuest(subject as ReplaySubject<GuestRecord>, step);
+      }
+      return applyAccount(subject as ReplaySubject<AccountRecord>, step);
+    },
+  };
+};
+
+/**
+ * One call of the replay. A live call needs the sweep stop in place, and
+ * holds every wedding that stood soft-deleted at the restore point before it
+ * reads a record. Then it reads the window, takes the subjects from the
+ * cursor on, and applies (or, in a dry run, counts) each whole while the
+ * call's budget covers it. Answers counts and the cursor to go on from.
+ */
+export const replayCireRecords = (
+  input: CireReplayInput,
+): Effect.Effect<
+  CireReplayResult,
+  ReplayWindowTooLarge | ReplayWindowChanged | CireReplayError,
+  DbService
+> =>
+  runReplayCall(cireReplay(input), input).pipe(
+    Effect.map((result) => {
+      const holds = result.after ?? result.before;
+      return {
+        done: result.done,
+        cursor: result.cursor,
+        records: result.records,
+        unreadable: result.unreadable,
+        counts: result.counts,
+        holdsPlaced: result.before.holdsPlaced,
+        held: holds.held,
+        operatorList: result.operatorList,
+        holdsList: holds.holdsList,
+        sweepsStopped: result.before.stop !== null,
+      };
+    }),
+    Effect.withSpan("cire.deletion_replay.call", { attributes: { dry_run: input.dryRun } }),
+  );
+
+/**
+ * The operator's release of held weddings, by the keys `operator/holds.json`
+ * names, at most {@link CIRE_REPLAY_RELEASE_MAX} a call (the route refuses
+ * more): each hold still standing under one of `keys` is released, and the
+ * purge takes its wedding at its next run. A key that names no unreleased
+ * hold counts `notHeld`. A dry run counts and writes nothing; a live release
+ * writes the holds list again.
+ */
+export const releaseCireHolds = (input: {
+  readonly bucket: DeletionRecordBucket;
+  readonly keys: ReadonlyArray<string>;
+  readonly nowMs: number;
+  readonly dryRun: boolean;
+}): Effect.Effect<
+  {
+    readonly released: number;
+    readonly notHeld: number;
+    readonly held: number | null;
+    readonly holdsList: boolean | null;
+  },
+  WeddingHoldError,
+  DbService
+> =>
+  Effect.gen(function* () {
+    const released = yield* releaseWeddingHolds(input.keys, input.dryRun);
+    if (released > 0) metricDeletionReplayHolds("released", released, input.dryRun);
+    const holds = input.dryRun ? null : yield* writeHolds(input.bucket, input.nowMs);
+    return {
+      released,
+      notHeld: input.keys.length - released,
+      held: holds?.held ?? null,
+      holdsList: holds?.holdsList ?? null,
+    };
+  }).pipe(
+    Effect.withSpan("cire.deletion_replay.release", { attributes: { dry_run: input.dryRun } }),
+  );
