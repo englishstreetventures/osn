@@ -47,14 +47,52 @@ const baseProps = {
   onClose: vi.fn(),
 };
 
+const DETAIL_URL = "https://api.test/api/organiser/weddings/wed_1/directory/dv_1";
+
+/** Answers the composer's read of the listing with `detail`, and every other call with `other`. */
+function answer(detail: () => Response, other: () => Response) {
+  authFetch.mockImplementation((url: string) =>
+    Promise.resolve(url === DETAIL_URL ? detail() : other()),
+  );
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
 describe("EnquireDialog", () => {
+  it("keeps Send for the couple when the listing read fails, and shows no line", async () => {
+    const EnquireDialog = await importComponent();
+    answer(
+      () => json({ error: "Internal error" }, 500),
+      () => json({ error: "unauthorized" }, 401),
+    );
+    render(() => <EnquireDialog {...baseProps} open={true} />);
+    await waitFor(() => expect(authFetch).toHaveBeenCalledWith(DETAIL_URL));
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: /send/i })).toBeEnabled());
+    expect(screen.queryByText(/replies by email/i)).not.toBeInTheDocument();
+  });
+
+  it("disables Send, with no email line, for a vendor that cannot take an enquiry", async () => {
+    const EnquireDialog = await importComponent();
+    answer(
+      () => json({ listing: { id: "dv_1", repliesByEmail: false, canReceive: false } }),
+      () => json({ error: "vendor_cannot_receive" }, 409),
+    );
+    render(() => <EnquireDialog {...baseProps} open={true} />);
+    expect(await screen.findByText("Blue Roses can't take enquiries yet.")).toBeInTheDocument();
+    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
+    expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
+    expect(screen.queryByText(/replies by email/i)).not.toBeInTheDocument();
+  });
+
   it("on 401 error calls redirectToLogin", async () => {
     const EnquireDialog = await importComponent();
     const { redirectToLogin } = await import("../../src/lib/api");
     const onClose = vi.fn();
 
-    authFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: "unauthorized" }), { status: 401 }),
+    answer(
+      () => json({ listing: { id: "dv_1", repliesByEmail: false, canReceive: true } }),
+      () => json({ error: "unauthorized" }, 401),
     );
 
     render(() => <EnquireDialog {...baseProps} open={true} onClose={onClose} />);

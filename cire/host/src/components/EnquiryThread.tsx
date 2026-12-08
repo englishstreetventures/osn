@@ -29,16 +29,29 @@ interface EnquiryThreadProps {
 const fmtMinor = (minor: number, currency: string): string =>
   formatMinor(minor, currency, { wholeUnits: true });
 
+/**
+ * What an enquiry sent by email says in place of the reply box: whether the
+ * email has gone, and whether it carried the couple's address.
+ */
+function emailNote(enquiry: EnquiryListItem): string {
+  if (!enquiry.emailed) return `Sending to ${enquiry.vendorName} by email.`;
+  return enquiry.emailCarriesAddress
+    ? `Sent to ${enquiry.vendorName} by email with your email address; they reply to you there.`
+    : `Sent to ${enquiry.vendorName} by email. They can reply once they join Cire Pro.`;
+}
+
 export default function EnquiryThread(props: EnquiryThreadProps) {
+  const byEmail = () => props.enquiry.routing === "email";
   const messages = () =>
     props.messages.map((m): MessageThreadItem => ({
       id: m.id,
       from: m.senderProfileId === props.ownProfileId ? "me" : "them",
       body: m.body,
       sentAt: m.createdAt,
-      // The API's stand-in for the couple's first message, held until the
-      // vendor has an account to receive it.
-      undelivered: m.id === "pending",
+      // The API's stand-in for the couple's first message: held until the
+      // vendor has an account to receive it, or, sent by email, until the
+      // email has gone.
+      undelivered: m.id === "pending" && !(byEmail() && props.enquiry.emailed),
     }));
 
   /** Rejects on failure, so the reply box keeps the words. */
@@ -104,8 +117,16 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
         loading={props.loading}
         error={props.error}
         emptyHint="Your message will start the thread."
-        reply={props.canEdit ? { onSend: send } : undefined}
+        reply={props.canEdit && !byEmail() ? { onSend: send } : undefined}
       />
+
+      {/* An enquiry sent by email has no thread to reply in: the vendor
+          answers by email, so this says where the message went instead. */}
+      <Show when={byEmail()}>
+        <Notice tone="info" size="sm">
+          {emailNote(props.enquiry)}
+        </Notice>
+      </Show>
     </div>
   );
 }

@@ -21,6 +21,9 @@ describe("fetchEnquiries", () => {
         directoryVendorId: "dv_1",
         vendorId: "v_1",
         zapChatId: null,
+        routing: "thread",
+        emailCarriesAddress: false,
+        emailed: false,
         status: "open" as const,
         createdBy: "p_1",
         quotedMinor: null,
@@ -83,6 +86,9 @@ describe("openEnquiry", () => {
             directoryVendorId: "dv_1",
             vendorId: "v_1",
             zapChatId: null,
+            routing: "thread",
+            emailCarriesAddress: false,
+            emailed: false,
             status: "open",
             createdBy: "p",
             quotedMinor: null,
@@ -99,6 +105,7 @@ describe("openEnquiry", () => {
       category: "florals",
       message: "hi",
       vendorName: "Blue Roses",
+      repliesByEmailShown: true,
     });
     expect(item.vendorName).toBe("Blue Roses");
     expect(item.category).toBe("florals");
@@ -110,6 +117,7 @@ describe("openEnquiry", () => {
       directoryVendorId: "dv_1",
       category: "florals",
       message: "hi",
+      repliesByEmailShown: true,
     });
   });
 
@@ -121,6 +129,7 @@ describe("openEnquiry", () => {
         category: "florals",
         message: "hi",
         vendorName: "Blue Roses",
+        repliesByEmailShown: false,
       }),
     ).rejects.toMatchObject({ code: "awaiting_vendor", status: 409 });
   });

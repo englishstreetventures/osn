@@ -30,6 +30,9 @@ const enquiry = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   updatedAt: Date.now(),
   vendorName: "Blue Roses",
   category: "florals",
+  routing: "thread",
+  emailCarriesAddress: false,
+  emailed: false,
   ...o,
 });
 
@@ -89,6 +92,47 @@ describe("EnquiryThread", () => {
     const sent = screen.getByText("Hello vendor").closest("[data-message-id]");
     expect(waiting).toHaveTextContent(/not delivered yet/);
     expect(sent).not.toHaveTextContent(/not delivered yet/);
+  });
+
+  describe("an enquiry sent by email", () => {
+    const stored = [msg({ id: "pending", body: "Are you free in March?" })];
+    const emailed = (o: Partial<EnquiryListItem>) =>
+      render(() => (
+        <EnquiryThread
+          {...base}
+          enquiry={enquiry({ routing: "email", quotedMinor: null, ...o })}
+          messages={stored}
+        />
+      ));
+
+    it("says the vendor got the couple's address only when the email carried it", () => {
+      emailed({ emailed: true, emailCarriesAddress: true });
+      expect(
+        screen.getByText(
+          "Sent to Blue Roses by email with your email address; they reply to you there.",
+        ),
+      ).toBeInTheDocument();
+      cleanup();
+      emailed({ emailed: true, emailCarriesAddress: false });
+      expect(
+        screen.getByText("Sent to Blue Roses by email. They can reply once they join Cire Pro."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/with your email address/)).not.toBeInTheDocument();
+    });
+
+    it("says it is still sending until the email has gone", () => {
+      emailed({ emailed: false, emailCarriesAddress: true });
+      expect(screen.getByText("Sending to Blue Roses by email.")).toBeInTheDocument();
+      expect(screen.queryByText(/^Sent to/)).not.toBeInTheDocument();
+    });
+
+    it("offers no reply box, and does not call an emailed message undelivered", () => {
+      emailed({ emailed: true, emailCarriesAddress: true });
+      expect(screen.queryByPlaceholderText(/write a reply/i)).not.toBeInTheDocument();
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).not.toHaveTextContent(/not delivered yet/);
+    });
   });
 
   it("tags the vendor's name with its category's name, in sentence case", () => {

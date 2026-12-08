@@ -150,6 +150,10 @@ export interface EnquiryDto {
   vendorId: string;
   zapChatId: string | null;
   routing: EnquiryRouting;
+  /** Whether its email carries the couple's address and reply-to. False on a thread. */
+  emailCarriesAddress: boolean;
+  /** Whether the transport has accepted its email. False on a thread. */
+  emailed: boolean;
   status: "open" | "quoted" | "closed";
   createdBy: string;
   quotedMinor: number | null;
@@ -187,8 +191,6 @@ type EnquiryDtoSource = Omit<
   | "pendingBody"
   | "handoffChatId"
   | "emailDueAt"
-  | "emailCarriesAddress"
-  | "emailedAt"
   | "emailAttempts"
   | "emailFailedAt"
   | "handoffUntil"
@@ -201,6 +203,8 @@ const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
   vendorId: r.vendorId,
   zapChatId: r.zapChatId,
   routing: r.routing,
+  emailCarriesAddress: r.emailCarriesAddress,
+  emailed: r.emailedAt !== null,
   status: r.status,
   createdBy: r.createdBy,
   quotedMinor: r.quotedMinor,
@@ -502,6 +506,8 @@ const vendorInboxColumns = {
   vendorId: vendorEnquiries.vendorId,
   zapChatId: vendorEnquiries.zapChatId,
   routing: vendorEnquiries.routing,
+  emailCarriesAddress: vendorEnquiries.emailCarriesAddress,
+  emailedAt: vendorEnquiries.emailedAt,
   status: vendorEnquiries.status,
   createdBy: vendorEnquiries.createdBy,
   quotedMinor: vendorEnquiries.quotedMinor,
@@ -947,19 +953,19 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           coupleEmail,
         }),
       );
-      if (sent) {
-        yield* dbQuery(() =>
-          db
-            .update(vendorEnquiries)
-            .set({
-              emailDueAt: null,
-              emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
-            })
-            .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
-            .run(),
-        );
-      }
-      return toDto(row);
+      if (!sent) return toDto(row);
+      yield* dbQuery(() =>
+        db
+          .update(vendorEnquiries)
+          .set({
+            emailDueAt: null,
+            emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
+          })
+          .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
+          .run(),
+      );
+      // The transport took it, so the couple is told it went.
+      return toDto({ ...row, emailedAt: now });
     });
 
   return {

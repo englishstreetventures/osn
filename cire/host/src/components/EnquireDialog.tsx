@@ -3,11 +3,18 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
 import { Field } from "@shared/ui/ui/field";
 import { Modal } from "@shared/ui/ui/modal";
+import { Notice } from "@shared/ui/ui/notice";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createSignal, createUniqueId } from "solid-js";
+import { createEffect, createSignal, createUniqueId, on, onCleanup, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
-import { enquiryErrorMessage, EnquiryApiError, openEnquiry } from "../lib/enquiries-api";
+import {
+  enquiryErrorMessage,
+  EnquiryApiError,
+  type EnquiryReach,
+  fetchEnquiryReach,
+  openEnquiry,
+} from "../lib/enquiries-api";
 import { type EnquiryListItem, upsertCachedEnquiry } from "../lib/enquiries-store";
 import { haptic } from "../lib/touch-feedback";
 
@@ -25,6 +32,33 @@ export default function EnquireDialog(props: EnquireDialogProps) {
   const { authFetch } = useAuth();
   const [message, setMessage] = createSignal("");
   const [sending, setSending] = createSignal(false);
+  // What cire-api says of this listing before the couple sends, read each
+  // time the dialog opens. Until it answers, or when it fails, no line shows
+  // and Send stays: the API refuses an email the couple was not told about.
+  const [reach, setReach] = createSignal<EnquiryReach | null>(null);
+  // Set when a send was refused because the vendor replies by email: the
+  // refusal is the notice, so the line shows from it with no second read.
+  const [refusedForEmail, setRefusedForEmail] = createSignal(false);
+  createEffect(
+    on(
+      () => [props.open, props.weddingId, props.directoryVendorId] as const,
+      ([open, weddingId, directoryVendorId]) => {
+        setReach(null);
+        setRefusedForEmail(false);
+        if (!open) return;
+        let current = true;
+        onCleanup(() => {
+          current = false;
+        });
+        void fetchEnquiryReach(authFetch, weddingId, directoryVendorId).then((answer) => {
+          if (current) setReach(answer);
+        });
+      },
+    ),
+  );
+  const repliesByEmail = () => refusedForEmail() || reach()?.repliesByEmail === true;
+  const canReceive = () => reach()?.canReceive !== false;
+  const noticeId = createUniqueId();
 
   /** Close without sending. Every path that abandons the dialog — the scrim,
    *  the Cancel button — goes through here, so the "nothing happened" buzz is
@@ -45,6 +79,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         category: props.category,
         message: text,
         vendorName: props.vendorName,
+        repliesByEmailShown: repliesByEmail(),
       });
       upsertCachedEnquiry(props.weddingId, item);
       // Sent. The dialog is about to vanish and the toast sits at the edge of
@@ -58,6 +93,11 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       if (err instanceof EnquiryApiError && err.status === 401) {
         redirectToLogin();
       } else {
+        // The vendor replies by email and the couple had not been told: tell
+        // them now, keep their words, and let the next Send go ahead.
+        if (err instanceof EnquiryApiError && err.code === "replies_by_email") {
+          setRefusedForEmail(true);
+        }
         // The dialog stays open with the message still in it — buzz so the
         // host doesn't read the unchanged dialog as "nothing happened yet".
         haptic("reject");
@@ -88,10 +128,26 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         </h3>
       </header>
 
+      <Show when={!canReceive()}>
+        <Notice tone="info" size="sm" id={noticeId}>
+          {props.vendorName} can't take enquiries yet.
+        </Notice>
+      </Show>
+      <Show when={canReceive() && repliesByEmail()}>
+        <Notice tone="info" size="sm" id={noticeId} alert={refusedForEmail()}>
+          This vendor replies by email and will receive your email address.
+        </Notice>
+      </Show>
+
       <Field label="Your message">
         {(field) => (
           <Textarea
             {...field}
+            aria-describedby={
+              [!canReceive() || repliesByEmail() ? noticeId : undefined, field["aria-describedby"]]
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
             value={message()}
             onInput={(e) => setMessage(e.currentTarget.value)}
             placeholder="Introduce yourselves and ask your question…"
@@ -104,7 +160,7 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         <Button
           variant="primary"
           size="sm"
-          disabled={sending() || message().trim() === ""}
+          disabled={sending() || message().trim() === "" || !canReceive()}
           onClick={() => void handleSend()}
         >
           {sending() ? "Sending…" : "Send"}
