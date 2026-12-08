@@ -670,7 +670,7 @@ describe("POST /account/restore asks for an account_restore step-up", () => {
  */
 describe("POST /account/restore puts back a display name by the display-name rule", () => {
   it.each([
-    { kind: "a name the rule refuses", planted: "Erase‮Me", stored: null },
+    { kind: "a name the rule refuses", planted: "Erase\u202EMe", stored: null },
     { kind: "a padded name", planted: "  Erase Me  ", stored: "Erase Me" },
     { kind: "a name of spaces", planted: "   ", stored: null },
   ])("$kind comes back as $stored", async ({ planted, stored }) => {

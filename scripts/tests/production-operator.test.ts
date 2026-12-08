@@ -1748,7 +1748,7 @@ describe("plan-display-names and normalise-display-names", () => {
     expect(await run(["plan-display-names"], apply.deps)).toBe(0);
     expect(apply.files.get("/github/summary")).toContain("stores none");
     expect(apply.files.get("/github/summary")).toContain(
-      "Run it again after a release that tightens the rule, and after any restore of osn-db-prod.",
+      "Run it again after any restore of osn-db-prod.",
     );
     expect([...dry.sent, ...apply.sent]).toEqual([]);
   });
@@ -1828,9 +1828,7 @@ describe("plan-display-names and normalise-display-names", () => {
     ]) {
       expect(summary).toContain(`${line}\n`);
     }
-    expect(summary).toContain(
-      "Run it again after a release that tightens the rule, and after any restore of osn-db-prod.",
-    );
+    expect(summary).toContain("Run it again after any restore of osn-db-prod.");
     expect(summary).not.toContain("lost");
     clean(h);
   });

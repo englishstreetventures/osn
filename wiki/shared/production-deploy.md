@@ -134,7 +134,7 @@ marked **TBD** blocks the deploy.
 | cire/host `PUBLIC_CIRE_API_URL`, `PUBLIC_OSN_ACCOUNT_URL`, `PUBLIC_CIRE_WEB_URL`, `PUBLIC_MARKETING_URL` (build-time) | cire/host static build (§5.3) | **DONE — `https://api.cireweddings.com` / `https://musubi.social` / `https://invite.cireweddings.com` / `https://cireweddings.com`** (set in `production-release.yml`). `PUBLIC_OSN_ISSUER_URL` is **gone** as of the 2026-07-27 OIDC swap — the frontends never call the issuer |
 | `CIRE_OIDC_CLIENT_SECRET` + the `oauth_clients` row for cire | cire-api (secret) + osn D1 | **DONE 2026-07-27** — client `cid_cire` seeded in prod D1, secret set on the production cire-api Worker (§3.2, §6.3). The row's `redirect_uris` still lists the dead `api-preview` callback; pruning it is an open prod-D1 write |
 | cire's `manage_data_url` (Musubi's "Remove my data from Cire" link) | osn D1 | **Owner step, not yet run** — dispatch and approve the production operator action `set-cire-manage-data-link`, after the release that ships the column (§3.5, "Set cire's manage-your-data link"). Until then Connected apps shows cire's row with no link |
-| Display names stored before the display-name rule | osn D1 | **Dry run and applied run DONE 2026-12-07.** **One applied run still due**: dispatch and approve the production operator action `normalise-display-names` once production osn-api puts back a cancelled deletion's display names by the rule, and not before 2026-12-14T14:38:18Z, when the window of the last deletion begun before the applied run ends. Then again after a release that tightens the rule, and after any restore of `osn-db-prod` (§3.6) |
+| Display names stored before the display-name rule | osn D1 | **Dry run and applied run DONE 2026-12-07.** **One applied run still due**: dispatch and approve the production operator action `normalise-display-names` once production osn-api puts back a cancelled deletion's display names by the rule, and not before 2026-12-14T14:38:18Z, when the window of the last deletion begun before the applied run ends. Then again after any restore of `osn-db-prod` (§3.6) |
 | musubi/social `VITE_OSN_ISSUER_URL` (build-time) | musubi/social static build (`osn-social`) | **DONE — `https://id.musubi.social`** (set in `production-release.yml`, job `sites`) |
 | musubi/social `VITE_TURNSTILE_SITEKEY` (build-time) | musubi/social static build (`osn-social`) | **DONE — `${{ vars.PUBLIC_TURNSTILE_SITEKEY }}`** in the `sites` job. **Not optional**: osn-api holds `TURNSTILE_SECRET_KEY`, and musubi.social is now the only origin running the OSN ceremonies, so a blank sitekey means `400 turnstile_failed` on every sign-in and registration (this is exactly what broke on 2026-07-27). [[turnstile]] |
 | `OSN_AUTHORIZE_UI_URL` (OIDC consent screen) | osn-api wrangler.toml | **DONE — `https://musubi.social/authorize`**. Needs the apex to serve `@musubi/social`, which the `osn-social` Worker does (§5.3) |
@@ -854,12 +854,9 @@ gh workflow run production-operator.yml --repo englishstreetventures/osn --ref m
 ```
 
 Read the dry run's counts in the run summary, then dispatch again with `-f dry_run=false`.
-Run the applied action again:
-
-1. **After a release that tightens the rule**, which leaves the names stored before it as
-   they are.
-2. **After any restore of `osn-db-prod`**, which can bring back names stored before the
-   rule ([[backup-dr#Runbook: replay the deletion records after a restore]], step 12).
+Run the applied action again **after any restore of `osn-db-prod`**, which can bring back
+names stored before the rule ([[backup-dr#Runbook: replay the deletion records after a restore]],
+step 12).
 
 A cancelled account deletion puts back each profile's display name by the rule in force
 when it cancels (`cancelErasure` in
@@ -870,7 +867,7 @@ so a name held in a pending deletion's restore record needs no run of its own.
 and [`scripts/production-operator.ts`](../../scripts/production-operator.ts):
 
 - The `check` job, which holds no secret, says in the run summary what approving does:
-  it counts, or it changes names, and, for an applied run, when to run it again.
+  it counts, or it changes names, and, for an applied run, the run after a restore.
 - The approved job holds `OSN_CHANGE_NOTICE_SECRET` in one step. It calls the route until
   osn-api says the run is finished. osn-api reads at most 200 profiles a call and changes
   at most 25, keeps the run's place in its own `display_name_sweeps` table, and answers

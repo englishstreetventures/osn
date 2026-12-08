@@ -1292,8 +1292,7 @@ const DISPLAY_NAME_COUNT_KEYS = new Set(DISPLAY_NAME_COUNTS.map(([key]) => key))
 const DISPLAY_NAME_FLAGS = new Set(["ok", "dryRun", "finished"]);
 const DISPLAY_NAME_ERRORS = new Set(["no_run", "busy", "internal"]);
 /** The later runs an applied run needs. */
-const DISPLAY_NAME_AGAIN =
-  "Run it again after a release that tightens the rule, and after any restore of osn-db-prod.";
+const DISPLAY_NAME_AGAIN = "Run it again after any restore of osn-db-prod.";
 
 type DisplayNameAnswer =
   | {
