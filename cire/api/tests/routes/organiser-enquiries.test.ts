@@ -27,6 +27,7 @@ import type { Tier } from "../../src/services/tiers";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
+import { captureSpans } from "../test-helpers/capture-spans";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -606,9 +607,15 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     async (_label, shown) => {
       const { app, db, email, fakeZap } = gated(withAddress);
       const refusedBefore = await counterValue(CIRE_METRICS.enquiryDisclosureRefused);
-      const res = await open(app, shown);
-      expect(res.status).toBe(409);
-      expect(await res.json()).toEqual({ error: "replies_by_email" });
+      let res: Response | undefined;
+      const spans = await captureSpans(async () => {
+        res = await open(app, shown);
+      });
+      expect(res!.status).toBe(409);
+      expect(await res!.json()).toEqual({ error: "replies_by_email" });
+      expect(spans.find((span) => span.name === "cire.enquiries.open")?.attributes.refused).toBe(
+        "replies_by_email",
+      );
       expect(db.select().from(vendorEnquiries).all()).toEqual([]);
       expect(
         db.select().from(vendors).where(eq(vendors.directoryVendorId, DV_CLAIMED)).all(),
@@ -635,7 +642,9 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     const { app, db, email, fakeZap } = gated(withAddress);
     const res = await open(app);
     expect(res.status).toBe(201);
-    expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe("email");
+    expect((await res.json()) as unknown).toMatchObject({
+      enquiry: { routing: "email", emailed: true, emailCarriesAddress: true },
+    });
     expect(fakeZap.messagesByChat.size).toBe(0);
     expect(email.recorded().map((sent) => [sent.to, sent.replyTo])).toEqual([
       ["claimed@vendor.test", COUPLE_EMAIL],
@@ -668,9 +677,10 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
       });
       const res = await open(app);
       expect(res.status).toBe(201);
-      expect(((await res.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe(
-        "email",
-      );
+      // Not sent yet: the couple's thread says it is still going out.
+      expect((await res.json()) as unknown).toMatchObject({
+        enquiry: { routing: "email", emailed: false },
+      });
       const [row] = db.select().from(vendorEnquiries).all();
       expect(row).toMatchObject({ routing: "email", pendingBody: "Are you free on our date?" });
       expect(row!.emailDueAt).not.toBeNull();
@@ -930,18 +940,26 @@ describe("GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId (w
   // notice shows exactly when the enquiry would go by email with the couple's
   // address on it.
   it.each([
-    ["holds vendor_pro", vendorProAnswer(true), true, false, "thread"],
-    ["does not hold vendor_pro", vendorProAnswer(false), true, true, "email"],
-    ["cannot be asked", {}, true, false, "thread"],
-    ["is not asked: the gate is off", vendorProAnswer(false), false, false, "thread"],
+    ["holds vendor_pro", vendorProAnswer(true), true, false, "thread", "subscribed"],
+    ["does not hold vendor_pro", vendorProAnswer(false), true, true, "email", "free"],
+    ["cannot be asked", {}, true, false, "thread", "unavailable"],
+    ["is not asked: the gate is off", vendorProAnswer(false), false, false, "thread", "ungated"],
   ] as const)(
     "the vendor that %s: the notice shows only where open routes by email",
-    async (_label, over, enforced, repliesByEmail, routing) => {
+    async (_label, over, enforced, repliesByEmail, routing, gate) => {
       const { app } = withBilling(over, { enforced });
-      expect(await detail(app, DV_CLAIMED)).toEqual({
+      let read: Awaited<ReturnType<typeof detail>> | undefined;
+      const spans = await captureSpans(async () => {
+        read = await detail(app, DV_CLAIMED);
+      });
+      expect(read).toEqual({
         status: 200,
         body: { listing: { id: DV_CLAIMED, repliesByEmail, canReceive: true } },
       });
+      // The read's span says what the gate answered.
+      expect(
+        spans.find((span) => span.name === "cire.directory.enquiryRouting")?.attributes.gate,
+      ).toBe(gate);
       const opened = await req(app, enquiriesPath, {
         method: "POST",
         profileId: BOOTSTRAP_OWNER,
@@ -958,6 +976,14 @@ describe("GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId (w
       );
     },
   );
+
+  it("answers 500, asking billing nothing, when the listing cannot be read", async () => {
+    const { app, db, billing } = withBilling(vendorProAnswer(false));
+    db.run("DROP TABLE directory_vendor_categories");
+    const read = await detail(app, DV_CLAIMED);
+    expect(read).toEqual({ status: 500, body: { error: "Internal error" } });
+    expect(billing.calls).toEqual([]);
+  });
 
   it("asks billing nothing for a listing no organisation owns, or while the gate is off", async () => {
     const enforcedGate = withBilling(vendorProAnswer(false));

@@ -50,7 +50,12 @@ describe("localBillingBinding", () => {
       "https://billing.musubi.social",
       "http://127.0.0.1.evil.example:4595",
       "http://user:pass@127.0.0.1:4595",
+      "http://user@127.0.0.1:4595",
+      "http://:pass@127.0.0.1:4595",
       "http://127.0.0.1:4595/check",
+      "http://127.0.0.1:4595/?to=elsewhere",
+      "http://127.0.0.1:4595/#elsewhere",
+      "ftp://127.0.0.1:4595",
       "not a url",
     ]) {
       let message = "";
@@ -64,6 +69,37 @@ describe("localBillingBinding", () => {
       expect(message, value).not.toContain("evil");
       expect(message, value).not.toContain("musubi.social");
     }
+  });
+
+  it("takes any loopback origin, over http or https", () => {
+    for (const value of [
+      "http://127.0.0.1:4595",
+      "http://localhost:4595/",
+      "http://[::1]:4595",
+      "https://localhost:4595",
+    ]) {
+      expect(localBillingBinding({ BILLING_HTTP_URL: value }), value).toBeDefined();
+    }
+  });
+
+  it("forwards every method to the stand-in by its name, with its arguments", async () => {
+    const standIn = serve(() => Response.json({ ok: false, error: "unavailable" }));
+    const binding = localBillingBinding({ BILLING_HTTP_URL: standIn.origin })!;
+    const checkout = {
+      ref: `${ISSUER}:org_a`,
+      plan: "vendor_pro_monthly",
+    } as unknown as Parameters<typeof binding.checkout>[0];
+    const portal = { ref: `${ISSUER}:org_a` } as unknown as Parameters<typeof binding.portal>[0];
+    await binding.status(`${ISSUER}:org_a`);
+    await binding.checkout(checkout);
+    await binding.portal(portal);
+    await binding.catalogue();
+    expect(standIn.got).toEqual([
+      { method: "POST", path: "/status", body: [`${ISSUER}:org_a`] },
+      { method: "POST", path: "/checkout", body: [checkout] },
+      { method: "POST", path: "/portal", body: [portal] },
+      { method: "POST", path: "/catalogue", body: [] },
+    ]);
   });
 
   it("posts each call's arguments to the stand-in and answers what it answers", async () => {
