@@ -1,0 +1,192 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/arc-kid-drop-service-mac",
+    "base_sha": "031fbcba5609a5926618c2150e04f7483421c567",
+    "head_sha": "87140e46a629bb979a92b058a87a877e36579d1f",
+    "generated_at": "2026-12-08T05:51:07.298Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2540,
+    "type": null,
+    "labels": [
+      "product:osn-core",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-08T03:28:29.581Z",
+    "last_ts": "2026-12-08T05:50:55.481Z",
+    "span_seconds": 8546,
+    "active_seconds": 8546,
+    "compactions": 2
+  },
+  "spend": {
+    "usd_equivalent": 62.202120999999984,
+    "tokens": {
+      "input": 1278,
+      "output": 438981,
+      "thinking": 166283,
+      "cache_write_5m": 2033695,
+      "cache_write_1h": 0,
+      "cache_read": 108122285
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 1278,
+          "output": 438981,
+          "thinking": 166283,
+          "cache_write_5m": 2033695,
+          "cache_write_1h": 0,
+          "cache_read": 108122285
+        },
+        "usd_equivalent": 62.202120999999984,
+        "messages": 625
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 1278,
+          "output": 438981,
+          "thinking": 166283,
+          "cache_write_5m": 2033695,
+          "cache_write_1h": 0,
+          "cache_read": 108122285
+        },
+        "usd_equivalent": 62.202120999999984,
+        "messages": 625
+      }
+    },
+    "effort": {
+      "high": 200,
+      "xhigh": 425
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 25,
+      "docs": 8,
+      "config": 4,
+      "source": 19
+    },
+    "loc": {
+      "generated": {
+        "added": 12,
+        "deleted": 0
+      },
+      "test": {
+        "added": 661,
+        "deleted": 659
+      },
+      "docs": {
+        "added": 150,
+        "deleted": 153
+      },
+      "config": {
+        "added": 26,
+        "deleted": 25
+      },
+      "source": {
+        "added": 213,
+        "deleted": 241
+      }
+    },
+    "packages": [
+      "cire/api",
+      "osn/api",
+      "osn/db",
+      "pulse/api",
+      "shared/crypto",
+      "shared/infra",
+      "shared/osn-auth-client",
+      "zap/api"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 579,
+      "Read": 20,
+      "Skill": 16,
+      "Write": 10,
+      "SubagentHandback": 7,
+      "Agent": 6,
+      "TaskStop": 6,
+      "Edit": 5,
+      "ToolSearch": 3,
+      "Monitor": 2
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 2
+    },
+    "skills": {
+      "new-feat": 1,
+      "stress-plan": 1,
+      "write-wiki": 3,
+      "obsidian:obsidian-markdown": 2,
+      "prep-pr": 1,
+      "review-tests": 1,
+      "review-security": 1,
+      "review-performance": 1,
+      "rate-complexity": 1,
+      "review-state": 1,
+      "review-docs": 1,
+      "write-issue": 1,
+      "retro-v2": 1
+    },
+    "subagents": {
+      "attacker": 1,
+      "reviewer": 5
+    },
+    "requests": {
+      "main": 0,
+      "subagent": 625,
+      "with_tools": 624,
+      "with_one_tool": 595,
+      "context_median": 161837,
+      "context_p90": 318502
+    }
+  },
+  "review": {
+    "reports": 2,
+    "findings": 4,
+    "located": 4,
+    "acted_on": 2,
+    "paired": 4,
+    "acted_on_paired": 2,
+    "control_changed": 0,
+    "acted_on_by_test": 0,
+    "acted_on_paired_by_test": 0
+  }
+}
