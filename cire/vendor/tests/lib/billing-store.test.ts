@@ -156,6 +156,8 @@ describe("startCheckout", () => {
     ["plain http", "http://checkout.stripe.com/c"],
     ["a script", "javascript:alert(1)"],
     ["the portal's host", "https://billing.stripe.com.evil.example/p"],
+    ["Stripe's host on another port", "https://checkout.stripe.com:8443/c"],
+    ["Stripe's host with a login in it", "https://evil@checkout.stripe.com.evil.example/c"],
     ["no URL", undefined],
   ])("F7 goes nowhere when the answer is %s", async (_label, url) => {
     const { authFetch } = recording(json({ url }));

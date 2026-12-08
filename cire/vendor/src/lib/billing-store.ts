@@ -126,10 +126,16 @@ export async function fetchBilling(
   };
 }
 
-/** The two hosts Stripe sends Checkout and the customer portal from. */
-const STRIPE_HOSTS: ReadonlySet<string> = new Set(["checkout.stripe.com", "billing.stripe.com"]);
+/** The two origins Stripe serves Checkout and the customer portal from. */
+const STRIPE_ORIGINS: ReadonlySet<string> = new Set([
+  "https://checkout.stripe.com",
+  "https://billing.stripe.com",
+]);
 
-/** The answered URL when it is Stripe's, over https; otherwise nothing is followed. */
+/**
+ * The answered URL when its parsed origin is one of Stripe's two exactly:
+ * https, that host, the default port. Anything else is not followed.
+ */
 function stripeUrl(value: unknown): string {
   if (typeof value !== "string") throw new BadRedirectError();
   let url: URL;
@@ -138,7 +144,7 @@ function stripeUrl(value: unknown): string {
   } catch {
     throw new BadRedirectError();
   }
-  if (url.protocol !== "https:" || !STRIPE_HOSTS.has(url.hostname)) throw new BadRedirectError();
+  if (!STRIPE_ORIGINS.has(url.origin)) throw new BadRedirectError();
   return url.href;
 }
 
