@@ -188,6 +188,7 @@ export const SECRET_INVENTORY: readonly WorkerSecrets[] = [
         ],
         forbidden: [
           "BILLING_HTTP_URL",
+          "CIRE_DELETION_REPLAY_SECRET",
           "CIRE_LOCAL_VENDOR_CHAT",
           "CIRE_OPERATOR_ERASURE_SECRET",
           "RESEND_API_URL",

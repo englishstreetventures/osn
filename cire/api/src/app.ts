@@ -2,6 +2,7 @@ import type { DesignMeta } from "@cire/invite-designs";
 import { cors } from "@elysiajs/cors";
 import { arcKidMacSecret } from "@shared/crypto/arc-kid";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { EmailService, makeLogEmailLive } from "@shared/email";
 import type { SendEmailInput } from "@shared/email";
 import { createFeatureFlags } from "@shared/feature-flags";
@@ -37,6 +38,7 @@ import {
 import { createCspReportRoutes } from "./routes/csp-report";
 import { createInternalAccountDeletionRoutes } from "./routes/internal-account-deletion";
 import { createInternalAccountExportRoutes } from "./routes/internal-account-export";
+import { createInternalDeletionReplayRoutes } from "./routes/internal-deletion-replay";
 import { createInternalOperatorErasureRoutes } from "./routes/internal-operator-erasure";
 import { createInternalRevokeRoutes } from "./routes/internal-revoke";
 import {
@@ -287,6 +289,21 @@ export interface AppOptions {
    * tests. Absent, every such route answers 503.
    */
   deletionRecords?: DeletionRecordStore;
+  /**
+   * The bucket `deletionRecords` writes to, read whole by the operator's
+   * replay of the deletion records after a restore
+   * (`POST /internal/deletion-records/replay`): the `cire-deletion-records`
+   * bucket on Workers, memory on the Bun entry. Absent, the replay answers
+   * 501.
+   */
+  deletionRecordBucket?: DeletionRecordBucket | null;
+  /**
+   * The bearer the operator presents to that replay. Built from
+   * `CIRE_DELETION_REPLAY_SECRET`, which the operator puts on the Worker for a
+   * run and deletes after. Absent, or shorter than 32 characters ⇒ the route
+   * answers 501.
+   */
+  deletionReplaySecret?: string | null;
   /**
    * Where the email to a wedding's remaining owners, when an account erasure
    * takes their payout account's holder, is marked with each owner told, so a
@@ -689,6 +706,8 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
     vendorBillingLimiter = defaultVendorBillingLimiter,
     r2,
     deletionRecords,
+    deletionRecordBucket = null,
+    deletionReplaySecret = null,
     ownerNoticeMarkers,
     assets,
     images,
@@ -901,6 +920,12 @@ export function createApp(db: Db, options: AppOptions = {}): AnyElysia {
         organiserOrigin,
         deletionRecords,
         signals: weddingSignals,
+      }),
+    )
+    .use(
+      createInternalDeletionReplayRoutes(db, {
+        secret: deletionReplaySecret,
+        bucket: deletionRecordBucket,
       }),
     )
     .use(
