@@ -4,7 +4,7 @@
 
 **Goal:** cire-api replays its deletion records after a `cire-db` restore, by the wiki's rules, with a purge hold on restored soft-deleted weddings, a sweep stop for the purge, and the operator action's `product: cire`.
 
-**Architecture:** A `ReplayProduct` for cire on the phase 1 engine (`@shared/db-utils/replay-engine`), with three subject families (account, wedding, guest). Account subjects apply the union of their records in bulk, in idempotent stages. A wrapper around the engine call reads `sweep/stop`, places wedding holds and writes `operator/holds.json`, as osn's does. The route decodes its body with Effect Schema (cire's rule).
+**Architecture:** A `ReplayProduct` for cire on the phase 1 engine (`@shared/db-utils/replay-engine`), with three subject families (account, wedding, guest). Account subjects apply the union of their records in bulk, in idempotent stages. The engine's `before` / `after` hooks read `sweep/stop`, place wedding holds and write `operator/holds.json`, as osn's do (phase 1 moved osn's onto those hooks). A wedding sent to the operator goes through the engine's `toOperator`; `operatorSubject` strips the `account:` / `wedding:` / `guest:` prefix from the subject key. The route decodes its body with Effect Schema (cire's rule).
 
 **Tech Stack:** TypeScript, Effect v4, Drizzle, Elysia, `bun:sqlite`, Miniflare D1/R2 (`tests/db/`), Stryker (`test:mutation --changed`).
 
@@ -20,6 +20,7 @@ Branch: `feat/deletion-records-replay-cire`, from `origin/main`. PR body: `Close
 - No live wedding is left with no owner.
 - Counts only in every answer, log, span, metric and CI output; ids only in `operator/*.json` in `cire-deletion-records`.
 - At most 40 D1 statements a replay call (Workers Free: 50 an invocation).
+- **Every call makes progress** (phase 1 stress-plan, finding 4). An account subject's stages re-run on each call, and a bulk `json_each` statement costs the same whether or not it changes rows, so stages that together cost more than 40 would never finish and the operator script would call up to `REPLAY_MAX_CALLS`. Each finished stage must be skippable for at most one statement (a read that shows nothing is left), and the plan must state the worst-case account (most weddings and seats a record can list) and the number of calls it takes. The engine dies on a call that records nothing and spends nothing; that does not catch a call that spends its budget re-running finished stages, so this constraint does.
 - The live erasure's behaviour does not change: `cire/api/tests/services/account-erasure.test.ts` and `wedding-purge.test.ts` pass unedited except where a test pins `purgeHeld`'s comment.
 - `CIRE_DELETION_REPLAY_SECRET` is put per run and forbidden at release (owner, 2026-12-08), modelled on `CIRE_OPERATOR_ERASURE_SECRET`.
 - The hold covers every replayed soft-delete with no later restore record, whatever its age, plus every wedding soft-deleted at the restore point with its window open (owner, 2026-12-08). No `lost_restores_before` input.
