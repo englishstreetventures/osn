@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, expect, test as bunTest } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 const SCRIPT = new URL("../strip-comments.ts", import.meta.url).pathname;
+const OXLINT = new URL("../../node_modules/oxlint/bin/oxlint", import.meta.url).pathname;
+const test = bunTest.skipIf(!existsSync(OXLINT));
 const DISABLE = ["oxlint", "disable", "next", "line"].join("-");
 
 let root = "";
