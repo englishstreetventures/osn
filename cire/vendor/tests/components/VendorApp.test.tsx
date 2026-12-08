@@ -80,6 +80,11 @@ import { listEnquiries, type VendorEnquiryListItem } from "../../src/lib/enquiri
 import { fetchListing, type Listing, seedClaimedListing } from "../../src/lib/vendor-store";
 
 const CLAIMED_LISTING_KEY = "cire.vendor.claimed-listing";
+const BILLING_TRIP_KEY = "cire.vendor.billing-trip";
+
+/** What the portal notes as it leaves for Stripe on `orgId`'s behalf (`lib/billing-trip.ts`). */
+const noteTrip = (orgId: string, startedAt = Date.now()) =>
+  sessionStorage.setItem(BILLING_TRIP_KEY, JSON.stringify({ orgId, startedAt }));
 
 const claimedListing: Listing = {
   id: "dv1",
@@ -292,9 +297,10 @@ describe("VendorApp", () => {
   describe("billing", () => {
     const billingTab = () => screen.getByRole("button", { name: "Billing" });
 
-    it("F17 back from Checkout, strips ?org and ?billing in one replaceState, opens billing and confirms", async () => {
+    it("F17 F24 back from Checkout this tab started, strips ?billing in one replaceState, opens billing and confirms", async () => {
       vi.mocked(fetchBilling).mockResolvedValue(billingRead());
-      history.replaceState(null, "", "/?org=o1&billing=done&x=1");
+      noteTrip("o1");
+      history.replaceState(null, "", "/?billing=done&x=1");
       const replace = vi.spyOn(history, "replaceState");
       const push = vi.spyOn(history, "pushState");
 
@@ -304,6 +310,8 @@ describe("VendorApp", () => {
       expect(replace).toHaveBeenCalledWith(null, "", "/?x=1#/orgs/o1/billing");
       expect(location.search).toBe("?x=1");
       expect(location.hash).toBe("#/orgs/o1/billing");
+      // Used once: a reload of this address is a plain visit.
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).toBeNull();
 
       expect(await screen.findByText("Confirming your subscription…")).toBeInTheDocument();
       expect(pollUntilActive).toHaveBeenCalledWith(expect.anything(), "o1", expect.anything());
@@ -314,19 +322,22 @@ describe("VendorApp", () => {
 
     it("F18 back from a cancelled Checkout, opens billing and says so, with no poll", async () => {
       vi.mocked(fetchBilling).mockResolvedValue(billingRead());
-      history.replaceState(null, "", "/?org=o1&billing=cancelled");
+      noteTrip("o1");
+      history.replaceState(null, "", "/?billing=cancelled");
 
       render(() => <VendorApp />);
 
       expect(await screen.findByText("Checkout closed. Nothing was charged.")).toBeInTheDocument();
+      expect(location.pathname).toBe("/");
       expect(location.search).toBe("");
       expect(location.hash).toBe("#/orgs/o1/billing");
       expect(pollUntilActive).not.toHaveBeenCalled();
     });
 
-    it("F19 back for an organisation the vendor is not in, shows the picker with the parameters gone", async () => {
+    it("F19 back for an organisation the vendor is not in, shows the picker with the parameter gone", async () => {
       vi.mocked(fetchBilling).mockResolvedValue(billingRead());
-      history.replaceState(null, "", "/?org=zz&billing=done");
+      noteTrip("zz");
+      history.replaceState(null, "", "/?billing=done");
 
       render(() => <VendorApp />);
 
@@ -335,6 +346,71 @@ describe("VendorApp", () => {
       expect(location.hash).toBe("");
       expect(fetchBilling).not.toHaveBeenCalled();
       expect(pollUntilActive).not.toHaveBeenCalled();
+    });
+
+    it("F23 a ?billing=done this tab did not start opens nothing, reads nothing and confirms nothing", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/?billing=done");
+
+      render(() => <VendorApp />);
+
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("");
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+      expect(pollUntilActive).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Confirming|still confirming/)).not.toBeInTheDocument();
+    });
+
+    it("F23 a ?billing=done beside an organisation's own address is a plain visit: one read, no poll", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      history.replaceState(null, "", "/?billing=done#/orgs/o1/billing");
+
+      render(() => <VendorApp />);
+
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("#/orgs/o1/billing");
+      expect(await screen.findByText(/arrive as conversations here/)).toBeInTheDocument();
+      expect(fetchBilling).toHaveBeenCalledTimes(1);
+      expect(pollUntilActive).not.toHaveBeenCalled();
+      expect(screen.queryByText(/Confirming|still confirming/)).not.toBeInTheDocument();
+    });
+
+    it("F25 a trip noted more than a day ago is not honoured, and is deleted", async () => {
+      vi.mocked(fetchBilling).mockResolvedValue(billingRead());
+      noteTrip("o1", Date.now() - 25 * 60 * 60 * 1000);
+      history.replaceState(null, "", "/?billing=done");
+
+      render(() => <VendorApp />);
+
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).toBeNull();
+      expect(location.hash).toBe("");
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+      expect(pollUntilActive).not.toHaveBeenCalled();
+    });
+
+    it("F27 a ?billing= word Stripe never sends opens nothing, and spends the trip", async () => {
+      noteTrip("o1");
+      history.replaceState(null, "", "/?billing=evil");
+
+      render(() => <VendorApp />);
+
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).toBeNull();
+      expect(location.search).toBe("");
+      expect(location.hash).toBe("");
+      expect(await screen.findByRole("button", { name: /Acme/ })).toBeInTheDocument();
+      expect(fetchBilling).not.toHaveBeenCalled();
+    });
+
+    it("keeps the trip on a visit with no ?billing=, so Back from Stripe and Forward to pay still lands", async () => {
+      noteTrip("o1");
+      history.replaceState(null, "", "/#/orgs/o1");
+
+      render(() => <VendorApp />);
+
+      expect(await screen.findByRole("button", { name: "Save listing" })).toBeInTheDocument();
+      expect(sessionStorage.getItem(BILLING_TRIP_KEY)).not.toBeNull();
     });
 
     it("F20 a reload on #/orgs/o1/billing opens o1's billing, and the listing shares its read", async () => {

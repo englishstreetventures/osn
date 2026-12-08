@@ -6,6 +6,7 @@
 import { isAuthExpired } from "@shared/rp-auth";
 
 import { apiUrl } from "./api";
+import { rememberBillingTrip } from "./billing-trip";
 
 type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -151,10 +152,17 @@ function stripeUrl(value: unknown): string {
 /** Leave for Stripe in this tab, so its return lands back here. */
 const leaveFor = (url: string) => window.location.assign(url);
 
-async function sessionUrl(res: Response): Promise<string> {
+/**
+ * Follow a session answer to Stripe: only a Stripe URL, and only after noting
+ * which organisation this tab is leaving for (`billing-trip.ts`), since the
+ * return URL does not name it.
+ */
+async function leaveWith(res: Response, orgId: string, go: (url: string) => void): Promise<void> {
   await ensureOk(res);
   const body = await safeJson<{ url: unknown }>(res);
-  return stripeUrl(body?.url);
+  const url = stripeUrl(body?.url);
+  rememberBillingTrip(orgId);
+  go(url);
 }
 
 /**
@@ -173,7 +181,7 @@ export async function startCheckout(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ plan, currency }),
   });
-  go(await sessionUrl(res));
+  await leaveWith(res, orgId, go);
 }
 
 /** Open Stripe's customer portal for the organisation. */
@@ -183,7 +191,7 @@ export async function openPortal(
   go: (url: string) => void = leaveFor,
 ): Promise<void> {
   const res = await authFetch(apiUrl(`${billingPath(orgId)}/portal`), { method: "POST" });
-  go(await sessionUrl(res));
+  await leaveWith(res, orgId, go);
 }
 
 /** Stripe statuses that end a subscription for good (`@shared/billing`'s policy). */

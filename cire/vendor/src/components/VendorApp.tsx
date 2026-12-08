@@ -16,6 +16,7 @@ import {
 
 import { redirectToLogin, signOutToLogin } from "../lib/api";
 import { reloadOnRestore } from "../lib/bfcache";
+import { takeBillingTrip } from "../lib/billing-trip";
 import { listEnquiries } from "../lib/enquiries-store";
 import { createEnquiryInbox } from "../lib/enquiry-inbox";
 import { createOrgBilling, isReturning, type Returning } from "../lib/org-billing";
@@ -92,28 +93,32 @@ function setOrgHash(id: string, pane: OrgPane = "listing") {
 
 /**
  * Take a return from Stripe off the address. Checkout and the portal send the
- * vendor to `/?org=<id>&billing=done|cancelled|return`; one `replaceState`
- * drops both parameters, keeps any others, and sets the organisation's
+ * vendor to `/?billing=done|cancelled|return`, which names no organisation;
+ * the organisation is the one this tab noted as it left
+ * (`lib/billing-trip.ts`). One `replaceState` drops `billing`, keeps any other
+ * parameter, and, for a return this tab started, sets that organisation's
  * billing hash in the same call, so no `hashchange` fires and Back does not
- * return to the parameters. Runs after the session check, so a vendor signed
- * out on the way back keeps the whole address in `returnTo`.
+ * return to the parameter. A return with no record, a stale one or an unknown
+ * word opens nothing. Runs after the session check, so a vendor signed out on
+ * the way back keeps the whole address in `returnTo` and the record in
+ * storage.
  */
-function takeBillingReturn(): { orgId: string; how: Returning | null } | null {
+function takeBillingReturn(): { orgId: string; how: Returning } | null {
   if (typeof window === "undefined") return null;
   const params = new URLSearchParams(window.location.search);
-  if (!params.has("org") && !params.has("billing")) return null;
-  const orgId = params.get("org") || null;
+  if (!params.has("billing")) return null;
   const how = params.get("billing");
-  params.delete("org");
   params.delete("billing");
+  const trip = takeBillingTrip();
+  const back = trip !== null && isReturning(how) ? { orgId: trip.orgId, how } : null;
   const rest = params.toString();
-  const hash = orgId === null ? window.location.hash : orgHash(orgId, "billing");
+  const hash = back === null ? window.location.hash : orgHash(back.orgId, "billing");
   history.replaceState(
     history.state,
     "",
     `${window.location.pathname}${rest ? `?${rest}` : ""}${hash}`,
   );
-  return orgId === null ? null : { orgId, how: isReturning(how) ? how : null };
+  return back;
 }
 
 function clearOrgHash() {

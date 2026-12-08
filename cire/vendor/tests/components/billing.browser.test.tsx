@@ -117,6 +117,8 @@ interface Case {
   read: BillingRead;
   /** The address the dashboard opens on; the billing view unless it says. */
   at?: string;
+  /** This tab left for Stripe on the organisation's behalf (`lib/billing-trip.ts`), so a return opens it. */
+  trip?: true;
   /** Text the drawn state must show, so a picture of the wrong state fails. */
   shows: RegExp;
   plans: boolean;
@@ -197,7 +199,8 @@ const CASES: Case[] = [
   {
     name: "still-processing",
     read: answer(),
-    at: `/?org=${ORG.id}&billing=done`,
+    at: "/?billing=done",
+    trip: true,
     shows: /still confirming/,
     plans: false,
   },
@@ -228,6 +231,12 @@ const CASES: Case[] = [
 async function renderAt(state: Case) {
   useFallbackFonts();
   billingAnswer = state.read;
+  if (state.trip) {
+    sessionStorage.setItem(
+      "cire.vendor.billing-trip",
+      JSON.stringify({ orgId: ORG.id, startedAt: Date.now() }),
+    );
+  }
   history.replaceState(null, "", state.at ?? BILLING);
   render(() => (
     <div class="@container/frame">
@@ -249,6 +258,7 @@ afterEach(() => {
   cleanup();
   setThemePreference("system");
   localStorage.clear();
+  sessionStorage.clear();
   document.documentElement.removeAttribute("style");
   history.replaceState(null, "", "/");
 });
