@@ -195,6 +195,26 @@ describe("enquiryErrorMessage", () => {
     expect(enquiryErrorMessage(err)).toBe("You have view-only access to this wedding.");
   });
 
+  it.each([
+    [
+      "vendor_cannot_receive",
+      409,
+      "This vendor can't take enquiries yet: their listing has no email address.",
+    ],
+    [
+      "couple_email_unavailable",
+      503,
+      "We couldn't check your email address just now. Please try again shortly.",
+    ],
+    [
+      "couple_email_missing",
+      409,
+      "This vendor replies by email, and your account has no email address for them to reply to.",
+    ],
+  ] as const)("returns %s copy for that code", (code, status, copy) => {
+    expect(enquiryErrorMessage(new EnquiryApiError(code, status))).toBe(copy);
+  });
+
   it("returns generic copy for unknown errors", () => {
     expect(enquiryErrorMessage(new Error("boom"))).toBe("Something went wrong. Please try again.");
     expect(enquiryErrorMessage("string error")).toBe("Something went wrong. Please try again.");

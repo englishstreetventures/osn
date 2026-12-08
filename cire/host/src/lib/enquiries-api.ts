@@ -67,18 +67,20 @@ const UNKNOWN_REACH: EnquiryReach = { repliesByEmail: false, canReceive: true };
 
 /**
  * Whether a listing's vendor replies by email, and whether it can take an
- * enquiry, as cire-api would route one now. Never rejects: any failure reads
- * as {@link UNKNOWN_REACH}, so a failed read never blocks a send.
+ * enquiry, as cire-api would route one now. Never rejects: any failure, an
+ * aborted read included, reads as {@link UNKNOWN_REACH}, so a failed read
+ * never blocks a send.
  */
 export async function fetchEnquiryReach(
   authFetch: AuthFetch,
   weddingId: string,
   directoryVendorId: string,
+  signal?: AbortSignal,
 ): Promise<EnquiryReach> {
   try {
     const res = await authFetch(
       apiUrl(weddingPath(weddingId, `/directory/${encodeURIComponent(directoryVendorId)}/reach`)),
-      { method: "POST" },
+      { method: "POST", signal },
     );
     if (!res.ok) return UNKNOWN_REACH;
     const body = (await res.json()) as {
@@ -164,9 +166,8 @@ export function enquiryErrorMessage(err: unknown): string {
   if (code === "vendor_chat_unavailable")
     return "Messaging is temporarily unavailable. Please try again shortly.";
   if (code === "read_only_role") return "You have view-only access to this wedding.";
-  if (code === "replies_by_email")
-    return "This vendor replies by email and will receive your email address. Send again to go ahead.";
-  if (code === "vendor_cannot_receive") return "This vendor can't take enquiries yet.";
+  if (code === "vendor_cannot_receive")
+    return "This vendor can't take enquiries yet: their listing has no email address.";
   if (code === "couple_email_unavailable")
     return "We couldn't check your email address just now. Please try again shortly.";
   if (code === "couple_email_missing")

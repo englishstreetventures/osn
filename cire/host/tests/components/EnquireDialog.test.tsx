@@ -59,35 +59,64 @@ function answer(detail: () => Response, other: () => Response) {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 describe("EnquireDialog", () => {
-  it("keeps Send for the couple when the listing read fails, and shows no line", async () => {
-    const EnquireDialog = await importComponent();
-    answer(
-      () => json({ error: "Internal error" }, 500),
-      () => json({ error: "unauthorized" }, 401),
-    );
-    render(() => <EnquireDialog {...baseProps} open={true} />);
-    await waitFor(() =>
-      expect(authFetch).toHaveBeenCalledWith(
-        DETAIL_URL,
-        expect.objectContaining({ method: "POST" }),
-      ),
-    );
-    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
-    await waitFor(() => expect(screen.getByRole("button", { name: /send/i })).toBeEnabled());
-    expect(screen.queryByText(/replies by email/i)).not.toBeInTheDocument();
-  });
+  it.each([
+    ["answers 500", () => Promise.resolve(json({ error: "Internal error" }, 500))],
+    ["cannot connect", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ] as const)(
+    "keeps Send for the couple, with no line, once a listing read that %s has settled",
+    async (_label, read) => {
+      const EnquireDialog = await importComponent();
+      let settled = false;
+      authFetch.mockImplementation((url: string) => {
+        if (url !== DETAIL_URL) return Promise.resolve(json({ error: "unauthorized" }, 401));
+        const answer = read();
+        void answer.then(
+          () => (settled = true),
+          () => (settled = true),
+        );
+        return answer;
+      });
+      render(() => <EnquireDialog {...baseProps} open={true} />);
+      await waitFor(() => expect(settled).toBe(true));
+      // Let the dialog take the read's answer before asking.
+      await Promise.resolve();
+      fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
+      expect(screen.getByRole("textbox")).toBeEnabled();
+      expect(screen.getByRole("button", { name: /send/i })).toBeEnabled();
+      expect(screen.queryByText(/replies by email/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/can't take enquiries/i)).not.toBeInTheDocument();
+    },
+  );
 
-  it("disables Send, with no email line, for a vendor that cannot take an enquiry", async () => {
+  it("turns off the message box and Send for a vendor that cannot take an enquiry, and says why", async () => {
     const EnquireDialog = await importComponent();
     answer(
       () => json({ listing: { id: "dv_1", repliesByEmail: false, canReceive: false } }),
       () => json({ error: "vendor_cannot_receive" }, 409),
     );
     render(() => <EnquireDialog {...baseProps} open={true} />);
-    expect(await screen.findByText("Blue Roses can't take enquiries yet.")).toBeInTheDocument();
-    fireEvent.input(screen.getByRole("textbox"), { target: { value: "Hello" } });
+    expect(
+      await screen.findByText(
+        "This vendor can't take enquiries yet: their listing has no email address.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeDisabled();
     expect(screen.getByRole("button", { name: /send/i })).toBeDisabled();
     expect(screen.queryByText(/replies by email/i)).not.toBeInTheDocument();
+  });
+
+  it("drops its read of the listing when it closes before the read answers", async () => {
+    const EnquireDialog = await importComponent();
+    let signal: AbortSignal | undefined;
+    authFetch.mockImplementation((_url: string, init?: RequestInit) => {
+      signal = init?.signal ?? undefined;
+      return new Promise<Response>(() => {});
+    });
+    const { unmount } = render(() => <EnquireDialog {...baseProps} open={true} />);
+    await waitFor(() => expect(signal).toBeDefined());
+    expect(signal!.aborted).toBe(false);
+    unmount();
+    expect(signal!.aborted).toBe(true);
   });
 
   it("on 401 error calls redirectToLogin", async () => {

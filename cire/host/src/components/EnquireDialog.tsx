@@ -46,12 +46,22 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         setReach(null);
         setRefusedForEmail(false);
         if (!open) return;
+        // A dialog closed, or moved to another listing, before the read
+        // answers drops the request, so cire-api can stop its billing call;
+        // `current` keeps any answer that still lands out.
+        const controller = new AbortController();
         let current = true;
         onCleanup(() => {
           current = false;
+          controller.abort();
         });
         const load = async () => {
-          const answer = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId);
+          const answer = await fetchEnquiryReach(
+            authFetch,
+            weddingId,
+            directoryVendorId,
+            controller.signal,
+          );
           if (current) setReach(answer);
         };
         void load();
@@ -95,15 +105,17 @@ export default function EnquireDialog(props: EnquireDialogProps) {
       if (err instanceof EnquiryApiError && err.status === 401) {
         redirectToLogin();
       } else {
-        // The vendor replies by email and the couple had not been told: tell
-        // them now, keep their words, and let the next Send go ahead.
-        if (err instanceof EnquiryApiError && err.code === "replies_by_email") {
-          setRefusedForEmail(true);
-        }
         // The dialog stays open with the message still in it — buzz so the
         // host doesn't read the unchanged dialog as "nothing happened yet".
         haptic("reject");
-        toast.error(enquiryErrorMessage(err));
+        if (err instanceof EnquiryApiError && err.code === "replies_by_email") {
+          // The vendor replies by email and the couple had not been told: the
+          // notice in the dialog tells them now, announced, and no toast says
+          // it again. Their words stay, and the next Send goes ahead.
+          setRefusedForEmail(true);
+        } else {
+          toast.error(enquiryErrorMessage(err));
+        }
       }
     } finally {
       setSending(false);
@@ -130,17 +142,6 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         </h3>
       </header>
 
-      <Show when={!canReceive()}>
-        <Notice tone="info" size="sm" id={noticeId}>
-          {props.vendorName} can't take enquiries yet.
-        </Notice>
-      </Show>
-      <Show when={canReceive() && repliesByEmail()}>
-        <Notice tone="info" size="sm" id={noticeId} alert={refusedForEmail()}>
-          This vendor replies by email and will receive your email address.
-        </Notice>
-      </Show>
-
       <Field label="Your message">
         {(field) => (
           <Textarea
@@ -150,6 +151,8 @@ export default function EnquireDialog(props: EnquireDialogProps) {
                 .filter(Boolean)
                 .join(" ") || undefined
             }
+            // Nothing written here could be sent, and the notice says why.
+            disabled={!canReceive()}
             value={message()}
             onInput={(e) => setMessage(e.currentTarget.value)}
             placeholder="Introduce yourselves and ask your question…"
@@ -157,6 +160,21 @@ export default function EnquireDialog(props: EnquireDialogProps) {
           />
         )}
       </Field>
+
+      {/* Under the message box, beside Send: the read answers after the
+          dialog has opened, and a line arriving here moves only the buttons,
+          never the box the couple is typing in. */}
+      <Show when={!canReceive()}>
+        <Notice tone="info" size="sm" id={noticeId}>
+          This vendor can't take enquiries yet: their listing has no email address.
+        </Notice>
+      </Show>
+      <Show when={canReceive() && repliesByEmail()}>
+        <Notice tone="info" size="sm" id={noticeId} alert={refusedForEmail()}>
+          This vendor replies by email and will receive your email address.
+          {refusedForEmail() ? " Send again to go ahead." : ""}
+        </Notice>
+      </Show>
 
       <div class="flex items-center gap-3">
         <Button
