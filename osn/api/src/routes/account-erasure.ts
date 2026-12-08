@@ -317,529 +317,521 @@ export function createAccountErasureRoutes(
       { concurrency: "unbounded" },
     ).pipe(Effect.withSpan("account.deletion.preview"));
 
-  return (
-    new Elysia({ prefix: "/account" })
-      .get(
-        "/deletion-preview",
-        async ({ headers, set, server, request }) => {
-          set.headers["cache-control"] = "private, no-store";
+  return new Elysia({ prefix: "/account" })
+    .get(
+      "/deletion-preview",
+      async ({ headers, set, server, request }) => {
+        set.headers["cache-control"] = "private, no-store";
 
-          const rlErr = await rateLimit(
-            headers,
-            socketIpOf({ server, request }),
-            "account_deletion_preview",
-            rl.accountDeletionStatus,
-          );
-          if (rlErr) {
-            set.status = 429;
-            return rlErr;
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "account_deletion_preview",
+          rl.accountDeletionStatus,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
+        try {
+          const claims = await resolveAccessTokenPrincipal(auth, headers.authorization);
+          if (!claims) {
+            set.status = 401;
+            return { error: "unauthorized" };
           }
-          try {
-            const claims = await resolveAccessTokenPrincipal(auth, headers.authorization);
-            if (!claims) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            const profile = await run(auth.findProfileById(claims.profileId));
-            if (!profile) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
-            return previewBody(owned, apps, candidates);
-          } catch (e) {
-            const { status, body: errBody } = handleError(e);
-            set.status = status;
-            return errBody;
+          const profile = await run(auth.findProfileById(claims.profileId));
+          if (!profile) {
+            set.status = 401;
+            return { error: "unauthorized" };
           }
+          const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
+          return previewBody(owned, apps, candidates);
+        } catch (e) {
+          const { status, body: errBody } = handleError(e);
+          set.status = status;
+          return errBody;
+        }
+      },
+      {
+        response: {
+          200: accountDeletionPreviewResponse,
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
         },
-        {
-          response: {
-            200: accountDeletionPreviewResponse,
-            400: errorResponse,
-            401: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "getAccountDeletionPreview", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .delete(
-        "",
-        async ({ body, headers, set, server, request }) => {
-          const rlErr = await rateLimit(
-            headers,
-            socketIpOf({ server, request }),
-            "account_delete",
-            rl.accountDelete,
-          );
-          if (rlErr) {
-            set.status = 429;
-            metricAccountDeletionRequested("rate_limited");
-            return rlErr;
-          }
-          try {
-            const claims = await resolveAccountWindowPrincipal(auth, headers.authorization);
-            if (!claims) {
-              set.status = 401;
-              metricAccountDeletionRequested("error");
-              return { error: "unauthorized" };
-            }
-            const profile = await run(auth.findProfileByIdIncludingTombstoned(claims.profileId));
-            if (!profile) {
-              set.status = 401;
-              metricAccountDeletionRequested("error");
-              return { error: "unauthorized" };
-            }
-
-            if ((profile.accountDeletedAt ?? null) !== null) {
-              const pending = await run(accountErasure.getDeletionStatus(profile.accountId));
-              if (pending.scheduled) {
-                metricAccountDeletionRequested("already_pending");
-                set.status = 202;
-                return { scheduled_for: pending.scheduledFor, already_pending: true };
-              }
-            }
-            if (claims.pendingDeletion) {
-              set.status = 401;
-              metricAccountDeletionRequested("error");
-              return { error: "unauthorized" };
-            }
-
-            if (body.confirm_handle !== profile.handle) {
-              set.status = 400;
-              metricAccountDeletionRequested("error");
-              return { error: "handle_mismatch" };
-            }
-
-            const deleteEverything = body.delete_everything === true;
-            if (deleteEverything && (body.choices ?? []).length > 0) {
-              set.status = 400;
-              metricAccountDeletionRequested("error");
-              return { error: "choices_with_delete_everything" };
-            }
-
-            const live = await liveSession(
-              "account_delete",
-              profile.accountId,
-              claims,
-              headers.cookie,
-            );
-            if (live.sessionHash === null) {
-              set.status = 409;
-              metricAccountDeletionRequested("error");
-              return live.refusal;
-            }
-
-            const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
-            const fresh = previewBody(owned, apps, candidates);
-            if (fresh.could_not_check.length > 0) {
-              set.status = 409;
-              metricAccountDeletionRequested("could_not_check");
-              return { error: "could_not_check", ...fresh };
-            }
-
-            let choices: accountErasure.ErasureChoices = {};
-            if (!deleteEverything) {
-              const checked = await run(
-                accountErasure.checkErasureChoices(
-                  profile.accountId,
-                  owned,
-                  candidates,
-                  apps,
-                  (body.choices ?? []).map((c) => ({
-                    action: c.action,
-                    choice: c.choice,
-                    successorProfileId: c.successor_profile_id,
-                  })),
-                ),
-              );
-              if (checked.kind === "invalid") {
-                set.status = 400;
-                metricAccountDeletionRequested("error");
-                return { error: "invalid_choice", action: checked.action };
-              }
-              if (checked.kind === "stale") {
-                set.status = 409;
-                metricAccountDeletionRequested("stale_choices");
-                return { error: "stale_choices", ...fresh };
-              }
-              if (checked.kind === "open") {
-                set.status = 409;
-                metricAccountDeletionRequested("error");
-                return {
-                  error: "open_actions",
-                  open_actions: [
-                    ...checked.organisations.map((org) => toOpenAction(org, candidates)),
-                    ...checked.appActions.map(({ app, action }) => toAppOpenAction(app, action)),
-                  ],
-                };
-              }
-              choices = checked.choices;
-            }
-
-            const stepUpToken = body.step_up_token ?? headers["x-step-up-token"];
-            if (!stepUpToken) {
-              set.status = 403;
-              metricAccountDeletionRequested("step_up_failed");
-              return { error: "step_up_required" };
-            }
-            try {
-              await run(auth.verifyStepUpForAccountDelete(profile.accountId, stepUpToken));
-            } catch (e) {
-              if (!isAuthError(e)) throw e;
-              set.status = 403;
-              metricAccountDeletionRequested("step_up_failed");
-              const { body: errBody } = handleError(e);
-              return { error: "step_up_required", detail: errBody };
-            }
-
-            const result = await run(
-              withDeletionRecord(records, {
-                build: (job: accountErasure.ErasureJobAhead): DeletionRecord => ({
-                  v: 1,
-                  kind: "account_deletion_requested",
-                  at: job.at,
-                  accountId: profile.accountId,
-                  jobId: job.jobId,
-                  hardDeleteAt: job.hardDeleteAt,
-                  deleteEverything,
-                  choices: Object.entries(choices).map(([action, answer]) =>
-                    answer.successorProfileId === undefined
-                      ? { action, choice: answer.choice }
-                      : {
-                          action,
-                          choice: answer.choice,
-                          successorProfileId: answer.successorProfileId,
-                        },
-                  ),
-                }),
-                perform: (beforeWrite) =>
-                  accountErasure.requestErasure({
-                    accountId: profile.accountId,
-                    cancel: { sessionId: live.sessionHash, familyId: live.familyId },
-                    heldHandleDigest: auth.heldHandleDigest,
-                    choices,
-                    deleteEverything,
-                    beforeWrite,
-                  }),
-                accepted: (scheduled) => scheduled.newlyScheduled,
-                refused: (error) =>
-                  error._tag === "AccountNotFoundError" || error._tag === "ErasureRaceLostError",
-              }),
-            );
-
-            metricAccountDeletionRequested(result.newlyScheduled ? "ok" : "already_pending");
-
-            if (result.newlyScheduled) {
-              if (profile.email.length > 0) {
-                await run(
-                  forkBackground(
-                    auth.notifySecurityEventTo(
-                      profile.email,
-                      "account_deletion_scheduled",
-                      "account-deletion-scheduled",
-                      {
-                        deletesAt: result.scheduledFor,
-                        appUrl,
-                        deleteEverything,
-                        plan: deletionPlan(fresh.open_actions, choices, deleteEverything),
-                      },
-                    ),
-                  ),
-                );
-              }
-              await run(forkBackground(endAppSessions(deletionApps, result.profileIds)));
-              await run(
-                forkBackground(
-                  revokeCireOrganiserSessions(
-                    cireOrganiserRevoke,
-                    profile.accountId,
-                    "account_deletion",
-                  ),
-                ),
-              );
-            }
-
-            set.status = 202;
-            return {
-              scheduled_for: result.scheduledFor,
-              already_pending: !result.newlyScheduled,
-            };
-          } catch (e) {
+        detail: { operationId: "getAccountDeletionPreview", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .delete(
+      "",
+      async ({ body, headers, set, server, request }) => {
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "account_delete",
+          rl.accountDelete,
+        );
+        if (rlErr) {
+          set.status = 429;
+          metricAccountDeletionRequested("rate_limited");
+          return rlErr;
+        }
+        try {
+          const claims = await resolveAccountWindowPrincipal(auth, headers.authorization);
+          if (!claims) {
+            set.status = 401;
             metricAccountDeletionRequested("error");
-            const { status, body: errBody } = handleError(e);
-            set.status = status;
-            return errBody;
+            return { error: "unauthorized" };
           }
-        },
-        {
-          body: t.Object({
-            confirm_handle: t.String({ minLength: 1, maxLength: 64 }),
-            step_up_token: t.Optional(t.String()),
-            delete_everything: t.Optional(t.Boolean()),
-            choices: t.Optional(
-              t.Array(
-                t.Object({
-                  action: t.String({ maxLength: 128 }),
-                  choice: t.String({ maxLength: 32 }),
-                  successor_profile_id: t.Optional(t.String({ maxLength: 64 })),
-                }),
-                { maxItems: 200 },
-              ),
-            ),
-          }),
-          response: {
-            202: accountDeletionScheduledResponse,
-            400: accountDeletionBadRequestResponse,
-            401: errorResponse,
-            409: accountDeletionConflictResponse,
-            403: stepUpRequiredResponse,
-            429: errorResponse,
-            500: errorResponse,
-            503: errorResponse,
-          },
-          detail: { operationId: "requestAccountDeletion", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .post(
-        "/restore",
-        async ({ body, headers, set, server, request }) => {
-          const rlErr = await rateLimit(
-            headers,
-            socketIpOf({ server, request }),
-            "account_restore",
-            rl.accountRestore,
+          const profile = await run(auth.findProfileByIdIncludingTombstoned(claims.profileId));
+          if (!profile) {
+            set.status = 401;
+            metricAccountDeletionRequested("error");
+            return { error: "unauthorized" };
+          }
+
+          if ((profile.accountDeletedAt ?? null) !== null) {
+            const pending = await run(accountErasure.getDeletionStatus(profile.accountId));
+            if (pending.scheduled) {
+              metricAccountDeletionRequested("already_pending");
+              set.status = 202;
+              return { scheduled_for: pending.scheduledFor, already_pending: true };
+            }
+          }
+          if (claims.pendingDeletion) {
+            set.status = 401;
+            metricAccountDeletionRequested("error");
+            return { error: "unauthorized" };
+          }
+
+          if (body.confirm_handle !== profile.handle) {
+            set.status = 400;
+            metricAccountDeletionRequested("error");
+            return { error: "handle_mismatch" };
+          }
+
+          const deleteEverything = body.delete_everything === true;
+          if (deleteEverything && (body.choices ?? []).length > 0) {
+            set.status = 400;
+            metricAccountDeletionRequested("error");
+            return { error: "choices_with_delete_everything" };
+          }
+
+          const live = await liveSession(
+            "account_delete",
+            profile.accountId,
+            claims,
+            headers.cookie,
           );
-          if (rlErr) {
-            set.status = 429;
-            return rlErr;
+          if (live.sessionHash === null) {
+            set.status = 409;
+            metricAccountDeletionRequested("error");
+            return live.refusal;
+          }
+
+          const [{ owned, candidates }, apps] = await run(preview(profile.accountId));
+          const fresh = previewBody(owned, apps, candidates);
+          if (fresh.could_not_check.length > 0) {
+            set.status = 409;
+            metricAccountDeletionRequested("could_not_check");
+            return { error: "could_not_check", ...fresh };
+          }
+
+          let choices: accountErasure.ErasureChoices = {};
+          if (!deleteEverything) {
+            const checked = await run(
+              accountErasure.checkErasureChoices(
+                profile.accountId,
+                owned,
+                candidates,
+                apps,
+                (body.choices ?? []).map((c) => ({
+                  action: c.action,
+                  choice: c.choice,
+                  successorProfileId: c.successor_profile_id,
+                })),
+              ),
+            );
+            if (checked.kind === "invalid") {
+              set.status = 400;
+              metricAccountDeletionRequested("error");
+              return { error: "invalid_choice", action: checked.action };
+            }
+            if (checked.kind === "stale") {
+              set.status = 409;
+              metricAccountDeletionRequested("stale_choices");
+              return { error: "stale_choices", ...fresh };
+            }
+            if (checked.kind === "open") {
+              set.status = 409;
+              metricAccountDeletionRequested("error");
+              return {
+                error: "open_actions",
+                open_actions: [
+                  ...checked.organisations.map((org) => toOpenAction(org, candidates)),
+                  ...checked.appActions.map(({ app, action }) => toAppOpenAction(app, action)),
+                ],
+              };
+            }
+            choices = checked.choices;
+          }
+
+          const stepUpToken = body.step_up_token ?? headers["x-step-up-token"];
+          if (!stepUpToken) {
+            set.status = 403;
+            metricAccountDeletionRequested("step_up_failed");
+            return { error: "step_up_required" };
           }
           try {
-            const claims = await resolveAccountWindowPrincipal(auth, headers.authorization);
-            if (!claims) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            const profile = await run(auth.findProfileByIdIncludingTombstoned(claims.profileId));
-            if (
-              !profile ||
-              (claims.pendingDeletion && (profile.accountDeletedAt ?? null) === null)
-            ) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            const staleErr = await liveSessionGate(
-              "account_restore",
-              profile.accountId,
-              claims,
-              headers.cookie,
-            );
-            if (staleErr) {
-              set.status = 409;
-              return staleErr;
-            }
+            await run(auth.verifyStepUpForAccountDelete(profile.accountId, stepUpToken));
+          } catch (e) {
+            if (!isAuthError(e)) throw e;
+            set.status = 403;
+            metricAccountDeletionRequested("step_up_failed");
+            const { body: errBody } = handleError(e);
+            return { error: "step_up_required", detail: errBody };
+          }
 
-            if ((profile.accountDeletedAt ?? null) === null) return { cancelled: false };
-
-            const stepUpToken = body?.step_up_token ?? headers["x-step-up-token"];
-            if (!stepUpToken) {
-              set.status = 403;
-              return { error: "step_up_required" };
-            }
-            try {
-              await run(auth.verifyStepUpForAccountRestore(profile.accountId, stepUpToken));
-            } catch (e) {
-              if (!isAuthError(e)) throw e;
-              set.status = 403;
-              const { body: errBody } = handleError(e);
-              return { error: "step_up_required", detail: errBody };
-            }
-
-            const result = await run(
-              withDeletionRecord(records, {
-                build: (job: {
-                  readonly jobId: string | null;
-                  readonly at: number;
-                }): DeletionRecord => ({
-                  v: 1,
-                  kind: "account_deletion_withdrawn",
-                  at: job.at,
-                  accountId: profile.accountId,
-                  jobId: job.jobId,
-                }),
-                perform: (write) =>
-                  accountErasure.cancelErasure(profile.accountId, neverBlocking(write)),
-                accepted: (cancelled) => cancelled.cancelled,
-                refused: () => false,
+          const result = await run(
+            withDeletionRecord(records, {
+              build: (job: accountErasure.ErasureJobAhead): DeletionRecord => ({
+                v: 1,
+                kind: "account_deletion_requested",
+                at: job.at,
+                accountId: profile.accountId,
+                jobId: job.jobId,
+                hardDeleteAt: job.hardDeleteAt,
+                deleteEverything,
+                choices: Object.entries(choices).map(([action, answer]) =>
+                  answer.successorProfileId === undefined
+                    ? { action, choice: answer.choice }
+                    : {
+                        action,
+                        choice: answer.choice,
+                        successorProfileId: answer.successorProfileId,
+                      },
+                ),
               }),
-            );
-            if (result.cancelled && profile.email.length > 0) {
+              perform: (beforeWrite) =>
+                accountErasure.requestErasure({
+                  accountId: profile.accountId,
+                  cancel: { sessionId: live.sessionHash, familyId: live.familyId },
+                  heldHandleDigest: auth.heldHandleDigest,
+                  choices,
+                  deleteEverything,
+                  beforeWrite,
+                }),
+              accepted: (scheduled) => scheduled.newlyScheduled,
+              refused: (error) =>
+                error._tag === "AccountNotFoundError" || error._tag === "ErasureRaceLostError",
+            }),
+          );
+
+          metricAccountDeletionRequested(result.newlyScheduled ? "ok" : "already_pending");
+
+          if (result.newlyScheduled) {
+            if (profile.email.length > 0) {
               await run(
                 forkBackground(
                   auth.notifySecurityEventTo(
                     profile.email,
-                    "account_deletion_cancelled",
-                    "account-deletion-cancelled",
-                    { appUrl },
+                    "account_deletion_scheduled",
+                    "account-deletion-scheduled",
+                    {
+                      deletesAt: result.scheduledFor,
+                      appUrl,
+                      deleteEverything,
+                      plan: deletionPlan(fresh.open_actions, choices, deleteEverything),
+                    },
                   ),
                 ),
               );
             }
-            return { cancelled: result.cancelled };
-          } catch (e) {
-            const { status, body: errBody } = handleError(e);
-            set.status = status;
-            return errBody;
-          }
-        },
-        {
-          body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
-          response: {
-            200: accountRestoreResponse,
-            400: errorResponse,
-            401: errorResponse,
-            403: stepUpRequiredResponse,
-            409: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "restoreAccount", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .post(
-        "/data-link",
-        async ({ headers, set, server, request }) => {
-          const rlErr = await rateLimit(
-            headers,
-            socketIpOf({ server, request }),
-            "account_data_link",
-            rl.accountDeletionStatus,
-          );
-          if (rlErr) {
-            set.status = 429;
-            return rlErr;
-          }
-          try {
-            const claims = await resolveAccessTokenPrincipal(auth, headers.authorization);
-            if (!claims) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            const profile = await run(auth.findProfileById(claims.profileId));
-            if (!profile) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            const staleErr = await liveSessionGate(
-              "account_data_link",
-              profile.accountId,
-              claims,
-              headers.cookie,
-            );
-            if (staleErr) {
-              set.status = 409;
-              return staleErr;
-            }
-            let allowed: boolean;
-            try {
-              allowed = await rl.accountDataLink.check(profile.accountId);
-            } catch {
-              allowed = false;
-            }
-            if (!allowed) {
-              metricAuthRateLimited("account_data_link");
-              set.status = 429;
-              return { error: "rate_limited" };
-            }
+            await run(forkBackground(endAppSessions(deletionApps, result.profileIds)));
             await run(
               forkBackground(
-                Effect.gen(function* () {
-                  const email = yield* EmailService;
-                  yield* email.send({
-                    template: "account-data-link",
-                    to: profile.email,
-                    data: {
-                      instanceName: authConfig.instanceName,
-                      url: `${appUrl}/settings#account`,
-                    },
-                  });
-                }).pipe(
-                  Effect.catch(() =>
-                    Effect.logWarning("account data link not sent", {
-                      template: "account-data-link",
-                    }),
-                  ),
+                revokeCireOrganiserSessions(
+                  cireOrganiserRevoke,
+                  profile.accountId,
+                  "account_deletion",
                 ),
               ),
             );
-            set.status = 202;
-            return { sent: true };
-          } catch (e) {
-            const { status, body: errBody } = handleError(e);
-            set.status = status;
-            return errBody;
           }
-        },
-        {
-          response: {
-            202: t.Object({ sent: t.Literal(true) }),
-            400: errorResponse,
-            401: errorResponse,
-            409: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "sendAccountDataLink", security: [{ bearerAuth: [] }] },
-        },
-      )
-      .get(
-        "/deletion-status",
-        async ({ headers, set, server, request }) => {
-          set.headers["cache-control"] = "private, no-store";
 
-          const rlErr = await rateLimit(
-            headers,
-            socketIpOf({ server, request }),
-            "account_deletion_status",
-            rl.accountDeletionStatus,
+          set.status = 202;
+          return {
+            scheduled_for: result.scheduledFor,
+            already_pending: !result.newlyScheduled,
+          };
+        } catch (e) {
+          metricAccountDeletionRequested("error");
+          const { status, body: errBody } = handleError(e);
+          set.status = status;
+          return errBody;
+        }
+      },
+      {
+        body: t.Object({
+          confirm_handle: t.String({ minLength: 1, maxLength: 64 }),
+          step_up_token: t.Optional(t.String()),
+          delete_everything: t.Optional(t.Boolean()),
+          choices: t.Optional(
+            t.Array(
+              t.Object({
+                action: t.String({ maxLength: 128 }),
+                choice: t.String({ maxLength: 32 }),
+                successor_profile_id: t.Optional(t.String({ maxLength: 64 })),
+              }),
+              { maxItems: 200 },
+            ),
+          ),
+        }),
+        response: {
+          202: accountDeletionScheduledResponse,
+          400: accountDeletionBadRequestResponse,
+          401: errorResponse,
+          409: accountDeletionConflictResponse,
+          403: stepUpRequiredResponse,
+          429: errorResponse,
+          500: errorResponse,
+          503: errorResponse,
+        },
+        detail: { operationId: "requestAccountDeletion", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .post(
+      "/restore",
+      async ({ body, headers, set, server, request }) => {
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "account_restore",
+          rl.accountRestore,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
+        try {
+          const claims = await resolveAccountWindowPrincipal(auth, headers.authorization);
+          if (!claims) {
+            set.status = 401;
+            return { error: "unauthorized" };
+          }
+          const profile = await run(auth.findProfileByIdIncludingTombstoned(claims.profileId));
+          if (!profile || (claims.pendingDeletion && (profile.accountDeletedAt ?? null) === null)) {
+            set.status = 401;
+            return { error: "unauthorized" };
+          }
+          const staleErr = await liveSessionGate(
+            "account_restore",
+            profile.accountId,
+            claims,
+            headers.cookie,
           );
-          if (rlErr) {
-            set.status = 429;
-            return rlErr;
+          if (staleErr) {
+            set.status = 409;
+            return staleErr;
+          }
+
+          if ((profile.accountDeletedAt ?? null) === null) return { cancelled: false };
+
+          const stepUpToken = body?.step_up_token ?? headers["x-step-up-token"];
+          if (!stepUpToken) {
+            set.status = 403;
+            return { error: "step_up_required" };
           }
           try {
-            const claims = await resolveAccountWindowPrincipal(auth, headers.authorization);
-            if (!claims) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            const profile = await run(auth.findProfileByIdIncludingTombstoned(claims.profileId));
-            if (
-              !profile ||
-              (claims.pendingDeletion && (profile.accountDeletedAt ?? null) === null)
-            ) {
-              set.status = 401;
-              return { error: "unauthorized" };
-            }
-            if ((profile.accountDeletedAt ?? null) === null) return { scheduled: false };
-            return await run(accountErasure.getDeletionStatus(profile.accountId));
+            await run(auth.verifyStepUpForAccountRestore(profile.accountId, stepUpToken));
           } catch (e) {
-            const { status, body: errBody } = handleError(e);
-            set.status = status;
-            return errBody;
+            if (!isAuthError(e)) throw e;
+            set.status = 403;
+            const { body: errBody } = handleError(e);
+            return { error: "step_up_required", detail: errBody };
           }
+
+          const result = await run(
+            withDeletionRecord(records, {
+              build: (job: {
+                readonly jobId: string | null;
+                readonly at: number;
+              }): DeletionRecord => ({
+                v: 1,
+                kind: "account_deletion_withdrawn",
+                at: job.at,
+                accountId: profile.accountId,
+                jobId: job.jobId,
+              }),
+              perform: (write) =>
+                accountErasure.cancelErasure(profile.accountId, neverBlocking(write)),
+              accepted: (cancelled) => cancelled.cancelled,
+              refused: () => false,
+            }),
+          );
+          if (result.cancelled && profile.email.length > 0) {
+            await run(
+              forkBackground(
+                auth.notifySecurityEventTo(
+                  profile.email,
+                  "account_deletion_cancelled",
+                  "account-deletion-cancelled",
+                  { appUrl },
+                ),
+              ),
+            );
+          }
+          return { cancelled: result.cancelled };
+        } catch (e) {
+          const { status, body: errBody } = handleError(e);
+          set.status = status;
+          return errBody;
+        }
+      },
+      {
+        body: t.Optional(t.Object({ step_up_token: t.Optional(t.String()) })),
+        response: {
+          200: accountRestoreResponse,
+          400: errorResponse,
+          401: errorResponse,
+          403: stepUpRequiredResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
         },
-        {
-          response: {
-            200: accountDeletionStatusResponse,
-            400: errorResponse,
-            401: errorResponse,
-            429: errorResponse,
-            500: errorResponse,
-          },
-          detail: { operationId: "getAccountDeletionStatus", security: [{ bearerAuth: [] }] },
+        detail: { operationId: "restoreAccount", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .post(
+      "/data-link",
+      async ({ headers, set, server, request }) => {
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "account_data_link",
+          rl.accountDeletionStatus,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
+        try {
+          const claims = await resolveAccessTokenPrincipal(auth, headers.authorization);
+          if (!claims) {
+            set.status = 401;
+            return { error: "unauthorized" };
+          }
+          const profile = await run(auth.findProfileById(claims.profileId));
+          if (!profile) {
+            set.status = 401;
+            return { error: "unauthorized" };
+          }
+          const staleErr = await liveSessionGate(
+            "account_data_link",
+            profile.accountId,
+            claims,
+            headers.cookie,
+          );
+          if (staleErr) {
+            set.status = 409;
+            return staleErr;
+          }
+          let allowed: boolean;
+          try {
+            allowed = await rl.accountDataLink.check(profile.accountId);
+          } catch {
+            allowed = false;
+          }
+          if (!allowed) {
+            metricAuthRateLimited("account_data_link");
+            set.status = 429;
+            return { error: "rate_limited" };
+          }
+          await run(
+            forkBackground(
+              Effect.gen(function* () {
+                const email = yield* EmailService;
+                yield* email.send({
+                  template: "account-data-link",
+                  to: profile.email,
+                  data: {
+                    instanceName: authConfig.instanceName,
+                    url: `${appUrl}/settings#account`,
+                  },
+                });
+              }).pipe(
+                Effect.catch(() =>
+                  Effect.logWarning("account data link not sent", {
+                    template: "account-data-link",
+                  }),
+                ),
+              ),
+            ),
+          );
+          set.status = 202;
+          return { sent: true };
+        } catch (e) {
+          const { status, body: errBody } = handleError(e);
+          set.status = status;
+          return errBody;
+        }
+      },
+      {
+        response: {
+          202: t.Object({ sent: t.Literal(true) }),
+          400: errorResponse,
+          401: errorResponse,
+          409: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
         },
-      )
-  );
+        detail: { operationId: "sendAccountDataLink", security: [{ bearerAuth: [] }] },
+      },
+    )
+    .get(
+      "/deletion-status",
+      async ({ headers, set, server, request }) => {
+        set.headers["cache-control"] = "private, no-store";
+
+        const rlErr = await rateLimit(
+          headers,
+          socketIpOf({ server, request }),
+          "account_deletion_status",
+          rl.accountDeletionStatus,
+        );
+        if (rlErr) {
+          set.status = 429;
+          return rlErr;
+        }
+        try {
+          const claims = await resolveAccountWindowPrincipal(auth, headers.authorization);
+          if (!claims) {
+            set.status = 401;
+            return { error: "unauthorized" };
+          }
+          const profile = await run(auth.findProfileByIdIncludingTombstoned(claims.profileId));
+          if (!profile || (claims.pendingDeletion && (profile.accountDeletedAt ?? null) === null)) {
+            set.status = 401;
+            return { error: "unauthorized" };
+          }
+          if ((profile.accountDeletedAt ?? null) === null) return { scheduled: false };
+          return await run(accountErasure.getDeletionStatus(profile.accountId));
+        } catch (e) {
+          const { status, body: errBody } = handleError(e);
+          set.status = status;
+          return errBody;
+        }
+      },
+      {
+        response: {
+          200: accountDeletionStatusResponse,
+          400: errorResponse,
+          401: errorResponse,
+          429: errorResponse,
+          500: errorResponse,
+        },
+        detail: { operationId: "getAccountDeletionStatus", security: [{ bearerAuth: [] }] },
+      },
+    );
 }
