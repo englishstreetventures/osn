@@ -96,11 +96,12 @@ export interface ApplyInput<R extends DeletionRecord, K extends string, Ctx> {
 }
 
 /**
- * What a product supplies to the engine. `B` is what `before` answers and
- * `undefined` without the hook; `A` is what `after` answers and `never`
- * without it.
+ * What a product supplies to the engine. `B` is what `before` answers: a
+ * product may leave the hook out only when `undefined` is a `B`, and the
+ * call then answers `undefined` for it. `A` is what `after` answers and
+ * `never` without it.
  */
-export interface ReplayProduct<
+export type ReplayProduct<
   R extends DeletionRecord,
   K extends string,
   Ctx,
@@ -108,7 +109,7 @@ export interface ReplayProduct<
   A = never,
   E = never,
   Q = never,
-> {
+> = {
   readonly kinds: ReadonlyArray<K>;
   /** Whether a record read is one this product takes; any other is unreadable. */
   readonly isRecord: (record: DeletionRecord) => record is R;
@@ -122,11 +123,6 @@ export interface ReplayProduct<
   readonly budget: number;
   /** Called for each unreadable record on a run's first call, and for each record recorded. */
   readonly metric: (kind: string, outcome: ReplayOutcome | "unreadable", dryRun: boolean) => void;
-  /** Runs first on every call, dry or live, before the window is read; its failure fails the call. */
-  readonly before?: (input: {
-    readonly firstCall: boolean;
-    readonly dryRun: boolean;
-  }) => Effect.Effect<B, E, Q>;
   /** Runs on a live call after the operator list update; never on a dry run. */
   readonly after?: (input: {
     readonly before: B;
@@ -148,7 +144,21 @@ export interface ReplayProduct<
    * started: it returns that step's record key as `stoppedAt`.
    */
   readonly apply: (input: ApplyInput<R, K, Ctx>) => Effect.Effect<SubjectRun, E, Q>;
-}
+} & (undefined extends B
+  ? {
+      /** Runs first on every call, dry or live, before the window is read; its failure fails the call. */
+      readonly before?: (input: {
+        readonly firstCall: boolean;
+        readonly dryRun: boolean;
+      }) => Effect.Effect<B, E, Q>;
+    }
+  : {
+      /** Runs first on every call, dry or live, before the window is read; its failure fails the call. */
+      readonly before: (input: {
+        readonly firstCall: boolean;
+        readonly dryRun: boolean;
+      }) => Effect.Effect<B, E, Q>;
+    });
 
 /** The cursor names a record no longer in the window: the run starts again. */
 export class ReplayWindowChanged extends Data.TaggedError("ReplayWindowChanged")<{}> {}
@@ -211,10 +221,11 @@ export const runReplayCall = <
   Effect.gen(function* () {
     const { dryRun } = input;
     const firstCall = input.cursor === null;
-    // `B` is `undefined`, its default, for a product with no `before`.
-    const before = (
-      product.before === undefined ? undefined : yield* product.before({ firstCall, dryRun })
-    ) as B;
+    const before: B =
+      product.before === undefined
+        ? // `ReplayProduct` lets a product leave out `before` only when `undefined` is a `B`.
+          (undefined as B)
+        : yield* product.before({ firstCall, dryRun });
 
     const window = yield* readReplayWindow(input.bucket, {
       sinceMs: input.sinceMs,

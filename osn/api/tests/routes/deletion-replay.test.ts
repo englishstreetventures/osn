@@ -711,7 +711,7 @@ describe("what the records cannot settle goes to the operator", () => {
     }
   });
 
-  it("an unreadable withdrawal holds back a request on a later call, and each call answers today's hold fields", async () => {
+  it("an unreadable withdrawal holds back a request on a later call, and each call answers the hold fields its place in the run gives", async () => {
     const w = await world();
     const eraserExtra = [];
     for (const handle of ["erasera", "eraserb", "eraserc"]) {
