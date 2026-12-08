@@ -1,4 +1,4 @@
-// A marker, not a setup file. `vite-plugin-solid` prepends
+// A marker, not a setup file. `@solidjs/vite-plugin` prepends
 // `@testing-library/jest-dom/vitest` to `setupFiles` for every Vitest run unless
 // some entry's path already matches /jest-dom/ — see `getJestDomExport` in the
 // plugin's `dist/esm/index.mjs`. Naming this file so the path matches is what
