@@ -2,7 +2,9 @@ import { it, expect, describe } from "@effect/vitest";
 import { organisations } from "@osn/db/schema";
 import { eq } from "drizzle-orm";
 import { Effect, Layer, Logger, Tracer } from "effect";
+import { afterEach, vi } from "vitest";
 
+import * as metrics from "../../src/metrics";
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
 import {
   billingForgetMaxPasses,
@@ -29,6 +31,13 @@ import { createTestLayerWithSqlite } from "../helpers/db";
 
 const ISSUER = "https://id.musubi.social";
 const NOW = 1_800_000_000;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** Each `osn.org.billing.forgets` count a run makes, as `[outcome, count]`. */
+const countForgets = () => vi.spyOn(metrics, "metricOrgBillingForgets");
 
 type Sqlite = ReturnType<typeof createTestLayerWithSqlite>["sqlite"];
 
@@ -151,11 +160,13 @@ describe("drainOrganisationBilling", () => {
     const { layer, sqlite } = seeded();
     const billing = worker([ref("org_gone"), ref("org_live")]);
     return Effect.gen(function* () {
+      const counted = countForgets();
       const result = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
       expect(result).toEqual({ called: 1, cleared: 1, kept: 0 });
       expect(billing.calls).toEqual(["https://id.musubi.social:org_gone"]);
       expect(queued(sqlite)).toEqual([]);
       expect([...billing.held]).toEqual([ref("org_live")]);
+      expect(counted.mock.calls).toEqual([["forgotten", 1]]);
     }).pipe(Effect.provide(layer));
   });
 
@@ -163,10 +174,15 @@ describe("drainOrganisationBilling", () => {
     const { layer, sqlite } = seeded();
     const billing = worker([ref("org_gone"), ref("org_live")]);
     return Effect.gen(function* () {
+      const counted = countForgets();
       yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
       queue(sqlite, "org_gone");
       const again = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
       expect(again).toEqual({ called: 1, cleared: 1, kept: 0 });
+      expect(counted.mock.calls).toEqual([
+        ["forgotten", 1],
+        ["none_held", 1],
+      ]);
       expect(billing.calls).toEqual([ref("org_gone"), ref("org_gone")]);
       expect(queued(sqlite)).toEqual([]);
       expect([...billing.held]).toEqual([ref("org_live")]);
@@ -179,10 +195,12 @@ describe("drainOrganisationBilling", () => {
       call === 1 ? { ok: false, error: "unavailable" } : undefined,
     );
     return Effect.gen(function* () {
+      const counted = countForgets();
       const first = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
       expect(first).toEqual({ called: 1, cleared: 0, kept: 1 });
       expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: NOW }]);
       expect(billing.held.has(ref("org_gone"))).toBe(true);
+      expect(counted.mock.calls).toEqual([["unavailable", 1]]);
 
       const second = yield* drainOrganisationBilling(configFor(billing.binding), {
         nowSec: NOW + 21_600,
@@ -207,11 +225,13 @@ describe("drainOrganisationBilling", () => {
       const { layer, sqlite } = seeded();
       const billing = worker([ref("org_gone")], () => answer() ?? null);
       return Effect.gen(function* () {
+        const counted = countForgets();
         const result = yield* drainOrganisationBilling(configFor(billing.binding), {
           nowSec: NOW,
         });
         expect(result).toEqual({ called: 1, cleared: 0, kept: 1 });
         expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: NOW }]);
+        expect(counted.mock.calls).toEqual([["failed", 1]]);
       }).pipe(Effect.provide(layer));
     });
   }
@@ -256,8 +276,10 @@ describe("drainOrganisationBilling", () => {
     const logs = capturedLogs();
     const billing = worker([], () => ({ ok: false, error: "invalid_ref" }));
     return Effect.gen(function* () {
+      const counted = countForgets();
       yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
       expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: NOW }]);
+      expect(counted.mock.calls).toEqual([["refused", 1]]);
       const errors = logs.lines.filter((line) => line.level === "ERROR");
       expect(errors.map((line) => (line.message as unknown[])[0])).toEqual([
         "org.billing forget refused",
@@ -386,14 +408,21 @@ describe("drainOrganisationBilling", () => {
     for (const [label, env, bound, logged] of cases) {
       it.effect(`calls nothing and keeps every row: ${label}`, () => {
         const { layer, sqlite } = seeded();
+        queue(sqlite, "org_gone_too");
         const logs = capturedLogs();
-        const billing = worker([ref("org_gone")]);
+        const billing = worker([ref("org_gone"), ref("org_gone_too")]);
         const config = organisationBillingConfig(env, bound ? billing.binding : null);
         return Effect.gen(function* () {
+          const counted = countForgets();
           const result = yield* drainOrganisationBilling(config, { nowSec: NOW });
-          expect(result).toEqual({ called: 0, cleared: 0, kept: 1 });
+          expect(result).toEqual({ called: 0, cleared: 0, kept: 2 });
           expect(billing.calls).toEqual([]);
-          expect(queued(sqlite)).toEqual([{ id: "org_gone", failedAt: null }]);
+          expect(queued(sqlite)).toEqual([
+            { id: "org_gone", failedAt: null },
+            { id: "org_gone_too", failedAt: null },
+          ]);
+          // One count for every row waiting.
+          expect(counted.mock.calls).toEqual([["not_configured", 2]]);
           const errors = logs.lines.filter((line) => line.level === "ERROR");
           expect(errors.length).toBe(logged ? 1 : 0);
         }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
