@@ -50,9 +50,11 @@ export default function EnquireDialog(props: EnquireDialogProps) {
         onCleanup(() => {
           current = false;
         });
-        void fetchEnquiryReach(authFetch, weddingId, directoryVendorId).then((answer) => {
+        const load = async () => {
+          const answer = await fetchEnquiryReach(authFetch, weddingId, directoryVendorId);
           if (current) setReach(answer);
-        });
+        };
+        void load();
       },
     ),
   );
