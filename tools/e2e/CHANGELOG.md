@@ -1,5 +1,12 @@
 # @tools/e2e
 
+## 0.0.169
+
+### Patch Changes
+
+- Updated dependencies [d312452]
+  - @pulse/db@0.20.35
+
 ## 0.0.168
 
 ### Patch Changes
