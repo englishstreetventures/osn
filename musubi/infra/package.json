@@ -1,6 +1,6 @@
 {
   "name": "@musubi/infra",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "type": "module",
   "author": "English Street Ventures Pty Ltd",
@@ -17,7 +17,7 @@
     "deploy:dev": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage dev --yes",
     "plan:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --dry-run",
     "deploy:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes",
-    "migrate:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include OsnDb",
+    "migrate:production": "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include OsnDb --include BillingDb",
     "plan:guard": "bun run scripts/plan-guard.ts",
     "read:live": "bun run scripts/read-live.ts"
   },

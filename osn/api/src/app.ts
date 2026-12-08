@@ -2,6 +2,7 @@ import { cors } from "@elysiajs/cors";
 import { openapi } from "@elysiajs/openapi";
 import { DbLive } from "@osn/db/service";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { healthRoutes, observabilityPlugin } from "@shared/observability";
 import type { ClientIpOptions } from "@shared/rate-limit";
 import type { TurnstileVerifier } from "@shared/turnstile";
@@ -16,6 +17,7 @@ import { createArcJwksRoutes } from "./routes/arc-jwks";
 import { createAuthRoutes } from "./routes/auth";
 import type { DevLoginConfig } from "./routes/auth/dev-login";
 import { createChangeNoticeRoutes } from "./routes/change-notices";
+import { createDeletionReplayRoutes } from "./routes/deletion-replay";
 import { createDisplayNameSweepRoutes } from "./routes/display-name-sweep";
 import { createGraphRoutes } from "./routes/graph";
 import { createInternalGraphRoutes } from "./routes/graph-internal";
@@ -158,6 +160,16 @@ export interface AppDeps {
   /** The parsed change-notice registry file (`services/change-notices.json`). */
   changeNotices: unknown;
   /**
+   * `OSN_DELETION_REPLAY_SECRET`, the bearer of `POST
+   * /internal/deletion-records/replay`, the operator's replay of the deletion
+   * records after a restore of this Worker's database. Its own secret: only
+   * this Worker and the production Environment hold it. `undefined`, or under
+   * 32 characters ⇒ the route answers 501.
+   */
+  deletionReplaySecret: string | undefined;
+  /** The bucket the deletion records are kept in, which the replay reads; null ⇒ the replay answers 501. */
+  deletionRecordBucket: DeletionRecordBucket | null;
+  /**
    * Cloudflare Turnstile verifier (bot protection). KEY-OPTIONAL: `null` when
    * the `TURNSTILE_SECRET_KEY` secret is unset ⇒ the register / passkey-login
    * gates are skipped. A verifier ⇒ those gates enforce siteverify, fail-closed.
@@ -250,6 +262,8 @@ export function createApp(deps: AppDeps) {
     internalServiceSecret,
     changeNoticeSecret,
     changeNotices,
+    deletionReplaySecret,
+    deletionRecordBucket,
     turnstileVerifier,
     devLogin,
     cireOrganiserRevoke,
@@ -463,6 +477,18 @@ export function createApp(deps: AppDeps) {
     .use(
       createDisplayNameSweepRoutes(
         { secret: changeNoticeSecret },
+        DbLive,
+        observabilityLayer,
+        appRuntime,
+      ),
+    )
+    .use(
+      createDeletionReplayRoutes(
+        {
+          secret: deletionReplaySecret,
+          bucket: deletionRecordBucket,
+          authConfig: sharedAuthConfig,
+        },
         DbLive,
         observabilityLayer,
         appRuntime,

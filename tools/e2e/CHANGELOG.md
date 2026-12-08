@@ -1,5 +1,20 @@
 # @tools/e2e
 
+## 0.0.164
+
+### Patch Changes
+
+- Updated dependencies [9c34059]
+  - @osn/db@0.33.0
+  - @pulse/db@0.20.32
+
+## 0.0.163
+
+### Patch Changes
+
+- @osn/db@0.32.4
+  - @pulse/db@0.20.31
+
 ## 0.0.162
 
 ### Patch Changes

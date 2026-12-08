@@ -1,5 +1,6 @@
 import { cors } from "@elysiajs/cors";
 import type { DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import type { DeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { healthRoutes, observabilityPlugin } from "@shared/observability";
 import { DbLive, type Db } from "@zap/db/service";
 import type { Layer } from "effect";
@@ -11,6 +12,7 @@ import {
   createDefaultZapRateLimiters,
   type ZapRateLimiters,
 } from "./routes/chats";
+import { createDeletionReplayRoutes } from "./routes/deletionReplay";
 import { createInternalRoutes } from "./routes/internal";
 
 export const SERVICE_NAME = "zap-api";
@@ -49,6 +51,13 @@ interface AppOptions {
    * answers 503.
    */
   deletionRecords?: DeletionRecordStore;
+  /**
+   * The bucket those records are kept in, which the operator's replay reads
+   * after a restore of Zap's database (`routes/deletionReplay.ts`):
+   * `DELETION_RECORDS` on Workers, memory on the Bun entry. Absent, the
+   * replay answers 501.
+   */
+  deletionRecordBucket?: DeletionRecordBucket | null;
 }
 
 /**
@@ -63,6 +72,7 @@ export function createApp(options: AppOptions = {}) {
     rateLimiters = createDefaultZapRateLimiters(),
     corsOrigins,
     deletionRecords,
+    deletionRecordBucket = null,
   } = options;
 
   return (
@@ -75,6 +85,7 @@ export function createApp(options: AppOptions = {}) {
       .get("/", () => ({ status: "ok", service: SERVICE_NAME }))
       .use(createChatsRoutes(dbLayer, verification, undefined, rateLimiters))
       .use(createInternalRoutes(dbLayer, verification, deletionRecords))
+      .use(createDeletionReplayRoutes(deletionRecordBucket, dbLayer))
   );
 }
 

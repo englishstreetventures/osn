@@ -67,3 +67,30 @@ describe("BILLING_CHECKOUT_ENABLED", () => {
     );
   });
 });
+
+describe("checkout on production without a live-mode key", () => {
+  // A row that turned the whole Worker off would read undefined, not false.
+  it.each([
+    ["sk_test_billing_api", "production", false],
+    ["rk_test_billing_api", "production", false],
+    [" sk_live_billing_api", "production", false],
+    ["﻿sk_live_billing_api", "production", false],
+    ["xk_live_billing_api", "production", false],
+    ["sk_live", "production", false],
+    ["sk_live_billing_api", "production", true],
+    ["rk_live_billing_api", "production", true],
+    ["sk_test_billing_api", "dev", true],
+    ["sk_test_billing_api", undefined, true],
+  ])(
+    "C1: key %j on OSN_ENV %s with BILLING_CHECKOUT_ENABLED true turns checkout on: %s",
+    (key, osnEnv, enabled) => {
+      const env: Env = {
+        ...complete,
+        BILLING_STRIPE_SECRET_KEY: key,
+        BILLING_CHECKOUT_ENABLED: "true",
+        OSN_ENV: osnEnv,
+      };
+      expect(serviceDepsFor(env)?.checkoutEnabled).toBe(enabled);
+    },
+  );
+});

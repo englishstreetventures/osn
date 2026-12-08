@@ -1399,6 +1399,21 @@ describe("accountErasureService.eraseWithOutcomes — a host who holds a payout 
     ]);
     expect(connectorOf(db, "w1")).toBe(P);
   });
+
+  it("an account's erasure clears the holder's record on the call that runs its clean-up, even beside an owner seat made since its first read", async () => {
+    // What a replay of `account_erased` leans on: its clean-up, run on
+    // restored rows, clears the record whatever seat the restore brought back.
+    const db = makeDb();
+    wedding(db, "w1", [OTHER]);
+    seat(db, "w1", P, "editor", OTHER);
+    holds(db, "w1", P);
+    beforeStatement(db, /delete from "host_rsvp_notices"/i, () => {
+      db.update(weddingHosts).set({ role: "owner" }).where(eq(weddingHosts.osnProfileId, P)).run();
+    });
+
+    expect((await erase(db).result).status).toBe("not_finished");
+    expect(connectorOf(db, "w1")).toBeNull();
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -1808,5 +1823,433 @@ describe("accountErasureService.erase — the remaining owners of a payout accou
     // statements: 42.
     expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22 + 3 * 3);
     expect(statements.length).toBeLessThanOrEqual(50);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An operator's erasure of a payout account's holder: all but the held seat
+// ---------------------------------------------------------------------------
+
+/**
+ * A person who holds a live wedding's payout account, as an owner beside
+ * another owner, asked by email for their Cire data to be erased and did not
+ * hand the account on in time. The `all_but_payout` scope takes everything an
+ * account's erasure takes, except each such owner seat, with what the seat
+ * needs: its notice row and the wedding's record of who holds the account.
+ */
+describe("accountErasureService.eraseWithOutcomes — an operator's erasure of a payout account's holder", () => {
+  const BYSTANDER = "usr_bystander";
+  const BYSTANDER_ACCOUNT = "acc_bystander";
+
+  const operator = (db: TestDb, profileIds: readonly string[] = [P]) =>
+    run(
+      db,
+      accountErasureService.eraseWithOutcomes({
+        accountId: ACCOUNT,
+        profileIds,
+        now: NOW,
+        scope: "all_but_payout",
+      }),
+    );
+
+  /** The full wedding's settings row now names a Stripe account `profile` connected. */
+  function connectedBy(db: TestDb, weddingId: string, profile: string) {
+    db.update(registrySettings)
+      .set({ stripeAccountId: `acct_${weddingId}`, stripeConnectedByOsnProfileId: profile })
+      .where(eq(registrySettings.weddingId, weddingId))
+      .run();
+  }
+
+  const connectorOf = (db: TestDb, weddingId: string) =>
+    db
+      .select({ connector: registrySettings.stripeConnectedByOsnProfileId })
+      .from(registrySettings)
+      .where(eq(registrySettings.weddingId, weddingId))
+      .get()?.connector;
+
+  function signedIn(db: TestDb, profile: string) {
+    db.insert(organiserSessions)
+      .values({
+        id: `oss_${profile}`,
+        token: `tok_${profile}`,
+        osnProfileId: profile,
+        osnSub: "sub",
+        expiresAt: new Date(NOW.getTime() + DAY_S * 1000),
+        createdAt: NOW,
+      })
+      .run();
+  }
+
+  function budgets(db: TestDb, profile: string) {
+    db.insert(realtimeSubscribeBudget).values({ osnProfileId: profile, day: "2026-11-16" }).run();
+    db.insert(ownerNoticeBudget)
+      .values({ key: `actor:${profile}`, day: "2026-11-16" })
+      .run();
+  }
+
+  const notice = (db: TestDb, weddingId: string, profile: string) =>
+    db.insert(hostRsvpNotices).values({ weddingId, osnProfileId: profile, updatedAt: NOW }).run();
+
+  /** Every seat a profile holds, anywhere, sorted. */
+  const seatsHeldBy = (db: TestDb, profile: string) =>
+    db
+      .select({ weddingId: weddingHosts.weddingId, role: weddingHosts.role })
+      .from(weddingHosts)
+      .where(eq(weddingHosts.osnProfileId, profile))
+      .all()
+      .toSorted((a, b) => a.weddingId.localeCompare(b.weddingId));
+
+  /** Every row of every table, so a repeat that writes anything shows. */
+  const everyRow = (db: TestDb) =>
+    Object.fromEntries(
+      db
+        .all<{ name: string }>(
+          sql.raw(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+          ),
+        )
+        .map(({ name }) => [name, db.all(sql.raw(`SELECT * FROM "${name}"`))]),
+    );
+
+  /**
+   * The person's held seat on `w_held` (owner, connected the account, OTHER
+   * owns it too) with their id in every column that can name them there, a
+   * seat beside another owner on `w_shared`, and an editor seat on `w_edit`.
+   * A bystander account sits on the same weddings, signed in, with its own
+   * links, Stripe state and budgets, and its name in every column of
+   * `w_ctrl`.
+   */
+  function seedHolder(db: TestDb) {
+    seedAttribution(db, "w_held", P);
+    seat(db, "w_held", P, "owner", OTHER);
+    connectedBy(db, "w_held", P);
+    notice(db, "w_held", P);
+    wedding(db, "w_shared", [P, OTHER]);
+    notice(db, "w_shared", P);
+    wedding(db, "w_edit", [OTHER]);
+    seat(db, "w_edit", P, "editor", OTHER);
+    db.run(
+      sql.raw(
+        `UPDATE guest_account_links SET osn_account_id = '${ACCOUNT}', osn_profile_id = 'usr_any' WHERE id = 'gal_w_held'`,
+      ),
+    );
+    db.run(
+      sql.raw(
+        `UPDATE registry_stripe_oauth_states SET osn_profile_id = '${P}' WHERE wedding_id = 'w_held'`,
+      ),
+    );
+    signedIn(db, P);
+    budgets(db, P);
+
+    seedAttribution(db, "w_ctrl", BYSTANDER);
+    seat(db, "w_held", BYSTANDER, "editor", OTHER);
+    seat(db, "w_shared", BYSTANDER, "viewer", OTHER);
+    db.run(
+      sql.raw(
+        `UPDATE guest_account_links SET osn_account_id = '${BYSTANDER_ACCOUNT}', osn_profile_id = '${BYSTANDER}' WHERE id = 'gal_w_ctrl'`,
+      ),
+    );
+    db.run(
+      sql.raw(
+        `UPDATE registry_stripe_oauth_states SET osn_profile_id = '${BYSTANDER}' WHERE wedding_id = 'w_ctrl'`,
+      ),
+    );
+    signedIn(db, BYSTANDER);
+    budgets(db, BYSTANDER);
+  }
+
+  it("leaves only the held owner seat, with its record, and takes everything else of the person's and nothing of anyone else's", async () => {
+    const db = makeDb();
+    seedHolder(db);
+
+    const { result } = await operator(db);
+
+    expect(result).toEqual({ status: "done", kept: [] });
+    expect(seatsHeldBy(db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+    // The held seat keeps its notice row; the one on the wedding left goes.
+    expect(
+      db
+        .select({ weddingId: hostRsvpNotices.weddingId })
+        .from(hostRsvpNotices)
+        .where(eq(hostRsvpNotices.osnProfileId, P))
+        .all(),
+    ).toEqual([{ weddingId: "w_held" }]);
+    expect(db.select({ p: organiserSessions.osnProfileId }).from(organiserSessions).all()).toEqual([
+      { p: BYSTANDER },
+    ]);
+    expect(
+      db
+        .select({ id: guestAccountLinks.id })
+        .from(guestAccountLinks)
+        .all()
+        .map((r) => r.id),
+    ).toEqual(["gal_w_ctrl"]);
+    expect(valueOf(db, "registry_stripe_oauth_states", "wedding_id", "1 = 1")).toBe("w_ctrl");
+    expect(valueOf(db, "registry_stripe_oauth_states", "count(*)", "1 = 1")).toBe(1);
+    expect(
+      db.select({ p: realtimeSubscribeBudget.osnProfileId }).from(realtimeSubscribeBudget).all(),
+    ).toEqual([{ p: BYSTANDER }]);
+    expect(
+      db
+        .select({ key: ownerNoticeBudget.key })
+        .from(ownerNoticeBudget)
+        .all()
+        .map((r) => r.key),
+    ).toEqual([`actor:${BYSTANDER}`]);
+
+    // Every column that named the person on the held wedding is cleared but
+    // the one that says they hold its payout account; the account stays.
+    for (const [table, column, where, after] of ATTRIBUTION) {
+      const held = where.replace("wed_attr", "w_held");
+      const expected =
+        table === "registry_settings" && column === "stripe_connected_by_osn_profile_id"
+          ? P
+          : after;
+      expect({ table, column, value: valueOf(db, table, column, held) }).toEqual({
+        table,
+        column,
+        value: expected,
+      });
+      const control = valueOf(db, table, column, where.replace("wed_attr", "w_ctrl"));
+      expect({ table, column, control: control === null ? null : "kept" }).toEqual({
+        table,
+        column,
+        control: "kept",
+      });
+    }
+    expect(valueOf(db, "registry_settings", "stripe_account_id", "wedding_id = 'w_held'")).toBe(
+      "acct_w_held",
+    );
+
+    // The bystander's seats are as they were.
+    expect(seatsHeldBy(db, BYSTANDER)).toEqual([
+      { weddingId: "w_held", role: "editor" },
+      { weddingId: "w_shared", role: "viewer" },
+    ]);
+  });
+
+  it("a second run writes nothing more and answers done again", async () => {
+    const db = makeDb();
+    seedHolder(db);
+    expect((await operator(db)).result.status).toBe("done");
+    const before = everyRow(db);
+
+    const again = await operator(db);
+
+    expect(again.result).toEqual({ status: "done", kept: [] });
+    expect(again.owned).toEqual([]);
+    expect(everyRow(db)).toEqual(before);
+  });
+
+  it("held weddings never fill a call's share of owned weddings, so the erasure finishes", async () => {
+    // Red when the owned read counts the held seats: four held weddings,
+    // older than the shared one, would be read again on every call.
+    const db = makeDb();
+    for (let i = 0; i <= MAX_OWNED_WEDDINGS_PER_CALL; i += 1) {
+      wedding(db, `h${i}`, [P, OTHER]);
+      holdsAccount(db, `h${i}`, P);
+    }
+    wedding(db, "w_shared", [P, OTHER]);
+
+    const { result, owned } = await operator(db);
+
+    expect(result).toEqual({ status: "done", kept: [] });
+    expect(owned.map((o) => o.weddingId)).toEqual(["w_shared"]);
+    expect(seatsHeldBy(db, P)).toEqual(
+      ["h0", "h1", "h2", "h3"].map((weddingId) => ({ weddingId, role: "owner" })),
+    );
+  });
+
+  it("another profile of the account beside the holder is not the other owner: its seat and notice row go, the holder's stay", async () => {
+    const db = makeDb();
+    wedding(db, "w1", [P, P2, OTHER]);
+    holdsAccount(db, "w1", P);
+    notice(db, "w1", P);
+    notice(db, "w1", P2);
+
+    const { result, owned } = await operator(db, [P, P2]);
+
+    expect(result).toEqual({ status: "done", kept: [] });
+    expect(owned).toEqual([
+      {
+        weddingId: "w1",
+        outcome: "seat_removed",
+        leavers: [P2],
+        payoutHolderLeft: false,
+        seatHolders: [P2],
+      },
+    ]);
+    expect(seatsOf(db, "w1").toSorted((a, b) => a.profile.localeCompare(b.profile))).toEqual([
+      { profile: P, role: "owner" },
+      { profile: OTHER, role: "owner" },
+    ]);
+    expect(
+      db
+        .select({ p: hostRsvpNotices.osnProfileId })
+        .from(hostRsvpNotices)
+        .all()
+        .map((r) => r.p),
+    ).toEqual([P]);
+  });
+
+  it("a wedding the account owns alone is deleted, its holder record with it, even when a profile of the account holds its payout account", async () => {
+    // Another person's wedding, so an owner outside the account exists
+    // somewhere: red when the holder rule's other-owner read is not tied to
+    // this seat's own wedding.
+    const db = makeDb();
+    wedding(db, "w_alone", [P, P2]);
+    holdsAccount(db, "w_alone", P);
+    wedding(db, "w_theirs", [OTHER]);
+
+    expect((await operator(db, [P, P2])).result).toEqual({ status: "done", kept: [] });
+    expect(seatsOf(db, "w_alone")).toEqual([]);
+    expect(weddingRow(db, "w_alone")?.deletedAt).toEqual(NOW);
+    expect(connectorOf(db, "w_alone")).toBeNull();
+  });
+
+  it("a holder seated below owner is no held seat: the seat and the holder record go", async () => {
+    const db = makeDb();
+    wedding(db, "w1", [OTHER]);
+    seat(db, "w1", P, "editor", OTHER);
+    holdsAccount(db, "w1", P);
+
+    expect((await operator(db)).result).toEqual({ status: "done", kept: [] });
+    expect(seatsOf(db, "w1")).toEqual([{ profile: OTHER, role: "owner" }]);
+    expect(connectorOf(db, "w1")).toBeNull();
+  });
+
+  it("an account connected between the first read and the wedding's batch keeps its holder's seat, and the call still finishes", async () => {
+    const db = makeDb();
+    wedding(db, "w1", [P, OTHER]);
+    // The first read finds no account; the person connects one before the
+    // wedding's batch runs.
+    beforeStatement(db, /^update "weddings" set "deleted_at"/i, () => holdsAccount(db, "w1", P));
+
+    const { result, owned, payoutHeld } = await operator(db);
+
+    expect(result).toEqual({ status: "done", kept: [] });
+    expect(owned).toEqual([]);
+    expect(payoutHeld).toEqual([]);
+    expect(seatsHeldBy(db, P)).toEqual([{ weddingId: "w1", role: "owner" }]);
+    expect(connectorOf(db, "w1")).toBe(P);
+  });
+
+  it("clears the deleter of a wedding it deleted and reports it kept while a held seat remains", async () => {
+    // Red when the clean-up waits for no seat at all: the held seat stays for
+    // good, so the deleter would never clear and the kept item never count.
+    const db = makeDb();
+    wedding(db, "w_held", [P, OTHER]);
+    holdsAccount(db, "w_held", P);
+    wedding(db, "w_alone", [P]);
+    gift(db, "w_alone", "disputed", { createdAt: new Date(NOW.getTime() - 400 * DAY_S * 1000) });
+    otherAccountsHeldWedding(db);
+
+    expect((await operator(db)).result).toEqual({
+      status: "done",
+      kept: [{ what: ONE_HELD, erasedOn: null, requestUrl: null }],
+    });
+    expect(weddingRow(db, "w_alone")?.deletedAt).toEqual(NOW);
+    expect(deleterOf(db, "w_alone")).toBeNull();
+    expect(deleterOf(db, "w_other_account")).toBe(OTHER_ACCOUNT_PROFILE);
+  });
+
+  it("deletes no wedding the person did not answer, even one left to them alone since the answers were read", async () => {
+    const db = makeDb();
+    wedding(db, "w1", [P, OTHER]);
+    db.insert(hostRsvpNotices).values({ weddingId: "w1", osnProfileId: P, updatedAt: NOW }).run();
+    // The other owner steps down between the route's read and this call's batch.
+    beforeStatement(db, /^update "weddings" set "deleted_at"/i, () => {
+      db.delete(weddingHosts)
+        .where(and(eq(weddingHosts.weddingId, "w1"), eq(weddingHosts.osnProfileId, OTHER)))
+        .run();
+    });
+    const unanswered = await run(
+      db,
+      accountErasureService.eraseWithOutcomes({
+        accountId: ACCOUNT,
+        profileIds: [P],
+        now: NOW,
+        scope: "all_but_payout",
+        answeredDeletes: new Set(),
+      }),
+    );
+    expect(unanswered.result).toEqual({ status: "not_finished" });
+    expect(weddingRow(db, "w1")?.deletedAt).toBeNull();
+    expect(seatsOf(db, "w1")).toEqual([{ profile: P, role: "owner" }]);
+    expect(liveWithNoOwner(db)).toEqual([]);
+    // The kept seat keeps its notice row.
+    expect(db.select({ p: hostRsvpNotices.osnProfileId }).from(hostRsvpNotices).all()).toEqual([
+      { p: P },
+    ]);
+
+    // Answered, the next call deletes it.
+    const answered = await run(
+      db,
+      accountErasureService.eraseWithOutcomes({
+        accountId: ACCOUNT,
+        profileIds: [P],
+        now: NOW,
+        scope: "all_but_payout",
+        answeredDeletes: new Set(["w1"]),
+      }),
+    );
+    expect(answered.result).toEqual({ status: "done", kept: [] });
+    expect(weddingRow(db, "w1")?.deletedAt).toEqual(NOW);
+  });
+
+  it.each(["all_but_payout", "host"] as const)(
+    "in the %s scope, a deleted wedding the account owned alone loses its seats though no one answered for it",
+    async (scope) => {
+      const db = makeDb();
+      const deletedAt = new Date(NOW.getTime() - DAY_S * 1000);
+      wedding(db, "w_deleted", [P], { deletedAt });
+      db.insert(hostRsvpNotices)
+        .values({ weddingId: "w_deleted", osnProfileId: P, updatedAt: NOW })
+        .run();
+      const { result } = await run(
+        db,
+        accountErasureService.eraseWithOutcomes({
+          accountId: ACCOUNT,
+          profileIds: [P],
+          now: NOW,
+          scope,
+          answeredDeletes: new Set(),
+        }),
+      );
+      expect(result.status).toBe("done");
+      expect(seatsOf(db, "w_deleted")).toEqual([]);
+      expect(db.select().from(hostRsvpNotices).all()).toEqual([]);
+      expect(weddingRow(db, "w_deleted")?.deletedAt).toEqual(deletedAt);
+    },
+  );
+
+  it("a seat that stops being held between the first read and the clean-up leaves the call not finished, and the next call takes it", async () => {
+    const db = makeDb();
+    wedding(db, "w_held", [P, OTHER]);
+    holdsAccount(db, "w_held", P);
+    // The holder hands money gifts over before the clean-up runs.
+    beforeStatement(db, /delete from "host_rsvp_notices"/i, () => {
+      db.update(registrySettings)
+        .set({ stripeAccountId: null, stripeConnectedByOsnProfileId: null })
+        .where(eq(registrySettings.weddingId, "w_held"))
+        .run();
+    });
+
+    expect((await operator(db)).result).toEqual({ status: "not_finished" });
+    expect(seatsHeldBy(db, P)).toEqual([{ weddingId: "w_held", role: "owner" }]);
+    expect((await operator(db)).result).toEqual({ status: "done", kept: [] });
+    expect(seatsHeldBy(db, P)).toEqual([]);
+  });
+
+  it("a call at the cap stays inside the 50 D1 queries one Worker invocation may make", async () => {
+    const db = makeDb();
+    for (let i = 0; i < MAX_OWNED_WEDDINGS_PER_CALL; i += 1) wedding(db, `w${i}`, [P]);
+    wedding(db, "w_held", [P, OTHER]);
+    holdsAccount(db, "w_held", P);
+    const statements = recordStatements(db);
+    expect((await operator(db)).result).toEqual({ status: "done", kept: [] });
+    // 1 read of owned weddings + 1 ending the sessions + 3 per wedding + 22 in
+    // the account's clean-up.
+    expect(statements).toHaveLength(1 + 1 + 3 * MAX_OWNED_WEDDINGS_PER_CALL + 22);
   });
 });

@@ -1,8 +1,9 @@
-import { afterAll, beforeEach, describe, expect, it, setDefaultTimeout } from "bun:test";
+import { afterAll, beforeEach, describe, expect, it, setDefaultTimeout, spyOn } from "bun:test";
 
 import type {
   D1Database as DrizzleD1,
   ExecutionContext,
+  R2Bucket,
   ScheduledController,
 } from "@cloudflare/workers-types";
 import { createSchemaSql } from "@osn/db/testing";
@@ -33,6 +34,7 @@ beforeEach(async () => {
     modules: true,
     script: "export default { fetch() { return new Response('ok'); } };",
     d1Databases: { DB: ":memory:" },
+    r2Buckets: ["DELETION_RECORDS"],
   });
   d1 = (await mf.getD1Database("DB")) as unknown as DrizzleD1;
   for (const stmt of createSchemaSql()) {
@@ -80,6 +82,24 @@ const marksOf = async (name: string) =>
     .bind(`acc_${name}`)
     .first<{ pulse: number | null; zap: number | null; cire: number | null }>();
 
+/** What one cron run logged, each line as the console got it. */
+async function logsOf(env: Partial<Env>): Promise<string> {
+  const lines: string[] = [];
+  const spies = (["log", "info", "warn", "error", "debug"] as const).map((method) =>
+    spyOn(console, method).mockImplementation((...args: unknown[]) => {
+      lines.push(
+        args.map((arg) => (typeof arg === "string" ? arg : JSON.stringify(arg))).join(" "),
+      );
+    }),
+  );
+  try {
+    await runCron(env);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+  return lines.join("\n");
+}
+
 async function runCron(env: Partial<Env>): Promise<void> {
   const pending: Promise<unknown>[] = [];
   const ctx = {
@@ -125,6 +145,105 @@ describe("the cron's deletion sweeps on D1", () => {
     expect(marked?.pulse).toBeGreaterThan(0);
     expect(marked?.zap).toBeGreaterThan(0);
     expect(marked?.cire).toBeGreaterThan(0);
+  });
+
+  // The operator stops the deletion sweeps before a database restore, so no
+  // job the restore brought back is purged before the recorded withdrawals
+  // are applied again (wiki/compliance/backup-dr.md).
+  it("runs neither deletion sweep while the stop object is in the bucket, and both once it is gone", async () => {
+    const bucket = (await mf!.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
+    await dueAccount("held", true);
+    await dueAccount("pending", false);
+    await bucket.put("sweep/stop", "restore");
+    const fresh = await logsOf({ DELETION_RECORDS: bucket as unknown as Env["DELETION_RECORDS"] });
+    expect(fresh).toMatch(/WARN[^\n]*deletion sweeps stopped/);
+    expect(fresh).not.toMatch(/ERROR[^\n]*deletion sweeps stopped/);
+    expect(await accountsLeft()).toBe(2);
+    expect(await marksOf("pending")).toEqual({ pulse: null, zap: null, cire: null });
+    // The other jobs of the run still ran: the outbound key was published.
+    const keys = await d1
+      .prepare("SELECT count(*) AS n FROM arc_outbound_keys")
+      .first<{ n: number }>();
+    expect(keys?.n).toBe(1);
+
+    await bucket.delete("sweep/stop");
+    await runCron({ DELETION_RECORDS: bucket as unknown as Env["DELETION_RECORDS"] });
+    expect(await accountsLeft()).toBe(1);
+    expect((await marksOf("pending"))?.zap).toBeGreaterThan(0);
+  });
+
+  it("runs neither deletion sweep when the bucket fails or never answers whether the stop is there, and still runs the others", async () => {
+    await dueAccount("held", true);
+    const failing = {
+      head: () => Promise.reject(new Error("r2 down")),
+    } as unknown as Env["DELETION_RECORDS"];
+    expect(await logsOf({ DELETION_RECORDS: failing })).toMatch(
+      /ERROR[^\n]*deletion sweep stop unreadable/,
+    );
+    expect(await accountsLeft()).toBe(1);
+    // A stop a day old or more logs at error level: the runbook's limit.
+    const dayOld = {
+      head: async () => ({ uploaded: new Date(Date.now() - 2 * 86_400_000) }),
+    } as unknown as Env["DELETION_RECORDS"];
+    expect(await logsOf({ DELETION_RECORDS: dayOld })).toMatch(
+      /ERROR[^\n]*deletion sweeps stopped/,
+    );
+    // A head that never answers: the deletion sweeps give up waiting after
+    // the stop's timeout, and the outbound key was published meanwhile.
+    const hanging = { head: () => new Promise(() => {}) } as unknown as Env["DELETION_RECORDS"];
+    await runCron({ DELETION_RECORDS: hanging });
+    expect(await accountsLeft()).toBe(1);
+    const keys = await d1
+      .prepare("SELECT count(*) AS n FROM arc_outbound_keys")
+      .first<{ n: number }>();
+    expect(keys?.n).toBe(1);
+  });
+
+  it("runs neither deletion sweep on a deployed tier whose bucket binding is missing", async () => {
+    await dueAccount("unbound", true);
+    expect(await logsOf({ OSN_ENV: "dev" })).toMatch(/ERROR[^\n]*deletion sweep stop unreadable/);
+    expect(await accountsLeft()).toBe(1);
+  });
+
+  // A replay after a database restore holds every job that stood at the
+  // restore point until the operator releases it (services/deletion-replay.ts).
+  it("neither fans out nor erases a held job, and takes the unheld jobs beside it", async () => {
+    await dueAccount("heldready", true);
+    await dueAccount("heldwaiting", false);
+    await dueAccount("freeready", true);
+    await dueAccount("freewaiting", false);
+    await d1
+      .prepare(
+        "UPDATE deletion_jobs SET replay_hold = lower(hex(randomblob(16))), replay_since = 1 WHERE account_id IN ('acc_heldready', 'acc_heldwaiting')",
+      )
+      .run();
+    const said = await logsOf({});
+    // Every run says how many due jobs are held, and leaves them out of the
+    // overdue age the fan-out reports.
+    expect(said).toMatch(/account\.deletion jobs held after a restore[\s\S]*held[^0-9]*2/);
+    const left = await d1.prepare("SELECT id FROM accounts ORDER BY id").all<{ id: string }>();
+    expect(left.results.map((r) => r.id)).toEqual([
+      "acc_freewaiting",
+      "acc_heldready",
+      "acc_heldwaiting",
+    ]);
+    expect(await marksOf("heldwaiting")).toEqual({ pulse: null, zap: null, cire: null });
+    expect((await marksOf("freewaiting"))?.zap).toBeGreaterThan(0);
+    const claimed = await d1
+      .prepare(
+        "SELECT count(*) AS n FROM deletion_jobs WHERE purge_started_at IS NOT NULL AND replay_hold IS NOT NULL",
+      )
+      .first<{ n: number }>();
+    expect(claimed?.n).toBe(0);
+
+    // Released, the next run takes it.
+    await d1
+      .prepare("UPDATE deletion_jobs SET replay_hold = NULL WHERE account_id = 'acc_heldready'")
+      .run();
+    await runCron({});
+    expect(
+      await d1.prepare("SELECT 1 FROM accounts WHERE id = 'acc_heldready'").first(),
+    ).toBeNull();
   });
 
   it("publishes the isolate's outbound ARC key on a run with nothing to sweep", async () => {

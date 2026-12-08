@@ -30,7 +30,11 @@ import { osnAuth } from "../middleware/osn-auth";
 import type { OsnAuthOptions } from "../middleware/osn-auth";
 import { rateLimitMiddlewareByUser } from "../middleware/rate-limit";
 import { runCire } from "../observability";
-import { accountErasureService, erasureProgress } from "../services/account-erasure";
+import {
+  accountErasureService,
+  answeredDeletes,
+  erasureProgress,
+} from "../services/account-erasure";
 import type { OpenAction } from "../services/account-erasure";
 import { accountLinkService } from "../services/account-link";
 import { accountRemovalService } from "../services/account-removal";
@@ -449,7 +453,17 @@ export const createOrganiserAccountRoutes = (
             // outcome.
             const progress = erasureProgress();
             const erased = yield* accountErasureService
-              .eraseWithOutcomes({ accountId, profileIds, scope: "host" }, progress)
+              .eraseWithOutcomes(
+                {
+                  accountId,
+                  profileIds,
+                  scope: "host",
+                  // A wedding left to the account alone since the answers
+                  // were read keeps its seats, and the next call asks.
+                  answeredDeletes: answeredDeletes(body.choices, body.deleteEverything),
+                },
+                progress,
+              )
               .pipe(
                 // A failure, a defect or an interruption: what the call did
                 // before it stopped, and the batch it had sent.

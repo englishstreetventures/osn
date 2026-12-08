@@ -58,6 +58,8 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
   TURNSTILE_SECRET_KEY: "dev does not enforce Turnstile; osn-api is key-optional",
   OSN_CHANGE_NOTICE_SECRET:
     "neither operator run (change notice, display names) runs on dev: unset, both routes answer 501",
+  OSN_DELETION_REPLAY_SECRET:
+    "the operator replays production's deletion records alone: unset, the replay route answers 501; put by hand for a dev drill",
   OSN_ROTATED_SESSION_SWEEP_MAX_CHUNKS:
     "dev is on Workers Free: unset, the sweep keeps its default of 10 chunks, inside the 50 D1 queries one cron run may make",
   OSN_DELETION_FANOUT_MAX_JOBS:

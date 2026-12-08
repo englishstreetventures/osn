@@ -7145,6 +7145,54 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+  it("an operator's erasure keeps the payout holder's seat and record on D1, and finishes", async () => {
+    // The first read, the deleter's guard and the seats-left count read the
+    // holder rule against an aliased seat inside a correlated sub-select,
+    // which D1 must bind to the outer row, not the inner table.
+    const held = "wed_d1_operator_held";
+    const shared = "wed_d1_operator_shared";
+    const holder = "usr_d1_operator_holder";
+    const other = "usr_d1_operator_other";
+    for (const statement of [
+      ...fullWeddingStatements(held, { owner: other }),
+      ...fullWeddingStatements(shared, { owner: other }),
+    ]) {
+      await db.run(statement);
+    }
+    for (const weddingId of [held, shared]) {
+      await db.insert(weddingHosts).values({
+        id: `whost_${weddingId}_holder`,
+        weddingId,
+        osnProfileId: holder,
+        addedByOsnProfileId: other,
+        role: "owner",
+        createdAt: new Date(),
+      });
+    }
+    await db
+      .update(registrySettings)
+      .set({ stripeAccountId: "acct_d1_operator_held", stripeConnectedByOsnProfileId: holder })
+      .where(eq(registrySettings.weddingId, held));
+
+    const { result } = await run(
+      accountErasureService.eraseWithOutcomes({
+        accountId: "acc_d1_operator",
+        profileIds: [holder],
+        scope: "all_but_payout",
+      }),
+    );
+    expect(result).toEqual({ status: "done", kept: [] });
+    const seats = await db
+      .select({ weddingId: weddingHosts.weddingId })
+      .from(weddingHosts)
+      .where(eq(weddingHosts.osnProfileId, holder));
+    expect(seats).toEqual([{ weddingId: held }]);
+    const [settings] = await db
+      .select({ connector: registrySettings.stripeConnectedByOsnProfileId })
+      .from(registrySettings)
+      .where(eq(registrySettings.weddingId, held));
+    expect(settings?.connector).toBe(holder);
+  });
   it(
     "erases an account on D1: the preview read, each owned wedding's batch, the clean-up and the purge",
     async () => {

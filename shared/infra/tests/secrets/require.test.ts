@@ -45,7 +45,13 @@ describe("requireSecrets", () => {
   });
 
   test("SW1: production reads no secret: whatever the job's env holds, nothing is returned to upload", () => {
-    for (const worker of ["osn-api", "cire-api", "zap-api", "cire-invites"] as const) {
+    for (const worker of [
+      "osn-api",
+      "billing-api",
+      "cire-api",
+      "zap-api",
+      "cire-invites",
+    ] as const) {
       const row = tierSecrets(worker, "production");
       expect(row.source).toBe("worker");
       const names = [...row.secrets, ...row.optional, ...row.forbidden, "DEV_LOGIN_SECRET"];

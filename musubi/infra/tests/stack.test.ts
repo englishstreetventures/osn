@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  BILLING_SERVICE,
   FREEZE_MIGRATION,
   migrationFiles,
   origin,
@@ -22,6 +23,7 @@ import { devTarget, productionTarget } from "../../../scripts/smoke-check";
 import { refusedTargets } from "../../../shared/infra/tests/support/refused-targets";
 import {
   API_LOGICAL_IDS,
+  BILLING_DB_MIGRATIONS,
   OSN_DB_PRODUCTION_MIGRATIONS,
   PRODUCTION_ADOPTED,
   PRODUCTION_DOMAINS,
@@ -389,7 +391,7 @@ describe("the musubi stack on production", () => {
     production = await evaluateMusubi({ stage: "production", env: productionEnv() });
   });
 
-  test("KP1: declares osn-api, its database, musubi social and musubi landing under today's production names, every one retained", () => {
+  test("KP1: declares osn-api, the billing Worker, their databases, musubi social and musubi landing under today's production names, every one retained", () => {
     const resources = resourcesOf(production);
     expect(production.fetches).toEqual([]);
     expect(
@@ -403,6 +405,8 @@ describe("the musubi stack on production", () => {
       OsnApi: ["Cloudflare.Worker", "osn-api-production", "retain", true],
       OsnDb: ["Cloudflare.D1Database", "osn-db-prod", "retain", undefined],
       OsnDeletionRecords: ["Cloudflare.R2.Bucket", "osn-deletion-records", "retain", undefined],
+      BillingApi: ["Cloudflare.Worker", "billing-api-production", "retain", true],
+      BillingDb: ["Cloudflare.D1Database", "billing-db-prod", "retain", undefined],
       MusubiSocial: ["Cloudflare.Worker", "osn-social", "retain", undefined],
       MusubiLanding: ["Cloudflare.Worker", "musubi-landing", "retain", undefined],
     });
@@ -410,6 +414,8 @@ describe("the musubi stack on production", () => {
       OsnApi: "api-worker",
       OsnDb: "d1",
       OsnDeletionRecords: "r2",
+      BillingApi: "api-worker",
+      BillingDb: "d1",
       MusubiSocial: "custom-domain",
       MusubiLanding: "custom-domain",
     });
@@ -417,7 +423,7 @@ describe("the musubi stack on production", () => {
       osn_social: "MusubiSocial",
       musubi_landing: "MusubiLanding",
     });
-    expect(API_LOGICAL_IDS).toEqual({ osn_api: "OsnApi" });
+    expect(API_LOGICAL_IDS).toEqual({ osn_api: "OsnApi", billing_api: "BillingApi" });
   });
 
   test("KA2: osn-db-prod is declared as production holds it, migrated by Alchemy from osn/db's chain and the freeze: nothing imported, no location hint", () => {
@@ -443,6 +449,7 @@ describe("the musubi stack on production", () => {
     const resources = resourcesOf(production);
     expect(domainsOf(production)).toEqual({
       OsnApi: "id.musubi.social",
+      BillingApi: "billing.musubi.social",
       MusubiSocial: "musubi.social",
       MusubiLanding: "www.musubi.social",
     });
@@ -459,7 +466,7 @@ describe("the musubi stack on production", () => {
       htmlHandling: "auto-trailing-slash",
       notFoundHandling: "none",
     });
-    for (const id of ["OsnApi", "MusubiSocial", "MusubiLanding"]) {
+    for (const id of ["OsnApi", "BillingApi", "MusubiSocial", "MusubiLanding"]) {
       expect({ [id]: resources[id]?.Props.workersDev }).toEqual({
         [id]: { enabled: false, previewsEnabled: false },
       });
@@ -473,7 +480,11 @@ describe("the musubi stack on production", () => {
       env: productionEnv(),
       modes: { ...PRODUCTION_SITE_MODES, musubi_landing: "off" },
     });
-    expect(domainsOf(off)).toEqual({ OsnApi: "id.musubi.social", MusubiSocial: "musubi.social" });
+    expect(domainsOf(off)).toEqual({
+      OsnApi: "id.musubi.social",
+      BillingApi: "billing.musubi.social",
+      MusubiSocial: "musubi.social",
+    });
   });
 
   test("H6: a held site keeps its Worker and the build, with no custom domain; every other Worker keeps its host", async () => {
@@ -490,6 +501,7 @@ describe("the musubi stack on production", () => {
     });
     expect(domainsOf(held)).toEqual({
       OsnApi: "id.musubi.social",
+      BillingApi: "billing.musubi.social",
       MusubiSocial: null,
       MusubiLanding: "www.musubi.social",
     });
@@ -522,19 +534,24 @@ describe("the musubi stack on production", () => {
     );
   });
 
-  test("KP3: reads no osn-api secret, cire seed value or DEV_DOMAIN, uploads no secret, and writes only osn-db-prod's migrations", async () => {
+  test("KP3: reads no osn-api or billing secret, cire seed value or DEV_DOMAIN, uploads no secret, and writes only osn-db-prod's and billing-db-prod's migrations", async () => {
     expect(Object.keys(productionEnv()).toSorted()).toEqual([
       "CLOUDFLARE_ACCOUNT_ID",
       "CLOUDFLARE_API_TOKEN",
       "OSN_DEPLOY_TIER",
     ]);
     expect(readdirSync(production.generatedDir)).toEqual(["migrations"]);
-    expect(readdirSync(join(production.generatedDir, "migrations"))).toEqual(["osn-db"]);
-    // Every osn-api secret name of both tiers set in the env changes nothing.
-    const names = (["dev", "production"] as const).flatMap((tier) => {
-      const row = tierSecrets("osn-api", tier);
-      return row.secrets.concat(row.optional, row.forbidden);
-    });
+    expect(readdirSync(join(production.generatedDir, "migrations")).toSorted()).toEqual([
+      "billing-db",
+      "osn-db",
+    ]);
+    // Every osn-api and billing secret name of both tiers set in the env changes nothing.
+    const names = (["osn-api", "billing-api"] as const).flatMap((worker) =>
+      (["dev", "production"] as const).flatMap((tier) => {
+        const row = tierSecrets(worker, tier);
+        return row.secrets.concat(row.optional, row.forbidden);
+      }),
+    );
     const withSecrets = await evaluateMusubi({
       stage: "production",
       env: {
@@ -543,11 +560,15 @@ describe("the musubi stack on production", () => {
         ...productionEnv(),
       },
     });
-    const env = resourcesOf(withSecrets).OsnApi?.Props.env ?? {};
-    expect(Object.values(env).some((value) => Redacted.isRedacted(value))).toBe(false);
-    expect(Object.keys(env).toSorted()).toEqual(
-      Object.keys(resourcesOf(production).OsnApi?.Props.env ?? {}).toSorted(),
-    );
+    for (const id of ["OsnApi", "BillingApi"]) {
+      const env = resourcesOf(withSecrets)[id]?.Props.env ?? {};
+      expect({ [id]: Object.values(env).some((value) => Redacted.isRedacted(value)) }).toEqual({
+        [id]: false,
+      });
+      expect(Object.keys(env).toSorted()).toEqual(
+        Object.keys(resourcesOf(production)[id]?.Props.env ?? {}).toSorted(),
+      );
+    }
     expect(readdirSync(withSecrets.generatedDir)).toEqual(["migrations"]);
   });
 
@@ -612,15 +633,32 @@ describe("the musubi stack on production", () => {
         name: "osn-db-prod",
         readReplication: "disabled",
         migrations: OSN_DB_PRODUCTION_MIGRATIONS,
+        boundBy: ["OsnApi"],
+      },
+      BillingDb: {
+        name: "billing-db-prod",
+        readReplication: "disabled",
+        migrations: BILLING_DB_MIGRATIONS,
+        boundBy: ["BillingApi"],
       },
     });
+    // Each database's boundBy is every adopted Worker the stack binds it to.
+    const resources = resourcesOf(production);
+    for (const [id, database] of Object.entries(PRODUCTION_ADOPTED.databases)) {
+      const binders = Object.entries(resources).flatMap(([worker, resource]) =>
+        Object.values(resource.Props.env ?? {}).some((value) => value === resources[id])
+          ? [worker]
+          : [],
+      );
+      expect({ id, boundBy: database.boundBy }).toEqual({ id, boundBy: binders });
+    }
     // The live read counts the ledger against the files the stack hands Alchemy.
     expect(
       migrationFiles(OSN_DB_PRODUCTION_MIGRATIONS)
         .map((file) => file.name)
         .toSorted(),
     ).toEqual(readdirSync(join(production.generatedDir, "migrations", "osn-db")).toSorted());
-    // The stack job's migrate step deploys this database alone.
+    // The stack job's migrate step deploys these databases alone.
     expect(
       (
         JSON.parse(readFileSync(join(packageDir, "package.json"), "utf8")) as {
@@ -628,12 +666,80 @@ describe("the musubi stack on production", () => {
         }
       ).scripts["migrate:production"],
     ).toBe(
-      "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include OsnDb",
+      "CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --yes --force --include OsnDb --include BillingDb",
     );
     expect(Object.keys(PRODUCTION_ADOPTED.buckets)).toEqual(["OsnDeletionRecords"]);
     expect(PRODUCTION_ADOPTED.buckets.OsnDeletionRecords?.name).toBe(
       resourcesOf(production).OsnDeletionRecords?.Props.name,
     );
+  });
+
+  test("BP1: the production billing Worker keeps checkout off, sends buyers back to cire's production vendor portal alone, uploads no secret, runs its cron every 15 minutes, and keeps native traces off", () => {
+    const props = resourcesOf(production).BillingApi?.Props;
+    const env = props?.env ?? {};
+    expect({
+      OSN_ENV: env.OSN_ENV,
+      BILLING_CHECKOUT_ENABLED: env.BILLING_CHECKOUT_ENABLED,
+      BILLING_RETURN_ORIGINS: env.BILLING_RETURN_ORIGINS,
+    }).toEqual({
+      OSN_ENV: "production",
+      BILLING_CHECKOUT_ENABLED: "false",
+      BILLING_RETURN_ORIGINS: "https://vendor.cireweddings.com",
+    });
+    // The vars and the database alone: the two Stripe secrets stay on the Worker.
+    expect(Object.keys(env).toSorted()).toEqual([
+      "BILLING_CHECKOUT_ENABLED",
+      "BILLING_RETURN_ORIGINS",
+      "DB",
+      "OSN_ENV",
+    ]);
+    expect(props?.main).toBe("../billing-api/src/entry.ts");
+    expect(props?.crons).toEqual(["*/15 * * * *"]);
+    expect(props?.observability).toMatchObject({
+      enabled: true,
+      logs: { enabled: true, invocationLogs: true },
+      traces: { enabled: false },
+      redactQueryString: true,
+    });
+    // The Worker products bind as BILLING_SERVICE, under the dev logical id.
+    expect(API_LOGICAL_IDS.billing_api).toBe(BILLING_SERVICE.worker);
+    const adopted = PRODUCTION_ADOPTED.workers.BillingApi;
+    expect({
+      name: adopted?.name,
+      crons: adopted?.crons,
+      durableObjects: adopted?.durableObjects,
+    }).toEqual({
+      name: props?.name,
+      crons: props?.crons,
+      durableObjects: {},
+    });
+    const declaredNames = Object.keys(env).toSorted();
+    expect(adopted?.envNames.filter((name) => declaredNames.includes(name))).toEqual(declaredNames);
+  });
+
+  test("BP2: billing-db-prod is the billing Worker's alone, bound as DB, and migrated by Alchemy from the billing Worker's chain with no freeze: nothing imported, no location hint", () => {
+    const resources = resourcesOf(production);
+    const db = resources.BillingDb;
+    const boundTo = Object.entries(resources).flatMap(([id, resource]) =>
+      Object.entries(resource.Props.env ?? {}).flatMap(([binding, value]) =>
+        value === db ? [`${id}.${binding}`] : [],
+      ),
+    );
+    expect(boundTo).toEqual(["BillingApi.DB"]);
+    const migrations = join(production.generatedDir, "migrations", "billing-db");
+    expect(db?.Props).toEqual({
+      name: "billing-db-prod",
+      readReplication: { mode: "disabled" },
+      jurisdiction: "default",
+      migrations: { dir: migrations, table: "__alchemy_migrations" },
+    });
+    const chain = listMigrations(join(repoRoot, "musubi/billing-api/migrations"));
+    expect(readdirSync(migrations).toSorted()).toEqual(chain.toSorted());
+    expect(
+      migrationFiles(BILLING_DB_MIGRATIONS, packageDir)
+        .map((file) => file.name)
+        .toSorted(),
+    ).toEqual(chain.toSorted());
   });
 
   // Where osn-api records each erasure request it accepts, outside osn-db.
