@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-08
 ---
 
 # Guards with a threshold
@@ -238,7 +238,7 @@ the guard's warning regardless of how large or small the app's own baseline is:
 |---|---|---:|---:|
 | cire/invites | worker | 190660 B | 200900 B *(re-baselined, englishstreetventures/osn#1765 — see below)* |
 | cire/host | static | 465704 B | 477404 B *(re-baselined, englishstreetventures/osn#2602 — see below)* |
-| cire/vendor | static | 104196 B | 108535 B *(re-baselined, englishstreetventures/osn#2644 — see below)* |
+| cire/vendor | static | 113198 B | 117537 B *(re-baselined, englishstreetventures/osn#1176 — see below)* |
 | cire/landing | static | 40725 B | 52425 B *(re-baselined down when `three` left; see below)* |
 | musubi/landing | static | 15206 B | 26865 B |
 | pulse/landing | static | 16683 B | 28366 B |
@@ -675,6 +675,23 @@ Vendor keeps its ~4.3 KB headroom: the threshold moves to **108535 B** (+4339).
 `main`'s figure is the same build with `shared/toast/src/Toast.tsx`,
 `shared/toast/src/toast.css` and `cire/vendor/src/styles/global.css` taken
 from `origin/main` `1857fe59e`.*
+
+### `cire/vendor` re-baselined for an organisation's billing view
+
+An organisation in the vendor portal gains a billing view beside its listing
+(englishstreetventures/osn#1176). The view is a lazy chunk of its own, **4032 B**;
+the first-load graph gains the organisation view, the billing read both views
+share and the billing store, about **4.0 KB** net, part of it as a shared chunk
+Rollup now splits out of `VendorApp`'s. The base measured **104782 B** across 16
+files, 586 B over the row's `# measured` figure from growth on the base branch,
+and the branch **113198 B** across 18. No dependency is added. Vendor keeps its
+~4.3 KB headroom: the threshold moves to **117537 B** (+4339).
+
+*Measured 2026-12-08 — `rm -rf cire/vendor/dist && CLAUDECODE= bun run --cwd
+cire/vendor build` on `feat/cire-vendor-billing-screen` at `1c37f227e`, reading
+the total the guard prints; the base figure is the same build with
+`cire/vendor/src` taken from `623e1a812`; chunk sizes are `gzip -9` of each
+file in `dist/_astro`.*
 
 ## `scripts/check-astro-test-routes.ts` — the `src/pages` check
 

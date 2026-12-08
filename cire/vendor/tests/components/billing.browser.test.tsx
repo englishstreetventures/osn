@@ -22,7 +22,7 @@ let billingAnswer: unknown = null;
 
 vi.mock("@shared/rp-auth/solid", async () => {
   const { SESSION, dashboardFetch } = await import("../test-support/dashboard");
-  const authFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+  const authFetch = async (input: RequestInfo | URL) => {
     const { pathname } = new URL(String(input));
     if (pathname.endsWith("/billing")) {
       return new Response(JSON.stringify(billingAnswer), {
