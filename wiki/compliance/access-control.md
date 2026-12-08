@@ -15,7 +15,9 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[realtime]]"
   - "[[billing-api]]"
-last-reviewed: 2026-12-08
+  - "[[account-deletion]]"
+  - "[[cire-vendor-billing]]"
+last-reviewed: 2026-12-09
 ---
 
 # Production Access Control Matrix (SOC 2 CC6)
@@ -217,6 +219,24 @@ ARC tokens are S2S only; no human ever holds one. Rotation is automatic
   apps honour within five minutes: osn-api answers a key for a minute from
   when it read it, and an app keeps it four from when it asked; an app on the
   earlier code reads the whole list fresh and keeps a key five.
+
+## Service bindings
+
+A service binding lets one Worker call another Worker's entrypoint class
+inside the same Cloudflare account. It carries no caller identity: the grant
+is the entrypoint, and every method that class serves is a method the bound
+Worker can call. The targets are named in
+[`service-binding.ts`](../../shared/infra/src/service-binding.ts), and each
+stack's declaration binds them.
+
+| Caller (binding) | Target and entrypoint | Tiers | Methods | What the caller can change |
+|---|---|---|---|---|
+| osn-api (`BILLING`) | billing-api, `BillingErasure` | dev, investigation stages, production | `forget` alone | Deletes the Stripe customer and the billing rows of any customer reference, from any issuer. osn-api calls it only for an organisation it has deleted ([[account-deletion#Organisation billing]]) |
+| cire-api (`BILLING`) | billing-api, `BillingService` | dev and investigation stages; production binds none yet | `check`, `status`, `checkout`, `portal`, `catalogue`, `forget` | Reads any organisation's entitlement and subscription, starts a Checkout or billing-portal session for it, and can forget it. cire-api calls every method but `forget`, and its billing routes check the caller's role in the organisation first ([[cire-vendor-billing]]) |
+
+A method added to an entrypoint is a new grant to every Worker bound to it:
+the pull request that adds it changes this table, and the quarterly review
+([[#Reviewing]]) reads the table with the rest of the matrix.
 
 ## Cire access expectations
 
