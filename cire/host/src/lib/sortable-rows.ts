@@ -25,7 +25,6 @@ export function sameButOrder<T extends { sortOrder: number }>(
   if (keys.length !== Object.keys(b).length) return false;
   for (const key of keys) {
     if (key === "sortOrder" || also.includes(key as keyof T & string)) continue;
-    // SAFETY: `key` came from `Object.keys(a)`, and `hasOwn` confirms `b` has it.
     const k = key as keyof T;
     if (!Object.hasOwn(b, key) || a[k] !== b[k]) return false;
   }

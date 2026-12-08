@@ -1,9 +1,3 @@
-/**
- * What a colour is painted over, read back from the browser's own compositing,
- * for a contrast check that measures the pair a reader sees rather than two
- * tokens. Browser tier only: it needs computed styles and a canvas.
- */
-
 /** The colour an element is painted on: its ancestors' grounds, composited. */
 export function backdrop(el: Element): string {
   const layers: string[] = [];

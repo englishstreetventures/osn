@@ -1,20 +1,4 @@
 /**
- * Bring a redrawn list back to the foot of the stuck chrome.
- *
- * A host deep in a long list who narrows it — a search, a reply filter, a
- * sort, another event — would otherwise be left looking at whatever now sits
- * that far down the page, or at nothing. So once the list has redrawn, if its
- * top is above the foot of the stuck stack (the top bar, the view bar, and any
- * layer above the results), the page moves by exactly the distance that puts
- * it there; if its top is already at or below the foot, nothing moves. Focus
- * stays where it is — in the search field, typically.
- *
- * Where the shorter list no longer reaches, the browser clamps the page first,
- * so the guarantee is that the first result is not under the stack, not that
- * it sits exactly at the foot.
- */
-
-/**
  * How far to scroll (negative is up) so a list whose top is `resultsTop` in
  * the window starts at `stackFoot`. Zero when it already starts there or
  * below; a gap of a pixel or less is layout rounding, not a list out of view.

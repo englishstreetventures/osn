@@ -2,21 +2,6 @@ import type { DietaryPreset } from "@cire/dietary";
 
 import type { RsvpFilterGuest, RsvpFilterInvitedGuest } from "../../src/lib/rsvp-filter";
 
-/**
- * A wedding-sized RSVP payload for the browser tier, shared by the layout and
- * event-tab suites so both measure the same list. Plain exports, imported at
- * the top of a test file: the `vi.mock` factory idiom in `mocks.ts` does not
- * resolve in the browser project, but a static import does.
- */
-
-// ── A wedding-sized guest list ───────────────────────────────────────────────
-// Three events, the same 300 guests invited to each: 900 rows. Deterministic,
-// so a run can be repeated. The mix is what a real list carries: short and long
-// names, a name with no break in it, households of one to four, free-text
-// dietary notes up to a sentence, preset-only replies, host-entered replies,
-// plus-ones marked with their inviter's full name (the longest names included)
-// and badged Household-entered, and a third of the list still to answer.
-
 const FIRST = [
   "Ada",
   "Aiko",
@@ -123,8 +108,6 @@ export function guestList(count: number): RsvpFilterInvitedGuest[] {
       household % 9 === 0 ? `${last} & ${LAST[(household + 7) % LAST.length]}` : last;
     for (let i = 0; i < size && guests.length < count; i += 1) {
       const n = guests.length;
-      // Every other household of two or more brings a plus-one, who is the
-      // household's last member and names the one before them as inviter.
       const inviter = i === size - 1 && size > 1 && household % 2 === 0 ? guests[n - 1] : undefined;
       guests.push({
         guestId: `g${n}`,

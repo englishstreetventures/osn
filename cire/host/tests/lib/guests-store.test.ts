@@ -10,14 +10,6 @@ import {
   setCachedGuests,
 } from "../../src/lib/guests-store";
 
-/**
- * The guests store is the second half of the fetch-lift (sibling of
- * `events-store`): it dedupes the guest-list fetch across module switches so a
- * remounting GuestTable / Overview snapshot doesn't refire it. The behaviours the
- * DOM tests can't see are pinned here: concurrent-caller dedupe, cache-hit
- * short-circuit, failure retry, per-wedding keying, and invalidation.
- */
-
 const ROW = { familyId: "fam_1", publicId: "P1" } as unknown as OrganiserGuestRow;
 
 describe("ensureGuestsLoaded", () => {
@@ -82,12 +74,6 @@ describe("ensureGuestsLoaded", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  /**
-   * The invalidate-then-reload path a change apply runs. Dropping the cache entry
-   * alone leaves the in-flight fetch's own `.then` free to write PRE-mutation rows
-   * into a fresh entry — i.e. the row the organiser just deleted comes back. The
-   * generation bump discards that abandoned load's result outright.
-   */
   it("does not adopt a fetch that was in flight when the cache was invalidated", async () => {
     let resolveStale!: (rows: OrganiserGuestRow[]) => void;
     const stale = new Promise<OrganiserGuestRow[]>((r) => {
@@ -107,24 +93,10 @@ describe("ensureGuestsLoaded", () => {
     expect(hasCachedGuests("wed_1")).toBe(true);
   });
 
-  /**
-   * The regression test for the actual bug: `entryFor` mints the signal once
-   * and a mounted `GuestTable` captures that accessor at mount. Deleting the
-   * map entry on invalidate would leave that accessor pointed at a signal
-   * nothing writes to again — a dead view showing stale rows forever. The fix
-   * writes THROUGH the signal, so an accessor captured before invalidate
-   * still observes it.
-   *
-   * What changed since: invalidate used to null that signal outright, which
-   * flashed the table empty on every organiser edit while the background
-   * refetch ran. It now leaves the rows in place and marks the wedding
-   * `stale` instead — a mounted table keeps rendering the last-known rows
-   * across the invalidate.
-   */
   it("a mounted consumer's captured accessor keeps the previous rows after invalidate", async () => {
     const fetcher = vi.fn(async () => [ROW]);
     await ensureGuestsLoaded("wed_1", fetcher);
-    const mounted = guestsAccessor("wed_1"); // captured once, as a real mount would
+    const mounted = guestsAccessor("wed_1");
     expect(mounted()).toEqual([ROW]);
     invalidateGuests("wed_1");
     expect(mounted()).toEqual([ROW]);
@@ -141,14 +113,6 @@ describe("ensureGuestsLoaded", () => {
     expect(hasCachedGuests("wed_1")).toBe(true);
   });
 
-  /**
-   * Security property, not an optimisation: the refetch after invalidate is
-   * also the re-authorization check. A demoted organiser must not keep
-   * reading the last-known guest list behind an error banner just because
-   * the stale-while-revalidate contract kept the old rows on screen — a
-   * refused/failed refetch has to blank the signal and rethrow so the caller
-   * sees the failure too.
-   */
   it("ensureGuestsLoaded blanks the signal and rethrows when the refetch is refused", async () => {
     await ensureGuestsLoaded("wed_1", async () => [ROW]);
     invalidateGuests("wed_1");
@@ -163,21 +127,11 @@ describe("ensureGuestsLoaded", () => {
 
   it("__resetGuestsCache clears the stale flag along with the cache", async () => {
     await ensureGuestsLoaded("wed_1", async () => [ROW]);
-    invalidateGuests("wed_1"); // marks wed_1 stale
+    invalidateGuests("wed_1");
     __resetGuestsCache();
-    // A stale flag surviving the reset would make every future write via
-    // `setCachedGuests` (not `ensureGuestsLoaded`) look like a stale hit
-    // forever, since only `ensureGuestsLoaded`'s success path clears it.
     setCachedGuests("wed_1", [{ ...ROW, familyId: "b" }]);
     expect(hasCachedGuests("wed_1")).toBe(true);
   });
-  /**
-   * A load that resolves after a NEWER invalidate has landed must do nothing at
-   * all: it neither writes its guest rows nor clears the stale mark. Both halves
-   * matter — writing would restore state the organiser has already mutated
-   * past, and clearing would let the next `ensureGuestsLoaded` short-circuit on
-   * rows no in-generation load ever confirmed.
-   */
   it("a generation-stale success writes no rows and leaves the wedding stale", async () => {
     await ensureGuestsLoaded("wed_1", async () => [{ ...ROW, familyId: "seed" }]);
     invalidateGuests("wed_1");
@@ -191,7 +145,7 @@ describe("ensureGuestsLoaded", () => {
       return [{ ...ROW, familyId: "abandoned" }];
     });
 
-    invalidateGuests("wed_1"); // a second invalidate, while that load is still in flight
+    invalidateGuests("wed_1");
     release();
     await expect(pending).resolves.toBe(false);
 

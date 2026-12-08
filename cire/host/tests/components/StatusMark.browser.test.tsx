@@ -5,18 +5,6 @@ import { page } from "vitest/browser";
 import "../../src/styles/global.css";
 import { StatusDot, StatusMark, type MarkTone } from "../../src/components/StatusMark";
 
-/**
- * A reply's glyph sits in the middle of its circle as painted. Layout cannot
- * show it: a circle drawn as a box's background snaps to the pixel grid while
- * a glyph drawn as an SVG inside it does not, so at a fractional position —
- * which a row of text puts a mark at as often as not — the two part by up to
- * half a pixel, and the box geometry still reads centred. So this paints each
- * reply at each of its three sizes at four sub-pixel offsets, screenshots it
- * at 1×, and finds the circle's centre and the glyph's centre in the pixels:
- * the circle from how far each pixel is from the page, the glyph from how far
- * it is from the circle's own fill. The pictures stay in `__screenshots__/`.
- */
-
 afterEach(cleanup);
 
 const TONES: readonly MarkTone[] = ["yes", "no", "maybe"];
@@ -26,7 +14,6 @@ type Rgb = readonly [number, number, number];
 
 const distance = (a: Rgb, b: Rgb) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 
-/** A colour as painted, read back from a 1px canvas. */
 function rgbOf(color: string): Rgb {
   const ctx = document.createElement("canvas").getContext("2d")!;
   ctx.fillStyle = color;
@@ -35,7 +22,6 @@ function rgbOf(color: string): Rgb {
   return [d[0]!, d[1]!, d[2]!];
 }
 
-/** A screenshot's pixels, decoded in the page. */
 async function pixels(base64: string) {
   const image = new Image();
   image.src = `data:image/png;base64,${base64}`;
@@ -55,7 +41,6 @@ async function pixels(base64: string) {
 
 type Pixels = Awaited<ReturnType<typeof pixels>>;
 
-/** The weighted centre of `weight` over the image, in pixels. */
 function centre(img: Pixels, weight: (rgb: Rgb) => number): { x: number; y: number } {
   let sum = 0;
   let x = 0;
@@ -71,7 +56,6 @@ function centre(img: Pixels, weight: (rgb: Rgb) => number): { x: number; y: numb
   return { x: x / sum, y: y / sum };
 }
 
-/** The circle's own fill: the commonest colour far from the page. */
 function fillOf(img: Pixels, ground: Rgb): Rgb {
   const counts = new Map<string, { rgb: Rgb; n: number }>();
   for (let j = 0; j < img.height; j += 1) {

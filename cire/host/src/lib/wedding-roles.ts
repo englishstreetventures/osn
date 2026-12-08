@@ -1,36 +1,3 @@
-/**
- * The portal's role vocabulary, and the only place it decides anything from a
- * role.
- *
- * It mirrors `WeddingRole` in `cire/api/src/middleware/wedding-role.ts`: the
- * roles a `wedding_hosts` seat may hold, `owner` among them — a wedding's owners
- * are seats like everyone else, and every owner is equal. The API is the
- * enforcement — every gate re-checks — so what is decided here is only what the
- * portal OFFERS. An affordance offered to someone the API refuses is a
- * control that 403s, which is the defect this module exists to remove.
- *
- * Two rules hold it together.
- *
- * **Every decision is a switch over the whole vocabulary, with no `default`.**
- * Adding a role fails the type check here until each decision has an answer for
- * it. The shape this replaced was a negative check — `role !== "viewer"` meant
- * "may edit" — which hands every role added later whatever the roles it was
- * written against could do. It was also fail-open in the other direction: a
- * role the portal did not recognise is not `viewer` either, so it was offered
- * every write surface.
- *
- * **An unrecognised role degrades to the least privileged one**, read off the
- * rank map rather than named, so a role added below the current floor moves the
- * floor instead of leaving a literal that grants more than the newest role
- * gets. Roles arrive as JSON, so this is where a string becomes a member of the
- * vocabulary.
- *
- * `@cire/host` depends on neither `@cire/api` nor `@cire/db`, so the exhaustive
- * switches below cannot see a role added to `wedding_hosts.role`.
- * `tests/lib/wedding-roles.contract.test.ts` pins this list to that column.
- */
-
-/** Each role's privilege rank, lowest first. */
 const ROLE_RANK = {
   helper: 0,
   viewer: 1,
@@ -46,11 +13,6 @@ export type WeddingRole = keyof typeof ROLE_RANK;
  *  {@link assignableRolesFor}'s to say. */
 export type AssignableRole = WeddingRole;
 
-/**
- * The roles a seat can be given. Exhaustive over {@link AssignableRole} by
- * type: a role added to the vocabulary widens that union, and this map stops
- * compiling until the portal has been told whether a seat can hold it.
- */
 const ASSIGNABLE = {
   owner: true,
   editor: true,
@@ -161,10 +123,6 @@ export function surfacesFor(role: WeddingRole): RoleSurfaces {
     case "viewer":
       return { canListen: true, canOpenDashboard: true, canEdit: false, canManage: false };
     case "helper":
-      // The day-of run sheet and nothing else. Every dashboard read is refused
-      // for a helper, so opening it would be a screen of errors. The socket is
-      // theirs too: what they see moves when a task, a seat or their scope
-      // does.
       return { ...NO_SURFACES, canListen: true };
   }
   const _exhaustive: never = role;
@@ -216,15 +174,6 @@ export const ROLE_COPY = {
   },
 } satisfies Record<WeddingRole, RoleCopy>;
 
-/**
- * Roles the portal stops to confirm before granting. Exhaustive over
- * {@link AssignableRole}, so a role added later has to be answered for here
- * before this compiles.
- *
- * `owner` hands over the wedding itself — billing, the payout account, and the
- * power to remove every other seat, the granter's own included — and `editor`
- * every module write. Both are worth a second look.
- */
 const CONFIRM_ON_GRANT = {
   owner: true,
   editor: true,

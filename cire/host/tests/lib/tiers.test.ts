@@ -9,12 +9,6 @@ import {
   tierOf,
 } from "../../src/lib/tiers";
 
-/**
- * The portal's mirror of the API's tier rules. Every lock in the portal ranks
- * the wedding's tier through `tierAtLeast`, and every wedding's tier is read
- * through `tierOf` — so a wrong answer here opens a module the API refuses, or
- * hides one the organiser paid for.
- */
 describe("tierAtLeast", () => {
   it("holds for the same tier and every tier below it", () => {
     expect(tierAtLeast("ivory", "ivory")).toBe(true);
@@ -66,7 +60,6 @@ describe("legacyTierFromEntitlements", () => {
 describe("tierOf", () => {
   it("reads the list's tier when it sent one", () => {
     expect(tierOf({ tier: "gold", entitlements: [] })).toBe("gold");
-    // The tier wins over keys that would say otherwise.
     expect(tierOf({ tier: "ivory", entitlements: ["vendors"] })).toBe("ivory");
   });
 

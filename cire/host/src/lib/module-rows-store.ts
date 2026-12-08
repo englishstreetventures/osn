@@ -1,16 +1,3 @@
-// A `weddingId`-keyed cache for the locked modules' row counts (`GET
-// …/module-rows`) — sibling of `upgrade-store.ts`. The locked Budget, Checklist
-// and Registry cards read it, on the rail and in the sheet, and each card
-// mounts afresh every time it opens; without the cache every open would ask
-// again, and each ask spends the owner's per-user export allowance that the
-// downloads themselves need.
-//
-// One answer per wedding while its dashboard is on screen. A locked module
-// refuses its own writes, so the counts hold still in that time; a gift payment
-// settling meanwhile is the one exception, and the file itself is always read
-// fresh.
-//
-// Effect is deliberately NOT imported (frontend code).
 import { type Accessor, createSignal, type Setter } from "solid-js";
 
 import type { ModuleRows } from "./locked-exports";
@@ -23,7 +10,6 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 const inflight = new Map<string, Promise<boolean>>();
-/** Bumped by every drop, so a load started before it caches nothing. */
 const generation = new Map<string, number>();
 const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 

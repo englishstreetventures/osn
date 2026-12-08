@@ -10,14 +10,6 @@ import {
 } from "../../src/lib/tasks-store";
 import { __resetWeddingScope } from "../../src/lib/wedding-scope";
 
-/**
- * Setting a task's time from the checklist row: one PATCH carrying the task's
- * whole run time, inside one of the portal's own task writes, so no read the
- * server answered from before it lands on top. The answer replaces the cached
- * row. An API older than run times answers 200 having ignored the field, and
- * that must never read as saved.
- */
-
 const row = (over: Partial<TaskRow> = {}): TaskRow => ({
   id: "tsk_1",
   weddingId: "wed_1",
@@ -82,7 +74,6 @@ describe("saveTaskRunTime", () => {
     expect(server.sent).toHaveLength(1);
     expect(server.sent[0]!.url).toMatch(/\/api\/organiser\/weddings\/wed_1\/tasks\/tsk_1$/);
     expect(server.sent[0]!.init?.method).toBe("PATCH");
-    // Sent as JSON: the API reads a body by its content type.
     expect(new Headers(server.sent[0]!.init?.headers).get("Content-Type")).toBe("application/json");
     expect(JSON.parse(String(server.sent[0]!.init?.body))).toEqual({ runTime });
     expect(peekCachedTasks("wed_1")?.find((t) => t.id === "tsk_1")).toMatchObject({
@@ -187,7 +178,6 @@ describe("saveTaskRunTime", () => {
     await reread;
     expect(reads).toBe(1);
 
-    // A failed write ends too: the next re-read goes at once.
     await saveTaskRunTime(api(() => json({}, 500)).fetch, "wed_1", "tsk_1", null);
     await rereadTasks("wed_1", async () => {
       reads += 1;

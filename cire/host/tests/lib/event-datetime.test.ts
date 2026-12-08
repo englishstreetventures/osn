@@ -2,14 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { isDateOnly, joinIso, splitIso } from "../../src/lib/event-datetime";
 
-/**
- * The drawer's date+time composer. A stored ISO timestamp round-trips losslessly
- * through split → join; a value with no date at all collapses to "" (the
- * parser's "no stated end" sentinel + the validator's "required" trigger); and a
- * date with no time survives as the bare date — the partial that keeps the date
- * picker from looking broken on a fresh event (see the module header).
- */
-
 describe("event-datetime", () => {
   it("splits a full ISO-with-seconds offset value", () => {
     expect(splitIso("2026-11-14T15:00:00+11:00")).toEqual({
@@ -62,9 +54,6 @@ describe("event-datetime", () => {
   });
 
   it("keeps a picked date that has no time yet, as a bare date", () => {
-    // The whole point: the drawer reads the date back out of what it just
-    // wrote, so a join that dropped this would make the picker a no-op on any
-    // event whose time is still blank — i.e. every newly-added event.
     expect(joinIso({ date: "2026-11-14", time: "", offset: "+11:00" })).toBe("2026-11-14");
   });
 

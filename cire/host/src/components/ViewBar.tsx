@@ -73,7 +73,6 @@ export function ViewBar(props: { slot: ViewBarSlot; children: JSX.Element }) {
   );
 }
 
-/** The root font size the portal is laid out in (`html { font-size: 16px }`). */
 const REM_PX = 16;
 
 /**

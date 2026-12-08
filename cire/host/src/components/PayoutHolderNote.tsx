@@ -3,16 +3,6 @@ import { Show } from "solid-js";
 
 import { followInApp, type InAppLink } from "../lib/link-click";
 
-/**
- * Why the person who holds the wedding's Stripe account cannot leave, be
- * removed or stop being an owner (the API's 409 `holds_payout_account`), and
- * where the account is handed over: Money gifts. `name` is how the hosts panel
- * names their seat; `null` is the reader's own seat.
- *
- * Shown to owners only: `GET /hosts` marks the holder's seat for an owner
- * reading it and for no one else, so an editor is never told whose account it
- * is.
- */
 function holderWords(name: string | null): { before: string; after: string } {
   return name === null
     ? {

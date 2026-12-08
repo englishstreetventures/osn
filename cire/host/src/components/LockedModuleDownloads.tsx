@@ -5,7 +5,6 @@ import { isModuleLocked, MODULE_NAV } from "../lib/module-nav";
 import type { Tier } from "../lib/tiers";
 import LockedExport, { createModuleRowsProbe } from "./LockedExport";
 
-/** The files this tier's locked modules offer, in nav order. */
 function lockedExports(tier: Tier): LockedExportSpec[] {
   const specs: LockedExportSpec[] = [];
   for (const mod of MODULE_NAV) {
@@ -41,7 +40,6 @@ export default function LockedModuleDownloads(props: {
 }
 
 function Downloads(props: { weddingId: string; weddingSlug: string; specs: LockedExportSpec[] }) {
-  // Read once: the list belongs to one wedding for its whole life.
   const probe = createModuleRowsProbe(props.weddingId);
   const offered = () => props.specs.filter((spec) => probe.offered(spec));
   const headingId = createUniqueId();

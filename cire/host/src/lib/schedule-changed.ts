@@ -1,9 +1,6 @@
-// What this tab drops when it changes the schedule itself. Frontend code: no
-// Effect.
 import { invalidateRunSheet } from "./run-sheet-store";
 import { invalidateTasks } from "./tasks-store";
 
-/** Told of every schedule change this tab commits; see {@link onScheduleChanged}. */
 const listeners = new Set<(weddingId: string) => void>();
 
 /**

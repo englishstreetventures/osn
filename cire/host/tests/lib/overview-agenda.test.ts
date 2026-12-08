@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { buildAgenda, toLocalDateKey, type AgendaInput } from "../../src/lib/overview-agenda";
 
-// A fixed "now": 2026-07-16 (local). All fixture dates are relative to this.
 const NOW = new Date(2026, 6, 16, 9, 0, 0).getTime();
 
 function input(over: Partial<AgendaInput>): AgendaInput {
@@ -21,7 +20,6 @@ function input(over: Partial<AgendaInput>): AgendaInput {
 describe("toLocalDateKey", () => {
   it("normalises ISO datetime, YYYY-MM-DD, and ms-epoch to a local date key", () => {
     expect(toLocalDateKey("2026-08-03")).toBe("2026-08-03");
-    // An ISO datetime at local midday stays on the same local day.
     expect(toLocalDateKey(new Date(2026, 7, 3, 12, 0, 0).toISOString())).toBe("2026-08-03");
     expect(toLocalDateKey(new Date(2026, 7, 3, 0, 0, 0).getTime())).toBe("2026-08-03");
   });
@@ -32,7 +30,7 @@ describe("toLocalDateKey", () => {
   });
 
   it("buckets ISO datetime with explicit offset to its LOCAL calendar day", () => {
-    const lateLocal = new Date(2026, 7, 3, 23, 30, 0); // 2026-08-03 23:30 local
+    const lateLocal = new Date(2026, 7, 3, 23, 30, 0);
     expect(toLocalDateKey(lateLocal.toISOString())).toBe("2026-08-03");
   });
 });
@@ -76,7 +74,6 @@ describe("buildAgenda", () => {
         currency,
         maximumFractionDigits: 0,
       }).format(major);
-    // JPY has no minor unit, so 50,000 minor units are ¥50,000; KWD has three.
     expect(buildAgenda(input({ currency: "JPY", payments: payment(50_000) }))[0]!.detail).toBe(
       whole("JPY", 50_000),
     );
@@ -145,7 +142,6 @@ describe("buildAgenda", () => {
         ],
       }),
     );
-    // Both overdue kept + only 2 upcoming.
     expect(a.map((i) => i.label)).toEqual(["OD1", "OD2", "U1", "U2"]);
   });
 

@@ -24,17 +24,6 @@ export default function PreviewInviteButton(props: { weddingId: string }) {
     if (loading()) return;
     setLoading(true);
 
-    // Open the tab *synchronously*, inside the click gesture, before any await.
-    // Mobile browsers only honour window.open while the user activation is
-    // live; opening it after the awaited fetch (as we used to) loses the gesture
-    // and the popup gets blocked. We open it blank now and navigate it once the
-    // host code comes back.
-    //
-    // We deliberately do NOT pass "noopener" in the features arg: per the HTML
-    // spec that makes window.open return null, so we'd lose the handle we need
-    // to navigate the tab. Instead we null `win.opener` immediately — same
-    // security posture as rel="noopener" (the new tab can't reach back into the
-    // organiser via window.opener) while keeping a usable reference.
     const win = window.open("", "_blank");
     if (win) win.opener = null;
 
@@ -53,16 +42,10 @@ export default function PreviewInviteButton(props: { weddingId: string }) {
         return;
       }
       const body = (await res.json()) as { publicId: string; slug: string };
-      // The fixed guest route uses a slug query parameter. The host preview code
-      // auto-claims so the host lands straight on the events view. The link
-      // always carries `envelope=1`, asking for the envelope; the guest site
-      // shows one only for a wedding whose stored envelope it serves.
       const guestUrl = `${CIRE_WEB_URL}/cire/invite?slug=${encodeURIComponent(body.slug)}&code=${encodeURIComponent(body.publicId)}&envelope=1`;
       if (win) {
         win.location.href = guestUrl;
       } else {
-        // Popup blocked / unavailable — fall back to a same-tab navigation so
-        // the organiser still reaches the preview instead of a dead button.
         window.location.assign(guestUrl);
       }
     } catch (err) {
@@ -77,28 +60,7 @@ export default function PreviewInviteButton(props: { weddingId: string }) {
     }
   }
 
-  // Sized to the top bar's action row (h-9, matching the palette trigger)
-  // rather than to a page button — it lives in the chrome now, and a 44px
-  // control there would set the bar's height instead of fitting inside it.
-  //
-  // Narrow bars get the glyph alone, never nothing: the palette carries no
-  // preview command, so on a phone this is the invite preview's only entry
-  // point. The icon costs the switcher beside it a few characters of
-  // truncation rather than a wrapped bar. The label follows the palette
-  // trigger's `⌘K` idiom: it is the same element throughout (`sr-only` →
-  // `not-sr-only`, never `hidden`), so the accessible name is always the
-  // visible wording and never goes missing on the width where nothing is drawn.
   return (
-    // `outline`, the portals' secondary action, as the invite builder's
-    // Preview in its view bar is: the same job, the same pill — a gold word in
-    // a 40% gold edge that turns full gold under the pointer, with nothing
-    // filling.
-    //
-    // The class is for what the variant does not decide: the top bar's own
-    // height, and the cursor on a control that is busy rather than disabled.
-    // Plain utilities rather than `base:` ones, so they beat the variant's on
-    // the same property instead of tying with it and being resolved by
-    // stylesheet order.
     <Button
       variant="outline"
       size="sm"

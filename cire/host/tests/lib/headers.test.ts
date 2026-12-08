@@ -5,14 +5,12 @@ import { decodeOriginTrialToken, ORIGIN_TRIAL_TOKENS } from "@cire/build-tools/o
 import { PRODUCTION_API_ORIGIN, retargetHeaders } from "@cire/build-tools/tier-headers";
 import { describe, expect, it } from "vitest";
 
-/** Every value of `name` set in `contents`, one per header line. */
 function headerValues(contents: string, name: string): string[] {
   return [...contents.matchAll(new RegExp(`^\\s+${name}:\\s*(.+)$`, "gm"))].map((m) =>
     m[1]!.trim(),
   );
 }
 
-/** Each rule of a `_headers` file, in order: its path and its header lines, comments left out. */
 function rules(contents: string): { path: string; lines: string[] }[] {
   const found: { path: string; lines: string[] }[] = [];
   for (const line of contents.split("\n")) {
@@ -23,28 +21,19 @@ function rules(contents: string): { path: string; lines: string[] }[] {
   return found;
 }
 
-/** Each directive of `policy`, in order, as its name followed by its sources. */
 function directives(policy: string): string[][] {
   return policy.split(";").map((part) => part.trim().split(/\s+/));
 }
 
-/** The sources a policy lists for `directive`, or `undefined` if it has none. */
 function sources(policy: string, directive: string): string[] | undefined {
   return directives(policy)
     .find(([name]) => name === directive)
     ?.slice(1);
 }
 
-/**
- * `public/_headers` is served by the static-asset layer, so nothing in
- * the app can assert these at runtime — this file is the only guard against a
- * directive being dropped or the enforced policy quietly drifting from the
- * origins the portal actually talks to. Mirrors `cire/vendor`'s equivalent.
- */
 describe("_headers", () => {
   const path = fileURLToPath(new URL("../../public/_headers", import.meta.url));
   const contents = readFileSync(path, "utf8");
-  // The first rule, up to the blank line that ends it.
   const wildcardBlock = contents.split("\n\n")[0]!;
   const enforced = headerValues(contents, "Content-Security-Policy");
   const csp = enforced[0] ?? "";
@@ -57,9 +46,6 @@ describe("_headers", () => {
   });
 
   it("enforces exactly this policy on every path", () => {
-    // Pinned whole: a source added beside `'none'` (which the browser then
-    // ignores), a new directive or a dropped one all loosen what the browser
-    // blocks, and only a full comparison fails on every such edit.
     expect(wildcardBlock.split("\n")[0]).toBe("/*");
     expect(headerValues(wildcardBlock, "Content-Security-Policy")).toEqual(enforced);
     expect(directives(csp)).toEqual([
@@ -82,8 +68,6 @@ describe("_headers", () => {
   });
 
   it("enforces one full policy, reporting to the cire-api collector", () => {
-    // One enforced header: a second `Content-Security-Policy` would be enforced
-    // as well, and the stricter of the two would win for every directive.
     expect(enforced).toHaveLength(1);
     expect(contents).toMatch(
       /Reporting-Endpoints:\s*csp-endpoint="https:\/\/api\.cireweddings\.com\/api\/csp-report"/,
@@ -93,11 +77,6 @@ describe("_headers", () => {
   });
 
   it("sends the WebMCP origin-trial tokens on every path, and no other", () => {
-    // `Origin-Trial` is a Chrome trial token, public by design: one for
-    // cireweddings.com and one for the dev zone, which Cloudflare sends as one
-    // header with the values joined by a comma. The portal registers WebMCP
-    // tools; it has no use for the HTMLInCanvas trial, whose tokens would
-    // enable a feature on a page that never calls it.
     const webmcp = [ORIGIN_TRIAL_TOKENS.webmcp, ORIGIN_TRIAL_TOKENS.webmcpDev];
     expect(headerValues(wildcardBlock, "Origin-Trial")).toEqual(webmcp);
     expect(headerValues(contents, "Origin-Trial")).toEqual(webmcp);
@@ -105,8 +84,6 @@ describe("_headers", () => {
   });
 
   it("leaves the origin-trial tokens alone when the build points the file at another tier", () => {
-    // Only the cire-api origin is rewritten. Each token is bound to its own
-    // zone and Chrome ignores it elsewhere, so a rewrite would only corrupt it.
     const dev = retargetHeaders(contents, "https://api.dev.cireweddings.com");
     expect(headerValues(dev, "Origin-Trial")).toEqual([
       ORIGIN_TRIAL_TOKENS.webmcp,
@@ -125,8 +102,6 @@ describe("_headers", () => {
     expect(csp).toContain(
       "connect-src 'self' https://api.cireweddings.com wss://api.cireweddings.com;",
     );
-    // Sign-in is a top-level redirect to musubi, not a fetch — the OSN origin
-    // must stay out of the policy.
     expect(csp).not.toContain("musubi.social");
   });
 
@@ -137,10 +112,6 @@ describe("_headers", () => {
   });
 
   it("admits no https image origin but cire-api's", () => {
-    // The shop link picker's candidates come through cire-api, re-encoded, so
-    // no image host a page or injected markup names can load. The cire-api
-    // origin is spelled out beside 'self' so a local build, whose API is
-    // `http://localhost:8787`, still loads its images.
     expect(sources(csp, "img-src")).toEqual([
       "'self'",
       "data:",
@@ -151,28 +122,19 @@ describe("_headers", () => {
   });
 
   it("sends no report-only policy", () => {
-    // Every directive is enforced and reports already; a report-only twin
-    // would file each violation twice.
     expect(contents).not.toMatch(/^\s*Content-Security-Policy-Report-Only:/im);
   });
 
   it("is the production policy: no other tier's API, no loopback", () => {
-    // The build rewrites the production origin for each tier
-    // (`src/lib/tier-headers.ts`), so a dev or local origin written here would
-    // survive into production.
     expect(contents).not.toMatch(/localhost|api\.dev\./);
   });
 
   it("names cire-api only in forms the build can point at another tier", () => {
-    // Retarget the file that ships, not a fixture: an origin spelled some way
-    // the rewrite skips (a port, a trailing dot) would carry the production API
-    // into the dev tier's policy.
     expect(retargetHeaders(contents, PRODUCTION_API_ORIGIN)).toBe(contents);
     const headerLines = retargetHeaders(contents, "https://api.dev.cireweddings.com")
       .split("\n")
       .filter((line) => !line.trimStart().startsWith("#"));
     expect(headerLines.filter((line) => line.includes("api.cireweddings.com"))).toEqual([]);
-    // The policy reports to the dev collector.
     const dev = retargetHeaders(contents, "https://api.dev.cireweddings.com");
     const policies = headerValues(dev, "Content-Security-Policy");
     expect(policies).toHaveLength(1);
@@ -182,9 +144,6 @@ describe("_headers", () => {
   });
 
   it("is wired into the build", () => {
-    // Without the integration every tier ships this production file unchanged.
-    // A text pin: importing the config pulls Astro's build toolchain into the
-    // test runner, which cannot load it.
     const config = readFileSync(
       fileURLToPath(new URL("../../astro.config.mjs", import.meta.url)),
       "utf8",
@@ -194,7 +153,6 @@ describe("_headers", () => {
   });
 
   it("names no private tracker issue or finding tag", () => {
-    // This file ships to every visitor as well as sitting in a public repo.
     expect(contents).not.toMatch(/osn-tracker|\b[A-Z]{1,3}-[SPC]-[CHML]\d|\b[SPC]-[CHMLWI]\d/);
   });
 
@@ -211,12 +169,6 @@ describe("_headers", () => {
     }
   });
   it("keeps every page out of the browser's caches, at any path the single-page fallback answers", () => {
-    // Back after sign-out must not show the account's data again. The fallback
-    // serves the dashboard at any path no file answers, such as the
-    // `/vendors/enquiries/<id>` cire-api's enquiry emails link, and a rule
-    // matches the path asked, so `no-store` sits on `/*`. A second rule's
-    // value is joined to the first's, and `no-store` would win, so the
-    // bundles drop it before their year-long cache.
     const cacheLines = rules(contents).flatMap((rule) =>
       rule.lines
         .filter((line) => /^!?\s*Cache-Control\b/i.test(line))

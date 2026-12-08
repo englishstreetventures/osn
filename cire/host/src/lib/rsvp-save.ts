@@ -1,18 +1,3 @@
-/**
- * Folding one saved organiser reply into the RSVP view, so a save costs one
- * request instead of a PUT followed by a reload of the whole wedding.
- *
- * The PUT answers with the row as stored. The guest's names, household and
- * plus-one link are already on the page, in `guests` when they had replied and
- * in `unresponded` when they had not, so the reply's own fields are all that
- * change. The event's tallies come from the API and the header prints them
- * as they are, so they move here too: one count from the old status to the new,
- * and, for a first reply, one guest from "no response" to "responded".
- *
- * What it does not do is pick up anyone else's writes since the page loaded;
- * the next visit does that.
- */
-
 import type { ConsentSource, RsvpFilterEvent, RsvpFilterGuest, RsvpStatus } from "./rsvp-filter";
 
 /** The counts the event header prints. */
@@ -55,12 +40,6 @@ export function isSavedReply(value: unknown): value is SavedReply {
   );
 }
 
-/**
- * Where a guest's first reply goes in `guests`: after the last reply from the
- * same household, else before the first household whose code sorts after
- * theirs. The API orders replies by household code, so this is where a reload
- * would put it.
- */
 function insertionIndex(guests: readonly RsvpFilterGuest[], familyCode: string): number {
   let lastOfHousehold = -1;
   for (let i = 0; i < guests.length; i += 1) {
@@ -84,7 +63,6 @@ export function applySavedReply<E extends RsvpFilterEvent & RsvpTallies>(
     dietary: saved.dietary,
     dietaryPresets: saved.dietaryPresets,
     consentSource: saved.consentSource,
-    // The organiser who saved it wrote it, so no household member did.
     statusRecordedByHost: true,
     submittedBy: null,
   };

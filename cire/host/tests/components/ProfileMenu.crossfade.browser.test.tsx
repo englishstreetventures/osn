@@ -6,19 +6,6 @@ import "../../src/styles/global.css";
 import ProfileMenu from "../../src/components/ProfileMenu";
 import { setThemePreference } from "../../src/lib/preferences";
 
-/**
- * A theme chosen in the account menu cross-fades the whole page through a view
- * transition (DESIGN.md §4, "A theme change cross-fades"; §6). Only an engine
- * runs the transition, resolves the duration tokens on its pseudo-elements and
- * hit-tests the overlay it draws, so these read the running transition back.
- *
- * The theme radios keep the menu open on select, so the open menu is part of
- * both snapshots. While the transition runs, every press lands on `<html>`, and
- * the menu would close as if clicked outside, so the script drops such a press
- * until the fade ends. A second choice or a resize skips a running fade, which
- * must still land the last choice and raise nothing.
- */
-
 const SESSION = {
   osnProfileId: "usr_1",
   email: "alex@example.com",
@@ -28,7 +15,6 @@ const SESSION = {
   expiresAt: "2099-01-01T00:00:00Z",
 };
 
-/** A token's value as an engine resolves it, through a probe element. */
 function resolved(property: "animationDuration" | "animationTimingFunction", token: string) {
   const probe = document.createElement("div");
   probe.style[property] = `var(${token})`;
@@ -38,20 +24,12 @@ function resolved(property: "animationDuration" | "animationTimingFunction", tok
   return value;
 }
 
-/** Every animation the running view transition draws, keyed by pseudo-element. */
 function transitionAnimations() {
   return document
     .getAnimations()
     .filter((a) => (a.effect as KeyframeEffect | null)?.pseudoElement?.startsWith("::view-"));
 }
 
-/**
- * Kobalte's menu sets `aria-hidden` on `<body>` as it opens, and again as an
- * open one unmounts, and clears it in a second timer-then-frame callback. A
- * slow machine can draw the two on different frames, so the menu the last test
- * left open can still be hiding `<body>` when this one renders: the trigger is
- * waited for, not read at once.
- */
 async function openMenu() {
   render(() => (
     <ProfileMenu
@@ -70,7 +48,6 @@ async function openMenu() {
 
 const option = (name: string) => screen.getByRole("menuitemradio", { name });
 
-/** Hold every animation of the running transition at its halfway frame. */
 function holdHalfway() {
   const running = transitionAnimations();
   for (const a of running) {
@@ -80,10 +57,6 @@ function holdHalfway() {
   return running;
 }
 
-/**
- * Every promise rejection nobody handled while `body` ran, read after the
- * browser has had a task in which to report one.
- */
 async function unhandledRejections(body: () => Promise<void>): Promise<unknown[]> {
   const caught: unknown[] = [];
   const onRejection = (event: PromiseRejectionEvent) => {
@@ -100,13 +73,10 @@ async function unhandledRejections(body: () => Promise<void>): Promise<unknown[]
   return caught;
 }
 
-// No fade unless one is asked for, so each test starts from a known theme.
 beforeEach(() => setThemePreference("dark"));
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  // A test that failed while holding the fade would leave the overlay up for
-  // every test after it.
   for (const a of transitionAnimations()) a.finish();
   cleanup();
   await commands.emulateMedia({ reducedMotion: "no-preference" });
@@ -136,7 +106,6 @@ describe("a theme change cross-fades the page", () => {
         inOut,
       );
     }
-    // Nothing in the transition outlasts the fade: the overlay goes when it does.
     const ends = running.map((a) => Number(a.effect!.getComputedTiming().endTime));
     expect(Math.max(...ends)).toBe(baseMs);
 
@@ -150,20 +119,15 @@ describe("a theme change cross-fades the page", () => {
     await userEvent.click(option("Light"));
     const first = start.mock.results[0]!.value as ViewTransition;
     await first.ready;
-    // Hold the fade halfway, so the transition is certainly running for what
-    // follows.
     const running = holdHalfway();
 
     const dark = option("Dark");
     const box = dark.getBoundingClientRect();
     const centre = [box.x + box.width / 2, box.y + box.height / 2] as const;
-    // The browser hit-tests the snapshot, not the menu: a press lands on <html>.
     expect(document.elementFromPoint(...centre)).toBe(document.documentElement);
     const focused = document.activeElement;
     expect(menu.contains(focused)).toBe(true);
 
-    // `force`: Playwright would otherwise wait for the press to reach the item,
-    // which is the wait this test is about.
     const clicked: EventTarget[] = [];
     const onClick = (event: MouseEvent) => clicked.push(event.target!);
     window.addEventListener("click", onClick, true);
@@ -173,7 +137,6 @@ describe("a theme change cross-fades the page", () => {
       window.removeEventListener("click", onClick, true);
     }
     expect(menu.isConnected).toBe(true);
-    // Only the `pointerdown` is dropped: the click that follows reaches <html>.
     expect(clicked).toEqual([document.documentElement]);
     expect(document.activeElement).toBe(focused);
     expect(dark.getAttribute("aria-checked")).toBe("false");
@@ -190,7 +153,6 @@ describe("a theme change cross-fades the page", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(dark.getAttribute("aria-checked")).toBe("true");
 
-    // Neither fade left its hold behind: a press on <html> goes through again.
     const later = new PointerEvent("pointerdown", { bubbles: true, cancelable: true });
     expect(document.documentElement.dispatchEvent(later), "press after the fades").toBe(true);
   });
@@ -224,8 +186,6 @@ describe("a theme change cross-fades the page", () => {
     const start = vi.spyOn(document, "startViewTransition");
 
     const rejections = await unhandledRejections(async () => {
-      // Light, then Dark, inside one fade: a keyboard choice is never held, so
-      // two can arrive this close. The second skips the first's fade.
       setThemePreference("light", { fade: true });
       setThemePreference("dark", { fade: true });
       expect(start).toHaveBeenCalledTimes(2);
@@ -244,8 +204,6 @@ describe("a theme change cross-fades the page", () => {
 
     try {
       const rejections = await unhandledRejections(async () => {
-        // A phone turned mid-fade. The browser skips a transition whose
-        // viewport changes before it starts to animate.
         setThemePreference("light", { fade: true });
         await page.viewport(size.width + 100, size.height);
         await (start.mock.results[0]!.value as ViewTransition).finished;

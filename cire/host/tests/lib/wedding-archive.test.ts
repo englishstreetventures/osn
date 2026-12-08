@@ -21,38 +21,10 @@ import {
 } from "../../src/lib/wedding-archive";
 import { authFetchMock, redirectSpy, resetOrganiserMocks } from "../test-support/mocks";
 
-/**
- * The whole-wedding download, one test per way it can go wrong. The happy path
- * through the real API is the `cire-seating` E2E flow; what it cannot steer
- * into — a stream cut part way, each refusal, a dropped connection, a second
- * press — is here.
- *
- *  1. A whole archive is saved as `cire-wedding-<slug>.zip`, every byte as received.
- *  2. A body that stops before the ZIP's end record saves nothing, even where
- *     its last bytes open with another ZIP record's signature.
- *  3. A body shorter than the end record (an empty one) saves nothing, even
- *     where it starts with the end record's signature.
- *  4. An end record with bytes after it is not the end: nothing saved.
- *  5. A stream that errors part way saves nothing.
- *  6. A 401 sends the owner to sign in, saves nothing and leaves no failure.
- *  7. 403, 404, 429 and 500 each fail with their own reason.
- *  8. A 429 is asked once: no automatic retry.
- *  9. A request that never reaches the API fails as a connection problem.
- * 10. While it runs, the state carries the running total of bytes received.
- * 11. A second start while one runs sends no second request.
- * 12. A finished download, failed or saved, can be started again.
- * 1b. An archive read in more than one 8 MiB part is saved whole, in order.
- * 13. A size reads in KB under a megabyte, never "0 KB" or "1000 KB", else MB,
- *     and its number never wraps away from its unit.
- */
-
 const SLUG = "aisha-and-ben-1a2b3c";
-/** A wedding of each test's own: the store keeps one download per wedding for
- *  the life of the page, so a fresh id is a fresh download. */
 let weddings = 0;
 let WEDDING = "wed_0";
 
-/** An empty ZIP: the end-of-central-directory record alone, no comment. */
 const END_RECORD = Uint8Array.from([
   0x50,
   0x4b,
@@ -60,7 +32,6 @@ const END_RECORD = Uint8Array.from([
   0x06,
   ...Array.from({ length: 18 }, () => 0),
 ]);
-/** Some archive bytes before the end record. */
 const BODY = Uint8Array.from({ length: 40 }, (_, i) => (i * 7) % 251);
 
 function concat(...parts: Uint8Array[]): Uint8Array {
@@ -73,7 +44,6 @@ function concat(...parts: Uint8Array[]): Uint8Array {
   return out;
 }
 
-/** A 200 whose body arrives in `chunks`, then ends, or errors when `fail` is set. */
 function zipResponse(chunks: Uint8Array[], fail?: Error): Response {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -120,7 +90,6 @@ describe("startWeddingArchive", () => {
     expect(saved).toHaveBeenCalledTimes(1);
     const bytes = await savedBytes();
     const expected = concat(...chunks);
-    // A byte-by-byte compare: `toEqual` on 15 MiB is too slow for the suite.
     let same = bytes.byteLength === expected.byteLength;
     for (let i = 0; same && i < expected.byteLength; i++) same = bytes[i] === expected[i];
     expect(same).toBe(true);
@@ -150,8 +119,6 @@ describe("startWeddingArchive", () => {
     expect(saved).not.toHaveBeenCalled();
     expect(state()).toEqual({ phase: "failed", reason: "cut" });
 
-    // Cut inside a file entry: 22 bytes from the end sits a local file
-    // header, `PK 03 04`, which shares the end record's first two bytes.
     const entryHeader = Uint8Array.from([
       0x50,
       0x4b,
@@ -290,7 +257,6 @@ describe("startWeddingArchive", () => {
 
 describe("formatBytes", () => {
   it("13. reads in KB under a megabyte, never 0 KB or 1000 KB, in MB above, never wrapped", () => {
-    // A no-break space between the number and its unit.
     expect(formatBytes(1)).toBe("1\u00a0KB");
     expect(formatBytes(999_499)).toBe("999\u00a0KB");
     expect(formatBytes(999_500)).toBe("1.0\u00a0MB");

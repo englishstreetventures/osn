@@ -52,7 +52,6 @@ export function DownloadButton(props: {
   );
 }
 
-/** The wedding's server-built CSV exports, each owner-only (`weddingOwner()`). */
 const EXPORTS = {
   events: {
     label: "Download events CSV",
@@ -110,8 +109,6 @@ export function CsvExportButton(props: {
     toast.error(copy().failed);
   }
 
-  // No second request while one runs: the button is `aria-disabled` until
-  // this settles, and `Button` swallows a press on it.
   async function download() {
     setBusy(true);
     try {

@@ -20,16 +20,10 @@ import * as vendors from "../../src/lib/vendors-store";
 import { dropWeddingCaches, openWeddingCaches } from "../../src/lib/wedding-caches";
 import { __resetWeddingScope } from "../../src/lib/wedding-scope";
 
-/**
- * Every per-wedding store, driven through the same questions. The values are
- * opaque to the stores, so one placeholder row stands in for each shape.
- */
 interface StoreSpec {
   name: string;
   accessor: (weddingId: string) => () => unknown;
-  /** Absent where the store has no public setter (households fill only by loading). */
   set?: (weddingId: string) => void;
-  /** Absent where the store has no loader (the upgrade catalogue). */
   ensure?: (weddingId: string, fetcher: () => Promise<never>) => Promise<boolean>;
   reset: () => void;
 }
@@ -95,8 +89,6 @@ const stores: StoreSpec[] = [
     name: "enquiries",
     accessor: enquiries.enquiriesAccessor,
     set: (id) => enquiries.setCachedEnquiries(id, ROW),
-    // The inbox loads a page — rows plus a cursor — so the shared fetcher's
-    // rows are carried as page one.
     ensure: (id, fetcher) =>
       enquiries.ensureEnquiriesLoaded(id, async () => ({
         enquiries: await fetcher(),
@@ -165,13 +157,11 @@ const stores: StoreSpec[] = [
   },
 ];
 
-/** Put a value in the store for this wedding, by whichever door it has. */
 async function fill(store: StoreSpec, weddingId: string): Promise<void> {
   if (store.set) store.set(weddingId);
   else await store.ensure!(weddingId, async () => ROW);
 }
 
-/** A load the test settles by hand. */
 function heldLoad() {
   let settle: (value: never) => void = () => {};
   const fetcher = () => new Promise<never>((resolve) => (settle = resolve));
@@ -241,8 +231,6 @@ describe.each(stores)("dropWeddingCaches — $name", (store) => {
   it.runIf(store.ensure !== undefined)(
     "discards it even when the wedding is opened again before it lands",
     async () => {
-      // The load was asked under the authorisation the organiser had before
-      // leaving; reopening the wedding does not vouch for what it fetched.
       const load = heldLoad();
       const pending = store.ensure!("wed_a", load.fetcher);
 
@@ -262,7 +250,6 @@ describe("dropWeddingCaches — enquiries' next page", () => {
       enquiries: ROW,
       nextCursor: "1.row_1",
     }));
-    // Taken before the drop, as a mounted view holds them.
     const heldRows = enquiries.enquiriesAccessor("wed_a");
     const heldCursor = enquiries.enquiriesNextCursor("wed_a");
     const load = heldLoad();

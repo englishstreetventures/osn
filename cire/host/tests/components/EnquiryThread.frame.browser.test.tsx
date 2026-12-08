@@ -9,18 +9,6 @@ import "../../src/styles/global.css";
 import EnquiryThread from "../../src/components/EnquiryThread";
 import type { EnquiryListItem } from "../../src/lib/enquiries-store";
 
-/**
- * The reply box grows as its words wrap, and every module view sits inside
- * `ModuleShell`'s auto-sized frame, which animates a height change at a fixed
- * width as a change of content. Each wrapped line is one such change. The
- * frame must still hand its height back to the layout once the box stops
- * growing: a frame left holding a pixel height and `overflow: hidden` clips
- * the next line and the focus ring under it.
- *
- * Only a real engine wraps text, fires `ResizeObserver` and runs the CSS
- * transition the frame waits on, so this is a browser test.
- */
-
 const enquiry: EnquiryListItem = {
   id: "enq_1",
   weddingId: "wed_1",
@@ -41,7 +29,6 @@ const enquiry: EnquiryListItem = {
   category: "florals",
 };
 
-/** `ModuleShell`'s panel: a frame the hook sizes, holding a measured `flow-root`. */
 function Framed(props: { onFrame: (el: HTMLElement) => void }) {
   const size = createAutoSize();
   return (
@@ -86,7 +73,6 @@ describe("EnquiryThread inside the module's auto-sized frame", () => {
     const box = screen.getByRole("textbox", { name: "Reply" }) as HTMLTextAreaElement;
     const oneLine = box.getBoundingClientRect().height;
 
-    // Every height the frame was given while the words went in: proof it moved.
     const heldHeights: string[] = [];
     const watcher = new MutationObserver(() => {
       if (frame?.style.height) heldHeights.push(frame.style.height);
@@ -99,12 +85,10 @@ describe("EnquiryThread inside the module's auto-sized frame", () => {
         "and the bridal bouquet, all in white and pale gold please?",
     );
 
-    // Three lines or more: the box grew two lines past its first, so the frame moved.
     const line = parseFloat(getComputedStyle(box).lineHeight);
     expect(box.getBoundingClientRect().height).toBeGreaterThanOrEqual(oneLine + 2 * line);
     await waitFor(() => expect(heldHeights.length).toBeGreaterThan(0));
 
-    // The transition's end, or the 800ms backstop, lets go of the height.
     await waitFor(
       () => {
         expect(frame!.style.height).toBe("");

@@ -34,19 +34,15 @@ export function captureDeclaredStyles() {
   const spy = vi.spyOn(CSSStyleDeclaration.prototype, "setProperty");
 
   return {
-    /** Every property this element declares, runtime-applied ones included. */
     of(element: HTMLElement) {
       const declared: Record<string, string> = {};
 
-      // Compiled into the template's attribute (the literal-valued entries).
       for (const rule of (element.getAttribute("style") ?? "").split(";")) {
         const at = rule.indexOf(":");
         if (at === -1) continue;
         declared[rule.slice(0, at).trim()] = rule.slice(at + 1).trim();
       }
 
-      // Applied at runtime — matched by declaration identity, so a call on a
-      // sibling element can never be mistaken for one on this element.
       for (const [index, call] of spy.mock.calls.entries()) {
         if (spy.mock.contexts[index] !== element.style) continue;
         declared[String(call[0])] = String(call[1]);

@@ -1,9 +1,3 @@
-// A per-wedding cache of one read, with the rules every view of task-shaped data
-// shares: a load in flight across an invalidation is dropped, a read across one
-// of the portal's own writes is dropped and sent again, and signals to re-read
-// coalesce. The checklist's tasks (`tasks-store.ts`) and the run sheet
-// (`run-sheet-store.ts`) are each one of these, sharing one write tracker.
-// Frontend code: no Effect.
 import { type Accessor, createSignal, type Setter } from "solid-js";
 
 import type { WriteTracker } from "./task-writes";
@@ -74,25 +68,16 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
     return entry;
   }
 
-  /** Wedding ids whose cached value is known out of date but still worth
-   *  showing while the refetch is in flight. */
   const stale = new Set<string>();
 
-  /** Monotonic per-wedding load generation, bumped by every invalidation, by a
-   *  write's whole answer and by forgetting the wedding: a load from an older
-   *  generation has been replaced, and drops what it fetches. */
   const generation = new Map<string, number>();
   const generationOf = (weddingId: string) => generation.get(weddingId) ?? 0;
 
-  /** Per-wedding count of {@link RereadCache.markStale} calls: a load that sees
-   *  it move may predate the change it was told of. */
   const staleMarks = new Map<string, number>();
   const staleMarksOf = (weddingId: string) => staleMarks.get(weddingId) ?? 0;
 
   const inflight = new Map<string, Promise<boolean>>();
 
-  /** A read the cache owes a wedding, and the promise every view that asked
-   *  waits on. */
   interface Reread {
     fetcher: () => Promise<T>;
     readonly settled: Promise<boolean>;
@@ -125,33 +110,24 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
     const settled = new Promise<boolean>((resolve) => {
       start = resolve;
     });
-    // A read queued again after a drop has no caller of its own; a failure is
-    // still handed to every view that asked for it.
     settled.catch(() => undefined);
     rereads.set(weddingId, { fetcher, settled, start });
     return settled;
   }
 
-  /** Send the read a wedding is owed, unless a read is in flight or one of the
-   *  portal's own writes is out: each calls this again when it ends. */
   function sendReread(weddingId: string): void {
     const queued = rereads.get(weddingId);
     if (!queued || writes.isOut(weddingId) || inflight.has(weddingId)) return;
     rereads.delete(weddingId);
-    // The wedding is still stale unless a read that started after the signal,
-    // and after the tab's writes, has landed: then this answers from the cache.
     queued.start(ensureLoaded(weddingId, queued.fetcher));
   }
 
-  /** Settle a wedding's owed read as not loaded, and send nothing. */
   function forgetReread(weddingId: string): void {
     rereads.get(weddingId)?.start(Promise.resolve(false));
     rereads.delete(weddingId);
   }
 
   function ensureLoaded(weddingId: string, fetcher: () => Promise<T>): Promise<boolean> {
-    // A closed wedding loads nothing: the caller is a view that has already
-    // been torn down.
     if (isWeddingClosed(weddingId)) return Promise.resolve(false);
     if (has(weddingId)) return Promise.resolve(true);
     let pending = inflight.get(weddingId);
@@ -162,12 +138,7 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
       const load = fetcher()
         .then(
           (value) => {
-            // A newer invalidation or a write's whole answer landed while this
-            // was in flight: a newer load owns the entry, so drop the value.
             if (generationOf(weddingId) !== startedAt) return false;
-            // One of the portal's own writes started or ended while this was in
-            // flight, or one is out now: the value may predate it. Drop it and
-            // read again once the last write has ended.
             if (writes.epoch(weddingId) !== startedEpoch || writes.isOut(weddingId)) {
               void queueReread(weddingId, fetcher);
               return false;
@@ -177,12 +148,6 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
             return true;
           },
           (err: unknown) => {
-            // The refetch was refused or failed. The value still on screen was
-            // fetched under an authorisation this request could not confirm, so
-            // it stops being shown: a demoted organiser must not keep reading
-            // it behind an error banner. Same generation guard — if a newer
-            // invalidation has landed, a newer load owns the entry and this one
-            // touches nothing.
             if (generationOf(weddingId) === startedAt) {
               entryFor(weddingId).setValue(null);
               stale.delete(weddingId);
@@ -191,8 +156,6 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
           },
         )
         .finally(() => {
-          // Only clear the slot if it is still OURS: an invalidation may
-          // already have replaced it with a newer load.
           if (inflight.get(weddingId) === load) inflight.delete(weddingId);
           sendReread(weddingId);
         });
@@ -219,14 +182,7 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
     },
     peek: (weddingId) => cache.get(weddingId)?.value() ?? null,
     invalidate(weddingId) {
-      // A mounted view is still rendering the last-known value, and pulling it
-      // out from under it for one round trip is the flicker this cache exists
-      // to avoid — so the signal is left alone and the wedding is marked
-      // `stale` instead, which `has` treats as a miss.
       stale.add(weddingId);
-      // A load already in flight was issued against pre-mutation state: the
-      // generation is bumped so it discards its result, and its slot dropped
-      // so the next load starts a new one rather than awaiting a doomed fetch.
       inflight.delete(weddingId);
       generation.set(weddingId, generationOf(weddingId) + 1);
     },
@@ -240,8 +196,6 @@ export function createRereadCache<T>(options: RereadCacheOptions): RereadCache<T
     },
     ensureLoaded,
     drop(weddingId) {
-      // The generation is bumped rather than deleted: a deleted one reads as
-      // 0, the value an old load captured, and that load would then cache.
       cache.get(weddingId)?.setValue(null);
       cache.delete(weddingId);
       inflight.delete(weddingId);
