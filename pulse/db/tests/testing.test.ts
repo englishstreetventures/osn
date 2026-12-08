@@ -54,6 +54,7 @@ describe("applySchema", () => {
       "pulse_account_purges",
       "pulse_close_friends",
       "pulse_deletion_jobs",
+      "pulse_enrollment_notices",
       "pulse_profile_accounts",
       "pulse_users",
       "pulse_web_sessions",

@@ -93,3 +93,31 @@ describe("osn-bridge does not follow a redirect from osn-api", () => {
     expect(spy.mock.calls[0]![1]?.redirect).toBe("manual");
   });
 });
+
+// A timed-out enrolment call must not land later: interrupting it aborts the
+// request it sent.
+describe("osn-bridge aborts an interrupted enrolment call", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each<readonly [string, () => Effect.Effect<unknown, unknown>]>([
+    ["notifyAppLeft", () => notifyAppLeft("acc_alice")],
+    ["notifyAppJoined", () => notifyAppJoined("acc_alice")],
+  ])("%s", async (_, call) => {
+    vi.stubEnv("OSN_API_URL", "https://osn.slow.test");
+    const signals: AbortSignal[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      const signal = init?.signal;
+      if (signal) signals.push(signal);
+      return new Promise<Response>((_resolve, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      );
+    });
+    const answer = await Effect.runPromise(call().pipe(Effect.timeoutOption("20 millis")));
+    expect(answer._tag).toBe("None");
+    expect(signals).toHaveLength(1);
+    expect(signals[0]!.aborted).toBe(true);
+  });
+});

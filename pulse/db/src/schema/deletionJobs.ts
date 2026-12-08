@@ -17,10 +17,7 @@ import { sqliteTable, text, integer, index } from "drizzle-orm/sqlite-core";
  *   3. After `hard_delete_at`, the sweeper purges the person's Pulse data
  *      and removes the deletion_jobs row.
  *
- * `enrollment_notify_done_at` records when osn-api confirmed the leave
- * (answered 2xx; it sets `app_enrollments.left_at`). NULL means it has not:
- * the retry sweep calls osn-api again for the row on every pass until it
- * does, or until the row is deleted.
+ * What osn-api is told about the leave lives in `pulse_enrollment_notices`.
  */
 export const pulseDeletionJobs = sqliteTable(
   "pulse_deletion_jobs",
@@ -33,8 +30,6 @@ export const pulseDeletionJobs = sqliteTable(
     softDeletedAt: integer("soft_deleted_at").notNull(),
     /** Unix seconds. softDeletedAt + 7 days. */
     hardDeleteAt: integer("hard_delete_at").notNull(),
-    /** Unix seconds. Set once, when osn-api confirms it set `app_enrollments.left_at`. */
-    enrollmentNotifyDoneAt: integer("enrollment_notify_done_at"),
     /** Why the leave was asked for; the leave route writes the default, "user_request". */
     reason: text("reason").notNull().default("user_request"),
   },

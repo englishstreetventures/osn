@@ -6,7 +6,7 @@ related:
   - "[[identity-model]]"
   - "[[arc-tokens]]"
   - "[[component-library]]"
-last-reviewed: 2026-11-17
+last-reviewed: 2026-12-08
 ---
 
 # Pulse Onboarding
@@ -77,7 +77,7 @@ ARC-protected with the **dedicated `graph:resolve-account` scope** (audience `os
 | Method | Path | Auth | Rate limit | Notes |
 |--------|------|------|------------|-------|
 | GET | `/me/onboarding` | Bearer (user access token) | 60 / min per IP, fail-closed | Returns `{ completedAt, interests, *_opt_in, *_perm }`. Sets `Cache-Control: private, max-age=30`. Defaults when no row exists. |
-| POST | `/me/onboarding/complete` | Bearer | 10 / 5 min per IP, fail-closed | Idempotent — re-reads the row after `onConflictDoNothing` so the response always matches durable state (closes the race-loser TOCTOU). Validates payload with Effect Schema (≤ 8 interests, closed-set categories + perm outcomes). |
+| POST | `/me/onboarding/complete` | Bearer | 10 / 5 min per IP, fail-closed | Idempotent — re-reads the row after `onConflictDoNothing` so the response always matches durable state (closes the race-loser TOCTOU). Validates payload with Effect Schema (≤ 8 interests, closed-set categories + perm outcomes). A first completion asks osn-api to open the account's Pulse enrolment ([[pulse#Enrolment notices]]). An account Pulse has erased (`pulse_account_purges`) stores nothing and gets 401. |
 
 **Privacy**: response shapes never carry accountId. Tested explicitly in `pulse/api/tests/routes/onboarding.test.ts`.
 

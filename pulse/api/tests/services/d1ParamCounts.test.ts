@@ -211,7 +211,9 @@ describe("accountExport.ts collectExport", () => {
       }).pipe(Effect.provide(layer)),
     );
 
-    const lines = await Effect.runPromise(collectExport(profileIds).pipe(Effect.provide(layer)));
+    const lines = await Effect.runPromise(
+      collectExport("acc_export", profileIds).pipe(Effect.provide(layer)),
+    );
 
     expect(lines.filter((l) => l.section === "pulse.events_hosted")).toHaveLength(1);
     for (const needle of ['from "event_rsvps"', 'from "events"', 'from "pulse_close_friends"']) {

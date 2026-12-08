@@ -1,6 +1,12 @@
 import { it, expect } from "@effect/vitest";
-import { pulseAccountOnboarding } from "@pulse/db/schema";
+import {
+  pulseAccountOnboarding,
+  pulseAccountPurges,
+  pulseDeletionJobs,
+  pulseEnrollmentNotices,
+} from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
+import { eq } from "drizzle-orm";
 import { Effect } from "effect";
 import { vi, beforeEach, describe } from "vitest";
 
@@ -25,6 +31,7 @@ vi.mock("../../src/services/graphBridge", () => ({
 
 vi.mock("../../src/lib/osn-bridge", () => ({
   notifyAppJoined: vi.fn(() => Effect.succeed({ enrolled: true } as const)),
+  notifyAppLeft: vi.fn(() => Effect.succeed({ closed: true } as const)),
 }));
 
 import * as osnBridge from "../../src/lib/osn-bridge";
@@ -34,7 +41,58 @@ beforeEach(() => {
   vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_alice"));
   vi.mocked(osnBridge.notifyAppJoined).mockClear();
   vi.mocked(osnBridge.notifyAppJoined).mockReturnValue(Effect.succeed({ enrolled: true } as const));
+  vi.mocked(osnBridge.notifyAppLeft).mockClear();
+  vi.mocked(osnBridge.notifyAppLeft).mockReturnValue(Effect.succeed({ closed: true } as const));
 });
+
+const noticeOf = (accountId: string) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const rows = yield* Effect.promise(() =>
+      db
+        .select({
+          state: pulseEnrollmentNotices.state,
+          requestedAt: pulseEnrollmentNotices.requestedAt,
+          sentAt: pulseEnrollmentNotices.sentAt,
+        })
+        .from(pulseEnrollmentNotices)
+        .where(eq(pulseEnrollmentNotices.accountId, accountId)),
+    );
+    return rows[0];
+  });
+
+const NO_PREFERENCES = {
+  interests: [],
+  notificationsOptIn: false,
+  eventRemindersOptIn: false,
+  notificationsPerm: "prompt",
+  locationPerm: "prompt",
+} as const;
+
+/**
+ * Onboarding sends its ask in the background, so a send from an earlier case
+ * can still be running: each case below uses its own account and waits for the
+ * call made for it. osn-api answers that call with `answer`.
+ */
+const joinSentFor = (accountId: string, answer: ReturnType<typeof osnBridge.notifyAppJoined>) => {
+  const called = Promise.withResolvers<void>();
+  vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed(accountId));
+  vi.mocked(osnBridge.notifyAppJoined).mockImplementation((id) => {
+    if (id !== accountId) return Effect.succeed({ enrolled: true });
+    called.resolve();
+    return answer;
+  });
+  return Effect.promise(() => called.promise);
+};
+const leaveSentFor = (accountId: string) => {
+  const called = Promise.withResolvers<void>();
+  vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed(accountId));
+  vi.mocked(osnBridge.notifyAppLeft).mockImplementation((id) => {
+    if (id === accountId) called.resolve();
+    return Effect.succeed({ closed: true });
+  });
+  return Effect.promise(() => called.promise);
+};
 
 // ---------------------------------------------------------------------------
 // resolveAccountId
@@ -120,27 +178,104 @@ describe("getOnboardingStatus", () => {
 // ---------------------------------------------------------------------------
 
 describe("completeOnboarding", () => {
-  it.effect("signals osn-api that the account joined Pulse on first completion only", () =>
+  // The join is asked in the batch that stores the completion and sent at
+  // once; the answer to that send does not settle it, so the sweep sends it
+  // again later.
+  it.effect("a first completion asks the join, sends it at once and leaves it for the sweep", () =>
     Effect.gen(function* () {
-      yield* completeOnboarding("usr_alice", {
-        interests: [],
-        notificationsOptIn: false,
-        eventRemindersOptIn: false,
-        notificationsPerm: "prompt",
-        locationPerm: "prompt",
-      });
-      expect(vi.mocked(osnBridge.notifyAppJoined)).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(osnBridge.notifyAppJoined)).toHaveBeenCalledWith("acc_alice");
+      const sent = joinSentFor("acc_first_join", Effect.succeed({ enrolled: true }));
+      yield* completeOnboarding("usr_first_join", NO_PREFERENCES);
 
-      // The idempotent repeat returns before the join line — no second signal.
-      yield* completeOnboarding("usr_alice", {
-        interests: ["food"],
-        notificationsOptIn: true,
-        eventRemindersOptIn: true,
-        notificationsPerm: "granted",
-        locationPerm: "granted",
+      yield* sent;
+      expect(yield* noticeOf("acc_first_join")).toMatchObject({
+        state: "joined",
+        sentAt: null,
       });
-      expect(vi.mocked(osnBridge.notifyAppJoined)).toHaveBeenCalledTimes(1);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  // An account Pulse has erased stays erased: a completion that resolved it
+  // before the erasure ran stores nothing and asks nothing.
+  it.effect("a completion for an erased account stores nothing and asks no join", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_erased"));
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseAccountPurges)
+          .values({ accountId: "acc_erased", processedAt: 1_000, profileCount: 1 }),
+      );
+
+      const error = yield* Effect.flip(completeOnboarding("usr_erased", NO_PREFERENCES));
+
+      expect(error._tag).toBe("ProfileNotFoundError");
+      expect(yield* noticeOf("acc_erased")).toBeUndefined();
+      expect(
+        yield* Effect.promise(() =>
+          db
+            .select()
+            .from(pulseAccountOnboarding)
+            .where(eq(pulseAccountOnboarding.accountId, "acc_erased")),
+        ),
+      ).toEqual([]);
+      expect(vi.mocked(osnBridge.notifyAppJoined)).not.toHaveBeenCalledWith("acc_erased");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  // A completion for an account that already has its onboarding row returns
+  // what is stored and asks nothing: it must not undo a leave asked since.
+  it.effect("a repeat completion writes no ask and sends nothing", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_repeat"));
+      yield* Effect.promise(() =>
+        db.insert(pulseAccountOnboarding).values({ accountId: "acc_repeat", interests: "[]" }),
+      );
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseEnrollmentNotices)
+          .values({ accountId: "acc_repeat", state: "left", requestedAt: 1_000, sentAt: null }),
+      );
+
+      yield* completeOnboarding("usr_repeat", NO_PREFERENCES);
+
+      expect(yield* noticeOf("acc_repeat")).toEqual({
+        state: "left",
+        requestedAt: 1_000,
+        sentAt: null,
+      });
+      expect(vi.mocked(osnBridge.notifyAppJoined)).not.toHaveBeenCalledWith("acc_repeat");
+      expect(vi.mocked(osnBridge.notifyAppLeft)).not.toHaveBeenCalledWith("acc_repeat");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  // Completing onboarding does not cancel a leave pending for the account, so
+  // it must not replace the leave's ask with a join.
+  it.effect("a first completion while the account has a pending leave asks no join", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db.insert(pulseDeletionJobs).values({
+          profileId: "usr_leaving_other",
+          accountId: "acc_leaving",
+          softDeletedAt: 1_000,
+          hardDeleteAt: 2_000_000_000,
+          reason: "user_request",
+        }),
+      );
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseEnrollmentNotices)
+          .values({ accountId: "acc_leaving", state: "left", requestedAt: 1_000, sentAt: null }),
+      );
+
+      // The send carries the ask the row still holds: the pending leave.
+      const sent = leaveSentFor("acc_leaving");
+      yield* completeOnboarding("usr_leaving", NO_PREFERENCES);
+
+      yield* sent;
+      expect(yield* noticeOf("acc_leaving")).toMatchObject({ state: "left", requestedAt: 1_000 });
+      expect(vi.mocked(osnBridge.notifyAppJoined)).not.toHaveBeenCalledWith("acc_leaving");
     }).pipe(Effect.provide(createTestLayer())),
   );
 
