@@ -94,7 +94,8 @@ describe("purgeUnlessStopped", () => {
   it("reads a bound bucket on a local run too", async () => {
     const bucket = memoryDeletionRecordBucket();
     await bucket.put(SWEEP_STOP_KEY, "restore");
-    const { ran } = await runStop({ bucket, deployed: false, nowMs: Date.now() });
+    const { ran, logs } = await runStop({ bucket, deployed: false, nowMs: Date.now() });
     expect(ran).toBe(0);
+    expect(logs).toEqual([{ level: "Warn", message: [STOPPED, { age_days: 0 }] }]);
   });
 });
