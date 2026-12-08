@@ -24,6 +24,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
   CLOUDFLARE_EMAIL_API_TOKEN: "the same Cloudflare Email Service fallback",
   NODE_ENV: "read only by src/local.ts, the Bun dev server",
   OSN_ACCESS_TOKEN_TTL: "defaults to 300 seconds (build-deps.ts); production sets none either",
+  OSN_BILLING_FORGET_MAX_PASSES:
+    "dev is on Workers Free: unset, the cron makes one pass of the billing forget queue (services/organisation-billing.ts), inside the 50 D1 queries one cron run may make",
   OSN_CHANGE_NOTICE_SECRET:
     "neither operator run (change notice, display names) runs on dev: unset, both routes answer 501 (routes/change-notices.ts, routes/display-name-sweep.ts)",
   OSN_DELETION_REPLAY_SECRET:

@@ -30,7 +30,8 @@ import { runExpiredAuthCodeSweep } from "./services/auth/oidc";
 import { rotatedSweepMaxChunks, runRotatedSessionSweep } from "./services/auth/tokens";
 import { deletionAppsConfig, type DeletionAppsConfig } from "./services/deletion-apps";
 import {
-  drainOrganisationBilling,
+  billingForgetMaxPasses,
+  drainOrganisationBillingQueue,
   organisationBillingConfig,
   type OrganisationBillingBinding,
 } from "./services/organisation-billing";
@@ -138,6 +139,10 @@ export interface Env {
   // erases. Unset: 4, inside Workers Free's 50 queries a cron run. Production
   // sets 50.
   OSN_DELETION_FANOUT_MAX_JOBS?: string;
+  // Passes of the billing forget queue one cron run makes, 8 forgets each,
+  // while each pass is full and the billing Worker takes its calls. Unset: 1,
+  // inside Workers Free's 50 queries a cron run. Production sets 3.
+  OSN_BILLING_FORGET_MAX_PASSES?: string;
   // cire's OIDC client id. Every cire organiser-session revoke needs it: it
   // finds the account's profiles that signed in to cire by their consent to
   // this client.
@@ -518,9 +523,10 @@ export const handler: OsnWorkerHandler = {
       instanceName: INSTANCE_NAME,
     };
     // Then the billing forget of every organisation a deletion queued, the
-    // hard delete's just now among them: a pass of the queue, after the hard
-    // delete in the same chain, waiting on the same stop.
+    // hard delete's just now among them: up to the tier's passes of the
+    // queue, after the hard delete in the same chain, waiting on the same stop.
     const billing = organisationBillingConfig(env, env.BILLING ?? null);
+    const billingPasses = billingForgetMaxPasses(env.OSN_BILLING_FORGET_MAX_PASSES);
     ctx.waitUntil(
       stopped.then((stop) =>
         stop
@@ -530,7 +536,18 @@ export const handler: OsnWorkerHandler = {
                 Effect.catch((err) =>
                   Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
                 ),
-                Effect.andThen(drainOrganisationBilling(billing)),
+                Effect.andThen(
+                  Effect.gen(function* () {
+                    if (billingPasses === "invalid") {
+                      yield* Effect.logWarning(
+                        "OSN_BILLING_FORGET_MAX_PASSES is not a whole number from 1 to 3; draining one pass",
+                      );
+                    }
+                    return yield* drainOrganisationBillingQueue(billing, {
+                      maxPasses: billingPasses === "invalid" ? 1 : billingPasses,
+                    });
+                  }),
+                ),
                 Effect.provide(hardDeleteLayer),
               ),
             ),

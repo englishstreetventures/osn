@@ -327,6 +327,7 @@ export function musubiProductionApis(input: {
         CIRE_OIDC_CLIENT_ID: "cid_cire",
         ...deletionAppVars(hosts),
         OSN_DELETION_FANOUT_MAX_JOBS: "50",
+        OSN_BILLING_FORGET_MAX_PASSES: "3",
       },
       bindings: {
         DB: { kind: "d1" },

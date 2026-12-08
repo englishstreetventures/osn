@@ -739,7 +739,8 @@ export const organisationBillingForgets = sqliteTable(
     /** Unix seconds: the last call that did not answer `ok: true`. NULL until one fails. */
     failedAt: integer("failed_at"),
   },
-  // The drain's order: never-failed rows first, then the least recently failed.
+  // The drain's read, two ranges: never-failed rows by `queued_at`, and failed
+  // rows by `failed_at`.
   (t) => [index("organisation_billing_forgets_order_idx").on(t.failedAt, t.queuedAt)],
 );
 

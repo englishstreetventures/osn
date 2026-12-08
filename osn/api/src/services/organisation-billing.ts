@@ -31,7 +31,7 @@
 import { organisationBillingForgets, organisations } from "@osn/db/schema";
 import { Db, type DbService } from "@osn/db/service";
 import { commitBatch } from "@shared/db-utils";
-import { and, asc, eq, notExists, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, notExists, sql, type SQL } from "drizzle-orm";
 import { Duration, Effect, Schema } from "effect";
 
 import { bound } from "../lib/bound";
@@ -72,10 +72,38 @@ const FORGET_TIMEOUT_MS = 10_000;
 
 /**
  * Most rows one pass sends. Each call is one of the 32 Worker invocations a
- * request may make over service bindings, and the cron's fan-out already
- * makes some; the D1 cost is one read and one batch whatever the count.
+ * request may make over service bindings; the D1 cost is one read and one
+ * batch whatever the count.
  */
 export const FORGETS_PER_PASS = 8;
+
+/**
+ * Of a pass's rows, how many are kept for rows that have failed before, so a
+ * queue full of new rows never starves a retry. Slots no failed row needs go
+ * to never-failed rows.
+ */
+export const FAILED_SLOTS = 2;
+
+/**
+ * Most passes one cron run makes, whatever `OSN_BILLING_FORGET_MAX_PASSES`
+ * says: 3 passes send at most 24 calls, inside the 32 service-binding calls
+ * one invocation may make.
+ */
+const MAX_PASSES_CEILING = 3;
+
+/**
+ * The cron's pass cap from `OSN_BILLING_FORGET_MAX_PASSES`: 1 when unset,
+ * `"invalid"` (and the caller uses 1) when not a whole number from 1 to
+ * {@link MAX_PASSES_CEILING}. One pass is 2 D1 queries, which is what Workers
+ * Free's 50 a cron run leaves room for (`wiki/shared/free-tier-limits.md`).
+ */
+export const billingForgetMaxPasses = (raw: string | undefined): number | "invalid" => {
+  if (raw === undefined || raw.trim() === "") return 1;
+  const parsed = Number(raw);
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_PASSES_CEILING
+    ? parsed
+    : "invalid";
+};
 
 /** Calls in flight at once. */
 const CONCURRENCY = 4;
@@ -265,8 +293,9 @@ const forgetOne = (
 
 /**
  * One pass over the queue: up to {@link FORGETS_PER_PASS} rows whose
- * organisation no longer exists (`only`: that organisation's row alone),
- * never-failed first, then the least recently failed. Calls `forget` for each,
+ * organisation no longer exists (`only`: that organisation's row alone), the
+ * least recently queued of those that never failed and, in up to
+ * {@link FAILED_SLOTS} slots, the least recently failed. Calls `forget` for each,
  * {@link CONCURRENCY} at once, then in one batch deletes the rows the Worker
  * answered `ok: true` for and stamps `failed_at` on the rest, each only while
  * its `queued_at` is still the one read: a row queued again during the calls
@@ -282,12 +311,15 @@ export const drainOrganisationBilling = (
     const { db } = yield* Db;
     const nowSec = options.nowSec ?? Math.floor(Date.now() / 1_000);
     const q = organisationBillingForgets;
-    const rows = yield* Effect.tryPromise(() =>
+    // One statement, two ranges of `organisation_billing_forgets_order_idx`:
+    // never-failed rows by `queued_at`, and failed rows by `failed_at`.
+    const waiting = (failed: boolean, limit: number, alias: string) =>
       db
-        .select({ orgId: q.organisationId, queuedAt: q.queuedAt })
+        .select({ orgId: q.organisationId, queuedAt: q.queuedAt, failedAt: q.failedAt })
         .from(q)
         .where(
           and(
+            failed ? isNotNull(q.failedAt) : isNull(q.failedAt),
             options.only === undefined ? undefined : eq(q.organisationId, options.only),
             notExists(
               db
@@ -297,10 +329,25 @@ export const drainOrganisationBilling = (
             ),
           ),
         )
-        // SQLite sorts NULL first: never-failed rows, then the least recently failed.
         .orderBy(asc(q.failedAt), asc(q.queuedAt))
-        .limit(FORGETS_PER_PASS),
+        .limit(limit)
+        .as(alias);
+    const read = yield* Effect.tryPromise(() =>
+      db
+        .select()
+        .from(waiting(false, FORGETS_PER_PASS, "never_failed"))
+        .unionAll(db.select().from(waiting(true, FAILED_SLOTS, "failed"))),
     );
+    const failedBefore = read
+      .filter((row) => row.failedAt !== null)
+      .toSorted((a, b) => a.failedAt! - b.failedAt! || a.queuedAt - b.queuedAt);
+    const rows: Queued[] = [
+      ...read
+        .filter((row) => row.failedAt === null)
+        .toSorted((a, b) => a.queuedAt - b.queuedAt)
+        .slice(0, FORGETS_PER_PASS - failedBefore.length),
+      ...failedBefore,
+    ].map((row) => ({ orgId: row.orgId, queuedAt: row.queuedAt }));
     if (rows.length === 0) return NOTHING;
 
     const { binding, issuerOrigin } = config;
@@ -344,3 +391,35 @@ export const drainOrganisationBilling = (
     ),
     Effect.withSpan("org.billing.drain"),
   );
+
+/** What the cron's passes did, and how many it made. */
+export interface QueueDrainResult extends DrainResult {
+  readonly passes: number;
+}
+
+/**
+ * The cron's drain: passes of {@link drainOrganisationBilling}, another while
+ * the last sent a full {@link FORGETS_PER_PASS} and the Worker answered
+ * `ok: true` for at least one, up to `maxPasses` (the tier's
+ * {@link billingForgetMaxPasses}). A pass that was not full found the queue
+ * empty behind it; one that cleared nothing means the Worker is not taking
+ * calls, and the rest wait for the next run. Never fails.
+ */
+export const drainOrganisationBillingQueue = (
+  config: OrganisationBillingConfig,
+  options: { readonly maxPasses: number; readonly nowSec?: number },
+): Effect.Effect<QueueDrainResult, never, Db> =>
+  Effect.gen(function* () {
+    let total: QueueDrainResult = { ...NOTHING, passes: 0 };
+    while (total.passes < options.maxPasses) {
+      const pass = yield* drainOrganisationBilling(config, { nowSec: options.nowSec });
+      total = {
+        called: total.called + pass.called,
+        cleared: total.cleared + pass.cleared,
+        kept: total.kept + pass.kept,
+        passes: total.passes + 1,
+      };
+      if (pass.called < FORGETS_PER_PASS || pass.cleared === 0) break;
+    }
+    return total;
+  });

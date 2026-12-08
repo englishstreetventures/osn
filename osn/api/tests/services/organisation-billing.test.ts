@@ -5,8 +5,11 @@ import { Effect, Layer, Logger, Tracer } from "effect";
 
 import { runHardDeleteSweep } from "../../src/services/account-erasure";
 import {
+  billingForgetMaxPasses,
   billingRef,
   drainOrganisationBilling,
+  drainOrganisationBillingQueue,
+  FAILED_SLOTS,
   FORGETS_PER_PASS,
   NO_ORGANISATION_BILLING,
   organisationBillingConfig,
@@ -380,32 +383,101 @@ describe("drainOrganisationBilling", () => {
   });
 
   it.effect(
-    `sends at most ${FORGETS_PER_PASS} rows a pass, a failed row after every never-failed one`,
+    `sends at most ${FORGETS_PER_PASS} rows a pass, ${FAILED_SLOTS} of them kept for rows that failed`,
     () => {
       const { layer, sqlite } = createTestLayerWithSqlite();
-      // Two rows failed before, queued first; nine never failed.
+      // Three rows failed before, queued first; twenty never failed.
       queue(sqlite, "org_failed_a", NOW - 900, NOW - 600);
       queue(sqlite, "org_failed_b", NOW - 900, NOW - 300);
-      const fresh = Array.from({ length: 9 }, (_, i) => `org_fresh_${i}`);
+      queue(sqlite, "org_failed_c", NOW - 900, NOW - 100);
+      const fresh = Array.from({ length: 20 }, (_, i) => `org_fresh_${String(i).padStart(2, "0")}`);
       fresh.forEach((id, i) => queue(sqlite, id, NOW - 500 + i));
       const billing = worker([]);
       return Effect.gen(function* () {
         const first = yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
         expect(first.called).toBe(FORGETS_PER_PASS);
-        expect(billing.calls.toSorted()).toEqual(fresh.slice(0, 8).map(ref).toSorted());
-
-        billing.calls.length = 0;
-        yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
-        // The last never-failed row, then the failed ones, least recently failed first.
-        expect(billing.calls).toEqual([
-          ref("org_fresh_8"),
-          ref("org_failed_a"),
-          ref("org_failed_b"),
-        ]);
-        expect(queued(sqlite)).toEqual([]);
+        // The oldest never-failed rows, and the least recently failed ones,
+        // though the queue holds more never-failed rows than a pass sends.
+        expect(billing.calls.toSorted()).toEqual(
+          [...fresh.slice(0, FORGETS_PER_PASS - FAILED_SLOTS), "org_failed_a", "org_failed_b"]
+            .map(ref)
+            .toSorted(),
+        );
+        expect(queued(sqlite).map((row) => row.id)).toContain("org_failed_c");
       }).pipe(Effect.provide(layer));
     },
   );
+
+  it.effect("gives the slots no failed row needs to never-failed rows", () => {
+    const { layer, sqlite } = createTestLayerWithSqlite();
+    const fresh = Array.from({ length: 9 }, (_, i) => `org_fresh_${i}`);
+    fresh.forEach((id, i) => queue(sqlite, id, NOW - 500 + i));
+    const billing = worker([]);
+    return Effect.gen(function* () {
+      yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+      expect(billing.calls.toSorted()).toEqual(
+        fresh.slice(0, FORGETS_PER_PASS).map(ref).toSorted(),
+      );
+      expect(queued(sqlite)).toEqual([{ id: "org_fresh_8", failedAt: null }]);
+    }).pipe(Effect.provide(layer));
+  });
+
+  describe("drainOrganisationBillingQueue, the cron's passes", () => {
+    /** `count` never-failed rows, queued in order. */
+    function queueMany(count: number) {
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      for (let i = 0; i < count; i++) {
+        queue(sqlite, `org_${String(i).padStart(3, "0")}`, NOW - 1_000 + i);
+      }
+      return { layer, sqlite };
+    }
+
+    const cases = [
+      ["repeats a full pass that cleared a row, up to the cap", 30, 3, undefined, 3, 24, 6],
+      ["sends one pass with a cap of one", 30, 1, undefined, 1, 8, 22],
+      ["stops after a pass that was not full", 10, 3, undefined, 2, 10, 0],
+      [
+        "stops after a full pass that cleared nothing",
+        20,
+        3,
+        { ok: false, error: "unavailable" },
+        1,
+        8,
+        20,
+      ],
+    ] as const;
+
+    for (const [label, rows, maxPasses, answer, passes, called, left] of cases) {
+      it.effect(label, () => {
+        const { layer, sqlite } = queueMany(rows);
+        const billing = worker([], () => answer);
+        return Effect.gen(function* () {
+          const result = yield* drainOrganisationBillingQueue(configFor(billing.binding), {
+            maxPasses,
+            nowSec: NOW,
+          });
+          expect(result.passes).toBe(passes);
+          expect(result.called).toBe(called);
+          expect(billing.calls).toHaveLength(called);
+          expect(new Set(billing.calls).size).toBe(called);
+          expect(queued(sqlite)).toHaveLength(left);
+        }).pipe(Effect.provide(layer));
+      });
+    }
+
+    it.each([
+      [undefined, 1],
+      ["", 1],
+      ["1", 1],
+      ["3", 3],
+      ["0", "invalid"],
+      ["4", "invalid"],
+      ["1.5", "invalid"],
+      ["abc", "invalid"],
+    ] as const)("reads OSN_BILLING_FORGET_MAX_PASSES %j as %j", (raw, expected) => {
+      expect(billingForgetMaxPasses(raw)).toBe(expected);
+    });
+  });
 
   it.effect("logs and traces no organisation id and no reference", () => {
     const { layer, sqlite } = seeded();

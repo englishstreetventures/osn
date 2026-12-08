@@ -69,6 +69,8 @@ const PRODUCTION_ONLY: Readonly<Record<string, string>> = {
     "dev is on Workers Free: unset, the sweep keeps its default of 10 chunks, inside the 50 D1 queries one cron run may make",
   OSN_DELETION_FANOUT_MAX_JOBS:
     "dev is on Workers Free: unset, the deletion sweeps keep their default of 4 jobs a run, inside the 50 D1 queries one cron run may make",
+  OSN_BILLING_FORGET_MAX_PASSES:
+    "dev is on Workers Free: unset, the cron makes one pass of the billing forget queue, inside the 50 D1 queries one cron run may make",
 };
 
 let dev: Evaluation;

@@ -325,6 +325,33 @@ describe("the cron's billing forget, on D1", () => {
     expect([...billing.holding]).toEqual([ref("org_live")]);
   });
 
+  it.each([
+    [undefined, 8],
+    ["3", 20],
+    ["9", 8],
+  ] as const)(
+    "with OSN_BILLING_FORGET_MAX_PASSES %s, sends %i of 20 queued forgets a run",
+    async (setting, sent) => {
+      const insert = d1.prepare(
+        "INSERT INTO organisation_billing_forgets (organisation_id, queued_at) VALUES (?1, ?2)",
+      );
+      await d1.batch(
+        Array.from({ length: 20 }, (_, i) => insert.bind(`org_q${String(i).padStart(2, "0")}`, i)),
+      );
+      const billing = billingWorker([]);
+
+      await runCron({
+        BILLING: billing.binding,
+        OSN_ISSUER_URL: ISSUER,
+        ...(setting === undefined ? {} : { OSN_BILLING_FORGET_MAX_PASSES: setting }),
+      });
+
+      expect(billing.calls).toHaveLength(sent);
+      expect(new Set(billing.calls).size).toBe(sent);
+      expect(await queuedNow()).toHaveLength(20 - sent);
+    },
+  );
+
   it("sends nothing while the stop object is in the bucket, and every queued forget once it is gone", async () => {
     const bucket = (await mf!.getR2Bucket("DELETION_RECORDS")) as unknown as R2Bucket;
     await dueAccount("stopped", true);

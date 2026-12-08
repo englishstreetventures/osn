@@ -328,8 +328,9 @@ describe("drainOrganisationBilling", () => {
         cleared: FORGETS_PER_PASS / 2,
         kept: FORGETS_PER_PASS / 2,
       });
-      // The read binds the cap; the delete binds the list; the stamp binds the time and the list.
-      expect(paramCounts(captured, '"queued_at" from "organisation_billing_forgets"')).toEqual([1]);
+      // The read, one statement, binds its two limits; the delete binds the
+      // list; the stamp binds the time and the list.
+      expect(paramCounts(captured, "union all")).toEqual([2]);
       expect(paramCounts(captured, 'delete from "organisation_billing_forgets"')).toEqual([1]);
       expect(paramCounts(captured, 'update "organisation_billing_forgets"')).toEqual([2]);
     }).pipe(Effect.provide(layer));
