@@ -137,6 +137,18 @@ describe("secret inventory", () => {
     }
   });
 
+  test("a release refuses cire-api while a replay's secret is left on it, which no tier needs", () => {
+    const name = "CIRE_DELETION_REPLAY_SECRET";
+    expect(tierSecrets("cire-api", "production").forbidden).toContain(name);
+    for (const tier of TIERS) {
+      const row = tierSecrets("cire-api", tier);
+      expect({ tier, needed: row.secrets.includes(name) || row.optional.includes(name) }).toEqual({
+        tier,
+        needed: false,
+      });
+    }
+  });
+
   test("dev forbids the local mail emulator's address, which a deployed Worker refuses", () => {
     for (const worker of ["osn-api", "cire-api"] as const) {
       expect(tierSecrets(worker, "dev").forbidden).toContain("RESEND_API_URL");

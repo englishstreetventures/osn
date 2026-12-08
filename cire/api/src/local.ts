@@ -1,4 +1,5 @@
-import { memoryDeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { r2DeletionRecordStore } from "@shared/db-utils/deletion-records";
+import { memoryDeletionRecordBucket } from "@shared/db-utils/deletion-replay";
 import { makeResendEmailLive } from "@shared/email";
 import { Effect } from "effect";
 
@@ -89,12 +90,15 @@ const issuerBase = process.env.OSN_ISSUER_URL?.replace(/\/+$/, "");
 const oidcJwksUrl =
   process.env.OSN_JWKS_URL ?? (issuerBase ? `${issuerBase}/.well-known/jwks.json` : undefined);
 
+const deletionRecordBucket = memoryDeletionRecordBucket();
+
 const appOptions: Parameters<typeof createApp>[1] = {
   ...siteOriginOptions(origins),
   allowedOrigins: origins,
   r2,
   assets,
-  deletionRecords: memoryDeletionRecordStore(),
+  deletionRecords: r2DeletionRecordStore(deletionRecordBucket),
+  deletionRecordBucket,
   ownerNoticeMarkers: memoryOwnerNoticeMarkers(
     process.env.CIRE_OWNER_NOTICE_MARK_SECRET || LOCAL_OWNER_NOTICE_MARK_SECRET,
   ),
@@ -113,6 +117,7 @@ const appOptions: Parameters<typeof createApp>[1] = {
   ),
   internalRevokeSecret: process.env.CIRE_INTERNAL_REVOKE_SECRET ?? null,
   operatorErasureSecret: process.env.CIRE_OPERATOR_ERASURE_SECRET ?? null,
+  deletionReplaySecret: process.env.CIRE_DELETION_REPLAY_SECRET,
   osnArcKidSecret: process.env.OSN_ARC_KID_SECRET,
   stripe,
   stripeConnectOAuth: stripeOAuth.oauth,

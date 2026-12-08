@@ -16,6 +16,8 @@ const UNSET_ON_DEV: Readonly<Record<string, string>> = {
     "read only by src/local.ts, the Bun dev server, for a loopback billing stand-in; the inventory forbids it on both tiers",
   CIRE_DEV_OWNER_PROFILE_ID:
     "read only by src/local.ts, the Bun dev server; on dev the stack seeds the owner seat from it instead",
+  CIRE_DELETION_REPLAY_SECRET:
+    "unset, the replay of the deletion records answers 501 (routes/internal-deletion-replay.ts); production holds it only for a run, and a release refuses while it is there",
   CIRE_E2E_CLIENT_ADDRESS:
     "read only by src/local.ts, the Bun dev server, which keeps a request's client address for the E2E suite",
   CIRE_E2E_ORGANISER:
