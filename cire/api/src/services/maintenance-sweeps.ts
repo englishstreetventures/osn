@@ -427,7 +427,8 @@ export const maintenanceSweeps = {
    * {@link MAX_PURGES_PER_RUN} a run, oldest first, skipping any {@link purgeHeld}
    * or {@link replayHeld} holds so a held wedding never blocks the rest of the
    * queue. While any due wedding is held after a restore, the run logs
-   * `wedding purge held after a restore` with the count.
+   * `wedding purge held after a restore` with the count of due weddings a
+   * replay hold keeps, those money also holds included.
    *
    * Per wedding, ONE batch: the R2 keys its rows name, then the guarded
    * delete. A D1 batch is one transaction, so the keys read are exactly the
@@ -464,6 +465,7 @@ export const maintenanceSweeps = {
                 due: count(),
                 held: sql<number>`coalesce(sum(CASE WHEN ${heldHere} THEN 1 ELSE 0 END), 0)`,
                 replayHeld: sql<number>`coalesce(sum(CASE WHEN ${replayHeldHere} AND NOT ${heldHere} THEN 1 ELSE 0 END), 0)`,
+                replayHeldAll: sql<number>`coalesce(sum(CASE WHEN ${replayHeldHere} THEN 1 ELSE 0 END), 0)`,
               })
               .from(weddings)
               .where(pastWindow),
@@ -480,7 +482,12 @@ export const maintenanceSweeps = {
               .limit(MAX_PURGES_PER_RUN),
           ]);
           return [
-            totalsRead as readonly { due: number; held: number; replayHeld: number }[],
+            totalsRead as readonly {
+              due: number;
+              held: number;
+              replayHeld: number;
+              replayHeldAll: number;
+            }[],
             candidatesRead as readonly { id: string; deletedBy: string | null }[],
           ] as const;
         },
@@ -491,8 +498,9 @@ export const maintenanceSweeps = {
       let held = Number(totals?.held ?? 0);
       const restoreHeld = Number(totals?.replayHeld ?? 0);
       const unheld = due - held - restoreHeld;
-      if (restoreHeld > 0) {
-        yield* Effect.logWarning("wedding purge held after a restore", { held: restoreHeld });
+      const replayHolds = Number(totals?.replayHeldAll ?? 0);
+      if (replayHolds > 0) {
+        yield* Effect.logWarning("wedding purge held after a restore", { held: replayHolds });
       }
       if (unheld > MAX_PURGES_PER_RUN) {
         yield* Effect.logInfo("wedding purge hit its per-run cap", {

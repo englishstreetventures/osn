@@ -40,6 +40,7 @@ import {
   weddingEntitlements,
   weddingHosts,
   weddingInviteCustomisations,
+  weddingReplayHolds,
   weddings,
   platformRefunds,
   weddingUpgradePurchases,
@@ -81,6 +82,12 @@ import {
   headRevision,
 } from "../../src/services/changes";
 import { type AccountLinkGate, claimService } from "../../src/services/claim";
+import {
+  holdWedding,
+  placeWeddingHolds,
+  readWeddingHolds,
+  releaseWeddingHolds,
+} from "../../src/services/deletion-replay-holds";
 import {
   ClaimInvalid,
   createDirectoryService,
@@ -5185,17 +5192,61 @@ describe("cire/api over real D1 (Miniflare)", () => {
   );
 
   it(
-    "purges a past-window wedding on D1: the real key reads, the cascade, and the R2 reap",
+    "purges a past-window wedding on D1: the real key reads, the cascade, the R2 reap, and the replay holds' writes",
     async () => {
       const gone = "wed_d1_gone";
       const live = "wed_d1_live";
-      const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+      const dayMs = 24 * 60 * 60 * 1000;
+      const eightDaysAgo = new Date(Date.now() - 8 * dayMs);
       for (const statement of [
         ...fullWeddingStatements(gone, { deletedAt: eightDaysAgo }),
         ...fullWeddingStatements(live),
       ]) {
         await db.run(statement);
       }
+
+      const held = "wed_d1_held";
+      await db.insert(weddings).values({
+        id: held,
+        slug: held,
+        displayName: held,
+        createdAt: eightDaysAgo,
+        updatedAt: eightDaysAgo,
+        deletedAt: eightDaysAgo,
+      });
+      await db.insert(weddingHosts).values(ownerSeat(held, "usr_d1_held", eightDaysAgo));
+      const sinceMs = Date.now() - 6 * dayMs;
+      expect(await run(placeWeddingHolds(sinceMs, Date.now() - 5 * dayMs, false))).toBe(2);
+      const holdRow = async (weddingId: string) =>
+        (
+          await db
+            .select({
+              key: weddingReplayHolds.key,
+              deletedAt: weddingReplayHolds.deletedAt,
+              releasedAt: weddingReplayHolds.releasedAt,
+            })
+            .from(weddingReplayHolds)
+            .where(eq(weddingReplayHolds.weddingId, weddingId))
+        )[0];
+      const bystander = await holdRow(held);
+      expect(bystander!.key).toMatch(/^[0-9a-f]{32}$/);
+
+      const nineDaysAgo = new Date(Date.now() - 9 * dayMs);
+      await db.update(weddings).set({ deletedAt: nineDaysAgo }).where(eq(weddings.id, gone));
+      expect(await run(holdWedding(gone, sinceMs))).toBe(1);
+      const moved = await holdRow(gone);
+      expect(moved!.deletedAt.getTime()).toBe(Math.floor(nineDaysAgo.getTime() / 1000) * 1000);
+      const subjects = async () =>
+        (await run(readWeddingHolds(Date.now())))
+          .map((entry) => `${entry.subject}:${entry.reason}`)
+          .toSorted();
+      expect(await subjects()).toEqual([`${gone}:window_passed`, `${held}:window_passed`]);
+
+      expect(await run(releaseWeddingHolds([moved!.key]))).toBe(1);
+      expect(await subjects()).toEqual([`${held}:window_passed`]);
+      expect(await run(holdWedding(gone, sinceMs))).toBe(0);
+      expect((await holdRow(gone))!.releasedAt).not.toBeNull();
+      expect(await holdRow(held)).toEqual(bystander);
       const reaped: string[] = [];
       const bucket = { delete: (keys: string | string[]) => void reaped.push(...[keys].flat()) };
       await db.run(
@@ -5217,7 +5268,10 @@ describe("cire/api over real D1 (Miniflare)", () => {
       );
       expect(result.purged).toBe(1);
       expect(result.errors).toBe(0);
+      expect(result.replayHeld).toBe(1);
       expect(handedBack).toEqual([`acct_retired_${gone}`]);
+      expect(await holdRow(gone)).toBeUndefined();
+      expect(await holdRow(held)).toEqual(bystander);
 
       const keys = fullWeddingKeys(gone);
       expect(reaped.toSorted()).toEqual([...keys.sheets, ...keys.assets].toSorted());

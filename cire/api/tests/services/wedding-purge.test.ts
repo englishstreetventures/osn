@@ -680,18 +680,10 @@ describe("maintenanceSweeps.purgeDeletedWeddings — a deleted wedding with no o
   });
 });
 
-/**
- * After a restore of `cire-db`, a replay of the deletion records holds the
- * soft-deleted weddings the restore brought back (`deletion-replay-holds.ts`).
- * The purge takes none of them until the operator releases the hold, the
- * wedding is restored (a later delete is purged on the live rules), or no owner
- * seat is left on it.
- */
 describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
   const SINCE_MS = daysAgo(3).getTime();
   const UNTIL_MS = daysAgo(2).getTime();
   const HELD_LINE = "wedding purge held after a restore";
-  // A warning, with the count on the line after it and no id.
   const HELD_LOG = (held: number) => new RegExp(`WARN[^\\n]*${HELD_LINE}\\s\\{"held":${held}\\}`);
 
   const runOn = <A, E>(db: TestDb, effect: Effect.Effect<A, E, DbService>) =>
@@ -725,7 +717,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
   it("a released hold is not placed again for the same since", async () => {
     const db = makeDb();
     seedWedding(db, "wed_a", daysAgo(8));
-    // Its window had closed by the restore point: never held.
     seedWedding(db, "wed_old", daysAgo(11));
     expect(await runOn(db, placeWeddingHolds(SINCE_MS, UNTIL_MS, false))).toBe(1);
     expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
@@ -775,14 +766,11 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
     await runOn(db, holdWedding("wed_held", SINCE_MS));
 
     setDeletedAt(db, "wed_back", null);
-    // holds.json lists no live wedding.
     const entries = await runOn(db, readWeddingHolds(NOW.getTime()));
     expect(entries.map((entry) => entry.subject)).toEqual(["wed_held"]);
 
-    // Deleted again inside its window: the live rules keep it.
     setDeletedAt(db, "wed_back", daysAgo(1));
     expect(await purge(db)).toEqual({ purged: 0, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
-    // Past its window: the live rules purge it, whatever the old hold named.
     setDeletedAt(db, "wed_back", daysAgo(8));
     expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
     expect(exists(db, "wed_back")).toBe(false);
@@ -812,7 +800,6 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
 
     expect(await purge(db)).toEqual({ purged: 1, held: 0, errors: 0, backlog: 0, replayHeld: 1 });
     expect(exists(db, "wed_a")).toBe(false);
-    // The hold rows go with the wedding they name, and no other.
     expect(countFor(db, "wedding_replay_holds", "wed_a")).toBe(0);
     expect(countFor(db, "wedding_replay_holds", "wed_b")).toBe(1);
   });
@@ -840,12 +827,29 @@ describe("maintenanceSweeps.purgeDeletedWeddings — after a restore", () => {
       });
     });
     expect(exists(db, "wed_both") && exists(db, "wed_restored")).toBe(true);
+    expect(logs).toMatch(HELD_LOG(2));
+  });
+
+  it("warns of a replay hold on a wedding money also holds, and counts it once, under held", async () => {
+    const db = makeDb();
+    seedWedding(db, "wed_both", daysAgo(30));
+    db.update(registryContributions)
+      .set({ status: "disputed" })
+      .where(eq(registryContributions.weddingId, "wed_both"))
+      .run();
+    seedWedding(db, "wed_free", daysAgo(30));
+    expect(await runOn(db, holdWedding("wed_both", SINCE_MS))).toBe(1);
+
+    const logs = await captureLogs(async () => {
+      expect(await purge(db)).toEqual({ purged: 1, held: 1, errors: 0, backlog: 0 });
+    });
+    expect(exists(db, "wed_both")).toBe(true);
+    expect(exists(db, "wed_free")).toBe(false);
     expect(logs).toMatch(HELD_LOG(1));
+    expect(logs).not.toContain("wed_both");
   });
 
   it("does not purge a wedding a replay holds after the candidate read", async () => {
-    // The delete re-checks the replay hold itself, so a hold placed between the
-    // candidate read and the per-wedding batch wins.
     const db = makeDb();
     seedWedding(db, "wed_late", daysAgo(8));
     const raced = new Proxy(db, {

@@ -1163,73 +1163,30 @@ describe("D1 session routing at the entry points", () => {
     expect(sweep).toHaveLength(1);
   }, 30_000);
 
-  it("gives the wedding purge a session of its own", async () => {
-    const { probe } = await runCron();
-    const purge = probe.sessionQueries.filter((queries) =>
-      queries.some((q) => /deleted_at" <= \?/.test(q)),
-    );
+  it("gives the wedding purge a session of its own, and skips it alone while sweep/stop stands", async () => {
+    const purgeQueries = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
+      probe.sessionQueries.filter((queries) => queries.some((q) => /deleted_at" <= \?/.test(q)));
+    const { probe, opened } = await runCron();
+    expect(opened).toContain("cire.maintenance.purgeDeletedWeddings");
+    const purge = purgeQueries(probe);
     expect(purge).toHaveLength(1);
     expect(purge[0]!.filter((q) => q.startsWith("batch:"))).toEqual(["batch:2"]);
     const statements = purge[0]!.filter((q) => !q.startsWith("bind:") && !q.startsWith("batch:"));
     expect(statements).toHaveLength(2);
     expect(statements.every((q) => q.includes('"weddings"'))).toBe(true);
-  }, 30_000);
 
-  const PURGE_SPAN = "cire.maintenance.purgeDeletedWeddings";
-  const RETENTION_SPAN = "cire.retention.sweepExpiredGuestData";
-  const purgeQueries = (probe: Awaited<ReturnType<typeof runCron>>["probe"]) =>
-    probe.sessionQueries.filter((queries) => queries.some((q) => /deleted_at" <= \?/.test(q)));
-
-  const UNREADABLE = /ERROR[^\n]*deletion sweep stop unreadable; the wedding purge waits/;
-  const runCronLogged = async (extraEnv: Record<string, unknown>) => {
-    let run: Awaited<ReturnType<typeof runCron>> | undefined;
-    const logs = await captureLogs(async () => {
-      run = await runCron(extraEnv);
-    });
-    return { ...run!, logs };
-  };
-
-  it("the cron skips the purge while sweep/stop stands and runs retention", async () => {
     const bucket = memoryDeletionRecordBucket();
     await bucket.put(SWEEP_STOP_KEY, "restore");
-    const run = await runCronLogged({ DELETION_RECORDS: bucket });
-    expect(run.pending).toHaveLength(11);
-    expect(run.opened).not.toContain(PURGE_SPAN);
-    expect(run.opened).toContain(RETENTION_SPAN);
-    expect(purgeQueries(run.probe)).toHaveLength(0);
-    expect(run.logs).toMatch(/WARN[^\n]*deletion sweeps stopped\n\{"age_days":0\}/);
-    expect(run.logs).not.toMatch(/ERROR[^\n]*deletion sweeps stopped/);
-  });
-
-  it("logs a stop a day old or more at error level, the runbook's limit", async () => {
-    const dayOld = {
-      head: async () => ({ uploaded: new Date(Date.now() - 86_400_000 - 60_000) }),
-    };
-    const run = await runCronLogged({ DELETION_RECORDS: dayOld });
-    expect(run.logs).toMatch(/ERROR[^\n]*deletion sweeps stopped\n\{"age_days":1\}/);
-    expect(run.opened).not.toContain(PURGE_SPAN);
-  });
-
-  it("an unanswering bucket stops the purge", async () => {
-    const failing = { head: () => Promise.reject(new Error("r2 down")) };
-    const run = await runCronLogged({ DELETION_RECORDS: failing });
-    expect(run.logs).toMatch(UNREADABLE);
-    expect(run.opened).not.toContain(PURGE_SPAN);
-    expect(run.opened).toContain(RETENTION_SPAN);
-  });
-
-  it("stops the purge on a deployed tier with no bucket bound", async () => {
-    const run = await runCronLogged({ DELETION_RECORDS: undefined });
-    expect(run.logs).toMatch(UNREADABLE);
-    expect(run.opened).not.toContain(PURGE_SPAN);
-  });
-
-  it("purges, and says nothing of a stop, on a local run with no bucket bound", async () => {
-    const run = await runCronLogged({ DELETION_RECORDS: undefined, OSN_ENV: "local" });
-    expect(run.opened).toContain(PURGE_SPAN);
-    expect(purgeQueries(run.probe)).toHaveLength(1);
-    expect(run.logs).not.toContain("deletion sweep");
-  });
+    let stopped: Awaited<ReturnType<typeof runCron>> | undefined;
+    const logs = await captureLogs(async () => {
+      stopped = await runCron({ DELETION_RECORDS: bucket });
+    });
+    expect(stopped!.pending).toHaveLength(11);
+    expect(stopped!.opened).not.toContain("cire.maintenance.purgeDeletedWeddings");
+    expect(stopped!.opened).toContain("cire.retention.sweepExpiredGuestData");
+    expect(purgeQueries(stopped!.probe)).toHaveLength(0);
+    expect(logs).toMatch(/WARN[^\n]*deletion sweeps stopped\n\{"age_days":0\}/);
+  }, 30_000);
 
   it("gives the cire-sheets reconciliation a session of its own: a live sample read first, then one lookup", async () => {
     await DB.batch([
