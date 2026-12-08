@@ -418,24 +418,6 @@ describe("startKeyRotation", () => {
   });
 });
 
-// ── registerNewGraphKey ──────────────────────────────────────────────────────
-
-describe("registerNewGraphKey", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
-  });
-
-  it("refuses, and sends nothing, in a deployed bundle with INTERNAL_SERVICE_SECRET unset", async () => {
-    // A Worker bundle is deployed by NODE_ENV alone, with OSN_ENV unset.
-    vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
-    vi.stubEnv("OSN_ENV", "");
-    vi.stubEnv("NODE_ENV", "production");
-    const spy = vi.spyOn(globalThis, "fetch");
-    await expect(registerNewGraphKey()).rejects.toThrow("INTERNAL_SERVICE_SECRET must be set");
-    expect(spy).not.toHaveBeenCalled();
-  });
-});
-
 // ── redirects ───────────────────────────────────────────────────────────────
 
 // The ARC token or the service secret goes to osn-api's configured origin and
@@ -496,5 +478,124 @@ describe("a redirect from osn-api", () => {
     expect(spy).toHaveBeenCalledTimes(2);
     expect(spy.mock.calls[1]![0]).toBe("https://osn.deployed.test/graph/internal/register-service");
     expect(spy.mock.calls[1]![1]?.redirect).toBe("manual");
+  });
+});
+
+// ── registerNewGraphKey ──────────────────────────────────────────────────────
+
+// Last in the file: these leave the module's signing key with the lives and
+// the clock they set, and the tests above register and rotate whatever key the
+// module holds.
+describe("registerNewGraphKey", () => {
+  const HOUR = 3_600_000;
+  const MINUTE = 60_000;
+
+  beforeEach(() => {
+    // Every variable it reads, so a developer's pulse/api/.env cannot reach these tests.
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "s".repeat(32));
+    vi.stubEnv("OSN_ENV", "local");
+    vi.stubEnv("OSN_API_URL", "https://osn.test");
+    vi.stubEnv("KEY_TTL_HOURS", "");
+    vi.stubEnv("KEY_ROTATION_BUFFER_HOURS", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  /** osn-api's answer to the next registration. */
+  const answerRegistration = (status: number) =>
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response("{}", { status }));
+
+  const sentKid = (spy: ReturnType<typeof answerRegistration>, n: number): string =>
+    (JSON.parse(String(spy.mock.calls[n]![1]?.body)) as { keyId: string }).keyId;
+
+  /** The kid the next graph call signs with. */
+  async function signingKid(): Promise<string> {
+    vi.mocked(getOrCreateArcToken).mockClear();
+    mockFetch({ connectionIds: [] });
+    await Effect.runPromise(getConnectionIds("usr_alice"));
+    return vi.mocked(getOrCreateArcToken).mock.calls.at(-1)![1].kid!;
+  }
+
+  it("refuses, and sends nothing, in a deployed bundle with INTERNAL_SERVICE_SECRET unset", async () => {
+    // A Worker bundle is deployed by NODE_ENV alone, with OSN_ENV unset.
+    vi.stubEnv("INTERNAL_SERVICE_SECRET", "");
+    vi.stubEnv("OSN_ENV", "");
+    vi.stubEnv("NODE_ENV", "production");
+    const spy = vi.spyOn(globalThis, "fetch");
+    await expect(registerNewGraphKey()).rejects.toThrow("INTERNAL_SERVICE_SECRET must be set");
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("gives up on a registration osn-api never answers after 10 seconds", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      (_url, init) =>
+        new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+        }),
+    );
+    let outcome: unknown = "pending";
+    const settled = registerNewGraphKey().then(
+      () => "accepted",
+      (err: unknown) => err,
+    );
+    void settled.then((value) => (outcome = value));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(outcome).toBe("pending");
+    await vi.advanceTimersByTimeAsync(2);
+    expect(await settled).toBeInstanceOf(Error);
+  });
+
+  it("leaves the key osn-api accepted signing when the next registration is refused", async () => {
+    const spy = answerRegistration(200);
+    await registerNewGraphKey();
+    answerRegistration(503);
+    await expect(registerNewGraphKey()).rejects.toThrow("HTTP 503");
+    expect(sentKid(spy, 1)).not.toBe(sentKid(spy, 0));
+    expect(await signingKid()).toBe(sentKid(spy, 0));
+  });
+
+  it("leaves the key osn-api accepted signing while the next registration waits for an answer", async () => {
+    const spy = answerRegistration(200);
+    await registerNewGraphKey();
+    const sent = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<Response>();
+    spy.mockImplementationOnce(() => {
+      sent.resolve();
+      return answer.promise;
+    });
+    const next = registerNewGraphKey();
+    await sent.promise;
+    expect(await signingKid()).toBe(sentKid(spy, 0));
+
+    answer.resolve(new Response("{}", { status: 503 }));
+    await expect(next).rejects.toThrow("HTTP 503");
+  });
+
+  it("reads KEY_TTL_HOURS and KEY_ROTATION_BUFFER_HOURS when it makes the key, and replaces it no later than an ARC token's life before its end", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    vi.stubEnv("KEY_TTL_HOURS", "2");
+    vi.stubEnv("KEY_ROTATION_BUFFER_HOURS", "0.0001");
+    answerRegistration(200);
+    await expect(registerNewGraphKey()).resolves.toEqual({
+      expiresAt: 2 * HOUR,
+      rotateAt: 2 * HOUR - 5 * MINUTE,
+    });
+  });
+
+  it("replaces a key no earlier than half way through its life", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(0);
+    vi.stubEnv("KEY_TTL_HOURS", "24");
+    vi.stubEnv("KEY_ROTATION_BUFFER_HOURS", "20");
+    answerRegistration(200);
+    await expect(registerNewGraphKey()).resolves.toEqual({
+      expiresAt: 24 * HOUR,
+      rotateAt: 12 * HOUR,
+    });
   });
 });

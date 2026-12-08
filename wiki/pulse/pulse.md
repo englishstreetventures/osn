@@ -63,10 +63,10 @@ Events move through statuses: `upcoming` → `ongoing` → `finished`. Events ca
 
 A cancelled event records who cancelled it in `cancellationReason`, with `cancelledAt` beside it:
 
-| Reason | Written by | Organiser can undo |
-|---|---|---|
+| Reason      | Written by                                                                                                               | Organiser can undo                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------ |
 | `organiser` | `PATCH /events/:id { status: "cancelled" }`, `createEvent` with that status, or `cancelSeries` for every future instance | Yes, unless the event has a `hardDeleteAt` |
-| `host_left` | `requestErasure` when the host leaves Pulse; `cancelErasure` restores it | No |
+| `host_left` | `requestErasure` when the host leaves Pulse; `cancelErasure` restores it                                                 | No                                         |
 
 `PATCH /events/:id` refuses (422, `metricEventValidationFailure("update", "system_cancelled")`) any change to an event that is `host_left` or has a `hardDeleteAt`, and refuses `status: "maybe_finished"` (`status_not_settable`). Setting any other status clears `cancelledAt` and `cancellationReason`.
 
@@ -118,7 +118,7 @@ Every direct-fetch route (`GET /events/:id`, `/ics`, `/comms`, `/rsvps`, `/rsvps
 - **`from` / `to`** — startTime window. Default `from = now` so past events never surface.
 - **`lat` / `lng` / `radiusKm`** — bbox range-scan (`events_lat_lng_idx`) plus a JS haversine pass to convert the bounding square into a circle. Max 500 km.
 - **`priceMin` / `priceMax` / `currency`** — price in minor units under the given currency. Events in other currencies drop out. `priceMax=0` keeps null-priced rows (`null` ≡ free); `priceMin > 0` excludes them.
-- **`friendsOnly=true`** — union of events hosted by a connection OR RSVPed by a connection. RSVPs are restricted to **positive engagement only** (`going`, `interested`); `invited` (organiser-only pre-RSVP marker) and `not_going` (explicit decline) never surface. The RSVP branch LEFT-JOINs `pulse_users` and respects `attendance_visibility = 'no_one'` (the viewer's own RSVP is excluded — it isn't a *friend* signal). When the viewer has zero connections, the predicate uses a sentinel ID so the SQL still runs and timing matches the populated case.
+- **`friendsOnly=true`** — union of events hosted by a connection OR RSVPed by a connection. RSVPs are restricted to **positive engagement only** (`going`, `interested`); `invited` (organiser-only pre-RSVP marker) and `not_going` (explicit decline) never surface. The RSVP branch LEFT-JOINs `pulse_users` and respects `attendance_visibility = 'no_one'` (the viewer's own RSVP is excluded — it isn't a _friend_ signal). When the viewer has zero connections, the predicate uses a sentinel ID so the SQL still runs and timing matches the populated case.
 
 Per-IP rate limited (60 req/min, `PULSE_IP_LIMITS.discovery`), in memory: each process or Worker isolate counts on its own. Visibility predicate consumed via `buildVisibilityFilter` in `services/eventVisibility.ts` — single source of truth shared with `listEvents`.
 
@@ -187,7 +187,7 @@ Benefits:
 
 See [[s2s-patterns]] for the full cross-service architecture.
 
-osn-api's origin is `OSN_API_URL`, read at each call by `osnFetch()` ([`lib/osn-api-url.ts`](../../pulse/api/src/lib/osn-api-url.ts)), the one function in pulse-api that calls osn-api, never while a module loads: workerd fills `process.env` only inside a handler. Outside local development — `OSN_ENV` set to anything but `local`, the test `index.ts` applies to the JWKS and issuer URLs, or `NODE_ENV=production` — an origin that is not `https:` fails the call. A deployed Worker is never local: `wrangler deploy` compiles `NODE_ENV` in as `production` when the shell sets none, as Alchemy's bundler does. The Bun host is local unless `OSN_ENV` names another tier. `osnFetch()` sets `redirect: "manual"` over whatever its caller passes, so every call goes to that origin alone, and a 3xx answer fails it. `pulse/api/wrangler.toml` sets `nodejs_compat_populate_process_env`, since its compatibility date (2025-03-01) predates the date that flag became the default, but not `OSN_API_URL`. The Worker declaration that deploys pulse-api (englishstreetventures/osn#2084) sets its own flags, so it must set that flag, `OSN_API_URL`, `OSN_ENV` and the `INTERNAL_SERVICE_SECRET` secret.
+osn-api's origin is `OSN_API_URL`, read at each call by `osnFetch()` ([`lib/osn-api-url.ts`](../../pulse/api/src/lib/osn-api-url.ts)), the one function in pulse-api that calls osn-api, never while a module loads: workerd fills `process.env` only inside a handler. An origin that is not `https:` fails the call, except `http:` to `localhost`, `127.0.0.1` or `[::1]` in local development: `OSN_ENV` unset or `local`, the test `index.ts` applies to the JWKS and issuer URLs, and `NODE_ENV` not `production`. `wrangler deploy` compiles the shell's `NODE_ENV` into the bundle, and `production` when the shell sets none, as Alchemy's bundler does; so a Worker deployed from a shell that sets another `NODE_ENV`, with no `OSN_ENV`, reads as local, and the loopback rule is what keeps its secret off plain http. The Bun host is local unless `OSN_ENV` names another tier or `NODE_ENV` is `production`. `osnFetch()` sets `redirect: "manual"` over whatever its caller passes, so every call goes to that origin alone, and a 3xx answer fails it. `pulse/api/wrangler.toml` sets `nodejs_compat_populate_process_env`, since its compatibility date (2025-03-01) predates the date that flag became the default, but not `OSN_API_URL`. The Worker declaration that deploys pulse-api (englishstreetventures/osn#2084) sets its own flags, so it must set that flag, `OSN_API_URL`, `OSN_ENV` and the `INTERNAL_SERVICE_SECRET` secret.
 
 ### Names from OSN
 
@@ -201,11 +201,11 @@ Where Pulse records or shows a profile's handle and display name, it asks osn-ap
 
 pulse-api takes ARC calls from osn-api only, verified against the keys osn-api publishes ([[arc-tokens#osn-api as issuer — published outbound keys]]); it keeps no key registry and has no `register-service` route. For an OSN account deletion ([[account-deletion#The app contract]]):
 
-| Route | Scope | What it does |
-|---|---|---|
-| `POST /internal/account-deletion-preview` | `account:deletion-preview` | `{ profileIds, deletesAt }`: the upcoming events the person hosts, grouped in one read of at most 101 rows: one action per series and per other event, soonest first, or one `pulse:events:all` past 100. Choices `cancel` (default: cancelled, `host_left`, and kept 14 days for its guests) and `delete`. |
-| `POST /internal/account-sessions/revoke` | `account:sessions-revoke` | `{ profileIds }`: ends the person's web sessions when the deletion is asked for. |
-| `POST /internal/account-deleted` | `account:erase` | At the end of the window, with the answers ([`services/accountErasure.ts`](../../pulse/api/src/services/accountErasure.ts), `purgeAccount`): each upcoming hosted event takes its own answer, else its series', else `pulse:events:all`'s, else `cancel`, and every one is deleted under `deleteEverything`; a kept event leaves its series. Finished and cancelled events, the person's series, RSVPs, close friends, messages sent, Pulse profile, onboarding and web sessions go. Each write checks the event when it runs: one a guest's visit marked finished since the read is deleted, one cancelled since keeps that cancellation. Answers one kept item, read back from the events as written: how many events stay and the date the last is deleted. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
+| Route                                     | Scope                      | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /internal/account-deletion-preview` | `account:deletion-preview` | `{ profileIds, deletesAt }`: the upcoming events the person hosts, grouped in one read of at most 101 rows: one action per series and per other event, soonest first, or one `pulse:events:all` past 100. Choices `cancel` (default: cancelled, `host_left`, and kept 14 days for its guests) and `delete`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `POST /internal/account-sessions/revoke`  | `account:sessions-revoke`  | `{ profileIds }`: ends the person's web sessions when the deletion is asked for.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `POST /internal/account-deleted`          | `account:erase`            | At the end of the window, with the answers ([`services/accountErasure.ts`](../../pulse/api/src/services/accountErasure.ts), `purgeAccount`): each upcoming hosted event takes its own answer, else its series', else `pulse:events:all`'s, else `cancel`, and every one is deleted under `deleteEverything`; a kept event leaves its series. Finished and cancelled events, the person's series, RSVPs, close friends, messages sent, Pulse profile, onboarding and web sessions go. Each write checks the event when it runs: one a guest's visit marked finished since the read is deleted, one cancelled since keeps that cancellation. Answers one kept item, read back from the events as written: how many events stay and the date the last is deleted. A repeat, or a second call that overlaps the first, writes nothing more and answers the same. The body carries no email address. |
 
 A leave-Pulse cancel unschedules the host's events only while its leave job still stands, before it deletes that job; the account erasure deletes the job in the batch that keeps events for their guests, so a cancel never puts those back.
 
@@ -214,8 +214,8 @@ A leave-Pulse cancel unschedules the host's events only while its leave job stil
 Close-friend indicators use shared UI tokens from `pulse/web/src/lib/ui.ts`:
 
 ```typescript
-CLOSE_FRIEND_RING_CLASS  // green outline on avatars
-avatarClasses(base, isCloseFriend)  // helper
+CLOSE_FRIEND_RING_CLASS; // green outline on avatars
+avatarClasses(base, isCloseFriend); // helper
 ```
 
 The `RsvpAvatar` component reads the constant, and both `RsvpSection` and `RsvpModal` use `RsvpAvatar`. See [[pulse-close-friends]] for the full close-friends contract.
@@ -224,9 +224,9 @@ The `RsvpAvatar` component reads the constant, and both `RsvpSection` and `RsvpM
 
 `pulse/api/src/lib/limits.ts` defines the limits. Schemas, route bodies, and documentation reference the named constant -- never inline the number.
 
-| Constant | Value | Notes |
-|----------|-------|-------|
-| `MAX_EVENT_GUESTS` | 1000 | Bulk-invite batch size; graph membership sets in graphBridge.ts |
+| Constant           | Value | Notes                                                           |
+| ------------------ | ----- | --------------------------------------------------------------- |
+| `MAX_EVENT_GUESTS` | 1000  | Bulk-invite batch size; graph membership sets in graphBridge.ts |
 
 Beyond 1000 guests, events belong to a future verified-organisation tier (Pulse phase 2). Do not bump this number without a team discussion. See [[platform-limits]] for more.
 

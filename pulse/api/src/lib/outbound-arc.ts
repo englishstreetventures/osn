@@ -1,5 +1,5 @@
 import { exportKeyToJwk, generateArcKeyPair, getOrCreateArcToken } from "@shared/crypto";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, ManagedRuntime } from "effect";
 
 import { keyLifeMs, rotationPoint } from "./arc-key-life";
 import { isLocalDevelopment, osnFetch } from "./osn-api-url";
@@ -91,8 +91,11 @@ let _keyInitPromise: Promise<KeyInit> | null = null;
 let _timer: ReturnType<typeof setTimeout> | undefined;
 /** Registrations failed in a row, for the backoff. */
 let _failedAttempts = 0;
-/** The host's logger, for the lines the background lifecycle writes. */
-let _loggerLayer: Layer.Layer<never> = Layer.empty;
+/**
+ * The host's logger, for the lines the background lifecycle writes: built once
+ * from the layer `registerLeaveAppKeyWithOsnApi` is given, not per line.
+ */
+let _logs: ManagedRuntime.ManagedRuntime<never, never> = ManagedRuntime.make(Layer.empty);
 
 function initKeys(): Promise<KeyInit> {
   _keyInitPromise ??= newKey();
@@ -111,9 +114,9 @@ export async function arcAuthHeader(audience: string, scope: string): Promise<st
 }
 
 function report(log: Effect.Effect<void>): void {
-  void Effect.runPromise(
-    log.pipe(Effect.annotateLogs({ service: SERVICE_ID }), Effect.provide(_loggerLayer)),
-  ).catch(() => undefined);
+  void _logs
+    .runPromise(log.pipe(Effect.annotateLogs({ service: SERVICE_ID })))
+    .catch(() => undefined);
 }
 
 /**
@@ -212,7 +215,7 @@ type LeaveAppKeyStatus = "registered" | "skipped-secret-unset" | "pending-retry"
 export async function registerLeaveAppKeyWithOsnApi(
   loggerLayer: Layer.Layer<never>,
 ): Promise<LeaveAppKeyStatus> {
-  _loggerLayer = loggerLayer;
+  _logs = ManagedRuntime.make(loggerLayer);
   const secret = serviceSecret();
   if (!secret) return "skipped-secret-unset";
   _failedAttempts = 0;

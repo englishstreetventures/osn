@@ -374,6 +374,36 @@ describe("with INTERNAL_SERVICE_SECRET unset", () => {
   });
 });
 
+// The Worker replaces the key from its requests (`lib/worker-arc-keys.ts`); a
+// new key signs only once osn-api has accepted it.
+describe("the Worker's registration", () => {
+  it("leaves the key osn-api accepted signing when the next registration is refused", async () => {
+    const arc = await load();
+    const { sent } = osnApi((n) => (n === 0 ? 200 : 503));
+    await arc.registerNewLeaveAppKey();
+    await expect(arc.registerNewLeaveAppKey()).rejects.toThrow("HTTP 503");
+    expect(sent).toHaveLength(2);
+    expect(await signingKid(arc)).toBe(sent[0]!.keyId);
+  });
+
+  it("leaves the key osn-api accepted signing while the next registration waits for an answer", async () => {
+    const arc = await load();
+    const { sent } = osnApi((n) => (n === 0 ? 200 : "hang"));
+    await arc.registerNewLeaveAppKey();
+    const next = arc.registerNewLeaveAppKey().then(
+      () => "accepted",
+      (err: unknown) => err,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toHaveLength(2);
+    expect(await signingKid(arc)).toBe(sent[0]!.keyId);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await next).toBeInstanceOf(Error);
+    expect(await signingKid(arc)).toBe(sent[0]!.keyId);
+  });
+});
+
 // PULSE_LEAVE_ARC_KEY_TTL_HOURS is read when each key is made, so each test
 // sets it after the module has loaded.
 describe("the key's lifetime", () => {

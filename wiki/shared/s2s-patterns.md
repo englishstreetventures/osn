@@ -20,6 +20,7 @@ packages:
   - "@shared/crypto"
 last-reviewed: 2026-12-08
 ---
+
 # Cross-Package S2S Patterns
 
 When a Pulse service needs identity or graph data (RSVP visibility, profile displays, connection eligibility checks), **every call must go through `pulse/api/src/services/graphBridge.ts`**. The leave-Pulse calls (step-up verify, app-enrollment join and leave) go through `pulse/api/src/lib/osn-bridge.ts`, with their own ARC key (`lib/outbound-arc.ts`). Both call osn-api through `osnFetch()` (`lib/osn-api-url.ts`), which reads its origin at each call and never follows a redirect.
@@ -62,23 +63,23 @@ Graph membership sets are bounded by `MAX_EVENT_GUESTS` (see [[platform-limits]]
 
 ## S2S Strategy
 
-| Phase | Strategy | Overhead |
-|-------|----------|----------|
-| **Current** | HTTP calls to `osn/api /graph/internal/*` with ARC token auth | Network round-trip + token overhead |
-| **Third-party** | External apps call OSN endpoints with ARC tokens | Full S2S auth + rate limiting |
+| Phase           | Strategy                                                      | Overhead                            |
+| --------------- | ------------------------------------------------------------- | ----------------------------------- |
+| **Current**     | HTTP calls to `osn/api /graph/internal/*` with ARC token auth | Network round-trip + token overhead |
+| **Third-party** | External apps call OSN endpoints with ARC tokens              | Full S2S auth + rate limiting       |
 
 ## ARC Key Management
 
-`pulse/api` uses **ephemeral key + auto-rotation** exclusively, for two keys: the graph bridge's and the leave-Pulse calls'. Both register through `POST /graph/internal/register-service`, authenticated with `INTERNAL_SERVICE_SECRET`, under the same scope string; osn-api keeps one scope list per service, so the two must never differ. A new key signs nothing until osn-api has accepted it, and the key before keeps signing until then.
+`pulse/api` uses **ephemeral key + auto-rotation** exclusively, for two keys: the graph bridge's and the leave-Pulse calls'. Both register through `POST /graph/internal/register-service`, authenticated with `INTERNAL_SERVICE_SECRET`, under the same scope string; osn-api keeps one scope list per service, so the two must never differ. A key that replaces another signs nothing until osn-api has accepted it, and the key before keeps signing until then, through a refused or unanswered registration too. Until a process's or isolate's first registration succeeds, its calls sign with a key osn-api does not hold, and osn-api refuses them.
 
 Both keys follow one life rule (`lib/arc-key-life.ts`), read when each key is made: a setting that is not a positive number means its default, and a life is kept between 2 hours and about 24.8 days, the longest timer a process keeps. A key is replaced its buffer before its end, but never less than an ARC token's life (5 min) before it and never earlier than half way through.
 
-| Key | Signs | Life | Buffer |
-|---|---|---|---|
-| Graph bridge (`services/graphBridge.ts`) | Graph reads, account lookup | `KEY_TTL_HOURS` (default 24) | `KEY_ROTATION_BUFFER_HOURS` (default 2) |
-| Leave-app (`lib/outbound-arc.ts`) | Step-up verify, app-enrollment join and leave | `PULSE_LEAVE_ARC_KEY_TTL_HOURS` (default 24) | 2 hours |
+| Key                                      | Signs                                         | Life                                         | Buffer                                  |
+| ---------------------------------------- | --------------------------------------------- | -------------------------------------------- | --------------------------------------- |
+| Graph bridge (`services/graphBridge.ts`) | Graph reads, account lookup                   | `KEY_TTL_HOURS` (default 24)                 | `KEY_ROTATION_BUFFER_HOURS` (default 2) |
+| Leave-app (`lib/outbound-arc.ts`)        | Step-up verify, app-enrollment join and leave | `PULSE_LEAVE_ARC_KEY_TTL_HOURS` (default 24) | 2 hours                                 |
 
-Local development means `OSN_ENV` unset or `local`, and `NODE_ENV` not `production` (`isLocalDevelopment` in `lib/osn-api-url.ts`). There, an unset `INTERNAL_SERVICE_SECRET` skips registration; on any other tier it is an error.
+Local development means `OSN_ENV` unset or `local`, and `NODE_ENV` not `production` (`isLocalDevelopment` in `lib/osn-api-url.ts`). There, an unset `INTERNAL_SERVICE_SECRET` skips registration; on any other tier it is an error. `osnFetch()` sends the secret and every ARC token only to an `https:` origin, or to `http:` on `localhost`, `127.0.0.1` or `[::1]` in local development; any other origin fails the call before it leaves.
 
 ### The Bun host
 
@@ -91,15 +92,15 @@ Local development means `OSN_ENV` unset or `local`, and `NODE_ENV` not `producti
 
 A Worker isolate keeps no timer between requests, so the Worker entry (`src/index.ts`) keeps both keys registered from the requests it serves, through `makeArcKeyKeeper` (`lib/worker-arc-keys.ts`), which calls `registerNewGraphKey()` and `registerNewLeaveAppKey()`. Per key, per isolate:
 
-| Key state | What a request does |
-|---|---|
-| Accepted, before its rotation point | Nothing |
+| Key state                                                              | What a request does                                                                                         |
+| ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Accepted, before its rotation point                                    | Nothing                                                                                                     |
 | None accepted yet, or the accepted one ends within an ARC token's life | Starts an attempt if none is in flight, waits for it up to 3 s (`BLOCK_BUDGET_MS`), then is answered anyway |
-| Accepted, past its rotation point, still usable | Starts an attempt if none is in flight, and is answered without waiting |
-| `INTERNAL_SERVICE_SECRET` unset in local development | Nothing, after one warning |
+| Accepted, past its rotation point, still usable                        | Starts an attempt if none is in flight, and is answered without waiting                                     |
+| `INTERNAL_SERVICE_SECRET` unset in local development                   | Nothing, after one warning                                                                                  |
 
 - Each attempt runs under the `waitUntil` of the request that started it, to its 10 s timeout. Concurrent requests share one attempt per key.
-- A failed attempt writes an error line, `pulse-api: ARC key registration failed`, with the key's name (`graph` or `leave-app`), and the next request starts another. No request is refused for it: osn-api refuses calls signed with a key it does not hold.
+- A failed attempt writes an error line, `pulse-api: ARC key registration failed`, with the key's name (`graph` or `leave-app`), and the next request starts another. No request is refused for it: osn-api refuses calls signed with a key it does not hold, so a route that needs osn-api fails closed (the graph bridge's routes answer 502) until a registration succeeds.
 - A key osn-api revokes or loses after accepting it stays in use until its rotation point or the isolate's end. Nothing registers again on a 401.
 - Each new isolate registers two keys, so it adds two rows to osn-api's `service_account_keys`.
 

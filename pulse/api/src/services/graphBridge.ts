@@ -228,7 +228,16 @@ export async function registerNewGraphKey(): Promise<
   const secret = serviceSecret();
   if (!secret) return undefined;
   const key = await newKey();
-  await register(secret, key, AbortSignal.timeout(REGISTRATION_TIMEOUT_MS));
+  const controller = new AbortController();
+  const timeout = setTimeout(
+    () => controller.abort(new Error(`no answer in ${REGISTRATION_TIMEOUT_MS} ms`)),
+    REGISTRATION_TIMEOUT_MS,
+  );
+  try {
+    await register(secret, key, controller.signal);
+  } finally {
+    clearTimeout(timeout);
+  }
   _keyInitPromise = Promise.resolve(key);
   return { expiresAt: key.expiresAt, rotateAt: key.rotateAt };
 }

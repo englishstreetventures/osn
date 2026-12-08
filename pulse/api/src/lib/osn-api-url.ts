@@ -12,20 +12,34 @@ export function isLocalDevelopment(): boolean {
   return (!osnEnv || osnEnv === "local") && process.env.NODE_ENV !== "production";
 }
 
+/** The hosts a plain-http origin may name: this machine. */
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+function isLoopbackHttp(url: string): boolean {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === "http:" && LOOPBACK_HOSTS.has(hostname);
+  } catch {
+    return false;
+  }
+}
+
 /**
  * osn-api's origin, for every server-to-server call Pulse makes. Read at each
  * call, never while a module loads, so a Worker reads the value it was given.
  *
- * Throws for an origin that is not `https:` outside local development
- * (`isLocalDevelopment`), so an ARC token or the service secret never crosses
- * in the clear.
+ * Throws for any origin but `https:`, or `http:` to this machine in local
+ * development (`isLocalDevelopment`), so an ARC token or the service secret
+ * crosses in the clear only on this machine, even in a bundle that wrongly
+ * reads as local.
  */
 function osnApiUrl(): string {
   const url = process.env.OSN_API_URL ?? "http://localhost:4000";
-  if (!isLocalDevelopment() && !url.startsWith("https://")) {
-    throw new Error(`OSN_API_URL must use https:// outside local development (got: ${url})`);
-  }
-  return url;
+  if (url.startsWith("https://")) return url;
+  if (isLocalDevelopment() && isLoopbackHttp(url)) return url;
+  throw new Error(
+    `OSN_API_URL must use https://, or http:// to this machine in local development (got: ${url})`,
+  );
 }
 
 /**

@@ -1,4 +1,4 @@
-import { Effect, type Layer } from "effect";
+import { Effect, type ManagedRuntime } from "effect";
 
 import { ARC_TOKEN_LIFE_MS } from "./arc-key-life";
 
@@ -28,17 +28,20 @@ interface KeyState {
   attempt: Promise<void> | undefined;
 }
 
+/** The runtime the keeper writes its lines through: the isolate's logger, built once. */
+export type LogRuntime = ManagedRuntime.ManagedRuntime<never, never>;
+
 function report(
-  loggerLayer: Layer.Layer<never>,
+  logs: LogRuntime,
   key: ArcKeySource["name"],
   log: Effect.Effect<void>,
 ): Promise<void> {
-  return Effect.runPromise(
-    log.pipe(Effect.annotateLogs({ service: "pulse-api", key }), Effect.provide(loggerLayer)),
-  ).catch(() => undefined);
+  return logs
+    .runPromise(log.pipe(Effect.annotateLogs({ service: "pulse-api", key })))
+    .catch(() => undefined);
 }
 
-function startAttempt(state: KeyState, loggerLayer: Layer.Layer<never>): Promise<void> {
+function startAttempt(state: KeyState, logs: LogRuntime): Promise<void> {
   const { name } = state.source;
   return state.source
     .register()
@@ -50,7 +53,7 @@ function startAttempt(state: KeyState, loggerLayer: Layer.Layer<never>): Promise
         }
         state.skipped = true;
         return report(
-          loggerLayer,
+          logs,
           name,
           Effect.logWarning(
             "pulse-api: ARC key registration skipped — INTERNAL_SERVICE_SECRET is unset. " +
@@ -59,7 +62,7 @@ function startAttempt(state: KeyState, loggerLayer: Layer.Layer<never>): Promise
         );
       },
       (err: unknown) =>
-        report(loggerLayer, name, Effect.logError("pulse-api: ARC key registration failed", err)),
+        report(logs, name, Effect.logError("pulse-api: ARC key registration failed", err)),
     )
     .finally(() => {
       state.attempt = undefined;
@@ -92,12 +95,12 @@ function startAttempt(state: KeyState, loggerLayer: Layer.Layer<never>): Promise
  * rotation point or the isolate's end.
  *
  * Returns the keeper for `sources`, holding one isolate's state. Call it once
- * per request, before the app answers, with the logger for its lines and the
+ * per request, before the app answers, with the isolate's log runtime and the
  * request's `ctx.waitUntil`. It never rejects.
  */
 export function makeArcKeyKeeper(
   sources: readonly ArcKeySource[],
-): (loggerLayer: Layer.Layer<never>, waitUntil: (work: Promise<unknown>) => void) => Promise<void> {
+): (logs: LogRuntime, waitUntil: (work: Promise<unknown>) => void) => Promise<void> {
   const states: KeyState[] = sources.map((source) => ({
     source,
     accepted: undefined,
@@ -105,14 +108,14 @@ export function makeArcKeyKeeper(
     attempt: undefined,
   }));
 
-  return async (loggerLayer, waitUntil) => {
+  return async (logs, waitUntil) => {
     const now = Date.now();
     const waits: Promise<void>[] = [];
     for (const state of states) {
       if (state.skipped) continue;
       if (state.accepted && now < state.accepted.rotateAt) continue;
       if (!state.attempt) {
-        state.attempt = startAttempt(state, loggerLayer);
+        state.attempt = startAttempt(state, logs);
         waitUntil(state.attempt);
       }
       const usable = state.accepted && now < state.accepted.expiresAt - ARC_TOKEN_LIFE_MS;

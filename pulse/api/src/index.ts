@@ -3,7 +3,7 @@ import { makeDbD1Live } from "@pulse/db/service";
 import { loadConfig, parseDeploymentEnvironment } from "@shared/observability/config";
 import { makeLoggerLayer } from "@shared/observability/logger";
 import type { ClientIpOptions } from "@shared/rate-limit";
-import { Effect, type Layer } from "effect";
+import { Effect, ManagedRuntime, type Layer } from "effect";
 
 import { createApp, SERVICE_NAME, type App, type AppOptions } from "./app";
 import { assertCorsOriginsConfigured, resolveCorsOrigins } from "./lib/cors-config";
@@ -11,7 +11,7 @@ import { DEFAULT_ISSUER_URL, DEFAULT_JWKS_URL } from "./lib/jwks";
 import { buildPulseOidcConfig } from "./lib/oidc";
 import { registerNewLeaveAppKey } from "./lib/outbound-arc";
 import { makeMemoryRateLimiters, type PulseRateLimiters } from "./lib/rate-limit";
-import { makeArcKeyKeeper } from "./lib/worker-arc-keys";
+import { makeArcKeyKeeper, type LogRuntime } from "./lib/worker-arc-keys";
 import { registerNewGraphKey } from "./services/graphBridge";
 
 // Re-export the Eden treaty type so `@pulse/api` consumers and `./client` keep
@@ -79,15 +79,17 @@ function resolveClientIpConfig(env: Env): Omit<ClientIpOptions, "socketIp"> {
 // Build the Elysia graph once per isolate — `env` bindings are stable within an
 // isolate, and `aot: false` means none of the graph is amortised by
 // compilation. Rebuild defensively if the D1 binding identity ever changes.
-// The logger layer is built alongside it, for the same reason and with the
-// same lifetime: one per isolate, not one per log call.
+// The logger is built alongside it, as a runtime, for the same reason and with
+// the same lifetime: one per isolate, not one per log line. A runtime it
+// replaces is left undisposed: its layer holds nothing to release, and a
+// registration still running may yet write through it.
 //
 // Rate limiters use in-memory counters per isolate. The W4 limiters remain the
 // correct policy + call sites; a globally-shared throttle on Workers belongs on
 // a durable backing store (KV / Durable Object / Workers rate-limit binding) —
 // tracked as an open issue. We never silently downgrade an explicitly-configured
 // distributed limiter because none is wired here yet.
-let cached: { app: App; dbBinding: D1Database; loggerLayer: Layer.Layer<never> } | undefined;
+let cached: { app: App; dbBinding: D1Database; logs: LogRuntime } | undefined;
 
 /**
  * The redacting logger for this Worker's own lines, its tier read from the
@@ -118,10 +120,10 @@ const misconfigured = (detail: string): Response =>
     headers: { "Content-Type": "application/json" },
   });
 
-function buildApp(env: Env): App {
+function buildApp(env: Env, logs: LogRuntime): App {
   const secure = !!env.OSN_ENV && env.OSN_ENV !== "local";
 
-  // S-H (mirrors zap-api): fetching JWKS over plaintext HTTP in a deployed env
+  // Mirrors zap-api: fetching JWKS over plaintext HTTP in a deployed env
   // lets any process with network access serve a forged key set and mint
   // acceptable access tokens. Fail closed on a missing/plaintext URL.
   const jwksUrl = env.OSN_JWKS_URL;
@@ -157,11 +159,13 @@ function buildApp(env: Env): App {
   // without it, and the sign-in legs answer `sign_in_unavailable`.
   const oidc = buildPulseOidcConfig(env, corsOrigins);
   if (secure && !oidc) {
-    void Effect.runPromise(
-      Effect.logError(
-        "pulse-api: OIDC sign-in disabled — set OSN_ISSUER_URL, OSN_JWKS_URL, PULSE_API_ORIGIN, OSN_OIDC_CLIENT_ID and OSN_OIDC_CLIENT_SECRET to enable it",
-      ),
-    ).catch(() => undefined);
+    void logs
+      .runPromise(
+        Effect.logError(
+          "pulse-api: OIDC sign-in disabled — set OSN_ISSUER_URL, OSN_JWKS_URL, PULSE_API_ORIGIN, OSN_OIDC_CLIENT_ID and OSN_OIDC_CLIENT_SECRET to enable it",
+        ),
+      )
+      .catch(() => undefined);
   }
 
   const options: AppOptions = {
@@ -193,10 +197,11 @@ export default {
     if (!env.DB) return misconfigured("missing DB");
 
     if (!cached || cached.dbBinding !== env.DB) {
-      cached = { dbBinding: env.DB, app: buildApp(env), loggerLayer: loggerLayerFor(env) };
+      const logs = ManagedRuntime.make(loggerLayerFor(env));
+      cached = { dbBinding: env.DB, logs, app: buildApp(env, logs) };
     }
 
-    await keepArcKeysRegistered(cached.loggerLayer, (work) => ctx.waitUntil(work));
+    await keepArcKeysRegistered(cached.logs, (work) => ctx.waitUntil(work));
 
     return cached.app.fetch(request);
   },

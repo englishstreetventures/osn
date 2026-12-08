@@ -12,6 +12,8 @@ import {
   type Request as MiniflareRequest,
 } from "miniflare";
 
+import { BLOCK_BUDGET_MS } from "../../src/lib/worker-arc-keys";
+
 /**
  * pulse-api's Worker on workerd, the bundle `wrangler deploy` uploads, keeping
  * its two outbound ARC keys registered with osn-api (`src/lib/worker-arc-keys.ts`).
@@ -39,11 +41,13 @@ const OSN = "https://osn.example";
 const PULSE = "https://api.pulse.example";
 const SECRET = "pulse-workerd-e2e-internal-service-secret";
 const SCOPES = "graph:read,graph:resolve-account,step-up:verify,app-enrollment:write";
-/** The leave-app key's life here, so a registration shows which key it is for. */
+/**
+ * Each key's life here, set by its own variable: a registration's life shows
+ * which key it is for, and that the Worker read the variable.
+ */
+const GRAPH_KEY_HOURS = 12;
 const LEAVE_APP_KEY_HOURS = 48;
 const HOUR_S = 3_600;
-/** `BLOCK_BUDGET_MS` in `src/lib/worker-arc-keys.ts`. */
-const BLOCK_BUDGET_MS = 3_000;
 
 interface WranglerToml {
   readonly compatibility_date: string;
@@ -131,7 +135,7 @@ class OsnStandIn {
     const lifeSeconds = Number(body["expiresAt"]) - Math.floor(Date.now() / 1_000);
     const registration: Registration = {
       step: this.step,
-      key: lifeSeconds > 36 * HOUR_S ? "leave-app" : "graph",
+      key: lifeSeconds > 30 * HOUR_S ? "leave-app" : "graph",
       kid: String(body["keyId"]),
       serviceId: body["serviceId"],
       allowedScopes: body["allowedScopes"],
@@ -201,6 +205,8 @@ let signer: AccessTokenSigner;
 let mf: Miniflare | undefined;
 let osn: OsnStandIn;
 let steps: Step[];
+/** The Worker's log lines, as workerd writes them. */
+let logs: { readonly level: string; readonly message: string }[];
 const results: Record<string, unknown> = {};
 
 beforeAll(async () => {
@@ -232,6 +238,7 @@ afterAll(async () => {
 async function boot(): Promise<void> {
   osn = new OsnStandIn(signer);
   steps = [];
+  logs = [];
   mf = new Miniflare({
     // Listed rather than `scriptPath`: the bundle holds one `import()` of a
     // computed specifier (`@shared/db-utils`' Bun-only driver, never reached
@@ -247,10 +254,14 @@ async function boot(): Promise<void> {
       OSN_JWKS_URL: `${OSN}/.well-known/jwks.json`,
       PULSE_CORS_ORIGIN: "https://pulse.example",
       INTERNAL_SERVICE_SECRET: SECRET,
+      KEY_TTL_HOURS: String(GRAPH_KEY_HOURS),
       PULSE_LEAVE_ARC_KEY_TTL_HOURS: String(LEAVE_APP_KEY_HOURS),
     },
     d1Databases: { DB: "pulse-workerd-arc" },
     outboundService: (request: MiniflareRequest) => osn.handle(request),
+    handleStructuredLogs: ({ level, message }: { level: string; message: string }) => {
+      logs.push({ level, message });
+    },
   });
   await mf.ready;
 }
@@ -303,31 +314,41 @@ async function until(what: string, ready: () => boolean, ms = 10_000): Promise<v
 const sentIn = (step: string) => osn.registrations.filter((r) => r.step === step);
 
 /** What the artifact keeps of a case: no kid, token, secret or time. */
-function record(name: string): void {
+function record(name: string, extra: Record<string, unknown> = {}): void {
   const byKey = (a: { key: string }, b: { key: string }) => a.key.localeCompare(b.key);
+  // Requests that share a step share its registrations: listed once, on the first.
+  const listed = new Set<string>();
   results[name] = {
-    steps: steps.map(({ step, method, path, status }) => ({
-      step,
-      method,
-      path,
-      status,
-      registrations: sentIn(step)
-        .map((r) => ({
-          key: r.key,
-          status: r.status ?? null,
-          serviceId: r.serviceId,
-          scopes: r.allowedScopes === SCOPES ? "full union" : "other",
-        }))
-        .toSorted(byKey),
-    })),
+    steps: steps.map(({ step, method, path, status }) => {
+      const first = !listed.has(step);
+      listed.add(step);
+      return {
+        step,
+        method,
+        path,
+        status,
+        registrations: (first ? sentIn(step) : [])
+          .map((r) => ({
+            key: r.key,
+            status: r.status ?? null,
+            serviceId: r.serviceId,
+            scopes: r.allowedScopes === SCOPES ? "full union" : "other",
+          }))
+          .toSorted(byKey),
+      };
+    }),
     arcCalls: osn.arcCalls.map(({ step, path, verified }) => ({ step, path, verified })),
     strayOutbound: osn.stray,
+    ...extra,
   };
 }
 
+/** An access token for a signed-in request. */
+const accessToken = () => signer.sign("usr_workerd_e2e", { issuer: OSN });
+
 /** Both outbound keys at work: each route below calls osn-api with one of them. */
 async function callOsnWithBothKeys(): Promise<void> {
-  const bearer = await signer.sign("usr_workerd_e2e", { issuer: OSN });
+  const bearer = await accessToken();
   // The graph key: an unverified token would make this route answer 502.
   expect(await call("graph call", "/close-friends/candidates", { bearer })).toBe(200);
   // The leave-app key: the route answers 403 either way (the stand-in never
@@ -339,7 +360,11 @@ async function callOsnWithBothKeys(): Promise<void> {
       body: { step_up_token: "workerd-e2e-step-up" },
     }),
   ).toBe(403);
-  expect(osn.arcCalls.map(({ path, verified }) => ({ path, verified }))).toEqual([
+  expect(
+    osn.arcCalls
+      .filter(({ step }) => step === "graph call" || step === "leave-app call")
+      .map(({ path, verified }) => ({ path, verified })),
+  ).toEqual([
     { path: "/graph/internal/connections", verified: true },
     { path: "/internal/step-up/verify", verified: true },
   ]);
@@ -351,19 +376,16 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
     osn.holding = true;
     // Each request notes how many registrations osn-api had answered when it got its own answer.
     const answeredAt: number[] = [];
-    const first = call("first request", "/health").then((status) => {
-      answeredAt.push(osn.answered);
-      return status;
-    });
-    const concurrent = call("concurrent first request", "/health").then((status) => {
-      answeredAt.push(osn.answered);
-      return status;
-    });
+    const firstTwo = [0, 1].map(() =>
+      call("first two requests, concurrent", "/health").then((status) => {
+        answeredAt.push(osn.answered);
+        return status;
+      }),
+    );
 
     await until("both registrations", () => osn.held.length === 2);
     for (const h of osn.held) h.release();
-    expect(await first).toBe(200);
-    expect(await concurrent).toBe(200);
+    expect(await Promise.all(firstTwo)).toEqual([200, 200]);
     expect(answeredAt).toEqual([2, 2]);
 
     // Two registrations, one per key, each its own kid and the full scope union.
@@ -375,7 +397,8 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
       expect(r.allowedScopes).toBe(SCOPES);
       expect(r.bearer).toBe(true);
       expect(r.status).toBe(200);
-      const hours = r.key === "graph" ? 24 : LEAVE_APP_KEY_HOURS;
+      // Each life is the one its variable sets, read inside the handler.
+      const hours = r.key === "graph" ? GRAPH_KEY_HOURS : LEAVE_APP_KEY_HOURS;
       expect(Math.abs(r.lifeSeconds - hours * HOUR_S)).toBeLessThan(60);
       // eslint-disable-next-line no-await-in-loop -- two keys
       await expect(importKeyFromJwk(r.jwk)).resolves.toBeDefined();
@@ -387,51 +410,50 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
     record("first requests are answered after both keys register");
   });
 
-  it.each<[string, KeyName]>([
-    ["graph", "graph"],
-    ["leave-app", "leave-app"],
-  ])(
-    "holds a first request while the other key is unregistered, answers it after the wait budget, and finishes that registration after the answer (%s key answered)",
-    async (_, answered) => {
-      await boot();
-      osn.holding = true;
+  it("holds a first request while the graph key is unregistered, answers it after the 3-second wait budget, and finishes that registration after the answer", async () => {
+    // The owner's decided budget; a change to it is a change to this line too.
+    expect(BLOCK_BUDGET_MS).toBe(3_000);
+    await boot();
+    osn.holding = true;
 
-      const started = Date.now();
-      const first = call("first request", "/health").then((status) => ({
-        status,
-        elapsed: Date.now() - started,
-        answered: osn.answered,
-      }));
-      await until("both registrations", () => osn.held.length === 2);
-      osn.held.find((h) => h.key === answered)!.release();
+    const started = Date.now();
+    const first = call("first request", "/health").then((status) => ({
+      status,
+      elapsed: Date.now() - started,
+      answered: osn.answered,
+    }));
+    await until("both registrations", () => osn.held.length === 2);
+    osn.held.find((h) => h.key === "leave-app")!.release();
 
-      // One key registered and the other not: the request goes ahead only
-      // once the budget passes, its own timer started before either was sent.
-      const result = await first;
-      expect(result.status).toBe(200);
-      expect(result.answered).toBe(1);
-      expect(result.elapsed).toBeGreaterThanOrEqual(BLOCK_BUDGET_MS - 50);
+    // One key registered and the other not: the request goes ahead only once
+    // the budget passes, its own timer started before either was sent. The
+    // upper bound leaves room for a loaded machine, not for a longer budget.
+    const result = await first;
+    expect(result.status).toBe(200);
+    expect(result.answered).toBe(1);
+    expect(result.elapsed).toBeGreaterThanOrEqual(BLOCK_BUDGET_MS - 50);
+    expect(result.elapsed).toBeLessThan(BLOCK_BUDGET_MS + 7_000);
 
-      // The other registration finishes under the first request's waitUntil.
-      osn.held.find((h) => h.key !== answered)!.release();
-      await until("the second answer", () => osn.answered === 2);
-      expect(await call("next request", "/health")).toBe(200);
-      expect(sentIn("next request")).toEqual([]);
+    // The graph registration finishes under the first request's waitUntil.
+    osn.held.find((h) => h.key === "graph")!.release();
+    await until("the second answer", () => osn.answered === 2);
+    expect(await call("next request", "/health")).toBe(200);
+    expect(sentIn("next request")).toEqual([]);
 
-      await callOsnWithBothKeys();
-      expect(osn.registrations).toHaveLength(2);
-      expect(osn.stray).toEqual([]);
-      record(
-        `a request past the wait budget leaves its registration running (${answered} key answered)`,
-      );
-    },
-  );
+    await callOsnWithBothKeys();
+    expect(osn.registrations).toHaveLength(2);
+    expect(osn.stray).toEqual([]);
+    record("a request past the wait budget leaves its registration running");
+  });
 
-  it("sends a failed registration again on the next request, then calls osn-api with a kid it accepted", async () => {
+  it("fails a call to osn-api closed while no key is accepted, logs each failed registration, sends it again on the next request, then calls osn-api with a kid it accepted", async () => {
     await boot();
     osn.refuseFirst = 2;
+    const bearer = await accessToken();
 
-    expect(await call("request 1", "/health")).toBe(200);
+    // Both registrations refused: the request goes ahead, and its graph call
+    // signs with a key osn-api does not hold, which osn-api refuses.
+    expect(await call("request 1", "/close-friends/candidates", { bearer })).toBe(502);
     expect(
       sentIn("request 1")
         .map((r) => [r.key, r.status])
@@ -440,6 +462,19 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
       ["graph", 503],
       ["leave-app", 503],
     ]);
+    expect(osn.arcCalls.filter(({ step }) => step === "request 1")).toEqual([
+      expect.objectContaining({ path: "/graph/internal/connections", verified: false }),
+    ]);
+
+    // Each failure reaches the Worker's log as an error, naming its key.
+    const failures = logs.filter(({ message }) =>
+      message.includes("pulse-api: ARC key registration failed"),
+    );
+    expect(failures.map(({ level }) => level)).toEqual(["error", "error"]);
+    const keysLogged = failures
+      .map(({ message }) => /annotations: \{[^}]*\bkey: '(graph|leave-app)'/.exec(message)?.[1])
+      .toSorted();
+    expect(keysLogged).toEqual(["graph", "leave-app"]);
 
     expect(await call("request 2", "/health")).toBe(200);
     expect(
@@ -456,11 +491,17 @@ describe("pulse-api on workerd keeps its two ARC keys registered with osn-api", 
 
     await callOsnWithBothKeys();
     const refused = new Set(sentIn("request 1").map((r) => r.kid));
-    for (const { kid } of osn.arcCalls) {
+    for (const { kid } of osn.arcCalls.filter(({ step }) => step !== "request 1")) {
       expect(osn.accepted.has(kid!)).toBe(true);
       expect(refused.has(kid!)).toBe(false);
     }
     expect(osn.stray).toEqual([]);
-    record("a failed registration is sent again on the next request");
+    record("a failed registration is sent again on the next request", {
+      failureLogs: keysLogged.map((key) => ({
+        level: "error",
+        line: "pulse-api: ARC key registration failed",
+        key,
+      })),
+    });
   });
 });

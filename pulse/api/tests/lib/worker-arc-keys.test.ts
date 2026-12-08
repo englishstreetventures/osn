@@ -1,4 +1,4 @@
-import { Logger, References } from "effect";
+import { Logger, ManagedRuntime, References } from "effect";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { BLOCK_BUDGET_MS, makeArcKeyKeeper, type KeyTimes } from "../../src/lib/worker-arc-keys";
@@ -55,7 +55,7 @@ function captureLogs() {
       });
     }),
   ]);
-  return { lines, layer };
+  return { lines, runtime: ManagedRuntime.make(layer) };
 }
 
 /** Runs `keep` and reports whether it has resolved, without awaiting it. */
@@ -95,7 +95,7 @@ async function acceptedAtZero() {
   const graph = source();
   const logs = captureLogs();
   const keep = makeArcKeyKeeper([{ name: "graph", register: graph.register }]);
-  const first = keep(logs.layer, waitUntil);
+  const first = keep(logs.runtime, waitUntil);
   await flush();
   graph.attempts[0]!.resolve(timesAt(0));
   await first;
@@ -107,7 +107,7 @@ it("replaces a key past its rotation point after the answer, and sends nothing m
   expect(handed).toHaveLength(1);
 
   vi.setSystemTime(22 * HOUR_MS + MINUTE_MS);
-  const due = track(keep(logs.layer, waitUntil));
+  const due = track(keep(logs.runtime, waitUntil));
   await flush();
   // The old key still signs, so the request does not wait for its replacement.
   expect(graph.register).toHaveBeenCalledTimes(2);
@@ -115,14 +115,14 @@ it("replaces a key past its rotation point after the answer, and sends nothing m
   expect(handed).toHaveLength(2);
 
   // A request while the replacement is in flight neither starts another nor hands it on again.
-  await keep(logs.layer, waitUntil);
+  await keep(logs.runtime, waitUntil);
   expect(graph.register).toHaveBeenCalledTimes(2);
   expect(handed).toHaveLength(2);
 
   graph.attempts[1]!.resolve(timesAt(22 * HOUR_MS + MINUTE_MS));
   await flush();
   vi.setSystemTime(40 * HOUR_MS);
-  await keep(logs.layer, waitUntil);
+  await keep(logs.runtime, waitUntil);
   expect(graph.register).toHaveBeenCalledTimes(2);
 });
 
@@ -130,7 +130,7 @@ it("keeps the old key when its replacement fails, logs the key's name, and tries
   const { graph, logs, keep } = await acceptedAtZero();
 
   vi.setSystemTime(22 * HOUR_MS + MINUTE_MS);
-  const failed = keep(logs.layer, waitUntil);
+  const failed = keep(logs.runtime, waitUntil);
   await flush();
   graph.attempts[1]!.reject(new Error("HTTP 503"));
   await failed;
@@ -140,7 +140,7 @@ it("keeps the old key when its replacement fails, logs the key's name, and tries
   expect(errors).toHaveLength(1);
   expect(errors[0]!.annotations).toMatchObject({ key: "graph" });
 
-  const next = track(keep(logs.layer, waitUntil));
+  const next = track(keep(logs.runtime, waitUntil));
   await flush();
   expect(graph.register).toHaveBeenCalledTimes(3);
   expect(next.done).toBe(true);
@@ -152,7 +152,7 @@ it("holds a request whose key ends within an ARC token's life until a new key re
 
   // Four minutes before the end: a token minted now would outlive the key.
   vi.setSystemTime(24 * HOUR_MS - 4 * MINUTE_MS);
-  const held = track(keep(logs.layer, waitUntil));
+  const held = track(keep(logs.runtime, waitUntil));
   await flush();
   expect(graph.register).toHaveBeenCalledTimes(2);
   expect(held.done).toBe(false);
@@ -163,7 +163,7 @@ it("holds a request whose key ends within an ARC token's life until a new key re
 
   // The same again, with no answer: the request goes ahead once the budget passes.
   vi.setSystemTime(48 * HOUR_MS - 4 * MINUTE_MS);
-  const unanswered = track(keep(logs.layer, waitUntil));
+  const unanswered = track(keep(logs.runtime, waitUntil));
   await vi.advanceTimersByTimeAsync(BLOCK_BUDGET_MS - 1);
   expect(unanswered.done).toBe(false);
   await vi.advanceTimersByTimeAsync(1);
@@ -175,15 +175,15 @@ it("warns once and never registers again when the source sends nothing", async (
   const logs = captureLogs();
   const keep = makeArcKeyKeeper([{ name: "leave-app", register: leave.register }]);
 
-  const first = keep(logs.layer, waitUntil);
+  const first = keep(logs.runtime, waitUntil);
   await flush();
   leave.attempts[0]!.resolve(undefined);
   await first;
   await Promise.all(handed);
 
-  await keep(logs.layer, waitUntil);
+  await keep(logs.runtime, waitUntil);
   vi.setSystemTime(30 * HOUR_MS);
-  await keep(logs.layer, waitUntil);
+  await keep(logs.runtime, waitUntil);
 
   expect(leave.register).toHaveBeenCalledTimes(1);
   const warnings = logs.lines.filter((line) => line.level === "Warn");
