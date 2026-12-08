@@ -172,7 +172,10 @@ getConnectionIds(profileId)                   // accepted connections set
 getProfileDisplays(profileIds[])              // handle, display name, avatar per profile
 getAccountIdForProfile(profileId)             // the owning account, for onboarding
 startKeyRotation()                            // the ARC key's registration (Bun server)
+registerNewGraphKey()                         // a new ARC key's registration (Worker)
 ```
+
+The Worker keeps both of pulse-api's ARC keys, the bridge's and the leave-app key, registered from the requests each isolate serves ([`lib/worker-arc-keys.ts`](../../pulse/api/src/lib/worker-arc-keys.ts)): a new isolate holds each request until both register or 3 s pass. See [[s2s-patterns#The Worker]].
 
 Close-friend lookups are no longer routed through the bridge — they live in the Pulse-local table (see [[pulse-close-friends]]).
 
@@ -184,7 +187,7 @@ Benefits:
 
 See [[s2s-patterns]] for the full cross-service architecture.
 
-osn-api's origin is `OSN_API_URL`, read at each call by `osnFetch()` ([`lib/osn-api-url.ts`](../../pulse/api/src/lib/osn-api-url.ts)), the one function in pulse-api that calls osn-api, never while a module loads: workerd fills `process.env` only inside a handler. Outside local development — `OSN_ENV` set to anything but `local`, the test `index.ts` applies to the JWKS and issuer URLs, or `NODE_ENV=production` — an origin that is not `https:` fails the call. A deployed Worker is never local: `wrangler deploy` compiles `NODE_ENV` in as `production` when the shell sets none, as Alchemy's bundler does. The Bun host is local unless `OSN_ENV` names another tier. `osnFetch()` sets `redirect: "manual"` over whatever its caller passes, so every call goes to that origin alone, and a 3xx answer fails it. `pulse/api/wrangler.toml` sets neither `OSN_API_URL` nor `nodejs_compat_populate_process_env`, and its compatibility date (2025-03-01) predates the date that flag became the default, so the Worker declaration that deploys pulse-api (englishstreetventures/osn#2084) must set both, beside `OSN_ENV`.
+osn-api's origin is `OSN_API_URL`, read at each call by `osnFetch()` ([`lib/osn-api-url.ts`](../../pulse/api/src/lib/osn-api-url.ts)), the one function in pulse-api that calls osn-api, never while a module loads: workerd fills `process.env` only inside a handler. An origin that is not `https:` fails the call, except `http:` to `localhost`, `127.0.0.1` or `[::1]` in local development: `OSN_ENV` unset or `local`, the test `index.ts` applies to the JWKS and issuer URLs, and `NODE_ENV` not `production`. `wrangler deploy` compiles the shell's `NODE_ENV` into the bundle, and `production` when the shell sets none, as Alchemy's bundler does; so a Worker deployed from a shell that sets another `NODE_ENV`, with no `OSN_ENV`, reads as local, and the loopback rule is what keeps its secret off plain http. The Bun host is local unless `OSN_ENV` names another tier or `NODE_ENV` is `production`. `osnFetch()` sets `redirect: "manual"` over whatever its caller passes, so every call goes to that origin alone, and a 3xx answer fails it. `pulse/api/wrangler.toml` sets `nodejs_compat_populate_process_env`, since its compatibility date (2025-03-01) predates the date that flag became the default, but not `OSN_API_URL`. The Worker declaration that deploys pulse-api (englishstreetventures/osn#2084) sets its own flags, so it must set that flag, `OSN_API_URL`, `OSN_ENV` and the `INTERNAL_SERVICE_SECRET` secret.
 
 ### Names from OSN
 

@@ -169,27 +169,31 @@ Ephemeral key auto-rotation is the only supported strategy. Pre-distributed stab
 
 ### Startup self-registration with auto-rotation
 
-`osn/api` exposes `POST /graph/internal/register-service`, protected by a shared `INTERNAL_SERVICE_SECRET` Bearer token. On startup, `startKeyRotation()` in `pulse/api`:
+`osn/api` exposes `POST /graph/internal/register-service`, protected by a shared `INTERNAL_SERVICE_SECRET` Bearer token. pulse-api registers its graph-bridge key through it:
 
 1. Generates an ephemeral P-256 key pair with a UUID `keyId`
 2. Exports the public key (`exportKeyToJwk(pair.publicKey)`)
 3. POSTs `{ serviceId, keyId, publicKeyJwk, allowedScopes, expiresAt }` to the endpoint
-4. Schedules rotation `KEY_ROTATION_BUFFER_HOURS` (default 2h) before expiry
+4. Replaces the key `KEY_ROTATION_BUFFER_HOURS` (default 2h) before its end, never less than an ARC token's life before it and never earlier than half way through
 5. On rotation: registers the new key BEFORE swapping the signing singleton — zero downtime
+
+The Bun host (`pulse/api/src/local.ts`) does this with `startKeyRotation()` at startup and timers after. The Worker (`pulse/api/src/index.ts`), whose timers do not outlive a request, does it with `registerNewGraphKey()`, from the requests each isolate serves: a new isolate holds each request until both of pulse-api's keys register or 3 s pass, a failed registration is sent again on the next request, and a key that still signs is replaced after the answer. See [[s2s-patterns#The Worker]].
+
+Local development below means `OSN_ENV` unset or `"local"`, and `NODE_ENV` not `"production"` (`isLocalDevelopment` in `pulse/api/src/lib/osn-api-url.ts`). A Worker bundle reads as deployed: `wrangler deploy` compiles `NODE_ENV` in as `"production"` unless the shell sets another value.
 
 Behaviour when `INTERNAL_SERVICE_SECRET` is unset:
 
-- **Non-local env** (`OSN_ENV != "local"`): throws at startup, so a bad config fails fast instead of failing silently on the first S2S call.
-- **Local dev** (`OSN_ENV` unset or `"local"`): the service skips registration, logs a warning, and still boots. Every S2S call to `osn/api` fails until you set the secret — useful for unrelated local work that doesn't need the social graph bridge.
+- **Outside local development**: the Bun host throws at startup, so a bad config fails fast instead of failing silently on the first S2S call. The Worker logs each failed registration as an error and sends it again on the next request.
+- **Local development**: the service skips registration, logs a warning, and still boots. Every S2S call to `osn/api` fails until you set the secret — useful for unrelated local work that doesn't need the social graph bridge.
 
-Behaviour when `osn/api` is unreachable (`ConnectionRefused`, DNS failure, etc):
+Behaviour on the Bun host when `osn/api` is unreachable (`ConnectionRefused`, DNS failure, etc):
 
-- **Non-local env**: throws at startup and the process exits. Deploy order is expected to bring `osn/api` up first; a race here signals a real config error.
-- **Local dev**: the service logs a warning, `startKeyRotation()` returns `"pending-retry"`, and a background retry runs with exponential backoff (5 s, 10 s, 20 s… capped at 5 min) plus ±1 s symmetric jitter until registration succeeds. This lets `bun run dev:pulse` boot both services in parallel without a crash when `pulse-api` wins the startup race. The retry classifier uses an explicit allowlist of Bun/Node network-error codes (`ConnectionRefused`, `ECONNREFUSED`, `ECONNRESET`, `ENOTFOUND`, `ETIMEDOUT`, `EAI_AGAIN`, `EHOSTUNREACH`, `ENETUNREACH`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_SOCKET`) — HTTP 4xx/5xx responses and any other error still throw and exit. The retry reuses the same ephemeral key across attempts; this is safe because `/register-service` upserts both `service_accounts` (by `serviceId`) and `service_account_keys` (by `keyId`) via `ON CONFLICT DO UPDATE`, so repeated POSTs are idempotent.
+- **Outside local development**: throws at startup and the process exits. Deploy order is expected to bring `osn/api` up first; a race here signals a real config error.
+- **Local development**: the service logs a warning, `startKeyRotation()` returns `"pending-retry"`, and a background retry runs with exponential backoff (5 s, 10 s, 20 s… capped at 5 min) plus ±1 s symmetric jitter until registration succeeds. This lets `bun run dev:pulse` boot both services in parallel without a crash when `pulse-api` wins the startup race. The retry classifier uses an explicit allowlist of Bun/Node network-error codes (`ConnectionRefused`, `ECONNREFUSED`, `ECONNRESET`, `ENOTFOUND`, `ETIMEDOUT`, `EAI_AGAIN`, `EHOSTUNREACH`, `ENETUNREACH`, `UND_ERR_CONNECT_TIMEOUT`, `UND_ERR_SOCKET`) — HTTP 4xx/5xx responses and any other error still throw and exit. The retry reuses the same ephemeral key across attempts; this is safe because `/register-service` upserts both `service_accounts` (by `serviceId`) and `service_account_keys` (by `keyId`) via `ON CONFLICT DO UPDATE`, so repeated POSTs are idempotent.
 
-Env vars: `INTERNAL_SERVICE_SECRET`, `KEY_TTL_HOURS` (default 24), `KEY_ROTATION_BUFFER_HOURS` (default 2).
+Env vars: `INTERNAL_SERVICE_SECRET`, `KEY_TTL_HOURS` (default 24), `KEY_ROTATION_BUFFER_HOURS` (default 2), each read when a key is made. On a Worker, `process.env` holds them only under the `nodejs_compat_populate_process_env` compatibility flag, and only inside a handler.
 
-pulse-api's second key, the leave-app key (`pulse/api/src/lib/outbound-arc.ts`, registered by `registerLeaveAppKeyWithOsnApi()`), has a lifecycle of its own: it retries every failed registration, in every environment, with a fresh key each time, and its life is `PULSE_LEAVE_ARC_KEY_TTL_HOURS`. See [[s2s-patterns#ARC Key Management]].
+pulse-api's second key, the leave-app key (`pulse/api/src/lib/outbound-arc.ts`), registered by `registerLeaveAppKeyWithOsnApi()` on the Bun host and `registerNewLeaveAppKey()` on the Worker, has a lifecycle of its own: on the Bun host it retries every failed registration, in every environment, with a fresh key each time, and its life is `PULSE_LEAVE_ARC_KEY_TTL_HOURS`. See [[s2s-patterns#ARC Key Management]].
 
 ```bash
 # Both env files need:
@@ -464,7 +468,7 @@ a token lives five minutes.
 
 `PUT /graph/internal/service-scopes/:serviceId`, behind the same `INTERNAL_SERVICE_SECRET` bearer and the same 501 and 401 answers (one helper, `refuseWithoutServiceSecret`, gates all three registry routes), sets the scopes of a service with no key in the request. The body is `{ "scopes": [...] }`: at least one name, none twice, each exactly as `PERMITTED_SCOPES` spells it (400 otherwise; a malformed body is 422). One `UPDATE` sets `allowed_scopes` only while the service has a row and a live key (not revoked, and no expiry or one still ahead, the test `resolvePublicKey` applies); otherwise it answers 404 `unknown_service` or 409 `no_live_key` and writes nothing. It writes no key and creates no service, so it grants nothing the bearer cannot already grant through `/register-service`. A 200 answers `{ ok: true, scopes, staleForUpToSeconds }`: the public-key cache is untouched, and an isolate holding a key's entry keeps its old scopes for up to that many seconds (`PUBLIC_KEY_CACHE_TTL_SECONDS`). A 500 does not show whether the write landed; the renewal sets the whole list, so the caller sends it again.
 
-It is for a service with a fixed key whose scopes nothing else sets, as cire-api's. A service that registers itself sends its scopes with every registration — zap-api on each Worker isolate start, pulse-api on the Bun path — so its next registration replaces a renewal.
+It is for a service with a fixed key whose scopes nothing else sets, as cire-api's. A service that registers itself sends its scopes with every registration — zap-api on each Worker isolate start, pulse-api at each process or isolate start and each rotation — so its next registration replaces a renewal.
 
 > ⚠ **Scope authorisation is service-granular, not key-granular.**
 > `allowedScopes` lives on `service_accounts` (one row per serviceId) and every
@@ -548,4 +552,5 @@ ARC token metrics live in `shared/crypto/src/arc-metrics.ts`:
 - [osn/api/src/lib/arc-middleware.ts](../../osn/api/src/lib/arc-middleware.ts) — `requireArc` Elysia middleware (reads `kid` from header)
 - [osn/api/src/routes/graph-internal.ts](../../osn/api/src/routes/graph-internal.ts) — internal graph routes + `/register-service` + `/service-keys/:keyId` (revoke) + `/service-scopes/:serviceId` (scope renewal)
 - [osn/db/src/schema/index.ts](../../osn/db/src/schema/index.ts) — `service_accounts` + `service_account_keys` table definitions
-- [pulse/api/src/services/graphBridge.ts](../../pulse/api/src/services/graphBridge.ts) — `startKeyRotation()`, ephemeral key auto-rotation
+- [pulse/api/src/services/graphBridge.ts](../../pulse/api/src/services/graphBridge.ts) — `startKeyRotation()` and `registerNewGraphKey()`, ephemeral key auto-rotation
+- [pulse/api/src/lib/worker-arc-keys.ts](../../pulse/api/src/lib/worker-arc-keys.ts) — `makeArcKeyKeeper()`, which keeps both of pulse-api's keys registered from a Worker's requests

@@ -1120,7 +1120,7 @@ yet; their metric suites today assert only that a call does not throw.
 
 ## The D1 integration lane
 
-Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its vitest suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]).
+Each API package has a `tests/d1/d1-integration.test.ts` (cire's is `tests/db/d1-integration.test.ts`) that runs against a real workerd-backed D1 via Miniflare. They are the only coverage of the **asynchronous** D1 driver that dev/staging/prod actually use, as opposed to the synchronous `bun:sqlite` every other suite runs on. `shared/realtime` joins this lane too, though its `tests/d1/hub.test.ts` covers `TopicHub` on workerd rather than D1 — the hibernation API it exercises exists only in the runtime, so it needs the same Miniflare tier for the same reason. `shared/coordination` joins for that reason too: `tests/d1/store.test.ts` covers `CoordinationStore`, whose synchronous storage API exists only on workerd. `shared/billing` joins with `tests/d1/storage.test.ts`, the storage contract its vitest suite runs on bun:sqlite, run again on D1 under `bun test` ([[billing]]). And osn/api's lane holds `tests/d1/worker-e2e.test.ts`, osn-api end to end on workerd ([[#osn-api on workerd, end to end]]), and pulse/api's holds `tests/d1/worker-arc-registration.test.ts`, its Worker's ARC key registration on workerd ([[#pulse-api's ARC keys on workerd]]).
 
 How the fast tier avoids these files differs by runner, and the difference is worth knowing before you read a CI log:
 
@@ -1166,6 +1166,40 @@ Object path ([[coordination-store]]).
   the same bytes. `osn/api/turbo.json` declares the file as the `test:d1` task's
   output, so a cached run restores it, and `ci.yml` uploads it as the
   `osn-api-workerd-e2e` artifact, on a failed run too.
+
+### pulse-api's ARC keys on workerd
+
+`pulse/api/tests/d1/worker-arc-registration.test.ts` runs pulse-api's Worker
+bundle and checks that it keeps its two outbound ARC keys registered with
+osn-api ([[s2s-patterns#The Worker]]). Each case boots a fresh Miniflare, so a
+fresh isolate.
+
+- **The bundle.** It runs `wrangler deploy --dry-run --env= --outdir` with
+  `NODE_ENV` removed from wrangler's environment, and loads `index.js` as an ES
+  module, with the compatibility date and flags read from `wrangler.toml`.
+  wrangler compiles the shell's `NODE_ENV` into the bundle, and `bun test` sets
+  it to `test`, which no deploy has.
+- **The stand-in.** osn-api is a stand-in behind Miniflare's `outboundService`.
+  It registers keys as `POST /graph/internal/register-service` does, serves the
+  access-token JWKS, and answers an ARC call only when its token verifies
+  against a key it accepted. A test can hold or refuse a registration. The
+  Worker's log lines come back through Miniflare's `handleStructuredLogs`.
+- **What it proves.** The first requests to an isolate are answered after both
+  keys register, each with the full scope string and the life its own variable
+  sets; a request waits the keeper's 3-second budget, and not much more, for a
+  held registration, which still finishes after the answer; while no key is
+  accepted, a call to osn-api is refused and its route fails closed; each
+  refused registration writes an error line naming its key and is sent again
+  on the next request; and later calls to osn-api carry a kid osn-api
+  accepted.
+- **The artifact.** It ends by writing
+  `e2e-artifacts/pulse-api-workerd/results.json`: per case, each request's
+  status and the registrations it sent, how the stand-in answered each ARC
+  call, any other outbound call, and the keys the failure lines named. No kid,
+  token, secret or time goes in it,
+  so a rerun writes the same bytes. `pulse/api/turbo.json` declares the
+  directory as the `test:d1` task's output, and `ci.yml` uploads it as the
+  `pulse-api-workerd-e2e` artifact, on a failed run too.
 
 ### Miniflare in cire's fast tier
 

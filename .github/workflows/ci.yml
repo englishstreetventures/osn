@@ -605,6 +605,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # pulse-api's Worker on workerd registering its two ARC keys with an
+      # osn-api stand-in, from the same step
+      # (pulse/api/tests/d1/worker-arc-registration.test.ts): each request's
+      # status, the registrations each one sent and how the stand-in answered
+      # each ARC call. On failure too; a cached run restores the file
+      # (pulse/api/turbo.json declares it as the task's output).
+      - name: Upload pulse-api workerd E2E results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pulse-api-workerd-e2e
+          path: e2e-artifacts/pulse-api-workerd/
+          if-no-files-found: warn
+          retention-days: 14
+
       # Each production database's move to Alchemy's migrator, proved on local
       # D1 (shared/infra/tests/d1/ledger-conversion.test.ts): per database,
       # the ledger counts before and after, and every write the move sent.
