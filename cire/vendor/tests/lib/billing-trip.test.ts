@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { openPortal, startCheckout } from "../../src/lib/billing-store";
+import { openPortal, startCheckout } from "../../src/lib/billing-checkout";
 import {
   BILLING_TRIP_MAX_AGE_MS,
   rememberBillingTrip,

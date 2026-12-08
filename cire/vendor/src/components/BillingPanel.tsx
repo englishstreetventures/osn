@@ -20,14 +20,12 @@ import {
 } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
+import { lockedCurrency, openPortal, startCheckout } from "../lib/billing-checkout";
 import {
   type BillingPlan,
   type BillingState,
   billingError,
   billingState,
-  lockedCurrency,
-  openPortal,
-  startCheckout,
 } from "../lib/billing-store";
 import type { OrgBilling } from "../lib/org-billing";
 import { haptic } from "../lib/touch-feedback";

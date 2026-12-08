@@ -6,9 +6,8 @@
 import { isAuthExpired } from "@shared/rp-auth";
 
 import { apiUrl } from "./api";
-import { rememberBillingTrip } from "./billing-trip";
 
-type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+export type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
 /** Why the organisation has Vendor Pro, or `none`. */
 export type AccessReason = "subscription" | "trial" | "grace" | "grant" | "none";
@@ -93,7 +92,7 @@ export class BadRedirectError extends Error {
 }
 
 /** Read the response as JSON, or null if the body isn't JSON. */
-async function safeJson<T>(res: Response): Promise<Partial<T> | null> {
+export async function safeJson<T>(res: Response): Promise<Partial<T> | null> {
   try {
     return (await res.json()) as Partial<T>;
   } catch {
@@ -101,13 +100,15 @@ async function safeJson<T>(res: Response): Promise<Partial<T> | null> {
   }
 }
 
-async function ensureOk(res: Response): Promise<void> {
+/** Throw a refused answer as a `BillingRequestError` with cire-api's code. */
+export async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = await safeJson<{ error: unknown }>(res);
   throw new BillingRequestError(res.status, typeof body?.error === "string" ? body.error : null);
 }
 
-const billingPath = (orgId: string) => `/api/vendor/orgs/${encodeURIComponent(orgId)}/billing`;
+export const billingPath = (orgId: string) =>
+  `/api/vendor/orgs/${encodeURIComponent(orgId)}/billing`;
 
 /** The organisation's billing: its subscriptions, grants, access and the plans on offer. */
 export async function fetchBilling(
@@ -125,73 +126,6 @@ export async function fetchBilling(
     canManage: body.canManage === true,
     enforced: body.enforced === true,
   };
-}
-
-/** The two origins Stripe serves Checkout and the customer portal from. */
-const STRIPE_ORIGINS: ReadonlySet<string> = new Set([
-  "https://checkout.stripe.com",
-  "https://billing.stripe.com",
-]);
-
-/**
- * The answered URL when its parsed origin is one of Stripe's two exactly:
- * https, that host, the default port. Anything else is not followed.
- */
-function stripeUrl(value: unknown): string {
-  if (typeof value !== "string") throw new BadRedirectError();
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new BadRedirectError();
-  }
-  if (!STRIPE_ORIGINS.has(url.origin)) throw new BadRedirectError();
-  return url.href;
-}
-
-/** Leave for Stripe in this tab, so its return lands back here. */
-const leaveFor = (url: string) => window.location.assign(url);
-
-/**
- * Follow a session answer to Stripe: only a Stripe URL, and only after noting
- * which organisation this tab is leaving for (`billing-trip.ts`), since the
- * return URL does not name it.
- */
-async function leaveWith(res: Response, orgId: string, go: (url: string) => void): Promise<void> {
-  await ensureOk(res);
-  const body = await safeJson<{ url: unknown }>(res);
-  const url = stripeUrl(body?.url);
-  rememberBillingTrip(orgId);
-  go(url);
-}
-
-/**
- * Open Stripe Checkout for `plan` in `currency`, exactly as the catalogue
- * names it. Nothing is followed unless cire-api answers a Stripe URL.
- */
-export async function startCheckout(
-  authFetch: AuthFetch,
-  orgId: string,
-  plan: string,
-  currency: string,
-  go: (url: string) => void = leaveFor,
-): Promise<void> {
-  const res = await authFetch(apiUrl(`${billingPath(orgId)}/checkout`), {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ plan, currency }),
-  });
-  await leaveWith(res, orgId, go);
-}
-
-/** Open Stripe's customer portal for the organisation. */
-export async function openPortal(
-  authFetch: AuthFetch,
-  orgId: string,
-  go: (url: string) => void = leaveFor,
-): Promise<void> {
-  const res = await authFetch(apiUrl(`${billingPath(orgId)}/portal`), { method: "POST" });
-  await leaveWith(res, orgId, go);
 }
 
 /** Stripe statuses that end a subscription for good (`@shared/billing`'s policy). */
@@ -324,17 +258,6 @@ export function billingState(read: BillingRead, now: Date): BillingState {
     if (until === null || until.getTime() > now.getTime()) return { kind: "granted", until };
   }
   return read.status.subscriptions.length > 0 ? { kind: "lapsed" } : { kind: "free" };
-}
-
-/**
- * The currency a lapsed organisation must subscribe in again: Stripe keeps one
- * currency per customer, so every past subscription's agrees. `null` while
- * one is still held (no checkout then) or before any.
- */
-export function lockedCurrency(read: BillingRead): string | null {
-  const { subscriptions } = read.status;
-  if (subscriptions.length === 0 || heldSubscription(read)) return null;
-  return subscriptions[0]!.currency;
 }
 
 /** What went wrong with a billing call, as a kind the screen branches on and words it shows. */

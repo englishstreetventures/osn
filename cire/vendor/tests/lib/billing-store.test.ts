@@ -1,6 +1,7 @@
 import { AuthExpiredError } from "@shared/rp-auth";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { lockedCurrency, openPortal, startCheckout } from "../../src/lib/billing-checkout";
 import {
   BadRedirectError,
   type BillingRead,
@@ -9,10 +10,7 @@ import {
   billingState,
   BillingRequestError,
   fetchBilling,
-  lockedCurrency,
-  openPortal,
   pollUntilActive,
-  startCheckout,
 } from "../../src/lib/billing-store";
 import { CIRE_API_URL } from "../../src/lib/osn";
 import fixture from "../fixtures/billing-read.json";
