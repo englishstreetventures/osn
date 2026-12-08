@@ -177,7 +177,7 @@ dragged, and false again on drop or cancel.
   seating chart uses a Kobalte menu per guest. A touch drag cannot scroll the
   page mid-gesture either, so that menu is also the phone path.
 
-`shared/sortable/tests/droppable.test.tsx` holds one test per way the zone path
+`shared/sortable/tests/droppable.dom.test.tsx` holds one test per way the zone path
 can fail; the lab's **DropZones** story is where the feel is checked.
 
 ## Accessibility — this is the part to not break
@@ -369,7 +369,7 @@ happy-dom does no layout — every `getBoundingClientRect()` is zeroes, so
 `closestCenter` sees every row's centre at (0,0) and picks a collision
 arbitrarily. **The stub must also add each row's own `translate3d` offset**, the
 way a real browser's rect does: the first cut ignored transforms, which made the
-whole stride-pollution class above structurally invisible to the fast tier. `EventsEditor.reorder.test.tsx` and the package's own tests work
+whole stride-pollution class above structurally invisible to the fast tier. `EventsEditor.reorder.dom.test.tsx` and the package's own tests work
 around this by stubbing `Element.prototype.getBoundingClientRect` to return
 stacked rects derived from each row's _current_ DOM position (so they stay
 correct after a reorder), then dispatching `pointerdown` → `pointermove` × 2 →

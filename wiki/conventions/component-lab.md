@@ -187,7 +187,7 @@ every file under a cire package's `src/`, never sees them.
   `@osn/client/solid` with a fixed value, typed as
   `ComponentProps<typeof AuthContext.Provider>["value"]`. Never use
   `AuthProvider`, which loads a session from the issuer on mount; the story
-  test (`tools/lab/tests/stories.test.tsx`) mounts every story headless and
+  test (`tools/lab/tests/stories.dom.test.tsx`) mounts every story headless and
   cannot answer it.
 
 ## Why not Storybook
@@ -261,7 +261,7 @@ import into the lab depends on this.
 `export const Thing = () => <div />` work with no config. It also means an
 exported helper shows up in the sidebar — keep helpers unexported.
 
-**Stories are not tests, but they do carry a gate.** `tools/lab/tests/stories.test.tsx`
+**Stories are not tests, but they do carry a gate.** `tools/lab/tests/stories.dom.test.tsx`
 imports every file the registry globs match and renders every story that can run
 headless, asserting only that nothing throws and `loadRegistry()` reports no
 failures. It says nothing about how a story looks — that is the thing a bench

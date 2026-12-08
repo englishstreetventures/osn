@@ -115,7 +115,7 @@ The test resolves `musubi/social`'s Vite config; the other plain-Vite apps set n
 `build.target` and resolve to the same default (`pulse/web` checked by hand with
 Vite's `resolveConfig`, 2026-09-25).
 When it fails, edit `.browserslistrc` (and review the `lib` of `cire/invites`,
-which `cire/invites/tests/browser-floor.test.ts` carries to every package the
+which `cire/invites/tests/browser-floor.node.test.ts` carries to every package the
 guest site imports, see [[cire-development#The guest site's packages]]), or pin
 `build.target` in the app's Vite config.
 
@@ -492,7 +492,7 @@ cannot fire, and the badge needs no `relative`.
 
 The fast tier sees the `title` half: a unit test can assert no `[title]` and
 find the explanation in the cell's accessible name
-(`cire/host/tests/components/RsvpView.test.tsx`). Only the browser tier sees the
+(`cire/host/tests/components/RsvpView.dom.test.tsx`). Only the browser tier sees the
 description Chrome builds and the case it exposes.
 
 The RSVP table's badges in `cire/host/src/components/RsvpView.tsx` follow all
@@ -1177,9 +1177,9 @@ app's removal link is taller.
   a write that settles under a newer session is `"unknown"`. `useSettingsRead`
   (`src/lib/security-data.ts`) builds one from a page query.
 
-`tests/lib/page-cache.test.tsx` holds each way the cache can fail, the
-scope refusals first; `tests/components/PageCacheScope.test.tsx` holds them
-through the real `AuthProvider`, and `tests/components/SecurityCache.test.tsx`
+`tests/lib/page-cache.dom.test.tsx` holds each way the cache can fail, the
+scope refusals first; `tests/components/PageCacheScope.dom.test.tsx` holds them
+through the real `AuthProvider`, and `tests/components/SecurityCache.dom.test.tsx`
 and `SecurityCacheScope.browser.test.tsx` hold them for Settings' Security;
 [[social]] §Page data lists the queries and what each mutation writes.
 

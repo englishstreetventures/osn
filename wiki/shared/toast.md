@@ -387,7 +387,7 @@ the toast's surface (WCAG 1.4.11, for a mark) and its "!" at 4.5:1 on the fill
 `cire/host/tests/styles/toast-warning-mark.browser.test.tsx` raises a real
 warning toast in both of the portal's themes and reads the triangle and its
 "!" from pixels, so a lost mapping line or selector fails there, and holds the
-close button to 24px. `shared/toast/tests/Toaster.test.tsx` checks that two
+close button to 24px. `shared/toast/tests/Toaster.dom.test.tsx` checks that two
 toasts up at once cut their marks with masks of their own.
 `cire/invites` sets neither name: its warning mark is the organiser's gold ink
 with a hole for its "!", and no invite raises a warning toast.

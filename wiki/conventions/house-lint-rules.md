@@ -121,7 +121,7 @@ A marker with no reason keeps nothing. In a string that ships to the page, such 
 
 ## Landmines
 
-`@interfere/landmines` is a published oxlint plugin of rules that stop a test passing for the wrong reason. It is a pinned root `devDependency`, and `oxlintrc.json` registers two of its four plugins, `landmines-testing` and `landmines-structure`. The other two, `landmines-style` and `landmines-types`, are not loaded, so their rules (`no-comments`, `no-explicit-return-types`) cannot be switched on by accident. Its rules need Node 22.18 or later; the `lint` CI job and `release.yml`'s lint count pin Node 24.
+`@interfere/landmines` is a published oxlint plugin of rules that stop a test passing for the wrong reason. It is a pinned root `devDependency`, and `oxlintrc.json` registers three of its four plugins: `landmines-testing`, `landmines-structure` and `landmines-style`. `landmines-style/no-comments` runs at `error` with `allow: ["WARNING", "DEFER"]`; what it keeps is in [[code-comments]]. `landmines-types` is not loaded, so `no-explicit-return-types` cannot be switched on by accident. Its rules need Node 22.18 or later; the `lint` CI job and `release.yml`'s lint count pin Node 24.
 
 | Rule                                  | Level                  | Reports                                                                                                                                                                                                  |
 | ------------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -203,7 +203,7 @@ menu's parts, `PopoverContent`, `RadioGroup`, `Select`, `Switch`, the table's
 parts, `Textarea` and `Tooltip` are typed with it; `Notice` and `Chip` go
 further and take an allow-list of props. `shared/ui/tests/ui/markup-props.test.tsx`
 fails the type check if the menu's parts, `PopoverContent`, `Chip` or `Badge`
-takes markup again, and `shared/ui/tests/ui/notice.test.tsx` does the same for `Notice`.
+takes markup again, and `shared/ui/tests/ui/notice.dom.test.tsx` does the same for `Notice`.
 
 ### `InfoPopover` — the form-field explainer
 
@@ -231,7 +231,7 @@ hold that guarantee rather than trusting it.
 >
 > A test covering this **must flush macrotasks first**: the hide defers through
 > `setTimeout` then `requestAnimationFrame`, so a check made immediately passes
-> while the panel is in fact hidden. `shared/ui/tests/ui/info-popover.test.tsx`
+> while the panel is in fact hidden. `shared/ui/tests/ui/info-popover.dom.test.tsx`
 > holds the guarantee, rendering the popover inside a real `Dialog`.
 
 ### `Notice` — five tones, three sizes, a mark that is a shape
@@ -266,7 +266,7 @@ a status region wraps the notice in one. `mark` draws an app's own icon
 and read word in the same slot, for a part built on a tone that has none —
 `@cire/ui`'s `Note`, the accent tone led by a ✦. With
 no `size` and no `tone`, `Notice` renders the classes it rendered before it had
-either: `shared/ui/tests/ui/notice.test.tsx` pins that string and an unfilled
+either: `shared/ui/tests/ui/notice.dom.test.tsx` pins that string and an unfilled
 box's as the same less its one fill class, and `primitives.browser.test.tsx`
 holds the inline line boxless, an unfilled box's ground transparent, `accent`
 off `info`, the icon on the first line and sized from the text step.
@@ -370,7 +370,7 @@ for a host whose icons rest lighter than their words. It takes `width` and
 layout `class` and `tone` and nothing else, unlike the `SafeProps` spread of
 §Adding a new component: nothing else about the glyph is the caller's.
 
-Two kinds of test hold it. `cire/host/tests/components/copy-glyph.test.tsx`
+Two kinds of test hold it. `cire/host/tests/components/copy-glyph.dom.test.tsx`
 renders it beside lucide's own `Copy` — the host portal depends on both — and
 fails when their shapes, frame, stroke or hidden state differ, as a lucide
 upgrade that redraws `copy` would. Each control's own browser test holds the
@@ -846,7 +846,7 @@ holds the default exactly — class strings, order and painted values — and ru
 the code before `labelTreatment` existed; `field-plain.browser.test.tsx` holds the
 plain label against `Label` and the rest against the default;
 `form.browser.test.tsx` holds the wiring, the caret on a rejected save and the
-hidden label under both treatments; `tests/ui/field.test.tsx` holds the hint built
+hidden label under both treatments; `tests/ui/field.dom.test.tsx` holds the hint built
 once and still following a hint that changes, goes and comes back. The lab stories are `shared/ui/forms` → `Fields`, `PlainLabels` and
 `FieldPlayground` ([[component-lab]]).
 
@@ -1523,7 +1523,7 @@ Thin wrappers that apply consistent base styling and accept a `class` prop for p
 | `fill` | `ground` (default), `ink` | `ink` draws the edge and fill from the text colour at 55% and 4.5%, for a field on a surface the page does not choose (a guest site's section in the couple's colour): focus turns the edge to the accent and draws the 2px `--ui-focus` outline 2px off, with no ring offset to paint a halo; 16px type below 640px; normal letter-spacing, whatever the label above sets. The placeholder is the secondary ink taken 15% toward the text colour, because the well alone takes the secondary ink under 4.5:1 on a light palette such as garden's |
 | `face` (`Input`) | `text` (default), `code`, `claim`, `amount` | `code`: mono with wide tracking, for an identifier. `claim`: an invitation's code, centred capitals at `tracking-ui-wider`, 1rem at every width, 16px sides, with the browser's spelling help off and a phone's keyboard in capitals. `amount`: centred |
 
-`controlClass` picks one padding, one type size and at most one letter-spacing for each size, face and fill, because two zero-specificity `base:` classes on one property are decided by the stylesheet's order. With no fill, every string it returns for `sm` and `md` is the one it returned before the fills existed, and `tests/ui/control.test.tsx` pins them with the rendered classes of `Input` and `Textarea`.
+`controlClass` picks one padding, one type size and at most one letter-spacing for each size, face and fill, because two zero-specificity `base:` classes on one property are decided by the stylesheet's order. With no fill, every string it returns for `sm` and `md` is the one it returned before the fills existed, and `tests/ui/control.dom.test.tsx` pins them with the rendered classes of `Input` and `Textarea`.
 
 `Select` draws its own chevron: the browser's arrow is off (`appearance: none`) and a 10×6 chevron in the secondary ink sits 12px in from the right on the wide boxes and 10px on the narrow ones, with right padding that keeps a long value clear of it; the select has no top or bottom padding, so the engine centres the value. The select and the chevron share the one cell of a grid, so the caller's `class` (with `classList`, `style` and `hidden`) lands on that box: it places, sizes and shows the field — `w-40`, `w-auto`, `h-8.5` — and cannot restyle it. Every other prop goes on the `<select>`. `tests/control.browser.test.tsx` measures the heights under a 2em line, the touch switch, the ink edge at 3:1 over three guest palettes, the chevron's inset and a content-sized select in a squeezed row.
 
@@ -1688,7 +1688,7 @@ contrast, the names and error as Chrome exposes them, each focus case (a
 disabled mount, a Kobalte dialog, a `Modal`, a step switch inside an open
 dialog, the error refocus), the input rules (Backspace, Delete, cut, arrow
 keys, an input that changes nothing, a whole-code fill) and the focus mark in
-and out of a contrast theme; `tests/ui/otp-input.test.tsx` holds the
+and out of a contrast theme; `tests/ui/otp-input.dom.test.tsx` holds the
 attributes, the unlabelled names, a paste into a later box and the ring shared
 with `Input`. The
 lab draws it in `shared/ui/forms` as `Otp`, `OtpStates` and `OtpNarrow`
@@ -2175,7 +2175,7 @@ on `--dur-base` and `--ease-out`) or `"spring"` (the glide above).
 `cire/ui/tests/lib/sliding-pill.browser.test.tsx` samples the glide frame by frame: under
 4% past, a size that never passes the choice's, a second tap that starts
 from where the glass is, and no move for a reader who turned motion down.
-`cire/ui/tests/segmented-tabs.test.tsx` holds the roles and keys,
+`cire/ui/tests/segmented-tabs.dom.test.tsx` holds the roles and keys,
 `segmented-tabs.browser.test.tsx` where the glass lands, the 28px and 22px
 heights, each label's 4.5:1 on both ramps, the ring and the scrolling strip.
 
@@ -2200,7 +2200,7 @@ along the bar's `gap-2` row, and left only it clears them by 4px. It takes no
 `WordmarkPlaceholder` is the same box and glyphs with no role, no tab stop, no
 hover and `aria-hidden`, for the static bar a portal's `index.astro` paints
 until the island mounts, rendered to HTML with no client directive. The two share one box string and one glyphs component, so the swap
-moves nothing. `cire/ui/tests/wordmark.test.tsx` holds the name, the click, the
+moves nothing. `cire/ui/tests/wordmark.dom.test.tsx` holds the name, the click, the
 form, the placeholder's inertness, the readable star, the left-only pull and
 the ring's classes; `wordmark.browser.test.tsx` the star and the word at
 4.5:1 on the bar and on the wash in both ramps, the ring and its gap to the
@@ -2239,7 +2239,7 @@ holds no markup, so any other "Continue with musubi" — the vendor's claim
 page's — shares it and renders its own status line. `auth` is the four `@shared/rp-auth` calls, so a story or a test
 can show every state without navigating; the portals pass nothing.
 
-`cire/ui/tests/sign-in-panel.test.tsx` holds the flow, each marker, the
+`cire/ui/tests/sign-in-panel.dom.test.tsx` holds the flow, each marker, the
 `returnTo` refusals and the pending state's three ways back;
 `sign-in-card.test.ts` reads the template for the island, the labels, the
 roman heading and the top-set measure; `sign-in-panel.browser.test.tsx` the
@@ -2289,7 +2289,7 @@ trigger's, not the avatar's, because the guest site lays no ground of its own
 under a gold word. Neither imports Kobalte,
 so a trigger can draw before a menu's code has loaded.
 
-`cire/ui/tests/person-avatar.test.tsx` holds the URL guards, the failed-URL
+`cire/ui/tests/person-avatar.dom.test.tsx` holds the URL guards, the failed-URL
 set, both stand-ins and the initial's graphemes, the ring classes and the
 trigger's ring; `person-avatar-source.test.ts` that neither file imports a menu
 library; `person-avatar.browser.test.tsx` the initial at 4.5:1 on its disc in
@@ -2351,7 +2351,7 @@ transparent (the owner's call on #1955).
 The guest site, the marketing site and the vendor portal leave the file out of
 their Tailwind scan (`@source not`), since none of them draws it.
 
-`cire/ui/tests/skeleton-outline.test.tsx` holds which text becomes a run, what
+`cire/ui/tests/skeleton-outline.dom.test.tsx` holds which text becomes a run, what
 stays alone and the wrapper's attributes; `skeleton-outline.browser.test.tsx`
 holds the bars per line, their fill and corner in both ramps, the blocks and
 glyphs, the hints, the untouched frame, hairlines and ground, the outline's
@@ -2717,7 +2717,7 @@ For a host:
   and picks it on the page the link opens, or types it there on recovery and
   step-up, which catches that.
 
-`osn/auth-ui/tests/CheckEmailView.test.tsx` holds the wait, the one call per
+`osn/auth-ui/tests/CheckEmailView.dom.test.tsx` holds the wait, the one call per
 press, Resend busy with "Start again" disabled, the region's words,
 the error as an alert of its own that goes while Resend sends, the focus moves
 and the timer's end, the address's
@@ -2963,7 +2963,7 @@ For a host:
   shell around it.
 - Its buttons are `type="button"`, so the page may sit inside a `<form>`.
 
-`osn/auth-ui/tests/ConfirmLinkPage.test.tsx` holds the no-tap guarantee, one
+`osn/auth-ui/tests/ConfirmLinkPage.dom.test.tsx` holds the no-tap guarantee, one
 call per tap with exactly the number tapped, the numbers in order as written
 and kept from translation, every number's button the same apart from its
 digits, no number or pick in an attribute, the title or the URL, each list the

@@ -353,7 +353,7 @@ or a `node:` import), they move to `tests/tsconfig.json`, so the shipped-source
 program stays at the floor: `@cire/dietary`, `@cire/theme`, `@shared/color`,
 `@shared/design-tokens` and `@shared/ui` do this.
 
-`cire/invites/tests/browser-floor.test.ts` lists the files of the site's
+`cire/invites/tests/browser-floor.node.test.ts` lists the files of the site's
 program and of each package's own program with `tsc --listFilesOnly`, walks the
 site's workspace dependencies (its `dependencies` and `devDependencies`, then
 each package's `dependencies`), and fails when:
