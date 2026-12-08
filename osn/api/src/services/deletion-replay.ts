@@ -56,21 +56,20 @@ import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import {
   type DeletionRecordBucket,
-  emptyReplayCounts,
-  groupSubjects,
   type OperatorEntry,
-  operatorListKey,
-  readReplayWindow,
   readSweepStop,
   type ReadRecord,
   type ReplayCounts,
   type ReplayCursor,
-  ReplayStoreError,
-  ReplayWindowTooLarge,
-  subjectsFrom,
-  updateOperatorList,
+  type ReplayStoreError,
+  type ReplayWindowTooLarge,
   writeHoldsList,
 } from "@shared/db-utils/deletion-replay";
+import {
+  type ReplayProduct,
+  type ReplayWindowChanged,
+  runReplayCall,
+} from "@shared/db-utils/replay-engine";
 import { and, eq, gt, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
@@ -144,9 +143,6 @@ export class OsnReplayDbError extends Data.TaggedError("OsnReplayDbError")<{
 
 /** A live call found no sweep stop: the restore runbook was not followed. */
 export class SweepsNotStopped extends Data.TaggedError("SweepsNotStopped")<{}> {}
-
-/** The cursor names a record no longer in the window. */
-export class ReplayWindowChanged extends Data.TaggedError("ReplayWindowChanged")<{}> {}
 
 /** A profile deletion, as the profile service answers it. */
 export type DeleteProfile = (
@@ -270,6 +266,15 @@ const readHolds = (nowMs: number) =>
         : "logs_cover") satisfies OsnHoldReason,
       subject: row.accountId,
     }));
+  });
+
+/** Writes every held job to `operator/holds.json`: answers how many are held and whether it was written. */
+const writeHolds = (bucket: DeletionRecordBucket, nowMs: number) =>
+  Effect.gen(function* () {
+    const entries = yield* readHolds(nowMs);
+    const holdsList = yield* writeHoldsList(bucket, entries);
+    if (!holdsList) yield* Effect.logError("deletion replay holds list not written");
+    return { held: entries.length, holdsList };
   });
 
 // ── the steps of one account ────────────────────────────────────────────────
@@ -542,6 +547,155 @@ const isOsnRecord = (record: DeletionRecord): record is OsnRecord =>
 const kindOf = (kind: string): OsnReplayKind | "unknown" =>
   (OSN_REPLAY_KINDS as ReadonlyArray<string>).includes(kind) ? (kind as OsnReplayKind) : "unknown";
 
+/** What osn-api's part answers before the window is read. */
+interface OsnBefore {
+  /** The sweep stop; null when the bucket holds none. */
+  readonly stop: { readonly uploaded: Date } | null;
+  /** Holds this call placed, or on a dry run's first call would place; null on a dry run's later call. */
+  readonly holdsPlaced: number | null;
+  /** Jobs held, where this call wrote the holds list (a live run's first call); else null. */
+  readonly held: number | null;
+  /** Whether `operator/holds.json` was written; null where this call does not write it. */
+  readonly holdsList: boolean | null;
+}
+
+/** The holds list a live run's last call writes again; null on any other call. */
+type OsnAfter = { readonly held: number; readonly holdsList: boolean } | null;
+
+/** What every account of one call is decided on. */
+interface OsnReplayContext {
+  /** Every request recorded before this time is left to the operator; null: none. */
+  readonly holdBefore: number | null;
+  /** On a dry run, every account the call has left as the restored rows hold it; empty on a live call. */
+  readonly states: ReadonlyMap<string, AccountState>;
+}
+
+/**
+ * osn-api's part of one replay call, over that call's input: the account is
+ * the subject, and its records, in the order they were accepted, its steps.
+ */
+const osnReplay = (
+  input: OsnReplayInput,
+): ReplayProduct<
+  OsnRecord,
+  OsnReplayKind,
+  OsnReplayContext,
+  OsnBefore,
+  OsnAfter,
+  SweepsNotStopped | OsnReplayDbError | ReplayStoreError,
+  Db
+> => ({
+  kinds: OSN_REPLAY_KINDS,
+  isRecord: isOsnRecord,
+  subjectOf: (record) => record.accountId,
+  budget: REPLAY_STATEMENT_BUDGET,
+  metric: (kind, outcome, dryRun) => metricDeletionReplayRecord(kindOf(kind), outcome, dryRun),
+  before: ({ firstCall, dryRun }) =>
+    Effect.gen(function* () {
+      const stop = yield* readSweepStop(input.bucket);
+      if (!dryRun && stop === null) return yield* Effect.fail(new SweepsNotStopped());
+      // The holds go first: a window too large to read, or a bucket that fails
+      // to list it, still leaves every job that stood at the restore point held.
+      // Every live call places them, whatever cursor it carries: one statement,
+      // which a job this restore's replay has already held, released or written
+      // never matches. A dry run counts them on its first call.
+      let holdsPlaced: number | null = null;
+      if (firstCall || !dryRun) {
+        holdsPlaced = yield* placeHolds(input.sinceMs, input.untilMs, dryRun);
+        if (holdsPlaced > 0) metricDeletionReplayHolds("placed", holdsPlaced, dryRun);
+      }
+      if (!firstCall || dryRun) return { stop, holdsPlaced, held: null, holdsList: null };
+      const { held, holdsList } = yield* writeHolds(input.bucket, input.nowMs);
+      return { stop, holdsPlaced, held, holdsList };
+    }),
+  // The run's last call writes the holds list again: its steps may have
+  // cancelled a held job or written one held.
+  after: ({ finished }) =>
+    finished ? writeHolds(input.bucket, input.nowMs) : Effect.succeed(null),
+  context: ({ unreadable, pending, dryRun }) =>
+    Effect.gen(function* () {
+      // A withdrawal no one can read could have withdrawn any request before it.
+      const lostAt = Math.max(
+        input.holdRequestsBefore ?? -1,
+        ...unreadable.filter((u) => u.kind === "account_deletion_withdrawn").map((u) => u.at),
+      );
+      // A dry run reads every account it has left in one statement and
+      // decides each whole, in one call: it writes nothing, so no read can go
+      // stale before a write.
+      const states = dryRun
+        ? yield* readAccounts(pending.map(({ subject }) => subject.id))
+        : new Map<string, AccountState>();
+      return { holdBefore: lostAt < 0 ? null : lostAt, states };
+    }),
+  apply: ({ subject, fromIndex, dryRun, budgetLeft, ctx, record }) =>
+    Effect.gen(function* () {
+      const steps = stepsOf(subject.records);
+      const count = (step: Step, decision: Decision) => {
+        const { key } = step;
+        const kind = step.record.kind;
+        if (decision.outcome === "refused" || decision.outcome === "needs_operator") {
+          record({ key, kind, outcome: decision.outcome, reason: decision.reason });
+        } else {
+          record({ key, kind, outcome: decision.outcome });
+        }
+      };
+      if (dryRun) {
+        const state = ctx.states.get(subject.id) ?? { ...MISSING };
+        for (const step of steps.slice(fromIndex)) count(step, decide(step, state, ctx.holdBefore));
+        return { spent: 0, stoppedAt: null };
+      }
+      // Room for the account's read and its most costly write, so a call
+      // always moves on.
+      if (REPLAY_STEP_COST.state + REPLAY_STEP_COST.account_deletion_requested > budgetLeft) {
+        return { spent: 0, stoppedAt: steps[fromIndex]!.key };
+      }
+      let spent = REPLAY_STEP_COST.state;
+      let state = yield* readAccount(subject.id);
+      for (let index = fromIndex; index < steps.length; index += 1) {
+        const step = steps[index]!;
+        // Decided first, in memory: a step that writes nothing costs nothing.
+        const decision = decide(step, state, ctx.holdBefore);
+        const holding = decision.outcome === "needs_operator" ? decision.holdJob : undefined;
+        const cost =
+          decision.outcome === "applied"
+            ? REPLAY_STEP_COST[step.record.kind]
+            : holding === undefined
+              ? 0
+              : REPLAY_STEP_COST.hold;
+        if (spent + cost > budgetLeft) {
+          // The next call reads the account again and decides afresh.
+          return { spent, stoppedAt: step.key };
+        }
+        spent += cost;
+        if (decision.outcome !== "applied") {
+          if (holding !== undefined) {
+            const placed = yield* holdJob(subject.id, holding, input.sinceMs);
+            if (placed > 0) metricDeletionReplayHolds("placed", placed, false);
+          }
+          count(step, decision);
+          continue;
+        }
+        const done = yield* perform(subject.id, step, input);
+        if (done) {
+          count(step, decision);
+          continue;
+        }
+        // The rows moved between the read and the write: a live request or
+        // cancel, or a sweep's claim. The operator decides this step; the
+        // account is read again, and its next step decided on what it holds.
+        count(step, { outcome: "needs_operator", reason: "raced" });
+        if (index + 1 < steps.length) {
+          if (spent + REPLAY_STEP_COST.state > budgetLeft) {
+            return { spent, stoppedAt: steps[index + 1]!.key };
+          }
+          spent += REPLAY_STEP_COST.state;
+          state = yield* readAccount(subject.id);
+        }
+      }
+      return { spent, stoppedAt: null };
+    }),
+});
+
 /**
  * One call of the replay. A live call needs the sweep stop in place; a run's
  * first live call holds every job that stood at the restore point before it
@@ -560,175 +714,27 @@ export const replayOsnRecords = (
   | OsnReplayDbError,
   Db
 > =>
-  Effect.gen(function* () {
-    const stop = yield* readSweepStop(input.bucket);
-    if (!input.dryRun && stop === null) return yield* Effect.fail(new SweepsNotStopped());
-    const firstCall = input.cursor === null;
-
-    // The holds go first: a window too large to read, or a bucket that fails
-    // to list it, still leaves every job that stood at the restore point held.
-    // Every live call places them, whatever cursor it carries: one statement,
-    // which a job this restore's replay has already held, released or written
-    // never matches. A dry run counts them on its first call.
-    let holdsPlaced: number | null = null;
-    if (firstCall || !input.dryRun) {
-      holdsPlaced = yield* placeHolds(input.sinceMs, input.untilMs, input.dryRun);
-      if (holdsPlaced > 0) metricDeletionReplayHolds("placed", holdsPlaced, input.dryRun);
-    }
-    let held: number | null = null;
-    let holdsList: boolean | null = null;
-    const writeHolds = Effect.gen(function* () {
-      const entries = yield* readHolds(input.nowMs);
-      held = entries.length;
-      holdsList = yield* writeHoldsList(input.bucket, entries);
-      if (!holdsList) yield* Effect.logError("deletion replay holds list not written");
-    });
-    if (firstCall && !input.dryRun) yield* writeHolds;
-
-    const window = yield* readReplayWindow(input.bucket, {
-      sinceMs: input.sinceMs,
-      untilMs: input.untilMs,
-    });
-    yield* Effect.annotateCurrentSpan({ records: window.length });
-    const readable: ReadRecord<OsnRecord>[] = [];
-    const unreadable: { key: string; kind: string; at: number }[] = [];
-    for (const entry of window) {
-      if (entry.record !== null && isOsnRecord(entry.record)) {
-        readable.push({ key: entry.key, record: entry.record });
-      } else {
-        unreadable.push({ key: entry.key, kind: entry.kind, at: entry.at });
-      }
-    }
-    // A withdrawal no one can read could have withdrawn any request before it.
-    const lostAt = Math.max(
-      input.holdRequestsBefore ?? -1,
-      ...unreadable.filter((u) => u.kind === "account_deletion_withdrawn").map((u) => u.at),
-    );
-    const holdBefore = lostAt < 0 ? null : lostAt;
-
-    const pending = subjectsFrom(
-      groupSubjects(readable, (record) => record.accountId),
-      input.cursor,
-    );
-    if (pending === null) return yield* Effect.fail(new ReplayWindowChanged());
-
-    const counts = emptyReplayCounts(OSN_REPLAY_KINDS);
-    const operator: OperatorEntry[] = [];
-    const evaluated: string[] = [];
-    if (firstCall) {
-      for (const u of unreadable) {
-        operator.push({ key: u.key, kind: u.kind, reason: "unreadable", subject: null });
-        metricDeletionReplayRecord(kindOf(u.kind), "unreadable", input.dryRun);
-      }
-    }
-    const count = (step: Step, accountId: string, decision: Decision) => {
-      const kind = step.record.kind;
-      counts[kind][decision.outcome] += 1;
-      evaluated.push(step.key);
-      metricDeletionReplayRecord(kind, decision.outcome, input.dryRun);
-      if (decision.outcome === "refused" || decision.outcome === "needs_operator") {
-        operator.push({ key: step.key, kind, reason: decision.reason, subject: accountId });
-      }
-    };
-
-    let spent = 0;
-    let stoppedAt: ReplayCursor | null = null;
-    if (input.dryRun) {
-      // A dry run reads every account it has left in one statement and
-      // decides each whole, in one call: it writes nothing, so no read can go
-      // stale before a write.
-      const states = yield* readAccounts(pending.map(({ subject }) => subject.id));
-      for (const { subject, fromIndex } of pending) {
-        const state = states.get(subject.id) ?? { ...MISSING };
-        for (const step of stepsOf(subject.records).slice(fromIndex))
-          count(step, subject.id, decide(step, state, holdBefore));
-      }
-    }
-    for (const { subject, fromIndex } of input.dryRun ? [] : pending) {
-      const steps = stepsOf(subject.records);
-      // Room for the account's read and its most costly write, so a call
-      // always moves on.
-      if (
-        spent + REPLAY_STEP_COST.state + REPLAY_STEP_COST.account_deletion_requested >
-        REPLAY_STATEMENT_BUDGET
-      ) {
-        stoppedAt = steps[fromIndex]!.key;
-        break;
-      }
-      spent += REPLAY_STEP_COST.state;
-      let state = yield* readAccount(subject.id);
-      for (let index = fromIndex; index < steps.length; index += 1) {
-        const step = steps[index]!;
-        // Decided first, in memory: a step that writes nothing costs nothing.
-        const decision = decide(step, state, holdBefore);
-        const holding = decision.outcome === "needs_operator" ? decision.holdJob : undefined;
-        const cost =
-          decision.outcome === "applied"
-            ? REPLAY_STEP_COST[step.record.kind]
-            : holding === undefined
-              ? 0
-              : REPLAY_STEP_COST.hold;
-        if (spent + cost > REPLAY_STATEMENT_BUDGET) {
-          // The next call reads the account again and decides afresh.
-          stoppedAt = step.key;
-          break;
-        }
-        spent += cost;
-        if (decision.outcome !== "applied") {
-          if (holding !== undefined) {
-            const placed = yield* holdJob(subject.id, holding, input.sinceMs);
-            if (placed > 0) metricDeletionReplayHolds("placed", placed, false);
-          }
-          count(step, subject.id, decision);
-          continue;
-        }
-        const done = yield* perform(subject.id, step, input);
-        if (done) {
-          count(step, subject.id, decision);
-          continue;
-        }
-        // The rows moved between the read and the write: a live request or
-        // cancel, or a sweep's claim. The operator decides this step; the
-        // account is read again, and its next step decided on what it holds.
-        count(step, subject.id, { outcome: "needs_operator", reason: "raced" });
-        if (index + 1 < steps.length) {
-          if (spent + REPLAY_STEP_COST.state > REPLAY_STATEMENT_BUDGET) {
-            stoppedAt = steps[index + 1]!.key;
-            break;
-          }
-          spent += REPLAY_STEP_COST.state;
-          state = yield* readAccount(subject.id);
-        }
-      }
-      if (stoppedAt !== null) break;
-    }
-
-    let operatorList: OsnReplayResult["operatorList"] = null;
-    if (!input.dryRun) {
-      const list = yield* updateOperatorList(
-        input.bucket,
-        operatorListKey(input.sinceMs, input.run),
-        { fresh: firstCall, evaluated, entries: operator },
-      );
-      operatorList = list.written ? list.count : "not_written";
-      if (!list.written) yield* Effect.logError("deletion replay operator list not written");
-      // The run's last call writes the holds list again: its steps may have
-      // cancelled a held job or written one held.
-      if (stoppedAt === null) yield* writeHolds;
-    }
-    return {
-      done: stoppedAt === null,
-      cursor: stoppedAt,
-      records: window.length,
-      unreadable: firstCall ? unreadable.length : 0,
-      counts,
-      holdsPlaced,
-      held,
-      operatorList,
-      holdsList,
-      sweepsStopped: stop !== null,
-    };
-  }).pipe(Effect.withSpan("osn.deletion_replay.call", { attributes: { dry_run: input.dryRun } }));
+  runReplayCall(osnReplay(input), input).pipe(
+    Effect.map((result) => {
+      // `held` and `holdsList` come from this call's last write of the holds
+      // list: `after`'s on a run's last live call, even when that write
+      // failed; `before`'s on any other, null where it wrote none.
+      const holds = result.after ?? result.before;
+      return {
+        done: result.done,
+        cursor: result.cursor,
+        records: result.records,
+        unreadable: result.unreadable,
+        counts: result.counts,
+        holdsPlaced: result.before.holdsPlaced,
+        held: holds.held,
+        operatorList: result.operatorList,
+        holdsList: holds.holdsList,
+        sweepsStopped: result.before.stop !== null,
+      };
+    }),
+    Effect.withSpan("osn.deletion_replay.call", { attributes: { dry_run: input.dryRun } }),
+  );
 
 /**
  * The operator's release of held jobs, by the keys the holds list names:
@@ -774,15 +780,13 @@ export const releaseOsnHolds = (input: {
       released = rowsChanged(result);
     }
     if (released > 0) metricDeletionReplayHolds("released", released, input.dryRun);
-    let held: number | null = null;
-    let holdsList: boolean | null = null;
-    if (!input.dryRun) {
-      const entries = yield* readHolds(input.nowMs);
-      held = entries.length;
-      holdsList = yield* writeHoldsList(input.bucket, entries);
-      if (!holdsList) yield* Effect.logError("deletion replay holds list not written");
-    }
-    return { released, notHeld: input.keys.length - released, held, holdsList };
+    const holds = input.dryRun ? null : yield* writeHolds(input.bucket, input.nowMs);
+    return {
+      released,
+      notHeld: input.keys.length - released,
+      held: holds?.held ?? null,
+      holdsList: holds?.holdsList ?? null,
+    };
   }).pipe(
     Effect.withSpan("osn.deletion_replay.release", { attributes: { dry_run: input.dryRun } }),
   );
