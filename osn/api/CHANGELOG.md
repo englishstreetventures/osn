@@ -1,5 +1,12 @@
 # @osn/osn
 
+## 3.62.1
+
+### Patch Changes
+
+- Updated dependencies [97a6ea2]
+  - @shared/coordination@0.1.7
+
 ## 3.62.0
 
 ### Minor Changes
