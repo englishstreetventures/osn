@@ -10,19 +10,6 @@ import type { ParsedEvent, ParsedFamily } from "../../src/schemas/import";
 import { applyImport, diffAgainstDb } from "../../src/services/import";
 import { boundParameterCount, recordStatements } from "../test-helpers";
 
-/**
- * ROW IDENTITY in the reconcile diff — which desired row means which existing
- * row, and (the part these tests exist for) which existing rows are therefore
- * DELETIONS.
- *
- * The guest editor posts its whole draft as a DesiredState, so a deletion is
- * expressed by absence: the dropped row simply isn't there. Anything that makes
- * an existing guest unreachable to the removal scan, or lets a surviving desired
- * row adopt the dropped one, silently swallows the deletion — the organiser
- * deletes a guest, the plan says "0 removed", and the guest is back on reload.
- * That is the bug class pinned here.
- */
-
 function freshDb(): { db: TestDb; layer: Layer.Layer<DbService> } {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
@@ -52,7 +39,6 @@ function guest(firstName: string, lastName: string, id?: string) {
   };
 }
 
-/** Seed one household straight from a desired state, then read back its rows. */
 async function seedHousehold(
   layer: Layer.Layer<DbService>,
   db: TestDb,
@@ -74,10 +60,6 @@ async function seedHousehold(
 }
 
 describe("diffAgainstDb — a guest whose first name collides with a sibling's", () => {
-  /**
-   * Two guests in one household CAN normalise to the same first name (a sheet
-   * carrying "Sam" and "sam ", a household of two "Guest"s).
-   */
   it("emits a removal for the shadowed duplicate, not for its twin", async () => {
     const { db, layer } = freshDb();
     const { family, rows } = await seedHousehold(layer, db, "Sharma", [
@@ -88,7 +70,6 @@ describe("diffAgainstDb — a guest whose first name collides with a sibling's",
     const shadowed = rows.find((r) => r.lastName === "Sharma")!;
     const kept = rows.find((r) => r.lastName === "Lee")!;
 
-    // The editor drops the FIRST Sam and keeps the second, ids and all.
     const desired: ParsedFamily[] = [
       {
         id: family.id,
@@ -114,12 +95,8 @@ describe("diffAgainstDb — a guest whose first name collides with a sibling's",
       { firstName: "sam", lastName: "Lee" },
     ]);
 
-    // Both were invited to the Ceremony, and both links must survive: a link
-    // pass that resolves BOTH parsed rows to one guest id gives one twin two
-    // links and diffs the other's away.
     expect(db.select().from(guestEvents).all()).toHaveLength(2);
 
-    // The same sheet again — id-less, matched by name, exactly as a re-upload.
     const desired: ParsedFamily[] = [
       {
         familyName: family.familyName,
@@ -138,12 +115,6 @@ describe("diffAgainstDb — a guest whose first name collides with a sibling's",
 });
 
 describe("diffAgainstDb — matchByName: false (the editor front door)", () => {
-  /**
-   * The editor's draft is built from server rows, so it carries an id for every
-   * row that exists. An id-less row therefore means "just added" — and adopting
-   * a same-named existing row instead cancelled the deletion of that row AND
-   * handed the new guest the deleted one's RSVPs.
-   */
   it("a new guest with a deleted guest's name is a remove + create, not an update", async () => {
     const { db, layer } = freshDb();
     const { family, rows } = await seedHousehold(layer, db, "Sharma", [
@@ -153,7 +124,6 @@ describe("diffAgainstDb — matchByName: false (the editor front door)", () => {
     const ada = rows.find((r) => r.firstName === "Ada")!;
     const bob = rows.find((r) => r.firstName === "Bob")!;
 
-    // Delete Bob; add a different Bob (no id — a brand-new row).
     const desired: ParsedFamily[] = [
       {
         id: family.id,
@@ -197,7 +167,6 @@ describe("diffAgainstDb — matchByName: false (the editor front door)", () => {
       { firstName: "Ada", lastName: "Sharma" },
     ]);
 
-    // Same household + guest by NAME only, no ids anywhere — the sheet shape.
     const desired: ParsedFamily[] = [
       { familyName: "Sharma", guests: [guest("Ada", "Sharma-Lee")] },
     ];
@@ -214,11 +183,6 @@ describe("diffAgainstDb — matchByName: false (the editor front door)", () => {
 });
 
 describe("diffAgainstDb — an existing row is claimed by at most one desired row", () => {
-  /**
-   * Two desired households that resolve to ONE existing row must not both
-   * reconcile against that row's guest list: the second pass would remove
-   * every guest the first pass had just matched.
-   */
   it("a second household with the same name creates rather than re-claiming", async () => {
     const { db, layer } = freshDb();
     await seedHousehold(layer, db, "Smith", [
@@ -236,8 +200,6 @@ describe("diffAgainstDb — an existing row is claimed by at most one desired ro
       ),
     );
 
-    // The second "Smith" becomes its own household; Bob moves into it. What must
-    // NOT happen is the pair of passes deleting each other's guests.
     expect(plan.familyCreates).toHaveLength(1);
     expect(plan.familyRemoves).toHaveLength(0);
     expect(plan.guestRemoves.map((g) => g.firstName)).toEqual(["Bob"]);
@@ -246,7 +208,6 @@ describe("diffAgainstDb — an existing row is claimed by at most one desired ro
 });
 
 describe("diffAgainstDb — events reconcile by the same identity rules", () => {
-  /** Seed a wedding with two named events, and hand back their rows. */
   async function seedEvents(layer: Layer.Layer<DbService>, db: TestDb, names: string[]) {
     const desired: ParsedEvent[] = names.map((name, i) => ({ ...CEREMONY, name, sortOrder: i }));
     await Effect.runPromise(
@@ -264,9 +225,6 @@ describe("diffAgainstDb — events reconcile by the same identity rules", () => 
     const ceremony = rows.find((e) => e.name === "Ceremony")!;
     const reception = rows.find((e) => e.name === "Reception")!;
 
-    // Keep the Ceremony by id; drop the Reception and add a fresh, id-less one
-    // under the same name — the guest-side bug, one entity up. Left as an update
-    // it would silently keep the deleted event's guest links and RSVPs.
     const desired: ParsedEvent[] = [
       { ...CEREMONY, id: ceremony.id, name: "Ceremony", sortOrder: 0 },
       { ...CEREMONY, name: "Reception", sortOrder: 1 },
@@ -300,27 +258,15 @@ describe("diffAgainstDb — events reconcile by the same identity rules", () => 
       ),
     );
 
-    // One update (the first claims the existing row), one create, no removes.
     expect(plan.eventUpdates).toHaveLength(1);
     expect(plan.eventCreates).toHaveLength(1);
     expect(plan.eventRemoves).toHaveLength(0);
-    // `eventIdByNorm` is keyed by normalised name, so the LAST writer wins and a
-    // guest invited to "Ceremony" binds to the second event. Asserted so the
-    // overwrite is a reviewed decision rather than an accident: the editor blocks
-    // duplicate event names client-side, and the sheet parser is the only way to
-    // reach this shape at all.
     expect(plan.eventLinkCreates).toHaveLength(1);
     expect(plan.eventLinkCreates[0]!.eventId).toBe(plan.eventCreates[0]!.id);
   });
 });
 
 describe("diffAgainstDb — a stale id-authoritative draft is refused, not applied", () => {
-  /**
-   * `baseRevision` guards preview→apply. Nothing guarded LOAD→preview, and with
-   * name fallback off that window is destructive: a draft row whose id has since
-   * been deleted reconciles as remove+create, dropping the RSVPs attached to it
-   * and re-minting (or resurrecting) a household's claim code.
-   */
   it("fails when a desired guest names an id that no longer exists", async () => {
     const { db, layer } = freshDb();
     const { family, rows } = await seedHousehold(layer, db, "Sharma", [
@@ -376,9 +322,6 @@ describe("diffAgainstDb — a stale id-authoritative draft is refused, not appli
       { firstName: "Ada", lastName: "Sharma" },
     ]);
 
-    // Same shape, default options: the sheet path treats a dangling id as "this
-    // sheet's ids are stale, match by name" — which is the documented behaviour
-    // and must NOT become a refusal.
     const desired: ParsedFamily[] = [
       {
         id: crypto.randomUUID(),
@@ -397,20 +340,12 @@ describe("diffAgainstDb — a stale id-authoritative draft is refused, not appli
 });
 
 describe("diffAgainstDb — a carried claim code that is already taken", () => {
-  /**
-   * `families.public_id` is globally unique, and a create may carry its own code
-   * (the full-fidelity `Family Code` column). An already-taken code must not
-   * reach the INSERT and fail mid-apply — the worst place for it, since
-   * applyImport commits in chunks and stamps the before-image in the LAST batch,
-   * leaving a half-written wedding with nothing to revert to.
-   */
   it("mints a fresh code and warns, instead of colliding at apply time", async () => {
     const { db, layer } = freshDb();
     const { family } = await seedHousehold(layer, db, "Sharma", [
       { firstName: "Ada", lastName: "Sharma" },
     ]);
 
-    // A second household asking for the FIRST one's live code.
     const desired: ParsedFamily[] = [
       {
         id: family.id,
@@ -430,7 +365,6 @@ describe("diffAgainstDb — a carried claim code that is already taken", () => {
     expect(plan.familyCreates[0]!.publicId).not.toBe(family.publicId);
     expect(plan.warnings.some((w) => w.includes("already in use"))).toBe(true);
 
-    // And the plan actually commits — the collision is gone, not deferred.
     await Effect.runPromise(
       applyImport("collide", plan, BOOTSTRAP_WEDDING_ID).pipe(Effect.provide(layer)),
     );
@@ -443,8 +377,6 @@ describe("diffAgainstDb — a carried claim code that is already taken", () => {
       { firstName: "Ada", lastName: "Sharma" },
     ]);
 
-    // The old household is dropped (it is absent) and a new one claims its code —
-    // an export → rename → re-import round trip, which must keep the invite live.
     const desired: ParsedFamily[] = [
       { publicId: family.publicId, familyName: "Sharma-Lee", guests: [guest("Ada", "Sharma")] },
     ];
@@ -460,12 +392,6 @@ describe("diffAgainstDb — a carried claim code that is already taken", () => {
 });
 
 describe("diffAgainstDb — pass ordering and the editor fixpoint", () => {
-  /**
-   * Ids resolve across the WHOLE household before any name match, so a name match
-   * can never consume a row a later parsed guest owns by id. Fold the two passes
-   * back into one loop and every other test stays green while the id-owning guest
-   * is orphaned into a remove+create — losing its RSVPs and links.
-   */
   it("an id-less row cannot steal the row a later id-carrying row owns", async () => {
     const { db, layer } = freshDb();
     const { family, rows } = await seedHousehold(layer, db, "Sharma", [
@@ -475,8 +401,6 @@ describe("diffAgainstDb — pass ordering and the editor fixpoint", () => {
     const sharma = rows.find((r) => r.lastName === "Sharma")!;
     const lee = rows.find((r) => r.lastName === "Lee")!;
 
-    // A mixed-fidelity sheet: one row typed by hand (no id), one round-tripped
-    // (id), both normalising to "sam". Default options — this is the CSV path.
     const desired: ParsedFamily[] = [
       {
         id: family.id,
@@ -490,22 +414,14 @@ describe("diffAgainstDb — pass ordering and the editor fixpoint", () => {
       ),
     );
 
-    // Lee is matched by id — never removed, never re-created. (It emits no
-    // UPDATE either: every field of that row is unchanged, which is the point.)
     expect(plan.guestRemoves).toHaveLength(0);
     expect(plan.guestCreates).toHaveLength(0);
     expect(plan.guestUpdates.map((g) => g.id)).not.toContain(lee.id);
-    // …and the id-less row consumed the OTHER Sam, rather than the one Lee owns.
     expect(plan.guestUpdates.map((g) => ({ id: g.id, lastName: g.lastName }))).toEqual([
       { id: sharma.id, lastName: "Typed" },
     ]);
   });
 
-  /**
-   * A no-op save is the commonest editor action and the cheapest detector for
-   * this whole bug class: any matching regression shows up as a spurious
-   * create/remove pair on a draft nobody edited.
-   */
   it("a full-fidelity round trip with no edits is a fixpoint under matchByName: false", async () => {
     const { db, layer } = freshDb();
     const { family } = await seedHousehold(layer, db, "Sharma", [
@@ -513,7 +429,6 @@ describe("diffAgainstDb — pass ordering and the editor fixpoint", () => {
       { firstName: "sam ", lastName: "Lee" },
       { firstName: "Ada", lastName: "Sharma" },
     ]);
-    // Plus a household holding no guests — the other shape the editor now carries.
     db.insert(families)
       .values({
         id: "fam_codeonly",
@@ -550,7 +465,7 @@ describe("diffAgainstDb — pass ordering and the editor fixpoint", () => {
     );
 
     expect(plan.eventCreates).toHaveLength(0);
-    expect(plan.eventUpdates).toHaveLength(1); // id-matched, identical values
+    expect(plan.eventUpdates).toHaveLength(1);
     expect(plan.eventRemoves).toHaveLength(0);
     expect(plan.familyCreates).toHaveLength(0);
     expect(plan.familyRemoves).toHaveLength(0);
@@ -564,9 +479,6 @@ describe("diffAgainstDb — pass ordering and the editor fixpoint", () => {
 
 describe("diffAgainstDb — a re-import carrying many claim codes", () => {
   it("checks the carried codes with one bound parameter, however many households carry one", async () => {
-    // An export → re-import round trip carries every household's code, a sheet
-    // may hold thousands of households, and D1 refuses a statement over 100
-    // parameters.
     const { db, layer } = freshDb();
     const codes = Array.from({ length: 150 }, (_, i) => `CARRY-${String(i).padStart(4, "0")}`);
     const desired: ParsedFamily[] = codes.map((publicId, i) => ({

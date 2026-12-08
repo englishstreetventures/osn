@@ -1,12 +1,4 @@
 /**
- * What the card needs from the page before the scene is built, and nothing
- * that loads `three`: the hero's backdrop settled, its image as a same-origin
- * URL, and the display font loaded. The invite's mount script runs it while
- * the scene module downloads, so the image and the font are not waiting on the
- * chunk, nor on each other.
- */
-
-/**
  * How long the opening waits for the hero's backdrop to settle before it goes
  * on without the photo. The readiness watchdog (3 s from the head script) has
  * to cover this, then the module script, the scene chunk, WebGL set-up and the
@@ -14,13 +6,6 @@
  */
 export const BACKDROP_WAIT_MS = 1500;
 
-/**
- * The `Accept` Chromium sends for an `<img>`, CORS or not. cire-api answers
- * images with `Vary: Accept, Origin`, so the card's request is answered from
- * the entry the hero's anonymous `<img>` filled only while the two match
- * exactly; a mismatch costs a second download, never the card. Only Chromium
- * plays the opening.
- */
 const IMAGE_ACCEPT = "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8";
 
 /** The value of a custom property on `<html>`, or `fallback`. */
@@ -83,9 +68,6 @@ export async function heroImageBlobUrl(hero: HTMLElement): Promise<string | null
   const img = hero.querySelector("img");
   const src = img?.currentSrc || img?.getAttribute("src");
   if (!src) return null;
-  // The `<img>`'s `Accept` also has cire-api negotiate the format the hero
-  // got, so the card's pixels are the hero's. A CORS-safelisted header: no
-  // preflight.
   const response = await fetch(src, {
     mode: "cors",
     credentials: "omit",

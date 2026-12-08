@@ -1,18 +1,8 @@
-/**
- * The envelope's surfaces, drawn into 2D canvases and used as textures. A 2D
- * canvas takes any CSS colour, `oklch()` included, so the liner can be drawn
- * in the invite's own palette straight from its custom properties.
- *
- * Every random-looking detail comes from a fixed seed, so the envelope looks
- * the same on every visit and in every screenshot.
- */
-
 import { CanvasTexture, LinearFilter } from "three";
 
 /** The card's paper edge, a shade brighter than the envelope. */
 export const CARD_PAPER = "#fbf8f1";
 
-/** A seeded pseudo-random source in [0, 1). */
 function seeded(seed: number): () => number {
   let s = seed >>> 0 || 1;
   return () => {
@@ -34,23 +24,14 @@ function texture(ctx: CanvasRenderingContext2D): CanvasTexture {
   const tex = new CanvasTexture(ctx.canvas);
   tex.minFilter = LinearFilter;
   tex.generateMipmaps = false;
-  // No colour space: the scene runs with colour management off (`scene.ts`),
-  // so the canvas's sRGB bytes reach the screen as drawn.
   return tex;
 }
 
-/** The side of the square the paper grain repeats on, in texels. */
 const GRAIN_TILE = 128;
-/** One speck per this many texels. */
 const GRAIN_SPACING = 90;
 
 const grainTiles = new Map<string, HTMLCanvasElement>();
 
-/**
- * A seeded tile of single-texel specks, dark and light, each at a random
- * share of `alpha`. Written in one `ImageData` and kept, so each paper build
- * and each replay reuses it.
- */
 function grainTile(seed: number, alpha: number): HTMLCanvasElement {
   const id = `${seed}:${alpha}`;
   const kept = grainTiles.get(id);
@@ -73,10 +54,6 @@ function grainTile(seed: number, alpha: number): HTMLCanvasElement {
   return ctx.canvas;
 }
 
-/**
- * Fine speckle over a filled area, so flat paper does not read as plastic:
- * one fill with the seeded tile as a repeating pattern, inside the current clip.
- */
 function grain(ctx: CanvasRenderingContext2D, seed: number, alpha: number): void {
   const pattern = ctx.createPattern(grainTile(seed, alpha), "repeat");
   if (!pattern) return;
@@ -105,7 +82,6 @@ export function pocketTexture(width: number, height: number, scale: number): Can
   ctx.fillStyle = wash;
   ctx.fillRect(0, 0, w, h);
 
-  // Side flaps, from the top corners to a point just short of the middle.
   ctx.fillStyle = "rgba(120, 96, 60, 0.07)";
   polygon(ctx, [
     [0, 0],
@@ -120,7 +96,6 @@ export function pocketTexture(width: number, height: number, scale: number): Can
   ]);
   ctx.fill();
 
-  // The bottom flap over both, with its edge's shadow cast up onto them.
   const bottom: ReadonlyArray<readonly [number, number]> = [
     [0, h],
     [w * 0.5, h * 0.36],

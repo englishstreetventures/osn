@@ -4,8 +4,6 @@ import { Effect, Schema } from "effect";
 
 import { cropAspect, decodeCrop, ImageCropBody, isValidCrop } from "../../src/schemas/invite";
 
-// Decode a crop body the way the route does; returns the parsed body or throws
-// the ParseError so a test can assert acceptance/rejection.
 function decodeBody(raw: unknown) {
   return Effect.runSync(
     Schema.decodeUnknownEffect(ImageCropBody)(raw).pipe(
@@ -32,8 +30,8 @@ describe("isValidCrop", () => {
   });
 
   it("rejects a box that runs off the right/bottom edge", () => {
-    expect(isValidCrop({ x: 0.8, y: 0, w: 0.5, h: 0.5 })).toBe(false); // x+w = 1.3
-    expect(isValidCrop({ x: 0, y: 0.9, w: 0.5, h: 0.5 })).toBe(false); // y+h = 1.4
+    expect(isValidCrop({ x: 0.8, y: 0, w: 0.5, h: 0.5 })).toBe(false);
+    expect(isValidCrop({ x: 0, y: 0.9, w: 0.5, h: 0.5 })).toBe(false);
   });
 
   it("rejects components above 1", () => {
@@ -78,9 +76,6 @@ describe("ImageCropBody decode", () => {
     expect(decodeBody(null)._tag).toBe("Failure");
   });
 
-  // `screen` picks which hero rectangle a save targets (migration 0046). It is
-  // a CLOSED union — the column choice it maps to must never be a free-form
-  // string — and optional, so every pre-0046 body keeps decoding unchanged.
   it("accepts screen: 'desktop' and 'mobile' (the closed 0046 union)", () => {
     const RECT = { x: 0.1, y: 0.2, w: 0.4, h: 0.3 };
     for (const screen of ["desktop", "mobile"] as const) {
@@ -137,8 +132,6 @@ describe("source dimensions (natW / natH)", () => {
   });
 
   it("accepts a crop with NO dims", () => {
-    // The dims are optional: a stored crop without them is still valid, so
-    // rows written without dims decode unchanged and need no DB migration.
     expect(isValidCrop({ x: 0.1, y: 0.2, w: 0.4, h: 0.3 })).toBe(true);
   });
 
@@ -175,7 +168,6 @@ describe("source dimensions (natW / natH)", () => {
 
 describe("cropAspect (true pixel aspect of the cropped region)", () => {
   it("computes (w·natW)/(h·natH) when dims are present", () => {
-    // 0.5×0.5 fraction of a 4000×2000 image → a 2000×1000 px region → 2:1.
     expect(cropAspect({ x: 0, y: 0, w: 0.5, h: 0.5, natW: 4000, natH: 2000 })).toBeCloseTo(2);
   });
 

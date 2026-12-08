@@ -7,8 +7,6 @@ import { createDb, seedDb } from "../../src/db/setup";
 import { displayRank } from "../../src/lib/display-rank";
 
 describe("displayRank", () => {
-  // Stored keys whose text order is not the display order, plus one key the
-  // list does not know, which goes last.
   it("orders rows by each key's position in the list, unknown keys last", () => {
     const db = createDb(":memory:");
     seedDb(db);

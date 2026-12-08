@@ -10,8 +10,6 @@ import {
   UpsertListingBody,
 } from "../../src/schemas/vendors";
 
-// v4 replaces Either with Result: the tags are "Success"/"Failure", not
-// "Right"/"Left".
 const dec = <A>(s: Schema.Codec<A>, v: unknown) => Schema.decodeUnknownResult(s)(v);
 
 describe("vendor schemas", () => {

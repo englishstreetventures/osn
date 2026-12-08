@@ -21,9 +21,7 @@ const EDITOR = "usr_editor";
 const VIEWER = "usr_viewer";
 const HELPER = "usr_helper";
 const STRANGER = "usr_stranger";
-/** The sample wedding's first seeded event, which `seedDb` inserts. */
 const SEED_EVENT = "9f7a2c14-1b3d-4e5f-8a01-000000000001";
-/** A seat on the other wedding, so never assignable on the bootstrap one. */
 const OTHER_SEAT = "whost_other_editor";
 
 let auth: OsnTestAuth;
@@ -31,8 +29,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** The app's options here: a task-write limit of its own per app, far above
- *  anything a test sends, so no test spends another's. */
 const appOptions = () => ({
   osnTestKey: auth.key,
   taskWriteLimiter: createRateLimiter({ maxRequests: 10_000, windowMs: 60_000 }),
@@ -42,8 +38,6 @@ function buildApp(tier: "ivory" | "gold" | "crimson" = "gold") {
   return createApp(buildDb(tier), appOptions());
 }
 
-/** The checklist is a Gold module, so every wedding here is on it unless a test
- *  says otherwise. */
 function buildDb(tier: "ivory" | "gold" | "crimson") {
   const db = createDb(":memory:");
   seedDb(db);
@@ -136,8 +130,6 @@ describe("tasks routes", () => {
     expect((await req(buildApp(), "GET", base, STRANGER)).status).toBe(403);
   });
 
-  // Every task's holders are seat ids of the whole wedding; a helper may be
-  // scoped to its own rows, so the checklist read stays behind the member gate.
   it("refuses the checklist to a helper, even one that holds a task", async () => {
     const db = buildDb("gold");
     const app = createApp(db, appOptions());
@@ -153,8 +145,6 @@ describe("tasks routes", () => {
     expect(body).toEqual({ error: "forbidden" });
   });
 
-  // The portal reads the checklist with the session cookie, and the seat it
-  // names as the reader's comes from that cookie's account.
   it("reads the checklist on the session cookie, naming the caller's seat, and refuses a dead one", async () => {
     const db = buildDb("gold");
     const app = createApp(db, appOptions());
@@ -195,7 +185,6 @@ describe("tasks routes", () => {
     const app = buildApp();
     const created = await req(app, "POST", base, EDITOR, CREATE);
     const { task } = (await created.json()) as { task: { id: string } };
-    // usr_bob owns wed_other; patch that task id under wed_other → task not found there.
     const otherBase = `/api/organiser/weddings/wed_other/tasks/${task.id}`;
     const res = await req(app, "PATCH", otherBase, "usr_bob", { status: "done" });
     expect(res.status).toBe(404);
@@ -261,7 +250,6 @@ describe("the people holding a task", () => {
     const res = await req(app, "POST", base, EDITOR, { title, timeframeBucket: "day_of" });
     expect(res.status).toBe(200);
     const { task } = (await res.json()) as TaskBody;
-    // Nobody holds a task the couple has just typed.
     expect(task.assigneeHostIds).toEqual([]);
     return task.id;
   }
@@ -272,7 +260,6 @@ describe("the people holding a task", () => {
     return list.find((t) => t.id === taskId)?.assigneeHostIds;
   }
 
-  /** Add a seat the test goes on to depend on, and return the answer's holders. */
   async function add(app: App, taskId: string, seat: string, who = EDITOR): Promise<string[]> {
     const res = await req(app, "PUT", seatPath(taskId, seat), who);
     expect(res.status, seat).toBe(200);
@@ -296,8 +283,6 @@ describe("the people holding a task", () => {
 
   const counted = (action: string, result: string) =>
     counterValue(CIRE_METRICS.taskAssignmentChanged, { action, result });
-
-  // ── Refusals ──────────────────────────────────────────────────────────────
 
   it("422s a seat of another wedding, a guest id, a task id and an id that names nothing, and writes nothing", async () => {
     const db = buildDb("gold");
@@ -328,7 +313,6 @@ describe("the people holding a task", () => {
       const res = await req(app, method, seatPath(id, overLong), EDITOR);
       expect(res.status, method).toBe(400);
       expect(await jsonBody(res)).toEqual({ error: "Missing or invalid fields" });
-      // An empty seat id matches no route at all.
       const empty = await req(app, method, seatPath(id, ""), EDITOR);
       expect(empty.status, method).toBe(404);
     }
@@ -343,8 +327,6 @@ describe("the people holding a task", () => {
     const addedBefore = await counted("add", "task_not_found");
     const removedBefore = await counted("remove", "task_not_found");
 
-    // usr_bob owns wed_other: the task id is real, but not that wedding's —
-    // with a seat of wed_other, so only the task decides the answer.
     const foreign = `/api/organiser/weddings/wed_other/tasks/${id}/assignees`;
     for (const [method, path, caller] of [
       ["PUT", `${foreign}/${OTHER_SEAT}`, "usr_bob"],
@@ -384,8 +366,6 @@ describe("the people holding a task", () => {
     expect(rowsFor(db, id)).toEqual(["whost_viewer"]);
   });
 
-  // The portal reaches these routes with the organiser session cookie, so the
-  // cookie path has to hold for them, not only the bearer the tests above send.
   it("accepts the session cookie, and refuses a dead one without writing", async () => {
     const db = buildDb("gold");
     const app = createApp(db, appOptions());
@@ -403,8 +383,6 @@ describe("the people holding a task", () => {
     expect(rowsFor(db, id)).toEqual([]);
   });
 
-  // Only the assignee routes check that a seat is the wedding's, so no other
-  // task route may write one: creating or editing a task drops the field.
   it("writes no holder sent to the task create or edit route", async () => {
     const db = buildDb("gold");
     const app = createApp(db, appOptions());
@@ -431,8 +409,6 @@ describe("the people holding a task", () => {
     expect(task.assigneeHostIds).toEqual([]);
     expect(rowsFor(db, task.id)).toEqual([]);
 
-    // Nor into the single-assignee column the database still holds, which
-    // this API never names.
     expect(
       db.$client
         .query("SELECT id, assigned_host_id FROM tasks WHERE id IN (?, ?) ORDER BY id")
@@ -464,8 +440,6 @@ describe("the people holding a task", () => {
     expect((await counted("remove", "error")) - removeErrors).toBe(1);
   });
 
-  // ── What the routes do ────────────────────────────────────────────────────
-
   it("adds and removes seats, and every answer and the list carry them in the order they were added", async () => {
     const app = buildApp();
     const id = await createTask(app);
@@ -477,7 +451,6 @@ describe("the people holding a task", () => {
     expect(await holdersOf(app, id)).toEqual(["whost_helper", "whost_viewer"]);
 
     expect(await remove(app, id, "whost_helper")).toEqual(["whost_viewer"]);
-    // Added again, a seat goes to the end.
     expect(await add(app, id, "whost_helper")).toEqual(["whost_viewer", "whost_helper"]);
     expect(await holdersOf(app, id)).toEqual(["whost_viewer", "whost_helper"]);
 
@@ -535,8 +508,6 @@ describe("the people holding a task", () => {
     const db = buildDb("gold");
     const app = createApp(db, appOptions());
     const id = await createTask(app);
-    // Written straight in, so the second is the same for all three; the seat
-    // ids run against the order they were added in.
     const second = new Date();
     const order = ["whost_viewer", "whost_helper", "whost_editor"];
     for (const hostId of order) {
@@ -555,14 +526,10 @@ describe("the people holding a task", () => {
     ]);
   });
 
-  // The index the checklist read uses happens to return holders in the order
-  // they were added; the order must not rest on which index the database picks.
   it("keeps the order seats were added in, whichever index the database reads them through", async () => {
     const db = buildDb("gold");
     const app = createApp(db, appOptions());
     const id = await createTask(app);
-    // Written out of order: by row, editor, viewer, helper; by seat id, editor,
-    // helper, viewer; by when they were added, viewer, helper, editor.
     const second = Math.floor(Date.now() / 1000);
     for (const [hostId, offset] of [
       ["whost_editor", 2],
@@ -686,9 +653,6 @@ describe("the people holding a task", () => {
   });
 });
 
-// ── A task's run time ───────────────────────────────────────────────────────
-
-/** A task as every answer carries its time. */
 type TimedTask = {
   id: string;
   title: string;
@@ -704,8 +668,6 @@ describe("a task's run time", () => {
   const CEREMONY = "evt_rt_ceremony";
   const THEIRS = "evt_rt_theirs";
 
-  /** The bootstrap wedding with a ceremony at 15:00 Sydney on a June day (AEST,
-   *  +10:00), and the other wedding with an event of its own. */
   function build() {
     const db = buildDb("gold");
     db.insert(events)
@@ -754,7 +716,6 @@ describe("a task's run time", () => {
   const patch = (app: App, id: string, body: unknown) =>
     req(app, "PATCH", `${base}/${id}`, EDITOR, body);
 
-  /** The row's five run-time columns, as stored. */
   const stored = (db: ReturnType<typeof buildDb>, id: string) =>
     db
       .select({
@@ -779,8 +740,6 @@ describe("a task's run time", () => {
 
   const counted = (kind: string, result: string) =>
     counterValue(CIRE_METRICS.taskRunTimeChanged, { kind, result });
-
-  // ── Refusals ──────────────────────────────────────────────────────────────
 
   it("400s a run time that cannot say what it means, and writes nothing", async () => {
     const { db, app } = build();
@@ -924,8 +883,6 @@ describe("a task's run time", () => {
     }
   });
 
-  // ── Writes ────────────────────────────────────────────────────────────────
-
   it("stamps a fixed time with its own zone's offset for that date, ignoring any offset sent", async () => {
     const { db, app } = build();
     const id = await newTask(app);
@@ -985,7 +942,6 @@ describe("a task's run time", () => {
       anchored: true,
       eventRemoved: false,
     });
-    // Only the link is stored: the time is derived on every read.
     expect(stored(db, id)).toEqual({
       title: "Bring the rings",
       ...UNTIMED,
@@ -1024,7 +980,6 @@ describe("a task's run time", () => {
       runOffsetMinutes: 10,
     });
 
-    // A key the kind does not take is ignored, never stored beside it.
     expect(
       (await patch(app, id, { runTime: { ...fixed, eventId: CEREMONY, offsetMinutes: 5 } })).status,
     ).toBe(200);
@@ -1079,8 +1034,6 @@ describe("a task's run time", () => {
     }
   });
 
-  // ── Every answer carries the derived time ─────────────────────────────────
-
   it("answers a linked task's time on the list, the holder writes and the starter, and follows the event when it moves", async () => {
     const { db, app } = build();
     const id = await newTask(app);
@@ -1103,10 +1056,8 @@ describe("a task's run time", () => {
     expect(starter.status).toBe(200);
     const applied = (await starter.json()) as { tasks: TimedTask[] };
     expect(applied.tasks.find((t) => t.id === id)).toMatchObject(want);
-    // A seeded task starts untimed.
     expect(applied.tasks.filter((t) => t.id !== id).every((t) => t.runAt === null)).toBe(true);
 
-    // The ceremony moves to Kolkata, a day later: the task goes with it.
     db.update(events)
       .set({ startAt: "2099-06-21T10:00:00+05:30", timezone: "Asia/Kolkata" })
       .where(eq(events.id, CEREMONY))
@@ -1136,8 +1087,6 @@ describe("a task's run time", () => {
       (await req(app, "POST", `${base}/templates/starter`, EDITOR, { items: [key] })).status,
     ).toBe(200);
     const sqls = recorded.map((r) => r.sql.toLowerCase());
-    // The list, both holder writes and the starter each read their tasks with
-    // the events they link to, and never the events on their own.
     expect(
       sqls.filter((q) => q.startsWith("select") && q.includes('left join "events"')),
     ).toHaveLength(4);
@@ -1201,8 +1150,6 @@ describe("task writes publish tasks-changed", () => {
   }
 
   const topic = `cire:wedding:${BOOTSTRAP_WEDDING_ID}`;
-  /** What one accepted task write sends the hub: the topic, the kind and a
-   *  time, nothing about the task, and nobody's socket closed. */
   const changed = (): Published => ({
     name: topic,
     signal: { topic, kind: "tasks-changed", at: expect.any(Number) },
@@ -1221,7 +1168,6 @@ describe("task writes publish tasks-changed", () => {
     const { app, publishes } = buildWithHub();
     await newTask(app);
     expect(publishes).toStrictEqual([changed()]);
-    // The signal names the change, never the task.
     expect(JSON.stringify(publishes[0]!.signal)).not.toContain("Book venue");
   });
 
@@ -1234,7 +1180,6 @@ describe("task writes publish tasks-changed", () => {
       { runTime: { kind: "fixed", at: "2099-06-20T15:00", timezone: "Australia/Sydney" } },
     ],
     ["a cleared time", { runTime: null }],
-    // The sample wedding's first seeded event (cire/db/seed/data/events.ts).
     ["a link", { runTime: { kind: "offset", eventId: SEED_EVENT, offsetMinutes: -30 } }],
     ["a clock time", { runTime: { kind: "clock", eventId: SEED_EVENT, at: "2026-10-31T09:30" } }],
   ])("after %s", async (_label, patch) => {
@@ -1270,7 +1215,6 @@ describe("task writes publish tasks-changed", () => {
     const apply = () => req(app, "POST", `${base}/templates/starter`, EDITOR, { items: [key] });
     expect((await apply()).status).toBe(200);
     expect(publishes).toStrictEqual([changed()]);
-    // The item is on the checklist already, so the apply adds nothing.
     expect((await apply()).status).toBe(200);
     expect(publishes).toStrictEqual([changed()]);
   });
@@ -1280,12 +1224,10 @@ describe("task writes publish tasks-changed", () => {
     const id = await newTask(app);
     expect((await req(app, "PUT", holderPath(id, "whost_helper"), EDITOR)).status).toBe(200);
     expect(publishes).toHaveLength(2);
-    // Already on: answered as it is, and nobody is told.
     expect((await req(app, "PUT", holderPath(id, "whost_helper"), EDITOR)).status).toBe(200);
     expect(publishes).toHaveLength(2);
     expect((await req(app, "DELETE", holderPath(id, "whost_helper"), EDITOR)).status).toBe(200);
     expect(publishes).toHaveLength(3);
-    // Not on: the same.
     expect((await req(app, "DELETE", holderPath(id, "whost_helper"), EDITOR)).status).toBe(200);
     expect(publishes).toStrictEqual([changed(), changed(), changed()]);
   });
@@ -1340,9 +1282,7 @@ describe("task writes publish tasks-changed", () => {
     const { app, publishes } = buildWithHub();
     const id = await newTask(app);
     publishes.length = 0;
-    // A patch with no field reads the task and writes nothing.
     expect((await req(app, "PATCH", `${base}/${id}`, EDITOR, {})).status).toBe(200);
-    // A reorder naming no task moves none.
     const reorder = { timeframeBucket: "12m", orderedIds: [] };
     expect((await req(app, "PATCH", `${base}/reorder`, EDITOR, reorder)).status).toBe(200);
     expect(publishes).toStrictEqual([]);
@@ -1360,19 +1300,14 @@ describe("task writes publish tasks-changed", () => {
     const theirs = ((await other.json()) as { task: { id: string } }).task.id;
     const reorder = (timeframeBucket: string, orderedIds: string[]) =>
       req(app, "PATCH", `${base}/reorder`, EDITOR, { timeframeBucket, orderedIds });
-    // Put the bucket in a known order first.
     expect((await reorder("12m", [second, first])).status).toBe(200);
     publishes.length = 0;
 
-    // The order it is already in.
     expect((await reorder("12m", [second, first])).status).toBe(200);
-    // Another wedding's task.
     expect((await reorder("12m", [theirs])).status).toBe(200);
-    // This wedding's tasks, named under a bucket they are not in.
     expect((await reorder("6m", [first, second])).status).toBe(200);
     expect(publishes).toStrictEqual([]);
 
-    // A real move still tells the open tabs, once.
     expect((await reorder("12m", [first, second])).status).toBe(200);
     expect(publishes).toStrictEqual([changed()]);
   });
@@ -1388,10 +1323,8 @@ describe("task writes publish tasks-changed", () => {
     expect(refused.status).toBe(429);
     expect(refused.headers.get("retry-after")).toBe("60");
     expect(publishes).toStrictEqual([changed()]);
-    // Each organiser has a limit of their own, and reading spends none of it.
     expect((await req(app, "POST", base, OWNER, CREATE)).status).toBe(200);
     expect((await req(app, "GET", base, EDITOR)).status).toBe(200);
-    // A caller the gates refuse is refused by them, before the limit.
     expect((await req(app, "POST", base, VIEWER, CREATE)).status).toBe(403);
     expect((await req(app, "POST", base, VIEWER, CREATE)).status).toBe(403);
   });

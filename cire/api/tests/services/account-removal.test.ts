@@ -11,12 +11,6 @@ import { accountErasureService } from "../../src/services/account-erasure";
 import { accountRemovalService, MAX_LISTED_SEATS } from "../../src/services/account-removal";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * What a host's removal of their Cire data lists (`services/account-removal.ts`).
- * Read by whoever changes the list, or the rule it shares with the account
- * deletion's preview for which weddings the person alone owns.
- */
-
 const P = "usr_person";
 const P2 = "usr_person_second";
 const O = "usr_other";
@@ -67,8 +61,6 @@ describe("accountRemovalService.seats", () => {
   });
 
   it("agrees with the deletion preview's sole owners, and still marks them past the preview's hundred", async () => {
-    // Red on marking sole ownership from the preview's actions alone: past a
-    // hundred the preview answers one action for them all, with no ids.
     const db = createDb(":memory:");
     for (let i = 0; i < 101; i += 1) wedding(db, `w${String(i).padStart(3, "0")}`, [P]);
     wedding(db, "w_shared", [P, O]);
@@ -129,7 +121,6 @@ describe("accountRemovalService.seats", () => {
 });
 
 describe("accountRemovalService.guestPlan", () => {
-  /** One household on `weddingId` with one seat linked to `accountId` and `profileId`. */
   function linkedSeat(db: TestDb, weddingId: string, accountId: string, profileId: string) {
     const s = Math.floor(Date.now() / 1000);
     const id = `${weddingId}_${profileId}`;

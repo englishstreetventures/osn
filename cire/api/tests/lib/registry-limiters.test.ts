@@ -11,7 +11,6 @@ const BINDINGS = [
   ["REGISTRY_THUMB_RATE_LIMITER", "registryThumbLimiter"],
 ] as const;
 
-/** A native binding stand-in that records the keys it was asked about. */
 function binding(success: boolean) {
   const keys: string[] = [];
   return {

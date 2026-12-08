@@ -14,35 +14,18 @@ import { join } from "node:path";
 
 import { checkOrders } from "../../../scripts/check-migration-orders";
 
-// The migration workflow end to end, on throwaway repositories holding copies
-// of cire's and osn's real schemas and chains: branches that each run
-// `db:generate`, merged in parallel, then checked the way the merge queue
-// checks them. drizzle-kit writes the SQL; nothing here hand-writes a
-// migration. Every `db:generate` runs with its own TMPDIR, which must hold none
-// of its working directories when it exits, whichever way it exits. The verdicts are written to
-// e2e-artifacts/migrations/flow.json, with timestamps and temporary paths
-// taken out so a rerun writes the same file.
-//
-// Each `db:generate` runs drizzle-kit twice, a few seconds apiece, and the
-// order cases wait for the clock to pass a second so their files sort apart.
-
 const CIRE_DB = join(import.meta.dir, "..");
 const REPO_ROOT = join(CIRE_DB, "..", "..");
 const GENERATE = join(REPO_ROOT, "scripts", "db-generate.ts");
 const SLOW = 300_000;
-// About two minutes of drizzle-kit runs, none of which tests cire/db's own
-// code, so they stay out of `bun test` and every build that runs it: CI runs
-// them in their own job, through `test:migration-flow`.
 const FLOW = process.env.MIGRATION_FLOW === "1";
 
 const flow: Record<string, unknown> = {};
 let generateTmp: string;
 
-/** A file name with its stamp, and a reason with its temporary paths, made stable. */
 const stable = (text: string): string =>
   text.replaceAll(/\d{14}_/g, "<stamp>_").replaceAll(/\/[^\s:]*migration-flow-[^/\s]+/g, "<repo>");
 
-/** A throwaway repository holding a copy of one db package. */
 function workspace(packageDir: string, copy: readonly string[], config: string) {
   const repo = mkdtempSync(join(tmpdir(), "migration-flow-"));
   const relative = packageDir.slice(REPO_ROOT.length + 1);
@@ -63,11 +46,6 @@ function workspace(packageDir: string, copy: readonly string[], config: string) 
     return result.stdout.toString();
   };
 
-  /**
-   * `db:generate` in this package, reached through `at` (the package's own
-   * path unless given); it must leave none of its own working directories
-   * in its TMPDIR.
-   */
   const generate = (name: string, extra: string[] = [], at = pkg) => {
     const result = Bun.spawnSync(
       [process.execPath, "run", GENERATE, at, "--name", name, ...extra],
@@ -79,8 +57,6 @@ function workspace(packageDir: string, copy: readonly string[], config: string) 
         env: { ...process.env, TMPDIR: generateTmp },
       },
     );
-    // Its own working directories only: drizzle-kit keeps a transpile cache
-    // (`jiti/`) in TMPDIR on purpose, and reuses it across runs.
     expect(readdirSync(generateTmp).filter((entry) => entry.startsWith("db-generate-"))).toEqual(
       [],
     );
@@ -90,7 +66,6 @@ function workspace(packageDir: string, copy: readonly string[], config: string) 
     };
   };
 
-  /** Commit the working tree; the names of the `.sql` files the commit adds. */
   const commit = (message: string): string[] => {
     git("add", "-A");
     git("commit", "-q", "-m", message);
@@ -107,7 +82,6 @@ function workspace(packageDir: string, copy: readonly string[], config: string) 
 
 type Workspace = ReturnType<typeof workspace>;
 
-/** Insert `line` as the first column of `table` in the working-tree schema. */
 function addToTable(schemaPath: string, table: string, line: string): void {
   const schema = readFileSync(schemaPath, "utf8");
   const match = new RegExp(`sqliteTable\\(\\s*"${table}",\\s*\\{\\n`).exec(schema);
@@ -116,7 +90,6 @@ function addToTable(schemaPath: string, table: string, line: string): void {
   writeFileSync(schemaPath, `${schema.slice(0, at)}    ${line}\n${schema.slice(at)}`);
 }
 
-/** Add an index to `table` by prepending it to the table's extra-config array. */
 function addIndexTo(schemaPath: string, table: string, index: string): void {
   const schema = readFileSync(schemaPath, "utf8");
   const start = new RegExp(`sqliteTable\\(\\s*"${table}",`).exec(schema)?.index;
@@ -146,7 +119,6 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
   const schema = () => join(cire.pkg, "src", "schema.ts");
   const migrations = () => join(cire.pkg, "migrations");
 
-  /** A branch off `main` that changes the schema and generates its migration. */
   const branch = (name: string, change: () => void): string => {
     cire.git("checkout", "-q", "-b", name, "main");
     change();
@@ -181,9 +153,6 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
         addToTable(schema(), "families", 'flowNote: text("flow_note"),'),
       );
 
-      // The later file merges first; the earlier one, merged last, is the one
-      // the dev tier applies after everything else but a build from zero
-      // applies before `later`.
       cire.git("merge", "-q", "--no-edit", "flow_family_note");
       cire.git("merge", "-q", "--no-edit", "flow_wedding_note");
       expect(earlier < later).toBe(true);
@@ -235,8 +204,6 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
       const asNumber = branch("flow_dup_number", () =>
         addToTable(schema(), "weddings", 'flowDup: integer("flow_dup"),'),
       );
-      // Their schema edits collide in git; the queue would meet the migrations
-      // only if the schema were resolved, so take the two files alone.
       cire.git("checkout", "-q", "flow_dup_text", "--", `cire/db/migrations/${asText}`);
       cire.git("checkout", "-q", "flow_dup_number", "--", `cire/db/migrations/${asNumber}`);
       const verdict = checkOrders(migrations(), [asNumber]);
@@ -342,10 +309,6 @@ describe.skipIf(!FLOW)("db:generate on cire, parallel branches and the merge-que
 });
 
 describe.skipIf(!FLOW)("db:generate on a package reached through a symlink", () => {
-  // git reports the repository root as a real path, and the migration must
-  // still land inside it. Under macOS's default TMPDIR (`/var` links to
-  // `/private/var`) every workspace in this file is reached through a link;
-  // this case reaches one through a link on every platform.
   test(
     "writes the migration and names it from the repository root",
     () => {

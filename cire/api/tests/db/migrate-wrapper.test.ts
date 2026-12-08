@@ -15,22 +15,6 @@ import {
 } from "../../../../scripts/cire-db-migrate";
 import { listMigrations } from "../../../../scripts/migration-files";
 
-// scripts/cire-db-migrate.ts against a real local D1, through the wrangler
-// cire/api installs: the `--json` output it parses, and the schema D1 stores
-// for the baseline, which its check compares with the baseline's own text.
-// The script's own tests use a stand-in wrangler, so a wrangler upgrade that
-// changed either would first show up here rather than as a red deploy.
-//
-// Two databases, because the script reads them two ways. One is built from
-// nothing; once a stray archived name is put in its ledger, the script refuses
-// it on its ledger alone. The other holds the baseline and nothing after it,
-// the one ledger whose stored schema the script compares with the baseline's
-// text, and a freshly built database is that one too while the live chain is
-// the baseline alone.
-//
-// Each run starts wrangler and workerd, a few seconds apiece, so this runs in
-// the D1 tier only: `bun run test:d1` sets CIRE_D1_TIER.
-
 const REPO_ROOT = join(import.meta.dir, "..", "..", "..", "..");
 const SCRIPT = join(REPO_ROOT, "scripts", "cire-db-migrate.ts");
 const CIRE_API = join(REPO_ROOT, "cire", "api");
@@ -70,13 +54,6 @@ function execute(persist: string, sql: string): void {
   expect(result.exitCode).toBe(0);
 }
 
-/**
- * A local `cire-db` that holds the baseline and nothing after it, built by
- * wrangler itself so its ledger is exactly what a deployed database built from
- * the baseline alone holds. Wrangler finds a local database by its id, so the
- * config it is given here names the id `cire/api/wrangler.toml` gives
- * `cire-db`, and a migrations directory holding the baseline alone.
- */
 function baselineOnly(persist: string): void {
   const id = /database_name = "cire-db"\ndatabase_id = "([^"]+)"/.exec(
     readFileSync(join(CIRE_API, "wrangler.toml"), "utf8"),
@@ -113,7 +90,6 @@ function baselineOnly(persist: string): void {
   expect(result.exitCode).toBe(0);
 }
 
-/** The baseline's own statement for `name`, to put a dropped object back. */
 function baselineStatement(name: string): string {
   const statement = migrationStatements(readFileSync(join(MIGRATIONS_DIR, BASELINE), "utf8")).find(
     (s) => s.includes(`\`${name}\``),
@@ -131,7 +107,6 @@ describe.skipIf(process.env.CIRE_D1_TIER !== "1")("cire-db-migrate.ts on a local
     expect(fresh.exitCode).toBe(0);
 
     const again = migrate(persist);
-    // A database holding only the baseline's name is checked against its text.
     expect(again.output).toContain(
       listMigrations(MIGRATIONS_DIR).length === 1
         ? `built from this baseline (${BASELINE})`
@@ -167,27 +142,13 @@ describe.skipIf(process.env.CIRE_D1_TIER !== "1")("cire-db-migrate.ts on a local
   }, 60_000);
 });
 
-// A migration is one flat file named by its UTC creation time. These run the
-// real wrangler, with the default migrations pattern `cire/api/wrangler.toml`
-// uses, over a copy of the real chain, so what they prove is what a deploy
-// does: an existing database applies the new file and nothing it already
-// holds, a database built from zero ends with the same schema, and a file
-// that fails leaves no trace. The ledgers and schemas they end with are
-// written to e2e-artifacts/migrations/ledger.json.
-// Fourteen wrangler runs, about a minute, testing the migration workflow rather
-// than cire/api: CI runs them in their own job (`test:migration-flow`), not in
-// the D1 tier every cire/api build and deploy waits on.
 describe.skipIf(process.env.CIRE_D1_TIER !== "1" || process.env.MIGRATION_FLOW !== "1")(
   "timestamped migrations on a local D1",
   () => {
-    // The new file must sort after every file in the live chain, as the next
-    // migration generated does: these are the last seconds a 14-digit stamp
-    // can hold, so no real migration sorts after them.
     const STAMPED = "99991231235958_e2e_add_note.sql";
     const FAILING = "99991231235959_e2e_fails.sql";
     const artifact: Record<string, unknown> = {};
 
-    /** A wrangler config over a copy of the live chain plus `extra` files. */
     function chain(name: string, extra: Record<string, string>): string {
       const dir = join(root, name);
       mkdirSync(join(dir, "migrations"), { recursive: true });

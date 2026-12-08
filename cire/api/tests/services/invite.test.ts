@@ -1,13 +1,3 @@
-/**
- * Compile-time checks on `SLOT_COLUMNS`, the map from each invite image slot to
- * its columns on `wedding_invite_customisations`. `bun run typecheck` checks
- * this file (its second pass covers `tests/`); `bun test` runs nothing here.
- *
- * Drizzle drops an unknown key from `.values()` and `.set()` without a word, so
- * a wrong column name would fail silently at run time. Each `@ts-expect-error`
- * below sits on one wrong entry the compiler must refuse; if the type ever
- * loosens, the directive goes unused and the check fails.
- */
 import type { InviteImageSlot } from "../../src/schemas/invite";
 import { SLOT_COLUMNS, type SlotColumns } from "../../src/services/invite";
 

@@ -6,7 +6,6 @@ import { Effect, Exit, Layer } from "effect";
 import { reconcileBucketName, sendReconcileAlert } from "../../src/lib/reconcile-alert-email";
 import { captureLogs } from "../test-helpers/capture-logs";
 
-/** An email service whose first `failures` sends fail, recording every send. */
 function emailService(failures = 0) {
   const calls: SendEmailInput[] = [];
   const layer = Layer.succeed(EmailService, {

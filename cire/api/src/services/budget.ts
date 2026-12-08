@@ -1,24 +1,3 @@
-/**
- * Budget v1 (platform Phase 1, [[platform-plan]] §4.2) — per-row CRUD over a
- * wedding's budget items + their payment schedule. Its OWN service, NOT routed
- * through `changes/*`: budget sits outside the guest/schedule reconcile pipeline.
- *
- * TENANCY: the route gate proves the caller may touch `weddingId`. Every write
- * here ADDITIONALLY scopes by `wedding_id` (payments re-scope through their
- * parent item's `wedding_id`), so an editor of wedding A can never mutate wedding
- * B's item or payment even with a leaked id — a mismatch fails
- * `BudgetItemNotInWedding` / `PaymentNotInItem` rather than touching a row.
- *
- * MONEY: every `*_minor` is an integer in the wedding's single `currency`. The
- * rollup's spend rule is `actual ?? quoted ?? estimate ?? 0` per item, shared
- * with the client via the exported `computeRollup`.
- *
- * PER HEAD: a line with a `unitPriceMinor` is priced per guest. Its estimate is
- * that price times the guests at its events, counted from the RSVPs on every
- * read (`countHeads`) and never stored. While RSVPs are open it prices the
- * guests EXPECTED to come; once the wedding's RSVP deadline has passed, the
- * guests CONFIRMED (`perHeadMinor`).
- */
 import {
   budgetItems,
   events,
@@ -182,7 +161,6 @@ interface ItemRow {
   updatedAt: Date;
 }
 
-/** The per-head half of an item's DTO. */
 interface PerHeadFields {
   eventIds: string[] | null;
   headcount: Headcount | null;
@@ -273,11 +251,6 @@ export function lineEstimate(
   return perHeadMinor(item.unitPriceMinor, item.headcount, rsvpsClosed);
 }
 
-/**
- * The stored event list. `null` is every event. Anything this service did not
- * write, such as text that is not a JSON list, counts nobody rather than
- * everybody: a line must never widen by accident.
- */
 function parseEventIds(stored: string | null): string[] | null {
   if (stored === null) return null;
   try {
@@ -288,10 +261,8 @@ function parseEventIds(stored: string | null): string[] | null {
   }
 }
 
-/** Each id once, in the order given. */
 const uniqueIds = (ids: readonly string[]): string[] => [...new Set(ids)];
 
-/** The per-head fields of one row, given the wedding's event ids and invitations. */
 function perHeadFields(
   row: ItemRow,
   weddingEventIds: ReadonlySet<string>,
@@ -299,18 +270,10 @@ function perHeadFields(
 ): PerHeadFields {
   if (row.unitPriceMinor === null) return FIXED_LINE;
   const picked = parseEventIds(row.perHeadEventIds);
-  // A picked event that has since been deleted drops out here, so the portal
-  // never shows an id it cannot name.
   const eventIds = picked === null ? null : picked.filter((id) => weddingEventIds.has(id));
   return { eventIds, headcount: countHeads(invitations, eventIds) };
 }
 
-/**
- * Every invitation to one of the wedding's events, with the guest's reply to
- * it. Starts from `guest_events`, so an RSVP left on an event the guest is no
- * longer invited to is not counted. The host preview household and households
- * whose invite has been withdrawn are left out: neither is coming.
- */
 function loadInvitations(weddingId: string): Effect.Effect<Invitation[], never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -340,7 +303,6 @@ function loadInvitations(weddingId: string): Effect.Effect<Invitation[], never, 
   }).pipe(Effect.withSpan("cire.budget.headcount"));
 }
 
-/** The wedding's events in the portal's order. */
 function loadEvents(weddingId: string): Effect.Effect<BudgetEventDto[], never, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -355,8 +317,6 @@ function loadEvents(weddingId: string): Effect.Effect<BudgetEventDto[], never, D
   });
 }
 
-/** The wedding's budget facts: its total, its currency, and the RSVP deadline
- *  that decides whether a per-head line prices expected or confirmed guests. */
 function loadBudgetWedding(weddingId: string) {
   return Effect.gen(function* () {
     const db = yield* DbService;
@@ -376,8 +336,6 @@ function loadBudgetWedding(weddingId: string) {
   });
 }
 
-/** Fail unless every picked id is one of the wedding's events, checked against
- *  the event list the write reads anyway, so the check costs no query. */
 function requirePickedEvents(
   weddingEvents: readonly BudgetEventDto[],
   eventIds: readonly string[],
@@ -386,7 +344,6 @@ function requirePickedEvents(
   return eventIds.every((id) => known.has(id)) ? Effect.void : Effect.fail(new EventNotInWedding());
 }
 
-/** A written per-head row as a DTO, from the events and invitations already read. */
 const describePerHead = (
   row: ItemRow,
   weddingEvents: readonly BudgetEventDto[],
@@ -394,8 +351,6 @@ const describePerHead = (
 ): BudgetItemDto =>
   toItemDto(row, perHeadFields(row, new Set(weddingEvents.map((e) => e.id)), invitations));
 
-/** One written row as a DTO. A fixed line costs no query; a per-head line reads
- *  the wedding's events and invitations to fill in its headcount. */
 function describeItem(
   weddingId: string,
   row: ItemRow,
@@ -441,8 +396,6 @@ export function computeRollup(
   return { byCategory: [...byKey.values()], totals, spentSoFarMinor };
 }
 
-/** True when the item exists under the wedding. Folded into a payment write's
- *  own statement, so the tenancy check costs no round trip of its own. */
 const itemInWedding = (db: Db, weddingId: string, itemId: string) =>
   exists(
     db
@@ -451,8 +404,6 @@ const itemInWedding = (db: Db, weddingId: string, itemId: string) =>
       .where(and(eq(budgetItems.id, itemId), eq(budgetItems.weddingId, weddingId))),
   );
 
-/** Load the item, scoped to the wedding, or fail 404-class. A payment write
- *  that wrote nothing calls it to tell a missing item from a missing payment. */
 function requireItem(
   weddingId: string,
   itemId: string,
@@ -475,7 +426,6 @@ export const budgetService = {
   get(weddingId: string): Effect.Effect<BudgetSnapshot, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Four independently wedding-scoped reads, so they go out together.
       const [itemRows, paymentRows, wedding, weddingEvents] = yield* Effect.all(
         [
           dbQuery(() =>
@@ -486,7 +436,6 @@ export const budgetService = {
               .orderBy(asc(budgetItems.category), asc(budgetItems.sortOrder))
               .all(),
           ),
-          // Payments for this wedding's items (join through the item's wedding_id).
           dbQuery(() =>
             db
               .select({
@@ -509,7 +458,6 @@ export const budgetService = {
         { concurrency: 4 },
       );
       const rows = itemRows as ItemRow[];
-      // Only a wedding with a per-head line pays for the invitation read.
       const invitations = rows.some((r) => r.unitPriceMinor !== null)
         ? yield* loadInvitations(weddingId)
         : [];
@@ -523,7 +471,6 @@ export const budgetService = {
       return {
         items,
         payments: (paymentRows as PaymentRow[]).map(toPaymentDto),
-        // A per-head line's computed amount stands in its estimate column.
         rollup: computeRollup(
           items.map((it) => ({
             category: it.category,
@@ -616,9 +563,6 @@ export const budgetService = {
       const db = yield* DbService;
       const perHead = input.perHead ?? null;
       const eventIds = perHead?.eventIds ?? null;
-      // Append to the end of the category: next sort_order = current max + 1.
-      // A per-head line also needs the wedding's events, for the picked-event
-      // check and its headcount, so the two reads go out together.
       const [top, weddingEvents] = yield* Effect.all(
         [
           dbQuery(() =>
@@ -650,7 +594,6 @@ export const budgetService = {
         weddingId: input.weddingId,
         category: input.category,
         name: input.name,
-        // A per-head line's estimate is computed, never stored.
         estimateMinor: perHead === null ? input.estimateMinor : null,
         quotedMinor: input.quotedMinor,
         actualMinor: input.actualMinor,
@@ -665,7 +608,6 @@ export const budgetService = {
         yield* dbQuery(() => db.insert(budgetItems).values(row).run());
         return toItemDto(row, FIXED_LINE);
       }
-      // The invitation read does not depend on the insert, so it rides alongside.
       const [, invitations] = yield* Effect.all(
         [dbQuery(() => db.insert(budgetItems).values(row).run()), loadInvitations(input.weddingId)],
         { concurrency: 2 },
@@ -690,8 +632,6 @@ export const budgetService = {
       if (patch.actualMinor !== undefined) set.actualMinor = patch.actualMinor;
       if (patch.notes !== undefined) set.notes = patch.notes;
 
-      // A per-head line never stores an estimate, so a switch back to a fixed
-      // line cannot bring back a figure the organiser has not seen for months.
       if (patch.perHead === null) {
         set.unitPriceMinor = null;
         set.perHeadEventIds = null;
@@ -705,14 +645,9 @@ export const budgetService = {
       } else if (patch.estimateMinor === null) {
         set.estimateMinor = null;
       } else if (patch.estimateMinor !== undefined) {
-        // Decided by the row as stored, in the same statement: an estimate sent
-        // for a line that is per head is dropped, not kept out of sight.
         set.estimateMinor = sql`CASE WHEN ${budgetItems.unitPriceMinor} IS NULL THEN ${patch.estimateMinor} ELSE NULL END`;
       }
 
-      // Single round trip (as hosts.setRole): RETURNING reports whether an
-      // (item, wedding) row existed — zero rows maps to BudgetItemNotInWedding
-      // with no separate existence SELECT.
       const update = dbQuery(() =>
         db
           .update(budgetItems)
@@ -723,16 +658,11 @@ export const budgetService = {
       );
 
       if (patch.perHead == null) {
-        // Only the returned row says whether the line is per head, so its
-        // headcount has to wait for the write.
         const [updated] = yield* update;
         if (!updated) return yield* Effect.fail(new BudgetItemNotInWedding());
         return yield* describeItem(weddingId, updated as ItemRow);
       }
 
-      // The patch makes the line per head, so its events and invitations are
-      // needed whatever the write returns. Picked events are checked before
-      // anything is written; the invitation read rides alongside the write.
       const pickedIds = patch.perHead.eventIds;
       const checkedEvents =
         pickedIds == null
@@ -759,8 +689,6 @@ export const budgetService = {
   ): Effect.Effect<void, BudgetItemNotInWedding, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Payments cascade via the FK ON DELETE CASCADE. Single round trip:
-      // DELETE .. RETURNING reports whether a row existed.
       const [removed] = yield* dbQuery(() =>
         db
           .delete(budgetItems)
@@ -779,13 +707,6 @@ export const budgetService = {
   ): Effect.Effect<void, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Each id gets its array index as sort_order, scoped to (wedding, category)
-      // so a foreign or wrong-category id is a no-op UPDATE rather than a write.
-      // commitGroupedBatches, not db.transaction(): D1 has no BEGIN/COMMIT —
-      // batch() is its only atomic primitive — and the body allows up to 500
-      // ids, so the write set must chunk under the 50-statement batch cap.
-      // Singleton groups: each row's UPDATE is independent (a re-sent reorder
-      // converges), so chunking loses nothing.
       yield* dbQuery(() =>
         commitGroupedBatches(
           db,
@@ -826,13 +747,10 @@ export const budgetService = {
         paidAt: null,
         createdAt: now,
       };
-      // INSERT … SELECT … WHERE EXISTS: the row is written only when the item
-      // is under this wedding, and zero rows back means it is not.
       const written = yield* dbQuery(() =>
         db
           .insert(payments)
           .select(
-            // Every `payments` column, in the table's order.
             db
               .select({
                 id: bound(row.id, payments.id),
@@ -863,23 +781,17 @@ export const budgetService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, itemId, paymentId, patch } = input;
-      // Payments carry no wedding_id of their own, so the write itself proves
-      // the item is under the wedding (EXISTS). One UPDATE .. RETURNING round
-      // trip; only a write that found nothing reads the item, to choose the 404.
 
       const set: SQLiteUpdateSetSource<typeof payments> = {};
       if (patch.label !== undefined) set.label = patch.label;
       if (patch.amountMinor !== undefined) set.amountMinor = patch.amountMinor;
       if (patch.dueAt !== undefined) set.dueAt = patch.dueAt;
-      // A payment already paid keeps the time it was first paid; the column
-      // stores seconds.
       if (patch.paid !== undefined) {
         set.paidAt = patch.paid
           ? sql`COALESCE(${payments.paidAt}, ${Math.floor(Date.now() / 1_000)})`
           : null;
       }
 
-      // An empty patch degrades to a plain read (drizzle rejects an empty SET).
       const ours = and(
         eq(payments.id, paymentId),
         eq(payments.budgetItemId, itemId),
@@ -906,8 +818,6 @@ export const budgetService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const { weddingId, itemId, paymentId } = input;
-      // Tenancy folded into the DELETE as in updatePayment: one
-      // DELETE .. RETURNING round trip.
       const [removed] = yield* dbQuery(() =>
         db
           .delete(payments)

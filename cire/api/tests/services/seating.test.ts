@@ -17,14 +17,9 @@ import type { TestDb } from "../../src/db/setup";
 import { MAX_CHART_GUESTS, seatingService } from "../../src/services/seating";
 import { recordStatements } from "../test-helpers";
 
-// The chart read's ceiling. The tier cap keeps every real event under it; the
-// ceiling is what bounds the Worker if that ever stops holding, so it applies
-// to the read, and a cut is said in a log line rather than made silently.
-
 const EVENT = "evt_big";
 const PLAN = "spl_big";
 
-/** One event with `count` invited guests in one household. */
 function invitedWedding(count: number): TestDb {
   const db = createDb(":memory:");
   seedBootstrapWedding(db);
@@ -122,8 +117,6 @@ describe("seatingService.chart — the guest ceiling", () => {
 });
 
 describe("seatingService.reorderTables", () => {
-  // A keyboard step swaps two neighbours; the statement writes those two and
-  // leaves every other table's row alone, however many the plan holds.
   it("writes only the tables whose place changed", async () => {
     const db = invitedWedding(0);
     const longAgo = new Date("2026-01-01T00:00:00Z");

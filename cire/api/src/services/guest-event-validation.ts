@@ -1,24 +1,3 @@
-/**
- * Shared guest + event validation rules — the ONE place the semantic rules that
- * gate a write live, so BOTH front doors of the reconcile pipeline (the CSV
- * import today, the editor draft-save in E5/E6) reject/accept identically.
- * Parser-parity is a design invariant (see [[guest-event-editor]] §3 / §9): the
- * sheet path (`services/spreadsheet.ts`, cell-level with row/column coords) and
- * the DesiredState path (field-level with entity paths) must never drift on what
- * they consider a valid value. The editor door holds a value to them where a
- * save sets it, and takes one a save leaves as stored (`refusedEventFields`).
- *
- * This module is PURE — no Effect, no DB, no CSV framing. Each rule is a small
- * predicate/parser the two callers wrap with their own error shape. Extracting
- * them here does NOT change the sheet path's behaviour: `services/spreadsheet.ts`
- * imports these exact functions, so the parser's output stays byte-identical.
- *
- * SECURITY (reason lockdown): every human-facing rejection reason is a STATIC
- * string literal (see the reason unions in `services/spreadsheet.ts`). Rules
- * here return booleans / `undefined` sentinels, never interpolated cell
- * contents, so a hostile uploaded sheet can never inject text into an API body.
- */
-
 import { isSafeCssColor } from "@cire/theme";
 
 import { isEventInstant, isKnownTimeZone } from "../lib/event-time";
@@ -31,11 +10,6 @@ import {
   type RunOfShowItem,
 } from "../schemas/import";
 
-// ── Formula-injection markers ─────────────────────────────────────────────────
-
-/** A cell that (after trimming) begins with one of these is run as a formula
- *  by Excel and Google Sheets — the full-width forms by East Asian builds of
- *  Excel. The download guard (`lib/csv.ts`) uses the same eight. */
 const FORMULA_MARKERS = new Set(["=", "+", "-", "@", "\uff1d", "\uff0b", "\uff0d", "\uff20"]);
 
 /**
@@ -56,8 +30,6 @@ export function isFormulaCell(cell: string): boolean {
   return trimmed.length > 0 && FORMULA_MARKERS.has(trimmed[0]!);
 }
 
-// ── Name normalisation ────────────────────────────────────────────────────────
-
 /**
  * Normalise a header / event-name / family-name for case+whitespace-insensitive
  * matching. The one canonical spelling of "same name" across the parser, the
@@ -66,20 +38,6 @@ export function isFormulaCell(cell: string): boolean {
 export function normaliseName(s: string): string {
   return s.trim().replace(/\s+/g, " ").toLowerCase();
 }
-
-// ── Cell-value rules ──────────────────────────────────────────────────────────
-
-// The Start/End rule lives in `lib/event-time.ts`, because validating the value's
-// shape and reading the local date + time out of it are the same operation: an
-// event's time is a WALL CLOCK plus an IANA zone, and the UTC offset the stored
-// timestamp carries is DERIVED from that zone rather than typed. Both front
-// doors share it: the sheet path calls `parseWallTime` and stamps the offset;
-// the editor door calls `isEventInstant` (through `refusedEventFields` below),
-// which also requires the offset the editor stamped;
-// `cire/host/src/lib/guest-validation.ts` mirrors both. `events.start_at`/`end_at`
-// are compared LEXICALLY against a `YYYY-MM-DD` cutoff by the guest-data
-// retention sweep (`services/retention.ts`), so a stored value must begin with
-// its date.
 
 /** The event fields an editor save is held to only where it sets them. */
 export type HeldEventField = "name" | "startAt" | "endAt" | "timezone";
@@ -135,7 +93,6 @@ export function refusedEventFields(
   );
 }
 
-/** Truthy tokens for an attendance cell. */
 const TRUTHY = new Set(["true", "yes", "1", "x"]);
 
 /** Is an attendance cell truthy (invited)? Case + whitespace insensitive. */
@@ -187,20 +144,8 @@ export function parseDressCodePalette(raw: string): PaletteSwatch[] {
   return out;
 }
 
-// ── An event's run of show and guest policy ──────────────────────────────────
-
-/**
- * One line of a Run of Show cell: an hour of one or two digits, a colon, two
- * minute digits, then the label after whitespace. The time must stand alone
- * (`16:00Tea` has no label), so a label is never glued to its time.
- */
 const RUN_OF_SHOW_LINE_RE = /^(\d{1,2}):(\d{2})(?:\s+([\s\S]*))?$/;
 
-/**
- * A line that starts with a 12-hour time: `4:00 pm`, `12:30 a.m.`, `4pm`. Read
- * as 24-hour, every afternoon item would land twelve hours early. An hour over
- * 12 cannot be on a 12-hour clock, so `16:00 PM speech` is a time and a label.
- */
 const TWELVE_HOUR_RE = /^(\d{1,2})(?::\d{2})?\s*(?:a\.?m\.?|p\.?m\.?)(?=\s|$)/i;
 
 /** Whether a Run of Show line starts with a 12-hour time, which the sheet refuses. */
@@ -255,7 +200,6 @@ export function sameRunOfShow(a: readonly RunOfShowItem[], b: readonly RunOfShow
  * absent.
  */
 export function tidyEditorEvent(event: ParsedEvent): ParsedEvent {
-  /** A note as the sheet reads one: trimmed, and blank is none. */
   const note = (text: string | null | undefined) => (text == null ? text : nullableString(text));
   return {
     ...event,
@@ -281,7 +225,6 @@ export const PLUS_ONE_POLICY_LABEL = {
   welcome: "Welcome",
 } as const satisfies Record<PlusOnePolicy, string>;
 
-/** The cell a sheet may hold for a preset nobody stated, beside a blank one. */
 const NOT_STATED = "not stated";
 
 /**
@@ -300,10 +243,6 @@ export function presetFromCell<P extends string>(
   }
   return undefined;
 }
-
-// ── Required-field predicates ─────────────────────────────────────────────────
-// Trivial-but-named so both front doors phrase "is this required field present?"
-// identically. Each takes the already-trimmed value.
 
 /** Event Name / Start / Timezone and Family Name / Guest First Name are the
  *  hard requirements — the minimum to render + reconcile a record. */

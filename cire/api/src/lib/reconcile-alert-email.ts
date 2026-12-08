@@ -1,15 +1,3 @@
-/**
- * Operator alerts from the R2 orphan reconcilers: a run held on a halving of
- * rows, a hold ended, a stop object in place, or a tier with the reconcilers
- * disabled. The daily cron sends them to the address `claimReviewAlertTarget`
- * resolves (`CIRE_OPS_EMAIL`, with a Resend key, on a deployed tier).
- *
- * The cron's other mail goes out at the same moment, and Resend answers a burst
- * with a rate-limit refusal it does not retry, so a failed send is tried twice
- * more, a few seconds apart. After that it is logged as an error and dropped:
- * the error channel is `never`, so mail can never stop a reconcile.
- */
-
 import { EmailService } from "@shared/email";
 import { Effect } from "effect";
 
@@ -26,7 +14,6 @@ interface ReconcileAlertInput {
   readonly alert: OperatorReconcileAlert;
 }
 
-/** Sends a single alert may make before it is dropped. */
 const ATTEMPTS = 3;
 
 /**

@@ -16,8 +16,6 @@ export class EffectDbService extends Context.Service<EffectDbService, EffectD1Db
 
 type Entry = "fetch" | "scheduled";
 
-// One built handle per binding and entry, kept for the life of the isolate. The
-// map is module-private: callers reach it only through `effectDbFor`.
 const handles = new WeakMap<D1Database, Partial<Record<Entry, EffectD1Db>>>();
 
 /**

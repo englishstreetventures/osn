@@ -27,7 +27,6 @@ const HTML = new TextEncoder().encode("<!doctype html><title>not an image</title
 const TRANSFORMED = new Uint8Array([0xaa, 0xbb, 0xcc]);
 const PUBLIC = ["93.184.216.34"];
 
-/** Injected fetch + DNS; records every URL fetched. Nothing here reaches a network. */
 function remote(
   handler: (url: string) => Response,
   addresses: (host: string) => readonly string[] = () => PUBLIC,
@@ -46,7 +45,6 @@ function remote(
 const png = () =>
   remote(() => new Response(PNG, { status: 200, headers: { "content-type": "image/png" } }));
 
-/** Images binding stub — records what each transform was asked for. */
 function imagesStub(opts: { fail?: boolean; failWith?: () => unknown } = {}): ImagesBindingLike & {
   calls: { width?: number; format: OutputFormat }[];
 } {
@@ -278,7 +276,6 @@ describe("linkThumbnailService.thumbnail", () => {
     expect(await counterValue(CIRE_METRICS.registryLinkThumb, { result: "cache_hit" })).toBe(
       hits + 1,
     );
-    // The key names neither the shop nor its URL.
     const [key] = [...cache.store.keys()];
     expect(key).not.toContain("shop.example");
   });
@@ -358,13 +355,11 @@ describe("linkThumbnailService.thumbnail", () => {
   });
 });
 
-/** A clock the test moves by hand. */
 function clock(start = 1_000_000) {
   let t = start;
   return { now: () => t, advance: (ms: number) => (t += ms) };
 }
 
-/** An Images failure carrying the binding's error code, as `ImagesError` does. */
 function imagesError(code: number): Error & { code: number } {
   return Object.assign(new Error(`images ${code}`), { code });
 }
@@ -485,7 +480,6 @@ describe("linkThumbnailService.thumbnail with a transform breaker", () => {
     expect(failTag(exit)).toBe("LinkThumbTransformPaused");
     expect(options.fetched).toEqual([]);
     expect(images.calls).toEqual([]);
-    // The three failures were the binding's own, so each charge was given back.
     expect(db.select().from(linkThumbTransforms).all()).toEqual([{ period: thisMonth(), used: 0 }]);
     expect(await counterValue(CIRE_METRICS.registryLinkThumb, { result: "transform_paused" })).toBe(
       before + 1,

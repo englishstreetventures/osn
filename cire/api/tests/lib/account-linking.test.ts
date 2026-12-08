@@ -9,10 +9,6 @@ import {
 
 import { ACCOUNT_LINKING_FLAG, isAccountLinkingOn } from "../../src/lib/account-linking";
 
-/**
- * A flag provider whose answer depends on the id it is asked about, so a check
- * that buckets on anything but the household would get the wrong answer.
- */
 function flagsOnFor(familyIds: string[]): FeatureFlags & {
   asked: (FlagAttributes | undefined)[];
   options: (ForRequestOptions | undefined)[];
@@ -52,7 +48,6 @@ describe("isAccountLinkingOn", () => {
   it("is off where a link cannot complete, whatever the flag says", async () => {
     const flags = flagsOnFor(["fam_a"]);
     expect(await isAccountLinkingOn({ flags, canLink: false }, "fam_a")).toBe(false);
-    // Nothing to decide, so the flag is not even asked.
     expect(flags.asked).toEqual([]);
   });
 

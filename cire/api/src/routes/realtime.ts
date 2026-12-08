@@ -12,36 +12,17 @@ import { runCire } from "../observability";
 import { hostsService } from "../services/hosts";
 import { REALTIME_SUBSCRIBES_PER_DAY, spendRealtimeSubscribe } from "../services/realtime";
 
-/** `/realtime/<topic>`, the topic one percent-encoded path segment. */
 const REALTIME_PATH = /^\/realtime\/([^/]+)$/;
 
 /** The ids cire mints (`wed_<hex>`), the reserved bootstrap id, and test ids. */
 export const WEDDING_TOPIC_ID = /^wed_[a-z0-9_]{1,60}$/;
 
-/**
- * Per-IP default, checked before anything else the route does: 30 upgrades a
- * minute, far above the tabs of everyone behind one address. It bounds the
- * session lookups an unauthenticated flood can cause. In memory, per isolate,
- * like the CSP collector's.
- */
 const defaultRealtimeIpLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
-/**
- * Per-organiser default: 30 upgrades a minute, far above a person switching
- * weddings. In memory, per isolate, so it smooths bursts only; the daily
- * ceiling in D1 (`spendRealtimeSubscribe`) is what bounds one organiser's
- * spend of the account-wide Durable Object allowance.
- */
 const defaultRealtimeLimiter = createRateLimiter({ maxRequests: 30, windowMs: 60_000 });
 
 export type RealtimeRoute = (request: Request) => Promise<Response> | undefined;
 
-/**
- * May `osnProfileId` listen on `weddingId`'s topic? The rule `weddingRunSheet()`
- * applies to the run sheet, from the same call: owner, editor, viewer and
- * helper yes, at either run-sheet scope; a stranger, an unknown wedding or a
- * deleted one no.
- */
 const canListen = (weddingId: string, osnProfileId: string) =>
   hostsService
     .authorize(weddingId, osnProfileId)
@@ -51,10 +32,6 @@ const canListen = (weddingId: string, osnProfileId: string) =>
       ),
     );
 
-/**
- * `run`'s result, or an error carrying only `message` — never the failed
- * query's params (a session token hash, a profile id), which `subscribe` logs.
- */
 async function withFixedError<A>(message: string, run: () => Promise<A>): Promise<A> {
   try {
     return await run();
@@ -63,7 +40,6 @@ async function withFixedError<A>(message: string, run: () => Promise<A>): Promis
   }
 }
 
-/** The 429 a caller over the per-IP limit gets, with no body and no CORS headers. */
 const ipRateLimited = () =>
   runCire(
     Effect.logWarning("realtime subscribe refused", {

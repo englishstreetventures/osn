@@ -38,12 +38,6 @@ import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 import { readZip, zipTexts } from "../test-helpers/zip";
 
-/**
- * The whole-wedding archive: who may download it, and what it holds when R2
- * or a limit gets in the way. The owner's ordinary download, end to end, is
- * the `cire-seating` E2E flow.
- */
-
 const OWNER = "usr_owner";
 const EDITOR = "usr_editor";
 const VIEWER = "usr_viewer";
@@ -53,7 +47,6 @@ const W = "w1";
 const FOLDER = `cire-wedding-slug-${W}/`;
 const ARCHIVE = `/api/organiser/weddings/${W}/archive`;
 
-/** A JPEG's first bytes, then `n` more: enough for the type sniff. */
 const jpeg = (n: number) =>
   new Uint8Array([0xff, 0xd8, 0xff, ...Array.from({ length: n }, () => 7)]);
 
@@ -77,7 +70,6 @@ function seat(db: TestDb, osnProfileId: string, role: "editor" | "viewer" | "hel
     .run();
 }
 
-/** A wedding with a row in every table, its R2 objects in place, and a seat of each role. */
 function seedWedding(opts: { deletedAt?: Date } = {}) {
   const db = createDb(":memory:");
   const now = new Date("2026-10-01T00:00:00Z");
@@ -126,7 +118,6 @@ async function post(app: ReturnType<typeof createApp>, profileId?: string, path 
   return appRequest(app, path, { method: "POST", headers });
 }
 
-/** The plan for `W`, read through both database handles as the route reads it. */
 function readPlan(db: TestDb) {
   return Effect.runPromise(
     weddingArchiveService
@@ -215,7 +206,6 @@ describe("who may download a wedding (refusals)", () => {
     });
     expect(csv.status).toBe(429);
 
-    // A refused archive spends nothing from the shared allowance.
     const both = buildApp({
       archiveLimiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }),
       exportLimiter: createRateLimiter({ maxRequests: 2, windowMs: 60_000 }),
@@ -239,7 +229,6 @@ describe("who may download a wedding (refusals)", () => {
 
   it("with no limiter given, an owner's eleventh archive in a day is refused", async () => {
     const db = createDb(":memory:");
-    // An owner of their own, so no other test's archive shares the default limiter's bucket.
     const owner = "usr_daily_owner";
     insertWedding(db, { id: W, slug: `slug-${W}`, displayName: "Daily", owners: [owner] });
     const app = createApp(db, {
@@ -298,11 +287,11 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     const { db } = seedWedding();
     const assets = createAssetsStub();
     const [hero, story, footer, event, registry] = fullWeddingKeys(W).assets;
-    assets.put(hero!, jpeg(57), { httpMetadata: { contentType: "image/jpeg" } }); // 60 bytes
-    assets.put(story!, jpeg(57), { httpMetadata: { contentType: "image/jpeg" } }); // 60 bytes
-    assets.put(footer!, jpeg(7), { httpMetadata: { contentType: "image/jpeg" } }); // 10 bytes
-    assets.put(event!, jpeg(7), { httpMetadata: { contentType: "image/jpeg" } }); // 10 bytes
-    assets.put(registry!, jpeg(17), { httpMetadata: { contentType: "image/jpeg" } }); // 20: exactly 100
+    assets.put(hero!, jpeg(57), { httpMetadata: { contentType: "image/jpeg" } });
+    assets.put(story!, jpeg(57), { httpMetadata: { contentType: "image/jpeg" } });
+    assets.put(footer!, jpeg(7), { httpMetadata: { contentType: "image/jpeg" } });
+    assets.put(event!, jpeg(7), { httpMetadata: { contentType: "image/jpeg" } });
+    assets.put(registry!, jpeg(17), { httpMetadata: { contentType: "image/jpeg" } });
     const { manifest, texts } = await archiveOf(db, { assets }, { files: 900, bytes: 100 });
     const status = new Map(manifest.files.map((f) => [f.what, f]));
     expect(status.get("Invite image: hero")).toMatchObject({ status: "included" });
@@ -342,7 +331,6 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
       ...assets,
       get: (key) => (key === story ? Promise.reject(new Error("r2 down")) : assets.get(key)),
     };
-    // One of the two uploaded sheets is gone from R2.
     const sheets = createR2Stub();
     sheets.put(fullWeddingKeys(W).sheets[0]!, "Events\n");
     const before = await counterValue(CIRE_METRICS.weddingArchiveFiles, { status: "unreadable" });
@@ -369,7 +357,6 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     const bulk = (sql: string) => db.$client.run(sql);
     const n = (count: number) =>
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${count}) SELECT i FROM n`;
-    // `fullWeddingStatements` already holds one row in each of these.
     bulk(
       `INSERT INTO tasks (id, wedding_id, title, timeframe_bucket, created_at) SELECT 'tb_' || i, '${W}', 'Task', '1m', 0 FROM (${n(MAX_PLANNING_EXPORT_ROWS)})`,
     );
@@ -388,11 +375,9 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     bulk(
       `INSERT INTO families (id, wedding_id, public_id, family_name, created_at, updated_at) SELECT 'fb_' || i, '${W}', 'FB-' || i, 'Bulk', 0, 0 FROM (${n(MAX_HOUSEHOLD_EXPORT_ROWS)})`,
     );
-    // One more gift than the ceiling: a claim by each new household on the one item.
     bulk(
       `INSERT INTO registry_claims (id, wedding_id, item_id, family_id, created_at, updated_at) SELECT 'cb_' || i, '${W}', 'ritem_${W}', 'fb_' || i, 0, 0 FROM (${n(MAX_GIFT_EXPORT_ROWS - 1)})`,
     );
-    // One more seat than the ceiling, at the plan in use: a guest of each new household.
     bulk(
       `INSERT INTO guests (id, family_id, first_name, created_at, updated_at) SELECT 'gb_' || i, 'fb_' || i, 'Guest', 0, 0 FROM (${n(MAX_SEATING_EXPORT_ROWS / 2)})`,
     );
@@ -420,7 +405,6 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
       cut("seating-plans.csv", MAX_SEATING_EXPORT_ROWS, MAX_SEATING_EXPORT_ROWS + 1),
       cut("registry.csv", MAX_REGISTRY_EXPORT_ROWS, MAX_REGISTRY_EXPORT_ROWS + 1),
       cut("gifts.csv", MAX_GIFT_EXPORT_ROWS, MAX_GIFT_EXPORT_ROWS + 1),
-      // Lines and their payments: the fixture's one line has a payment.
       cut("budget.csv", MAX_PLANNING_EXPORT_ROWS, MAX_PLANNING_EXPORT_ROWS + 2),
       cut("tasks.csv", MAX_PLANNING_EXPORT_ROWS, MAX_PLANNING_EXPORT_ROWS + 1),
       cut("vendors.csv", MAX_VENDOR_EXPORT_ROWS, MAX_VENDOR_EXPORT_ROWS + 1),
@@ -660,7 +644,6 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     const [eventsKey, guestsKey] = fullWeddingKeys(W).sheets;
     sheets.put(eventsKey!, "Name,Notes\r\nDinner,a;=1+1\r\n");
     sheets.put(guestsKey!, "Name,Notes\r\nAda,\u200b=1+1\r\n");
-    // A third upload whose sheets are empty comes out empty.
     db.$client.run(
       `INSERT INTO imports (id, wedding_id, uploaded_at, format, events_r2_key, guests_r2_key, summary, status, kind) VALUES ('imp_empty', '${W}', 0, 'csv', 'imports/imp_empty/events.csv', 'imports/imp_empty/guests.csv', '{}', 'applied', 'import')`,
     );
@@ -739,11 +722,11 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     const sized: ArchiveAssetsSource = {
       get: (key) =>
         key === hero
-          ? object(jpeg(57)) // 60 bytes
+          ? object(jpeg(57))
           : key === story
-            ? object(jpeg(37)) // 40: exactly 100 in all
+            ? object(jpeg(37))
             : key === footer
-              ? object(jpeg(7), false) // 10 more: over, and no body to cancel
+              ? object(jpeg(7), false)
               : null,
     };
     const { manifest } = await archiveOf(db, { assets: sized, sheets }, { files: 900, bytes: 100 });
@@ -791,7 +774,6 @@ describe("what an archive holds when R2 or a limit gets in the way", () => {
     };
     const plan = await readPlan(db);
     const reader = weddingArchiveService.stream(plan, { assets: counted, sheets }).getReader();
-    // The README, then every data file: no picture is read before its turn.
     for (let i = 0; i <= plan.data.length; i++) await reader.read();
     await reader.cancel();
     expect(reads).toEqual([]);

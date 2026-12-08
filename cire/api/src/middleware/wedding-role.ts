@@ -56,19 +56,12 @@ const DENY_ALL: RolePolicy = { capabilities: [], refusal: "forbidden" };
 export function policyFor(role: WeddingRole): RolePolicy {
   switch (role) {
     case "owner":
-      // Every owner holds every owner power, and holds it alone of the roles:
-      // no other role carries `manage`.
       return { capabilities: ["member", "editor", "runSheet", "manage"], refusal: "forbidden" };
     case "editor":
       return { capabilities: ["member", "editor", "runSheet"], refusal: "forbidden" };
     case "viewer":
       return { capabilities: ["member", "runSheet"], refusal: "read_only_role" };
     case "helper":
-      // The run sheet and nothing else. A helper is someone handed a job on the
-      // day, not a co-organiser: the member capability would carry the guest
-      // list, the budget, the registry, the vendors and the RSVPs with it.
-      // Their refusal is the same `forbidden` a stranger gets, so a probe
-      // cannot tell a helper's seat from no seat at all.
       return { capabilities: ["runSheet"], refusal: "forbidden" };
   }
   const _exhaustive: never = role;

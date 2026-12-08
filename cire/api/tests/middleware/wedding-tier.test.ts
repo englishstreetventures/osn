@@ -16,20 +16,11 @@ import { appRequest, countingDb, jsonBody, setTier } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * The plan-tier gate, and the claim it rests on: the role gate in front of it
- * has already read the wedding's tier from the row it authorises against, so a
- * gated route costs exactly the queries the role gate always cost. A role gate
- * that stopped parking `weddingTier` would still answer correctly — the tier
- * gate reads it itself — so the select counts here are what fail instead.
- */
-
 const WEDDING_ID = "wed_tier";
 const OWNER = "usr_owner";
 const EDITOR = "usr_editor";
 const HELPER = "usr_helper";
 
-// No explicit `Db` return type: one test writes a raw tier through `$client`.
 function buildDb(tier: Tier) {
   const db = createDb(":memory:");
   const now = new Date();
@@ -99,7 +90,6 @@ function ungated(db: Db, caller: string, gate: RoleGate) {
     .group("/w/:weddingId", (g) => g.use(role).get("/thing", () => ({ ok: true })));
 }
 
-/** The tier gate with no role gate above it at all. */
 function standalone(db: Db, min: PaidTier) {
   return new Elysia({ aot: false }).group("/w/:weddingId", (g) =>
     g.use(weddingTier(db, min)).get("/thing", () => ({ ok: true })),
@@ -153,8 +143,6 @@ describe("weddingTier", () => {
 });
 
 describe("weddingTier behind a role gate costs no query of its own", () => {
-  // One select for every caller: the wedding row joined to the caller's seat.
-  // The same with the tier gate mounted as without it.
   const cases: { gate: RoleGate; caller: string; selects: number }[] = [
     { gate: "member", caller: OWNER, selects: 1 },
     { gate: "member", caller: EDITOR, selects: 1 },
@@ -217,8 +205,6 @@ describe("weddingTier fails closed on what it cannot trust", () => {
   });
 
   it("ignores a parked tier it does not recognise and reads the wedding's own", async () => {
-    // Something upstream parked a value that is not a tier. The gate must not
-    // take it as one: it reads the wedding's tier itself, and Ivory is refused.
     const { db, selectCount } = countingDb(buildDb("ivory"));
     const app = new Elysia({ aot: false })
       .resolve(() => ({ weddingTier: "platinum" }))

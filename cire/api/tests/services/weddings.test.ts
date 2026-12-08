@@ -24,7 +24,6 @@ describe("weddingsService.createForOwner", () => {
 
     const [row] = db.select().from(weddings).where(eq(weddings.id, summary.id)).all();
     expect(row!.codeStyle).toBe("secure");
-    // The wedding and its creator's owner seat land together.
     const seats = db
       .select()
       .from(weddingHosts)
@@ -46,15 +45,9 @@ describe("weddingsService.createForOwner", () => {
 
   it("fails with WeddingCreateError when the insert keeps throwing", async () => {
     const db = createDb(":memory:");
-    // Wrap the real db so every insert rejects when the batch awaits it —
-    // exhausts the retry loop and surfaces the tagged error rather than a
-    // defect.
     const failing = {
       ...db,
       insert: () => ({
-        // Rejected with a handler already attached: the batch rejects when it
-        // reaches the first statement, and the one after it is never left as
-        // an unhandled rejection.
         values: () => {
           const failed = Promise.reject(new Error("forced insert failure"));
           failed.catch(() => {});
@@ -80,7 +73,6 @@ describe("weddingsService.listForMember", () => {
   it("returns the owner's weddings oldest-first and excludes other owners", async () => {
     const db = createDb(":memory:");
     const now = Date.now();
-    // Insert out of creation order to prove the ORDER BY (not insertion order).
     insertWedding(db, {
       id: "wed_mid",
       slug: "mid",
@@ -105,7 +97,6 @@ describe("weddingsService.listForMember", () => {
       updatedAt: new Date(now + 3_000),
       owners: ["usr_owner"],
     });
-    // A wedding belonging to someone else must not leak in.
     insertWedding(db, {
       id: "wed_other",
       slug: "other",
@@ -123,7 +114,6 @@ describe("weddingsService.listForMember", () => {
   it("includes co-hosted weddings with their seat role, oldest seat first", async () => {
     const db = createDb(":memory:");
     const now = Date.now();
-    // One owned by the member.
     insertWedding(db, {
       id: "wed_owned",
       slug: "owned",
@@ -132,7 +122,6 @@ describe("weddingsService.listForMember", () => {
       updatedAt: new Date(now + 1_000),
       owners: ["usr_member"],
     });
-    // One owned by someone else, co-hosted by the member.
     insertWedding(db, {
       id: "wed_cohosted",
       slug: "cohosted",
@@ -154,7 +143,6 @@ describe("weddingsService.listForMember", () => {
     const list = (await run(db, weddingsService.listForMember("usr_member"))).weddings;
     expect(list.map((w) => [w.id, w.role])).toEqual([
       ["wed_owned", "owner"],
-      // The seed omitted `role` → legacy DDL default 'host' → normalised.
       ["wed_cohosted", "editor"],
     ]);
   });
@@ -233,8 +221,6 @@ describe("weddingsService.listForMember", () => {
   });
 });
 
-// Owned and co-hosted weddings both come from the caller's seats, owners'
-// included, so the list is one statement however many kinds of seat it covers.
 describe("weddingsService.listForMember cost", () => {
   it("reads owned, co-hosted and restorable weddings in one statement", async () => {
     const db = createDb(":memory:");

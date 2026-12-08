@@ -78,8 +78,6 @@ describe("parseEnquiryPage", () => {
     });
   });
 
-  // A garbage cursor read as page one would hand the portal page one again to
-  // append under the rows it already shows.
   it("refuses a malformed cursor rather than starting again from page one", () => {
     expect(parseEnquiryPage({ cursor: "not-a-cursor" })).toBeNull();
     expect(parseEnquiryPage({ cursor: "" })).toBeNull();

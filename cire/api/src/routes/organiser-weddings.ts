@@ -30,17 +30,8 @@ import { tableExportService } from "../services/table-export";
 import { legacyEntitlementKeys, tierService } from "../services/tiers";
 import { weddingsService } from "../services/weddings";
 
-// Sentinel parse hook: stops Elysia from consuming the body so the handler can
-// parse it by hand — a malformed payload degrades to the schema's 400 instead
-// of Elysia's parser error. Same idiom as the import routes.
 const manualParse = { parse: () => ({}) };
 
-/**
- * Wrap a server-built CSV in a browser-download response. Shared by every export
- * below: Content-Disposition: attachment so the browser downloads it directly;
- * guest PII (names, dietary, codes) and the couple's own figures — never let
- * an intermediary cache them; nosniff as belt-and-braces against content sniffing.
- */
 const csvAttachment = (csv: string, filename: string) =>
   new Response(csv, {
     headers: {
@@ -51,11 +42,6 @@ const csvAttachment = (csv: string, filename: string) =>
     },
   });
 
-/**
- * Shared defect recovery for the CSV export routes: log the failure (a silent
- * run of 500s on a PII-bearing export leaves no incident signal; weddingId
- * only, never guest data) and answer a generic 500.
- */
 const exportDefect = (set: { status?: number | string }, exportName: string, weddingId: string) =>
   Effect.gen(function* () {
     yield* Effect.logError("csv export failed", { export: exportName, weddingId });
@@ -63,10 +49,6 @@ const exportDefect = (set: { status?: number | string }, exportName: string, wed
     return { error: "Internal error" };
   });
 
-/**
- * Runs an export read on the D1 Effect handle. An app built without one dies
- * here, so the route answers through its own `catchDefect`.
- */
 const onEffectDb = <A>(
   effectDb: EffectD1Db | undefined,
   read: Effect.Effect<A, never, EffectDbService>,
@@ -75,16 +57,6 @@ const onEffectDb = <A>(
     ? Effect.die(new Error("organiser export: no EffectDbService was provided"))
     : read.pipe(Effect.provideService(EffectDbService, effectDb));
 
-/**
- * The same treatment for the JSON roster reads (`/guests`, `/households`), which
- * carry the identical payload class — household claim codes and guest names — in
- * a different envelope. Two consequences follow from that, and both were missing
- * until the guest editor started depending on these reads for delete-correctness:
- * a failure has to leave an incident signal (weddingId only, never row data), and
- * the response has to be marked uncacheable. `families.public_id` is classified a
- * CREDENTIAL in the compliance data map, and a response with no freshness
- * directive is heuristically cacheable by anything on the path.
- */
 const rosterDefect = (set: { status?: number | string }, read: string, weddingId: string) =>
   Effect.gen(function* () {
     yield* Effect.logError("organiser roster read failed", { read, weddingId });
@@ -92,12 +64,6 @@ const rosterDefect = (set: { status?: number | string }, read: string, weddingId
     return { error: "Internal error" };
   });
 
-/**
- * Mark a roster read uncacheable. `/guests` and `/households` carry claim codes
- * (see {@link rosterDefect}); all three reads, `/events` included, seed an
- * editor draft that must be no older than the change head the editor read just
- * before them, which a cached copy could be.
- */
 const noStore = (set: { headers: HTTPHeaders }) => {
   set.headers["cache-control"] = "no-store";
 };
@@ -128,9 +94,6 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
       return runCire(
         Effect.gen(function* () {
           const list = yield* weddingsService.listForMember(osnProfileId);
-          // Entitlement keys matter only to a wedding that can be opened. A
-          // wedding warned for an event whose date the sweep cannot read is
-          // told which events; the two reads are independent.
           const [premium, undated] = yield* Effect.all(
             [
               tierService.premiumTemplateHolders(list.weddings.map((w) => w.id)),
@@ -155,7 +118,6 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
           }
           return {
             weddings: list.weddings,
-            // An owner's soft-deleted weddings they can still restore.
             deleted: list.deleted.map((w) => ({
               id: w.id,
               slug: w.slug,
@@ -175,13 +137,10 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
         ),
       );
     })
-    // Dashboard reads — owner OR co-host (weddingMember).
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
         .get("/guests", ({ weddingId, set }) => {
-          // weddingMember() always resolves this; the guard keeps a future
-          // remount without the plugin from compiling into an unscoped query.
           if (!weddingId) {
             set.status = 500;
             return { error: "Internal error" };
@@ -194,10 +153,6 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
             ),
           );
         })
-        // Household-shaped companion to `/guests`: one row per family, INCLUDING
-        // families that currently hold no guests (which the guest-shaped read
-        // cannot represent). The guest editor loads it so a code-only household
-        // survives a draft save instead of reading as a deletion.
         .get("/households", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -230,18 +185,9 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
           );
         }),
     )
-    // Code management — owner only (weddingOwner): claim codes are the guest
-    // credential, so anything that mints, rotates, or cuts one off is the
-    // owner's call (roles matrix, platform-plan §3.5).
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingOwner(db))
-        // Cut off a withdrawn invite: deactivate a family so its claim code stops
-        // working (the guest claim path rejects it like an unknown code), WITHOUT
-        // deleting the family/guests/RSVPs. Reversible via `.../reactivate`.
-        // The service re-checks family ∈
-        // wedding AND kind='guest', so a host-preview family can't be deactivated
-        // and an owner of wedding A can't touch wedding B's family.
         .post("/families/:familyId/deactivate", ({ weddingId, params, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -272,9 +218,6 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
             ),
           );
         })
-        // Restore a deactivated family: clear the marker so its code claims again
-        // (the data was never deleted). Same weddingOwner() gate + cross-tenant /
-        // kind guard as deactivate.
         .post("/families/:familyId/reactivate", ({ weddingId, params, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -306,14 +249,9 @@ export const createOrganiserWeddingsRoutes = (db: Db, osnAuthOptions: OsnAuthOpt
           );
         }),
     )
-    // Destructive — owner only (weddingOwner).
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingOwner(db))
-        // Rotate a family's claim code + revoke its sessions, atomically.
-        // weddingOwner() already proved the caller owns :weddingId; the service
-        // re-checks family ∈ wedding (404 FamilyNotInWedding otherwise) so an
-        // owner of wedding A can't rotate a family under wedding B.
         .post("/families/:familyId/regenerate-code", ({ weddingId, params, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -378,16 +316,10 @@ export const createOrganiserExportRoutes = (
 ) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
-    // The CSV downloads — owners only.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingOwner(db))
         .use(rateLimitMiddlewareByUser(limiter))
-        // RSVP CSV export — one row per guest (incl. guests who haven't RSVP'd),
-        // then a status/dietary PAIR per event (dietary is stored per
-        // (guest, event), so one aggregate column had to drop answers). Sorted
-        // by family code. The filename embeds the wedding slug, which the owner
-        // gate reads with the caller's seat.
         .get("/rsvps.csv", ({ weddingId, weddingSlug, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -400,9 +332,6 @@ export const createOrganiserExportRoutes = (
             }).pipe(Effect.catchDefect(() => exportDefect(set, "rsvps.csv", weddingId))),
           );
         })
-        // Guest-roster CSV export — one row per guest with household code,
-        // invited event names, Sent/Opened timestamps, and code status. Same
-        // owner gate + attachment/no-store contract as rsvps.csv.
         .get("/guests.csv", ({ weddingId, weddingSlug, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -415,9 +344,6 @@ export const createOrganiserExportRoutes = (
             }).pipe(Effect.catchDefect(() => exportDefect(set, "guests.csv", weddingId))),
           );
         })
-        // Event-list CSV export — one row per event (chronological) with the
-        // dashboard's details plus an invited-guest count. Same owner gate +
-        // attachment/no-store contract as rsvps.csv.
         .get("/events.csv", ({ weddingId, weddingSlug, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -430,16 +356,6 @@ export const createOrganiserExportRoutes = (
             }).pipe(Effect.catchDefect(() => exportDefect(set, "events.csv", weddingId))),
           );
         })
-        // The budget and checklist exports — the couple's budget lines (each
-        // followed by its payments) and their tasks, in the portal's order.
-        // Same owner gate + attachment/no-store contract as the exports above.
-        //
-        // No `weddingTier(db, "gold")` gate, though both modules are Gold,
-        // reads included, for the reason `gifts.csv` has none: these are rows
-        // the couple entered, a wedding keeps them when its tier no longer
-        // opens the module, and refusing to hand back data we hold is the
-        // worse failure. Each file is capped (`MAX_PLANNING_EXPORT_ROWS`) and
-        // the group is rate-limited.
         .get("/budget.csv", ({ weddingId, weddingSlug, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -470,14 +386,6 @@ export const createOrganiserExportRoutes = (
             ),
           );
         })
-        // The seating chart for the venue — every guest seated in each
-        // event's selected plan, by event and table order — or, with
-        // `?plans=all`, every plan and every table, the file the locked card
-        // offers and the archive's `seating-plans.csv`. Ungated for the
-        // reason the budget and checklist files are: a wedding below the
-        // seating module's tier keeps its seating and takes all of it back
-        // from the locked card. Capped (`MAX_SEATING_EXPORT_ROWS`) and
-        // rate-limited with the group.
         .get("/seating.csv", ({ weddingId, weddingSlug, query, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -497,11 +405,6 @@ export const createOrganiserExportRoutes = (
             }).pipe(Effect.catchDefect(() => exportDefect(set, "seating.csv", weddingId))),
           );
         })
-        // How many rows `budget.csv`, `tasks.csv`, `gifts.csv` and
-        // `seating.csv?plans=all` would carry. The portal asks when an owner opens a
-        // locked Budget, Checklist, Registry or Seating card, and offers that
-        // module's file only when there is something in it. Owner only, like
-        // the files it describes, and ungated for the same reason.
         .get("/module-rows", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -521,13 +424,6 @@ export const createOrganiserExportRoutes = (
             ),
           );
         })
-        // Round-trip exports — the wedding's CURRENT events/guests serialised
-        // in the IMPORT template schema, so the download can be edited in a
-        // spreadsheet tool and re-uploaded through the import (unlike the
-        // reporting exports above). `?fidelity=full` appends the snapshot
-        // ID/code columns (the parser ignores them today; E2 honours them) —
-        // and therefore contains live claim codes. Same owner gate +
-        // attachment/no-store contract as the reporting exports.
         .get("/export/events.csv", ({ weddingId, weddingSlug, query, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -561,17 +457,10 @@ export const createOrganiserExportRoutes = (
           );
         }),
     )
-    // The dashboard's RSVP view — every member. A second `.group` on the same
-    // path, because a gate is applied per group.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingMember(db))
         .use(rateLimitMiddlewareByUser(limiter))
-        // Read-only in-dashboard RSVP view — the same wedding-scoped, host-
-        // excluded RSVP data as the CSV export, shaped BY EVENT (each event with
-        // its responded guests + a status tally) for the dashboard's RSVPs tab.
-        // Same weddingMember() gate as the reads above (owner OR co-host). PII
-        // (names, dietary) — never let an intermediary cache it.
         .get("/rsvps", ({ weddingId, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -614,22 +503,6 @@ export const createOrganiserGiftExportRoutes = (
         .use(weddingOwner(db))
         .use(rateLimitMiddlewareByUser(giftLimiter))
         .use(rateLimitMiddlewareByUser(exportLimiter))
-        // One row per gift, claims and cash together, newest first: the same
-        // log the registry tab pages through, whole. This is the couple's copy
-        // of a record the retention sweep deletes, so it carries the
-        // detail the year-end summary cannot: who gave what, in which
-        // currency, and what they wrote. Same owner gate +
-        // attachment/no-store contract as the other exports.
-        //
-        // No `weddingTier(db, "gold")` gate, unlike every other registry
-        // surface, and that is deliberate: the log is the couple's own
-        // record, and they must be able to take it away whether or not the
-        // wedding is still on Gold. Refusing to hand back data we hold is the
-        // worse failure. A wedding that was never on Gold has no gifts, so it
-        // gets the header line and nothing else; the read
-        // is capped and rate-limited. A gate here would have to keep admitting
-        // this read for as long as the gift rows exist, so it cannot be the
-        // plain one the registry routes use.
         .get("/gifts.csv", ({ weddingId, weddingSlug, set }) => {
           if (!weddingId) {
             set.status = 500;
@@ -779,65 +652,54 @@ export const createOrganiserRemintRoutes = (
     .use(rateLimitMiddleware(limiter))
     .use(osnAuth(osnAuthOptions))
     .group("/weddings/:weddingId", (group) =>
-      group
-        .use(weddingOwner(db))
-        // Flip the wedding's code style + rotate EVERY guest family's code
-        // onto it, clearing each family's shared marker + revoking its sessions,
-        // atomically. Destructive: any already-shared code is invalidated.
-        // weddingOwner() proved ownership; the service only touches rows scoped
-        // to :weddingId.
-        .post(
-          "/remint",
-          async ({ weddingId, request, set }) => {
-            if (!weddingId) {
-              set.status = 500;
-              return { error: "Internal error" };
-            }
-            const raw: unknown = await request.json().catch(() => null);
-            return runCire(
-              Effect.gen(function* () {
-                const body = yield* Schema.decodeUnknownEffect(RemintBody)(raw);
-                return yield* remintCodesService.remint(weddingId, body.codeStyle);
-              }).pipe(
-                Effect.provideService(DbService, db),
-                Effect.map((r) => ({ codeStyle: r.codeStyle, reminted: r.reminted })),
-                Effect.catchTag("SchemaError", () =>
-                  Effect.sync(() => {
-                    set.status = 400;
-                    return { error: "Missing or invalid fields" };
-                  }),
-                ),
-                Effect.catchTag("WeddingNotFound", () =>
-                  Effect.sync(() => {
-                    set.status = 404;
-                    return { error: "wedding_not_found" };
-                  }),
-                ),
-                Effect.catchTag("RemintWriteError", () =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Could not re-mint codes" };
-                  }),
-                ),
-                Effect.catchDefect(() =>
-                  Effect.sync(() => {
-                    set.status = 500;
-                    return { error: "Internal error" };
-                  }),
-                ),
+      group.use(weddingOwner(db)).post(
+        "/remint",
+        async ({ weddingId, request, set }) => {
+          if (!weddingId) {
+            set.status = 500;
+            return { error: "Internal error" };
+          }
+          const raw: unknown = await request.json().catch(() => null);
+          return runCire(
+            Effect.gen(function* () {
+              const body = yield* Schema.decodeUnknownEffect(RemintBody)(raw);
+              return yield* remintCodesService.remint(weddingId, body.codeStyle);
+            }).pipe(
+              Effect.provideService(DbService, db),
+              Effect.map((r) => ({ codeStyle: r.codeStyle, reminted: r.reminted })),
+              Effect.catchTag("SchemaError", () =>
+                Effect.sync(() => {
+                  set.status = 400;
+                  return { error: "Missing or invalid fields" };
+                }),
               ),
-            );
-          },
-          manualParse,
-        ),
+              Effect.catchTag("WeddingNotFound", () =>
+                Effect.sync(() => {
+                  set.status = 404;
+                  return { error: "wedding_not_found" };
+                }),
+              ),
+              Effect.catchTag("RemintWriteError", () =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Could not re-mint codes" };
+                }),
+              ),
+              Effect.catchDefect(() =>
+                Effect.sync(() => {
+                  set.status = 500;
+                  return { error: "Internal error" };
+                }),
+              ),
+            ),
+          );
+        },
+        manualParse,
+      ),
     )
-    // MARK SHARED — owner or editor. A second `.group` on the same path,
-    // because a gate is applied per group.
     .group("/weddings/:weddingId", (group) =>
       group
         .use(weddingEditor(db))
-        // Mark a family's invite code as "shared" — best-effort, fired by the
-        // Copy-message button. Bodiless. 404 if the family isn't in :weddingId.
         .post("/families/:familyId/mark-shared", ({ weddingId, params, set }) => {
           if (!weddingId) {
             set.status = 500;

@@ -80,20 +80,11 @@ export interface SavedRegistryImage {
   readonly byteLength: number;
 }
 
-/**
- * Path a registry image is served from. Only the key's LAST segment travels in
- * the URL — the route rebuilds `assets/<weddingId>/<name>` from its own
- * `:weddingId` param, so no client-supplied key can ever address another
- * wedding's object. `?v=` is the server-derived content version (a fresh uuid in
- * every key ⇒ a fresh version per save); it is a cache buster the server mints,
- * never one a client can choose.
- */
 function registryImagePath(weddingId: string, imageKey: string, version: string): string {
   const name = imageKey.slice(imageKey.lastIndexOf("/") + 1);
   return `/api/organiser/weddings/${encodeURIComponent(weddingId)}/registry/image/${encodeURIComponent(name)}?v=${version}`;
 }
 
-/** Map a guarded-fetch failure onto this module's tagged errors. */
 function toImageError(
   failure: GuardedFetchFailure,
 ): RegistryImageBlocked | RegistryImageFetchFailed {
@@ -102,7 +93,6 @@ function toImageError(
     : new RegistryImageFetchFailed({ reason: failure.reason });
 }
 
-/** Which bounded metric outcome an error counts as. */
 function resultOf(error: RegistryImageError | AssetR2Error): RegistryImageSaveResult {
   switch (error._tag) {
     case "RegistryImageBlocked":
@@ -118,13 +108,6 @@ function resultOf(error: RegistryImageError | AssetR2Error): RegistryImageSaveRe
   }
 }
 
-/**
- * One log line per failure, with BOUNDED annotations only — a reason string from
- * a closed union, a byte count, a truncated declared content type. Never the
- * URL: a registry link names something the couple is buying, and the resolved
- * address is never logged beside it either. A refused private address is an
- * ERROR (someone pointed us inward); the rest are the internet being itself.
- */
 function logFailure(
   source: RegistryImageSource,
   error: RegistryImageError | AssetR2Error,
@@ -157,10 +140,6 @@ function logFailure(
   }
 }
 
-/**
- * Sniff + store. The single place both paths converge on, so the magic-byte
- * verdict is impossible to skip on one of them.
- */
 function sniffAndStore(
   weddingId: string,
   bytes: ArrayBuffer,
@@ -171,9 +150,6 @@ function sniffAndStore(
     if (bytes.byteLength > MAX_IMAGE_BYTES) {
       return yield* Effect.fail(new RegistryImageTooLarge({ limit: MAX_IMAGE_BYTES }));
     }
-    // The verdict is the SIGNATURE, not the header. `detectImageType` returns
-    // `AllowedImageType | null`, so its return type is the allowlist itself —
-    // there is no second check to forget to keep in step with it.
     const contentType = detectImageType(bytes);
     if (contentType === null) {
       return yield* Effect.fail(new RegistryImageUnsupportedType({ declared }));
@@ -234,12 +210,7 @@ export const registryImageService = {
     } = options;
 
     return Effect.gen(function* () {
-      // ONE budget for the whole operation — every hop and the body read share
-      // it, so three hosts each answering just inside a per-hop timeout can't
-      // add up to a Worker's whole wall clock.
       const signal = AbortSignal.timeout(timeoutMs);
-      // The guard carries the same signal, so its DNS lookups run inside that
-      // budget rather than beside it.
       const guard = createUrlGuard(resolveHost, signal);
 
       const fetched = yield* Effect.promise(() =>
@@ -259,8 +230,6 @@ export const registryImageService = {
       const read = yield* Effect.promise(() =>
         readCappedBytes(fetched.response, maxBytes).then(
           (r) => ({ ok: true as const, r }),
-          // A read that rejects mid-stream is the remote hanging up (or our own
-          // budget expiring), not a size verdict.
           () => ({ ok: false as const, r: undefined }),
         ),
       );
@@ -273,7 +242,6 @@ export const registryImageService = {
         return yield* Effect.fail(new RegistryImageTooLarge({ limit: maxBytes }));
       }
 
-      // A `Uint8Array` over an exactly-sized buffer — `buffer` is the whole image.
       const bytes = read.r.bytes.buffer as ArrayBuffer;
       return yield* sniffAndStore(weddingId, bytes, declared, "url");
     }).pipe(

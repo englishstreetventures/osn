@@ -1,24 +1,3 @@
-/**
- * What the invite page needs before first paint, and nothing that loads
- * `three`: the boot script, the head stylesheet, the attribute names the boot
- * script and the scene's mount agree on, and the seen flag.
- *
- * The page's `<html>` carries the whole state, so it can be read before any
- * script module has loaded:
- *
- * - `data-envelope-key`: set by the server, only for a wedding with a catalog
- *   envelope over a shown hero. The SHA-256 of `slug:envelopeId`
- *   ({@link envelopeKey}), so storage never holds the couple's names, and a
- *   new envelope is a new key that every guest sees once.
- * - `data-envelope-capable`: set by the boot script when this browser can draw
- *   the opening (HTML-in-Canvas, WebGL2) and make the page under it inert
- *   (CSS `interactivity`), and the device does not ask for reduced motion.
- *   Whether or not this invite has an envelope.
- * - `data-envelope`: `sealed` from the boot script, `ready` once the scene has
- *   drawn its first frame, `open` once the card has landed. Removed on any
- *   failure. Without it the page is exactly the page without an envelope.
- */
-
 /** `<html>` attribute holding the opening's state: `sealed`, `ready` or `open`. */
 export const ENVELOPE_ATTR = "data-envelope";
 /** `<html>` attribute the server sets to the envelope's storage key. */
@@ -68,9 +47,7 @@ export function writeSeen(
 ): void {
   try {
     storage().setItem(seenStorageKey(key), value);
-  } catch {
-    // Storage unavailable: nothing is remembered, nothing breaks.
-  }
+  } catch {}
 }
 
 /**

@@ -39,15 +39,6 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * An owner deletes a wedding (soft), any owner restores it inside the window.
- *
- * On bun:sqlite each batch runs its statements one at a time, outside a
- * transaction, so what these tests show is what each guarded statement's
- * predicate refuses — not atomicity between two racing requests. That is the
- * Miniflare D1 tier's job (`tests/db/d1-integration.test.ts`).
- */
-
 const CREATOR = DEV_OWNER_PROFILE_ID;
 const SECOND = "usr_second_owner";
 const SLUG = "cire-wedding";
@@ -93,7 +84,6 @@ function buildApp(lifecycleLimit = 1000, overrides: Partial<AppOptions> = {}) {
 
 type App = ReturnType<typeof buildApp>["app"];
 
-/** A second app over `db`, recording into `deletionRecords`. */
 function buildAppOn(db: TestDb, deletionRecords: DeletionRecordStore) {
   const app = createApp(db, {
     deletionRecords,
@@ -133,7 +123,6 @@ const weddingRow = (db: TestDb) =>
     .where(eq(weddings.id, BOOTSTRAP_WEDDING_ID))
     .get();
 
-/** Move the wedding's deletion back in time, as the days passing would. */
 function backdateDeletion(db: TestDb, days: number) {
   db.update(weddings)
     .set({ deletedAt: new Date(Date.now() - days * DAY_MS) })
@@ -149,7 +138,6 @@ async function claimCookie(app: App): Promise<Response> {
   });
 }
 
-/** A request carrying the organiser session cookie, as the portal sends it. */
 function withCookie(
   app: App,
   method: string,
@@ -169,8 +157,6 @@ function withCookie(
 
 const WEDDING_PATH = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}`;
 
-/** Make every UPDATE of `weddings` fail, as a driver error would, after the
- *  gate (a read) has already passed. */
 function failWeddingWrites(db: TestDb) {
   db.$client.exec(
     "CREATE TRIGGER fail_wedding_update BEFORE UPDATE ON weddings BEGIN SELECT RAISE(ABORT, 'boom'); END;",
@@ -281,11 +267,8 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       }),
     };
     const { app, db } = buildApp(1000, { realtimeHub });
-    // Only the seat read fails: the gate's own read joins `weddings`, and the
-    // seat read selects from `wedding_hosts` alone.
     const client = db.$client;
     const prepare = client.prepare.bind(client);
-    // Drizzle's bun:sqlite session gets every statement through `client.query`.
     Object.defineProperty(client, "query", {
       configurable: true,
       value: (sql: string) => {
@@ -378,7 +361,6 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
       expect(await jsonBody(res)).toEqual({ error: "gift_in_flight" });
       expect(weddingRow(open.db)!.deletedAt).toBeNull();
 
-      // Stripe closed the page a day after it opened, unpaid.
       const closed = buildApp();
       gift(closed.db, {
         stripeCheckoutSessionId: "cs_gift_closed",
@@ -408,8 +390,6 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
     });
 
     it("never waits on a pending gift that got no checkout session, however new", async () => {
-      // Any guest can write one by starting a gift; it must not hold the
-      // owners' delete. The purge still waits on it.
       const { app, db } = buildApp();
       gift(db, { stripeCheckoutSessionId: null, createdAt: new Date(Date.now() - 5_000) });
       expect((await del(app, CREATOR)).status).toBe(200);
@@ -438,8 +418,6 @@ describe("DELETE /api/organiser/weddings/:weddingId", () => {
   });
 
   it("writes nothing for a caller who is no longer an owner when the statement runs", async () => {
-    // The gate read can be stale by the time the write lands; the write's own
-    // owner-seat predicate is what refuses a demoted caller.
     const { db } = buildApp();
     const exit = await Effect.runPromiseExit(
       weddingLifecycleService
@@ -520,14 +498,12 @@ describe("POST /api/organiser/weddings/:weddingId/restore", () => {
     const cookie = `cire_session=${parseSessionToken(claimed.headers.get("Set-Cookie"))}`;
 
     expect((await del(app, CREATOR)).status).toBe(200);
-    // Gone for guests: the slug, the code and the session.
     expect((await appRequest(app, `/api/invite/${SLUG}`)).status).toBe(404);
     expect((await claimCookie(app)).status).toBe(401);
     const refused = await appRequest(app, `/api/claim/session?slug=${SLUG}`, {
       headers: { Cookie: cookie },
     });
     expect(refused.status).toBe(401);
-    // Refused, not revoked: no cookie is cleared.
     expect(refused.headers.get("Set-Cookie")).toBeNull();
 
     const res = await restore(app, SECOND);
@@ -603,9 +579,6 @@ describe("POST /api/organiser/weddings/:weddingId/restore", () => {
     backdateDeletion(late.db, 8);
     expect((await restore(late.app, CREATOR)).status).toBe(409);
 
-    // The gate refuses a co-host before the service runs, so the service's
-    // `forbidden` label is the write's own refusal: a caller the gate admitted
-    // who holds no owner seat by the time the statement runs.
     const demoted = buildApp();
     expect((await del(demoted.app, CREATOR)).status).toBe(200);
     demoted.db
@@ -659,9 +632,6 @@ describe("POST /api/organiser/weddings/:weddingId/restore", () => {
 });
 
 describe("the restore window's edge", () => {
-  // Restore admits `deleted_at > now - window`; the purge takes
-  // `deleted_at <= now - window`. At exactly the window the wedding is the
-  // purge's and not restorable; one second inside, the other way round.
   const nowS = Math.floor(Date.now() / 1000);
   const now = new Date(nowS * 1000);
 
@@ -736,7 +706,6 @@ describe("the delete notice", () => {
     const { restoreUntil } = (await res.json()) as { restoreUntil: string };
 
     const sent = mail.recorded();
-    // Every owner, the deleter first; never the editor.
     expect(sent.map((m) => m.to)).toEqual(["creator@example.test", "second@example.test"]);
     expect(sent[0]?.text).toContain("You deleted");
     const notice = sent[1];
@@ -755,11 +724,6 @@ describe("the delete notice", () => {
   });
 });
 
-/**
- * A delete and a restore are recorded outside the database before they are
- * written (`lib/deletion-records.ts`), so a D1 restore cannot lose them. A
- * second wedding, with an owner of its own, is checked untouched each time.
- */
 describe("the deletion record of a wedding's delete and restore", () => {
   const OTHER = "wed_other_owners";
 
@@ -866,7 +830,6 @@ describe("the deletion record of a wedding's delete and restore", () => {
     expect(weddingRow(db)?.deletedAt).toBeNull();
   });
 
-  /** A store that, as it takes a record, removes `profileId`'s owner seat: a change landing between the read ahead of the write and the guarded write. */
   function racing(db: TestDb, profileId: string) {
     const memory = memoryDeletionRecordStore();
     let writes = 0;
@@ -914,7 +877,6 @@ describe("the deletion record of a wedding's delete and restore", () => {
     await del(built.app, CREATOR);
     const memory = memoryDeletionRecordStore();
     const store: DeletionRecordStore = {
-      // As the restore records, the wedding's deletion is replaced by a later one.
       write: (record) =>
         memory.write(record).pipe(
           Effect.tap(() =>

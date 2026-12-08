@@ -16,18 +16,11 @@ export const KID_SECRET = "kid-secret-kid-secret-kid-secret-kid";
 /** What osn-api holds for the kid MAC, as it mints a key's kid. */
 export const OSN_HOLDS = {
   "the kid secret": { kidSecret: KID_SECRET },
-  // `INTERNAL_SERVICE_SECRET`'s stand-in, which keys no key-id MAC.
   "the service secret's value": { kidSecret: "test-internal-secret-of-32-chars!" },
 } as const satisfies Record<string, ArcKidSecrets>;
 
-/** How far ahead osn-api reads a kid's expiry: a key's life and five minutes. */
 const MAX_KEY_LIFE_SECONDS = 4 * 3_600 + 300;
 
-/**
- * osn-api's answer to the key route, as it gives it: with `?kid=`, the keys
- * published under the ask's `<uuid>.<expiry>`, none for an ask osn-api cannot
- * read; without, the whole list. It checks no MAC here: osn-api's own tests do.
- */
 function answerFor(keys: { kid: string }[], ask: string | null): { kid: string }[] {
   if (ask === null) return keys;
   const id = readArcKeyAsk(ask, Math.floor(Date.now() / 1000), MAX_KEY_LIFE_SECONDS);
@@ -70,11 +63,6 @@ export async function osnArc(
   }) as typeof fetch;
   clearJwksCache();
   return {
-    /**
-     * `Authorization: ARC <token>` for `scope`, from osn-api to cire-api unless
-     * told otherwise: `signWith` signs with another private key under the
-     * published kid, and `ttl` sets the lifetime in seconds.
-     */
     token: async (
       scope: string,
       claims: { iss?: string; aud?: string; kid?: string; signWith?: CryptoKey; ttl?: number } = {},
@@ -89,13 +77,7 @@ export async function osnArc(
         },
         claims.ttl,
       )}`,
-    /** The kid of the published key. */
     kid,
-    /**
-     * A token for `scope` signed with the published key under `otherKid`,
-     * which the set then also lists: only a check of the kid itself can
-     * refuse it.
-     */
     tokenUnderKid: async (scope: string, otherKid: string) => {
       keys.push({ ...jwk, kid: otherKid });
       return `ARC ${await signArcToken(pair.privateKey, {
@@ -105,7 +87,6 @@ export async function osnArc(
         kid: otherKid,
       })}`;
     },
-    /** How many times cire-api has fetched the key set. */
     fetches: () => fetches,
     restore: () => {
       globalThis.fetch = original;

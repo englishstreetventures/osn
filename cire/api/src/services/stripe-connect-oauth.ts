@@ -1,34 +1,3 @@
-/**
- * STRIPE CONNECT OAUTH — connecting a Stripe account the couple already have.
- *
- * Every account `createAccount` makes is an Express account cire created and
- * runs onboarding for. OAuth is the other way in, and the only one Stripe offers
- * for an account that exists outside the platform: the couple sign in to
- * Stripe, choose an account, approve cire, and come back with a one-time code
- * this file exchanges for the account's id. The account is a Standard one —
- * the couple's own, in their own Dashboard, carrying Stripe's fees and its
- * disputes itself on the direct charges cire makes for gifts.
- *
- * Three calls, all on `connect.stripe.com`:
- *
- *  - the AUTHORIZE page the couple's browser is sent to (a URL, not a call);
- *  - the TOKEN exchange, `POST /oauth/token` with the code. A code is single
- *    use and lives five minutes, and exchanging one twice REVOKES the
- *    connection — so the caller makes sure a code reaches here once;
- *  - DEAUTHORIZE, `POST /oauth/deauthorize`, which hands an account back when
- *    nothing in cire uses it.
- *
- * WHAT IS KEPT. The token reply carries `stripe_user_id` (the account id) and,
- * deprecated, an access token, a refresh token and a publishable key. Only the
- * id leaves this file: cire acts as the account through the platform key and
- * the `Stripe-Account` header, as it does for every Express account. The rest
- * of the reply is never read, stored or logged.
- *
- * The authorize page is always Stripe's own host. The portal refuses to send a
- * browser anywhere else (`isStripeConnectUrl`), and `connectBase` — moved only
- * for the local stand-in — reaches the two server calls alone.
- */
-
 import { Data, Effect } from "effect";
 
 import { createStripeTransport } from "./stripe";
@@ -40,10 +9,8 @@ export const STRIPE_CONNECT_BASE = "https://connect.stripe.com";
 /** Where the couple's browser is sent to choose and approve an account. */
 export const STRIPE_AUTHORIZE_URL = "https://connect.stripe.com/oauth/authorize";
 
-/** A platform's OAuth client id, as Stripe issues it. */
 const CLIENT_ID = /^ca_[A-Za-z0-9]+$/;
 
-/** A connected account id, as the token reply must name one. */
 const ACCOUNT_ID = /^acct_[A-Za-z0-9]+$/;
 
 /** The one scope cire asks for: direct charges need `read_write`. */
@@ -111,8 +78,6 @@ export function createStripeConnectOAuth(config: StripeConnectOAuthConfig): Stri
     exchangeCode(code) {
       return request("POST", "/oauth/token", { grant_type: "authorization_code", code }).pipe(
         Effect.flatMap((payload) => {
-          // Two fields and no more: the deprecated tokens beside them are
-          // never read, so they cannot reach a log or a row by accident.
           const reply = payload as { stripe_user_id?: unknown; scope?: unknown };
           const accountId =
             typeof reply?.stripe_user_id === "string" && ACCOUNT_ID.test(reply.stripe_user_id)

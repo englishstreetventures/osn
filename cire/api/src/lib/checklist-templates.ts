@@ -1,9 +1,3 @@
-/**
- * The checklist templates a couple can seed tasks from, by id. A seeded task
- * stores the template id and the item key (`tasks.template_id`,
- * `tasks.template_item`), so both are identities: an id or key, once shipped,
- * is never renamed or reused.
- */
 import type { TimeframeBucket } from "./checklist-buckets";
 import { STARTER_ITEMS, STARTER_OFFSET_DAYS } from "./checklist-starter";
 

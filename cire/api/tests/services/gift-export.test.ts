@@ -24,10 +24,6 @@ import { recordStatements } from "../test-helpers";
 import { failingReadOf } from "../test-helpers/d1-bindings";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * A seeded database with both handles on its one connection: the promise handle
- * for the seeding helpers and the Effect handle for the export.
- */
 const withDb =
   <A>(effect: Effect.Effect<A, unknown, DbService | EffectDbService>) =>
   () => {
@@ -42,19 +38,10 @@ const withDb =
     );
   };
 
-/** Split a CSV document into lines (CRLF, per RFC 4180). */
 const lines = (csv: string) => csv.split("\r\n");
 
-/** Fixed clock for the seeds — column order is asserted, so it must be stable. */
 const at = (minutes: number) => new Date(Date.UTC(2026, 7, 20, 10, minutes, 0));
 
-/**
- * One household and one gift-list item on the bootstrap wedding.
- *
- * The seed's own families carry generated ids (`setup.ts` uses
- * `crypto.randomUUID()`), so a test that needs to name a family in an assertion
- * has to insert its own.
- */
 function seedHousehold(db: Db) {
   db.insert(families)
     .values({
@@ -77,21 +64,11 @@ function seedHousehold(db: Db) {
     .run();
 }
 
-/** A logger layer with no loggers, for tests that do not read the log. */
 const silent = Logger.layer([]);
 
-/** Rows per insert statement, to stay well under SQLite's bound-variable cap. */
 const CHUNK = 100;
-// The kinds of the two tied gifts, in the order every read returns them.
 const TIE_ORDER = ["Gift list", "Cash gift"];
 
-/**
- * `total` gifts for the `seedHousehold` family, alternating by age: index 0 is
- * the oldest, even indices are cash gifts and odd ones are claims, each claim
- * on its own item (one household can claim an item once). Each row's note is
- * `row-<index>` and its time is `at(index)`, so every row is distinct and its
- * age can be read back from the file.
- */
 function seedOverflow(db: Db, total: number) {
   const indices = Array.from({ length: total }, (_, i) => i);
   const odd = indices.filter((i) => i % 2 === 1);
@@ -144,13 +121,6 @@ function seedOverflow(db: Db, total: number) {
   }
 }
 
-/**
- * One row for every branch the gift log and the export must agree on: each
- * claim status, each contribution status (`failed` is the one both hide), a
- * gift from the host household, a cash gift whose item was deleted afterwards,
- * one in another currency with the snapshotted conversion, and two gifts on a
- * second wedding that neither side may show.
- */
 function seedParity(db: Db) {
   seedHousehold(db);
   db.insert(families)
@@ -208,7 +178,6 @@ function seedParity(db: Db) {
         quantity: 1,
         status: "released",
         note: "Changed my mind",
-        // Hidden by a host: both sides must print the marker, not the text.
         noteHiddenAt: at(20),
         noteHiddenByOsnProfileId: "usr_editor",
         createdAt: at(3),
@@ -239,8 +208,6 @@ function seedParity(db: Db) {
         noteHiddenAt: at(21),
         noteHiddenByOsnProfileId: "usr_editor",
       }),
-      // A gift to a fund carries the fund's name as it was given, as the
-      // contribute route writes it.
       cash("rcon_pending", 5, { status: "pending", itemId: "ritem_vase", itemTitle: "The vase" }),
       cash("rcon_disputed", 6, { status: "disputed", message: "Held by the bank" }),
       cash("rcon_refunded", 7, { status: "refunded", message: "Sent back later" }),
@@ -261,7 +228,6 @@ function seedParity(db: Db) {
       }),
     ])
     .run();
-  // Deleting the item sets the gift's `item_id` NULL rather than erasing it.
   db.delete(registryItems).where(eq(registryItems.id, "ritem_gone")).run();
 
   insertWedding(db, {
@@ -312,10 +278,6 @@ function seedParity(db: Db) {
     .run();
 }
 
-/**
- * A gift-log entry written out as the export's line would be. The seeds hold
- * no comma, quote or formula marker, so no cell needs quoting or escaping.
- */
 function asExportLine(e: GiftLogEntryDto): string {
   return [
     e.kind === "claim" ? "Gift list" : "Cash gift",
@@ -338,8 +300,6 @@ function asExportLine(e: GiftLogEntryDto): string {
 }
 
 describe("giftExportService.giftsCsv", () => {
-  // Tie order: a claim and a cash gift with the same created_at keep this order
-  // on every read.
   it(
     "orders a claim and a cash gift with the same created_at in a fixed order",
     withDb(
@@ -445,7 +405,6 @@ describe("giftExportService.giftsCsv", () => {
             itemTitle: "Copper Pan",
             familyId: "fam_gifts",
             status: "succeeded",
-            // JPY has no minor unit: 20000 minor units is ¥20,000, not ¥200.
             amountMinor: 20_000,
             currency: "JPY",
             primaryAmountMinor: 20_400,
@@ -528,9 +487,6 @@ describe("giftExportService.giftsCsv", () => {
           })
           .run();
 
-        // Every one of these is guest-written text arriving in a file the couple
-        // will open in Excel or Numbers, so the leading marker must be neutered
-        // rather than merely quoted.
         const csv = yield* giftExportService.giftsCsv(BOOTSTRAP_WEDDING_ID);
         expect(csv).toContain("'=cmd|' /C calc'!A0");
         expect(csv).toContain("'@evil");
@@ -539,8 +495,6 @@ describe("giftExportService.giftsCsv", () => {
     ),
   );
 
-  // Excel set to `;` as its list separator starts a new cell after a `;` or a
-  // line break inside a field, so a marker there is a cell start too.
   it(
     "escapes a formula marker that starts a ; or line-break segment of a guest's note",
     withDb(
@@ -606,7 +560,6 @@ describe("giftExportService.giftsCsv", () => {
         db.insert(registryContributions)
           .values([
             cash("rcon_hidden", 2, { message: "Rude cash note", noteHiddenAt: at(9) }),
-            // Hidden, but there were no words to hide: an empty cell, no marker.
             cash("rcon_hidden_blank", 3, { message: null, noteHiddenAt: at(9) }),
             cash("rcon_shown", 4, { message: "Kind words" }),
           ])
@@ -616,7 +569,6 @@ describe("giftExportService.giftsCsv", () => {
         const notes = lines(csv)
           .slice(1)
           .map((line) => line.split(",")[6]);
-        // Newest first: shown, blank, hidden cash, hidden claim.
         expect(notes).toEqual(["Kind words", "", "Note hidden", "Note hidden"]);
         expect(csv).not.toContain("Rude");
       }),
@@ -630,9 +582,6 @@ describe("giftExportService.giftsCsv", () => {
     seedOverflow(db, MAX_GIFT_EXPORT_ROWS + 1);
 
     const warnings: Array<{ message: string; annotations: Record<string, unknown> }> = [];
-    // v4 log levels are capitalised string literals ("Warn"), `Logger.layer`
-    // replaces the set of loggers rather than adding one, and a logger reads
-    // annotations off the fiber rather than from its arguments.
     const capture = Logger.layer([
       Logger.make(({ logLevel, message, fiber }) => {
         if (logLevel === "Warn") {
@@ -654,9 +603,6 @@ describe("giftExportService.giftsCsv", () => {
 
     const data = lines(csv).slice(1);
     expect(data).toHaveLength(MAX_GIFT_EXPORT_ROWS);
-    // Newest first, the oldest one dropped: row-2000 (a cash gift) down to
-    // row-1 (a claim), with row-0 nowhere. Truncation is tolerable only
-    // because it loses the oldest end, so the order is pinned row by row.
     const notes = data.map((line) => line.split(",")[6]);
     expect(notes).toEqual(
       Array.from({ length: MAX_GIFT_EXPORT_ROWS }, (_, i) => `row-${MAX_GIFT_EXPORT_ROWS - i}`),
@@ -667,8 +613,6 @@ describe("giftExportService.giftsCsv", () => {
 
     expect(warnings).toHaveLength(1);
     expect(warnings[0]!.message).toContain("exceeds the export ceiling");
-    // The read stops one row past the ceiling, so any row count it could log
-    // would only ever be that. It says what happened instead.
     expect(warnings[0]!.annotations).toEqual({
       weddingId: BOOTSTRAP_WEDDING_ID,
       exportCap: MAX_GIFT_EXPORT_ROWS,
@@ -697,8 +641,6 @@ describe("giftExportService.giftsCsv", () => {
         ),
     );
 
-    // The other side of the boundary: a file that was not cut keeps its oldest
-    // row and raises no alarm.
     const notes = lines(csv)
       .slice(1)
       .map((line) => line.split(",")[6]);
@@ -724,10 +666,6 @@ describe("giftExportService.giftsCsv", () => {
         ),
     );
 
-    // Each table alone holds more rows than the ceiling (2,001 of each), so
-    // reading each to the ceiling separately would fetch 4,002 rows to print
-    // 2,000. One statement, cut once, fetches the ceiling plus the single row
-    // that tells the export it was cut.
     expect(statements).toHaveLength(1);
     expect(statements[0]!.rowCounts).toEqual([MAX_GIFT_EXPORT_ROWS + 1]);
   }, 30_000);
@@ -755,31 +693,20 @@ describe("giftExportService.giftsCsv", () => {
       1,
     );
 
-    // Every printed column, not a key: the union matches its two branches by
-    // position, so a column read from the wrong field would still produce
-    // the right number of rows. Sorted arrays rather than sets, so a row a
-    // join doubled cannot hide.
     const portalRows = portal.map(asExportLine).toSorted();
     expect(exported.toSorted()).toEqual(portalRows);
-    // The seed: 3 claims and 8 cash gifts on this wedding, one of them
-    // failed, plus two gifts on another wedding that neither side may show.
     expect(portalRows).toHaveLength(10);
     expect(exported.join("\n")).not.toContain("Someone Else");
-    // The two hidden notes: the marker on both sides, the words on neither.
     expect(portal.filter((e) => e.noteHidden)).toHaveLength(2);
     expect(exported.filter((line) => line.includes(",Note hidden,"))).toHaveLength(2);
     expect(exported.join("\n")).not.toContain("For the honeymoon");
     expect(exported.join("\n")).not.toContain("Changed my mind");
-    // The fund was deleted after the gift; both sides still name it.
     expect(portal.find((e) => e.id === "rcon_gone")?.itemTitle).toBe("Deleted Lamp");
     expect(exported.filter((line) => line.startsWith("Cash gift,Deleted Lamp,"))).toHaveLength(1);
   }, 30_000);
 });
 
 describe("giftCountSql", () => {
-  // The portal offers the file from a locked Registry card only when this is
-  // above zero, so it must count what the file prints: released claims and
-  // refunded gifts included, failed payments and other weddings' gifts not.
   it("counts exactly the rows giftsCsv prints", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -811,7 +738,6 @@ describe("giftCountSql", () => {
 });
 
 describe("giftExportService.giftsCsv — a failed read", () => {
-  // the union is one statement, so a rejection of either branch fails the whole read as a defect.
   it("dies with the injected error rather than failing typed", async () => {
     const db = createDb(":memory:");
     seedDb(db);

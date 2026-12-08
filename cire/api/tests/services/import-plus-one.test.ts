@@ -17,11 +17,6 @@ import { BASE_GUEST_CAP } from "../../src/services/tiers";
 import { recordStatements, setTier } from "../test-helpers";
 import { eventIdsOf, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 
-// A plus-one is the household's, not the organiser's: the change pipeline never
-// matches, edits or removes one on its own account, removes one with their
-// inviter, and keeps their invitations equal to the inviter's.
-
-/** The editor's front door: ids authoritative, the draft the whole truth. */
 const EDITOR: DiffOptions = { removeManual: true, matchByName: false };
 
 function setUp() {
@@ -34,8 +29,6 @@ function setUp() {
   return { db, bo, samId, run };
 }
 
-/** The wedding as a full-fidelity round trip parses it: every row id-bearing,
- *  the plus-one absent (the export leaves them out). */
 function draftOf(db: TestDb) {
   return Effect.runPromise(
     Effect.gen(function* () {
@@ -50,7 +43,6 @@ function draftOf(db: TestDb) {
 
 const nameOfEvent = (ev: readonly ParsedEvent[], id: string) => ev.find((e) => e.id === id)!.name;
 
-/** A household with its guest list swapped for `guests`. */
 const withGuests = (family: ParsedFamily, members: ParsedFamily["guests"]): ParsedFamily =>
   Object.assign({}, family, { guests: members });
 
@@ -68,8 +60,6 @@ describe("diffAgainstDb — plus-ones", () => {
   it("ignores a plus-one row an editor draft carries, instead of refusing the draft as stale", async () => {
     const { db, bo, samId, run } = setUp();
     const { ev, fam } = await draftOf(db);
-    // Put the plus-one in their household, AHEAD of the other members and
-    // renamed, with no invitations: every one of those is ignored.
     const withPlusOne = fam.map((f) =>
       f.id === bo.familyId
         ? withGuests(f, [
@@ -80,7 +70,6 @@ describe("diffAgainstDb — plus-ones", () => {
     );
     const plan = await run(diffAgainstDb(ev, withPlusOne, BOOTSTRAP_WEDDING_ID, EDITOR));
     expect(plan.guestCreates).toHaveLength(0);
-    // No member's sort order moved because a plus-one row sat in front of them.
     expect(plan.guestUpdates).toHaveLength(0);
     expect(plan.guestRemoves).toHaveLength(0);
     expect(plan.eventLinkRemoves).toHaveLength(0);
@@ -139,7 +128,6 @@ describe("diffAgainstDb — plus-ones", () => {
   it("gives the plus-one the inviter's new invitations and takes away the dropped ones", async () => {
     const { db, bo, samId, run } = setUp();
     const { ev, fam } = await draftOf(db);
-    // Bo: hindu + reception → reception + mehendi.
     const reception = nameOfEvent(ev, eventsData.reception.id);
     const mehendi = nameOfEvent(ev, eventsData.mehendi.id);
     const moved = fam.map((f) =>
@@ -164,8 +152,6 @@ describe("diffAgainstDb — plus-ones", () => {
 
   it("counts plus-ones toward the guest cap in the preview", async () => {
     const { db, run } = setUp();
-    // Fill the organiser's guests up to the base cap, less the one place the
-    // plus-one already holds.
     const now = new Date();
     db.insert(families)
       .values({
@@ -224,7 +210,6 @@ describe("diffAgainstDb — plus-ones on the spreadsheet door", () => {
       ),
     );
 
-    // The default spreadsheet options: manual rows are kept, names match.
     const plan = await run(diffAgainstDb(ev, withoutBo, BOOTSTRAP_WEDDING_ID));
     expect(plan.guestRemoves.map((g) => g.id)).not.toContain(bo.id);
     expect(plan.guestRemoves.map((g) => g.id)).not.toContain(samId);
@@ -237,8 +222,6 @@ describe("diffAgainstDb — plus-ones on the spreadsheet door", () => {
   it("treats a sheet row with the plus-one's name as a new organiser guest, never as the plus-one", async () => {
     const { db, bo, samId, run } = setUp();
     const { ev, fam } = await draftOf(db);
-    // A sheet with no id columns, as an organiser's own spreadsheet has, and a
-    // row in Bo's household that happens to carry the plus-one's first name.
     const noIds = fam.map((f) =>
       withGuests(
         f,

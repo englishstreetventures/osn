@@ -1,14 +1,3 @@
-/**
- * The Resend transport this Worker may use, from its env, or why it may not.
- *
- * `RESEND_API_KEY` turns real mail on. `RESEND_API_URL` points it at a local
- * Resend emulator instead of Resend itself: it must be a loopback origin, and a
- * deployed tier refuses it outright, so a deployed cire-api only ever sends to
- * Resend. A refused override leaves no transport rather than failing the
- * Worker — cire's email is fail-soft — and the caller logs `problem`, which
- * never repeats the value.
- */
-
 import {
   type EmailService,
   makeLogEmailLive,
@@ -19,7 +8,6 @@ import {
 } from "@shared/email";
 import type { Layer } from "effect";
 
-/** Every cire email goes out from the sender verified in Resend. */
 const CIRE_EMAIL_FROM = "hello@cireweddings.com";
 
 interface ResendEmailSetup {

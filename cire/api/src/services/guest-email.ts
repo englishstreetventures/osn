@@ -15,14 +15,6 @@ import {
   unsuppressOwnStatement,
 } from "./email-suppression";
 
-// A guest's own address, given or removed on the invite
-// (`PUT` / `DELETE /api/claim/member/email`).
-//
-// The seat is the member the household session chose ("Who are you?"): a
-// household gives an address only for the member it says is at the keyboard,
-// never for another, and the address rests on that word, as every reply does.
-// A plus-one is never a chosen member, so never has an address.
-
 /**
  * The most opt-outs one seat may hold before it may give no new address.
  * Each removal of a different address adds a row, as does replacing an address
@@ -34,21 +26,12 @@ import {
 export const MAX_OPT_OUTS_PER_SEAT = 10;
 
 /** Why the seat cannot take an address. Each maps to one refusal. */
-export type SeatRefusal =
-  /** A host preview household: not a guest seat. */
-  | "not_a_guest"
-  /** The wedding is kept out of the member step while account linking is off. */
-  | "member_step_off"
-  /** The session has not said who is answering. */
-  | "member_required"
-  /** The body names a member the session no longer holds. */
-  | "member_changed";
+export type SeatRefusal = "not_a_guest" | "member_step_off" | "member_required" | "member_changed";
 
 export class GuestEmailSeatRefused extends Data.TaggedError("GuestEmailSeatRefused")<{
   readonly reason: SeatRefusal;
 }> {}
 
-/** The seat holds {@link MAX_OPT_OUTS_PER_SEAT} opt-outs and the address is not one it withdrew. */
 class GuestEmailTooManyChanges extends Data.TaggedError("GuestEmailTooManyChanges") {}
 
 class GuestEmailWriteError extends Data.TaggedError("GuestEmailWriteError")<{
@@ -56,21 +39,10 @@ class GuestEmailWriteError extends Data.TaggedError("GuestEmailWriteError")<{
 }> {}
 
 interface SeatRequest {
-  /** The session's household. */
   readonly familyId: string;
-  /** The member the session chose, or null. */
   readonly sessionMember: string | null;
-  /** The member the page showed, from the body. */
   readonly bodyMember: string;
-  /**
-   * The weddings kept out of the member step right now (empty while linking
-   * is on). A promise, so the flag read overlaps the seat read.
-   */
   readonly memberStepOff: Promise<ReadonlySet<string>>;
-  /**
-   * Whether to count the seat's opt-outs, which only a save reads
-   * ({@link CountedSeat}). A removal leaves it out and reads no count.
-   */
   readonly countOptOuts?: boolean;
 }
 
@@ -92,12 +64,6 @@ interface CountedSeat extends Seat {
   readonly optOuts: number;
 }
 
-/**
- * The chosen member's seat, after every check the routes refuse on, in order.
- * One read: the household, and the member's row when the session has one and
- * it is a choosable member of this household, with its opt-outs counted when
- * the request asks.
- */
 function resolveSeat(
   request: SeatRequest & { readonly countOptOuts: true },
 ): Effect.Effect<CountedSeat, GuestEmailSeatRefused, DbService>;
@@ -118,17 +84,12 @@ function resolveSeat(
           email: guests.email,
           rsvpDeadline: weddings.rsvpDeadline,
           rsvpDeadlineTimezone: weddings.rsvpDeadlineTimezone,
-          // Bounded: the count stops at the cap, the one value the save
-          // compares it with. Keyed by the session's member, the only seat
-          // this read can answer for.
           optOuts:
             request.countOptOuts === true
               ? sql<number>`(select count(*) from (select 1 from ${emailSuppressions} where ${emailSuppressions.guestId} = ${member} limit ${MAX_OPT_OUTS_PER_SEAT}))`
               : sql<null>`null`,
         })
         .from(families)
-        // Inner, as the reply route's read is: a household with no wedding
-        // row is refused, never read as a wedding with no deadline.
         .innerJoin(weddings, eq(weddings.id, families.weddingId))
         .leftJoin(
           guests,
@@ -227,7 +188,6 @@ export const guestEmailService = {
       yield* Effect.tryPromise({
         try: () =>
           commitBatch(db, [
-            // Before the address changes, so it reads the one being replaced.
             suppressReplacedStatement(db, {
               weddingId: seat.weddingId,
               guestId: seat.guestId,

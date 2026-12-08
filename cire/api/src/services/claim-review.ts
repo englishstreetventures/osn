@@ -1,63 +1,3 @@
-/**
- * The app-side half of vendor claim review. A redeemed claim waits on the
- * listing (`directory_vendors.review_*`) until an operator confirms or rejects
- * it with `scripts/cire-vendor-claim-review.ts`, which runs SQL against D1 and
- * so cannot run app code. Two things therefore happen here, on the daily cron:
- *
- *  - Hand-off. Couples' enquiries to an unclaimed listing wait as
- *    `pending_body` with no chat. Once a listing has a claimant
- *    (`claimed_by_profile_id`, written only by the operator's confirm), the
- *    sweep hands each such enquiry to the vendor (`flushBufferedEnquiry`). The
- *    work is read from that state, not from a flag, so an enquiry whose
- *    hand-off failed stays buffered and is retried the next day. Enquiries
- *    sent after the confirm go straight to the vendor. A failed hand-off
- *    moves its enquiry to the back of the queue.
- *  - Reminder. It counts the claims still waiting and logs a warning when any
- *    are. When the deployment configures an operator address, it also hands
- *    the count and the oldest claim's age to `alertOperator`, which the cron
- *    turns into one email: at most one a day, however many claims wait.
- *
- *  - The vendor gate. While `VENDOR_BILLING_ENFORCED` is on, each listing's
- *    organisation is asked once a run whether it holds `vendor_pro` (one
- *    call, no second try: an unanswered call hands the enquiry to its thread
- *    as for a subscriber, with one error line a run). An enquiry to one that
- *    does not is sent as an email instead (`routing` = `email`): the whole
- *    message, without the couple's address or a reply-to, since the couple
- *    sent it before anything could tell them a vendor would get their
- *    address; the email asks the vendor to subscribe. That needs the
- *    listing's address and a real transport; without either the enquiry
- *    stays buffered, moved to the back of the queue, with one warning a run.
- *    An enquiry whose email already went out once (`emailed_at`) is recorded
- *    as an email again without a second send.
- *  - Owed emails. An email enquiry whose email the transport did not accept
- *    keeps `email_due_at`; once that time has passed the sweep sends it
- *    again, up to `OWED_EMAILS_PER_RUN` a run, least recently tried first, so
- *    a failed send is retried and one that keeps failing cannot hold every
- *    slot. An email routed at open carries the couple's address and reply-to
- *    again, while its creator still holds a seat on the wedding and osn-api
- *    has an address for them (one lookup a run); otherwise it goes without
- *    them. One refused on its last allowed try (`EMAIL_ATTEMPTS`), or whose
- *    listing has no address, is given up (`email_failed_at`), with one error
- *    line a run.
- *  - One writer at a time. Every send first claims its rows, in one UPDATE
- *    for the conversions and one for the owed emails, each matching only rows
- *    still in the state the sweep read; the claim is cleared, in one UPDATE,
- *    for every email the transport accepted. So two runs never send one
- *    enquiry twice. A hand-off first claims its rows the same way
- *    (`handoff_until`), and skips one whose claim another writer holds, such
- *    as a re-open handing it off.
- *
- * Each hand-off costs two zap-api calls (provision and send, or on a retry
- * that reuses its chat, list and send) and one D1 write, after one claim for
- * all of them. Emails cost at most five D1 writes a run whatever their number
- * (two claims, one clear, one give-up, one move to the back) and one Resend
- * call each. The owed-email read adds one D1 query. The gate adds at most one
- * billing call per organisation and the address lookup one osn-api call. The
- * reminder adds one Resend call. The cron's one invocation shares the Free
- * plan's per-invocation ceilings (50 external subrequests, 50 D1 queries)
- * with the other jobs (`wiki/shared/free-tier-limits.md`). `HANDOFFS_PER_RUN`
- * bounds the enquiries taken per run; the rest wait for the next day.
- */
 import { directoryVendors, vendorEnquiries, weddingHosts, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import { and, asc, eq, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
@@ -85,10 +25,8 @@ class ClaimReviewSweepError extends Data.TaggedError("ClaimReviewSweepError")<{
   reason: string;
 }> {}
 
-/** Buffered enquiries handed off per cron run: 20 zap calls, one claim and 10 D1 writes. */
 const HANDOFFS_PER_RUN = 10;
 
-/** Owed emails tried again per cron run: 5 Resend calls. */
 const OWED_EMAILS_PER_RUN = 5;
 
 interface ClaimReviewSweepResult {
@@ -116,7 +54,6 @@ export interface ClaimReviewSweepOptions {
   emailOnly?: EmailOnlyDelivery;
 }
 
-/** An enquiry the sweep takes, with what routing and sending it need. */
 interface DueEnquiry {
   id: string;
   createdBy: string;
@@ -129,14 +66,11 @@ interface DueEnquiry {
   weddingName: string;
 }
 
-/** An email still owed, with what decides whether it carries the couple's address. */
 interface OwedEnquiry extends DueEnquiry {
   emailCarriesAddress: boolean;
-  /** The enquiry's creator still holds a seat on its wedding. */
   creatorSeated: boolean;
 }
 
-/** The columns {@link DueEnquiry} is read from. */
 const dueColumns = {
   id: vendorEnquiries.id,
   createdBy: vendorEnquiries.createdBy,
@@ -149,7 +83,6 @@ const dueColumns = {
   weddingName: weddings.displayName,
 };
 
-/** The wedding an enquiry belongs to, joined only while it is live (not soft-deleted). */
 const liveWedding = and(eq(weddings.id, vendorEnquiries.weddingId), weddingIsLive);
 
 /**
@@ -176,7 +109,6 @@ export const owedEmailsQuery = (db: Db, now: Date, limit: number) =>
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** One email the sweep may send, and the address it carries, if any. */
 interface Sendable {
   readonly row: DueEnquiry;
   readonly to: string;
@@ -184,7 +116,6 @@ interface Sendable {
   readonly coupleEmail: string | null;
 }
 
-/** Runs one of the sweep's folded writes; a database failure is logged once and answers `fallback`. */
 const folded = <A>(write: () => A | Promise<A>, fallback: A): Effect.Effect<A, never, DbService> =>
   dbQuery(write).pipe(
     Effect.catchDefect((cause) =>
@@ -194,31 +125,6 @@ const folded = <A>(write: () => A | Promise<A>, fallback: A): Effect.Effect<A, n
     ),
   );
 
-/**
- * Sends `free` (buffered threads of vendors without `vendor_pro`) and `owed`
- * (emails still owed) as emails. Answers how many the transport accepted.
- *
- *  1. Sort. An owed email whose listing has no address is given up. One that
- *     carries the couple's address and whose creator still holds a seat is
- *     looked up (one call for all); while osn-api does not answer it waits.
- *     Without delivery wired, or without a listing address for a thread,
- *     nothing can be sent: those wait too.
- *  2. Claim, in one UPDATE for the threads and one for the owed emails, each
- *     matching only rows still in the state read: an open thread with no chat
- *     and no hand-off claim held, or an open email still due. A thread
- *     becomes `email`, owed and claimed, carrying no address, unless its
- *     email already went out once: then it is recorded as `email`, keeps
- *     whether that email carried the address, and is not sent again. Each
- *     owed claim counts one more try.
- *  3. Send each claimed row's email.
- *  4. Clear the claim of every accepted email in one UPDATE, guarded on this
- *     run's claim, write `emailed_at` once, and record that a send without
- *     the couple's address carried none.
- *  5. Give up, in one UPDATE, every refused email on its last try and every
- *     owed email with no listing address, unless another writer has claimed
- *     it since; one error line counts them.
- *  6. Move every row that waits to the back of its queue, with one warning.
- */
 const sendAsEmail = (
   free: readonly DueEnquiry[],
   owed: readonly OwedEnquiry[],
@@ -229,7 +135,6 @@ const sendAsEmail = (
     const now = new Date();
     const claimUntil = emailClaimUntil(now);
 
-    // 1. Sort.
     const unsendable = owed.filter((row) => !row.vendorEmail || row.pendingBody === null);
     const owedLeft = owed.filter((row) => !unsendable.includes(row));
     const wantsAddress = (row: OwedEnquiry) => row.emailCarriesAddress && row.creatorSeated;
@@ -262,7 +167,6 @@ const sendAsEmail = (
       }
     }
 
-    // 2. Claim.
     const claimedThreads =
       threads.length > 0
         ? yield* folded(
@@ -272,8 +176,6 @@ const sendAsEmail = (
                 .set({
                   routing: "email",
                   emailDueAt: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN ${epochSeconds(claimUntil)} END`,
-                  // The email this sends carries no address; one already sent
-                  // keeps what it carried.
                   emailCarriesAddress: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 0 ELSE ${vendorEnquiries.emailCarriesAddress} END`,
                   emailAttempts: sql`CASE WHEN ${vendorEnquiries.emailedAt} IS NULL THEN 1 ELSE ${vendorEnquiries.emailAttempts} END`,
                   emailFailedAt: null,
@@ -327,7 +229,6 @@ const sendAsEmail = (
       });
     }
 
-    // 3. Send, in the order read.
     const attemptsOf = new Map<string, number>([
       ...claimedThreads.map((c) => [c.id, 1] as const),
       ...claimedOwed.map((c) => [c.id, c.emailAttempts] as const),
@@ -364,11 +265,8 @@ const sendAsEmail = (
           )
         : [];
     const accepted = outcomes.filter((o) => o.accepted).map((o) => o.id);
-    // Sends that went without the couple's address: the row says so in the
-    // statement that records the send.
     const withoutAddress = sends.filter((s) => s.coupleEmail === null).map((s) => s.row.id);
 
-    // 4. Clear.
     if (accepted.length > 0) {
       yield* folded(
         () =>
@@ -390,7 +288,6 @@ const sendAsEmail = (
       );
     }
 
-    // 5. Give up.
     const lastTries = outcomes
       .filter((o) => !o.accepted && (attemptsOf.get(o.id) ?? 0) >= EMAIL_ATTEMPTS)
       .map((o) => o.id);
@@ -422,7 +319,6 @@ const sendAsEmail = (
       }
     }
 
-    // 6. Move to the back.
     if (waiting.length > 0) {
       yield* dbQuery(() =>
         db
@@ -449,11 +345,6 @@ const sendAsEmail = (
     return accepted.length;
   }).pipe(Effect.withSpan("cire.claimReview.sendAsEmail"));
 
-/**
- * Claims the hand-off of `ids` for this run (`handoff_until`), in one UPDATE
- * matching only open threads with no chat whose claim no other writer holds.
- * Answers the ids claimed; a database failure claims none, with one error line.
- */
 const claimHandoffs = (ids: readonly string[]): Effect.Effect<Set<string>, never, DbService> =>
   Effect.gen(function* () {
     const db = yield* DbService;
@@ -507,17 +398,10 @@ export const claimReviewService = {
                 directoryVendors,
                 eq(directoryVendors.id, vendorEnquiries.directoryVendorId),
               )
-              // A soft-deleted wedding's enquiry stays buffered: no chat is
-              // opened with the couple and their message is not sent. A
-              // restore puts it back in the queue.
               .innerJoin(weddings, liveWedding)
               .where(
                 and(
-                  // Literals, not bound values: SQLite uses the partial
-                  // `vendor_enquiries_buffered_idx` only when the query's
-                  // WHERE visibly implies the index's own. An `email`
-                  // enquiry keeps its message with no chat for good, and is
-                  // never handed off.
+                  // WARNING: literals, not bound values: SQLite uses the partial vendor_enquiries_buffered_idx only when this WHERE visibly implies its own.
                   sql`${vendorEnquiries.status} = 'open'`,
                   sql`${vendorEnquiries.routing} = 'thread'`,
                   isNull(vendorEnquiries.zapChatId),
@@ -525,9 +409,6 @@ export const claimReviewService = {
                   isNotNull(directoryVendors.claimedByProfileId),
                 ),
               )
-              // Least recently tried first: a failed hand-off bumps
-              // `updated_at`, so an enquiry that keeps failing moves to the
-              // back instead of holding the run's slots.
               .orderBy(asc(vendorEnquiries.updatedAt), asc(vendorEnquiries.id))
               .limit(limit)
               .all(),
@@ -553,8 +434,6 @@ export const claimReviewService = {
       if (pending > 0) {
         yield* Effect.logWarning("vendor claims awaiting operator review", { pending });
         if (options.alertOperator) {
-          // `review_requested_at` is stored in seconds; the raw aggregate
-          // bypasses Drizzle's timestamp mapping.
           const oldestMs = counted?.oldest != null ? counted.oldest * 1000 : Date.now();
           const oldestWaitingDays = Math.max(0, Math.floor((Date.now() - oldestMs) / DAY_MS));
           yield* options
@@ -563,7 +442,6 @@ export const claimReviewService = {
         }
       }
 
-      // The vendor gate: each organisation asked once this run.
       const orgs = [...new Set(due.flatMap((row) => (row.ownerOrgId ? [row.ownerOrgId] : [])))];
       const answers = new Map(
         yield* Effect.forEach(
@@ -599,8 +477,6 @@ export const claimReviewService = {
         return { handedOff: 0, pending };
       }
 
-      // One writer hands an enquiry off: a row whose claim another writer
-      // holds (a re-open handing it off, or another run) is left to it.
       const claimed =
         threads.length > 0 ? yield* claimHandoffs(threads.map((row) => row.id)) : null;
       const mine = threads.filter((row) => claimed?.has(row.id));

@@ -20,8 +20,6 @@ import {
 import { createDirectoryService } from "../services/directory";
 import { vendorsService } from "../services/vendors";
 
-// Sentinel parse hook — the handler parses by hand so a malformed payload
-// degrades to the schema's 400 (same idiom as the other organiser write routes).
 const manualParse = { parse: () => ({}) };
 
 const badRequest = (set: { status?: number | string }) =>
@@ -143,7 +141,6 @@ export const createVendorWriteRoutes = (
           },
           manualParse,
         )
-        // Register literal /vendors/reorder BEFORE /vendors/:vendorId
         .post(
           "/vendors/reorder",
           async ({ weddingId, request, set }) => {
@@ -224,9 +221,6 @@ export const createVendorWriteRoutes = (
                   priceMaxMinor: null,
                   categories: [...body.categories],
                 });
-                // The claim invite email is the only carrier of the link. Its
-                // error channel is `never`, so a failed send cannot fail the
-                // response; `invited` reports it instead.
                 const invited = yield* sendClaimInviteEmail({
                   to: body.email,
                   claimUrl: result.claimUrl,

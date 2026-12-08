@@ -5,18 +5,6 @@ import { join } from "node:path";
 
 import { databaseBefore } from "../test-helpers/archived-chain";
 
-// Data-preservation proof for migration 0060 (the helper role + the per-helper
-// run-sheet scope). Structural lockstep is ddl-lockstep.test.ts's job; what
-// this replays is the one thing a structural diff cannot see — what happens to
-// a co-host seat that already existed when the column arrived.
-//
-// The scope defaults CLOSED, so the answer has to be that every pre-0060 seat
-// comes out `own`. A seat that back-filled to `full` would hand the whole run
-// sheet to every helper converted from an existing seat, which is precisely the
-// direction this column exists to prevent.
-//
-// Reads cire/db/migrations-archive/: the live baseline already contains 0060,
-// and replaying history is the point here, so this follows the archived chain.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const MIG_0060 = "0060_helper_role_and_run_sheet_scope.sql";
@@ -25,7 +13,6 @@ function apply(db: Database, file: string): void {
   db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
 }
 
-/** A copy of the archived chain as it stood before 0060. */
 const beforeMigration = (): Database => databaseBefore(MIG_0060, { foreignKeys: false });
 
 function seedSeats(db: Database): void {

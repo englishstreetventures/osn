@@ -46,17 +46,6 @@ export type WeddingRole = Exclude<StoredHostRole, "host">;
 /** A seat below owner: the roles a co-host holds. */
 export type HostRole = Exclude<WeddingRole, "owner">;
 
-/**
- * Which stored values a route may WRITE onto a seat — one answer per value the
- * column is declared to hold. Exhaustive over {@link StoredHostRole}, so a
- * value added to the column has to be told whether it can be assigned before
- * this compiles, and the answer it cannot acquire by silence is "yes".
- *
- * `host` is `false` and stays that way: it is the column's DDL default and its
- * pre-roles value, not a role anyone holds, and {@link normaliseHostRole} folds
- * it away before any reader sees it. Every route that writes a role is
- * `weddingOwner()`, and an owner may grant every assignable role.
- */
 const ASSIGNABLE_HOST_ROLES = {
   host: false,
   owner: true,
@@ -75,12 +64,6 @@ export type AssignableHostRole = {
   [K in StoredHostRole]: (typeof ASSIGNABLE_HOST_ROLES)[K] extends true ? K : never;
 }[StoredHostRole];
 
-/**
- * Each role's privilege rank, lowest first. Exhaustive over {@link WeddingRole}
- * by type — a role added to the column must be ranked here before this
- * compiles, which is what makes {@link LEAST_PRIVILEGE_ROLE} true rather than
- * merely intended.
- */
 const ROLE_PRIVILEGE_RANK = {
   helper: 0,
   viewer: 1,
@@ -113,12 +96,8 @@ const RUN_SHEET_SCOPES = {
   full: true,
 } satisfies Record<RunSheetScope, true>;
 
-/** The narrowest scope — what an unrecognised stored value degrades to, so a
- *  corrupted row shows a helper less rather than more. */
 const LEAST_PRIVILEGE_RUN_SHEET_SCOPE: RunSheetScope = "own";
 
-/** Map a stored scope onto {@link RunSheetScope}, degrading anything the column
- *  is not declared to hold to the narrow value. */
 function normaliseRunSheetScope(scope: string): RunSheetScope {
   if (!Object.hasOwn(RUN_SHEET_SCOPES, scope)) return LEAST_PRIVILEGE_RUN_SHEET_SCOPE;
   switch (scope as RunSheetScope) {
@@ -146,13 +125,10 @@ function isStoredHostRole(role: string): role is StoredHostRole {
   return Object.hasOwn(STORED_HOST_ROLES, role);
 }
 
-/** Fold a recognised stored value onto the app-layer role it means. */
 function mapStoredRole(role: StoredHostRole): WeddingRole {
   switch (role) {
     case "owner":
       return "owner";
-    // Migration 0031 rewrote every legacy `host` row to `editor`; a stray one
-    // is what every pre-roles co-host effectively was.
     case "host":
     case "editor":
       return "editor";
@@ -176,21 +152,10 @@ export function normaliseHostRole(role: string): WeddingRole {
   return mapStoredRole(role);
 }
 
-/**
- * The stored roles that read as something other than `helper`, derived from
- * {@link mapStoredRole} rather than listed. A seat holds a helper's run-sheet
- * scope when its role is NOT one of these — `helper` itself, or a value outside
- * the column's enum, which {@link normaliseHostRole} degrades to
- * {@link LEAST_PRIVILEGE_ROLE}, `helper` today. Testing for the literal
- * `'helper'` instead would miss that second kind: its holder reaches the run
- * sheet as a helper, and its scope could never be set.
- */
 const NON_HELPER_STORED_ROLES = (Object.keys(STORED_HOST_ROLES) as StoredHostRole[]).filter(
   (role) => mapStoredRole(role) !== "helper",
 );
 
-/** "This seat's role reads as `helper`", over the `wedding_hosts` row of the
- *  statement that embeds it. */
 // oxlint-disable-next-line house/no-unbounded-in-array -- at most the column's declared values, five in STORED_HOST_ROLES
 const seatIsHelper = notInArray(weddingHosts.role, NON_HELPER_STORED_ROLES);
 
@@ -282,12 +247,6 @@ export class PeopleLimitReached extends Data.TaggedError("PeopleLimitReached")<{
  */
 export const MAX_HOSTS_PER_WEDDING = 50;
 
-/**
- * Row ceiling on the seat list. Kept ABOVE {@link MAX_HOSTS_PER_WEDDING} on
- * purpose: it is the defensive bound, not the policy, and the gap is what
- * guarantees a wedding at the cap is still listed whole. Legacy weddings
- * seeded past the cap before it existed still list up to this many.
- */
 const LIST_CEILING = 200;
 
 /** A host row could not be written/removed (driver error). */
@@ -301,8 +260,6 @@ export class HostNotFound extends Data.TaggedError("HostNotFound")<{
   weddingId: string;
 }> {}
 
-/** A run-sheet scope was set on a seat that is not a helper's. The scope is a
- *  helper's setting alone; the refused write changed nothing. */
 class NotAHelper extends Data.TaggedError("NotAHelper")<{
   weddingId: string;
 }> {}
@@ -339,57 +296,27 @@ export function hostAddFailure(error: unknown): HostConflict | HostWriteError {
     : new HostWriteError({ op: "insert", reason: String(error) });
 }
 
-// The subqueries below are keyed by the bound `weddingId`, never by the row of
-// the statement around them. Drizzle writes their columns bare when they sit in
-// a select list, and a bare name binds to the subquery's own table first, so
-// they read the same in a WHERE and in a select list. Tying one to the outer
-// row instead would bind `id` to the wrong table without an error.
-
-/** `weddingId`'s owner seats, counted inside whatever statement embeds it. */
+// WARNING: key these subqueries by the bound weddingId: Drizzle writes their columns bare, so an outer-row reference binds to the subquery's own table without an error.
 function ownerSeatCount(weddingId: string): SQL<number> {
   return sql<number>`(SELECT count(*) FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId} AND ${weddingHosts.role} = 'owner')`;
 }
 
-/** Owner seats, as an aggregate over the `wedding_hosts` rows of the query
- *  that embeds it. */
 const OWNER_SEATS = sql<number>`total(${weddingHosts.role} = 'owner')`;
 
-/**
- * The people a wedding's tier limit counts, from its seat and owner counts:
- * every seat below owner — `role` is NOT NULL, so that is seats less owners,
- * an unrecognised or legacy role included — plus every owner beyond the first
- * {@link EXEMPT_OWNER_SEATS}. The one definition of who counts: every guard and
- * every read builds its count with this.
- */
 function peopleFrom(seats: SQL, owners: SQL): SQL<number> {
   return sql<number>`((${seats}) - (${owners}) + max(0, (${owners}) - ${EXEMPT_OWNER_SEATS}))`;
 }
 
-/**
- * A condition over `weddingId`'s seat and owner counts, read in one pass over
- * its seats inside whatever statement embeds it — for a guard in a WHERE.
- */
 function overSeats(weddingId: string, condition: (seats: SQL, owners: SQL) => SQL): SQL {
   return sql`(SELECT ${condition(sql`count(*)`, OWNER_SEATS)} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${weddingId})`;
 }
 
-/** "One more person fits under the wedding's people limit", for a guard built
- *  with {@link overSeats}; the limit is read from the tier in the same
- *  statement. */
 const roomForOnePerson = (weddingId: string, seats: SQL, owners: SQL): SQL =>
   sql`${peopleFrom(seats, owners)} < ${peopleLimitSql(weddingId)}`;
 
-/** The wedding's tier, read by primary key inside a statement over another
- *  table. A subquery, not the column, so it reads the same in any select. */
 const weddingTierSql = (weddingId: string) =>
   sql<string>`(SELECT ${weddings.tier} FROM ${weddings} WHERE ${weddings.id} = ${weddingId})`;
 
-/**
- * The wedding's tier and counts, as a statement for the tail of a host batch:
- * one pass over its seats. Run after the write in the same batch, it reads the
- * state that write left — or, when the write's guard refused, the state the
- * guard saw, which is what names the refusal.
- */
 const seatUsage = (db: Db, weddingId: string) =>
   db
     .select({
@@ -407,8 +334,6 @@ interface SeatUsage {
   seats: number;
 }
 
-/** A {@link seatUsage} result. A wedding with no row reads as Ivory with no
- *  one on it; every caller has already proved the wedding exists. */
 function readSeatUsage(rows: unknown): SeatUsage {
   const [row] = rows as readonly { tier: string; people: number; owners: number; seats: number }[];
   return {
@@ -418,16 +343,9 @@ function readSeatUsage(rows: unknown): SeatUsage {
   };
 }
 
-/** The (wedding, profile) pair that names one seat. */
 const seatOf = (weddingId: string, osnProfileId: string) =>
   and(eq(weddingHosts.weddingId, weddingId), eq(weddingHosts.osnProfileId, osnProfileId));
 
-/**
- * 1 when `osnProfileId` holds the Stripe account `weddingId` names now. Bound
- * values, never the statement's own row, so it reads the same in a WHERE and
- * in a select list. The one rule the three hosts writes refuse on: an owner
- * seat whose person this names may not be removed, left or moved below owner.
- */
 const holdsPayoutAccount = (weddingId: string, osnProfileId: string): SQL<number> =>
   holdsPayoutAccountSql(sql`${weddingId}`, sql`${osnProfileId}`);
 
@@ -457,7 +375,6 @@ type AuthorizeResult = {
   rsvpDigestEnabled?: boolean;
 };
 
-/** What the wedding row and the caller's seat on it — if any — say. */
 function resolveSeat(row: {
   slug: string;
   tier: string;
@@ -480,12 +397,9 @@ function resolveSeat(row: {
   };
 }
 
-/** The caller's seat joins the wedding row on (wedding, caller), so the one
- *  query answers both "does the wedding exist" and "what is the caller on it". */
 const callerSeat = (osnProfileId: string) =>
   and(eq(weddingHosts.weddingId, weddings.id), eq(weddingHosts.osnProfileId, osnProfileId));
 
-/** The columns every authorize query selects: what {@link resolveSeat} reads. */
 const seatColumns = {
   slug: weddings.slug,
   tier: weddings.tier,
@@ -494,12 +408,6 @@ const seatColumns = {
   runSheetScope: weddingHosts.runSheetScope,
 };
 
-/**
- * `authorize()`: the wedding row and the caller's seat on it, in one query.
- * The wedding row carries the slug and the tier, so neither costs a query of
- * its own. A soft-deleted wedding matches no row, so every gate answers it as
- * unknown.
- */
 function authorizeCaller(
   weddingId: string,
   osnProfileId: string,
@@ -518,7 +426,6 @@ function authorizeCaller(
   }).pipe(Effect.withSpan("cire.host.authorize"));
 }
 
-/** A refused host change, logged once with the reason and the wedding. */
 const logRefusal = (message: string, weddingId: string, reason: string) =>
   Effect.logWarning(message).pipe(Effect.annotateLogs({ weddingId, reason }));
 
@@ -565,11 +472,6 @@ export const hostsService = {
       const db = yield* DbService;
       const id = `whost_${crypto.randomUUID()}`;
       const now = new Date();
-      // One pass over the wedding's seats. An owner within the first two adds
-      // no one to the count, so the partner joins a wedding at its limit — but
-      // not one already over it, which adds no one until it is back under.
-      // Without that, seating a second owner who then steps down would raise
-      // the count by one each time, with no bound short of the seat cap.
       const room = overSeats(input.weddingId, (seats, owners) => {
         const personFits = roomForOnePerson(input.weddingId, seats, owners);
         const peopleRoom =
@@ -579,10 +481,6 @@ export const hostsService = {
         return sql`${seats} < ${MAX_HOSTS_PER_WEDDING} AND ${peopleRoom}`;
       });
 
-      // The SELECT lists its values in the table's column order, which is the
-      // column list drizzle writes for an INSERT … SELECT. Built off the
-      // columns themselves, so a column added later without a value here
-      // throws rather than shifting every value one place along.
       const values = {
         id: sql`${id}`,
         weddingId: sql`${input.weddingId}`,
@@ -694,9 +592,6 @@ export const hostsService = {
               outerColumn(weddingHosts.weddingId),
               outerColumn(weddingHosts.osnProfileId),
             )})`,
-            // The windows run before LIMIT, so every row carries the wedding's
-            // true seat and people counts, not the number returned, from the
-            // rows this read already holds.
             total: sql<number>`count(*) over ()`,
             people: peopleFrom(sql`count(*) over ()`, sql`${OWNER_SEATS} over ()`),
             tier: weddingTierSql(weddingId),
@@ -704,8 +599,6 @@ export const hostsService = {
           .from(weddingHosts)
           .where(eq(weddingHosts.weddingId, weddingId))
           .orderBy(asc(weddingHosts.createdAt))
-          // Defensive ceiling: a wedding has a handful of seats; this bounds
-          // the payload if one ever holds pathologically many.
           .limit(LIST_CEILING)
           .all(),
       );
@@ -720,8 +613,6 @@ export const hostsService = {
           runSheetScope: normaliseRunSheetScope(row.runSheetScope),
           payoutHolder: row.payoutHolder === 1,
         })),
-        // No row means no seat, so the count is 0. Every live wedding holds an
-        // owner seat, so the Ivory fallback is never what a gated caller sees.
         total: first?.total ?? 0,
         peopleLimit: peopleLimitOf(normaliseTier(first?.tier), Number(first?.people ?? 0)),
       };
@@ -782,10 +673,6 @@ export const hostsService = {
       const db = yield* DbService;
       const ownStepDown = input.actorOsnProfileId === input.osnProfileId;
       const holds = holdsPayoutAccount(input.weddingId, input.osnProfileId);
-      // A seat below owner, or one moving to owner, passes; an owner moving
-      // down needs another owner to remain, to hold no payout account, and —
-      // unless they are stepping down themselves — room for the person their
-      // move adds. One pass over the wedding's seats.
       const allowed =
         input.role === "owner"
           ? undefined
@@ -801,9 +688,6 @@ export const hostsService = {
       const results = yield* Effect.tryPromise({
         try: () =>
           commitBatchResults(db, [
-            // The seat as it stood before the UPDATE: whether it exists, the
-            // role it held, which is how a caller tells a demotion apart, and
-            // whether its person holds the payout account.
             db
               .select({ role: weddingHosts.role, holdsPayout: holds })
               .from(weddingHosts)
@@ -812,8 +696,6 @@ export const hostsService = {
               .update(weddingHosts)
               .set({
                 role: input.role,
-                // A SET expression reads the row as it stood, so `role` here
-                // is the role before this UPDATE.
                 runSheetScope:
                   input.role === "helper"
                     ? sql`CASE WHEN ${seatIsHelper} THEN ${weddingHosts.runSheetScope} ELSE ${LEAST_PRIVILEGE_RUN_SHEET_SCOPE} END`
@@ -844,17 +726,12 @@ export const hostsService = {
       const usage = readSeatUsage(results[2]);
 
       if (updated && !seat) {
-        // Both statements ran in one batch, so a write with no seat before it
-        // cannot happen; failing beats reporting a demotion as no change.
         return yield* Effect.fail(
           new HostWriteError({ op: "update", reason: "seat read missing from the batch" }),
         );
       }
       if (!updated || !seat) {
         if (!seat) return yield* Effect.fail(new HostNotFound({ weddingId: input.weddingId }));
-        // The seat is there and the UPDATE matched nothing, so it is an owner
-        // moving down: with no other owner it is the last-owner guard, then
-        // the payout account's holder, and otherwise the people limit.
         if (usage.owners <= 1) {
           yield* logRefusal("host change refused: last owner", input.weddingId, "last_owner");
           return yield* Effect.fail(new LastOwner({ weddingId: input.weddingId }));
@@ -918,7 +795,6 @@ export const hostsService = {
   > {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Both statements are this one update's: either failing fails it.
       const step = <A>(run: () => PromiseLike<A>) =>
         Effect.tryPromise({
           try: run,
@@ -928,8 +804,6 @@ export const hostsService = {
             Effect.logError("host run-sheet scope update failed", { reason: err.reason }),
           ),
         );
-      // Written only when it moves the scope, so `changed` says whether anyone
-      // who reads the run sheet has something new to read.
       const [updated] = yield* step(() =>
         db
           .update(weddingHosts)
@@ -952,12 +826,10 @@ export const hostsService = {
             .where(seatOf(input.weddingId, input.osnProfileId)),
         );
         if (!seat) return yield* Effect.fail(new HostNotFound({ weddingId: input.weddingId }));
-        // The same test as `seatIsHelper`, over the same list.
         if ((NON_HELPER_STORED_ROLES as readonly string[]).includes(seat.role)) {
           yield* logRefusal("host run-sheet scope refused", input.weddingId, "not_a_helper");
           return yield* Effect.fail(new NotAHelper({ weddingId: input.weddingId }));
         }
-        // A helper's seat already on this scope: nothing to write.
         return {
           osnProfileId: input.osnProfileId,
           role: normaliseHostRole(seat.role),
@@ -1010,8 +882,6 @@ export const hostsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const holds = holdsPayoutAccount(input.weddingId, input.osnProfileId);
-      // An owner seat may go only while another owner remains and its person
-      // holds no payout account here.
       const ownerSeatMayGo = sql`(${ownerSeatCount(input.weddingId)} > 1 AND NOT ${holds})`;
       const results = yield* Effect.tryPromise({
         try: () =>
@@ -1063,8 +933,6 @@ export const hostsService = {
       );
       const [remaining] = results[2] as readonly { owners: number; holdsPayout: number }[];
       if (remaining) {
-        // Still seated, so a guard refused it: the last owner first, then the
-        // payout account's holder.
         if (remaining.owners > 1 && remaining.holdsPayout === 1) {
           yield* logRefusal(
             "host change refused: holds payout account",
@@ -1094,14 +962,6 @@ export const hostsService = {
     }).pipe(Effect.withSpan("cire.host.remove"));
   },
 
-  /**
-   * Is `osnProfileId` allowed to reach `weddingId`, and at what level? The
-   * answer is their seat's role — every organiser, owners included, holds
-   * exactly one seat — plus the wedding's slug and tier, in ONE query: the
-   * wedding row LEFT JOINed to the caller's seat. `null` means the wedding
-   * doesn't exist or is soft-deleted (caller maps to 404); `role` is `null`
-   * when the caller holds no seat.
-   */
   /**
    * Every profile seated on `weddingId`, whether or not the wedding is live:
    * whose access ends when it is deleted. Bounded by the seat cap. Fails with

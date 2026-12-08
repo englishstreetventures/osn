@@ -44,7 +44,6 @@ describe("osnAuth", () => {
     db,
   });
 
-  /** A probe route behind a per-IP limiter mounted first, then the OSN check. */
   function buildApp(db?: TestDb, allowed = true) {
     return new Elysia({ aot: false })
       .use(rateLimitMiddleware(limiter(allowed)))
@@ -86,10 +85,6 @@ describe("osnAuth", () => {
   });
 
   it("lets a limiter mounted first refuse before the token's keys are fetched", async () => {
-    // No injected key, so a bearer token is verified against the JWKS URL —
-    // its fetch is the one visible cost of that path. Each probe has a URL of
-    // its own, so the module's key cache cannot hide a fetch.
-    // At most one call per probe, so one response body is enough.
     const fetches = spyOn(globalThis, "fetch").mockResolvedValue(
       Response.json({ error: "unavailable" }, { status: 503 }),
     );
@@ -107,7 +102,6 @@ describe("osnAuth", () => {
 
       expect((await send(false)).status).toBe(429);
       expect(fetches).not.toHaveBeenCalled();
-      // Control: let through, the same token does cost the fetch.
       expect((await send(true)).status).toBe(401);
       expect(fetches).toHaveBeenCalledTimes(1);
     } finally {
@@ -149,16 +143,9 @@ describe("osnAuth", () => {
   });
 });
 
-// Every role gate reads `osnProfileId` and runs its own query in the
-// before-handle phase, in `.use` order. So behind a limiter mounted first and
-// `osnAuth`, a refused request costs neither the session lookup nor the gate's
-// read, and a request let through costs both. The second half matters as much
-// as the first: a gate left running in the transform phase would see no
-// profile there, refuse with 401 before any query, and pass the refused case.
 describe("role gates behind osnAuth and a limiter mounted first", () => {
   const ORG = "org_probe";
 
-  /** Membership resolver that counts its calls; the dev owner is an admin of ORG. */
   function countingMembership() {
     let calls = 0;
     const resolve: OsnOrgMembershipResolver = async (orgId, profileId) => {
@@ -171,9 +158,7 @@ describe("role gates behind osnAuth and a limiter mounted first", () => {
   const gates: {
     name: string;
     plugins: (db: Db, membership: OsnOrgMembershipResolver) => AnyElysia[];
-    /** What a request let through answers: the gate's pass, or its own refusal. */
     allowedStatus: number;
-    /** Whether the gate reads D1 (false: it calls the membership resolver instead). */
     reads: boolean;
   }[] = [
     {
@@ -203,8 +188,6 @@ describe("role gates behind osnAuth and a limiter mounted first", () => {
     },
     { name: "weddingSeat", plugins: (db) => [weddingSeat(db)], allowedStatus: 200, reads: true },
     {
-      // The bootstrap wedding is on `ivory`, so the tier gate answers 402 —
-      // which it can only do once it has run, after the member gate.
       name: "weddingTier behind weddingMember",
       plugins: (db) => [weddingMember(db), weddingTier(db, "gold")],
       allowedStatus: 402,

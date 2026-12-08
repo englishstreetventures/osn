@@ -1,23 +1,3 @@
-/**
- * The billing client: cire-api's calls to the billing Worker
- * (`@musubi/billing-api`) over the `BILLING` service binding.
- *
- * The Worker knows organisations by customer reference,
- * `<issuer origin>:<organisation id>`; the client builds it from the OSN
- * issuer cire-api trusts and a listing's `owner_org_id`, and never takes one
- * from a caller.
- *
- * Every call is bounded by {@link BILLING_CALL_TIMEOUT}, so a hung Worker
- * costs a request at most that long. A call the Worker refuses, one that
- * throws or times out, and any call with no binding bound fail
- * {@link BillingRefused} naming why; `unavailable` covers every failure the
- * Worker could not explain. The client writes no log line: each caller logs
- * once, in its own words, what a failure meant for it. It never logs or
- * returns a reference.
- *
- * Spans: `cire.billing.<method>`. Metric: `cire.billing.call.count`.
- */
-
 import type * as BillingWorker from "@musubi/billing-api/service";
 import { Clock, Data, Duration, Effect } from "effect";
 
@@ -49,7 +29,6 @@ export const vendorBillingFlags = (vars: VendorBillingVars): VendorBillingFlags 
   inrEnabled: vars.VENDOR_BILLING_INR_ENABLED === "true",
 });
 
-/** The feature every Cire vendor gate asks about. */
 const VENDOR_PRO = "vendor_pro";
 
 /** Why the Worker answered a call `ok: false`, or `unavailable` for a failure it could not explain. */
@@ -113,7 +92,6 @@ export interface BillingClient {
   catalogue(): Effect.Effect<readonly BillingCatalogueEntry[], BillingRefused>;
 }
 
-/** The issuer's origin, or `null` when it is not a URL: a reference needs a bare origin. */
 function originOf(issuer: string): string | null {
   return URL.canParse(issuer) ? new URL(issuer).origin : null;
 }
@@ -130,7 +108,6 @@ export function createBillingClient(
   const origin = originOf(issuer);
   const refOf = (orgId: string): string => `${origin}:${orgId}`;
 
-  /** One call: bounded, every failure a BillingRefused, its span and its count. */
   const call = <A extends object>(
     method: BillingCallMethod,
     run: (bound: BillingBinding) => Promise<BillingWorker.Answer<A>>,

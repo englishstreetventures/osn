@@ -29,7 +29,6 @@ const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 const PREFIX = "/api/account/link";
 
-/** Transport failure resolving the OSN account id over ARC (osn-api down / 5xx). */
 class OsnAccountLookupError extends Data.TaggedError("OsnAccountLookupError")<{
   reason: string;
 }> {}
@@ -56,19 +55,6 @@ export const createAccountLinkRoutes = (
   new Elysia({ prefix: PREFIX })
     .use(rateLimitMiddleware(limiter))
     .use(sessionAuth(db))
-    // DELETE /api/account/link/:guestId — remove a link. Only the account a
-    // seat is bound to may release it: the seat must be the member this
-    // session chose, and a live link must match this browser's musubi
-    // sign-in. Otherwise anyone holding the household code could unlink a
-    // member and relink the seat to their own account, which would make
-    // `rsvps.submitted_via_link` claim "signed in as" for the wrong person.
-    // Idempotent: a seat with no link answers 200.
-    //
-    // While linking is off for the household (the enforcing read, as the link
-    // POST makes), the household can neither see nor manage its links: every
-    // answer but the linked account's own is the one `not_your_seat`, whether
-    // the seat is linked or not, and osn-api is never asked. The account
-    // itself, signed in with the profile it linked, can still withdraw.
     .delete("/:guestId", async ({ familyId, memberGuestId, params, request, set }) => {
       if (!familyId) {
         set.status = 401;
@@ -98,9 +84,6 @@ export const createAccountLinkRoutes = (
             set.status = 403;
             return { error: "not_linked_account" };
           }
-          // The link the read matched, and only it: one another account writes
-          // after the read is not this request's to remove. A seat the read
-          // found unlinked writes nothing.
           if (linkedAccountId !== null) {
             yield* accountLinkService.unlink({ familyId, guestId, osnAccountId: linkedAccountId });
           }
@@ -144,28 +127,16 @@ export const createAccountLinkPostRoute = (
   webOrigin = "http://localhost:4321",
 ) =>
   new Elysia({ prefix: PREFIX })
-    // Every check below is a before-handle hook, run in `.use` order: the
-    // limiter answers first, then the guest session lookup, then the OSN
-    // credential lookup, then the handler. A refused request costs no D1 read,
-    // no token verify, no ARC-sign + S2S call and no family-membership answer.
     .use(rateLimitMiddleware(limiter))
     .use(sessionAuth(db))
     .use(osnAuth(osnAuthOptions))
     .post(
       "/",
       async ({ request, familyId, memberGuestId, osnProfileId, set }) => {
-        // Both plugins gate this route; the guards are runtime safety nets.
         if (!familyId || !osnProfileId) {
           set.status = 401;
           return { error: "Unauthorized" };
         }
-        // Feature gate (defense in depth): even though the UI is hidden when the
-        // flag is off, reject a hand-crafted POST so linking can't be driven
-        // while the feature is disabled. Same 503 "disabled" contract as the
-        // no-ARC-key branch below.
-        // No `waitUntil`: this is the enforcement check, so a stale payload is
-        // refreshed in line rather than served, and turning the flag off stops
-        // links within the cache TTL.
         const linking = await flags.forRequest({ id: familyId });
         if (!linking.isOn(ACCOUNT_LINKING_FLAG)) {
           metricAccountLinkRequest("disabled");
@@ -173,13 +144,10 @@ export const createAccountLinkPostRoute = (
           return { error: "Account linking is not available" };
         }
         if (!resolveOsnAccountId) {
-          // Deployment has no ARC key configured — linking is disabled, not broken.
           metricAccountLinkRequest("disabled");
           set.status = 503;
           return { error: "Account linking is not available" };
         }
-        // The link binds the member this session chose ("Who are you?"),
-        // never a seat named in the request.
         if (memberGuestId === null) {
           metricAccountLinkRequest("error");
           set.status = 409;
@@ -196,8 +164,6 @@ export const createAccountLinkPostRoute = (
               catch: (cause) => new OsnAccountLookupError({ reason: String(cause) }),
             }).pipe(measureAccountLinkResolve);
             if (!resolution.ok) {
-              // Token verified but the profile no longer exists in OSN (deleted
-              // between issuance and now). Rare; distinct from a transport failure.
               yield* Effect.sync(() => metricAccountLinkRequest("profile_not_found"));
               set.status = 404;
               return { error: "OSN profile not found" };
@@ -210,13 +176,6 @@ export const createAccountLinkPostRoute = (
               osnProfileId: profileId,
             });
 
-            // Rotate the guest session on a successful link — session-fixation
-            // defence. The link is a privilege change (the household is now bound
-            // to an OSN account), so any pre-existing token (possibly attacker-
-            // planted before the legitimate user linked) is revoked and a fresh
-            // cookie is issued, atomically. Best-effort: if rotation fails the
-            // link still stands and we keep the existing session (logged inside
-            // the service) rather than 500-ing a completed link.
             const oldToken = parseSessionToken(request.headers.get("cookie"));
             if (oldToken) {
               const rotated = yield* sessionService
@@ -274,7 +233,5 @@ export const createAccountLinkPostRoute = (
           ),
         );
       },
-      // The request has no body to read; the hook keeps Elysia from parsing
-      // whatever a caller sends.
       { parse: () => ({}) },
     );

@@ -24,7 +24,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/** The email transport of the most recent `buildApp`, for asserting on sends. */
 let lastEmail: LogEmailTransport;
 
 function buildApp({
@@ -63,9 +62,6 @@ function buildApp({
     owners: ["usr_bob"],
   });
 
-  // Vendors is a Crimson module: put the wedding on it so the route gate passes
-  // (unless a 402 test asks for a lower tier), and usr_bob's wedding too, for
-  // the tenancy tests.
   setTier(db, BOOTSTRAP_WEDDING_ID, tier);
   setTier(db, "wed_other", "crimson");
 
@@ -224,8 +220,6 @@ describe("vendor CRM routes", () => {
     });
     expect(seedRes.status).toBe(200);
     const result = (await seedRes.json()) as { directoryVendorId: string; invited: boolean };
-    // The organiser learns the listing id and that the invite went out —
-    // never the link, which would let them claim the vendor's listing.
     expect(result).toEqual({ directoryVendorId: expect.any(String), invited: true });
     expect(JSON.stringify(result)).not.toContain("token=");
 
@@ -234,7 +228,6 @@ describe("vendor CRM routes", () => {
     expect(sent?.template).toBe("vendor-claim-invite");
     expect(sent?.text).toMatch(/https:\/\/vendor\.test\/claim\/\?token=/);
 
-    // The linked CRM vendor row should have directoryVendorId set now.
     const list = await req(app, "GET", base, OWNER);
     const { vendors } = (await list.json()) as { vendors: VendorDto[] };
     const linked = vendors.find((v) => v.id === vendor.id);
@@ -281,8 +274,6 @@ describe("vendor CRM routes", () => {
     expect(((await res.json()) as { error: string }).error).toBe("vendor_not_found");
   });
 
-  // ── Tier gate ──────────────────────────────────────────────────────────────
-
   const crimsonRequired = { error: "payment_required", tier: "crimson" };
 
   it("GET /vendors → 402 naming Crimson on an Ivory wedding, and on a Gold one", async () => {
@@ -300,7 +291,6 @@ describe("vendor CRM routes", () => {
   });
 
   it("a VIEWER still gets 403 (role wins over 402) on the write route", async () => {
-    // weddingEditor fires before weddingTier → viewer gets 403, not 402.
     const res = await req(buildApp({ tier: "ivory" }), "POST", base, VIEWER, VENDOR);
     expect(res.status).toBe(403);
     expect(((await res.json()) as { error: string }).error).toBe("read_only_role");

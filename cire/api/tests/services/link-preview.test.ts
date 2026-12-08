@@ -21,14 +21,8 @@ import type {
 } from "../../src/services/link-preview";
 import { captureLogs } from "../test-helpers/capture-logs";
 
-// ---------------------------------------------------------------------------
-// Harness
-// ---------------------------------------------------------------------------
-
-/** A resolver that answers every name with the same public address. */
 const publicResolver: HostResolver = () => Promise.resolve(["93.184.216.34"]);
 
-/** A resolver that must never be called — asserts a DoH round trip was skipped. */
 function forbiddenResolver(): HostResolver {
   return () => {
     throw new Error("DoH resolver must not be called");
@@ -43,7 +37,6 @@ function htmlResponse(body: string, init: ResponseInit = {}): Response {
   });
 }
 
-/** Records every URL fetched, so a test can prove the guard never dialled one. */
 function recordingFetch(handler: (url: string) => Response): {
   fetchImpl: typeof fetch;
   fetched: string[];
@@ -56,26 +49,14 @@ function recordingFetch(handler: (url: string) => Response): {
   return { fetchImpl, fetched };
 }
 
-/** Run the service and hand back the Exit, so failures stay values. */
 const run = (url: string, options: LinkPreviewOptions) =>
   Effect.runPromiseExit(linkPreviewService.preview(url, options));
 
-/**
- * The tag of a failed preview, or `null` if it succeeded.
- *
- * Reads the failure out of the Cause rather than catching, so a DEFECT (a thrown
- * exception escaping the service) shows up as a distinct string and fails the
- * assertion loudly instead of masquerading as the expected tag.
- */
 function failureTag(exit: Exit.Exit<unknown, { readonly _tag: string }>): string | null {
   if (Exit.isSuccess(exit)) return null;
   const failure = Cause.findErrorOption(exit.cause);
   return Option.isSome(failure) ? failure.value._tag : `defect:${Cause.pretty(exit.cause)}`;
 }
-
-// ---------------------------------------------------------------------------
-// Address parsing + range checks
-// ---------------------------------------------------------------------------
 
 describe("parseIpv4", () => {
   it("accepts a strict dotted quad", () => {
@@ -84,7 +65,6 @@ describe("parseIpv4", () => {
   });
 
   it("rejects leading zeros, shorthand and out-of-range octets", () => {
-    // `0177.0.0.1` is octal loopback to some resolvers — a parser differential.
     expect(parseIpv4("0177.0.0.1")).toBeNull();
     expect(parseIpv4("010.0.0.1")).toBeNull();
     expect(parseIpv4("127.1")).toBeNull();
@@ -114,7 +94,7 @@ describe("isBlockedAddress", () => {
       "10.1.2.3",
       "127.0.0.1",
       "100.64.0.1",
-      "169.254.169.254", // cloud metadata
+      "169.254.169.254",
       "172.16.0.1",
       "172.31.255.255",
       "192.168.1.1",
@@ -153,15 +133,15 @@ describe("isBlockedAddress", () => {
 
   it("blocks the reserved, documentation and benchmarking IPv4 ranges", () => {
     for (const address of [
-      "192.0.0.1", // 192.0.0.0/24 IETF protocol assignments
+      "192.0.0.1",
       "192.0.0.255",
-      "192.0.2.1", // 192.0.2.0/24 documentation
-      "192.88.99.1", // 192.88.99.0/24 former 6to4 relay anycast
-      "198.18.0.1", // 198.18.0.0/15 benchmarking
+      "192.0.2.1",
+      "192.88.99.1",
+      "198.18.0.1",
       "198.19.255.255",
-      "198.51.100.1", // 198.51.100.0/24 documentation
-      "203.0.113.1", // 203.0.113.0/24 documentation
-      "::ffff:192.0.2.1", // mapped form, through the v4 rules
+      "198.51.100.1",
+      "203.0.113.1",
+      "::ffff:192.0.2.1",
     ]) {
       expect(isBlockedAddress(address)).toBe(true);
     }
@@ -185,15 +165,14 @@ describe("isBlockedAddress", () => {
   });
 
   it("allows public IPv4 that shares all but one octet with a reserved range", () => {
-    // Each range is matched on every octet it names, not on a subset of them.
     for (const address of [
-      "8.0.0.8", // first octet differs from 192.0.0/24
-      "192.1.0.1", // second octet differs
+      "8.0.0.8",
+      "192.1.0.1",
       "8.0.2.8",
       "192.1.2.1",
       "8.88.99.8",
       "192.1.99.1",
-      "8.18.0.1", // first octet differs from 198.18/15
+      "8.18.0.1",
       "8.51.100.8",
       "198.1.100.1",
       "8.0.113.8",
@@ -204,12 +183,8 @@ describe("isBlockedAddress", () => {
   });
 
   it("refuses the local-use NAT64 prefix (64:ff9b:1::/48) outright", () => {
-    // Its embedded v4 sits where the operator's prefix length puts it, not in
-    // the low 32 bits: under a /48 this second address is 127.0.0.1.
     expect(isBlockedAddress("64:ff9b:1::8.8.8.8")).toBe(true);
     expect(isBlockedAddress("64:ff9b:1:7f00:0:100:808:808")).toBe(true);
-    // Inside 64:ff9b::/32 but outside the well-known /96: one non-zero byte at
-    // each end of the run that must be zero (bytes 4 and 11), and one inside it.
     expect(isBlockedAddress("64:ff9b:100::8.8.8.8")).toBe(true);
     expect(isBlockedAddress("64:ff9b:0:0:1::8.8.8.8")).toBe(true);
     expect(isBlockedAddress("64:ff9b::1:8.8.8.8")).toBe(true);
@@ -217,8 +192,6 @@ describe("isBlockedAddress", () => {
   });
 
   it("unwraps only the exact well-known NAT64 prefix", () => {
-    // One byte off 64:ff9b in each position: outside 2000::/3, so refused even
-    // though the low 32 bits are a public v4 address.
     for (const address of [
       "164:ff9b::8.8.8.8",
       "65:ff9b::8.8.8.8",
@@ -236,10 +209,9 @@ describe("isBlockedAddress", () => {
   });
 
   it("refuses the IETF protocol block (2001::/23), Teredo included", () => {
-    // Teredo server 65.54.227.120, client 8.8.8.8 once un-XORed: both public.
     expect(isBlockedAddress("2001:0:4136:e378:8000:63bf:f7f7:f7f7")).toBe(true);
-    expect(isBlockedAddress("2001:2::1")).toBe(true); // benchmarking
-    expect(isBlockedAddress("2001:1ff:ffff::1")).toBe(true); // top of the /23
+    expect(isBlockedAddress("2001:2::1")).toBe(true);
+    expect(isBlockedAddress("2001:1ff:ffff::1")).toBe(true);
     expect(isBlockedAddress("2001:200::1")).toBe(false);
     expect(isBlockedAddress("2001:4860:4860::8888")).toBe(false);
     expect(isBlockedAddress("2a01:1::1")).toBe(false);
@@ -247,8 +219,7 @@ describe("isBlockedAddress", () => {
 
   it("refuses the IPv6 documentation ranges", () => {
     expect(isBlockedAddress("2001:db8::1")).toBe(true);
-    expect(isBlockedAddress("3fff:fff:ffff::1")).toBe(true); // 3fff::/20
-    // Each shares all but one part with a documentation range.
+    expect(isBlockedAddress("3fff:fff:ffff::1")).toBe(true);
     for (const address of [
       "2001:db9::1",
       "2001:4b8::1",
@@ -263,13 +234,7 @@ describe("isBlockedAddress", () => {
   });
 
   it("refuses IPv6 outside global unicast (2000::/3)", () => {
-    for (const address of [
-      "fec0::1", // site-local
-      "100::1", // discard-only
-      "::ffff:0:8.8.8.8", // IPv4-translated, public v4 inside
-      "4000::1",
-      "1fff:ffff::1",
-    ]) {
+    for (const address of ["fec0::1", "100::1", "::ffff:0:8.8.8.8", "4000::1", "1fff:ffff::1"]) {
       expect(isBlockedAddress(address)).toBe(true);
     }
     expect(isBlockedAddress("2000::1")).toBe(false);
@@ -289,10 +254,6 @@ describe("isIpLiteral", () => {
     expect(isIpLiteral("shop.example")).toBe(false);
   });
 });
-
-// ---------------------------------------------------------------------------
-// Scheme rejection — layer 1
-// ---------------------------------------------------------------------------
 
 describe("preview — scheme guard", () => {
   it("rejects every non-https scheme without fetching or resolving", async () => {
@@ -329,10 +290,6 @@ describe("preview — scheme guard", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Address rejection — layer 2
-// ---------------------------------------------------------------------------
-
 describe("preview — address guard", () => {
   it("rejects a literal private-IP host with NO DoH round trip", async () => {
     for (const host of [
@@ -345,7 +302,6 @@ describe("preview — address guard", () => {
       const { fetchImpl, fetched } = recordingFetch(() => htmlResponse(""));
       const exit = await run(`https://${host}/meta`, {
         fetchImpl,
-        // Throws if touched: a literal address must be decided arithmetically.
         resolveHost: forbiddenResolver(),
       });
       expect(failureTag(exit)).toBe("LinkPreviewBlocked");
@@ -426,10 +382,6 @@ describe("preview — address guard", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Redirects — layer 3
-// ---------------------------------------------------------------------------
-
 describe("preview — redirects", () => {
   it("re-checks every hop: a benign host redirecting to the metadata service is refused", async () => {
     const { fetchImpl, fetched } = recordingFetch((url) => {
@@ -446,7 +398,6 @@ describe("preview — redirects", () => {
       resolveHost: publicResolver,
     });
     expect(failureTag(exit)).toBe("LinkPreviewBlocked");
-    // The first hop was fetched; the metadata address never was.
     expect(fetched).toEqual(["https://shop.example/item"]);
   });
 
@@ -491,7 +442,6 @@ describe("preview — redirects", () => {
       maxRedirects: 3,
     });
     expect(failureTag(exit)).toBe("LinkPreviewFetchFailed");
-    // maxRedirects = 3 → at most 4 attempts (hop 0..3).
     expect(fetched.length).toBeLessThanOrEqual(4);
   });
 
@@ -514,10 +464,6 @@ describe("preview — redirects", () => {
     expect(failureTag(exit)).toBe("LinkPreviewFetchFailed");
   });
 });
-
-// ---------------------------------------------------------------------------
-// Caps — layer 4
-// ---------------------------------------------------------------------------
 
 describe("preview — caps", () => {
   it("rejects a non-html content type", async () => {
@@ -548,7 +494,6 @@ describe("preview — caps", () => {
   it("stops reading at the byte cap and cancels the stream", async () => {
     let pulls = 0;
     let cancelled = false;
-    // A body that would stream forever — the cap must end it.
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulls += 1;
@@ -572,7 +517,6 @@ describe("preview — caps", () => {
       resolveHost: publicResolver,
       maxBytes: 4096,
     });
-    // Capped junk has no images — the point is that it TERMINATED.
     expect(failureTag(exit)).toBe("LinkPreviewNoImages");
     expect(cancelled).toBe(true);
     expect(pulls).toBeLessThan(20);
@@ -595,10 +539,6 @@ describe("preview — caps", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Parsing + ranking
-// ---------------------------------------------------------------------------
-
 describe("scanHtml", () => {
   it("ranks social-card images ahead of link rel=image_src and body <img>", () => {
     const scanned = scanHtml(`
@@ -617,7 +557,6 @@ describe("scanHtml", () => {
     expect(scanned.title).toBe("Copper Pan");
     expect(scanned.siteName).toBe("Kitchen Co");
     expect(scanned.candidates.map((c) => c.rank)).toEqual([0, 0, 1, 2, 2]);
-    // Within the top band, document order is preserved (twitter before og here).
     expect(scanned.candidates[0]?.url).toBe("https://cdn.example/twitter.jpg");
     expect(scanned.candidates[2]?.url).toBe("https://cdn.example/legacy.jpg");
   });
@@ -656,11 +595,6 @@ describe("scanHtml", () => {
   });
 
   it("scans a flood of unterminated tags in linear time", () => {
-    // The URL is attacker-chosen, so the document is too, and the old
-    // patterns backtracked quadratically on an opening tag that never closes:
-    // half a megabyte of `<img ` measured ~25s of CPU against a 10ms budget on
-    // Cloudflare's free tier. Each shape is padded near the byte cap the fetch
-    // allows, so this is the worst input the service can actually be handed.
     const flood = (open: string) => open.repeat(Math.floor(500_000 / open.length));
     for (const open of ["<title", "<meta ", "<img "]) {
       const started = Date.now();
@@ -671,16 +605,11 @@ describe("scanHtml", () => {
   });
 
   it("still reads a title out of a very large page", () => {
-    // The linear patterns must not have bought their speed by giving up on real
-    // documents — a long page with a title at the top still yields it.
     const scanned = scanHtml(`<title>Nice Vase</title>${"<p>filler</p>".repeat(30_000)}`);
     expect(scanned.title).toBe("Nice Vase");
   });
 
   it("stops collecting <img> candidates well before a page can list a thousand", () => {
-    // Only six URLs are ever emitted, and social-card candidates outrank
-    // every `<img>`, so a cap on rank-2 collection cannot change the output —
-    // it only stops the scan from scaling with a page's tag count.
     const imgs = Array.from(
       { length: 400 },
       (_, i) => `<img src="https://cdn.example/${i}.jpg" width="600">`,
@@ -695,8 +624,6 @@ describe("scanHtml", () => {
   });
 
   it("stops collecting social-card images at the same cap, and still reads the title after them", () => {
-    // Every candidate collected is one more the emit loop may walk, and a
-    // 512 KB page holds thousands of these tags.
     const metas = Array.from(
       { length: 400 },
       (_, i) => `<meta property="og:image" content="https://h${i}.example/x.jpg">`,
@@ -749,10 +676,6 @@ describe("scanHtml", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Candidate URLs — layer 5
-// ---------------------------------------------------------------------------
-
 describe("preview — image candidates", () => {
   it("absolute-ises a relative src against the FINAL url, not the input url", async () => {
     const { fetchImpl } = recordingFetch((url) => {
@@ -767,7 +690,6 @@ describe("preview — image candidates", () => {
     const exit = await run("https://short.example/p/1", { fetchImpl, resolveHost: publicResolver });
     expect(Exit.isSuccess(exit)).toBe(true);
     if (Exit.isSuccess(exit)) {
-      // Resolved against https://shop.example/catalog/pan, NOT short.example.
       expect(exit.value.imageUrls).toEqual(["https://shop.example/images/pan.jpg"]);
     }
   });
@@ -860,8 +782,6 @@ describe("preview — image candidates", () => {
   });
 
   it("resolves distinct image hosts at the same time, not one after another", async () => {
-    // Distinct image hosts resolve at the same time, so six hosts cost one
-    // round trip's wait rather than six. Ordering is unchanged — only the waiting is.
     let inFlight = 0;
     let peak = 0;
     const imgs = ["a", "b", "c"]
@@ -893,8 +813,6 @@ describe("preview — image candidates", () => {
   });
 
   it("aborts an in-flight DNS lookup when the operation's budget expires", async () => {
-    // The lookups share the preview's one time budget instead of running
-    // beside it with only their own per-query timeout.
     let aborted = false;
     const { fetchImpl } = recordingFetch(() =>
       htmlResponse('<img src="https://cdn.example/a.jpg" width="600">'),
@@ -941,11 +859,6 @@ describe("preview — image candidates", () => {
 });
 
 describe("preview — DNS lookup budget", () => {
-  /**
-   * A page whose `og:image` tags each name a different host. Every host
-   * resolves private except, optionally, the last one — a usable image sitting
-   * past the budget.
-   */
   const junkHost = (i: number) => `h${i}.junk.example`;
   const junkPage = (count: number) =>
     Array.from(
@@ -964,20 +877,11 @@ describe("preview — DNS lookup budget", () => {
         return Promise.resolve([publicHost ? "93.184.216.34" : "127.0.0.1"]);
       },
     });
-    // One page host, eight warmed candidate hosts, three more in the emit loop.
     expect(lookups.length).toBe(MAX_HOST_LOOKUPS);
-    // The one public host sits past the budget, so it is never checked — and an
-    // unchecked host is never emitted.
     expect(lookups).not.toContain(junkHost(199));
     expect(failureTag(exit)).toBe("LinkPreviewNoImages");
   });
 
-  /**
-   * A fetch that serves pages through `page` and answers the real DoH client's
-   * queries through `address` (an A answer, or `null` for an empty one). AAAA
-   * queries always come back empty. Records every URL, so a test counts the
-   * outbound requests a preview actually makes.
-   */
   function dohFetch(page: (url: string) => Response, address: (name: string) => string | null) {
     return recordingFetch((url) => {
       if (!url.startsWith("https://cloudflare-dns.com/dns-query?")) return page(url);
@@ -991,7 +895,6 @@ describe("preview — DNS lookup budget", () => {
   const isDoh = (url: string) => url.startsWith("https://cloudflare-dns.com/");
 
   it("makes two DoH fetches per lookup and nothing past the budget", async () => {
-    // No injected resolver: the real DoH client runs over the recording fetch.
     const { fetchImpl, fetched } = dohFetch(
       () => htmlResponse(junkPage(200)),
       (name) => (name === "shop.example" ? "93.184.216.34" : "127.0.0.1"),
@@ -1003,7 +906,6 @@ describe("preview — DNS lookup budget", () => {
   });
 
   it("charges a lookup whose DoH answer is empty", async () => {
-    // Names that do not exist are the cheapest probe; they must cost the same.
     const { fetchImpl, fetched } = dohFetch(
       () => htmlResponse(junkPage(200)),
       (name) => (name === "shop.example" ? "93.184.216.34" : null),
@@ -1014,9 +916,6 @@ describe("preview — DNS lookup budget", () => {
   });
 
   it("stops at 28 outbound requests in the worst default case", async () => {
-    // Three redirects across four public hosts, then a page naming 200 more.
-    // 28 is the figure the wiki and the changeset publish; this counts the
-    // requests rather than recomputing the constant.
     const { fetchImpl, fetched } = dohFetch(
       (url) => {
         const n = Number(/^https:\/\/hop(\d)\.example\//.exec(url)?.[1] ?? -1);
@@ -1056,8 +955,6 @@ describe("preview — DNS lookup budget", () => {
   }
 
   it("cannot be overspent by checks running at the same time", async () => {
-    // The warm-up checks hosts in parallel; the budget is taken before each
-    // check awaits, so the last lookups cannot be claimed twice.
     let calls = 0;
     const guard = createUrlGuard(() => {
       calls += 1;
@@ -1072,9 +969,6 @@ describe("preview — DNS lookup budget", () => {
   });
 
   it("still emits images that need no lookup once the budget ran out, and says so", async () => {
-    // Past the budget a vetted host (the page's own) and a literal IP cost no
-    // lookup, so both are still offered — and the budget warning is then the
-    // only log line the preview writes.
     const page = [
       junkPage(20),
       '<meta property="og:image" content="https://shop.example/hero.jpg">',
@@ -1105,8 +999,6 @@ describe("preview — DNS lookup budget", () => {
   });
 
   it("refuses a redirect hop once the budget is spent", async () => {
-    // Only reachable through the `maxRedirects` test seam: the default three
-    // redirects touch four hosts, well inside the budget.
     const lookups: string[] = [];
     const { fetchImpl, fetched } = recordingFetch((url) => {
       const n = Number(/^https:\/\/hop(\d+)\.example\//.exec(url)?.[1] ?? 0);
@@ -1148,8 +1040,6 @@ describe("preview — DNS lookup budget", () => {
         ),
       ),
     );
-    // The capture sees the service's existing failure line, so an absent line
-    // below means absent, not unheard.
     expect(out).toContain("link preview found no usable images");
     expect(out.match(/link preview ran out of DNS lookups/g)?.length).toBe(1);
     expect(out).not.toContain("junk.example");

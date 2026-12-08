@@ -1,13 +1,3 @@
-/**
- * The one spelling of "this wedding is live" — not soft-deleted.
- *
- * A soft-deleted wedding (`weddings.deleted_at` set) must be unreachable from
- * every guest, vendor and co-host path, and from every organiser route except
- * its owners' restore. Every query that starts from a slug, a claim code, a
- * guest session, a wedding id or a row that belongs to a wedding, and that does
- * not go through `hostsService.authorize()`, carries one of these predicates in
- * the statement it already runs.
- */
 import { weddings } from "@cire/db";
 import { isNull, sql } from "drizzle-orm";
 import type { AnyColumn, SQL } from "drizzle-orm";

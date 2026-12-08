@@ -46,8 +46,6 @@ function buildDb(): Db {
   db.insert(weddingHosts)
     .values(seat("whost_cleo", VIEWER, "viewer"))
     .run();
-  // Left on the column default — the narrow scope a helper gets unless a host
-  // opens the run sheet to them.
   db.insert(weddingHosts)
     .values(seat(HELPER_SEAT, HELPER, "helper"))
     .run();
@@ -57,7 +55,6 @@ function buildDb(): Db {
   return db;
 }
 
-/** Stands in for the upstream osnAuth() plugin by resolving a fixed profile. */
 function buildApp(profileId?: string, db: Db = buildDb()) {
   return new Elysia({ aot: false })
     .resolve(() => ({ osnProfileId: profileId }))
@@ -142,11 +139,6 @@ describe("weddingRunSheet — the stored scope", () => {
 });
 
 describe("a helper scoped own receives no other person's assignments", () => {
-  // Asserted on a real HTTP response body rather than on what a page would
-  // render. The real run-sheet route lives in `src/routes/run-sheet.ts`; this
-  // mounts the real `weddingRunSheet` gate over a stand-in route that returns
-  // the scope filter `runSheetVisibleTo`'s output, so it checks that the gate's
-  // scope and the filter compose to hide every other person's assignment.
   const RUN_SHEET = [
     { id: "task_mine", title: "Carry the cake", assigneeHostIds: [HELPER_SEAT] },
     { id: "task_theirs", title: "Mind the rings", assigneeHostIds: [OTHER_SEAT] },
@@ -174,8 +166,6 @@ describe("a helper scoped own receives no other person's assignments", () => {
   });
 
   it("puts no other person's assignment anywhere in the serialised body", async () => {
-    // Asserting on the raw text as well as the parsed list: a field added later
-    // that carries another seat's work would pass the assertion above.
     const res = await appRequest(buildRunSheetApp(HELPER), `/weddings/${WEDDING_ID}/run-sheet`);
     const text = await res.text();
     expect(text).not.toContain(OTHER_SEAT);
@@ -211,8 +201,6 @@ describe("runSheetVisibleTo", () => {
   });
 
   it("returns nothing at own scope when the caller has no seat id", () => {
-    // Fails closed: without a seat there is nothing that is the caller's own,
-    // so the answer is an empty list rather than the whole run sheet.
     expect(runSheetVisibleTo("own", undefined, items)).toEqual([]);
   });
 });
