@@ -1351,10 +1351,11 @@ function seatDevOwner(db: TestDb, weddingId: string, seatId: string, now: Date):
  *   made in the vendor portal with no vendor profile on it and one whose
  *   enquiry has a quote, for enquiring with a vendor and adding a quote to the
  *   budget (`seedE2eEnquiries`).
- * - `wed_e2e_vendor_billing` and `wed_e2e_vendor_billing_after`: on Crimson,
- *   with one live listing a claimed vendor's organisation owns, for an
- *   enquiry sent by email while the vendor does not subscribe and one that
- *   opens a thread once it does (`seedE2eVendorBilling`).
+ * - `wed_e2e_vendor_billing`, `wed_e2e_vendor_billing_told` and
+ *   `wed_e2e_vendor_billing_after`: on Crimson, with one live listing a
+ *   claimed vendor's organisation owns, for two enquiries sent by email
+ *   while the vendor does not subscribe and one that opens a thread once it
+ *   does (`seedE2eVendorBilling`).
  * - `wed_e2e_legacy_event`: an event saved before the editor checked one
  *   (`seedE2eLegacyEvent`).
  * - `wed_e2e_bound` and `wed_e2e_bound_empty`: on Ivory, created close to
@@ -2326,18 +2327,23 @@ function seedE2eEnquiries(db: TestDb, now: Date): void {
 }
 
 /**
- * `wed_e2e_vendor_billing` and `wed_e2e_vendor_billing_after`, for
- * {@link seedE2eOrganiser}: two Crimson weddings, comped, that the dev profile
- * owns alone, for `cire-registry-money`'s vendor billing steps. One listing is
- * live in the directory, Lumen Photography, claimed by `usr_e2e_lumen` and
- * owned by `org_e2e_lumen_photo`, with an address an email enquiry can go to.
- * Whether the organisation holds `vendor_pro` is the suite's billing
- * stand-in's to say, not a row here. Neither wedding holds an enquiry or a
- * vendor yet.
+ * `wed_e2e_vendor_billing`, `wed_e2e_vendor_billing_told` and
+ * `wed_e2e_vendor_billing_after`, for {@link seedE2eOrganiser}: three Crimson
+ * weddings, comped, that the dev profile owns alone, for
+ * `cire-registry-money`'s vendor billing steps. One listing is live in the
+ * directory, Lumen Photography, claimed by `usr_e2e_lumen` and owned by
+ * `org_e2e_lumen_photo`, with an address an email enquiry can go to. Whether
+ * the organisation holds `vendor_pro` is the suite's billing stand-in's to
+ * say, not a row here. No wedding holds an enquiry or a vendor yet.
  */
 function seedE2eVendorBilling(db: TestDb, now: Date): void {
   const weddings = [
     { id: "wed_e2e_vendor_billing", slug: "email-enquiry-wedding", name: "Email Enquiry Wedding" },
+    {
+      id: "wed_e2e_vendor_billing_told",
+      slug: "told-enquiry-wedding",
+      name: "Told Enquiry Wedding",
+    },
     {
       id: "wed_e2e_vendor_billing_after",
       slug: "thread-enquiry-wedding",

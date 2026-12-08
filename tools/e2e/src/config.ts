@@ -315,7 +315,7 @@ export const DEV_LOGIN_SECRET = "e2e-dev-login-secret-not-a-real-secret";
 /**
  * The organiser weddings cire-api adds when the stack sets
  * `CIRE_E2E_ORGANISER=1` (`seedE2eOrganiser` in `cire/api/src/db/setup.ts`,
- * which these values copy). Each is on Gold but `enquiries` and the two
+ * which these values copy). Each is on Gold but `enquiries` and the three
  * `vendorBilling` weddings, on Crimson, and the two `upgrade` weddings and
  * `seatingLocked`, on Ivory, and `envelope`'s three have no seat; `profileId`,
  * the profile osn-api's `/dev/login` signs in as, owns every other one and is
@@ -568,16 +568,18 @@ export const CIRE_ORGANISER = {
     },
   },
   /**
-   * Two Crimson weddings the dev profile owns alone, and one live listing,
+   * Three Crimson weddings the dev profile owns alone, and one live listing,
    * Lumen Photography, claimed by its vendor and owned by its organisation,
    * which holds `vendor_pro` when the run starts (`BILLING_ACTIVE_AT_BOOT`).
    * From `email` the owner opens the composer while the vendor subscribes;
    * the subscription ends before Send, so the enquiry goes to the listing's
-   * address as an email. From `thread`, once the vendor subscribes again, it
-   * opens a thread in the vendor chat stand-in.
+   * address as an email. From `told`, still unsubscribed, the composer says
+   * so as it opens and the first Send goes by email. From `thread`, once the
+   * vendor subscribes again, it opens a thread in the vendor chat stand-in.
    */
   vendorBilling: {
     email: { weddingId: "wed_e2e_vendor_billing", name: "Email Enquiry Wedding" },
+    told: { weddingId: "wed_e2e_vendor_billing_told", name: "Told Enquiry Wedding" },
     thread: { weddingId: "wed_e2e_vendor_billing_after", name: "Thread Enquiry Wedding" },
     listing: {
       id: "dir_e2e_billing_lumen",

@@ -89,9 +89,11 @@
  * stack's cire-api enforces it against the billing stand-in. A photographer
  * whose subscription ends between the composer opening and Send gets the
  * couple's enquiry as an email, once the composer has said the photographer
- * will receive the couple's address; subscribed again, the next enquiry opens
- * a thread. The composer saying so is
- * `screenshots/cire-registry-money/enquire-replies-by-email.png`.
+ * will receive the couple's address; from a second wedding the composer says
+ * so as it opens and the first Send goes by email; subscribed again, the next
+ * enquiry opens a thread. The composer saying so is
+ * `screenshots/cire-registry-money/enquire-replies-by-email.png`, and as it
+ * opens `enquire-replies-by-email-on-open.png`.
  *
  * Then Fund Wedding (`CIRE_ORGANISER.fund`, `tests/support/cire-fund-gift.ts`),
  * whose published list starts empty: the owner adds a cash fund through the
