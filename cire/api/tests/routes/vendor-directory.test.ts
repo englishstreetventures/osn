@@ -14,6 +14,7 @@ import { DrizzleQueryError } from "drizzle-orm/errors";
 import { createApp } from "../../src/app";
 import { createDb, seedDb } from "../../src/db/setup";
 import { isDirectoryDuplicate } from "../../src/routes/vendor-directory";
+import type { BillingBinding } from "../../src/services/billing";
 import { createDirectoryService } from "../../src/services/directory";
 import type { Tier } from "../../src/services/tiers";
 import {
@@ -25,6 +26,7 @@ import {
   recordStatements,
   setTier,
 } from "../test-helpers";
+import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
 import { seedOrganiserSession } from "../test-helpers/organiser-session";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
@@ -45,14 +47,18 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-function buildApp(options: { tier?: Tier; extraListings?: number } = {}) {
+interface BuildOptions {
+  tier?: Tier;
+  extraListings?: number;
+  /** A billing binding, with the vendor gate enforced. */
+  billing?: BillingBinding;
+}
+
+function buildApp(options: BuildOptions = {}) {
   return buildAppAndDb(options).app;
 }
 
-function buildAppAndDb({
-  tier = "crimson",
-  extraListings = 0,
-}: { tier?: Tier; extraListings?: number } = {}) {
+function buildAppAndDb({ tier = "crimson", extraListings = 0, billing }: BuildOptions = {}) {
   const db = createDb(":memory:");
   seedDb(db);
   const now = new Date();
@@ -157,6 +163,7 @@ function buildAppAndDb({
     osnTestKey: auth.key,
     directoryService,
     emailLayer: logEmailLayer,
+    ...(billing ? { billingBinding: billing, vendorBillingEnforced: true } : {}),
   });
   return { app, db };
 }
@@ -300,6 +307,19 @@ describe("vendor directory browse route", () => {
     expect(body.listings).toHaveLength(0);
     expect(body.total).toBeGreaterThan(0);
     expect(browseOffset(statements)).toBe(10_000);
+  });
+
+  it("asks billing nothing for a page of owned listings while the vendor gate is enforced", async () => {
+    const { binding, calls } = fakeBillingBinding(vendorProAnswer(false));
+    const { app, db } = buildAppAndDb({ billing: binding });
+    db.update(directoryVendors)
+      .set({ ownerOrgId: "org_gardens" })
+      .where(eq(directoryVendors.id, "dv_venue_1"))
+      .run();
+    const res = await req(app, base, OWNER);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { total: number }).total).toBe(2);
+    expect(calls).toEqual([]);
   });
 
   // ── Tier gate ──────────────────────────────────────────────────────────────

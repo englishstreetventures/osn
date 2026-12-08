@@ -20,11 +20,14 @@ import { type AppOptions, createApp } from "../../src/app";
 import type { Db } from "../../src/db";
 import { createDb, seedDb } from "../../src/db/setup";
 import { ENQUIRY_PAGE_MAX } from "../../src/lib/enquiry-page";
+import { CIRE_METRICS } from "../../src/metrics";
+import type { BillingBinding } from "../../src/services/billing";
 import type { OsnOrganiserEmailLookup } from "../../src/services/osn-bridge";
 import type { Tier } from "../../src/services/tiers";
 import type { ZapChatClient } from "../../src/services/zap-bridge";
 import { appRequest, jsonBody, setTier } from "../test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "../test-helpers/billing-binding";
+import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
@@ -578,9 +581,12 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
         vendorBillingEnforced: true,
         ...(lookup ? { organiserEmailLookup: lookup } : {}),
       },
+      // Its own budget: the default limiter is shared by every case in the file.
+      enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     });
 
-  const open = (app: ReturnType<typeof buildApp>["app"]) =>
+  /** Open an enquiry to the claimed listing; `shown` is what the composer says it showed, `absent` says nothing. */
+  const open = (app: ReturnType<typeof buildApp>["app"], shown: boolean | "absent" = true) =>
     req(app, enquiriesPath, {
       method: "POST",
       profileId: BOOTSTRAP_OWNER,
@@ -588,8 +594,42 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
         directoryVendorId: DV_CLAIMED,
         category: "photography",
         message: "Are you free on our date?",
+        ...(shown === "absent" ? {} : { repliesByEmailShown: shown }),
       }),
     });
+
+  it.each([
+    ["sends no confirmation", "absent"],
+    ["says the notice was not shown", false],
+  ] as const)(
+    "refuses an email enquiry, 409 replies_by_email, when the composer %s, and writes and sends nothing",
+    async (_label, shown) => {
+      const { app, db, email, fakeZap } = gated(withAddress);
+      const refusedBefore = await counterValue(CIRE_METRICS.enquiryDisclosureRefused);
+      const res = await open(app, shown);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: "replies_by_email" });
+      expect(db.select().from(vendorEnquiries).all()).toEqual([]);
+      expect(
+        db.select().from(vendors).where(eq(vendors.directoryVendorId, DV_CLAIMED)).all(),
+      ).toEqual([]);
+      expect(email.recorded()).toEqual([]);
+      expect(fakeZap.messagesByChat.size).toBe(0);
+      expect(await counterValue(CIRE_METRICS.enquiryDisclosureRefused)).toBe(refusedBefore + 1);
+    },
+  );
+
+  it("answers a stored email enquiry opened again without the confirmation, sending nothing more", async () => {
+    const { app, email } = gated(withAddress);
+    const first = await open(app);
+    expect(first.status).toBe(201);
+    const { enquiry } = (await first.json()) as { enquiry: { id: string; routing: string } };
+    expect(enquiry.routing).toBe("email");
+    const again = await open(app, "absent");
+    expect(again.status).toBe(201);
+    expect(((await again.json()) as { enquiry: { id: string } }).enquiry.id).toBe(enquiry.id);
+    expect(email.recorded()).toHaveLength(1);
+  });
 
   it("sends the enquiry as an email replying to the couple, and answers it routed by email", async () => {
     const { app, db, email, fakeZap } = gated(withAddress);
@@ -733,6 +773,42 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
     expect(body.messages[0]!.body).toBe("the buffered body");
   });
 
+  it("answers 503 vendor_chat_unavailable for a thread with a chat while no vendor chat is wired", async () => {
+    const { app, db } = buildApp({ zap: null });
+    const now = new Date();
+    db.insert(vendors)
+      .values({
+        id: "ven_chat",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        directoryVendorId: DV_CLAIMED,
+        name: "Claimed Photography",
+        category: "photography",
+        status: "researching",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    db.insert(vendorEnquiries)
+      .values({
+        id: "enq_chat",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        directoryVendorId: DV_CLAIMED,
+        vendorId: "ven_chat",
+        zapChatId: "chat_provisioned",
+        status: "open",
+        createdBy: BOOTSTRAP_OWNER,
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    const res = await req(app, `${enquiriesPath}/enq_chat/messages`, {
+      profileId: BOOTSTRAP_OWNER,
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "vendor_chat_unavailable" });
+  });
+
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {
     const { app, db } = buildApp();
     // Plant an enquiry under the OTHER wedding.
@@ -811,6 +887,158 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
       profileId: BOOTSTRAP_OWNER,
     });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("GET /api/organiser/weddings/:weddingId/directory/:directoryVendorId (what the composer tells the couple)", () => {
+  const COUPLE_EMAIL = "owner@couple.test";
+  const withAddress: OsnOrganiserEmailLookup = async (ids) => ({
+    answered: true,
+    emails: new Map(ids.map((id) => [id, COUPLE_EMAIL])),
+  });
+  const detailPath = (listingId: string, weddingId = BOOTSTRAP_WEDDING_ID) =>
+    `/api/organiser/weddings/${weddingId}/directory/${listingId}`;
+
+  /** An app whose billing binding answers as `over` says, and records every call. */
+  const withBilling = (
+    over: Partial<BillingBinding>,
+    {
+      enforced = true,
+      tier,
+      limit = 100,
+    }: { enforced?: boolean; tier?: Tier; limit?: number } = {},
+  ) => {
+    const billing = fakeBillingBinding(over);
+    const built = buildApp({
+      app: {
+        billingBinding: billing.binding,
+        vendorBillingEnforced: enforced,
+        organiserEmailLookup: withAddress,
+      },
+      enquiryLimiter: createRateLimiter({ maxRequests: limit, windowMs: 60_000 }),
+      ...(tier ? { tier } : {}),
+    });
+    return { ...built, billing };
+  };
+
+  const detail = async (app: ReturnType<typeof buildApp>["app"], listingId: string) => {
+    const res = await req(app, detailPath(listingId), { profileId: BOOTSTRAP_OWNER });
+    return { status: res.status, body: (await res.json()) as unknown };
+  };
+
+  // The notice and `open` must agree for every answer billing can give: the
+  // notice shows exactly when the enquiry would go by email with the couple's
+  // address on it.
+  it.each([
+    ["holds vendor_pro", vendorProAnswer(true), true, false, "thread"],
+    ["does not hold vendor_pro", vendorProAnswer(false), true, true, "email"],
+    ["cannot be asked", {}, true, false, "thread"],
+    ["is not asked: the gate is off", vendorProAnswer(false), false, false, "thread"],
+  ] as const)(
+    "the vendor that %s: the notice shows only where open routes by email",
+    async (_label, over, enforced, repliesByEmail, routing) => {
+      const { app } = withBilling(over, { enforced });
+      expect(await detail(app, DV_CLAIMED)).toEqual({
+        status: 200,
+        body: { listing: { id: DV_CLAIMED, repliesByEmail, canReceive: true } },
+      });
+      const opened = await req(app, enquiriesPath, {
+        method: "POST",
+        profileId: BOOTSTRAP_OWNER,
+        body: JSON.stringify({
+          directoryVendorId: DV_CLAIMED,
+          category: "photography",
+          message: "Are you free on our date?",
+          repliesByEmailShown: repliesByEmail,
+        }),
+      });
+      expect(opened.status).toBe(201);
+      expect(((await opened.json()) as { enquiry: { routing: string } }).enquiry.routing).toBe(
+        routing,
+      );
+    },
+  );
+
+  it("asks billing nothing for a listing no organisation owns, or while the gate is off", async () => {
+    const enforcedGate = withBilling(vendorProAnswer(false));
+    expect(await detail(enforcedGate.app, DV_UNCLAIMED)).toEqual({
+      status: 200,
+      body: { listing: { id: DV_UNCLAIMED, repliesByEmail: false, canReceive: true } },
+    });
+    expect(enforcedGate.billing.calls).toEqual([]);
+    const gateOff = withBilling(vendorProAnswer(false), { enforced: false });
+    expect((await detail(gateOff.app, DV_CLAIMED)).status).toBe(200);
+    expect(gateOff.billing.calls).toEqual([]);
+  });
+
+  it("answers 404 listing_not_found, asking billing nothing, for a missing or unlisted listing", async () => {
+    const { app, db, billing } = withBilling(vendorProAnswer(false));
+    db.update(directoryVendors)
+      .set({ listed: "draft" })
+      .where(eq(directoryVendors.id, DV_OTHER))
+      .run();
+    for (const listingId of ["dv_missing", DV_OTHER]) {
+      expect(await detail(app, listingId)).toEqual({
+        status: 404,
+        body: { error: "listing_not_found" },
+      });
+    }
+    expect(billing.calls).toEqual([]);
+  });
+
+  it("says a vendor billing would route by email cannot receive while its listing has no address", async () => {
+    const free = withBilling(vendorProAnswer(false));
+    free.db
+      .update(directoryVendors)
+      .set({ email: null })
+      .where(eq(directoryVendors.id, DV_CLAIMED))
+      .run();
+    expect(await detail(free.app, DV_CLAIMED)).toEqual({
+      status: 200,
+      body: { listing: { id: DV_CLAIMED, repliesByEmail: false, canReceive: false } },
+    });
+    // A subscriber takes enquiries in a thread, address or none.
+    const subscribed = withBilling(vendorProAnswer(true));
+    subscribed.db
+      .update(directoryVendors)
+      .set({ email: null })
+      .where(eq(directoryVendors.id, DV_CLAIMED))
+      .run();
+    expect(await detail(subscribed.app, DV_CLAIMED)).toEqual({
+      status: 200,
+      body: { listing: { id: DV_CLAIMED, repliesByEmail: false, canReceive: true } },
+    });
+  });
+
+  it("refuses below Crimson, a viewer, a stranger and a caller over the limiter, asking billing nothing", async () => {
+    const gold = withBilling(vendorProAnswer(false), { tier: "gold" });
+    expect((await detail(gold.app, DV_CLAIMED)).status).toBe(402);
+    expect(gold.billing.calls).toEqual([]);
+
+    const roles = withBilling(vendorProAnswer(false));
+    roles.db
+      .insert(weddingHosts)
+      .values({
+        id: "whost_detail_viewer",
+        weddingId: BOOTSTRAP_WEDDING_ID,
+        osnProfileId: "usr_detail_viewer",
+        addedByOsnProfileId: BOOTSTRAP_OWNER,
+        role: "viewer",
+        createdAt: new Date(),
+      })
+      .run();
+    const viewer = await req(roles.app, detailPath(DV_CLAIMED), { profileId: "usr_detail_viewer" });
+    expect(viewer.status).toBe(403);
+    expect(await viewer.json()).toEqual({ error: "read_only_role" });
+    const stranger = await req(roles.app, detailPath(DV_CLAIMED), { profileId: OTHER_OWNER });
+    expect(stranger.status).toBe(403);
+    expect(roles.billing.calls).toEqual([]);
+
+    const limited = withBilling(vendorProAnswer(false), { limit: 1 });
+    expect((await detail(limited.app, DV_CLAIMED)).status).toBe(200);
+    const callsAfterFirst = limited.billing.calls.length;
+    expect((await detail(limited.app, DV_CLAIMED)).status).toBe(429);
+    expect(limited.billing.calls).toHaveLength(callsAfterFirst);
   });
 });
 

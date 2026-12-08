@@ -32,7 +32,10 @@
  * routes as before, a thread with a claimant and a buffer without; when
  * billing cannot answer, that is one error line, so a paying vendor is never
  * sent to email by an outage. Not enforced, or a listing with no owner
- * organisation, never asks billing.
+ * organisation, never asks billing. The composer reads the same answer
+ * (`gateFor`) to tell the couple the vendor gets their address, and a new
+ * enquiry routed by email is refused, before any write, unless the composer
+ * says it did (`repliesByEmailShown`).
  *
  * open() is idempotent on `(weddingId, directoryVendorId)` via the
  * `vendor_enquiries_wedding_directory_uniq` index: a repeat returns the existing
@@ -59,7 +62,7 @@ import {
 } from "../lib/enquiry-page";
 import { formatMinor } from "../lib/money";
 import type { ServiceCategory } from "../lib/service-categories";
-import { metricEnquiryRouting } from "../metrics";
+import { metricEnquiryDisclosureRefused, metricEnquiryRouting } from "../metrics";
 import { askVendorPro, type BillingClient } from "./billing";
 import { budgetService } from "./budget";
 import type { DirectoryVendorRow } from "./directory";
@@ -86,9 +89,20 @@ export class EnquiryNoReplyAddress extends Data.TaggedError("EnquiryNoReplyAddre
 export class CoupleEmailUnavailable extends Data.TaggedError("CoupleEmailUnavailable") {}
 /** The couple's account holds no address, so a vendor could not reply. 409 `couple_email_missing`. */
 export class CoupleEmailMissing extends Data.TaggedError("CoupleEmailMissing") {}
+/**
+ * An email enquiry, which carries the couple's address, from a composer that
+ * did not say so. 409 `replies_by_email`: the composer shows the notice and
+ * the couple sends again.
+ */
+export class EmailNotDisclosed extends Data.TaggedError("EmailNotDisclosed") {}
 
 /** Every way opening an enquiry is refused. */
-type OpenError = EnquiryError | EnquiryNoReplyAddress | CoupleEmailUnavailable | CoupleEmailMissing;
+type OpenError =
+  | EnquiryError
+  | EnquiryNoReplyAddress
+  | CoupleEmailUnavailable
+  | CoupleEmailMissing
+  | EmailNotDisclosed;
 
 // ---------------------------------------------------------------------------
 // Row + DTO shapes
@@ -362,6 +376,13 @@ interface OpenEnquiryInput {
   createdBy: string;
   listing: DirectoryVendorRow | null;
   claimUrl: string;
+  /**
+   * Whether the composer told the couple that this vendor replies by email
+   * and gets their address. It guards the race between the composer's read
+   * and the send for an honest client; it is not a record, and nothing
+   * stores it.
+   */
+  repliesByEmailShown: boolean;
 }
 
 interface ReplyEnquiryInput {
@@ -675,6 +696,11 @@ function flushOnce(
 // ---------------------------------------------------------------------------
 
 export function createEnquiryService(deps: EnquiryServiceDeps) {
+  /** The gate's answer for a listing, asked as `open` asks it: once more when billing cannot answer. */
+  const gateFor = (listing: {
+    readonly ownerOrgId: string | null;
+  }): Effect.Effect<VendorGateAnswer> => vendorGate(deps.gate, listing.ownerOrgId, true);
+
   /**
    * Create-if-missing the wedding-scoped `vendors` CRM row for a listing.
    * `vendorsService.create` INSERTs unconditionally; the
@@ -854,7 +880,8 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
    * A new enquiry to an organisation without `vendor_pro`: the whole message
    * sent to the listing's address, with Reply going to the couple, and kept
    * in `pending_body` with no chat. Refused before any write when the
-   * listing has no address, or the couple's address cannot be had. The row is
+   * listing has no address, when the composer did not tell the couple their
+   * address goes with it, or when the couple's address cannot be had. The row is
    * written owing its email, claimed by this request; the claim is cleared
    * once the transport accepts the email, and a refused send leaves it owed
    * for the daily sweep. Another open that stored the enquiry first wins: this
@@ -867,6 +894,11 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
     Effect.gen(function* () {
       const to = listing.email;
       if (!to) return yield* Effect.fail(new EnquiryNoReplyAddress());
+      if (!input.repliesByEmailShown) {
+        yield* Effect.sync(metricEnquiryDisclosureRefused);
+        yield* Effect.annotateCurrentSpan("refused", "replies_by_email");
+        return yield* Effect.fail(new EmailNotDisclosed());
+      }
       const addresses = yield* coupleEmails(deps.organiserEmail, [input.createdBy]);
       if (addresses === null) return yield* Effect.fail(new CoupleEmailUnavailable());
       const coupleEmail = addresses.get(input.createdBy);
@@ -932,6 +964,13 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
 
   return {
     /**
+     * The gate's answer for a listing, as `open` would get it for a new
+     * enquiry. The composer's read routes by it, so the notice that a vendor
+     * replies by email shows exactly when `open` would send one.
+     */
+    gateFor,
+
+    /**
      * Open (or reuse) the enquiry for a (wedding, listing) pair — spec §5. The
      * vendor gate decides, before any write, whether it is a thread or an
      * email (see the file header).
@@ -957,7 +996,7 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
             "cire.enquiries: a claimed listing has no owner organisation; routing it ungated",
           );
         }
-        const gate = yield* vendorGate(deps.gate, listing.ownerOrgId, true);
+        const gate = yield* gateFor(listing);
         yield* Effect.annotateCurrentSpan("gate", gate);
         if (routesByEmail(gate)) return yield* openByEmail(input, listing);
         if (gate === "unavailable") {

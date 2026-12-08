@@ -195,6 +195,8 @@ const openInput = (
     createdBy: ORGANISER_PROFILE_ID,
     listing: LISTING_BY_VENDOR_ID[directoryVendorId] ?? null,
     claimUrl: "https://claim.test/abc",
+    // The composer showed the couple that an email enquiry carries their address.
+    repliesByEmailShown: true,
     ...over,
   };
 };
