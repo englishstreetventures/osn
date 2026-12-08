@@ -54,8 +54,36 @@ function leftAtByRow(db: Database, accountId: string) {
   return Object.fromEntries(rows.map((r) => [r.id, r.left_at]));
 }
 
+/** A pending deletion job, its restore record listing `listed` (or none). */
+function job(db: Database, accountId: string, softDeletedAt: number, listed: string[] | null) {
+  db.run(
+    "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at, restore) VALUES (?, ?, ?, ?)",
+    [
+      accountId,
+      softDeletedAt,
+      softDeletedAt + 600,
+      listed === null ? null : JSON.stringify({ profiles: [], enrollments: listed }),
+    ],
+  );
+}
+
+/**
+ * The cancel's reopen as it reads the job: the record's rows still closed at
+ * the deletion's time.
+ */
+function reopen(db: Database, accountId: string) {
+  db.run(
+    `UPDATE app_enrollments SET left_at = NULL
+     WHERE account_id = ?1
+       AND left_at = (SELECT soft_deleted_at FROM deletion_jobs WHERE account_id = ?1)
+       AND id IN (SELECT value FROM json_each(
+         (SELECT restore FROM deletion_jobs WHERE account_id = ?1), '$.enrollments'))`,
+    [accountId],
+  );
+}
+
 describe("the one-open-enrolment migration", () => {
-  it("keeps each app's earliest open row, moves a pending deletion's extra rows past its time, and then refuses a second open row", () => {
+  it("keeps each app's earliest open row, moves a pending deletion's extra listed rows past its time, and then refuses a second open row", () => {
     const db = before();
     account(db, "acc_open", [
       ["aenr_open_late", "pulse", 20, null],
@@ -70,9 +98,20 @@ describe("the one-open-enrolment migration", () => {
       ["aenr_job_old", "pulse", 1, 100],
       ["aenr_job_zap", "zap", 30, 500],
     ]);
-    db.run(
-      "INSERT INTO deletion_jobs (account_id, soft_deleted_at, hard_delete_at) VALUES ('acc_job', 500, 1100)",
-    );
+    job(db, "acc_job", 500, ["aenr_job_late", "aenr_job_early", "aenr_job_zap"]);
+    // Left in the deletion's own second before it ran, so not in the record,
+    // and joined before the row the record lists.
+    account(db, "acc_unlisted", [
+      ["aenr_unlisted_left", "pulse", 10, 700],
+      ["aenr_unlisted_listed", "pulse", 20, 700],
+    ]);
+    job(db, "acc_unlisted", 700, ["aenr_unlisted_listed"]);
+    // A job written before the restore record: its cancel reopens nothing.
+    account(db, "acc_norecord", [
+      ["aenr_norecord_a", "pulse", 10, 800],
+      ["aenr_norecord_b", "pulse", 20, 800],
+    ]);
+    job(db, "acc_norecord", 800, null);
     account(db, "acc_nojob", [
       ["aenr_nojob_a", "pulse", 10, 500],
       ["aenr_nojob_b", "pulse", 20, 500],
@@ -95,6 +134,11 @@ describe("the one-open-enrolment migration", () => {
       aenr_job_old: 100,
       aenr_job_zap: 500,
     });
+    expect(leftAtByRow(db, "acc_unlisted")).toEqual({
+      aenr_unlisted_left: 700,
+      aenr_unlisted_listed: 700,
+    });
+    expect(leftAtByRow(db, "acc_norecord")).toEqual({ aenr_norecord_a: 800, aenr_norecord_b: 800 });
     expect(leftAtByRow(db, "acc_nojob")).toEqual({ aenr_nojob_a: 500, aenr_nojob_b: 500 });
 
     expect(() =>
@@ -102,16 +146,19 @@ describe("the one-open-enrolment migration", () => {
         "INSERT INTO app_enrollments (id, account_id, app, joined_at, left_at) VALUES ('aenr_open_new', 'acc_open', 'pulse', 40, NULL)",
       ),
     ).toThrow(/UNIQUE constraint failed/);
-    // The deletion's cancel reopens the rows still closed at its time, one
-    // per app, and the index takes both.
-    db.run(
-      "UPDATE app_enrollments SET left_at = NULL WHERE account_id = 'acc_job' AND left_at = 500",
-    );
+    // Each deletion's cancel reopens one row per app, the one its record
+    // lists, and the index takes them.
+    reopen(db, "acc_job");
     expect(leftAtByRow(db, "acc_job")).toEqual({
       aenr_job_early: null,
       aenr_job_late: 501,
       aenr_job_old: 100,
       aenr_job_zap: null,
+    });
+    reopen(db, "acc_unlisted");
+    expect(leftAtByRow(db, "acc_unlisted")).toEqual({
+      aenr_unlisted_left: 700,
+      aenr_unlisted_listed: null,
     });
   });
 });
