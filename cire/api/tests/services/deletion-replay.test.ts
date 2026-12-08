@@ -630,6 +630,8 @@ describe("each kind replays its live call on the rows restored to before it", ()
       })
       .where(eq(guests.id, "gst_none"))
       .run();
+    seedBystander(db);
+    const bystander = bystanderRows(db);
     const { bucket, keys } = await bucketWith([
       emailRemoved("w_has", "gst_has", at(10)),
       emailRemoved("w_none", "gst_none", at(20)),
@@ -642,6 +644,7 @@ describe("each kind replays its live call on the rows restored to before it", ()
     expect(await operatorEntries(bucket)).toEqual([
       { reason: "refused", subject: "gst_gone", key: keys[2], kind: "guest_email_removed" },
     ]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 });
 
@@ -854,6 +857,8 @@ describe("the records of one account", () => {
     wedding(db, "w");
     seat(db, "w", P, "owner");
     seat(db, "w", Q, "owner");
+    seedBystander(db);
+    const bystander = bystanderRows(db);
     const { bucket, keys } = await bucketWith([
       erasure("account_erased", at(10), outcome({ deletedWeddings: ["w"] })),
       erasure("account_erased", at(20), outcome({ unsettledWeddings: ["w"] })),
@@ -868,6 +873,7 @@ describe("the records of one account", () => {
       { reason: "no_outcome", subject: ACCOUNT, key: keys[2], kind: "account_erased" },
       { reason: "unsettled_wedding", subject: "w", key: keys[1], kind: "account_erased" },
     ]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("one record with two unsettled weddings lists both", async () => {
@@ -947,6 +953,7 @@ describe("the records of one account", () => {
       const db = makeDb();
       seedNamed(db, "w", Q, P, ACCOUNT);
       db.run(sql.raw(`UPDATE wedding_hosts SET role = 'owner' WHERE id = 'whost_w_${P}'`));
+      seedBystander(db);
       return db;
     };
     const done = outcome({ cleanUp: "done" });
@@ -971,6 +978,7 @@ describe("the records of one account", () => {
     ];
     for (const { records, links, connector } of cases) {
       const db = seed();
+      const bystander = bystanderRows(db);
       const statements = recordStatements(db);
       const { bucket } = await bucketWith(records);
       await replayAll(db, bucket);
@@ -979,6 +987,7 @@ describe("the records of one account", () => {
       expect(
         statements.filter((s) => s.sql.startsWith('delete from "host_rsvp_notices"')).length,
       ).toBe(1);
+      expect(bystanderRows(db)).toEqual(bystander);
     }
   });
 
@@ -1034,6 +1043,7 @@ describe("the records of one account", () => {
       seat(db, "w", P, "owner");
       seat(db, "w", Q, "owner");
       signedIn(db, P);
+      seedBystander(db);
       return db;
     };
     const cases = [
@@ -1080,11 +1090,13 @@ describe("the records of one account", () => {
     ];
     for (const { records, cost } of cases) {
       const fits = seed();
+      const bystander = bystanderRows(fits);
       const covered = await bucketWith(records);
       await replayAll(fits, covered.bucket, { budget: cost });
       expect((await operatorEntries(covered.bucket)).map((e) => e.reason)).not.toContain(
         "too_large",
       );
+      expect(bystanderRows(fits)).toEqual(bystander);
 
       const short = seed();
       const rows = rowsOf(short);
@@ -1126,6 +1138,7 @@ describe("a wedding's delete and restore", () => {
   it("a replayed delete with no restore is held", async () => {
     const db = makeDb();
     seedOwned(db);
+    const bystander = bystanderRows(db);
     const { bucket } = await bucketWith([deleted("w", P, at(10))]);
     const [result] = await replayAll(db, bucket);
 
@@ -1141,22 +1154,27 @@ describe("a wedding's delete and restore", () => {
     expect(await readList(bucket, HOLDS_LIST_KEY)).toEqual([
       { key: holdsOf(db)[0]!.key, kind: "held_wedding", reason: "window_open", subject: "w" },
     ]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("a replayed delete of a wedding with no owner left is not held", async () => {
     const db = makeDb();
     wedding(db, "w");
     seat(db, "w", P, "editor");
+    seedBystander(db);
+    const bystander = bystanderRows(db);
     const { bucket } = await bucketWith([deleted("w", P, at(10))]);
     await replayAll(db, bucket);
 
     expect(weddingRow(db, "w")?.deletedAt).toEqual(seconds(at(10)));
     expect(holdsOf(db)).toEqual([]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("delete, restore, delete in one window ends held on the last delete", async () => {
     const db = makeDb();
     seedOwned(db);
+    const bystander = bystanderRows(db);
     const { bucket } = await bucketWith([
       deleted("w", P, at(10)),
       restored("w", Q, at(20)),
@@ -1175,12 +1193,14 @@ describe("a wedding's delete and restore", () => {
       wedding_deleted: { applied: 2 },
       wedding_restored: { applied: 1 },
     });
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("wedding_deleted then a refused wedding_restored ends deleted, held and on the operator list", async () => {
     const deletedAt = new Date(seconds(at(120)).getTime() - RESTORE_WINDOW_MS);
     const db = makeDb();
     seedOwned(db, deletedAt);
+    const bystander = bystanderRows(db);
     const { bucket, keys } = await bucketWith([deleted("w", Q, at(60)), restored("w", P, at(120))]);
     const [result] = await replayAll(db, bucket);
 
@@ -1195,6 +1215,7 @@ describe("a wedding's delete and restore", () => {
     expect(await operatorEntries(bucket)).toEqual([
       { reason: "refused", subject: "w", key: keys[1], kind: "wedding_restored" },
     ]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("a delete or restore of a wedding the restored rows do not hold is refused", async () => {
@@ -1218,6 +1239,7 @@ describe("a wedding's delete and restore", () => {
   it("an account erasure replayed before an earlier wedding_deleted of the same wedding gives no refused entry", async () => {
     const db = makeDb();
     seedOwned(db);
+    const bystander = bystanderRows(db);
     const { bucket } = await bucketWith([
       deleted("w", P, at(10)),
       erasure(
@@ -1237,11 +1259,13 @@ describe("a wedding's delete and restore", () => {
     expect(await operatorEntries(bucket)).toEqual([]);
     expect(weddingRow(db, "w")?.deletedAt).toBeNull();
     expect(seatsOf(db, "w")).toEqual([{ profile: Q, role: "owner" }]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("a wedding whose row changes between the replay's read and its write goes to the operator as raced", async () => {
     const db = makeDb();
     seedOwned(db);
+    const bystander = bystanderRows(db);
     const elsewhere = new Date(SINCE_MS + 5 * HOUR);
     beforeStatement(db, /^update "weddings"/, () => {
       db.update(weddings).set({ deletedAt: elsewhere }).where(eq(weddings.id, "w")).run();
@@ -1254,6 +1278,7 @@ describe("a wedding's delete and restore", () => {
       { reason: "raced", subject: "w", key: keys[0], kind: "wedding_deleted" },
     ]);
     expect(weddingRow(db, "w")?.deletedAt).toEqual(elsewhere);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 });
 
@@ -1283,6 +1308,7 @@ describe("a run", () => {
   it("a second run changes nothing and counts every record unchanged", async () => {
     const db = makeDb();
     const records = await everyKind(db);
+    const bystander = bystanderRows(db);
     const { bucket } = await bucketWith(records);
     const first = await replayAll(db, bucket);
     expect(tallyAll(first)).toEqual({
@@ -1303,6 +1329,7 @@ describe("a run", () => {
     });
     expect(rowsOf(db)).toEqual(after);
     expect(holdsOf(db)).toEqual(holds);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("a dry run writes nothing and matches a live run on records with no dependent steps", async () => {
@@ -1356,6 +1383,7 @@ describe("a run", () => {
     seedAccount(db);
     wedding(db, "w_first");
     seat(db, "w_first", Q, "owner");
+    const bystander = bystanderRows(db);
     const { bucket, keys } = await bucketWith([deleted("w_first", Q, at(10)), record]);
     const budget = ERASED_ONCE_COST + CIRE_REPLAY_COST.wedding - 1;
 
@@ -1371,12 +1399,15 @@ describe("a run", () => {
       expect(seatsOf(db, w)).toEqual(seatsOf(live, w));
       expect(weddingRow(db, w)).toEqual(weddingRow(live, w));
     }
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("a guest subject that does not fit the remaining budget waits for the next call", async () => {
     const db = makeDb();
     const names = ["one", "two", "three"];
     for (const n of names) await seedGuest(db, `w_${n}`, `gst_${n}`, `${n}@example.test`, "guest");
+    seedBystander(db);
+    const bystander = bystanderRows(db);
     const { bucket, keys } = await bucketWith(
       names.map((n, i) => emailRemoved(`w_${n}`, `gst_${n}`, at(10 * (i + 1)))),
     );
@@ -1388,6 +1419,7 @@ describe("a run", () => {
     const second = await replay(db, bucket, { budget, cursor: first.cursor });
     expect(second.done).toBe(true);
     expect(tally(second.counts)).toEqual({ guest_email_removed: { applied: 1 } });
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("an account too big for a fresh call goes to the operator too_large and nothing changes", async () => {
@@ -1413,20 +1445,52 @@ describe("a run", () => {
     ]);
   });
 
+  const EVERY_KIND_COST =
+    ERASED_ONCE_COST +
+    CIRE_REPLAY_COST.wedding +
+    CIRE_REPLAY_COST.guest +
+    REPLAY_ERASURE_COST.removeGuestLinks;
+
   it("a call spends no more statements than its subjects are charged and the hooks' three", async () => {
     const db = makeDb();
     const records = await everyKind(db);
     const { bucket } = await bucketWith(records);
-    const charged =
-      ERASED_ONCE_COST +
-      CIRE_REPLAY_COST.wedding +
-      CIRE_REPLAY_COST.guest +
-      REPLAY_ERASURE_COST.removeGuestLinks;
     const statements = recordStatements(db);
-    const result = await replay(db, bucket, { budget: charged });
+    const result = await replay(db, bucket, { budget: EVERY_KIND_COST });
     expect(result.done).toBe(true);
-    expect(statements.length).toBeLessThanOrEqual(charged + 3);
-    expect(charged).toBeLessThanOrEqual(CIRE_REPLAY_STATEMENT_BUDGET);
+    expect(statements.length).toBeLessThanOrEqual(EVERY_KIND_COST + 3);
+    expect(EVERY_KIND_COST).toBeLessThanOrEqual(CIRE_REPLAY_STATEMENT_BUDGET);
+  });
+
+  it("a dry call spends no more statements than its subjects are charged and the one hook count", async () => {
+    const db = makeDb();
+    const records = await everyKind(db);
+    const { bucket } = await bucketWith(records);
+    const statements = recordStatements(db);
+    const result = await replay(db, bucket, { dryRun: true, budget: EVERY_KIND_COST });
+    expect(result.done).toBe(true);
+    expect(statements.length).toBeLessThanOrEqual(EVERY_KIND_COST + 1);
+  });
+
+  it("a budget below a wedding's or a guest's cost is raised to it, so the first subject of every call still runs", async () => {
+    const db = makeDb();
+    wedding(db, "w");
+    seat(db, "w", Q, "owner");
+    await seedGuest(db, "w_guest", "gst_ada", "ada@example.test", "guest");
+    seedBystander(db);
+    const bystander = bystanderRows(db);
+    const { bucket } = await bucketWith([
+      deleted("w", Q, at(10)),
+      emailRemoved("w_guest", "gst_ada", at(20)),
+    ]);
+
+    const results = await replayAll(db, bucket, { budget: 1 });
+    expect(results).toHaveLength(2);
+    expect(tallyAll(results)).toEqual({
+      wedding_deleted: { applied: 1 },
+      guest_email_removed: { applied: 1 },
+    });
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("a wedding sent to the operator is listed once when a later call of the run evaluates its record again", async () => {
@@ -1440,6 +1504,8 @@ describe("a run", () => {
     seat(db, "w", P, "owner");
     wedding(db, "w_later");
     seat(db, "w_later", Q, "owner");
+    seedBystander(db);
+    const bystander = bystanderRows(db);
     const { bucket, keys } = await bucketWith([record, deleted("w_later", Q, at(40))]);
     const accountCost =
       REPLAY_ERASURE_COST.removeSeats +
@@ -1456,6 +1522,7 @@ describe("a run", () => {
     expect(await operatorEntries(bucket)).toEqual([
       { reason: "would_leave_no_owner", subject: "w", key: keys[0], kind: "account_erased" },
     ]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("an operator entry's subject is the stripped id", async () => {
@@ -1610,7 +1677,7 @@ describe("the stop and the holds", () => {
     const { bucket } = await bucketWith([]);
     await replayAll(db, bucket);
     const [hold] = holdsOf(db);
-    const keys = [hold!.key, "f".repeat(32)];
+    const keys = [hold!.key, hold!.key, "f".repeat(32)];
     const metric = CIRE_METRICS.deletionReplayHolds;
     const released = (dryRun: boolean) =>
       counterValue(metric, { action: "released", dry_run: dryRun });
@@ -1634,7 +1701,14 @@ describe("the stop and the holds", () => {
       },
     );
     expect([await released(true), await released(false)]).toEqual([before[0]! + 1, before[1]! + 1]);
+
     expect(CIRE_REPLAY_RELEASE_MAX).toBe(200);
+    const many = Array.from({ length: CIRE_REPLAY_RELEASE_MAX + 1 }, (_, i) =>
+      i.toString(16).padStart(32, "0"),
+    );
+    expect(
+      await run(db, releaseCireHolds({ bucket, keys: many, nowMs: NOW_MS, dryRun: true })),
+    ).toEqual({ released: 0, notHeld: CIRE_REPLAY_RELEASE_MAX + 1, held: null, holdsList: null });
   });
 });
 
