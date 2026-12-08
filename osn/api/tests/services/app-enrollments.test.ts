@@ -3,10 +3,16 @@ import { accounts, appEnrollments } from "@osn/db/schema";
 import { Db } from "@osn/db/service";
 import { and, eq, isNull } from "drizzle-orm";
 import { Effect, Fiber, Layer } from "effect";
+import { afterEach, vi } from "vitest";
 
+import * as metrics from "../../src/metrics";
 import { joinApp, leaveApp } from "../../src/services/app-enrollments";
 import { createTestLayer, createTestLayerWithSqlite } from "../helpers/db";
 import { holdQueries } from "../helpers/held-query";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /** A test database whose statements can be held ({@link holdQueries}). */
 function held() {
@@ -48,6 +54,19 @@ const openRows = (accountId: string) =>
     return rows.map((row) => row.app);
   });
 
+/** The `left_at` of the enrolment row `id`. */
+const leftAtOf = (id: string) =>
+  Effect.gen(function* () {
+    const { db } = yield* Db;
+    const [row] = yield* Effect.promise(() =>
+      db
+        .select({ leftAt: appEnrollments.leftAt })
+        .from(appEnrollments)
+        .where(eq(appEnrollments.id, id)),
+    );
+    return row?.leftAt;
+  });
+
 describe("app enrolments", () => {
   it.live("two joins at once for one account and app open one row", () => {
     const h = held();
@@ -66,21 +85,30 @@ describe("app enrolments", () => {
     }).pipe(Effect.provide(h.layer));
   });
 
-  it.effect("one leave closes every open row of the account and app, and no other app's", () =>
-    Effect.gen(function* () {
-      const accountId = yield* seedAccount;
-      const { db } = yield* Db;
-      yield* Effect.promise(() =>
-        db.insert(appEnrollments).values([
-          { id: "aenr_pulse_one", accountId, app: "pulse", joinedAt: 100, leftAt: null },
-          { id: "aenr_pulse_two", accountId, app: "pulse", joinedAt: 101, leftAt: null },
-          { id: "aenr_zap", accountId, app: "zap", joinedAt: 102, leftAt: null },
-        ]),
-      );
+  it.effect(
+    "one leave closes every open row of the account and app, and leaves closed rows and other apps' as they are",
+    () =>
+      Effect.gen(function* () {
+        const left = vi.spyOn(metrics, "metricAppEnrollmentLeft");
+        const accountId = yield* seedAccount;
+        const { db } = yield* Db;
+        yield* Effect.promise(() =>
+          db.insert(appEnrollments).values([
+            { id: "aenr_pulse_closed", accountId, app: "pulse", joinedAt: 90, leftAt: 95 },
+            { id: "aenr_pulse_one", accountId, app: "pulse", joinedAt: 100, leftAt: null },
+            { id: "aenr_pulse_two", accountId, app: "pulse", joinedAt: 101, leftAt: null },
+            { id: "aenr_zap", accountId, app: "zap", joinedAt: 102, leftAt: null },
+          ]),
+        );
 
-      expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: true });
+        expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: true });
+        expect(yield* openRows(accountId)).toEqual(["zap"]);
+        expect(yield* leftAtOf("aenr_pulse_closed")).toBe(95);
+        expect(left).toHaveBeenLastCalledWith("pulse", "ok", 2);
 
-      expect(yield* openRows(accountId)).toEqual(["zap"]);
-    }).pipe(Effect.provide(createTestLayer())),
+        // Nothing open is left to close, and the counter adds nothing.
+        expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: false });
+        expect(left).toHaveBeenLastCalledWith("pulse", "ok", 0);
+      }).pipe(Effect.provide(createTestLayer())),
   );
 });

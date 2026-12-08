@@ -15,9 +15,9 @@ class AppEnrollmentDbError extends Data.TaggedError("AppEnrollmentDbError")<{
 const enrollmentId = (): string => `aenr_${crypto.randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
 /**
- * Lazy provisioning hook — used by Pulse / Zap on first authenticated call
- * (typically over an ARC bridge with a `app:join` scope, but for now a
- * direct service-layer write since osn-api owns the table).
+ * Records that the account uses `app`. Called by the ARC-gated
+ * `/internal/app-enrollment/join` route (scope `app-enrollment:write`), which
+ * only the app's own service may call for that app.
  *
  * Idempotent: if an open row already exists, no-op. Otherwise inserts a
  * new row with `joined_at = now`. Re-joins after a leave create a fresh
@@ -110,11 +110,11 @@ export const leaveApp = (
             ),
           ),
       catch: (cause) => {
-        metricAppEnrollmentLeft(app, "error");
+        metricAppEnrollmentLeft(app, "error", 1);
         return new AppEnrollmentDbError({ cause });
       },
     });
-    // "ok" with nothing to close too, so a no-op still tells signal from noise.
-    metricAppEnrollmentLeft(app, "ok");
-    return { closed: rowsChanged(closed) > 0 };
+    const count = rowsChanged(closed);
+    metricAppEnrollmentLeft(app, "ok", count);
+    return { closed: count > 0 };
   });
