@@ -90,8 +90,11 @@ describe("app enrolments", () => {
 
   it.effect(
     "one leave closes every open row of the account and app, and leaves closed rows and other apps' as they are",
-    () =>
-      Effect.gen(function* () {
+    () => {
+      // Two open rows of one app, as a database held before the unique index.
+      const { layer, sqlite } = createTestLayerWithSqlite();
+      sqlite.run("DROP INDEX app_enrollments_active_idx");
+      return Effect.gen(function* () {
         const left = vi.spyOn(metrics, "metricAppEnrollmentLeft");
         const accountId = yield* seedAccount;
         const { db } = yield* Db;
@@ -112,7 +115,8 @@ describe("app enrolments", () => {
         // Nothing open is left to close, and the counter adds nothing.
         expect(yield* leaveApp(accountId, "pulse")).toEqual({ closed: false });
         expect(left).toHaveBeenLastCalledWith("pulse", "ok", 0);
-      }).pipe(Effect.provide(createTestLayer())),
+      }).pipe(Effect.provide(layer));
+    },
   );
 
   it.effect("a leave while the account's deletion is pending stays left after a cancel", () =>

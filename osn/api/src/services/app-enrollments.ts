@@ -25,7 +25,9 @@ const enrollmentId = (): string => `aenr_${crypto.randomUUID().replace(/-/g, "")
  *
  * Opens at most one row per account and app, however many joins overlap:
  * the insert looks for an open row in the same statement, so of two joins
- * at once the second finds the first's row and writes nothing.
+ * at once the second finds the first's row and writes nothing. The partial
+ * unique index `app_enrollments_active_idx` holds the same rule in the
+ * schema; the look-first means a join never meets it.
  *
  * Writes no enrolment, and answers `enrolled: false`, for an account whose
  * deletion is pending: the insert reads `accounts.deleted_at` in the same

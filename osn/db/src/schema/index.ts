@@ -733,10 +733,8 @@ export type NewOrganisationMember = typeof organisationMembers.$inferInsert;
 // rather than deleting the row, preserving an audit trail of join/leave
 // history. A re-join writes a new row with a fresh joined_at.
 //
-// Read pattern: `WHERE account_id = ? AND app = ? AND left_at IS NULL`
-// returns at most one row — used by the OSN-level deletion fan-out to know
-// which apps to ARC-call and by Pulse to know whether to provision a
-// pulse_users row.
+// At most one open row (`left_at IS NULL`) per (account, app): the partial
+// unique index `app_enrollments_active_idx` refuses a second.
 // ---------------------------------------------------------------------------
 
 export const appEnrollments = sqliteTable(
@@ -755,7 +753,7 @@ export const appEnrollments = sqliteTable(
   },
   (t) => [
     index("app_enrollments_account_idx").on(t.accountId),
-    index("app_enrollments_active_idx")
+    uniqueIndex("app_enrollments_active_idx")
       .on(t.accountId, t.app)
       .where(sql`${t.leftAt} IS NULL`),
   ],
