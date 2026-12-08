@@ -23,6 +23,7 @@ import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
 import { Textarea } from "@shared/ui/ui/textarea";
+import { Portal } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
@@ -34,7 +35,6 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";

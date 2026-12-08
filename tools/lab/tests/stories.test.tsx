@@ -7,7 +7,7 @@
 //
 // This file asks for `happy-dom` by pragma rather than in the config, so the
 // pure-function tests beside it keep running in `node`.
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import type { Registry } from "../src/lab/registry.ts";

@@ -1,5 +1,6 @@
 import { useLocation, useParams, type RouteSectionProps } from "@solidjs/router";
-import { createContext, createSignal, useContext, type JSX } from "solid-js";
+import { type JSX } from "@solidjs/web";
+import { createContext, createSignal, useContext } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { cleanup, fireEvent, render, screen, waitFor } from "../src/index";
@@ -10,7 +11,7 @@ afterEach(cleanup);
 const Label = createContext("no wrapper");
 
 function Wrapper(props: { children: JSX.Element }) {
-  return <Label.Provider value="wrapped">{props.children}</Label.Provider>;
+  return <Label value="wrapped">{props.children}</Label>;
 }
 
 function Item() {

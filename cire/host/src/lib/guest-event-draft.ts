@@ -24,8 +24,7 @@
 // "Effect is backend + DB only — never import it in cire/invites or cire/host").
 // Plain Solid primitives + a structural clone, matching events-/guests-store.
 import { normaliseGuestEmail, parseGuestEmail } from "@cire/guest-email";
-import { batch, createMemo, createSignal } from "solid-js";
-import { createStore, produce, reconcile, unwrap } from "solid-js/store";
+import { batch, createMemo, createSignal, createStore, produce, reconcile, unwrap } from "solid-js";
 
 import { isDateOnly } from "./event-datetime";
 import {

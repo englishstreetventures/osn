@@ -40,8 +40,9 @@ import {
   createMemo,
   type JSX,
   untrack,
+  createStore,
+  reconcile,
 } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {

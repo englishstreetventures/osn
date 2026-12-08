@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * The dashboard must not reach a Node builtin.
  *
@@ -89,6 +90,9 @@ function locate(specifier: string, importer: string): string | null {
   if (!existsSync(linked)) return null;
 
   const dir = realpathSync(linked);
+  // A scoped third-party package (`@solidjs/web`) links into `node_modules` the
+  // same way; only a workspace package's real path lies outside it.
+  if (dir.includes("/node_modules/")) return null;
   const manifest = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as {
     exports?: Record<string, string>;
   };

@@ -30,6 +30,7 @@
  */
 
 import type { DistortionWaveHandle } from "@cire/waves/distortion";
+import { Portal } from "@solidjs/web";
 import {
   batch,
   createEffect,
@@ -41,7 +42,6 @@ import {
   type Accessor,
   type JSX,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { chromeFoot, scrollToResults } from "../../lib/scroll-to-results";
 import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";

@@ -1,5 +1,5 @@
+import { Dynamic } from "@solidjs/web";
 import type { LucideIcon } from "lucide-solid";
-import { Dynamic } from "solid-js/web";
 
 /** One navigation icon, drawn at the portal's single icon size. Every surface
  *  that marks a module — the rail, the sheet, the command palette, Overview's

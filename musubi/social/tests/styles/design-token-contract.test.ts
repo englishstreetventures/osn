@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Does musubi's mapping onto `@shared/design-tokens` actually clear the
  * contrast floors the contract promises?

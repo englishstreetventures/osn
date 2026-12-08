@@ -13,8 +13,8 @@
  * rather than upstream's four.
  */
 
+import { render } from "@solidjs/web";
 import { createSignal, type JSX } from "solid-js";
-import { render } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 

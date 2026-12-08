@@ -63,7 +63,7 @@ vi.mock("../../src/lib/realtime", () => ({
 }));
 // Plain DOM nodes, not JSX, and built through `vi.hoisted`: a browser-mode
 // factory runs before the file's imports and top-level consts, and compiled
-// JSX calls `solid-js/web` helpers imported at the top. A Solid component may
+// JSX calls `@solidjs/web` helpers imported at the top. A Solid component may
 // return a DOM node.
 const { testNode } = vi.hoisted(() => ({
   testNode: (testId: string, text = ""): HTMLElement => {

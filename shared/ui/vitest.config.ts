@@ -17,9 +17,9 @@
  * that name, so every file lands in exactly one project.
  */
 
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
-import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
 import {
@@ -50,7 +50,9 @@ export default defineConfig({
         plugins: [solid()],
         test: {
           name: "unit",
-          environment: "node",
+          // Not "node": `@solidjs/vite-plugin` compiles a "node" project for
+          // the server, where Solid's effects never re-run.
+          environment: "happy-dom",
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],

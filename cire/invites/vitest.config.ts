@@ -1,6 +1,6 @@
+import solidPlugin from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
-import solidPlugin from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
 import {

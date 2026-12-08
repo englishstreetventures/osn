@@ -93,7 +93,7 @@
     "picomatch": "^4.0.7",
     "postcss": "^8.5.26",
     "qs": "^6.16.0",
-    "seroval": "~1.6.11",
+    "seroval": "~1.8.6",
     "sharp": "^0.35.5",
     "shell-quote": "^1.11.0",
     "svgo": "^4.1.0",
@@ -108,6 +108,8 @@
   },
   "patchedDependencies": {
     "drizzle-orm@1.0.0-rc.5": "patches/drizzle-orm@1.0.0-rc.5.patch",
-    "@alchemy.run/cloudflare@2.0.0-beta.85": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.85.patch"
+    "@alchemy.run/cloudflare@2.0.0-beta.85": "patches/@alchemy.run%2Fcloudflare@2.0.0-beta.85.patch",
+    "@astrojs/solid-js-renderer@0.2.0": "patches/@astrojs%2Fsolid-js-renderer@0.2.0.patch",
+    "@astrojs/runtime@0.1.3": "patches/@astrojs%2Fruntime@0.1.3.patch"
   }
 }

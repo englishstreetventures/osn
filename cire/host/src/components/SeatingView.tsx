@@ -26,6 +26,7 @@ import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
+import { Portal } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
@@ -39,7 +40,6 @@ import {
   Show,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { ensureEventsLoaded, type EventRow, eventsAccessor } from "../lib/events-store";

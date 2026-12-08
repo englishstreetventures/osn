@@ -1,5 +1,5 @@
+import { renderToStringAsync } from "@solidjs/web";
 import { Suspense, type JSX } from "solid-js";
-import { renderToStringAsync } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClassicInvitePage from "../../src/designs/classic/InvitePage";

@@ -3,6 +3,7 @@ import Eyebrow from "@cire/ui/eyebrow";
 import { createSlidingPill } from "@cire/ui/sliding-pill";
 import { Popover } from "@kobalte/core/popover";
 import { Tooltip } from "@kobalte/core/tooltip";
+import { Portal } from "@solidjs/web";
 import LayoutGrid from "lucide-solid/icons/layout-grid";
 import Lock from "lucide-solid/icons/lock";
 import PanelLeftClose from "lucide-solid/icons/panel-left-close";
@@ -22,7 +23,6 @@ import {
   Suspense,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import type { Module } from "../lib/dashboard-route";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";

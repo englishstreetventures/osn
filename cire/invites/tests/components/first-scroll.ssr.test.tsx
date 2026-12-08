@@ -1,5 +1,5 @@
+import { renderToStringAsync } from "@solidjs/web";
 import { Suspense } from "solid-js";
-import { renderToStringAsync } from "solid-js/web";
 import { expect, it } from "vitest";
 
 import { createFirstScroll } from "../../src/components/first-scroll";

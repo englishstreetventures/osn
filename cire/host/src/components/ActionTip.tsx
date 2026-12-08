@@ -1,7 +1,7 @@
 import Button, { type ButtonProps } from "@cire/ui/button";
 import { Popper } from "@kobalte/core/popper";
+import { Portal } from "@solidjs/web";
 import { createSignal, type JSX, onCleanup, onMount, Show, splitProps } from "solid-js";
-import { Portal } from "solid-js/web";
 
 /**
  * The tooltip on a control that shows an icon instead of its words, and on a

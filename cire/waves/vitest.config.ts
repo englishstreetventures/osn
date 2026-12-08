@@ -10,8 +10,8 @@
  * the browser project is the only one that runs the waves' code.
  */
 
+import solid from "@solidjs/vite-plugin";
 import { playwright } from "@vitest/browser-playwright";
-import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
 import { emulateMedia } from "./tests/test-support/browser-commands.ts";
@@ -30,6 +30,8 @@ export default defineConfig({
       {
         test: {
           name: "unit",
+          // No Solid plugin in this project, so "node" picks no server build:
+          // it is only where the bundle test runs Vite.
           environment: "node",
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],

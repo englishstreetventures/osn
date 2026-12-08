@@ -45,8 +45,10 @@ import {
   Show,
   untrack,
   type JSX,
+  createStore,
+  reconcile,
+  unwrap,
 } from "solid-js";
-import { createStore, reconcile, unwrap } from "solid-js/store";
 
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";

@@ -1,9 +1,9 @@
 import { fileURLToPath } from "node:url";
 
 import { devPort } from "@shared/dev-urls";
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
-import solid from "vite-plugin-solid";
 
 // The dashboard's root is `tools/metrics`, but the cards it charts live at
 // `.claude/metrics/*.json` in the repo root. Vite refuses to serve files
@@ -18,7 +18,7 @@ export default defineConfig({
   // Solid instances do not share a reactive graph: context reads come back
   // undefined and effects silently never fire. Dedupe pins every import to
   // one copy. Same fix as `tools/lab`.
-  resolve: { dedupe: ["solid-js", "solid-js/web", "solid-js/store"] },
+  resolve: { dedupe: ["solid-js", "@solidjs/web"] },
   clearScreen: false,
   // Portless assigns the port and passes it as `PORT`; the literal is the
   // fallback for a devloop without portless (`PORTLESS=0`, or running `dev:app`

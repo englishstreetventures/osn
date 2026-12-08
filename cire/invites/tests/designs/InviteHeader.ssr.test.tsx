@@ -1,6 +1,6 @@
 import { DESIGNS } from "@cire/invite-designs";
+import { renderToStringAsync } from "@solidjs/web";
 import { Suspense, type JSX } from "solid-js";
-import { renderToStringAsync } from "solid-js/web";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {

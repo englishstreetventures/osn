@@ -21,14 +21,16 @@
   },
   "devDependencies": {
     "@shared/typescript-config": "workspace:*",
+    "@solidjs/vite-plugin": "^3.0.1",
+    "@solidjs/web": "^2.0.5",
     "@tools/solid-testing": "workspace:*",
     "happy-dom": "^21.0.4",
-    "solid-js": "^1.9.18",
-    "vite": "8.3.8",
-    "vite-plugin-solid": "^2.11.14",
+    "solid-js": "^2.0.5",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "solid-js": ">=1.9"
+    "solid-js": "^2.0.0",
+    "@solidjs/web": "^2.0.0"
   }
 }

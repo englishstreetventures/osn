@@ -72,8 +72,8 @@ import {
   onMount,
   Show,
   untrack,
+  createStore,
 } from "solid-js";
-import { createStore } from "solid-js/store";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
 import { INVITE_VIEWS, type InviteView } from "../../lib/dashboard-route";

@@ -1,3 +1,4 @@
+import { Portal } from "@solidjs/web";
 import {
   type Accessor,
   createContext,
@@ -7,7 +8,6 @@ import {
   Show,
   useContext,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 /**
  * The module shell's view bar, as a view sees it.

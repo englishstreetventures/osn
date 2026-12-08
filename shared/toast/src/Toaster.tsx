@@ -1,5 +1,5 @@
+import { Portal } from "@solidjs/web";
 import { createEffect, createMemo, For } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { toasts } from "./store";
 import { ToastItem } from "./Toast";

@@ -30,19 +30,20 @@
     "@shared/color": "workspace:*",
     "@shared/design-tokens": "workspace:*",
     "@shared/ui": "workspace:*",
+    "@solidjs/web": "^2.0.5",
     "@tailwindcss/vite": "^4.3.3",
-    "solid-js": "^1.9.18",
+    "solid-js": "^2.0.5",
     "tailwindcss": "^4.3.3",
     "three": "^0.187.0"
   },
   "devDependencies": {
     "@shared/dev-urls": "workspace:*",
     "@shared/typescript-config": "workspace:*",
+    "@solidjs/vite-plugin": "^3.0.1",
     "@types/three": "^0.187.0",
     "happy-dom": "^21.0.4",
     "typescript": "7.1.0-beta",
-    "vite": "8.3.8",
-    "vite-plugin-solid": "^2.11.14",
+    "vite": "8.4.1",
     "vitest": "5.1.2"
   }
 }

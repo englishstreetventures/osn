@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * `cireStyle()` against the mapping the lab's own `:root` carries.
  *

@@ -11,6 +11,7 @@ import { Notice } from "@shared/ui/ui/notice";
 import { Popover, PopoverContent } from "@shared/ui/ui/popover";
 import type { SafeProps } from "@shared/ui/ui/props";
 import { Table, Td, Th } from "@shared/ui/ui/table";
+import { Portal } from "@solidjs/web";
 import Plus from "lucide-solid/icons/plus";
 import {
   type Accessor,
@@ -27,7 +28,6 @@ import {
   splitProps,
   untrack,
 } from "solid-js";
-import { Portal } from "solid-js/web";
 
 import { afterPaint } from "../lib/after-paint";
 import { allAuthFirst, apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";

@@ -3,9 +3,9 @@ import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { devPort } from "@shared/dev-urls";
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig, type Plugin } from "vite";
-import solid from "vite-plugin-solid";
 
 /**
  * `/authorize` is a cold cross-origin landing: the browser arrives

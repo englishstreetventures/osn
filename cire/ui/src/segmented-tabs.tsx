@@ -1,3 +1,4 @@
+import { Dynamic } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
@@ -8,7 +9,6 @@ import {
   type Component,
   type JSX,
 } from "solid-js";
-import { Dynamic } from "solid-js/web";
 
 import { GLASS_FILL, GLASS_WORD } from "./lib/glass";
 import { createSlidingPill } from "./lib/sliding-pill";

@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Does pulse's mapping onto `@shared/design-tokens` clear the contrast floors
  * the contract promises?

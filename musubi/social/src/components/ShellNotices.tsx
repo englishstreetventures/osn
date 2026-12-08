@@ -3,8 +3,8 @@ import { useAuth } from "@osn/client/solid";
 import { Button } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
 import { useLocation } from "@solidjs/router";
+import { Dynamic } from "@solidjs/web";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
 
 import { osnAuth } from "../lib/auth";
 import { createProfileSheet } from "../lib/create-profile";

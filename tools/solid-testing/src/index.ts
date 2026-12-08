@@ -3,11 +3,42 @@
 // in-memory router, is on `@tools/solid-testing/router`. Tests import from here
 // rather than from a library pinned to one Solid major, so a Solid upgrade
 // changes this package and not every test.
-import { getQueriesForElement, type BoundFunctions, type queries } from "@testing-library/dom";
-import { createComponent, type Component, type JSX } from "solid-js";
-import { render as solidRender } from "solid-js/web";
+//
+// Solid 2 applies a setter's value at the next microtask flush, not at once.
+// `render` and every `fireEvent` call run `flush()` before they return, so a
+// test reads what the tree draws straight after them, as it did on Solid 1.
 
-export { fireEvent, isInaccessible, screen, waitFor, within } from "@testing-library/dom";
+import { render as solidRender, type JSX } from "@solidjs/web";
+import {
+  fireEvent as domFireEvent,
+  getQueriesForElement,
+  type BoundFunctions,
+  type EventType,
+  type FireFunction,
+  type FireObject,
+  type queries,
+} from "@testing-library/dom";
+import { createComponent, flush, type Component } from "solid-js";
+
+export { isInaccessible, screen, waitFor, within } from "@testing-library/dom";
+
+function flushed<Args extends unknown[], R>(fire: (...args: Args) => R): (...args: Args) => R {
+  return (...args) => {
+    const dispatched = fire(...args);
+    flush();
+    return dispatched;
+  };
+}
+
+const fireOnce: FireFunction = domFireEvent;
+
+// `Object.keys` lists exactly `domFireEvent`'s event methods, one per `EventType`.
+const fireMethods = Object.fromEntries(
+  Object.keys(domFireEvent).map((name) => [name, flushed(domFireEvent[name as EventType])]),
+) as FireObject;
+
+/** `@testing-library/dom`'s `fireEvent`, each call followed by `flush()`. */
+export const fireEvent: FireFunction & FireObject = Object.assign(flushed(fireOnce), fireMethods);
 
 export type Ui = () => JSX.Element;
 
@@ -56,6 +87,7 @@ export function render(ui: Ui, options: RenderOptions = {}): RenderResult {
     : ui;
   const ref: Mounted = { container, dispose: once(solidRender(tree, container)) };
   mounted.add(ref);
+  flush();
   return {
     ...getQueriesForElement(container),
     asFragment: () => container.innerHTML,

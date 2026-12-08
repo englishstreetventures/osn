@@ -1,7 +1,7 @@
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
 
-// The `no-jest-dom` marker stops `vite-plugin-solid` prepending a DOM matcher
+// The `no-jest-dom` marker stops `@solidjs/vite-plugin` prepending a DOM matcher
 // library these tests never use (`scripts/check-jest-dom-markers.sh`).
 export default defineConfig({
   plugins: [solid()],

@@ -6,8 +6,9 @@ import {
   For,
   onCleanup,
   Show,
+  createStore,
+  produce,
 } from "solid-js";
-import { createStore, produce } from "solid-js/store";
 
 import { ControlsPanel } from "./lab/controls.tsx";
 import { inferControl } from "./lab/infer-control.ts";

@@ -1,5 +1,5 @@
+import { Dynamic } from "@solidjs/web";
 import type { JSX } from "solid-js";
-import { Dynamic } from "solid-js/web";
 
 /**
  * The small-caps label that leads a section, a card or a group of fields.

@@ -1,7 +1,7 @@
 /**
  * Two test projects, the same split `@cire/host` runs, and for the same reason.
  *
- * `happy-dom` (the `unit` project's per-file environment) parses no stylesheet
+ * `happy-dom` (the `unit` project's environment) parses no stylesheet
  * and computes no layout: `getComputedStyle` gives back roughly what was set
  * inline, and Tailwind's generated CSS never exists at all. So the fast tier can
  * assert that an element carries `rounded-ui-field`, but never that the class
@@ -11,9 +11,9 @@
  * that name, so every file lands in exactly one project.
  */
 
+import solid from "@solidjs/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
 import { playwright } from "@vitest/browser-playwright";
-import solid from "vite-plugin-solid";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -32,7 +32,9 @@ export default defineConfig({
         plugins: [solid()],
         test: {
           name: "unit",
-          environment: "node",
+          // Not "node": `@solidjs/vite-plugin` compiles a "node" project for
+          // the server, where Solid's effects never re-run.
+          environment: "happy-dom",
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],

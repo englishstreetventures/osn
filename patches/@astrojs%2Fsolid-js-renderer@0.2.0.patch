@@ -1,0 +1,119 @@
+diff --git a/dist/client.d.ts b/dist/client.d.ts
+index ed114ce65595c8650b0a3139061c2687110f5b7c..01af31214097560f3550f77b7b065f0946dd7cfb 100644
+--- a/dist/client.d.ts
++++ b/dist/client.d.ts
+@@ -1,4 +1,4 @@
+ declare const _default: (element: HTMLElement) => (Component: any, props: any, slotted: any, { client }: {
+     client: string;
+-}) => void;
++}) => Promise<void> | undefined;
+ export default _default;
+diff --git a/dist/client.js b/dist/client.js
+index b960c48d4b9c47d89fc5a2bfd047592c786b1087..58b245b762857bdd9e39d1147148c782969a675d 100644
+--- a/dist/client.js
++++ b/dist/client.js
+@@ -1,6 +1,29 @@
+-import { createStore, reconcile } from "solid-js";
++import { createStore, onHydrationEnd, reconcile } from "solid-js";
+ import { createComponent, hydrate, render } from "@solidjs/web";
++import { slotName } from "./slot-name.js";
+ const alreadyInitializedElements = new WeakMap();
++// Ported from withastro/astro#18923 (packages/renderers/solid-js/src/client.ts),
++// merged upstream 2026-12-02 after 0.2.0 shipped: islands start one at a time.
++//
++// Solid 2 runs a single hydration pass per document: once a pass ends it sets
++// `_$HY.done`, after which `hydrate()` falls back to a client render, and its
++// hydration state (registry, `hydrating` flag) is global. Astro starts islands
++// independently whenever their directive fires, so island starts run one at a
++// time: each waits until the previous island's pass has ended (including the
++// `setTimeout` Solid schedules to mark it done) and resets `_$HY.done` first.
++// Starts that don't hydrate (`client:only`, or unmounted before their turn) start
++// no pass, so the next island can start right away.
++// See https://github.com/withastro/astro/issues/18920.
++let islandQueue = Promise.resolve();
++/** `start` returns whether it began a hydration pass. */
++function queueIslandStart(start) {
++	const run = islandQueue.then(() => new Promise((resolve) => {
++		if (start()) onHydrationEnd(() => queueMicrotask(() => setTimeout(resolve)));
++		else resolve();
++	}));
++	islandQueue = run.catch(() => {});
++	return run;
++}
+ export default (element) => (Component, props, slotted, { client }) => {
+ 	if (!element.hasAttribute("ssr")) return;
+ 	const isHydrate = client !== "only";
+@@ -17,7 +40,8 @@ export default (element) => (Component, props, slotted, { client }) => {
+ 			});
+ 			while (slot = iterator.nextNode()) _slots[slot.getAttribute("name") || "default"] = slot;
+ 		}
+-		for (const [key, value] of Object.entries(slotted)) {
++		for (const [rawKey, value] of Object.entries(slotted)) {
++			const key = slotName(rawKey);
+ 			if (_slots[key]) continue;
+ 			_slots[key] = document.createElement("astro-slot");
+ 			if (key !== "default") _slots[key].setAttribute("name", key);
+@@ -50,14 +74,24 @@ export default (element) => (Component, props, slotted, { client }) => {
+ 		// their own Loading boundary (present in both renders).
+ 		const fn = () => createComponent(Component, store);
+ 		let dispose;
+-		if (isHydrate) {
+-			dispose = hydrate(fn, element, { renderId });
+-		} else {
++		let unmounted = false;
++		element.addEventListener("astro:unmount", () => {
++			unmounted = true;
++			dispose?.();
++		}, { once: true });
++		return queueIslandStart(() => {
++			if (unmounted) return false;
++			if (isHydrate) {
++				const hy = globalThis._$HY;
++				if (hy) hy.done = false;
++				dispose = hydrate(fn, element, { renderId });
++				return true;
++			}
+ 			// For client:only, clear the fallback content before rendering.
+ 			// Solid's render() appends rather than replaces when existing children are present.
+ 			element.innerHTML = "";
+ 			dispose = render(fn, element);
+-		}
+-		element.addEventListener("astro:unmount", () => dispose(), { once: true });
++			return false;
++		});
+ 	}
+ };
+diff --git a/dist/server.js b/dist/server.js
+index 9df5595e1c83364317fd8cd95a9bf36343d137bc..eeaf50296099bd28bc1f3e0db24e364f4183fc49 100644
+--- a/dist/server.js
++++ b/dist/server.js
+@@ -1,9 +1,10 @@
+ import { createComponent, generateHydrationScript, NoHydration, renderToStream, ssr } from "@solidjs/web";
+ import { provideRequestEvent } from "@solidjs/web/storage";
+ import { getContext, incrementId } from "./context.js";
++// Ported from withastro/astro#18923: `slotName` moved to `./slot-name.js`, shared with the client.
++import { slotName } from "./slot-name.js";
+ // Escapes a slot name for use inside a double-quoted HTML attribute value.
+ const escapeSlotName = (str) => str.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+-const slotName = (str) => str.trim().replace(/[-_]([a-z])/g, (_, w) => w.toUpperCase());
+ let renderExtras;
+ function getRenderExtras() {
+ 	return renderExtras ??= (async () => {
+diff --git a/dist/slot-name.d.ts b/dist/slot-name.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7cada7fd7e7ac8a7719d3004a28115581d7e3938
+--- /dev/null
++++ b/dist/slot-name.d.ts
+@@ -0,0 +1,2 @@
++/** Converts an Astro slot name to the prop name a Solid component receives (`named-slot` → `namedSlot`). */
++export declare const slotName: (str: string) => string;
+diff --git a/dist/slot-name.js b/dist/slot-name.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..654281ce9f6dfebf7dca3787a98a123d6da5e477
+--- /dev/null
++++ b/dist/slot-name.js
+@@ -0,0 +1,4 @@
++// Ported from withastro/astro#18923 (packages/renderers/solid-js/src/slot-name.ts),
++// merged upstream 2026-12-02 after 0.2.0 shipped.
++/** Converts an Astro slot name to the prop name a Solid component receives (`named-slot` → `namedSlot`). */
++export const slotName = (str) => str.trim().replace(/[-_]([a-z])/g, (_, w) => w.toUpperCase());

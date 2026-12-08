@@ -1,4 +1,4 @@
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 /**
@@ -13,7 +13,9 @@ export const READS_REPO = ["tests/link-lockout.contract.test.ts"];
 export default defineConfig({
   plugins: [solid()],
   test: {
-    environment: "node",
+    // Not "node": `@solidjs/vite-plugin` compiles a "node" project for
+    // the server, where Solid's effects never re-run.
+    environment: "happy-dom",
     exclude: ["**/node_modules/**", "**/dist/**"],
     setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
     // `include` lives in each project: vitest joins a root `include` onto every

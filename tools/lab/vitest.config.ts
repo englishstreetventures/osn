@@ -1,10 +1,10 @@
-import solid from "vite-plugin-solid";
+import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vitest/config";
 
 // Its own config, not `vite.config.ts`: that one is the dev server's, and the
 // tests here need none of it.
 //
-// `vite-plugin-solid` is here so the story smoke test can import `.tsx` story
+// `@solidjs/vite-plugin` is here so the story smoke test can import `.tsx` story
 // files and render them. The plugin also prepends
 // `@testing-library/jest-dom/vitest` to `setupFiles` unless an existing entry's
 // path already contains `jest-dom`, which is what the marker file is for: this
@@ -17,12 +17,13 @@ export default defineConfig({
   // of the runtime. Two Solid instances do not share a reactive graph, and a
   // story that renders fine in the dev server then throws here. Same dedupe as
   // `vite.config.ts`, for the same reason.
-  resolve: { dedupe: ["solid-js", "solid-js/web", "solid-js/store"] },
+  resolve: { dedupe: ["solid-js", "@solidjs/web"] },
   test: {
-    // Node by default; the story smoke test asks for `happy-dom` with a
-    // first-line `// @vitest-environment` pragma, so the pure-function tests
-    // keep paying nothing for a DOM they never touch.
-    environment: "node",
+    // happy-dom for every file, the pure-function tests too: the plugin reads
+    // only this setting, never a file's `// @vitest-environment` pragma, and
+    // compiles a "node" project for the server, where Solid's effects never
+    // re-run.
+    environment: "happy-dom",
     include: ["tests/**/*.test.{ts,tsx}"],
     setupFiles: ["../../shared/test-config/no-jest-dom.ts"],
   },

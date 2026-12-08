@@ -7,8 +7,9 @@ import {
   type Accessor,
   type ParentProps,
   useContext,
+  createStore,
+  reconcile,
 } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
 
 import { closestCenter, pointerWithin } from "./collision";
 import type { DragEvent, DragTarget, Id, MeasuredTarget, Transform } from "./types";
