@@ -17,8 +17,9 @@
  *    Alchemy migrates, a read replication that differs (the migrate step
  *    reconciles the database every release) and a migration ledger the
  *    migrate step could not convert, or would replay a migration from
- *    (`judgeLedger`), save a database the release adopts that holds no ledger
- *    and no schema object of its own, which the migrate step builds whole;
+ *    (`judgeLedger`), save a database the release builds (the plan adopts it,
+ *    or every Worker that binds it) that holds no ledger row and no schema
+ *    object of its own, which the migrate step builds whole;
  *  - for a resource the plan adopts (`adopted`, or an API Worker's `create`,
  *    which the deploy adopts): a live cron schedule that differs from the
  *    declared one, a database whose read replication differs, and a bucket
@@ -90,6 +91,14 @@ export interface AdoptedDatabase {
    * live read compares the database's migration ledger with these files.
    */
   readonly migrations: MigrationSources | null;
+  /**
+   * The adopted Workers that bind it, by logical id. While the plan adopts
+   * every one of them, no deploy of this stack has run against the database,
+   * so the guard treats it as one the release builds, as when the plan adopts
+   * the database itself: after a first migrate step that failed, Alchemy plans
+   * the database as an update while its Worker is still adopted.
+   */
+  readonly boundBy?: readonly string[];
 }
 
 export interface AdoptedBucket {
@@ -244,9 +253,10 @@ export interface LedgerCounts {
    */
   readonly thawed: boolean;
   /**
-   * With no ledger table, the schema objects the database holds besides
-   * SQLite's (`sqlite_…`) and Cloudflare's (`_cf_…`): 0 is a database nothing
-   * has migrated. Null when a ledger table exists, which leaves it unread.
+   * With no ledger row, Wrangler's ledger absent, the schema objects the
+   * database holds besides SQLite's (`sqlite_…`), Cloudflare's (`_cf_…`) and
+   * an empty `__alchemy_migrations`: 0 is a database nothing has migrated.
+   * Null when a ledger holds a row or Wrangler's exists, which leaves it unread.
    */
   readonly objects: number | null;
 }
@@ -506,13 +516,13 @@ const LEDGER_OBJECTS_SQL =
 const WRANGLER_LEDGER_SQL = 'SELECT name FROM "d1_migrations" ORDER BY id';
 const ALCHEMY_LEDGER_SQL = 'SELECT name, hash FROM "__alchemy_migrations" ORDER BY id';
 /**
- * The schema objects of a database with no ledger table, SQLite's and
- * Cloudflare's own aside. By prefix with `substr`, never `LIKE`, whose `_`
- * matches any character and which ignores case, so it could pass over a
- * table of the database's own and call the database empty.
+ * The schema objects of a database with no ledger row, SQLite's, Cloudflare's
+ * and Alchemy's empty ledger table aside. By prefix with `substr`, never
+ * `LIKE`, whose `_` matches any character and which ignores case, so it could
+ * pass over a table of the database's own and call the database empty.
  */
 const OBJECTS_SQL =
-  "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_'";
+  "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> '__alchemy_migrations'";
 
 /** One row a ledger query answers, each column checked before use. */
 export type LedgerRow = Answered;
@@ -551,7 +561,7 @@ export async function readLedger(
   const present = (await query(LEDGER_OBJECTS_SQL)).map((row) => textColumn(row, "name"));
   const ledgered = present.includes("d1_migrations") || present.includes("__alchemy_migrations");
   // The reads depend only on which tables exist, so they run together.
-  const [wrangler, alchemy, objects] = await Promise.all([
+  const [wrangler, alchemy, unledgered] = await Promise.all([
     present.includes("d1_migrations")
       ? query(WRANGLER_LEDGER_SQL).then((rows) => rows.map((row) => textColumn(row, "name")))
       : null,
@@ -565,6 +575,10 @@ export async function readLedger(
       : null,
     ledgered ? null : query(OBJECTS_SQL).then(objectCount),
   ]);
+  // Alchemy's ledger alone, with no row: what a first build that failed leaves.
+  const objects =
+    unledgered ??
+    (wrangler === null && alchemy?.length === 0 ? objectCount(await query(OBJECTS_SQL)) : null);
   return countLedger({ present, wrangler, alchemy, objects, files });
 }
 
@@ -588,7 +602,7 @@ export function countLedger(input: {
   readonly present: readonly string[];
   readonly wrangler: readonly string[] | null;
   readonly alchemy: readonly { readonly name: string; readonly hash: string | null }[] | null;
-  /** Schema objects of a database with no ledger table; null when a ledger table exists. */
+  /** Schema objects of a database with no ledger row and no Wrangler ledger; null otherwise. */
   readonly objects: number | null;
   readonly files: readonly MigrationFile[];
 }): LedgerCounts {
@@ -642,7 +656,7 @@ export function countLedger(input: {
     frozenMissing:
       input.alchemy === null ? 0 : [...wranglerNames].filter((name) => !applied.has(name)).length,
     thawed: !frozen && input.alchemy !== null && applied.has(FREEZE_MIGRATION.name),
-    objects: table === "none" ? input.objects : null,
+    objects: input.wrangler === null && rows.length === 0 ? input.objects : null,
   };
 }
 
@@ -973,7 +987,10 @@ export function judgeLive(input: {
       );
     }
     if (!reconciled) continue;
-    const judged = judgeLedger(database.name, state.ledger, adopting.has(id));
+    const boundBy = database.boundBy ?? [];
+    const building =
+      adopting.has(id) || (boundBy.length > 0 && boundBy.every((worker) => adopting.has(worker)));
+    const judged = judgeLedger(database.name, state.ledger, building);
     refusals.push(...judged.refusals);
     notices.push(...judged.notices);
   }
@@ -1015,16 +1032,18 @@ const plural = (count: number, one: string, many: string): string =>
  * What the guard makes of a migrated database's ledger counts: every reason
  * the stack job's migrate step must not run, and the counts, listed. Names
  * nothing but the database: the counts carry no migration name. A database
- * with no ledger is refused, unless the release adopts it (`adopting`) and it
- * holds no schema object of its own: a new database, which the migrate step
- * builds from every migration. A database already in state that has lost its
+ * with no ledger row is refused, unless the release builds it (`building`:
+ * the plan adopts it, or every Worker that binds it) and it holds no schema
+ * object of its own beside an empty `__alchemy_migrations`: a new database,
+ * or one whose first build failed, which the migrate step builds from every
+ * migration. A database a deployed Worker has run against that has lost its
  * ledger and its tables is refused like any other, so it is never rebuilt
  * without a person seeing why.
  */
 export function judgeLedger(
   name: string,
   ledger: LedgerCounts | undefined,
-  adopting = false,
+  building = false,
 ): LiveJudgement {
   if (ledger === undefined) {
     return {
@@ -1036,14 +1055,14 @@ export function judgeLedger(
   }
   const refusals: string[] = [];
   const distinct = ledger.rows - ledger.duplicates;
-  const empty = ledger.table === "none" && ledger.objects === 0 && adopting;
+  const empty = building && ledger.rows === 0 && ledger.objects === 0;
   if (ledger.table === "none") {
     if (!empty) {
       refusals.push(
         `${name} has no migration ledger, so the migrate step would apply every migration to a database that holds them (${LEDGER_RUNBOOK})`,
       );
     }
-  } else if (distinct === 0) {
+  } else if (distinct === 0 && !empty) {
     refusals.push(
       ledger.table === "__alchemy_migrations" && ledger.wranglerRows > 0
         ? `${name}'s __alchemy_migrations is empty beside ${ledger.wranglerRows} rows of d1_migrations: a conversion that read no Wrangler ledger, so the migrate step would apply every migration again (${LEDGER_RUNBOOK})`
@@ -1098,7 +1117,7 @@ export function judgeLedger(
     notices: [
       ...(empty
         ? [
-            `${name} is empty: no migration ledger and no schema object of its own, so the migrate step builds it from its ${plural(ledger.pending, "migration", "migrations")}`,
+            `${name} is empty: ${ledger.table === "none" ? "no migration ledger and no schema object" : `an empty ${ledger.table} and no other schema object`} of its own, so the migrate step builds it from its ${plural(ledger.pending, "migration", "migrations")}`,
           ]
         : []),
       `${name} migration ledger (${ledger.table}): ${ledger.rows} rows, ${ledger.matched} match a migration file, ${ledger.unmatched} match none; ${ledger.pending} to apply, ${ledger.late} of them older than the newest applied; Wrangler's ledger ${ledger.frozen ? "frozen" : "not frozen"}`,

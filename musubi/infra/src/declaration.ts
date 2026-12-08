@@ -277,8 +277,9 @@ interface MusubiProductionApis {
  * with and adopted in place. osn-api's every var, binding, domain, cron and
  * setting is `[env.production]`'s in `osn/api/wrangler.toml`
  * (tests/parity.test.ts holds them equal), plus `legacy_module_registry` for
- * the bundled Worker; the billing Worker's are dev's, with checkout off and
- * native traces off. No secret: production's stay on the Worker. Neither
+ * the bundled Worker; the billing Worker's are dev's, with production's
+ * environment, return origin and host, and native traces off. No secret:
+ * production's stay on the Worker. Neither
  * database imports anything; Alchemy migrates osn-db-prod from
  * `OSN_DB_PRODUCTION_MIGRATIONS` and billing-db-prod from
  * `BILLING_DB_MIGRATIONS`, each flattened into `generatedDir`, in the stack
@@ -470,11 +471,13 @@ export const PRODUCTION_ADOPTED: AdoptedResources = (() => {
         name: apis.osnDb.name,
         readReplication: apis.osnDb.readReplication,
         migrations: OSN_DB_PRODUCTION_MIGRATIONS,
+        boundBy: [API_LOGICAL_IDS.osn_api],
       },
       BillingDb: {
         name: apis.billingDb.name,
         readReplication: apis.billingDb.readReplication,
         migrations: BILLING_DB_MIGRATIONS,
+        boundBy: [API_LOGICAL_IDS.billing_api],
       },
     },
     buckets: { OsnDeletionRecords: adoptedBucketOf(apis.osnDeletionRecords) },

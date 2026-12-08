@@ -85,12 +85,19 @@ const BILLING_ADOPTION_LOG = [
   "",
 ].join("\n");
 
-/** billing-db-prod's counts as the owner made it: no ledger, no table of its own, every migration to apply. */
-const emptyBillingLedger = (objects: number | null = 0): LedgerCounts =>
+/**
+ * billing-db-prod's counts while nothing has migrated it: no ledger row and no
+ * table of its own, every migration to apply. `present` names the ledger table
+ * a failed first build leaves, Alchemy's, empty.
+ */
+const emptyBillingLedger = (
+  objects: number | null = 0,
+  present: readonly string[] = [],
+): LedgerCounts =>
   countLedger({
-    present: [],
+    present,
     wrangler: null,
-    alchemy: null,
+    alchemy: present.includes("__alchemy_migrations") ? [] : null,
     objects,
     files: migrationFiles(BILLING_DB_MIGRATIONS, PACKAGE),
   });
@@ -345,6 +352,46 @@ describe("plan:guard, the musubi stack's production plan guard", () => {
       });
       expect({ objects, exitCode: result.exitCode }).toEqual({ objects, exitCode: 1 });
       expect(errors(result.stdout).join("\n")).toContain("billing-db-prod has no migration ledger");
+    }
+  });
+
+  test("GP8: after a first migrate step that failed, the next release still builds billing-db-prod while it adopts the billing Worker, and refuses once the Worker is in state", () => {
+    // The failed step left BillingDb's state row behind, so Alchemy plans it as
+    // an update; the deploy never ran, so the Worker is still adopted.
+    const retry = BILLING_ADOPTION_LOG.replace(
+      "Plan: 1 to create, 1 to adopted, 3 to update",
+      "Plan: 1 to create, 4 to update",
+    ).replace("[BillingDb] adopted", "[BillingDb] update");
+    const pending = emptyBillingLedger().pending;
+    for (const present of [[], ["__alchemy_migrations"]]) {
+      const state: LiveState = {
+        ...BEFORE_BILLING,
+        databases: {
+          ...BEFORE_BILLING.databases,
+          BillingDb: {
+            exists: true,
+            readReplication: "disabled",
+            ledger: emptyBillingLedger(0, present),
+          },
+        },
+      };
+      const result = judge(retry, state);
+      expect({ present, errors: errors(result.stdout) }).toEqual({ present, errors: [] });
+      expect(result.stdout).toContain(
+        `billing-db-prod is empty: ${present.length === 0 ? "no migration ledger and no schema object" : "an empty __alchemy_migrations and no other schema object"} of its own, so the migrate step builds it from its ${pending === 1 ? "1 migration" : `${pending} migrations`}`,
+      );
+      // The Worker in state: a deployment has run against the database, so an
+      // empty one is a database that lost what it held.
+      const deployed = judge(
+        retry
+          .replace("Plan: 1 to create, 4 to update", "Plan: 5 to update")
+          .replace("[BillingApi] create", "[BillingApi] update"),
+        state,
+      );
+      expect(deployed.exitCode).toBe(1);
+      expect(errors(deployed.stdout).join("\n")).toMatch(
+        /billing-db-prod has no migration ledger|billing-db-prod's __alchemy_migrations is empty/,
+      );
     }
   });
 

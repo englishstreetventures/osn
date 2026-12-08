@@ -89,7 +89,7 @@ Two things never relax, because they are data, not traffic, and no fix forward
 brings them back:
 
 - No stack and no agent creates, replaces or deletes a production database or
-  bucket: the owner creates one by hand (§2.4), and a stack adopts each under
+  bucket: the owner creates one by hand (§2.4, §2.5), and a stack adopts each under
   its live name ([[infrastructure-as-code#Production API Workers and storage]]).
   Never delete a Durable Object class either, since that deletes the data its
   objects hold.
@@ -456,10 +456,10 @@ at its guard:
 | `billing-api-production` | Both secret names set, `BILLING_STRIPE_SECRET_KEY` and `STRIPE_BILLING_WEBHOOK_SECRET` (§3.10), and no `STRIPE_SECRET_KEY` | The guard refuses a Worker missing a name its inventory row requires, or holding one it forbids |
 | `billing-api-production` | The Cron Trigger `*/15 * * * *` | The guard refuses an adopted Worker whose live schedule differs, since adopting it would replace it |
 | `billing-api-production` | The custom domain `billing.musubi.social` | A scheduled release adds no host: without it the daily run refuses the whole release until one is dispatched by hand (§5.4) |
-| `billing-db-prod` | No table of its own, no jurisdiction, read replication off | The guard passes a database with no migration ledger only while the release adopts it and it holds no schema object of its own; a read replication that differs is refused. Alchemy adopts a database in a jurisdiction without a word, so check it in the dashboard |
+| `billing-db-prod` | No table of its own, no jurisdiction, read replication off, its primary in Oceania | The guard passes a database with no migration ledger row only while the release builds it (adopts it, or adopts `BillingApi`, the Worker that binds it) and it holds no schema object of its own; a read replication that differs is refused. Alchemy adopts a database in a jurisdiction or another region without a word, and the stack sets no location hint on production, so check both in the dashboard. D1 cannot move a database: one made elsewhere is deleted and made again, empty, under its name, with location Oceania (`oc`), before the first release ([[backup-dr]] counts on every primary being there) |
 
-`bun run --cwd shared/infra secrets:check-live -- --tier production` shows the Worker's
-secret names. The first release then plans `[BillingApi] create` and `[BillingDb] adopted`,
+`env CLOUDFLARE_ACCOUNT_ID=<production account id> bun run --cwd shared/infra
+secrets:check-live -- --tier production` shows the Worker's secret names. The first release then plans `[BillingApi] create` and `[BillingDb] adopted`,
 lists `billing-db-prod is empty: no migration ledger and no schema object of its own, so
 the migrate step builds it from its …` under **Live, listed**, builds the
 database in the stack job's migrate step, uploads the Worker over the placeholder, and
@@ -954,8 +954,9 @@ cire-api's `STRIPE_SECRET_KEY`, which the inventory forbids here; and
 goes on it by name, `--name billing-api-production`, from `musubi/billing-api`.
 
 Today both are test-mode values: a `sk_test_` key and a test-mode endpoint's secret.
-Nothing on production reads a value, so they pass every check, and checkout is off. The
-Worker also refuses checkout on production while its key is test-mode. The swap to live
+No release check reads a value, so they pass every check, and checkout is off. The Worker
+reads its key's prefix for one thing: on production it refuses checkout while the key is
+not live-mode (`sk_live_` or `rk_live_`). The swap to live
 values, with the live endpoint and its ten events, is in
 [[billing-api#Test-mode values until the owner swaps them]]; it is on the launch checklist
 (englishstreetventures/osn#1177) and comes before checkout turns on.
@@ -981,7 +982,8 @@ values, with the live endpoint and its ten events, is in
 
 **CI applies every migration; nothing is run by hand.** Each stack job's `migrate` step
 deploys its database alone with Alchemy (`bun run migrate:production` in
-`<stack>/infra`: `alchemy deploy --stage production --yes --force --include <Db>`), so:
+`<stack>/infra`: `alchemy deploy --stage production --yes --force --include <Db>`, with one
+`--include` per database, so musubi's passes `--include OsnDb --include BillingDb`), so:
 
 - the migrations land before any Worker or site of the stack uploads, and one that fails
   stops the job before the deploy, which then uploads nothing;
@@ -1065,8 +1067,8 @@ there.
 |---|---|---|
 | The ledger was not read | The live read failed | Re-run the release once Cloudflare answers |
 | No migration ledger, or an empty one | A wrong database, or a first conversion that could not read `d1_migrations` and left an empty `__alchemy_migrations` (its first migration then failed on a table that exists, writing nothing else) | When `__alchemy_migrations` holds no row and `d1_migrations` does: `DROP TABLE "__alchemy_migrations"`, then dispatch the release again |
-| No migration ledger, on a database the release adopts that holds schema objects of its own | Something wrote to a database made empty for its first release (`billing-db-prod`, §2.5): a migration run by hand, or the wrong database. The refusal gives the count of objects, never their names | Read the object names under your own login. A database made for its first release holds no data, so drop each object, or delete the database and make it again, empty, under its name; then dispatch the release again |
-| An empty `__alchemy_migrations` and no `d1_migrations`, on `billing-db-prod` | Its first migrate step failed: Alchemy creates its ledger in a query of its own, then D1 rolled back the migration that failed | Fix the migration in a pull request. Read the object names under your own login; when `__alchemy_migrations`, with no row, is the only one of the database's own, `DROP TABLE "__alchemy_migrations"`, then dispatch the release again. The guard passes the empty database again only while the plan still adopts it (`[BillingDb] adopted`); when the plan shows another action the database is in state, and the release stays refused until a pull request changes the guard |
+| No migration ledger, or an empty `__alchemy_migrations`, on a database the release builds that holds schema objects of its own | Something wrote to a database made empty for its first release (`billing-db-prod`, §2.5): a migration run by hand, a first migrate step whose migration landed only in part, or the wrong database. The refusal names no object and gives no count; the stack's `read:live` line for the database ends `; <n> schema objects of its own` | Read the object names under your own login. A database made for its first release holds no data, so drop each object, or delete the database and make it again, empty, under its name; then dispatch the release again |
+| An empty `__alchemy_migrations` and no `d1_migrations`, on `billing-db-prod` | Its first migrate step failed: Alchemy creates its ledger in a query of its own, then D1 rolled back the migration that failed. The failed step leaves `BillingDb` in Alchemy's state, so the next plan shows it as an update; the deploy never ran, so the plan still shows `[BillingApi] create`, and while it does the guard passes the database, listed as `billing-db-prod is empty: an empty __alchemy_migrations and no other schema object of its own …` | When the migration failed on its own SQL, fix it in a pull request; otherwise nothing. Dispatch the release again: its migrate step finishes the build. When the plan shows `BillingApi` as anything but `create`, a deploy has run against the database and the guard refuses it as one that lost what it held: find out why before anything rebuilds it |
 | A row names no migration file | A migration ran there that this checkout lacks, or a file was renamed or deleted after it applied | Read the names; restore the file under its name, or, for a file the chain never needed, a pull request that names it as archived |
 | Timestamped files that sort before one the ledger records | A migration merged after a newer one shipped, past CI's check that new files sort last | A pull request that renames each to the current UTC time, keeping the rest of its name, then a new release. Never a write on the database |
 | Files missing behind ones applied after them, or archived files missing | The chain was applied without them: Alchemy would run them (an archived one fails on its placeholder) | Read the names; a pull request that brings the database level forward, never the archived SQL applied by hand under the Worker serving |
@@ -1316,6 +1318,7 @@ Which job owns which surface:
 | `cire_landing` | `Record cire/landing — production`, after the cire stack job | `— dev` | `cireweddings.com` |
 | `cire_api` | `Record cire/api — production`, after the cire stack job | `— dev` | `api.cireweddings.com` |
 | `osn_api` | `Record osn/api — production`, after the musubi stack job | `— dev` | `id.musubi.social` |
+| `billing_api` | `Record musubi/billing-api — production`, after the musubi stack job | `— dev` | `billing.musubi.social` |
 | `osn_social` | `Record musubi/social — production`, after the musubi stack job | `— dev` | `musubi.social` |
 | `zap_api` | `Record zap/api — production`, after the zap stack job | `— dev` | `zap.cireweddings.com` |
 | `musubi_landing` | `Record musubi/landing — production`, after the musubi stack job | `— dev` | `www.musubi.social` |
@@ -1330,7 +1333,7 @@ deployed, kept every secret and the surface's smoke check passed
 ([[infrastructure-as-code#Production sites]]). A dev job here is the
 surface's record job, which runs only when its stack job deployed, its compare step
 read every Worker, and its smoke check passed ([[infrastructure-as-code#The dev deploy]]). Every production surface has one,
-so the dev gate applies to all nine, zap-api included. Pulse landing deploys to dev
+so the dev gate applies to all ten, zap-api included. Pulse landing deploys to dev
 only; the planner never offers it to production.
 
 ### 5.1 osn-api (Worker)
@@ -1963,6 +1966,10 @@ To add or change one:
    cd cire/api   # or osn/api, or zap/api; cire-invites holds no secret
    printf '%s' "$VALUE" | bunx wrangler secret put <NAME> --env production
    ```
+
+   The billing Worker has no Wrangler config, so its secrets go on by name from
+   `musubi/billing-api`: `bunx wrangler secret put <NAME> --name billing-api-production`,
+   which prompts for the value (§3.10).
 
    osn-api's `OSN_PAIRWISE_SALT`, `OSN_TOTP_ENCRYPTION_KEY` and
    `OSN_TOTP_ENCRYPTION_KEY_PREVIOUS` go through the `set-osn-api-secret` workflow

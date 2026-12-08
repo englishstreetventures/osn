@@ -53,19 +53,20 @@ const REQUIRED = [
   "BILLING_RETURN_ORIGINS",
 ] as const;
 
-/** A Stripe test-mode key, secret or restricted. */
-const TEST_MODE_KEY = /^(?:sk|rk)_test_/;
+/** A Stripe live-mode key, secret or restricted. */
+const LIVE_MODE_KEY = /^(?:sk|rk)_live_/;
 
 /**
- * Whether checkout is on: `BILLING_CHECKOUT_ENABLED` is `true`, and the
- * Worker is not production holding a test-mode key, where Stripe's test cards
- * would buy a paid plan. That case is logged and left off.
+ * Whether checkout is on: `BILLING_CHECKOUT_ENABLED` is `true`, and on
+ * production the key is a live-mode one. Any other key there, a test-mode
+ * one included, where Stripe's test cards would buy a paid plan, is logged
+ * without its value and leaves checkout off.
  */
 function checkoutOn(env: Env): boolean {
   if (env.BILLING_CHECKOUT_ENABLED !== "true") return false;
-  if (env.OSN_ENV === "production" && TEST_MODE_KEY.test(env.BILLING_STRIPE_SECRET_KEY ?? "")) {
+  if (env.OSN_ENV === "production" && !LIVE_MODE_KEY.test(env.BILLING_STRIPE_SECRET_KEY ?? "")) {
     void runBilling(
-      Effect.logError("billing_api: checkout left off: a test-mode Stripe key on production"),
+      Effect.logError("billing_api: checkout left off: no live-mode Stripe key on production"),
     );
     return false;
   }

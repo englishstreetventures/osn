@@ -637,13 +637,15 @@ const counted = (input: {
 
 /**
  * A database nothing has migrated, handed a chain with no archive (as a new
- * database is): no ledger table, and `objects` schema objects of its own.
+ * database is): no ledger row, and `objects` schema objects of its own.
+ * `present` names the ledger table a failed first build leaves, Alchemy's,
+ * empty; none by default.
  */
-const emptyLedger = (objects: number | null = 0) =>
+const emptyLedger = (objects: number | null = 0, present: readonly string[] = []) =>
   countLedger({
-    present: [],
+    present,
     wrangler: null,
-    alchemy: null,
+    alchemy: present.includes("__alchemy_migrations") ? [] : null,
     objects,
     files: migrationFiles({ source: migrationSources().source }),
   });
@@ -798,7 +800,7 @@ describe("LL: the live read of a database's migration ledger", () => {
     expect(live.databases.CireDb?.ledger).toMatchObject({ table: "none", rows: 0, objects: 0 });
     expect(fake.queries).toEqual([
       "SELECT type, name FROM sqlite_master WHERE name IN ('d1_migrations', '__alchemy_migrations', '__drizzle_migrations', '_prisma_migrations', 'd1_migrations_frozen')",
-      "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_'",
+      "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> '__alchemy_migrations'",
     ]);
     // `_` is a wildcard in LIKE and LIKE ignores case, so it would skip a user table named `scfg`.
     for (const sql of fake.queries) expect(sql).not.toMatch(/\bLIKE\b/i);
@@ -807,6 +809,35 @@ describe("LL: the live read of a database's migration ledger", () => {
     const read = await readProductionLive(migrated(migrationSources()), api(ledgered.fetch));
     expect(read.databases.CireDb?.ledger?.objects).toBeNull();
     expect(ledgered.queries.some((sql) => sql.includes("count(*)"))).toBe(false);
+  });
+
+  test("LL14: with Alchemy's ledger alone and no row in it, counts the schema objects after the ledger, that empty table aside; with a row, counts none", async () => {
+    const alchemyOnly =
+      (rows: readonly unknown[]) =>
+      (sql: string): Response =>
+        sql.includes("count(*)")
+          ? d1([{ objects: 0 }])
+          : sql.includes("FROM sqlite_master")
+            ? d1([{ type: "table", name: "__alchemy_migrations" }])
+            : sql === 'SELECT name, hash FROM "__alchemy_migrations" ORDER BY id'
+              ? d1(rows)
+              : failed(400, 7500);
+    const empty = scripted({}, alchemyOnly([]));
+    const live = await readProductionLive(migrated(migrationSources()), api(empty.fetch));
+    expect(live.databases.CireDb?.ledger).toMatchObject({
+      table: "__alchemy_migrations",
+      rows: 0,
+      objects: 0,
+    });
+    expect(empty.queries).toEqual([
+      "SELECT type, name FROM sqlite_master WHERE name IN ('d1_migrations', '__alchemy_migrations', '__drizzle_migrations', '_prisma_migrations', 'd1_migrations_frozen')",
+      'SELECT name, hash FROM "__alchemy_migrations" ORDER BY id',
+      "SELECT count(*) AS objects FROM sqlite_master WHERE substr(name, 1, 7) <> 'sqlite_' AND substr(name, 1, 4) <> '_cf_' AND name <> '__alchemy_migrations'",
+    ]);
+    const applied = scripted({}, alchemyOnly(converted(WRANGLER_LEDGER)));
+    const read = await readProductionLive(migrated(migrationSources()), api(applied.fetch));
+    expect(read.databases.CireDb?.ledger).toMatchObject({ rows: 5, objects: null });
+    expect(applied.queries.some((sql) => sql.includes("count(*)"))).toBe(false);
   });
 
   test("LL12: a schema object count that is not a whole number, or no count row, throws, naming the column and never a value", async () => {
@@ -928,7 +959,8 @@ describe("LL: the live read of a database's migration ledger", () => {
       out: (text) => out.push(text),
     });
     expect(code).toBe(0);
-    expect(out.join("")).toContain(
+    // The whole line: a ledgered database prints no schema object count.
+    expect(out.join("").split("\n")).toContain(
       "CireDb: d1_migrations, 5 rows, 5 match a migration file, 0 match none, 0 changed since applied; 2 to apply, 0 skipped, 0 applied out of order; Wrangler's ledger not frozen",
     );
     expect(out.join("") + readFileSync(join(dir, "live.json"), "utf8")).not.toMatch(
@@ -1028,6 +1060,46 @@ describe("LJ: the guard's judgement of a migrated database's ledger", () => {
           "cire-db has no migration ledger",
         );
       }
+    }
+  });
+
+  test("LJ24: an empty __alchemy_migrations beside no other object, left by a first build that failed, passes while the release builds the database, and is refused otherwise", () => {
+    const failedBuild = emptyLedger(0, ["__alchemy_migrations"]);
+    const { refusals, notices } = judged(failedBuild, new Set(["CireDb"]));
+    expect(refusals).toEqual([]);
+    expect(notices).toContain(
+      "cire-db is empty: an empty __alchemy_migrations and no other schema object of its own, so the migrate step builds it from its 4 migrations",
+    );
+    expect(judged(failedBuild).refusals.join("\n")).toContain(
+      "cire-db's __alchemy_migrations is empty",
+    );
+    for (const objects of [1, null]) {
+      expect(
+        judged(emptyLedger(objects, ["__alchemy_migrations"]), new Set(["CireDb"])).refusals.join(
+          "\n",
+        ),
+      ).toContain("cire-db's __alchemy_migrations is empty");
+    }
+  });
+
+  test("LJ25: a database counts as built by the release while the plan adopts every Worker that binds it, and not while one of them is in state", () => {
+    const bound = (boundBy?: readonly string[]): AdoptedResources => ({
+      ...adopted,
+      databases: {
+        CireDb: { ...adopted.databases.CireDb!, ...(boundBy === undefined ? {} : { boundBy }) },
+      },
+    });
+    const judge = (resources: AdoptedResources, adopting: ReadonlySet<string>) =>
+      judgeLive({ adopted: resources, live: withLedger(emptyLedger()), adopting });
+    expect(judge(bound(["CireApi"]), new Set(["CireApi"])).refusals).toEqual([]);
+    for (const [resources, adopting] of [
+      [bound(["CireApi"]), new Set<string>()],
+      [bound([]), new Set(["CireApi"])],
+      [bound(), new Set(["CireApi"])],
+    ] as const) {
+      expect(judge(resources, adopting).refusals.join("\n")).toContain(
+        "cire-db has no migration ledger",
+      );
     }
   });
 

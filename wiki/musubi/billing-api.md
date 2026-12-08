@@ -66,9 +66,10 @@ never opens paid tools to a free one.
 Every call that takes a reference decodes it first, so a malformed one is
 refused before any read. `checkout` then refuses, before Stripe is called and before any row is
 written: while `BILLING_CHECKOUT_ENABLED` is not exactly `true`, or while the
-Worker runs with `OSN_ENV=production` and a test-mode key (`sk_test_` or
-`rk_test_`), where Stripe's test cards would buy a paid plan; for any currency
-but AUD or INR; for a return URL off `BILLING_RETURN_ORIGINS`.
+Worker runs with `OSN_ENV=production` and a key that is not live-mode (`sk_live_`
+or `rk_live_`): a test-mode key there would let Stripe's test cards buy a paid
+plan, and any other value fails closed; for any currency but AUD or INR; for a
+return URL off `BILLING_RETURN_ORIGINS`.
 
 ## Erasure
 
@@ -138,7 +139,7 @@ every binding call answers `unavailable`.
 
 | Name | Kind | Value on dev | Value on production |
 |---|---|---|---|
-| `BILLING_STRIPE_SECRET_KEY` | secret | in the `dev` Environment, which the stack uploads: a test-mode key, `sk_test_` or `rk_test_`; the stack refuses any other. A restricted key needs Customers: write, since `forget` deletes the Stripe customer | on the Worker alone, set by the owner; no rule reads its value. A test-mode key until the swap in [[#Test-mode values until the owner swaps them]] |
+| `BILLING_STRIPE_SECRET_KEY` | secret | in the `dev` Environment, which the stack uploads: a test-mode key, `sk_test_` or `rk_test_`; the stack refuses any other. A restricted key needs Checkout Sessions: write, Customer portal: write, Customers: write (`forget` deletes the Stripe customer), and Prices, Subscriptions and Invoices: read, the calls in [`provider.ts`](../../shared/billing/src/stripe/provider.ts) | on the Worker alone, set by the owner; no rule reads its value. A test-mode key until the swap in [[#Test-mode values until the owner swaps them]] |
 | `STRIPE_BILLING_WEBHOOK_SECRET` | secret | in the `dev` Environment: the signing secret of the Stripe endpoint below, `whsec_` | on the Worker alone: a test-mode endpoint's signing secret until the swap |
 | `BILLING_CHECKOUT_ENABLED` | var | `"false"` until the launch checklist (englishstreetventures/osn#1177) turns it on | `"false"`, the same |
 | `BILLING_RETURN_ORIGINS` | var | Cire's vendor portal origin, `https://vendor.cire.<DEV_DOMAIN>` | `https://vendor.cireweddings.com` |
@@ -201,9 +202,13 @@ production account, and `PRODUCTION_ADOPTIONS` names them
 `BillingApi` in stack `musubi`, with entrypoint `BillingService`, on every
 stage: the id `BILLING_SERVICE` names, so a product's production stack binds it
 with the same `serviceBinding(BILLING_SERVICE)` it uses on dev. That binding
-resolves from the musubi stack's production state, so a product's production
-stack cannot bind the Worker before the first release records
-`musubi/billing-api` (the `record-billing-api` job); until then its plan stops.
+resolves from the musubi stack's production state, which the deploy writes, so
+a product's production stack cannot bind the Worker before a release has
+deployed it; until then its plan stops. It does not wait for the
+`record-billing-api` job: a deploy whose smoke check fails rolls the Worker back
+and keeps its state, so a product's release that follows binds the placeholder
+the owner made, which serves no `BillingService`, until a release ships billing
+again.
 
 - **Vars** as [[#Configuration]] gives them: checkout off, buyers sent back to
   `https://vendor.cireweddings.com` alone.
@@ -213,7 +218,11 @@ stack cannot bind the Worker before the first release records
 - **Database**: the stack job's migrate step (`--include OsnDb --include
   BillingDb`) builds `billing-db-prod` from the Worker's migrations. The first
   release finds no migration ledger and no table, which the plan guard passes,
-  and lists, only while that release adopts the database
+  and lists, only while that release builds the database: while the plan adopts
+  it, or adopts `BillingApi`, the one Worker that binds it (`boundBy`). So a
+  first migrate step that fails, leaving an empty `__alchemy_migrations` and a
+  database Alchemy now plans as an update, is built by the next release, since
+  the deploy that would put `BillingApi` in state never ran
   ([[production-deploy#4.1 How a production database is migrated]]).
 - **Cron** `*/15 * * * *`, as on dev. The guard refuses the first release while
   the Worker the owner made runs another schedule, since adopting it would
@@ -231,25 +240,31 @@ sweep, and `portal` and `forget` find no customer.
 ### Test-mode values until the owner swaps them
 
 The Worker holds a test-mode key (`sk_test_`) and the signing secret of a
-test-mode Stripe endpoint. Nothing on production reads a value's shape: the
+test-mode Stripe endpoint. No release check reads a value or its shape: the
 inventory and the plan guard read secret names, and the smoke check never
-reaches Stripe. With checkout off no buyer reaches Stripe, and the Worker
-refuses checkout on production while its key is test-mode even with
-`BILLING_CHECKOUT_ENABLED` on, logging `billing_api: checkout left off: a
-test-mode Stripe key on production`. `catalogue` still answers, from the
-test-mode prices, for any product that asks.
+reaches Stripe. The Worker reads its key's prefix for one thing: on production
+it refuses checkout while the key is not live-mode (`sk_live_` or `rk_live_`),
+even with `BILLING_CHECKOUT_ENABLED` on, logging `billing_api: checkout left
+off: no live-mode Stripe key on production` without the key. With checkout off
+as well, no buyer reaches Stripe. `catalogue` still answers, from the test-mode
+prices, for any product that asks.
 
 The swap is on the launch checklist (englishstreetventures/osn#1177, and
 englishstreetventures/osn#2731 for INR) and happens before checkout turns on:
 
-1. In Stripe's live mode, on billing's account ("Your account"), create the
+1. Run the plan sync ([[#Plans]]) against billing's account in live mode, with
+   a live-mode restricted key limited to Products, Prices and Customer portal:
+   the dry run, then `--apply`. Until it has run, the live account holds no
+   `vendor_pro_monthly_v1` or `vendor_pro_annual_v1` price, and every checkout
+   answers `plan_unavailable`.
+2. In Stripe's live mode, on billing's account ("Your account"), create the
    endpoint `https://billing.musubi.social/webhook`, subscribed to the ten
    events: `checkout.session.completed`, `checkout.session.expired`,
    `customer.subscription.created`, `customer.subscription.updated`,
    `customer.subscription.deleted`, `customer.subscription.paused`,
    `customer.subscription.resumed`, `customer.subscription.trial_will_end`,
    `invoice.paid` and `invoice.payment_failed`. Copy its signing secret.
-2. With your own Cloudflare login on the production account, put the endpoint's
+3. With your own Cloudflare login on the production account, put the endpoint's
    secret, then the live key, on the Worker. `wrangler secret put` prompts for
    each value without echoing it, so neither reaches fish's history. In fish:
 
@@ -262,10 +277,11 @@ englishstreetventures/osn#2731 for INR) and happens before checkout turns on:
    The key is `sk_live_`, or a restricted `rk_live_` with the permissions
    [[#Configuration]] lists. Keep your own copy of each: Cloudflare never
    returns a value.
-3. Delete the test-mode endpoint that points at `billing.musubi.social`: its
+4. Delete the test-mode endpoint that points at `billing.musubi.social`: its
    deliveries now fail the signature check, and Stripe retries them for days.
-4. `bun run --cwd shared/infra secrets:check-live -- --tier production` shows
-   both names on `billing-api-production` and no `STRIPE_SECRET_KEY`.
+5. `env CLOUDFLARE_ACCOUNT_ID=<production account id> bun run --cwd
+   shared/infra secrets:check-live -- --tier production` shows both names on
+   `billing-api-production` and no `STRIPE_SECRET_KEY`.
 
 ### Restoring `billing-db-prod`
 

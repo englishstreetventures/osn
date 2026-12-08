@@ -633,13 +633,25 @@ describe("the musubi stack on production", () => {
         name: "osn-db-prod",
         readReplication: "disabled",
         migrations: OSN_DB_PRODUCTION_MIGRATIONS,
+        boundBy: ["OsnApi"],
       },
       BillingDb: {
         name: "billing-db-prod",
         readReplication: "disabled",
         migrations: BILLING_DB_MIGRATIONS,
+        boundBy: ["BillingApi"],
       },
     });
+    // Each database's boundBy is every adopted Worker the stack binds it to.
+    const resources = resourcesOf(production);
+    for (const [id, database] of Object.entries(PRODUCTION_ADOPTED.databases)) {
+      const binders = Object.entries(resources).flatMap(([worker, resource]) =>
+        Object.values(resource.Props.env ?? {}).some((value) => value === resources[id])
+          ? [worker]
+          : [],
+      );
+      expect({ id, boundBy: database.boundBy }).toEqual({ id, boundBy: binders });
+    }
     // The live read counts the ledger against the files the stack hands Alchemy.
     expect(
       migrationFiles(OSN_DB_PRODUCTION_MIGRATIONS)

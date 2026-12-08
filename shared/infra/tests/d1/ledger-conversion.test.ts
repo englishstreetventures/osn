@@ -469,13 +469,13 @@ const reconcile = (fetch: typeof globalThis.fetch, news: object, output: Attribu
 const writes = (sent: readonly string[]) =>
   sent.filter((sql) => !/^\s*(?:PRAGMA table_info|SELECT )/.test(sql));
 
-/** The live read's counts over the database, and what the plan guard makes of them, the release adopting it or not. */
-async function counted(DB: LocalD1, target: Target, adopting = false) {
+/** The live read's counts over the database, and what the plan guard makes of them, the release building it or not. */
+async function counted(DB: LocalD1, target: Target, building = false) {
   const ledger = await readLedger(
     async (sql) => (await DB.prepare(sql).all()).results as LedgerRow[],
     migrationFiles(target.sources, target.stack),
   );
-  return { ledger, judged: judgeLedger(target.name, ledger, adopting) };
+  return { ledger, judged: judgeLedger(target.name, ledger, building) };
 }
 
 /** A database converted by the migrate step, ready for what comes after. */
@@ -948,7 +948,8 @@ describe.skipIf(!TIER)(
  * billing-db-prod: a database the owner made empty, which the first release
  * that declares it adopts. It never had Wrangler's ledger, so the migrate step
  * builds it from every migration, and the plan guard passes it only because it
- * holds no ledger and no schema object of its own, and only while adopting.
+ * holds no ledger row and no schema object of its own, and only while the
+ * release builds it: adopts it, or adopts the billing Worker that binds it.
  */
 describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts", () => {
   const BILLING: Target = {
@@ -1023,6 +1024,87 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
       api.sent.length = 0;
       value(await reconcile(api.fetch, news, built));
       expect(writes(api.sent)).toEqual([]);
+    } finally {
+      await local.dispose();
+    }
+  });
+
+  /** A fresh local billing-db-prod under `label`, and its binding. */
+  async function fresh(label: string) {
+    const dir = join(root, `billing-db-prod-${label}`);
+    mkdirSync(join(dir, "persist"), { recursive: true });
+    const local = await open({ target: BILLING, dir, persist: join(dir, "persist") });
+    return { dir, local, DB: local.env.DB };
+  }
+
+  test("B2: a first build whose migration fails leaves an empty __alchemy_migrations, which passes the guard only while the release builds the database; the next migrate step builds it", async () => {
+    const { dir, local, DB } = await fresh("failed-build");
+    try {
+      const files = migrationFiles(BILLING.sources, BILLING.stack);
+      const news = productionProps(BILLING, flattened(BILLING, join(dir, "stack")));
+      // The ledger's table lands in a query of its own; each migration's query,
+      // which carries its ledger row, is refused.
+      const failing = cloudflare(DB, BILLING, (sql) =>
+        sql.includes("datetime('now')") ? "refuse" : "run",
+      );
+      const adopted = await adoptedState(failing.fetch, BILLING);
+      expect(Exit.isFailure(await reconcile(failing.fetch, news, adopted))).toBe(true);
+
+      const left = await counted(DB, BILLING, true);
+      record(BILLING, "countsAfterAFailedBuild", left.ledger);
+      expect(left.ledger).toMatchObject({
+        table: "__alchemy_migrations",
+        rows: 0,
+        pending: files.length,
+        skipped: 0,
+        objects: 0,
+      } satisfies Partial<LedgerCounts>);
+      expect(left.judged.refusals).toEqual([]);
+      expect(left.judged.notices).toContain(
+        `billing-db-prod is empty: an empty __alchemy_migrations and no other schema object of its own, so the migrate step builds it from its ${files.length === 1 ? "1 migration" : `${files.length} migrations`}`,
+      );
+      expect((await counted(DB, BILLING)).judged.refusals.join("\n")).toContain(
+        "billing-db-prod's __alchemy_migrations is empty",
+      );
+
+      const api = cloudflare(DB, BILLING);
+      expect(value(await reconcile(api.fetch, news, adopted)).migrationsTable).toBe(
+        "__alchemy_migrations",
+      );
+      const post = await counted(DB, BILLING);
+      expect(post.ledger).toMatchObject({
+        rows: files.length,
+        pending: 0,
+        objects: null,
+      } satisfies Partial<LedgerCounts>);
+      expect(post.judged.refusals).toEqual([]);
+    } finally {
+      await local.dispose();
+    }
+  });
+
+  test("B3: a table and an index of its own are both counted and refused, built by the release or not; no table of its own can take a `_cf_` name; once the table is dropped the database counts none", async () => {
+    const { local, DB } = await fresh("own-objects");
+    try {
+      // `scfg` is what `LIKE '_cf_%'` would pass over.
+      await DB.prepare("CREATE TABLE scfg (id INTEGER PRIMARY KEY, note TEXT)").run();
+      await DB.prepare("CREATE INDEX scfg_note ON scfg (note)").run();
+      // D1 keeps the `_cf_` prefix to itself, so the count's skip of it hides
+      // no table of the database's own.
+      await expect(DB.prepare("CREATE TABLE _cf_probe (id INTEGER)").run()).rejects.toThrow(
+        /not authorized/i,
+      );
+      for (const building of [true, false]) {
+        const held = await counted(DB, BILLING, building);
+        expect(held.ledger).toMatchObject({ table: "none", objects: 2 });
+        expect(held.judged.refusals.join("\n")).toContain(
+          "billing-db-prod has no migration ledger",
+        );
+      }
+      await DB.prepare("DROP TABLE scfg").run();
+      const dropped = await counted(DB, BILLING, true);
+      expect(dropped.ledger).toMatchObject({ table: "none", objects: 0 });
+      expect(dropped.judged.refusals).toEqual([]);
     } finally {
       await local.dispose();
     }
