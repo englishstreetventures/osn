@@ -66,7 +66,11 @@ export interface EnrolmentExportRecord {
   readonly state: EnrollmentState;
   /** When Pulse asked. */
   readonly requestedAt: Date;
-  /** When osn-api confirmed the ask; null until it has. */
+  /**
+   * When osn-api answered a call made 15 minutes or more after the ask, which
+   * settles it; null until then, though an earlier call may already have
+   * delivered the state.
+   */
   readonly sentAt: Date | null;
 }
 

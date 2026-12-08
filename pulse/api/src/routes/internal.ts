@@ -178,8 +178,8 @@ export const createInternalRoutes = (
         },
         {
           body: t.Object({
-            account_id: t.String(),
-            profile_ids: t.Array(t.String(), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
+            account_id: t.String({ minLength: 1 }),
+            profile_ids: t.Array(t.String({ minLength: 1 }), { maxItems: MAX_ACCOUNT_PROFILE_IDS }),
           }),
         },
       )

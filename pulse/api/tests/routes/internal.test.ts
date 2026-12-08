@@ -5,7 +5,12 @@ import { Effect } from "effect";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 
 import { createInternalRoutes, MAX_ACCOUNT_PROFILE_IDS } from "../../src/routes/internal";
-import { createTestLayer, seedCloseFriend, seedEvent } from "../helpers/db";
+import {
+  createCapturingTestLayer,
+  createTestLayer,
+  seedCloseFriend,
+  seedEvent,
+} from "../helpers/db";
 import { appHolds, HOLDS, osnArc } from "../helpers/osn-arc";
 
 /**
@@ -375,6 +380,25 @@ describe("internal routes — ARC-gated account-export", () => {
       },
     ]);
     expect(text).not.toContain("acc_export");
+  });
+
+  it("refuses an empty account id or profile id, before any read", async () => {
+    const { layer, captured } = createCapturingTestLayer();
+    const app = createInternalRoutes(layer, arc.verification);
+
+    for (const body of [
+      { account_id: "", profile_ids: ["usr_export"] },
+      { account_id: "acc_export", profile_ids: [""] },
+    ]) {
+      const res = await post(
+        app,
+        "/internal/account-export",
+        body,
+        `ARC ${await exportToken("account:export")}`,
+      );
+      expect(res.status).toBe(422);
+    }
+    expect(captured).toEqual([]);
   });
 
   it("refuses more profile ids than the erasure route accepts, before any read", async () => {
