@@ -866,7 +866,9 @@ unmounts at once: `osn/auth-ui/tests/helpers/motion.ts` adds one in a
 
 ## A `lazy()` component's first render in a test
 
-A component loaded through Solid's `lazy()` renders once its chunk has loaded.
+A component loaded through Solid's `lazy()` renders once its chunk has loaded,
+and so does one that awaits a plain `import()` before it draws: the invite
+builder's narrow preview awaits its wave module when Preview is pressed.
 In a Vitest run, the first load of that chunk includes Vite transforming every
 file it imports that nothing has imported yet. CI pays that on every run, since
 it starts with no `node_modules/.vitest-cache`. A local run seldom does: Vitest
@@ -874,9 +876,16 @@ it starts with no `node_modules/.vitest-cache`. A local run seldom does: Vitest
 default), so only a changed file is transformed again. On a loaded CI runner the
 transform can outlast the one-second default of `waitFor` and `findBy*`, so the
 first test in the file to render the component fails with the element missing
-(`expected null to be truthy`) and passes on rerun. Later tests in the file find
-the module loaded, so the failure lands on the first one. Run with
-`--no-fsModuleCache` to pay the cold cost locally.
+(`expected null to be truthy`, or `Unable to find role="dialog"` from a
+`findByRole`) and passes on rerun. Later tests in the file find the module
+loaded, so the failure lands on the first one. Run with `--no-fsModuleCache` to
+pay the cold cost locally.
+
+A component that asks for its chunk early does not spare the test. The `cire/host`
+sidebar asks for its phone menu's chunk once its size probe reports, which in
+the unit test is just after the test presses More, so the load still falls
+inside the wait for the sheet. Heavy load can fail a local run too, cache and
+all.
 
 Import the module in a `beforeAll` of the `describe` that renders it:
 
@@ -901,6 +910,19 @@ its Chromium tests. [[browser-tests]] covers that tier. Without the warm-up, a
 run passed.
 
 *Measured 2026-11-05 — in `cire/invites`, a throwaway Vitest config adding a Vite plugin that delays `FaqSection.tsx`'s transform by 1.5 s, then `bunx vitest run --config <it> --no-fsModuleCache tests/designs/gala/InvitePage.test.tsx tests/designs/classic/InvitePage.test.tsx`, 10 runs each way: without the `beforeAll` both failed at 1010–1015 ms with `expected null to be truthy`; with it both passed in 11–39 ms*
+
+In `cire/host`, `ModuleSidebar.test.tsx` and the four browser test files that
+open the phone menu (`ModuleSidebar.keyboard`, `.collapse` and `.contrast`, and
+`tests/styles/readable-gold`) warm `MenuSheet`, `ModuleShell.disclosure` warms
+`SeatingView`, and `InviteBuilder.test.tsx`
+warms `@cire/waves/gilded` for its preview tests. Unwarmed, the first test to
+open the sheet or the preview failed with the error CI showed in every run
+with a 1.5 s transform, and in one run in three to six on a heavily loaded
+machine with the cache on.
+
+*Measured 2026-12-08 — in `cire/host`, a throwaway Vitest config adding a Vite plugin that delays one module's transform by 1.5 s, run with `--no-fsModuleCache`: without the `beforeAll`, `ModuleSidebar.test.tsx`'s first sheet test failed at 1013–1028 ms (`MenuSheet.tsx` delayed, 3 of 3 runs), `InviteBuilder.test.tsx`'s preview test at 1022–1024 ms (`gilded.ts` delayed, 3 of 3) and `ModuleSidebar.keyboard.browser.test.tsx`'s first sheet test at 1213–1230 ms (2 of 2); with it, all passed, the first two in 25–26 ms and 883–904 ms*
+
+*Measured 2026-12-08 — `bun run --cwd cire/host test:run <file>` on a ten-core Mac running 300 `yes` processes, runs of the unwarmed and warmed file taken in turn: for `tests/components/ModuleSidebar.test.tsx`, the unwarmed file failed its first sheet test in 4 of 12 runs, the warmed one in 0 of 12; for `tests/components/InviteBuilder.test.tsx`, the unwarmed file failed its preview test in 1 of 6, the warmed one in 0 of 6. Run 50 times each under the same load, the warmed ModuleSidebar file passed 50 and the warmed InviteBuilder file 50 in a second set; a first set lost 4 runs to Vitest's 5-second test timeout, in 1 to 14 tests each, while other work on the machine slowed those runs to 106–299 s against a median of 75 s*
 
 A test that watches the chunk arrive cannot warm it: the warm-up loads the
 module before the first frame the test measures. Import every chunk the

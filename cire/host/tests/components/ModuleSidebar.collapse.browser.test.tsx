@@ -1,6 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@solidjs/testing-library";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -280,6 +280,15 @@ async function readOut(text: string): Promise<number> {
     (node) => !node.ignored && node.role?.value === "StaticText" && same(node.name?.value, text),
   ).length;
 }
+
+// The phone tests open the sheet, which is `lazy()`. Cold, its chunk (the
+// shared dialog and all it imports) can take longer to load than the
+// one-second wait for the sheet on a loaded runner, so it is loaded here,
+// inside the hook's own budget (wiki/conventions/testing-patterns.md, "A
+// `lazy()` component's first render in a test").
+beforeAll(async () => {
+  await import("../../src/components/MenuSheet");
+});
 
 beforeEach(() => {
   localStorage.removeItem(RAIL_PREFERENCE_KEY);

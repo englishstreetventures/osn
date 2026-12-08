@@ -2,7 +2,7 @@ import Disclosure from "@cire/ui/disclosure";
 import { AUTO_SIZE_CAP, createAutoSize } from "@cire/ui/lib/auto-size";
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal, type JSX, Show } from "solid-js";
-import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
 import "../../src/styles/global.css";
@@ -282,6 +282,14 @@ describe("a disclosure growing inside the panel's auto-sized frame", () => {
 });
 
 describe("Arrange tables in the real module panel", () => {
+  // `ModuleShell` loads `SeatingView` with `lazy()`. Cold, its transform can
+  // outlast `findByText`'s one second, so it is loaded here, inside the hook's
+  // own budget (wiki/conventions/testing-patterns.md, "A `lazy()` component's
+  // first render in a test").
+  beforeAll(async () => {
+    await import("../../src/components/SeatingView");
+  });
+
   for (const viewport of VIEWPORTS) {
     it(`grows with the panel's foot uncut and nothing held after, at ${viewport.name}`, async () => {
       await page.viewport(viewport.width, viewport.height);
