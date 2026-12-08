@@ -16,6 +16,7 @@
  * The keys are placeholders: each portal passes its own, and its own
  * `tests/lib/` holds that it reads and writes those and no others.
  */
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const KEYS = { themeKey: "test.theme", hapticsKey: "test.haptics" };
@@ -79,6 +80,7 @@ describe("haptic", () => {
   it("fires nothing at all when haptics are off", async () => {
     const { haptic, setHapticsEnabled } = await load();
     setHapticsEnabled(false);
+    flush();
     haptic("commit");
     haptic("reject");
     expect(vibrate).not.toHaveBeenCalled();
@@ -126,9 +128,11 @@ describe("haptic", () => {
     haptic("commit");
     expect(vibrate).toHaveBeenCalledTimes(1);
     setHapticsEnabled(false);
+    flush();
     haptic("commit");
     expect(vibrate).toHaveBeenCalledTimes(1);
     setHapticsEnabled(true);
+    flush();
     haptic("commit");
     expect(vibrate).toHaveBeenCalledTimes(2);
   });

@@ -8,7 +8,7 @@ vi.mock("@shared/toast", () => ({
 }));
 
 import { toast } from "@shared/toast";
-import { Suspense } from "solid-js";
+import { Loading } from "solid-js";
 
 import { dayDate } from "../src/dates";
 import { TotpView } from "../src/TotpView";
@@ -293,18 +293,18 @@ describe("TotpView", () => {
     },
   );
 
-  // A read under a host's Suspense boundary would hand the whole boundary to
+  // A read under a host's Loading boundary would hand the whole boundary to
   // the host's fallback; the view shows its own placeholder instead.
-  it("holds its place under a host's Suspense while the status loads", async () => {
+  it("holds its place under a host's Loading while the status loads", async () => {
     totp.status.mockReturnValue(new Promise(() => {}));
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <TotpView
           client={asTotp(totp)}
           stepUpClient={asStepUp(su)}
           runPasskeyCeremony={async () => assertion}
         />
-      </Suspense>
+      </Loading>
     ));
     await waitFor(() => expect(totp.status).toHaveBeenCalled());
     await Promise.resolve();

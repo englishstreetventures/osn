@@ -7,7 +7,9 @@ import { configDefaults, defineConfig } from "vitest/config";
 // default list. The Solid plugin is what makes `solid-js` resolve to its
 // browser build, where effects run; the server build's effects never re-run,
 // and the plugin picks the server build for a project whose environment is
-// "node", so this one runs in happy-dom.
+// "node", so this one runs in happy-dom. The Worker tests under `tests/server/`
+// name node on their first line: happy-dom's `Request` drops the `Upgrade`
+// header a subscribe reads.
 export default defineConfig({
   plugins: [solid()],
   test: {

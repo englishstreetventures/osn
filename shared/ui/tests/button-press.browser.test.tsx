@@ -72,7 +72,7 @@ async function settled(element: Element) {
 const scaleOf = (element: Element) => getComputedStyle(element).scale;
 
 /** Render inside a frame with a test id, so the pointer and the shot can find it. */
-function renderInFrame(children: () => import("solid-js").JSX.Element) {
+function renderInFrame(children: () => import("@solidjs/web").JSX.Element) {
   render(() => (
     <div data-testid="frame" style={{ padding: "16px", display: "inline-block" }}>
       {children()}

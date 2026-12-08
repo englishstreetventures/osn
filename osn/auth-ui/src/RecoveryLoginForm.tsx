@@ -14,17 +14,16 @@ import { labelVariants } from "@shared/ui/ui/label";
 import { Notice } from "@shared/ui/ui/notice";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
+import type { JSX } from "@solidjs/web";
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
-  on,
+  flush,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
-  type JSX,
 } from "solid-js";
 
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
@@ -258,7 +257,14 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
 
   // The emailed link's request, and what the waiting view says about it. The
   // number is memory only — never stored, logged or put in a URL.
-  const [waiting, setWaiting] = createSignal<Waiting | null>(null);
+  const [waiting, setWaitingSignal] = createSignal<Waiting | null>(null);
+  // The same request as last written, which the polls, Resend and cleanup
+  // read: the signal shows a write only once Solid flushes it.
+  let waitingOn: Waiting | null = null;
+  function setWaiting(next: Waiting | null) {
+    waitingOn = next;
+    setWaitingSignal(next);
+  }
   const [pairingCode, setPairingCode] = createSignal<string | undefined>(undefined);
   const [linkStatus, setLinkStatus] = createSignal<CheckEmailStatus>("waiting");
   const [linkError, setLinkError] = createSignal<string | undefined>(undefined);
@@ -318,13 +324,19 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     const current = held();
     if (current !== null) {
       endOnServer(current.session);
-      props.onHoldChange?.(null);
+      // A cleanup may not write reactive state, and the host's handler
+      // usually does, so the host hears a microtask later.
+      const tell = props.onHoldChange;
+      if (tell) queueMicrotask(() => tell(null));
     }
     // However the form goes (Cancel, Escape, a press outside, a drag), an
     // emailed link's wait goes with it, so the next sign-in in this tab never
     // shows someone's address and number again. A reload runs no cleanup, so
-    // its wait still resumes.
-    if (waiting() !== null) leaveWait();
+    // its wait still resumes. The form's own signals go with it unwritten.
+    if (waitingOn !== null) {
+      linkPoll.stop();
+      writeStoredWait(null);
+    }
   });
 
   /**
@@ -335,11 +347,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
    * where the step would not be drawn yet.
    */
   function show(next: View, focusOn?: () => HTMLElement | undefined) {
-    batch(() => {
-      setError(null);
-      setLeaving(false);
-      setView(next);
-    });
+    setError(null);
+    setLeaving(false);
+    setView(next);
+    // Drawn before focus goes into it.
+    flush();
     (focusOn?.() ?? root?.querySelector<HTMLElement>("[data-step-focus]"))?.focus();
   }
 
@@ -358,7 +370,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     props.registrationClient !== undefined &&
     props.runPasskeyRegistration !== undefined;
 
-  onMount(() => {
+  onSettled(() => {
     // A wait this tab began before a reload resumes on the waiting view and
     // polls at once: its number is not kept, and the link may have been
     // confirmed while the tab was gone. Where the session could not be used,
@@ -531,7 +543,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
    * a request this tab no longer waits on is stale.
    */
   async function pollRecovery(): Promise<LinkPollStep> {
-    const request = waiting();
+    const request = waitingOn;
     if (!request) return "stop";
     const answer = await props.client.emailRecoveryStatus({
       requestId: request.requestId,
@@ -542,7 +554,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
       beginRestricted({ session: answer.session, profile: answer.profile }, request.email);
       return "stop";
     }
-    if (waiting() !== request) return "wait";
+    if (waitingOn !== request) return "wait";
     if (answer.status === "pending") {
       if (answer.pairingCode !== undefined) setPairingCode(answer.pairingCode);
       return "wait";
@@ -565,7 +577,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
    * address. A rejection is how the view learns that no new link went.
    */
   async function resendLink() {
-    const request = waiting();
+    const request = waitingOn;
     if (!request) return;
     if (linkStatus() === "expired") {
       backToIdentify();
@@ -725,8 +737,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
     } finally {
       setBusy(false);
       // Focus back to the first box for the next code, once the boxes are no
-      // longer disabled for the check.
-      if (emptied) totpRow?.querySelector<HTMLInputElement>("input")?.focus();
+      // longer disabled for the check: once the write is flushed.
+      if (emptied) {
+        flush();
+        totpRow?.querySelector<HTMLInputElement>("input")?.focus();
+      }
     }
   }
 
@@ -826,7 +841,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   const tie = (field: FieldControlProps) => ({
     id: field.id,
     "aria-describedby": describedBy(field["aria-describedby"], error() && errorId),
-    "aria-invalid": error()?.invalid || undefined,
+    "aria-invalid": error()?.invalid ? ("true" as const) : undefined,
   });
   /**
    * For a row of code boxes: named by the span above it, described by the
@@ -845,14 +860,16 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   /** Asks before a held session is left: the question takes the step's place. */
   function askToLeave() {
     setLeaving(true);
-    // The question's Cancel, where the step's was: the safe choice, which
-    // names the question as its description.
+    // The question is drawn once the write is flushed. Its Cancel, where the
+    // step's was: the safe choice, which names the question as its description.
+    flush();
     root?.querySelector<HTMLElement>(`[aria-describedby~="${leaveQuestionId}"]`)?.focus();
   }
 
   /** "Cancel" on the question: back to the enrolment step, its line kept. */
   function stay() {
     setLeaving(false);
+    flush();
     root?.querySelector<HTMLElement>("[data-step-focus]")?.focus();
   }
 
@@ -899,9 +916,11 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
   // new `held` but changes neither.
   const holding = createMemo(() => held() !== null);
   createEffect(
-    on(holding, (isHeld) => props.onHoldChange?.(isHeld ? { cancel: dismiss() } : null), {
-      defer: true,
-    }),
+    holding,
+    (isHeld) => {
+      props.onHoldChange?.(isHeld ? { cancel: dismiss() } : null);
+    },
+    { defer: true },
   );
   /** One step: Cancel in a dialog, the step's own action, its ways back. */
   const step = (parts: { action?: JSX.Element; links?: JSX.Element; children: JSX.Element }) => (
@@ -1021,7 +1040,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                     <Input
                       autocomplete="username"
                       autocapitalize="none"
-                      spellcheck={false}
+                      spellcheck="false"
                       data-step-focus
                       value={identifier()}
                       onInput={(e) => typed(setIdentifier)(e.currentTarget.value)}
@@ -1039,7 +1058,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       face="code"
                       autocomplete="one-time-code"
                       autocapitalize="none"
-                      spellcheck={false}
+                      spellcheck="false"
                       placeholder="xxxx-xxxx-xxxx-xxxx"
                       value={code()}
                       onInput={(e) => typed(setCode)(e.currentTarget.value)}
@@ -1087,7 +1106,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                       type="email"
                       autocomplete="email"
                       autocapitalize="none"
-                      spellcheck={false}
+                      spellcheck="false"
                       data-step-focus
                       value={email()}
                       onInput={(e) => typed(setEmail)(e.currentTarget.value)}
@@ -1160,7 +1179,7 @@ export function RecoveryLoginForm(props: RecoveryLoginFormProps) {
                   <Input
                     autocomplete="username"
                     autocapitalize="none"
-                    spellcheck={false}
+                    spellcheck="false"
                     data-step-focus
                     value={identifier()}
                     onInput={(e) => typed(setIdentifier)(e.currentTarget.value)}

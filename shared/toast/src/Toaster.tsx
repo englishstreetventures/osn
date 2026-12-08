@@ -76,16 +76,18 @@ export function Toaster(props: ToasterProps) {
    * click and closes on Escape, and a toast that vanishes because the guest
    * tapped the page is not a toast.
    */
-  createEffect(() => {
-    const el = ref;
-    // `showPopover` is missing in jsdom and happy-dom, where nothing is painted
-    // and there is no top layer to enter.
-    if (!el || !props.topLayer || typeof el.showPopover !== "function") return;
-    const wanted = visible().length > 0;
-    const shown = el.matches(":popover-open");
-    if (wanted && !shown) el.showPopover();
-    else if (!wanted && shown) el.hidePopover();
-  });
+  createEffect(
+    () => props.topLayer === true && visible().length > 0,
+    (wanted) => {
+      const el = ref;
+      // `showPopover` is missing in jsdom and happy-dom, where nothing is painted
+      // and there is no top layer to enter.
+      if (!el || !el.hasAttribute("popover") || typeof el.showPopover !== "function") return;
+      const shown = el.matches(":popover-open");
+      if (wanted && !shown) el.showPopover();
+      else if (!wanted && shown) el.hidePopover();
+    },
+  );
 
   return (
     <Portal>

@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 
 import { replyCloseCode } from "../../src/server/close-reply";

@@ -18,7 +18,15 @@ import { Label } from "@shared/ui/ui/label";
 import { Notice } from "@shared/ui/ui/notice";
 import { UsernameInput } from "@shared/ui/ui/username-input";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
-import { createEffect, createSignal, createUniqueId, on, Show, onCleanup, onMount } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  flush,
+  Show,
+  onCleanup,
+  onSettled,
+} from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { CheckEmailView, type CheckEmailStatus } from "./CheckEmailView";
@@ -236,7 +244,14 @@ export function Register(props: RegisterProps) {
   const [resending, setResending] = createSignal(false);
   const [enrolling, setEnrolling] = createSignal(false);
   // The request this tab waits on, and what the waiting view says about it.
-  const [waiting, setWaiting] = createSignal<Waiting | null>(resumed);
+  const [waiting, setWaitingSignal] = createSignal<Waiting | null>(resumed);
+  // The same request as last written, which the polls, Resend and storage
+  // read: the signal shows a write only once Solid flushes it.
+  let waitingOn: Waiting | null = resumed;
+  function setWaiting(next: Waiting | null) {
+    waitingOn = next;
+    setWaitingSignal(next);
+  }
   // The number the waiting view shows: from the begin, or, after a reload,
   // from the first poll. Memory only — never stored, logged or put in a URL.
   const [pairingCode, setPairingCode] = createSignal<string | undefined>(undefined);
@@ -299,11 +314,9 @@ export function Register(props: RegisterProps) {
     const minted = await ask.call(client).catch(() => null);
     if (request === nonceRequest && step() === "details") setVerificationNonce(minted);
   }
-  createEffect(
-    on(step, (current) => {
-      if (current === "details") void loadVerificationNonce();
-    }),
-  );
+  createEffect(step, (current) => {
+    if (current === "details") void loadVerificationNonce();
+  });
 
   // Names all three jobs the address does, so the choice of address is made
   // knowing the second: the address is a way back into an account whose
@@ -416,17 +429,21 @@ export function Register(props: RegisterProps) {
   // What was typed goes into the tab's storage as it is typed, so closing the
   // dialog or reloading keeps it. A date of birth the form would refuse is
   // left out. Once the account is made there is nothing left to keep.
-  createEffect(() => {
-    const current = step();
-    const draftNow = {
-      email: email(),
-      handle: handle(),
-      birthdate: birthdateOk() ? birthdate() : "",
-      displayName: displayName(),
-    };
-    if (current !== "details" && current !== "verify") return;
-    writeDraft(draftNow);
-  });
+  createEffect(
+    () => ({
+      current: step(),
+      draftNow: {
+        email: email(),
+        handle: handle(),
+        birthdate: birthdateOk() ? birthdate() : "",
+        displayName: displayName(),
+      },
+    }),
+    ({ current, draftNow }) => {
+      if (current !== "details" && current !== "verify") return;
+      writeDraft(draftNow);
+    },
+  );
 
   // ---------------------------------------------------------------------------
   // Waiting on the link
@@ -451,7 +468,7 @@ export function Register(props: RegisterProps) {
 
   function schedulePoll(delay: number) {
     stopPolling();
-    if (disposed || !waiting()) return;
+    if (disposed || !waitingOn) return;
     pollTimer = setTimeout(() => {
       pollTimer = undefined;
       void pollNow();
@@ -464,7 +481,7 @@ export function Register(props: RegisterProps) {
   }
 
   async function pollNow() {
-    const request = waiting();
+    const request = waitingOn;
     if (disposed || !request || polling) return;
     stopPolling();
     polling = true;
@@ -491,7 +508,7 @@ export function Register(props: RegisterProps) {
     }
     if (disposed) return;
     // Any other answer about a request this tab no longer waits on is stale.
-    if (waiting() !== request) return;
+    if (waitingOn !== request) return;
     if (answer === null) {
       pollDelay = POLL_MAX_MS;
       schedulePoll(pollDelay);
@@ -515,18 +532,20 @@ export function Register(props: RegisterProps) {
       setHandleTaken(true);
       setStep("details");
       onHandleInput(handle());
+      // The details step is drawn once the writes are flushed.
+      flush();
       handleField?.focus();
     }
   }
 
   function pollOnReturn() {
-    if (!waiting() || linkStatus() === "expired") return;
+    if (!waitingOn || linkStatus() === "expired") return;
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     pollDelay = POLL_FIRST_MS;
     void pollNow();
   }
 
-  onMount(() => {
+  onSettled(() => {
     // An entry left by a request that has expired goes as the view opens.
     readLive();
     // Kept from before: the handle is checked again, since its last answer is
@@ -539,7 +558,7 @@ export function Register(props: RegisterProps) {
     document.addEventListener("visibilitychange", pollOnReturn);
     // A resumed wait polls at once: its number is not kept, and the link may
     // have been confirmed while the tab was gone.
-    if (waiting()) void pollNow();
+    if (waitingOn) void pollNow();
   });
   onCleanup(() => {
     disposed = true;
@@ -618,7 +637,7 @@ export function Register(props: RegisterProps) {
    * a tab opened after this one closes can do that.
    */
   function leaveRequest() {
-    const request = waiting();
+    const request = waitingOn;
     stopPolling();
     setWaiting(null);
     setPairingCode(undefined);
@@ -735,6 +754,8 @@ export function Register(props: RegisterProps) {
       // would drop focus to the page, so it goes to the line saying why.
       const held = document.activeElement === sendButton;
       setSending(false);
+      // The wait and the line are read and drawn once the writes are flushed.
+      flush();
       if (held && sendWait() > 0) detailsErrorLine?.focus();
     }
   }
@@ -764,7 +785,7 @@ export function Register(props: RegisterProps) {
    * rejection is how the view learns that no new link went.
    */
   async function resendLink() {
-    const request = waiting();
+    const request = waitingOn;
     if (!request) return;
     if (linkStatus() === "expired") {
       backToDetails();
@@ -1111,7 +1132,7 @@ export function Register(props: RegisterProps) {
                   onInput={(e) => setEmail(e.currentTarget.value)}
                   onBlur={() => setEmailLeft(true)}
                   aria-describedby={emailMalformed() ? emailErrorId : undefined}
-                  aria-invalid={emailMalformed() || undefined}
+                  aria-invalid={emailMalformed() ? "true" : undefined}
                 />
                 <Show when={emailMalformed()}>
                   <Notice tone="danger" size="inline" alert id={emailErrorId}>
@@ -1125,7 +1146,9 @@ export function Register(props: RegisterProps) {
                     and then sees none. */}
                 <Show when={verificationNonce()} keyed>
                   {(minted) => {
-                    onMount(() => verificationField?.setAttribute("nonce", minted.nonce));
+                    onSettled(() => {
+                      verificationField?.setAttribute("nonce", minted.nonce);
+                    });
                     return (
                       <input
                         ref={verificationField}
@@ -1148,14 +1171,14 @@ export function Register(props: RegisterProps) {
                       {...field}
                       ref={handleField}
                       required
-                      spellcheck={false}
+                      spellcheck="false"
                       value={handle()}
                       onInput={onHandleInput}
                       aria-describedby={describedBy(
                         field["aria-describedby"],
                         handleTaken() && handleTakenId,
                       )}
-                      aria-invalid={handleTaken() || undefined}
+                      aria-invalid={handleTaken() ? "true" : undefined}
                       status={handleStatus()}
                       invalidMessage={HANDLE_TOO_LONG}
                     />
@@ -1191,7 +1214,7 @@ export function Register(props: RegisterProps) {
                         field["aria-describedby"],
                         birthdateLine() !== null && birthdateErrorId,
                       )}
-                      aria-invalid={birthdateLine() !== null || undefined}
+                      aria-invalid={birthdateLine() !== null ? "true" : undefined}
                     />
                     <Show when={birthdateLine()}>
                       {(line) => (

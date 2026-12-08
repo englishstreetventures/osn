@@ -1,11 +1,4 @@
-import {
-  MenuContent,
-  MenuGroup,
-  MenuGroupLabel,
-  MenuItem,
-  MenuPortal,
-  MenuRoot,
-} from "@kobalte/core/menu";
+import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { Separator } from "@kobalte/core/separator";
 import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import {
@@ -14,7 +7,7 @@ import {
   menuRowClass,
   menuSeparatorClass,
 } from "@shared/ui/ui/menu-classes";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { fullDateTime } from "./lib/message-time";
 import type { MessageThreadItem } from "./message-bubble";
@@ -26,11 +19,12 @@ import type { MessageThreadItem } from "./message-bubble";
  * look, so it reads as every other portal menu (host DESIGN.md §7).
  *
  * The thread decides when it opens and where; this module only draws it. It
- * is Kobalte's menu root, controlled by `open` and placed by `getAnchorRect`,
- * from which Kobalte's positioner builds a virtual anchor, so the menu opens at
- * the point the thread hands it — the root `ContextMenu` is built on, without
- * the trigger it adds. Keeping that trigger out is what lets the thread leave a
- * phone's long press and a right-click on selected words to the browser.
+ * is Kobalte's dropdown menu with no trigger, controlled by `open` and placed
+ * by `getAnchorRect`, from which Kobalte's positioner builds a virtual anchor,
+ * so the menu opens at the point the thread hands it — the menu `ContextMenu`
+ * is built on, without the trigger it adds. Keeping that trigger out is what
+ * lets the thread leave a phone's long press and a right-click on selected
+ * words to the browser.
  *
  * Focus goes back to the message when the menu closes from inside it (Escape,
  * "Copy text"), and stays where it went when the reader clicked elsewhere.
@@ -77,11 +71,18 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
   };
 
   return (
-    <MenuRoot
+    <DropdownMenu
       open={props.message !== null}
-      onOpenChange={(open) => {
-        if (open) leftByOutside = false;
-        else props.onClose();
+      onOpenChange={(open: boolean) => {
+        if (open) {
+          leftByOutside = false;
+          return;
+        }
+        // Kobalte hands focus back as a menu closes only when the menu is
+        // modal, so this one does it here, before its panel goes.
+        if (!leftByOutside) props.onReturnFocus();
+        leftByOutside = false;
+        props.onClose();
       }}
       // Not modal: a modal menu sets `pointer-events: none` on the page, and a
       // right-click on another message would then land outside the thread.
@@ -91,42 +92,36 @@ export default function MessageInfoMenu(props: MessageInfoMenuProps): JSX.Elemen
       shift={2}
       getAnchorRect={() => ({ x: props.at.x, y: props.at.y, width: 0, height: 0 })}
     >
-      <MenuPortal>
-        <MenuContent
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
           // Named here: Kobalte names a menu by its trigger, and this one has none.
           aria-label="Message info"
           class={menuPanelClass("accent")}
           onInteractOutside={() => {
             leftByOutside = true;
           }}
-          onCloseAutoFocus={(event: Event) => {
-            // Kobalte would focus its trigger, and there is none.
-            event.preventDefault();
-            if (!leftByOutside) props.onReturnFocus();
-            leftByOutside = false;
-          }}
         >
-          <MenuGroup>
+          <DropdownMenu.Group>
             {/* A block, not Kobalte's default inline span: the date is a line of its
                 own, and an inline label pads only its first line. */}
-            <MenuGroupLabel as="div" class={menuLabelClass("accent", "identity")}>
+            <DropdownMenu.GroupLabel as="div" class={menuLabelClass("accent", "identity")}>
               {who()}
               <span class="base:block base:text-ui-ink">
                 {fullDateTime(props.message?.sentAt ?? Number.NaN)}
               </span>
-            </MenuGroupLabel>
+            </DropdownMenu.GroupLabel>
             <Separator class={menuSeparatorClass("accent")} />
-            <MenuItem class={menuRowClass("accent")} onSelect={copy}>
+            <DropdownMenu.Item class={menuRowClass("accent")} onSelect={copy}>
               {/* The glyph and its words in one span, 8px apart, as the
                   invite builder's menu leads a hidden section's row. */}
               <span class="base:flex base:items-center base:gap-2">
                 <CopyGlyph />
                 Copy text
               </span>
-            </MenuItem>
-          </MenuGroup>
-        </MenuContent>
-      </MenuPortal>
-    </MenuRoot>
+            </DropdownMenu.Item>
+          </DropdownMenu.Group>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
   );
 }

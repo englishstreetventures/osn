@@ -11,7 +11,7 @@
  */
 
 import { render, screen } from "@tools/solid-testing";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -227,6 +227,7 @@ describe("Checkbox, either box", () => {
         expect(input.getAttribute("aria-describedby")).not.toBeNull();
 
         setShown(false);
+        flush();
         expect(document.activeElement).toBe(input);
         expect(input.getAttribute("aria-describedby")).toBeNull();
         expect(outer.children.length).toBe(1);

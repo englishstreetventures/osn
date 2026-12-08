@@ -1,0 +1,12 @@
+---
+"@shared/ui": minor
+"@shared/toast": minor
+"@shared/sortable": minor
+"@shared/realtime": minor
+"@shared/rp-auth": minor
+"@osn/auth-ui": minor
+"@cire/ui": minor
+"@cire/waves": minor
+---
+
+On Solid 2 and Kobalte 2.1, with the same props and markup. `@shared/ui`'s `Dialog` and `Popover` are components rather than Kobalte's namespaces, and they, `DropdownMenu` and their panels keep their exit animations through the new `ui/exit-hold` module. `@shared/rp-auth`'s `session` is an accessor, not a resource: `undefined` until the probe answers, and it never suspends.

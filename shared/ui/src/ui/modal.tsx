@@ -37,16 +37,18 @@
  * @see wiki/decisions/native-dialog-over-kobalte.md
  */
 
+import type { ComponentProps, JSX } from "@solidjs/web";
 import { clsx } from "clsx";
 import {
   createEffect,
+  createMemo,
   createSignal,
+  omit,
   onCleanup,
+  onSettled,
   Show,
-  splitProps,
+  untrack,
   type Accessor,
-  type ComponentProps,
-  type JSX,
 } from "solid-js";
 
 export type ModalProps = Omit<ComponentProps<"dialog">, "open" | "onClose" | "children"> & {
@@ -367,18 +369,14 @@ function injectModalStyle(): void {
 export function heldWhileClosing<T>(
   source: Accessor<T | null | undefined>,
 ): Accessor<T | undefined> {
-  const [held, setHeld] = createSignal<T | undefined>(source() ?? undefined);
-  createEffect(() => {
-    const value = source();
-    // Only ever written forward: a null means "closing", and the point is that
-    // the previous value is still there to render while that happens.
-    if (value != null) setHeld(() => value);
-  });
-  return held;
+  // Only ever moves forward: a null means "closing", and the point is that the
+  // previous value is still there to render while that happens.
+  return createMemo<T | undefined>((prev) => source() ?? prev);
 }
 
 export function Modal(props: ModalProps) {
-  const [own, rest] = splitProps(props, [
+  const rest = omit(
+    props,
     "open",
     "onClose",
     "label",
@@ -389,7 +387,7 @@ export function Modal(props: ModalProps) {
     "surface",
     "class",
     "children",
-  ]);
+  );
 
   let ref: HTMLDialogElement | undefined;
 
@@ -412,26 +410,30 @@ export function Modal(props: ModalProps) {
    * separate from the element's own `.open` because that is DOM state read at
    * effect time rather than something the view can track.
    */
-  const [rendered, setRendered] = createSignal(props.open);
+  // Seeded from `open` as the modal mounts; the effect below moves it after.
+  const [rendered, setRendered] = createSignal(untrack(() => props.open));
 
-  createEffect(() => {
-    const dialog = ref;
-    if (!dialog) return;
+  createEffect(
+    () => props.open,
+    (wanted) => {
+      const dialog = ref;
+      if (!dialog) return;
 
-    // `showModal()` on an already-open dialog throws, and `close()` on a closed
-    // one is a silent no-op that still fires nothing — so both directions are
-    // guarded by the element's own state rather than by tracking our own.
-    if (own.open) {
-      // Reopening cancels any exit still in flight, and clears the attribute so
-      // the entry rules apply to an element that is not still mid-fade.
-      closingToken++;
-      setRendered(true);
-      dialog.removeAttribute("data-closing");
-      if (!dialog.open) open(dialog);
-    } else if (dialog.open) {
-      void closeWhenAnimationsFinish(dialog);
-    }
-  });
+      // `showModal()` on an already-open dialog throws, and `close()` on a closed
+      // one is a silent no-op that still fires nothing — so both directions are
+      // guarded by the element's own state rather than by tracking our props.
+      if (wanted) {
+        // Reopening cancels any exit still in flight, and clears the attribute so
+        // the entry rules apply to an element that is not still mid-fade.
+        closingToken++;
+        setRendered(true);
+        dialog.removeAttribute("data-closing");
+        if (!dialog.open) open(dialog);
+      } else if (dialog.open) {
+        void closeWhenAnimationsFinish(dialog);
+      }
+    },
+  );
 
   /**
    * `showModal()` where the environment has it, the `open` attribute where it
@@ -528,7 +530,7 @@ export function Modal(props: ModalProps) {
     setRendered(false);
   }
 
-  createEffect(() => {
+  onSettled(() => {
     const dialog = ref;
     if (!dialog) return;
 
@@ -545,9 +547,9 @@ export function Modal(props: ModalProps) {
      * This fires for every close: the Escape key, `close()`, and a
      * `<form method="dialog">` submit inside it.
      */
-    const handleClose = () => own.onClose();
+    const handleClose = () => props.onClose();
     dialog.addEventListener("close", handleClose);
-    onCleanup(() => dialog.removeEventListener("close", handleClose));
+    return () => dialog.removeEventListener("close", handleClose);
   });
 
   onCleanup(() => {
@@ -565,14 +567,14 @@ export function Modal(props: ModalProps) {
     // handler is the standard way to build one; the rule reads the tag as
     // non-interactive and cannot see that. Nothing here is keyboard-only
     // functionality hidden behind a mouse event — Escape closes it, from the
-    // platform, and the effect above reports that close like any other.
+    // platform, and the listener above reports that close like any other.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
     <dialog
       ref={ref}
-      aria-label={own.labelledBy ? undefined : own.label}
-      aria-labelledby={own.labelledBy}
+      aria-label={props.labelledBy ? undefined : props.label}
+      aria-labelledby={props.labelledBy}
       onClick={(event) => {
-        if (own.dismissable === false) return;
+        if (props.dismissable === false) return;
         // A click on the backdrop targets the dialog ITSELF — the backdrop is a
         // pseudo-element and cannot be an event target. Comparing against
         // `currentTarget` alone would therefore also close on any click that
@@ -585,7 +587,7 @@ export function Modal(props: ModalProps) {
           event.clientX <= box.right &&
           event.clientY >= box.top &&
           event.clientY <= box.bottom;
-        if (!inside) own.onClose();
+        if (!inside) props.onClose();
       }}
       class={clsx(
         "ui-modal",
@@ -595,8 +597,8 @@ export function Modal(props: ModalProps) {
         // on a modal dialog, and a utility that overrode it would drop the
         // dialog to the top-left corner.
         "base:w-full base:max-w-ui-sm",
-        MODAL_PRESENTATION[own.presentation ?? "centred"],
-        MODAL_SURFACE[own.surface ?? PRESENTATION_SURFACE[own.presentation ?? "centred"]],
+        MODAL_PRESENTATION[props.presentation ?? "centred"],
+        MODAL_SURFACE[props.surface ?? PRESENTATION_SURFACE[props.presentation ?? "centred"]],
         "base:border base:border-ui-hairline",
         "base:text-ui-ink base:shadow-[var(--ui-elev-2)]",
         // Two shapes, never both: see {@link ModalProps.frame}.
@@ -613,14 +615,14 @@ export function Modal(props: ModalProps) {
         // container and has no scroll offset to move. Both axes must be `clip`
         // for that — beside an `auto` axis, `clip` computes to `hidden`
         // (CSS Overflow 3 §3.1) and buys nothing.
-        own.frame
+        props.frame
           ? "base:flex base:flex-col base:overflow-clip base:p-0"
-          : `base:overflow-y-auto ${MODAL_PADDING[own.presentation ?? "centred"]}`,
-        own.class,
+          : `base:overflow-y-auto ${MODAL_PADDING[props.presentation ?? "centred"]}`,
+        props.class,
       )}
       {...rest}
     >
-      <Show when={rendered()}>{own.children}</Show>
+      <Show when={rendered()}>{props.children}</Show>
     </dialog>
   );
 }

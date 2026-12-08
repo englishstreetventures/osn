@@ -1,5 +1,4 @@
-import { Dynamic } from "@solidjs/web";
-import type { JSX } from "solid-js";
+import { dynamic, type JSX } from "@solidjs/web";
 
 /**
  * The small-caps label that leads a section, a card or a group of fields.
@@ -32,7 +31,7 @@ export type EyebrowElement = (typeof EYEBROW_ELEMENTS)[number];
 
 /**
  * `as`, checked at run time as well as by its type, and `p` for anything else.
- * `Dynamic` writes the tag name into the page as it is given, so a value cast
+ * `dynamic` writes the tag name into the page as it is given, so a value cast
  * to `EyebrowElement` from stored data must not reach it unchecked.
  */
 function elementFor(as: EyebrowElement | undefined): EyebrowElement {
@@ -60,13 +59,13 @@ export interface EyebrowProps {
 }
 
 export default function Eyebrow(props: EyebrowProps): JSX.Element {
+  const Element = dynamic(() => elementFor(props.as));
   return (
-    <Dynamic
-      component={elementFor(props.as)}
+    <Element
       id={props.id}
       class={`${eyebrowClass({ tone: props.tone })}${props.class ? ` ${props.class}` : ""}`}
     >
       {props.children}
-    </Dynamic>
+    </Element>
   );
 }

@@ -8,7 +8,7 @@ import {
 } from "@osn/client";
 import { Button, buttonVariants } from "@shared/ui/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 
 import { StepUpDialog, type RunPasskeyCeremony } from "./StepUpDialog";
 
@@ -141,23 +141,26 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
   // osn-api acknowledges every event it holds except an email change still in
   // its hold, which stays on show whatever is acknowledged, and an event the
   // banner never drew may have been acknowledged with the rest. What the list
-  // says afterwards is what stays on screen.
-  const [serverEvents, { mutate }] = createResource(async () => {
-    const res = await props.client.list();
-    return res.events;
-  });
-  const visibleEvents = (): readonly SecurityEventSummary[] => {
-    // `.error` before the value: reading a rejected resource rethrows, and
-    // this component renders inside an application shell.
-    if (serverEvents.error) return [];
-    return serverEvents() ?? [];
-  };
+  // says afterwards is what stays on screen. `undefined` until the first
+  // read answers; a read that fails is kept as `null`, never thrown, since
+  // this component renders inside an application shell.
+  const [serverEvents, setServerEvents] = createSignal<
+    readonly SecurityEventSummary[] | null | undefined
+  >(
+    () =>
+      props.client.list().then(
+        (res) => res.events,
+        () => null,
+      ),
+    { loadingValue: undefined },
+  );
+  const visibleEvents = (): readonly SecurityEventSummary[] => serverEvents() ?? [];
 
   // Reported after the read settles, never during it, so a host stacking its
   // own banners under this one can distinguish "none" from "not yet known".
-  createEffect(() => {
-    if (serverEvents.loading) return;
-    props.onVisibleCountChange?.(visibleEvents().length);
+  createEffect(serverEvents, (events) => {
+    if (events === undefined) return;
+    props.onVisibleCountChange?.(events?.length ?? 0);
   });
 
   const [error, setError] = createSignal<string | null>(null);
@@ -170,7 +173,7 @@ export function SecurityEventsBanner(props: SecurityEventsBannerProps) {
     setError(null);
     try {
       await props.client.acknowledgeAll({ stepUpToken: token.token });
-      mutate((await props.client.list()).events);
+      setServerEvents((await props.client.list()).events);
     } catch (e) {
       // Whichever call failed, what was shown stays, with the reason: which
       // events osn-api still holds is known only from the list.

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { render, cleanup, screen, waitFor } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { vi, describe, it, expect, afterEach } from "vitest";
 
 vi.mock("@osn/client/solid", () => ({
@@ -128,6 +128,7 @@ describe("TurnstileWidget follows a theme that changes while it is shown", () =>
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={onToken} theme={theme()} />);
     await waitFor(() => expect(onToken).toHaveBeenCalledWith("tok"));
     setTheme("light");
+    flush();
     await new Promise((r) => setTimeout(r, 20));
     expect(ts.render).toHaveBeenCalledTimes(1);
     expect(ts.remove).not.toHaveBeenCalled();
@@ -148,6 +149,7 @@ describe("TurnstileWidget follows a theme that changes while it is shown", () =>
     ));
     await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(1));
     setTheme("light");
+    flush();
     await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(2));
     expect(ts.render.mock.calls[1]![1].theme).toBe("light");
     expect(ts.remove).toHaveBeenCalledWith("wid-1");
@@ -171,6 +173,7 @@ describe("TurnstileWidget follows a theme that changes while it is shown", () =>
     ts.remove.mockImplementation(() => container.querySelector("button")?.remove());
     const group = container.querySelector('[role="group"]') as HTMLElement;
     setTheme("light");
+    flush();
     await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(2));
     expect(document.activeElement).toBe(group);
   });
@@ -189,8 +192,10 @@ describe("TurnstileWidget follows a theme that changes while it is shown", () =>
     const [theme, setTheme] = createSignal<"light" | "dark">("dark");
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={() => {}} theme={theme()} />);
     setTheme("light");
+    flush();
     const ts = stubTurnstile();
     for (const script of held) script.dispatchEvent(new Event("load"));
+    flush();
     await waitFor(() => expect(ts.render).toHaveBeenCalled());
     await new Promise((r) => setTimeout(r, 20));
     expect(ts.render).toHaveBeenCalledTimes(1);
@@ -213,10 +218,13 @@ describe("TurnstileWidget: a theme change after a failed load", () => {
     const [theme, setTheme] = createSignal<"light" | "dark">("dark");
     render(() => <TurnstileWidget siteKey="0x4AAAtest" onToken={() => {}} theme={theme()} />);
     held[0]!.dispatchEvent(new Event("error"));
+    flush();
     await screen.findByText(/Couldn't load the verification challenge/);
     setTheme("light");
+    flush();
     const ts = stubTurnstile();
     for (const script of held.slice(1)) script.dispatchEvent(new Event("load"));
+    flush();
     await waitFor(() => expect(ts.render).toHaveBeenCalledTimes(1));
     await waitFor(() =>
       expect(screen.queryByText(/Couldn't load the verification challenge/)).toBeNull(),

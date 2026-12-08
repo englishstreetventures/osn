@@ -1,5 +1,6 @@
 import type { SafeProps } from "@shared/ui/ui/props";
-import { children, createSignal, type JSX, onCleanup, splitProps } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { children, createSignal, onCleanup, omit } from "solid-js";
 
 import { GLASS_CHOICE, GLASS_WORD } from "./lib/glass";
 
@@ -707,17 +708,10 @@ export default function Button<
   V extends ButtonVariant = ButtonVariant,
   S extends ButtonSize = ButtonSize,
 >(props: ButtonProps<V, S>) {
-  const [own, rest] = splitProps(props, [
-    "variant",
-    "size",
-    "class",
-    "onClick",
-    "onKeyDown",
-    "children",
-  ]);
+  const rest = omit(props, "variant", "size", "class", "onClick", "onKeyDown", "children");
   // Solid builds JSX children afresh on every read of the prop, so they are
   // resolved once and read from here: the name below and the content both.
-  const content = children(() => own.children);
+  const content = children(() => props.children);
 
   /**
    * Enter's half of the press ({@link PRESS}). A held Space is `:active`, but
@@ -733,7 +727,8 @@ export default function Button<
    * then goes to another window) and the button leaving the page each let go
    * as well.
    */
-  const [enterHeld, setEnterHeld] = createSignal(false);
+  // Its own state, which the button's cleanup also lets go of.
+  const [enterHeld, setEnterHeld] = createSignal(false, { ownedWrite: true });
   let letGo: (() => void) | undefined;
   onCleanup(() => letGo?.());
 
@@ -766,7 +761,7 @@ export default function Button<
    * true; leaving it to every caller makes the styling a promise the component
    * does not keep.
    */
-  const inert = () => props["aria-disabled"] === true || props["aria-disabled"] === "true";
+  const inert = () => props["aria-disabled"] === "true";
 
   return (
     // `type` sits before the spread so a caller can still pass `type="submit"`.
@@ -777,11 +772,13 @@ export default function Button<
       // A `glass` word's held width is generated content, which some name
       // computations read; the word alone names it. A caller's own name wins.
       aria-label={
-        own.variant === "glass" && typeof content() === "string" ? (content() as string) : undefined
+        props.variant === "glass" && typeof content() === "string"
+          ? (content() as string)
+          : undefined
       }
       {...rest}
-      class={`${buttonClass({ variant: own.variant, size: own.size })}${
-        own.class ? ` ${own.class}` : ""
+      class={`${buttonClass({ variant: props.variant, size: props.size })}${
+        props.class ? ` ${props.class}` : ""
       }`}
       onClick={(event) => {
         if (inert()) {
@@ -790,20 +787,20 @@ export default function Button<
           event.preventDefault();
           return;
         }
-        const handler = own.onClick;
+        const handler = props.onClick;
         if (typeof handler === "function") handler(event);
         // Solid's bound form: `onClick={[fn, data]}`.
         else if (Array.isArray(handler)) handler[0](handler[1], event);
       }}
       onKeyDown={(event) => {
-        const handler = own.onKeyDown;
+        const handler = props.onKeyDown;
         if (typeof handler === "function") handler(event);
         else if (Array.isArray(handler)) handler[0](handler[1], event);
         if (event.key === "Enter" && !event.defaultPrevented) holdEnter(event.currentTarget);
       }}
       data-enter-press={enterHeld() ? "" : undefined}
     >
-      {own.variant === "glass" ? glassContent(content()) : content()}
+      {props.variant === "glass" ? glassContent(content()) : content()}
     </button>
   );
 }

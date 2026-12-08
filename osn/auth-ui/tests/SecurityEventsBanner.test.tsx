@@ -6,6 +6,7 @@ import {
   type StepUpClient,
 } from "@osn/client";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { SecurityEventsBanner } from "../src/SecurityEventsBanner";
@@ -256,6 +257,7 @@ describe("SecurityEventsBanner", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     await waitFor(() =>
       expect(stub.acknowledgeAll).toHaveBeenCalledWith({
@@ -295,6 +297,7 @@ describe("SecurityEventsBanner", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     await waitFor(() => expect(stub.list).toHaveBeenCalledTimes(2));
     await waitFor(() =>
@@ -333,6 +336,7 @@ describe("SecurityEventsBanner", () => {
       fireEvent.click(await screen.findByRole("button", { name: /Email me a link/i }));
       await screen.findByRole("heading", { name: "Check your email" });
       window.dispatchEvent(new Event("focus"));
+      flush();
 
       await waitFor(() => expect(stub.list).toHaveBeenCalledTimes(2));
       const alert = await screen.findByRole("alert");
@@ -367,6 +371,7 @@ describe("SecurityEventsBanner", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Email me a link/i }));
     await screen.findByRole("heading", { name: "Check your email" });
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     await waitFor(() =>
       expect(screen.queryByText(/your Musubi recovery codes were regenerated/i)).toBeNull(),
@@ -393,6 +398,7 @@ describe("SecurityEventsBanner", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(SERVER);
@@ -493,6 +499,7 @@ describe("SecurityEventsBanner", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     await waitFor(() => expect(counts).toEqual([1, 0]));
   });

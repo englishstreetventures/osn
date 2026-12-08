@@ -1,4 +1,4 @@
-import type { ComponentProps, JSX } from "solid-js";
+import type { ComponentProps, JSX } from "@solidjs/web";
 
 /**
  * Element props, minus the three that write over `children`.
@@ -18,3 +18,14 @@ export type SafeProps<E extends keyof JSX.IntrinsicElements> = Omit<
   ComponentProps<E>,
   "innerHTML" | "innerText" | "textContent"
 >;
+
+/**
+ * Element props for a wrapper that spreads them onto a part Kobalte draws.
+ * Solid's JSX lets `id` and `style` be `false`, which drops the attribute;
+ * Kobalte's parts type both without it, so the wrapper takes them as Kobalte
+ * does.
+ */
+export type PartProps<P> = Omit<P, "id" | "style"> & {
+  id?: string;
+  style?: JSX.CSSProperties | string;
+};

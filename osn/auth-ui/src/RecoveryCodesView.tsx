@@ -13,7 +13,7 @@ import { CopyGlyph } from "@shared/ui/ui/copy-glyph";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
 import { Skeleton } from "@shared/ui/ui/skeleton";
-import { createEffect, createSignal, createUniqueId, For, on, onCleanup, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { createCopy } from "./clipboard";
@@ -236,33 +236,36 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
   // what another told the host.
   let reported = false;
   createEffect(
-    on(
-      unsaved,
-      (now) => {
-        if (now === reported) return;
-        reported = now;
-        props.onUnsavedChange?.(now ? unsavedCodes : null);
-      },
-      { defer: true },
-    ),
+    unsaved,
+    (now) => {
+      if (now === reported) return;
+      reported = now;
+      props.onUnsavedChange?.(now ? unsavedCodes : null);
+    },
+    { defer: true },
   );
 
   // Listened for only while codes are unsaved: a page holding a
   // `beforeunload` listener can be kept out of the back/forward cache.
-  createEffect(
-    on(unsaved, (now) => {
-      if (typeof window === "undefined") return;
-      if (now) window.addEventListener("beforeunload", handleBeforeUnload);
-      else window.removeEventListener("beforeunload", handleBeforeUnload);
-    }),
-  );
+  createEffect(unsaved, (now) => {
+    if (typeof window === "undefined") return;
+    if (now) window.addEventListener("beforeunload", handleBeforeUnload);
+    else window.removeEventListener("beforeunload", handleBeforeUnload);
+  });
 
   onCleanup(() => {
     disposed = true;
-    answer(false);
+    // An open question is answered "stay"; the sheet goes with the view, so
+    // its signal is left unwritten.
+    const settle = settleAsk;
+    settleAsk = null;
+    settle?.(false);
     // Leave was chosen: the move it lets run goes ahead.
     leaving?.();
-    if (reported) props.onUnsavedChange?.(null);
+    // A cleanup may not write reactive state, and the host's handler usually
+    // does, so the host hears a microtask later.
+    const tell = props.onUnsavedChange;
+    if (reported && tell) queueMicrotask(() => tell(null));
     if (typeof window === "undefined") return;
     window.removeEventListener("beforeunload", handleBeforeUnload);
   });
@@ -310,6 +313,8 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
       await status.settled();
     } finally {
       setChecking(false);
+      // `locked()` below reads the write.
+      flush();
     }
     if (locked()) return;
     // Rotation is destructive — the existing set is revoked the moment the new
@@ -409,7 +414,7 @@ export function RecoveryCodesView(props: RecoveryCodesViewProps) {
                 panel would otherwise show a blank gap above a disabled
                 button — indistinguishable from a broken one. Reserve the
                 line's height so nothing shifts when the count lands. */}
-            <div aria-busy={firstLoad() || undefined} class="flex flex-col gap-3">
+            <div aria-busy={firstLoad() ? "true" : undefined} class="flex flex-col gap-3">
               <Show
                 when={!firstLoad()}
                 fallback={<Skeleton standsFor="line" width={56} height={5} />}

@@ -1,5 +1,6 @@
+import type { ComponentProps } from "@solidjs/web";
 import { clsx } from "clsx";
-import { splitProps, type Component, type ComponentProps } from "solid-js";
+import { type Component, omit } from "solid-js";
 
 /**
  * A picture of a person, with initials behind it.
@@ -16,13 +17,13 @@ type AvatarProps = ComponentProps<"span"> & {
 };
 
 const Avatar: Component<AvatarProps> = (props) => {
-  const [local, others] = splitProps(props, ["class", "ring"]);
+  const others = omit(props, "class", "ring");
   return (
     <span
       class={clsx(
         "base:relative base:flex base:shrink-0 base:overflow-hidden base:rounded-ui-pill",
-        local.ring === "surface" && "base:border-2 base:border-ui-surface",
-        local.class,
+        props.ring === "surface" && "base:border-2 base:border-ui-surface",
+        props.class,
       )}
       {...others}
     />
@@ -30,11 +31,11 @@ const Avatar: Component<AvatarProps> = (props) => {
 };
 
 const AvatarImage: Component<ComponentProps<"img">> = (props) => {
-  const [local, others] = splitProps(props, ["class", "alt"]);
+  const others = omit(props, "class", "alt");
   return (
     <img
-      class={clsx("base:aspect-square base:h-full base:w-full base:object-cover", local.class)}
-      alt={local.alt ?? ""}
+      class={clsx("base:aspect-square base:h-full base:w-full base:object-cover", props.class)}
+      alt={props.alt ?? ""}
       {...others}
     />
   );
@@ -67,13 +68,13 @@ const avatarFallbackText = {
 } as const;
 
 const AvatarFallback: Component<AvatarFallbackProps> = (props) => {
-  const [local, others] = splitProps(props, ["class", "size"]);
+  const others = omit(props, "class", "size");
   return (
     <span
       class={clsx(
         "base:bg-ui-surface-sunk base:text-ui-ink-secondary base:flex base:h-full base:w-full base:items-center base:justify-center base:font-semibold",
-        avatarFallbackText[local.size ?? "sm"],
-        local.class,
+        avatarFallbackText[props.size ?? "sm"],
+        props.class,
       )}
       {...others}
     />

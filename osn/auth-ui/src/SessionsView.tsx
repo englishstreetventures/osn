@@ -3,7 +3,7 @@ import { Button } from "@shared/ui/ui/button";
 import { Chip } from "@shared/ui/ui/chip";
 import { Dialog, DialogContent, DialogDescription } from "@shared/ui/ui/dialog";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, Index, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
 import { daysAgoAt } from "./dates";
@@ -207,10 +207,10 @@ export function SessionsView(props: SessionsViewProps) {
       {/* The list's place: a row's placeholder for each row the list last
           landed, one when none is known (this device is always on it), until
           the read lands; the failure; or the list. */}
-      <div aria-busy={sessions.state() === "pending" || undefined}>
+      <div aria-busy={sessions.state() === "pending" ? "true" : undefined}>
         <Show when={sessions.state() === "pending"}>
           <div class="flex flex-col gap-2">
-            <Index each={Array.from({ length: Math.max(1, sessions.rows?.() ?? 1) })}>
+            <For each={Array.from({ length: Math.max(1, sessions.rows?.() ?? 1) })} keyed={false}>
               {/* This device's rows end in a tag: as the host last saw them,
                   else the first, since this device is on every list. */}
               {(_, i) => (
@@ -218,7 +218,7 @@ export function SessionsView(props: SessionsViewProps) {
                   tagged={placeholderKinds()?.[i] === "current" || (!placeholderKinds() && i === 0)}
                 />
               )}
-            </Index>
+            </For>
           </div>
         </Show>
         <Show when={sessions.failure()}>

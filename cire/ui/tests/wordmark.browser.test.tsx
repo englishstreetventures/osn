@@ -7,15 +7,15 @@
  * and a ring that runs into the divider beside it in the bars' `gap-2` row.
  */
 
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
 import Wordmark, { WordmarkPlaceholder } from "../src/wordmark";
-import { composite, inkRatio, painted } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite, inkRatio, painted } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render } from "@tools/solid-testing";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, flush, For, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createSortableList } from "../src/list";
@@ -126,6 +126,7 @@ describe("screen-reader move controls", () => {
     // button, so these are the only working path for those users.
     const { ids } = setup();
     (document.querySelector('[data-down="Ceremony"]') as HTMLButtonElement).click();
+    flush();
     expect(ids()).toEqual(["Reception", "Ceremony", "Brunch"]);
   });
 
@@ -187,6 +188,7 @@ describe("announcements", () => {
     fireEvent.keyDown(grip("Ceremony"), { key: "ArrowDown" });
     expect(list().announcement()).not.toBe("");
     list().clearAnnouncement();
+    flush();
     expect(list().announcement()).toBe("");
   });
 

@@ -1,4 +1,5 @@
-import { onCleanup, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { onCleanup } from "solid-js";
 
 // Handing an outcome over once a closing sheet has left. A host that acts on
 // the outcome may remove the sheet (or the page under it), and doing that

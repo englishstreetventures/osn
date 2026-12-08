@@ -1,17 +1,18 @@
 import {
   createContext,
   createMemo,
-  createSelector,
   createSignal,
+  createStore,
+  flush,
   onCleanup,
+  reconcile,
+  useContext,
   type Accessor,
   type ParentProps,
-  useContext,
-  createStore,
-  reconcile,
 } from "solid-js";
 
 import { closestCenter, pointerWithin } from "./collision";
+import { createSelected } from "./selected";
 import type { DragEvent, DragTarget, Id, MeasuredTarget, Transform } from "./types";
 
 /**
@@ -91,8 +92,9 @@ interface Registry {
   startDrag: (id: Id, event: PointerEvent) => void;
 }
 
-const DragDropContext = createContext<[DragState, Registry]>();
+const DragDropContext = createContext<[DragState, Registry] | null>(null);
 
+/** The drag state and registry of the `DragDropProvider` above, or `null` with none. */
 export function useDragDropContext() {
   return useContext(DragDropContext);
 }
@@ -137,10 +139,10 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
   }>({ draggable: null, droppable: null });
   const draggedId = createMemo(() => active().draggable?.id ?? null);
   const dragging = createMemo(() => draggedId() !== null);
-  const isDragged = createSelector<Id | null, Id>(draggedId);
+  const isDragged = createSelected(draggedId);
   const [transform, setTransform] = createSignal<Transform | null>(null);
   const [overZone, setOverZone] = createSignal<Id | null>(null);
-  const isOver = createSelector<Id | null, Id>(overZone);
+  const isOver = createSelected(overZone);
   // A store rather than a Map signal: reading `displaced[key]` tracks that one
   // key, so a slot change wakes only the rows whose shift changed, not every row.
   const [displaced, setDisplaced] = createStore<Record<string, number>>({});
@@ -226,13 +228,17 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
 
   const displacement = (id: Id) => displaced[String(id)] ?? 0;
 
-  /** Tears down whatever gesture is live. Set by `startDrag`, cleared by it. */
+  /**
+   * Takes down the live gesture's listeners and pointer capture. Set by
+   * `startDrag`, cleared by it.
+   */
   let endGesture: (() => void) | null = null;
 
   // A gesture that is still live when the provider unmounts would otherwise
   // leave three document listeners behind, firing into a disposed scope — and
   // the next `pointerup` anywhere would call the consumer's `onDragEnd` with
-  // stale indices, committing a reorder nobody made.
+  // stale indices, committing a reorder nobody made. The drag's state goes
+  // with the provider, so only the listeners need taking down.
   onCleanup(() => endGesture?.());
 
   /** The row easing into its slot after a drop, if one is. */
@@ -245,7 +251,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
    * caught mid-settle keeps it while it is held.
    */
   const [settlingId, setSettlingId] = createSignal<Id | null>(null);
-  const isSettling = createSelector<Id | null, Id>(settlingId);
+  const isSettling = createSelected(settlingId);
 
   /**
    * Ease a let-go row from where it was released into the slot it has now.
@@ -378,13 +384,17 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
         : { x: 0, y: 0 };
     let pointer = origin;
 
-    const reset = () => {
+    const detach = () => {
       document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerup", onUp);
       document.removeEventListener("pointercancel", onCancel);
       window.removeEventListener("scroll", onScroll);
       captureTarget.releasePointerCapture?.(pointerId);
       endGesture = null;
+    };
+
+    const reset = () => {
+      detach();
       setTransform(null);
       setDisplaced(reconcile({}));
       setOverZone(null);
@@ -456,6 +466,10 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
      *  is registered for it after the drop. */
     const land = (from: DOMRect | null) => {
       if (!from) return;
+      // The drop's writes show once flushed: the cleared drag and the
+      // consumer's reorder put the row in its new slot, with no offset of its
+      // own, before it is measured there.
+      flush();
       const node = items.get(id)?.node;
       if (node?.isConnected) settle(node, from);
       else setSettlingId(null);
@@ -484,7 +498,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
       land(from);
     };
 
-    endGesture = reset;
+    endGesture = detach;
     document.addEventListener("pointermove", onMove);
     document.addEventListener("pointerup", onUp);
     document.addEventListener("pointercancel", onCancel);
@@ -492,7 +506,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
   }
 
   return (
-    <DragDropContext.Provider
+    <DragDropContext
       value={[
         { active, dragging, isDragged, isSettling, transform, displacement, isOver },
         {
@@ -507,7 +521,7 @@ export function DragDropProvider(props: ParentProps<DragDropProviderProps>) {
       ]}
     >
       {props.children}
-    </DragDropContext.Provider>
+    </DragDropContext>
   );
 }
 

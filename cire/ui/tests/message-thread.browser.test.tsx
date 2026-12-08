@@ -15,8 +15,9 @@
  * alone, and that ring drawn whole once the button has arrived.
  */
 
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal, Suspense, type JSX } from "solid-js";
+import { createSignal, Loading } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -328,9 +329,9 @@ describe("MessageThread under a pointer and a finger", () => {
       return <p>Panel loading</p>;
     }
     render(() => (
-      <Suspense fallback={<PanelLoading />}>
+      <Loading fallback={<PanelLoading />}>
         <MessageThread messages={THREAD} emptyHint="Hint" />
-      </Suspense>
+      </Loading>
     ));
     const mine = row("It is. I'll send a quote today.");
     await primeMenu(mine);

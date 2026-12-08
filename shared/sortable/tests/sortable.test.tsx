@@ -451,22 +451,36 @@ describe("row computations wake only when their own value changes", () => {
     function CountingRow(rowProps: { id: string }) {
       const sortable = createSortable(rowProps.id);
       const [state] = useDragDropContext()!;
-      createEffect(() => {
-        state.dragging();
-        bump(`dragging:${rowProps.id}`);
-      });
-      createEffect(() => {
-        sortable.isActiveDraggable();
-        bump(`active:${rowProps.id}`);
-      });
-      createEffect(() => {
-        sortable.transform();
-        bump(`transform:${rowProps.id}`);
-      });
-      createEffect(() => {
-        state.displacement(rowProps.id);
-        bump(`displacement:${rowProps.id}`);
-      });
+      // Counted as each effect's tracked half runs, which is each time what it
+      // reads wakes it, whether or not the value it returns changed.
+      createEffect(
+        () => {
+          state.dragging();
+          bump(`dragging:${rowProps.id}`);
+        },
+        () => {},
+      );
+      createEffect(
+        () => {
+          sortable.isActiveDraggable();
+          bump(`active:${rowProps.id}`);
+        },
+        () => {},
+      );
+      createEffect(
+        () => {
+          sortable.transform();
+          bump(`transform:${rowProps.id}`);
+        },
+        () => {},
+      );
+      createEffect(
+        () => {
+          state.displacement(rowProps.id);
+          bump(`displacement:${rowProps.id}`);
+        },
+        () => {},
+      );
       return (
         <li data-row ref={sortable.ref} style={maybeTransformStyle(sortable.transform())}>
           <button {...sortable.dragActivators} data-grip={rowProps.id}>

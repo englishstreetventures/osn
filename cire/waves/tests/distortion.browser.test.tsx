@@ -13,8 +13,8 @@
  * rather than upstream's four.
  */
 
-import { render } from "@solidjs/web";
-import { createSignal, type JSX } from "solid-js";
+import { render, type JSX } from "@solidjs/web";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands } from "vitest/browser";
 
@@ -159,6 +159,7 @@ describe("DistortionWave", () => {
     }));
 
     setRevealed(true);
+    flush();
     modes.push(wave.handle.controller?.debug.mode);
     await vi.waitFor(() => expect(calls).toEqual([true]), { timeout: 3000 });
     expect(modes).toEqual(["fade"]);
@@ -182,7 +183,10 @@ describe("DistortionWave", () => {
       onFinish: (r: boolean) => calls.push(r),
     }));
 
-    expect(() => setRevealed(true)).not.toThrow();
+    expect(() => {
+      setRevealed(true);
+      flush();
+    }).not.toThrow();
     expect(wave.handle.controller?.debug.mode).toBe("fade");
     await vi.waitFor(() => expect(calls).toEqual([true]), { timeout: 3000 });
     expect(wave.layer("revealed").inert).toBe(false);
@@ -206,7 +210,10 @@ describe("DistortionWave", () => {
     }));
     expect(wave.layer("content").inert).toBe(true);
 
-    expect(() => setRevealed(false)).not.toThrow();
+    expect(() => {
+      setRevealed(false);
+      flush();
+    }).not.toThrow();
     expect(wave.handle.controller?.debug.mode).toBe("fade");
     await vi.waitFor(() => expect(calls).toEqual([false]), { timeout: 3000 });
     expect(wave.layer("content").inert).toBe(false);

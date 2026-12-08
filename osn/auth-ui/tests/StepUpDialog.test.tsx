@@ -2,7 +2,7 @@
 import type { StepUpClient, StepUpPurpose, StepUpToken, TotpClient } from "@osn/client";
 import type { AuthenticationResponseJSON } from "@simplewebauthn/browser";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
-import { createSignal, onMount, Show, Suspense } from "solid-js";
+import { createSignal, flush as flushSync, Loading, onSettled, Show } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, onTestFinished, vi } from "vitest";
 
 import { StepUpDialog, type StepUpDialogProps } from "../src/StepUpDialog";
@@ -117,7 +117,18 @@ const enrolled = (): TotpClient =>
  * wrong reason.
  */
 function buttonsIn(title: string) {
-  const sheet = () => within(screen.getByRole("dialog", { name: title, hidden: true }));
+  // Two modal sheets open at once each hide the other, and an `aria-hidden`
+  // dialog has no accessible name, so each is found by its title's text.
+  const sheet = () => {
+    const found = screen
+      .getAllByRole("dialog", { hidden: true })
+      .find(
+        (d) =>
+          document.getElementById(d.getAttribute("aria-labelledby") ?? "")?.textContent === title,
+      );
+    if (!found) throw new Error(`No sheet titled ${title}`);
+    return within(found);
+  };
   return {
     get: (name: RegExp) => sheet().getByRole("button", { name, hidden: true }),
     query: (name: RegExp) => sheet().queryByRole("button", { name, hidden: true }),
@@ -166,6 +177,7 @@ describe("StepUpDialog", () => {
 
     // Coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     await waitFor(() => expect(onToken).toHaveBeenCalledWith({ token: "eyJlink", expiresIn: 300 }));
     expect(stub.emailStatus).toHaveBeenCalledWith({
       requestId: LINK_REQUEST.requestId,
@@ -552,12 +564,12 @@ describe("StepUpDialog — authenticator app factor", () => {
     expect(screen.queryByRole("button", { name: TOTP_BUTTON })).toBeNull();
   });
 
-  // A read under a host's Suspense boundary would hand the whole boundary to
+  // A read under a host's Loading boundary would hand the whole boundary to
   // the host's fallback, step-up and all, until the status lands.
-  it("holds its place under a host's Suspense while the status loads", async () => {
+  it("holds its place under a host's Loading while the status loads", async () => {
     const status = vi.fn().mockReturnValue(new Promise(() => {}));
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <StepUpDialog
           reason="To add a passkey, confirm it's you."
           client={asClient(stub)}
@@ -567,7 +579,7 @@ describe("StepUpDialog — authenticator app factor", () => {
           totpClient={asTotp({ status })}
           purpose="recovery_generate"
         />
-      </Suspense>
+      </Loading>
     ));
     await waitFor(() => expect(status).toHaveBeenCalled());
     await Promise.resolve();
@@ -928,6 +940,7 @@ describe("StepUpDialog — the sheet", () => {
     const onCancel = vi.fn();
     await openEmailWait({ onToken, onCancel });
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     await waitFor(() => expect(stub.emailStatus).toHaveBeenCalledTimes(1));
     pressEscape();
     await flush();
@@ -945,6 +958,7 @@ describe("StepUpDialog — the sheet", () => {
     const onToken = vi.fn();
     await openEmailWait({ onToken });
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     await waitFor(() => expect(stub.emailStatus).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
     // Focus goes to the factor just left, so the next choice is beside it.
@@ -954,6 +968,7 @@ describe("StepUpDialog — the sheet", () => {
     await flush();
     // Coming back to the tab would poll at once if the wait still ran.
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     await flush();
     expect(onToken).not.toHaveBeenCalled();
     expect(stub.emailStatus).toHaveBeenCalledTimes(1);
@@ -971,6 +986,7 @@ describe("StepUpDialog — the sheet", () => {
       await openEmailWait();
       // Past the 120-second wait, Resend unlocks.
       vi.advanceTimersByTime(121_000);
+      flushSync();
       fireEvent.click(await screen.findByRole("button", { name: "Resend link" }));
       await waitFor(() => expect(stub.emailResend).toHaveBeenCalledTimes(1));
       fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
@@ -995,6 +1011,7 @@ describe("StepUpDialog — the sheet", () => {
       stub.emailResend.mockReturnValueOnce(failing.promise);
       await openEmailWait();
       vi.advanceTimersByTime(121_000);
+      flushSync();
       fireEvent.click(await screen.findByRole("button", { name: "Resend link" }));
       await waitFor(() => expect(stub.emailResend).toHaveBeenCalledTimes(1));
       fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
@@ -1026,6 +1043,7 @@ describe("StepUpDialog — the sheet", () => {
     async function pressResend() {
       await openEmailWait();
       vi.advanceTimersByTime(121_000);
+      flushSync();
       fireEvent.click(await screen.findByRole("button", { name: "Resend link" }));
       await waitFor(() => expect(stub.emailResend).toHaveBeenCalledTimes(1));
     }
@@ -1084,9 +1102,11 @@ describe("StepUpDialog — the sheet", () => {
       .mockReturnValue(new Promise(() => {}));
     await openEmailWait();
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     fireEvent.click(await screen.findByRole("button", { name: "Send a new link" }));
     expect(await screen.findByText("83")).toBeTruthy();
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     await waitFor(() =>
       expect(stub.emailStatus).toHaveBeenLastCalledWith({
         requestId: LINK_REQUEST_2.requestId,
@@ -1114,6 +1134,7 @@ describe("StepUpDialog — the sheet", () => {
       fireEvent.click(screen.getByRole("button", { name: "Email me a link" }));
       await vi.advanceTimersByTimeAsync(10);
       window.dispatchEvent(new Event("focus"));
+      flushSync();
       await vi.advanceTimersByTimeAsync(10);
       expect(stub.emailStatus).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
@@ -1160,6 +1181,7 @@ describe("StepUpDialog — the sheet", () => {
     const onToken = vi.fn();
     await openEmailWait({ onToken });
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     fireEvent.click(await screen.findByRole("button", { name: "Send a new link" }));
     await waitFor(() => expect(stub.emailBegin).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
@@ -1167,6 +1189,7 @@ describe("StepUpDialog — the sheet", () => {
     begun.settle(LINK_REQUEST_2);
     await flush();
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     await flush();
     expect(stub.emailStatus).toHaveBeenCalledTimes(1);
     expect(onToken).not.toHaveBeenCalled();
@@ -1186,6 +1209,7 @@ describe("StepUpDialog — the sheet", () => {
       .mockReturnValue(new Promise(() => {}));
     await openEmailWait();
     window.dispatchEvent(new Event("focus"));
+    flushSync();
     fireEvent.click(await screen.findByRole("button", { name: "Send a new link" }));
     await waitFor(() => expect(stub.emailBegin).toHaveBeenCalledTimes(2));
     fireEvent.click(screen.getByRole("button", { name: "Use another method" }));
@@ -1272,7 +1296,9 @@ describe("StepUpDialog — the sheet", () => {
     stub.passkeyComplete.mockResolvedValue({ token: "eyJpk", expiresIn: 300 });
     function NextStep() {
       let field: HTMLInputElement | undefined;
-      onMount(() => field?.focus());
+      onSettled(() => {
+        field?.focus();
+      });
       return <input ref={field} aria-label="Next step" />;
     }
     function Host() {
@@ -1306,10 +1332,11 @@ describe("StepUpDialog — the sheet", () => {
     open.focus();
     fireEvent.click(open);
     fireEvent.click(await screen.findByRole("button", { name: "Use passkey" }));
-    const field = await screen.findByRole("textbox", { name: "Next step" });
-    // The hand-back can wait on the exit's fallback timer; run it and anything after.
+    // The hand-back can wait on the exit's fallback timer, and Kobalte lets
+    // the closed panel go on a timer of its own; run them and anything after.
     await flushMicrotasks();
     await vi.advanceTimersByTimeAsync(1_000);
+    const field = screen.getByRole("textbox", { name: "Next step" });
     expect(document.activeElement).toBe(field);
   });
 

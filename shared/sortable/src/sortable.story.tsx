@@ -50,14 +50,16 @@ function Row(props: {
     <li
       ref={sortable.ref}
       style={maybeTransformStyle(sortable.transform())}
-      class="border-border bg-card flex items-center gap-3 rounded-lg border p-3"
-      classList={{
-        "shadow-lg ring-primary/40 z-10 ring-2": sortable.isActiveDraggable(),
-        // Animate the OTHER rows shifting aside, never the dragged one — that
-        // must track the pointer without easing. Only while a drag is live, so
-        // the post-drop settle isn't double-animated.
-        "transition-transform": props.active() && !sortable.isActiveDraggable(),
-      }}
+      class={[
+        "border-border bg-card flex items-center gap-3 rounded-lg border p-3",
+        {
+          "ring-primary/40 z-10 shadow-lg ring-2": sortable.isActiveDraggable(),
+          // Animate the OTHER rows shifting aside, never the dragged one — that
+          // must track the pointer without easing. Only while a drag is live, so
+          // the post-drop settle isn't double-animated.
+          "transition-transform": props.active() && !sortable.isActiveDraggable(),
+        },
+      ]}
     >
       <button
         {...sortable.dragActivators}
@@ -205,8 +207,10 @@ function Chip(props: { id: string }) {
     <li
       ref={item.ref}
       style={maybeTransformStyle(item.transform())}
-      classList={{ "relative z-30 shadow-lg": item.isActiveDraggable() }}
-      class="border-border bg-card flex items-center gap-2 rounded-md border px-2 py-1 text-sm"
+      class={[
+        "border-border bg-card flex items-center gap-2 rounded-md border px-2 py-1 text-sm",
+        { "relative z-30 shadow-lg": item.isActiveDraggable() },
+      ]}
     >
       <button
         type="button"
@@ -226,8 +230,10 @@ function Place(props: { id: string; guests: string[] }) {
   return (
     <section
       ref={zone.ref}
-      class="border-border min-h-24 w-56 rounded-lg border p-3"
-      classList={{ "border-primary ring-primary/40 ring-2": zone.isOver() }}
+      class={[
+        "border-border min-h-24 w-56 rounded-lg border p-3",
+        { "border-primary ring-primary/40 ring-2": zone.isOver() },
+      ]}
     >
       <h3 class="mb-2 text-sm font-semibold">{props.id}</h3>
       <ul class="flex flex-wrap gap-2">

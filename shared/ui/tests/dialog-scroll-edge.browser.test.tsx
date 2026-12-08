@@ -312,16 +312,18 @@ describe("a title too long for the panel", () => {
 });
 
 describe("a dialog whose body fits", () => {
-  // The scroll Kobalte's focus-trap `span`s would add is a single pixel, so
-  // the fade is read after a try at scrolling, under reduced motion too, where
-  // that pixel would bring it in whole.
+  // A stray pixel of scroll (an element the focus trap adds to the panel) is
+  // all it takes to bring the fade in, so the fade is read after a try at
+  // scrolling, under reduced motion too, where that pixel would bring it in
+  // whole.
   it.each(["no-preference", "reduce"] as const)(
     "draws no fade and no line, and does not scroll (motion: %s)",
     async (reducedMotion) => {
       await emulateMedia({ reducedMotion });
       await page.viewport(390, 844);
       const { panel, header } = await open({ presentation: "sheet", fields: 2 });
-      expect(panel.querySelectorAll(":scope > [data-focus-trap]")).toHaveLength(2);
+      // Kobalte's trap keeps to the panel's own controls and adds none.
+      expect(panel.querySelectorAll(":scope > [data-focus-trap]")).toHaveLength(0);
       expect(end(panel)).toBeLessThanOrEqual(0);
       await scrollTo(panel, 40);
       expect(panel.scrollTop).toBe(0);

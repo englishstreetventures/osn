@@ -10,7 +10,7 @@ import { toast } from "@shared/toast";
 import { Button } from "@shared/ui/ui/button";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
 import { dayDate, lastUsedLine } from "./dates";
 import { fieldError, plainError, type FieldError } from "./error-lines";
@@ -197,6 +197,8 @@ export function PasskeysView(props: PasskeysViewProps) {
     setError(null);
     setDraftLabel(friendlyLabel(p));
     setEditingId(p.id);
+    // The field is drawn once the writes are flushed.
+    flush();
     field()?.focus();
     field()?.select();
   }
@@ -214,6 +216,8 @@ export function PasskeysView(props: PasskeysViewProps) {
 
   /** Focus on a row's Rename, once it is drawn and enabled again. */
   function focusRename(id: string) {
+    // Drawn and enabled by the writes before this call, once flushed.
+    flush();
     const rename = renameButtons.get(id);
     if (rename?.isConnected) rename.focus();
   }
@@ -402,7 +406,7 @@ export function PasskeysView(props: PasskeysViewProps) {
       {/* The list's place: a row's placeholder for each row the list last
           landed, one when none is known (every account has a passkey), until
           the read lands; the failure; or the list. */}
-      <div aria-busy={passkeys.state() === "pending" || undefined}>
+      <div aria-busy={passkeys.state() === "pending" ? "true" : undefined}>
         <Show when={passkeys.state() === "pending"}>
           <div class="flex flex-col gap-2">
             <For each={Array.from({ length: Math.max(1, passkeys.rows?.() ?? 1) })}>
@@ -459,8 +463,8 @@ export function PasskeysView(props: PasskeysViewProps) {
                                 size="sm"
                                 autocomplete="off"
                                 value={draftLabel()}
-                                maxLength={64}
-                                readOnly={checking() !== null}
+                                maxlength={64}
+                                readonly={checking() !== null}
                                 onInput={(e) => setDraftLabel(e.currentTarget.value)}
                                 // Enter saves and Escape cancels, as Save and
                                 // Cancel do, and neither while Save waits on
@@ -480,7 +484,7 @@ export function PasskeysView(props: PasskeysViewProps) {
                                 }}
                                 aria-label="Passkey name"
                                 aria-describedby={renameError() ? errorId : undefined}
-                                aria-invalid={renameError()?.invalid || undefined}
+                                aria-invalid={renameError()?.invalid ? "true" : undefined}
                               />
                               <Show when={renameError()}>
                                 {(line) => (

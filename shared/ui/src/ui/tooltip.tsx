@@ -1,5 +1,6 @@
 import { Tooltip as KobalteTooltip } from "@kobalte/core/tooltip";
-import { batch, createSignal, splitProps, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, omit } from "solid-js";
 
 import type { SafeProps } from "./props";
 
@@ -10,14 +11,13 @@ import type { SafeProps } from "./props";
  * tab order. It also adds two attributes this span must not carry. `type` is a
  * button's, and `aria-describedby` points at the open panel, which Chrome then
  * exposes as the trigger's description, so a screen reader hears the words a
- * second time even though the panel is `aria-hidden`. Kobalte sets that
- * attribute before the caller's props, and Solid's `mergeProps` skips
- * `undefined`, so a caller cannot clear it; only the element can decline it.
+ * second time even though the panel is `aria-hidden`. Kobalte sets both on the
+ * element it renders, so the element declines them.
  * Everything else is spread: the ref the panel is positioned against and the
  * pointer handlers that open it.
  */
 function TriggerSpan(props: SafeProps<"span"> & { type?: string }) {
-  const [, rest] = splitProps(props, ["type", "aria-describedby"]);
+  const rest = omit(props, "type", "aria-describedby");
   return <span {...rest} />;
 }
 
@@ -85,11 +85,11 @@ export function Tooltip(props: TooltipProps) {
   const [open, setOpen] = createSignal(false);
   const [instant, setInstant] = createSignal(false);
   let arrivedAt = Number.NEGATIVE_INFINITY;
-  const onOpenChange = (next: boolean) =>
-    batch(() => {
-      setInstant(next && performance.now() - arrivedAt < OPEN_DELAY / 2);
-      setOpen(next);
-    });
+  // Both land in the same flush, so the panel mounts with `data-instant` set.
+  const onOpenChange = (next: boolean) => {
+    setInstant(next && performance.now() - arrivedAt < OPEN_DELAY / 2);
+    setOpen(next);
+  };
   return (
     <KobalteTooltip
       placement="top"

@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup, onMount } from "solid-js";
+import { type Accessor, createSignal, onCleanup, onSettled } from "solid-js";
 
 /**
  * How long a press waits for the browser to leave before the button answers
@@ -77,7 +77,9 @@ export function createSignInPress(start: () => void): SignInPress {
     if (event.persisted) settle();
   };
 
-  onMount(() => window.addEventListener("pageshow", restored));
+  onSettled(() => {
+    window.addEventListener("pageshow", restored);
+  });
   onCleanup(() => {
     window.removeEventListener("pageshow", restored);
     clearTimeout(reset);

@@ -9,7 +9,7 @@
  */
 
 import { render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, Errored } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -280,8 +280,19 @@ describe("RadioGroup's own wiring", () => {
   });
 
   it("refuses to render an item outside a group", () => {
-    expect(() => render(() => <RadioGroupItem value="x" label="X" />)).toThrow(
-      "inside a RadioGroup",
-    );
+    // Caught by a boundary, as a page would catch it: a refusal thrown out of
+    // `render` leaves its root behind to throw again.
+    let refusal: unknown;
+    render(() => (
+      <Errored
+        fallback={(error) => {
+          refusal = error();
+          return null;
+        }}
+      >
+        <RadioGroupItem value="x" label="X" />
+      </Errored>
+    ));
+    expect(String(refusal)).toContain("inside a RadioGroup");
   });
 });

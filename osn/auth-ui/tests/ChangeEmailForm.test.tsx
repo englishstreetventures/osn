@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import type { AccountClient, StepUpClient } from "@osn/client";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { ChangeEmailForm } from "../src/ChangeEmailForm";
@@ -85,9 +86,11 @@ describe("ChangeEmailForm", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     expect(screen.getByText("42")).toBeTruthy();
     window.dispatchEvent(new Event("focus"));
+    flush();
     fireEvent.click(await screen.findByRole("button", { name: /Email me a link/ }));
     await screen.findByText("47");
     window.dispatchEvent(new Event("focus"));
+    flush();
   }
 
   // The sheet says why, in one line under its title.
@@ -99,6 +102,7 @@ describe("ChangeEmailForm", () => {
     fireEvent.click(screen.getByRole("button", { name: /Send a link/ }));
     await screen.findByRole("heading", { name: "Check your email" });
     window.dispatchEvent(new Event("focus"));
+    flush();
     expect(await dialogDescription("Confirm it's you")).toBe(
       "To change your email, confirm it's you.",
     );

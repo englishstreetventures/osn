@@ -13,17 +13,17 @@
  * painted" is not a claim available anywhere else.
  */
 
+import type { JSX } from "@solidjs/web";
 import { render } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { describe, expect, it } from "vitest";
 
 import { Chip, type ChipTone, type ChipTreatment, type ChipVariant } from "../src/ui/chip";
 import { EmptyState } from "../src/ui/empty-state";
 import { Notice, type NoticeSize, type NoticeTone } from "../src/ui/notice";
 import { Stat } from "../src/ui/stat";
-import { Table, Td } from "../src/ui/table";
 
 import "./test-support/tailwind.css";
+import { Table, Td } from "../src/ui/table";
 
 /** A colour the browser actually resolved, rather than the token behind it. */
 function painted(el: Element, prop: "color" | "backgroundColor" | "borderTopColor"): string {

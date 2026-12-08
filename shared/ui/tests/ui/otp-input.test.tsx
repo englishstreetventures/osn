@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { Input } from "../../src/ui/input";
@@ -75,6 +75,7 @@ describe("OtpInput", () => {
     expect(invalid()).toEqual(Array(6).fill("true"));
     for (const next of ["idle", "verifying", "accepted"] as const) {
       setStatus(next);
+      flush();
       expect([next, invalid()]).toEqual([next, Array(6).fill(null)]);
     }
   });

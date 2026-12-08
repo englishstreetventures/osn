@@ -7,13 +7,13 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import {
-  batch,
-  createComputed,
   createEffect,
+  createRenderEffect,
   createSignal,
   createUniqueId,
+  flush,
   Show,
-  onMount,
+  onSettled,
 } from "solid-js";
 
 import { AuthHeader } from "./AuthHeader";
@@ -111,9 +111,15 @@ export function SignIn(props: SignInProps) {
   const client = props.client;
 
   // Feature-detect on mount so test code can toggle the underlying mock
-  // between renders without needing a fresh import.
+  // between renders without needing a fresh import. The background
+  // (conditional-UI) ceremony starts then too, from the same reading: the
+  // signal shows the write only once flushed.
   const [webauthnSupported, setWebauthnSupported] = createSignal(false);
-  onMount(() => setWebauthnSupported(browserSupportsWebAuthn()));
+  onSettled(() => {
+    const supported = browserSupportsWebAuthn();
+    setWebauthnSupported(supported);
+    if (supported) void startConditionalPasskey();
+  });
 
   // A tab waiting on an emailed recovery link opens on the recovery view, which
   // resumes the wait.
@@ -151,15 +157,15 @@ export function SignIn(props: SignInProps) {
    * host's, and moves nothing here.
    */
   function show(next: View) {
-    batch(() => {
-      setError(null);
-      setView(next);
-      // The passkey form's challenge goes with it, and so does its token: one
-      // held across a recovery may have run out, and the form that comes back
-      // draws a new challenge.
-      if (next !== "passkey") setTurnstileToken(null);
-    });
+    setError(null);
+    setView(next);
+    // The passkey form's challenge goes with it, and so does its token: one
+    // held across a recovery may have run out, and the form that comes back
+    // draws a new challenge.
+    if (next !== "passkey") setTurnstileToken(null);
     setWaitingOn(null);
+    // Drawn before it is looked at.
+    flush();
     if (next === "passkey" && identifier().trim() && continueButton) {
       if (!continueButton.disabled) {
         continueButton.focus();
@@ -194,22 +200,31 @@ export function SignIn(props: SignInProps) {
   }
 
   // Continue takes the focus the challenge held for it once it can.
-  createEffect(() => {
-    const held = waitingOn();
-    if (!held || view() !== "passkey" || busy()) return;
-    if (!identifier().trim() || (turnstileOn() && !turnstileToken())) return;
-    setWaitingOn(null);
-    if (document.activeElement === held) continueButton?.focus();
-  });
+  createEffect(
+    () => {
+      const held = waitingOn();
+      if (!held || view() !== "passkey" || busy()) return null;
+      if (!identifier().trim() || (turnstileOn() && !turnstileToken())) return null;
+      return held;
+    },
+    (held) => {
+      if (!held) return;
+      setWaitingOn(null);
+      if (document.activeElement === held) continueButton?.focus();
+    },
+  );
 
   // A token that expires, or one a reset drops, disables Continue: if Continue
   // has focus then, the challenge takes it before the button is disabled, so
   // it never falls to the page, and hands it back with the next token. A
-  // computation, so it runs before the button is redrawn.
-  createComputed(() => {
-    if (busy() || !turnstileOn() || turnstileToken()) return;
-    if (continueButton && document.activeElement === continueButton) holdForContinue();
-  });
+  // render effect made before the button, so it runs before the button is
+  // redrawn.
+  createRenderEffect(
+    () => !busy() && turnstileOn() && !turnstileToken(),
+    (lost) => {
+      if (lost && continueButton && document.activeElement === continueButton) holdForContinue();
+    },
+  );
 
   /** The recovery form, with this form's error left behind. */
   function openRecovery() {
@@ -321,10 +336,6 @@ export function SignIn(props: SignInProps) {
     }
   }
 
-  onMount(() => {
-    if (webauthnSupported()) void startConditionalPasskey();
-  });
-
   const title = () =>
     view() === "recovery" ? "Recover your account" : `Sign in to ${props.productName}`;
   // The dialog's way out, first in each step's footer; a page's is its title row's.
@@ -408,7 +419,7 @@ export function SignIn(props: SignInProps) {
                     required
                     autocomplete="username webauthn"
                     autocapitalize="none"
-                    spellcheck={false}
+                    spellcheck="false"
                     data-step-focus
                     value={identifier()}
                     // Typing in the field the line is about clears the line.
@@ -417,7 +428,7 @@ export function SignIn(props: SignInProps) {
                       setError(null);
                     }}
                     aria-describedby={describedBy(field["aria-describedby"], error() && errorId)}
-                    aria-invalid={error()?.invalid || undefined}
+                    aria-invalid={error()?.invalid ? "true" : undefined}
                   />
                   <Show when={error()}>
                     {(line) => (

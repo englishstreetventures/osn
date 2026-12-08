@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, expect, it } from "vitest";
 
 import { REALTIME_METRICS } from "../../src/server/metrics";

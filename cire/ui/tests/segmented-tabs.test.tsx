@@ -9,7 +9,7 @@
  */
 
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import SegmentedTabs, { type SegmentedItem } from "../src/segmented-tabs";
@@ -265,6 +265,7 @@ describe("an item's content", () => {
     expect(screen.getByText("Households").getAttribute("class")).toContain("sr-only");
     expect(tab.getAttribute("data-tip")).toBe("Households");
     setIconOnly(false);
+    flush();
     expect(tab.hasAttribute("data-tip")).toBe(false);
     expect(screen.getByText("Households").getAttribute("class") ?? "").not.toContain("sr-only");
   });
@@ -299,6 +300,7 @@ describe("an item's content", () => {
     expect(screen.getByText("All").getAttribute("class") ?? "").not.toContain("sr-only");
     expect(all.hasAttribute("data-tip")).toBe(false);
     setMarks(false);
+    flush();
     expect(screen.getByText("Attending").getAttribute("class") ?? "").not.toContain("sr-only");
     expect(yes.hasAttribute("data-tip")).toBe(false);
   });
@@ -375,6 +377,7 @@ describe("an item list that changes", () => {
     const tab = screen.getByRole("tab", { name: "Ceremony, 40 guests" });
     tab.focus();
     setShown(3);
+    flush();
     expect(screen.getByRole("tab", { name: "Ceremony, 3 guests" })).toBe(tab);
     expect(document.activeElement).toBe(tab);
   });
@@ -402,6 +405,7 @@ describe("an item list that changes", () => {
       />
     ));
     setModule("invite");
+    flush();
     const tabs = screen.getAllByRole("tab");
     expect(tabs.map((t) => t.textContent)).toEqual(["Template", "Style", "Content"]);
     expect(tabs.map((t) => t.getAttribute("tabindex"))).toEqual(["-1", "0", "-1"]);

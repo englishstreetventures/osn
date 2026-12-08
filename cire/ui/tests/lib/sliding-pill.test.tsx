@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -232,6 +232,7 @@ describe("createSlidingPill", () => {
     const { pillEl, setActive } = mount();
     await settle();
     setActive("two");
+    flush();
     expect(pillEl().style.transform).toBe("translate3d(0px, 52px, 0)");
     expect(pillEl().style.transition).toContain("transform");
   });
@@ -245,6 +246,7 @@ describe("createSlidingPill", () => {
     rects.track = rect(0, 100, 260, 200);
     rects.one = rect(0, 108, 260, 36);
     FakeResizeObserver.fire(screen.getByTestId("track"));
+    flush();
     expect(pillEl().style.width).toBe("260px");
     expect(pillEl().style.transition).toBe("none");
   });
@@ -253,6 +255,7 @@ describe("createSlidingPill", () => {
     const { pillEl, setActive } = mount("spring");
     await settle();
     setActive("two");
+    flush();
     expect(pillEl().style.transition).toContain("--ease-glide");
   });
 
@@ -270,6 +273,7 @@ describe("createSlidingPill", () => {
       const { pillEl, setActive } = mount();
       await settle();
       setActive("two");
+      flush();
       expect(pillEl().style.transform).toBe("translate3d(0px, 52px, 0)");
       expect(pillEl().style.transition).toBe("none");
     } finally {
@@ -281,6 +285,7 @@ describe("createSlidingPill", () => {
     const { pillEl, setActive } = mount();
     await settle();
     setActive("nowhere");
+    flush();
     expect(pillEl().style.opacity).toBe("0");
   });
 

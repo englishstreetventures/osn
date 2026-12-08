@@ -1,4 +1,5 @@
-import { createSignal, createUniqueId, type Accessor, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, createUniqueId, flush, type Accessor } from "solid-js";
 
 import type { Id } from "./types";
 
@@ -97,9 +98,12 @@ export function createSortableList(options: SortableListOptions) {
   let lastOverId: Id | null = null;
 
   function announce(id: Id, to: number) {
-    // Clear FIRST — see obligation 4 above. Solid applies each set
-    // synchronously, so this is two real DOM writes: empty, then the message.
+    // Clear FIRST — see obligation 4 above. The clear is flushed before the
+    // message is set, so this is two real DOM writes: empty, then the message.
+    // Unflushed, Solid would write only the last. The flush renders the move
+    // that came before it too.
     setAnnouncement("");
+    flush();
     setAnnouncement(
       `${options.labelFor(id)} moved to position ${to + 1} of ${options.ids().length}.`,
     );
@@ -122,7 +126,8 @@ export function createSortableList(options: SortableListOptions) {
     options.onMove(index, target);
     announce(id, target);
     options.onPhase?.("commit");
-    // Restore focus AFTER the move — see obligation 3.
+    // Restore focus AFTER the move, which `announce` has rendered — see
+    // obligation 3.
     grips.get(id)?.focus();
   }
 

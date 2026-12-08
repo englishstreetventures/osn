@@ -10,16 +10,16 @@
  * word falls under 4.5:1, a wash comes back, or the hover shows nothing.
  */
 
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import Button from "../src/button";
 import { type CardFill, cardClass } from "../src/card";
-import { composite, inkRatio } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite, inkRatio } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];

@@ -4,8 +4,9 @@
  * against, the focus ring, and a strip that scrolls sideways.
  */
 
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal, type JSX } from "solid-js";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 

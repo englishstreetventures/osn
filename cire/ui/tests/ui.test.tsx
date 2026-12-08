@@ -1,8 +1,8 @@
 import { Field } from "@shared/ui/ui/field";
 import "@testing-library/jest-dom/vitest";
+import type { JSX } from "@solidjs/web";
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import Button, {

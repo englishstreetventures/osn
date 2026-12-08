@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { onMount, Show, splitProps, type Component } from "solid-js";
+import { onSettled, Show, type Component, omit } from "solid-js";
 
 import { FIRST_LINE } from "./choice";
 import type { SafeProps } from "./props";
@@ -52,7 +52,8 @@ type SwitchProps = Omit<SafeProps<"label">, "onChange"> & {
  * bundle budget has no room for a form-control layer it would not use.
  */
 const Switch: Component<SwitchProps> = (props) => {
-  const [local, others] = splitProps(props, [
+  const others = omit(
+    props,
     "class",
     "checked",
     "onChange",
@@ -63,15 +64,15 @@ const Switch: Component<SwitchProps> = (props) => {
     "disabled",
     "describedBy",
     "name",
-  ]);
-  const inert = () => local.readOnly === true || local.busy === true;
+  );
+  const inert = () => props.readOnly === true || props.busy === true;
   const flag = (on: boolean | undefined) => (on ? "" : undefined);
   let input!: HTMLInputElement;
   // A server-rendered page that the browser restores — a reload, a back
   // navigation the cache missed — can flip the input before it hydrates, and
   // hydration writes no property. Put the caller's value back once mounted.
-  onMount(() => {
-    input.checked = local.checked;
+  onSettled(() => {
+    input.checked = props.checked;
   });
   // `peer` is a marker for the track's focus outline, not a utility.
   const element = (
@@ -80,15 +81,15 @@ const Switch: Component<SwitchProps> = (props) => {
       type="checkbox"
       role="switch"
       class="peer base:sr-only"
-      name={local.name}
-      checked={local.checked}
+      name={props.name}
+      checked={props.checked}
       // Always equal to `checked`: the element is put back to the given value
       // on every change, so the two cannot disagree.
-      aria-checked={local.checked}
-      disabled={local.disabled}
+      aria-checked={props.checked ? "true" : "false"}
+      disabled={props.disabled}
       aria-readonly={inert() ? "true" : undefined}
-      aria-busy={local.busy ? "true" : undefined}
-      aria-describedby={local.describedBy}
+      aria-busy={props.busy ? "true" : undefined}
+      aria-describedby={props.describedBy}
       onClick={(event) => {
         // A read-only checkbox is not a thing the platform has: cancelling
         // the click is what stops it toggling, from a pointer or from Space.
@@ -105,8 +106,8 @@ const Switch: Component<SwitchProps> = (props) => {
         const next = event.currentTarget.checked;
         // Controlled: put the element back to the value it was given, and let
         // `checked` move it if the caller agrees.
-        event.currentTarget.checked = local.checked;
-        local.onChange?.(next);
+        event.currentTarget.checked = props.checked;
+        props.onChange?.(next);
       }}
     />
   );
@@ -116,12 +117,12 @@ const Switch: Component<SwitchProps> = (props) => {
   const track = (
     <span
       aria-hidden="true"
-      data-checked={flag(local.checked)}
+      data-checked={flag(props.checked)}
       data-readonly={flag(inert())}
-      data-disabled={flag(local.disabled)}
+      data-disabled={flag(props.disabled)}
       class={SWITCH_TRACK_CLASS}
     >
-      <span data-checked={flag(local.checked)} class={SWITCH_THUMB_CLASS} />
+      <span data-checked={flag(props.checked)} class={SWITCH_THUMB_CLASS} />
     </span>
   );
   return (
@@ -131,14 +132,14 @@ const Switch: Component<SwitchProps> = (props) => {
     <label
       class={clsx(
         "base:text-ui-base base:leading-ui-normal base:text-ui-ink base:inline-flex base:items-start base:gap-2",
-        local.class,
+        props.class,
       )}
       {...others}
     >
-      <Show when={!local.labelHidden} fallback={[element, track]}>
+      <Show when={!props.labelHidden} fallback={[element, track]}>
         <span class={FIRST_LINE}>{[element, track]}</span>
       </Show>
-      <span class={local.labelHidden ? "base:sr-only" : "base:min-w-0"}>{local.label}</span>
+      <span class={props.labelHidden ? "base:sr-only" : "base:min-w-0"}>{props.label}</span>
     </label>
   );
 };

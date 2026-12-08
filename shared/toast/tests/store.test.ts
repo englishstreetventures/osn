@@ -1,4 +1,4 @@
-import { createComputed, createRoot } from "solid-js";
+import { createEffect, createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -24,24 +24,33 @@ afterEach(() => {
  * `dismiss` writes makes `<For>` replace the row; Chromium fires `focusout`
  * from the row it takes away, and the row resumes its clock (`Toast.tsx`), all
  * inside the store's own write. happy-dom drops focus on removal without an
- * event, so a rendered `Toaster` cannot show this; a computation on the queue
- * runs at the same point instead.
+ * event, so a rendered `Toaster` cannot show this; an effect on the queue runs
+ * at the same point, the flush that re-renders it, instead.
  */
 function resumeAsFocusLeaves(id: string, duration: number) {
   createRoot((dispose) => {
     roots.push(dispose);
-    createComputed(() => {
-      if (toasts().find((t) => t.id === id)?.dismissing) scheduleDismiss(id, duration);
-    });
+    createEffect(
+      () => toasts().find((t) => t.id === id)?.dismissing === true,
+      (leaving) => {
+        if (leaving) scheduleDismiss(id, duration);
+      },
+    );
   });
+}
+
+/** The queue as Solid shows it, once the writes before the read have flushed. */
+function queued() {
+  flush();
+  return toasts();
 }
 
 describe("the toast queue", () => {
   it("UPDATES in place when the id is already on screen rather than stacking a copy", () => {
     upsert({ tone: "loading", message: "Saving…", id: "save" });
     upsert({ tone: "success", message: "Saved", id: "save" });
-    expect(toasts()).toHaveLength(1);
-    expect(toasts()[0]).toMatchObject({ id: "save", tone: "success", message: "Saved" });
+    expect(queued()).toHaveLength(1);
+    expect(queued()[0]).toMatchObject({ id: "save", tone: "success", message: "Saved" });
   });
 
   it("keeps raise order through an in-place update", () => {
@@ -49,19 +58,19 @@ describe("the toast queue", () => {
     upsert({ tone: "info", message: "Second", id: "b" });
     upsert({ tone: "success", message: "First done", id: "a" });
     // `seq` is assigned once at raise, so an update must not jump the queue.
-    expect(toasts().map((t) => t.seq)).toEqual([1, 2]);
+    expect(queued().map((t) => t.seq)).toEqual([1, 2]);
   });
 
   it("revives a dismissing toast when its id is re-raised, rather than leaving a zombie", () => {
     vi.useFakeTimers();
     upsert({ tone: "loading", message: "Saving…", id: "save" });
     dismiss("save");
-    expect(toasts()[0]!.dismissing).toBe(true);
+    expect(queued()[0]!.dismissing).toBe(true);
     upsert({ tone: "success", message: "Saved", id: "save" });
-    expect(toasts()[0]!.dismissing).toBe(false);
+    expect(queued()[0]!.dismissing).toBe(false);
     // The pending removal must not fire now that the toast is live again.
     vi.advanceTimersByTime(EXIT_MS + 10);
-    expect(toasts()).toHaveLength(1);
+    expect(queued()).toHaveLength(1);
   });
 });
 
@@ -71,10 +80,10 @@ describe("dismissal", () => {
     const id = upsert({ tone: "success", message: "Saved" });
     dismiss(id);
     // Still mounted — otherwise the exit animation has nothing to animate.
-    expect(toasts()).toHaveLength(1);
-    expect(toasts()[0]!.dismissing).toBe(true);
+    expect(queued()).toHaveLength(1);
+    expect(queued()[0]!.dismissing).toBe(true);
     vi.advanceTimersByTime(EXIT_MS);
-    expect(toasts()).toHaveLength(0);
+    expect(queued()).toHaveLength(0);
   });
 
   it("keeps the first removal time when dismissed again on its way out", () => {
@@ -84,7 +93,7 @@ describe("dismissal", () => {
     vi.advanceTimersByTime(EXIT_MS - 50);
     dismiss(id);
     vi.advanceTimersByTime(50);
-    expect(toasts()).toHaveLength(0);
+    expect(queued()).toHaveLength(0);
   });
 
   it("dismisses everything when called with no id", () => {
@@ -93,7 +102,7 @@ describe("dismissal", () => {
     upsert({ tone: "info", message: "Two" });
     dismiss();
     vi.advanceTimersByTime(EXIT_MS);
-    expect(toasts()).toHaveLength(0);
+    expect(queued()).toHaveLength(0);
   });
 });
 
@@ -103,7 +112,7 @@ describe("the auto-dismiss clock", () => {
     const id = upsert({ tone: "loading", message: "Saving…" });
     scheduleDismiss(id, Number.POSITIVE_INFINITY);
     vi.advanceTimersByTime(600_000);
-    expect(toasts()).toHaveLength(1);
+    expect(queued()).toHaveLength(1);
   });
 
   it("restarts the clock rather than stacking two timers", () => {
@@ -113,9 +122,9 @@ describe("the auto-dismiss clock", () => {
     vi.advanceTimersByTime(900);
     scheduleDismiss(id, 1000);
     vi.advanceTimersByTime(500);
-    expect(toasts(), "the first timer should have been cancelled").toHaveLength(1);
+    expect(queued(), "the first timer should have been cancelled").toHaveLength(1);
     vi.advanceTimersByTime(500 + EXIT_MS);
-    expect(toasts()).toHaveLength(0);
+    expect(queued()).toHaveLength(0);
   });
 });
 
@@ -126,6 +135,7 @@ describe("a leaving toast's clock", () => {
     resumeAsFocusLeaves(id, 5000);
 
     dismiss(id);
+    flush();
     expect(vi.getTimerCount(), "a dwell outlived the dismissal beside its removal").toBe(1);
 
     resetToasts();
@@ -138,18 +148,19 @@ describe("a leaving toast's clock", () => {
     resumeAsFocusLeaves("undo", 5000);
     vi.advanceTimersByTime(1000);
     dismiss("undo");
+    flush();
     vi.advanceTimersByTime(EXIT_MS);
-    expect(toasts()).toHaveLength(0);
+    expect(queued()).toHaveLength(0);
 
     // Raised at 1200, so its dwell runs to 6200. A dwell restarted by the
     // dismissal at 1000 would end it at 6000.
     upsert({ tone: "success", message: "Deleted again", id: "undo", duration: 5000 });
     vi.advanceTimersByTime(5000 - EXIT_MS + 50);
-    expect(toasts()).toHaveLength(1);
-    expect(toasts()[0]!.dismissing, "the toast raised again was cut short").toBeFalsy();
+    expect(queued()).toHaveLength(1);
+    expect(queued()[0]!.dismissing, "the toast raised again was cut short").toBeFalsy();
 
     vi.advanceTimersByTime(150 + EXIT_MS);
-    expect(toasts()).toHaveLength(0);
+    expect(queued()).toHaveLength(0);
   });
 
   it("still goes when the pointer comes to rest on it on its way out", () => {
@@ -158,7 +169,7 @@ describe("a leaving toast's clock", () => {
     dismiss(id);
     pause(id);
     vi.advanceTimersByTime(EXIT_MS);
-    expect(toasts(), "the pause cancelled the removal").toHaveLength(0);
+    expect(queued(), "the pause cancelled the removal").toHaveLength(0);
   });
 
   it("still goes on time when focus or the pointer leaves it on its way out", () => {
@@ -167,7 +178,7 @@ describe("a leaving toast's clock", () => {
     dismiss(id);
     scheduleDismiss(id, 4000);
     vi.advanceTimersByTime(EXIT_MS);
-    expect(toasts(), "the resumed dwell replaced the removal").toHaveLength(0);
+    expect(queued(), "the resumed dwell replaced the removal").toHaveLength(0);
     expect(vi.getTimerCount()).toBe(0);
   });
 });
@@ -180,23 +191,23 @@ describe("the queue is bounded", () => {
     // for the life of the page. The store starting the clock is what closes it.
     vi.useFakeTimers();
     for (let i = 0; i < 10; i++) upsert({ tone: "info", message: `m${i}` });
-    expect(toasts()).toHaveLength(10);
+    expect(queued()).toHaveLength(10);
     vi.advanceTimersByTime(4000 + EXIT_MS);
-    expect(toasts(), "un-rendered toasts never expired").toHaveLength(0);
+    expect(queued(), "un-rendered toasts never expired").toHaveLength(0);
   });
 
   it("caps the queue, so a runaway raise cannot grow it without bound", () => {
     vi.useFakeTimers();
     for (let i = 0; i < 200; i++) upsert({ tone: "error", message: `m${i}` });
-    expect(toasts().length).toBeLessThanOrEqual(24);
+    expect(queued().length).toBeLessThanOrEqual(24);
     // The survivors are the newest — the oldest are what get evicted.
-    expect(toasts().at(-1)?.message).toBe("m199");
+    expect(queued().at(-1)?.message).toBe("m199");
   });
 
   it("honours a per-toast duration over the default", () => {
     vi.useFakeTimers();
     upsert({ tone: "success", message: "quick", duration: 100 });
     vi.advanceTimersByTime(100 + EXIT_MS);
-    expect(toasts()).toHaveLength(0);
+    expect(queued()).toHaveLength(0);
   });
 });

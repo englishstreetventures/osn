@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render } from "@tools/solid-testing";
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, flush, For, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -251,6 +251,7 @@ describe("drop zones", () => {
     up(50, 330);
     // …and removing zone "A" leaves row "A" registered.
     setShowZoneA(false);
+    flush();
     down(document.querySelector("[data-grip=A]")!, 50, 310);
     move(50, 330);
     move(50, 390);

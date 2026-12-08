@@ -1,11 +1,5 @@
-import {
-  createContext,
-  createMemo,
-  onCleanup,
-  type JSX,
-  type ParentProps,
-  useContext,
-} from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createContext, createMemo, onCleanup, type ParentProps, useContext } from "solid-js";
 
 import { useDragDropContext } from "./context";
 import type { Id, Sortable, Transform } from "./types";
@@ -14,7 +8,7 @@ import type { Id, Sortable, Transform } from "./types";
  * Identifies one sortable list. Collision detection never crosses a group, so
  * several lists on a page stay independent without any extra wiring.
  */
-const GroupContext = createContext<symbol>();
+const GroupContext = createContext<symbol | null>(null);
 
 /**
  * One sortable list. `ids` is the list's order, and is load-bearing twice over:
@@ -32,7 +26,7 @@ export function SortableProvider(props: ParentProps<{ ids: Id[] }>) {
   registry.registerGroup(group, () => props.ids);
   onCleanup(() => registry.unregisterGroup(group));
 
-  return <GroupContext.Provider value={group}>{props.children}</GroupContext.Provider>;
+  return <GroupContext value={group}>{props.children}</GroupContext>;
 }
 
 /**
@@ -78,7 +72,6 @@ export function createSortable(id: Id): Sortable {
         const dy = state.displacement(id);
         return dy === 0 ? null : { x: 0, y: dy };
       },
-      undefined,
       // By value: a displaced row gets a fresh `{ x, y }` on every slot change,
       // and without this its style effect would re-run while it stays put.
       { equals: sameTransform },

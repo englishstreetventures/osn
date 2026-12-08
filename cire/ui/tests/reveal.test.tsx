@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import Reveal from "../src/reveal";
@@ -51,6 +51,7 @@ describe("Reveal", () => {
     ));
     const before = container.firstElementChild;
     setOpen(true);
+    flush();
     expect(container.firstElementChild).toBe(before);
   });
 
@@ -83,6 +84,7 @@ describe("Reveal", () => {
     expect(wrapper.className).toContain("grid-rows-[0fr]");
     expect(wrapper.className).not.toContain("grid-rows-[1fr]");
     setOpen(true);
+    flush();
     expect(wrapper.className).toContain("grid-rows-[1fr]");
     expect(wrapper.className).not.toContain("grid-rows-[0fr]");
   });

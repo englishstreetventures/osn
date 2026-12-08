@@ -8,15 +8,15 @@
  * its glyph fall under 4.5:1.
  */
 
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import Button, { type ButtonSize } from "../src/button";
-import { composite, inkRatio, painted } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { composite, inkRatio, painted } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];

@@ -10,8 +10,9 @@
  * exported before this one's exports existed.
  */
 
+import type { JSX } from "@solidjs/web";
 import { render, screen } from "@tools/solid-testing";
-import { createSignal, type JSX } from "solid-js";
+import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 

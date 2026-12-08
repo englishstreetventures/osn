@@ -37,7 +37,6 @@ export function createDraggable(id: Id): Sortable {
     },
     transform: createMemo(
       (): Transform | null => (isActiveDraggable() ? state.transform() : null),
-      undefined,
       { equals: sameTransform },
     ),
     isActiveDraggable,

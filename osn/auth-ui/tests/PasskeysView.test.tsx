@@ -8,7 +8,7 @@ import {
 } from "@osn/client";
 import { toast } from "@shared/toast";
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
-import { createSignal, Suspense } from "solid-js";
+import { createSignal, flush, Loading } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { PasskeysView } from "../src/PasskeysView";
@@ -193,14 +193,14 @@ describe("PasskeysView", () => {
 
   afterEach(() => cleanup());
 
-  // A read under a host's Suspense boundary would hand the whole boundary to
+  // A read under a host's Loading boundary would hand the whole boundary to
   // the host's fallback; the view shows its own placeholder instead.
-  it("holds its place under a host's Suspense while the list loads", async () => {
+  it("holds its place under a host's Loading while the list loads", async () => {
     pk.list.mockReturnValue(new Promise(() => {}));
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <PasskeysView client={asPasskeys(pk)} stepUpClient={asStepUp(su)} />
-      </Suspense>
+      </Loading>
     ));
     await waitFor(() => expect(pk.list).toHaveBeenCalled());
     await Promise.resolve();
@@ -527,6 +527,7 @@ describe("PasskeysView", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     await waitFor(() =>
       expect(pk.registerBegin).toHaveBeenCalledWith({
@@ -568,6 +569,7 @@ describe("PasskeysView", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("We couldn't add that passkey. Try again.");
@@ -604,6 +606,7 @@ describe("PasskeysView", () => {
     await screen.findByRole("heading", { name: "Check your email" });
     // The link is confirmed elsewhere; coming back to the tab polls at once.
     window.dispatchEvent(new Event("focus"));
+    flush();
 
     // The adding ceremony's sentence, not the signing-in one.
     const alert = await screen.findByRole("alert");
@@ -637,8 +640,10 @@ describe("PasskeysView", () => {
     // ceremony offers.
     await waitFor(() => screen.getByRole("button", { name: /Use passkey/i }));
 
+    // The open sheet hides the page from assistive tech, the button with it.
     const addButton = screen.getByRole("button", {
       name: /Add a passkey/i,
+      hidden: true,
     }) as HTMLButtonElement;
     expect(addButton.disabled).toBe(true);
   });
@@ -689,8 +694,9 @@ describe("PasskeysView", () => {
     // Step-up dialog open — every Rename + Delete button on the list rows
     // must be disabled.
     await waitFor(() => screen.getByRole("button", { name: /Use passkey/i }));
-    const renameButtons = screen.getAllByRole("button", { name: /^Rename / });
-    const deleteButtons = screen.getAllByRole("button", { name: /^Remove / });
+    // The open sheet hides the page from assistive tech, the rows with it.
+    const renameButtons = screen.getAllByRole("button", { name: /^Rename /, hidden: true });
+    const deleteButtons = screen.getAllByRole("button", { name: /^Remove /, hidden: true });
     for (const b of [...renameButtons, ...deleteButtons]) {
       expect((b as HTMLButtonElement).disabled).toBe(true);
     }
@@ -712,7 +718,11 @@ describe("PasskeysView", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
-    fireEvent.click(screen.getByRole("button", { name: "Rename Work laptop" }));
+    // The sheet hands its Cancel over once its content has gone, and the
+    // row's Rename is enabled a flush after that.
+    const rename = screen.getByRole("button", { name: "Rename Work laptop" }) as HTMLButtonElement;
+    await waitFor(() => expect(rename.disabled).toBe(false));
+    fireEvent.click(rename);
     fireEvent.input(screen.getByDisplayValue("Work laptop"), { target: { value: "Primary" } });
     fireEvent.click(screen.getByRole("button", { name: /^Save$/ }));
     // The passkey as it is named now, not the name just typed.
@@ -1036,6 +1046,7 @@ describe("PasskeysView", () => {
       await useThePasskeyFactor();
       await waitFor(() => expect(pk.delete).toHaveBeenCalled());
       setProfile("prof_2");
+      flush();
       answerDelete({ success: true, remaining: 1 });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();
@@ -1064,6 +1075,7 @@ describe("PasskeysView", () => {
       await useThePasskeyFactor();
       await waitFor(() => expect(pk.rename).toHaveBeenCalled());
       setProfile("prof_2");
+      flush();
       answerRename({ success: true });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();
@@ -1094,8 +1106,10 @@ describe("PasskeysView", () => {
       fireEvent.click(screen.getByRole("button", { name: /Email me a link/i }));
       await screen.findByRole("heading", { name: "Check your email" });
       window.dispatchEvent(new Event("focus"));
+      flush();
       await waitFor(() => expect(pk.registerComplete).toHaveBeenCalled());
       setProfile("prof_2");
+      flush();
       answerComplete({ passkeyId: "pk_ccccccccccccc" });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(toast.success).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import { dismiss, remove, upsert } from "./store";
 import type { ToastOptions, ToastTone } from "./types";

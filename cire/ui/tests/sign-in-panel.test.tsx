@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { cardClass } from "../src/card";
@@ -59,6 +60,13 @@ function pageshow(persisted: boolean) {
   const event = new Event("pageshow");
   Object.defineProperty(event, "persisted", { value: persisted });
   window.dispatchEvent(event);
+  flush();
+}
+
+/** Runs the timers due in `ms`, and the writes they made. */
+function advance(ms: number) {
+  vi.advanceTimersByTime(ms);
+  flush();
 }
 
 beforeEach(() => {
@@ -241,7 +249,7 @@ describe("SignInPanel", () => {
     expect(auth.startSignIn).toHaveBeenCalledTimes(1);
     // The ignored press is answered: emptied, then refilled, so it is spoken.
     expect(screen.getByRole("status").textContent).toBe("");
-    vi.advanceTimersByTime(100);
+    advance(100);
     expect(screen.getByRole("status").textContent).toBe("Still connecting to musubi…");
   });
 
@@ -263,14 +271,14 @@ describe("SignInPanel", () => {
     fireEvent.click(button);
     fireEvent.click(button); // ignored: its re-announcement is due in 100ms
     pageshow(true);
-    vi.advanceTimersByTime(100);
+    advance(100);
     expect(screen.getByRole("status").textContent).toBe("");
-    vi.advanceTimersByTime(4_900);
+    advance(4_900);
     fireEvent.click(button);
     // The first press's timer would have ended at 10s; the second runs to 15s.
-    vi.advanceTimersByTime(SIGN_IN_PENDING_RESET_MS - 5_000);
+    advance(SIGN_IN_PENDING_RESET_MS - 5_000);
     expect(button.textContent).toBe("Connecting to musubi…");
-    vi.advanceTimersByTime(5_000);
+    advance(5_000);
     expect(button.textContent).toBe("Continue with musubi");
   });
 });

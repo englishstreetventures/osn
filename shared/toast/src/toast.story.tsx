@@ -1,4 +1,4 @@
-import { For, onMount } from "solid-js";
+import { For, onSettled } from "solid-js";
 
 import { resetToasts, toast } from "./index";
 import { ToastItem } from "./Toast";
@@ -57,7 +57,9 @@ const POSITIONS: ToastPosition[] = [
  * raised one is the first thing you'd chase.
  */
 function useCleanQueue() {
-  onMount(resetToasts);
+  onSettled(() => {
+    resetToasts();
+  });
 }
 
 function Button(props: { onClick: () => void; children: string }) {
@@ -75,7 +77,7 @@ function Button(props: { onClick: () => void; children: string }) {
 function Section(props: {
   title: string;
   hint?: string;
-  children: import("solid-js").JSX.Element;
+  children: import("@solidjs/web").JSX.Element;
 }) {
   return (
     <section class="flex flex-col gap-2">

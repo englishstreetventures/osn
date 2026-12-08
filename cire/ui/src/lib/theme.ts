@@ -217,8 +217,11 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
       query.addEventListener("change", onChange);
       // Reconcile with whatever the boot script wrote — the OS may have changed
       // between a bfcache save and the restore that revived this document.
-      setSystem(systemTheme());
-      applyTheme(theme());
+      // Painted from the value read here: the signals show it after the flush.
+      const now = systemTheme();
+      setSystem(now);
+      const chosen = preference();
+      applyTheme(chosen === "system" ? now : chosen);
       return () => query.removeEventListener("change", onChange);
     },
   };

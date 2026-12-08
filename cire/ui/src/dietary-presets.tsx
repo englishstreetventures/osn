@@ -6,7 +6,8 @@ import {
   type DietaryBand,
   type DietaryPreset,
 } from "@cire/dietary";
-import { createMemo, For, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, For, Show } from "solid-js";
 
 /**
  * The dietary-requirement picker, inline: every option visible, nothing to open.
@@ -236,7 +237,7 @@ export default function DietaryPresets<K extends string = DietaryPreset>(
    * or blank key has no words to show, so it gets no pill, matching
    * `presetLabels`.
    */
-  const unknown = createMemo<readonly K[]>((seen) => {
+  const unknown = createMemo<readonly K[]>((seen: readonly K[] = []) => {
     let next: K[] | undefined;
     for (const key of props.value) {
       if (isDietaryPreset(key) || presetLabel(key) === "") continue;
@@ -244,7 +245,7 @@ export default function DietaryPresets<K extends string = DietaryPreset>(
       (next ??= [...seen]).push(key);
     }
     return next ?? seen;
-  }, []);
+  });
 
   /**
    * The layout is the caller's to choose; this component never reads the

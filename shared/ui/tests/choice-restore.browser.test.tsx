@@ -30,9 +30,12 @@ const emulate = (media: Media) =>
 
 /** Ticks every box and chooses every radio already built inside `holder`, before mount. */
 function Restore(props: { holder: () => HTMLElement | undefined }) {
-  createRenderEffect(() => {
-    for (const input of props.holder()?.querySelectorAll("input") ?? []) input.checked = true;
-  });
+  createRenderEffect(
+    () => props.holder(),
+    (holder) => {
+      for (const input of holder?.querySelectorAll("input") ?? []) input.checked = true;
+    },
+  );
   return null;
 }
 

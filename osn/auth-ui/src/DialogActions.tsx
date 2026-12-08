@@ -1,6 +1,7 @@
 import { Button } from "@shared/ui/ui/button";
 import { DialogFooter } from "@shared/ui/ui/dialog";
-import { Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 
 export interface DialogActionsProps {
   /**

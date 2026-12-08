@@ -2,17 +2,10 @@
 // `orb-api.ts` there and stops, rather than following `orb.tsx` into the
 // vendored engine (`component-library.md` §Orb).
 import type { OrbProps } from "@shared/ui/ui/orb";
+import type { ComponentProps, JSX } from "@solidjs/web";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
-import {
-  createSignal,
-  onMount,
-  Show,
-  splitProps,
-  type Component,
-  type ComponentProps,
-  type JSX,
-} from "solid-js";
+import { createSignal, omit, onSettled, Show, type Component } from "solid-js";
 
 /**
  * The press: while a pointer or a held Space presses the button, it scales to
@@ -210,7 +203,9 @@ function whenIdle(task: () => void) {
 
 /** The orb, or the room for it until its module arrives. */
 const BusyMark: Component = () => {
-  onMount(loadOrb);
+  onSettled(() => {
+    loadOrb();
+  });
   return (
     <Show when={loadedOrb()} keyed fallback={<span aria-hidden="true" class={ROOM} />}>
       {(Orb) => <Orb size={20} state="working" />}
@@ -219,7 +214,9 @@ const BusyMark: Component = () => {
 };
 
 const Button: Component<ButtonProps> = (props) => {
-  const [local, others] = splitProps(props as Flat, [
+  const own = props as Flat;
+  const others = omit(
+    own,
     "variant",
     "size",
     "class",
@@ -228,14 +225,14 @@ const Button: Component<ButtonProps> = (props) => {
     "aria-busy",
     "aria-disabled",
     "children",
-  ]);
+  );
 
   // A button that takes `busy` will likely wait on something, so fetch the
   // orb once the page is idle, and its first wait draws it at once. One idle
   // fetch per page: after a failed one, the orb is asked for again only when a
   // button turns busy.
-  onMount(() => {
-    if (local.busy === undefined || prefetchQueued || loadedOrb()) return;
+  onSettled(() => {
+    if (own.busy === undefined || prefetchQueued || loadedOrb()) return;
     prefetchQueued = true;
     whenIdle(loadOrb);
   });
@@ -244,11 +241,11 @@ const Button: Component<ButtonProps> = (props) => {
   // usually has none, and a click is how a key press or a form's implicit
   // submission reaches it too, so cancelling the click refuses all of them.
   const click: JSX.EventHandler<HTMLButtonElement, MouseEvent> = (event) => {
-    if (local.busy) {
+    if (own.busy) {
       event.preventDefault();
       return;
     }
-    const handler = local.onClick;
+    const handler = own.onClick;
     if (typeof handler === "function") handler(event);
     else if (handler) handler[0](handler[1], event);
   };
@@ -257,18 +254,18 @@ const Button: Component<ButtonProps> = (props) => {
     <button
       {...others}
       class={clsx(
-        buttonVariants({ variant: local.variant, size: local.size }),
-        local.busy && BUSY,
-        local.class,
+        buttonVariants({ variant: own.variant, size: own.size }),
+        own.busy && BUSY,
+        own.class,
       )}
-      aria-busy={local.busy ? "true" : local["aria-busy"]}
-      aria-disabled={local.busy ? "true" : local["aria-disabled"]}
+      aria-busy={own.busy ? "true" : own["aria-busy"]}
+      aria-disabled={own.busy ? "true" : own["aria-disabled"]}
       onClick={click}
     >
-      <Show when={local.busy}>
+      <Show when={own.busy}>
         <BusyMark />
       </Show>
-      {local.children}
+      {own.children}
     </button>
   );
 };

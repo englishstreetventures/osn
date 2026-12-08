@@ -3,28 +3,28 @@ import {
   useDialogContext,
   type DialogContentOptions,
   type DialogContextValue,
+  type DialogRootProps,
 } from "@kobalte/core/dialog";
 import type { PolymorphicProps } from "@kobalte/core/polymorphic";
+import type { ComponentProps, JSX, ValidComponent } from "@solidjs/web";
 import { clsx } from "clsx";
 import {
   createContext,
   createEffect,
   createSignal,
-  on,
-  onCleanup,
-  onMount,
+  flush,
+  omit,
+  onSettled,
   Show,
-  splitProps,
   useContext,
   type Accessor,
   type Component,
-  type ComponentProps,
-  type JSX,
   type ParentComponent,
-  type ValidComponent,
 } from "solid-js";
 
 import { readsLinearEasing, settleCurve } from "../lib/spring";
+import { createExitHold, ExitHoldContext, useExitPart } from "./exit-hold";
+import type { PartProps } from "./props";
 import {
   CLOSE_ENDS_WITHIN_PX,
   closesOnRelease,
@@ -36,7 +36,35 @@ import {
   type DragSample,
 } from "./sheet-drag";
 
-const Dialog = KobalteDialog;
+/**
+ * The dialog's root: Kobalte's, with the open state held here so the scrim and
+ * the panel stay drawn while they leave (`exit-hold.ts`). It takes Kobalte's
+ * root props, `open`, `defaultOpen` and `onOpenChange` among them, as
+ * Kobalte's root does.
+ */
+function Dialog(props: DialogRootProps) {
+  const [held, setHeld] = createSignal(() => props.defaultOpen ?? false);
+  const isOpen = () => props.open ?? held();
+  const change = (open: boolean) => {
+    setHeld(open);
+    props.onOpenChange?.(open);
+  };
+  const exit = createExitHold(isOpen);
+  const others = omit(props, "open", "defaultOpen", "onOpenChange", "forceMount", "children");
+  return (
+    <ExitHoldContext value={exit}>
+      <KobalteDialog
+        {...others}
+        open={isOpen()}
+        onOpenChange={change}
+        forceMount={props.forceMount === true || exit.mounted()}
+      >
+        {props.children}
+      </KobalteDialog>
+    </ExitHoldContext>
+  );
+}
+
 const DialogTrigger = KobalteDialog.Trigger;
 /**
  * The close control of a dialog.
@@ -75,11 +103,15 @@ type DialogCloseProps<T extends ValidComponent = "button"> = PolymorphicProps<
 >;
 
 function DialogClose<T extends ValidComponent = "button">(props: DialogCloseProps<T>) {
-  const [local, others] = splitProps(props as DialogCloseProps, ["class", "treatment"]);
+  const own = props as DialogCloseProps;
+  const others = omit(own, "class", "treatment");
   return (
     <KobalteDialog.CloseButton
-      class={clsx(DIALOG_CLOSE_TREATMENT[local.treatment ?? "bare"], local.class)}
-      {...others}
+      class={clsx(DIALOG_CLOSE_TREATMENT[own.treatment ?? "bare"], own.class)}
+      // Kobalte's part types disagree with Solid's own on `type`, `disabled`, `id`
+      // and `style` (Solid's also take `false` or `""`); the props are the
+      // element's, so they pass as they are.
+      {...(others as object)}
     />
   );
 }
@@ -117,15 +149,17 @@ const DIALOG_SCRIM_MOTION = {
  * `presentation` matches the panel's, which `DialogContent` passes on.
  */
 const DialogOverlay: Component<
-  ComponentProps<"div"> & { presentation?: keyof typeof DIALOG_SCRIM_MOTION }
+  PartProps<ComponentProps<"div">> & { presentation?: keyof typeof DIALOG_SCRIM_MOTION }
 > = (props) => {
-  const [local, others] = splitProps(props, ["class", "presentation"]);
+  const others = omit(props, "class", "presentation", "ref");
+  const ref = useExitPart<HTMLDivElement>(props.ref);
   return (
     <KobalteDialog.Overlay
+      ref={ref}
       class={clsx(
         "base:fixed base:inset-0 base:z-50 base:bg-ui-scrim",
-        DIALOG_SCRIM_MOTION[local.presentation ?? "centred"],
-        local.class,
+        DIALOG_SCRIM_MOTION[props.presentation ?? "centred"],
+        props.class,
       )}
       {...others}
     />
@@ -220,45 +254,14 @@ const DIALOG_MOTION = {
 const DIALOG_SCROLL_PADDING =
   "base:scroll-pt-[calc(var(--ui-dialog-header-height,0px)+var(--ui-scroll-edge-size,1rem)+1.5rem)]";
 
-/**
- * Kobalte's focus trap puts a 1px visually hidden `span` at each end of the
- * panel, absolutely placed where it falls. The last one hangs 1px under the
- * footer, so a body that fits would still scroll 1px, and that pixel would
- * bring in the fade. Pinned to the panel's top, the two take no room.
- */
-const DIALOG_FOCUS_TRAP = "[&>[data-focus-trap]]:base:top-0";
-
-/**
- * Keeps a control the focus trap wraps onto in view. Kobalte moves focus from
- * one end of the panel to the other without scrolling (Shift+Tab off the first
- * control lands on the footer's action), so in a panel past its cap the
- * control would hold focus out of sight. Focus that arrives from one of the
- * trap's `span`s scrolls the panel itself, never the page behind it, until the
- * control is inside the panel and below the header, the fade and the label
- * allowance (`DIALOG_SCROLL_PADDING`).
- */
-function keepWrappedFocusInView(event: FocusEvent) {
-  const panel = event.currentTarget;
-  const control = event.target;
-  const from = event.relatedTarget;
-  if (!(panel instanceof HTMLElement) || !(control instanceof HTMLElement)) return;
-  if (!(from instanceof HTMLElement) || !from.hasAttribute("data-focus-trap")) return;
-  const box = panel.getBoundingClientRect();
-  const top = box.top + panel.clientTop;
-  const clear = top + (Number.parseFloat(getComputedStyle(panel).scrollPaddingTop) || 0);
-  const bottom = top + panel.clientHeight;
-  const rect = control.getBoundingClientRect();
-  if (rect.bottom > bottom) panel.scrollTop += rect.bottom - bottom;
-  else if (rect.top < clear) panel.scrollTop -= clear - rect.top;
-}
-
 /** What `DialogHeader` needs from the sheet around it: whether it is the drag's handle, and whether a drag is under way. */
 interface SheetHandle {
   dragging: Accessor<boolean>;
   /** A `bottom` sheet: the handle at every width, not only below `md`. */
   always: boolean;
 }
-const SheetHandleContext = createContext<SheetHandle>();
+/** `null` outside a sheet: a centred card, or a header with no dialog round it. */
+const SheetHandleContext = createContext<SheetHandle | null>(null);
 
 /** A press in a field belongs to the field: its caret, its selection, its keyboard. */
 const TEXT_ENTRY = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
@@ -620,6 +623,10 @@ function sheetDrag(
       el.style.animationDuration = time;
     }
     context.close();
+    // Settled before it is read: a host that keeps the sheet open says so in
+    // `onOpenChange`, which has run by now, but Solid shows the result only
+    // once the write has flushed.
+    flush();
     if (context.isOpen()) {
       for (const el of timed) {
         el.style.removeProperty("transition");
@@ -761,21 +768,29 @@ function SheetDrag(props: {
 }) {
   const context = useDialogContext();
   let drag: ReturnType<typeof sheetDrag> | undefined;
-  createEffect(() => {
-    const panel = context.contentRef();
-    if (!panel) return;
-    const wired = sheetDrag(panel, context, props);
-    drag = wired;
-    onCleanup(() => {
-      wired.detach();
-      if (drag === wired) drag = undefined;
-    });
-  });
-  createEffect(on(context.isOpen, (open) => drag?.openChanged(open), { defer: true }));
+  createEffect(
+    () => context.contentRef(),
+    (panel) => {
+      if (!panel) return;
+      const wired = sheetDrag(panel, context, props);
+      drag = wired;
+      return () => {
+        wired.detach();
+        if (drag === wired) drag = undefined;
+      };
+    },
+  );
+  createEffect(
+    () => context.isOpen(),
+    (open) => {
+      drag?.openChanged(open);
+    },
+    { defer: true },
+  );
   return null;
 }
 
-type DialogContentProps = ComponentProps<"div"> &
+type DialogContentProps = PartProps<ComponentProps<"div">> &
   Pick<
     DialogContentOptions,
     "onEscapeKeyDown" | "onInteractOutside" | "onOpenAutoFocus" | "onCloseAutoFocus"
@@ -798,9 +813,9 @@ type DialogContentProps = ComponentProps<"div"> &
  * At every width, sheet or card, it is at most 85% of the window tall and
  * scrolls past that, as one box, header and footer included. It names its
  * scroll position (`scroll-edge-timeline`) for the fade under `DialogHeader`,
- * keeps focus clear of that header as it scrolls (`DIALOG_SCROLL_PADDING`),
- * and keeps a control the focus trap wraps onto in view
- * (`keepWrappedFocusInView`).
+ * and keeps focus clear of that header as it scrolls (`DIALOG_SCROLL_PADDING`),
+ * a control the focus trap wraps onto included: the trap focuses it with the
+ * browser's own scroll into view.
  *
  * As a sheet below `md` it can be dragged down to close (`sheetDrag`); while a
  * drag holds it, no text in it is selected. `dismissible={false}` refuses the
@@ -809,34 +824,46 @@ type DialogContentProps = ComponentProps<"div"> &
  * its sheet springs back before it leaves.
  */
 const DialogContent: ParentComponent<DialogContentProps> = (props) => {
-  const [local, others] = splitProps(props, [
+  const others = omit(
+    props,
     "class",
     "children",
     "presentation",
-    "onFocusIn",
     "dismissible",
     "onEscapeKeyDown",
     "onInteractOutside",
-  ]);
-  const presentation = () => local.presentation ?? "centred";
-  const dismissible = () => local.dismissible !== false;
+    "onOpenAutoFocus",
+    "ref",
+  );
+  const ref = useExitPart<HTMLDivElement>(props.ref);
+  const presentation = () => props.presentation ?? "centred";
+  const dismissible = () => props.dismissible !== false;
   const [dragging, setDragging] = createSignal(false);
-  const onFocusIn = (event: FocusEvent & { currentTarget: HTMLDivElement; target: Element }) => {
-    keepWrappedFocusInView(event);
-    if (typeof local.onFocusIn === "function") local.onFocusIn(event);
-  };
   const onEscapeKeyDown: DialogContentOptions["onEscapeKeyDown"] = (event) => {
-    local.onEscapeKeyDown?.(event);
+    props.onEscapeKeyDown?.(event);
     if (!dismissible()) event.preventDefault();
   };
   const onInteractOutside: DialogContentOptions["onInteractOutside"] = (event) => {
-    local.onInteractOutside?.(event);
+    props.onInteractOutside?.(event);
     if (!dismissible()) event.preventDefault();
+  };
+  // Kobalte's focus trap focuses the panel's first control a frame or two
+  // after it opens, which can be after the panel's own content has put focus
+  // where it wants it (`OtpInput`'s `autofocus`): focus inside the panel by
+  // then stays where it is.
+  const onOpenAutoFocus = (event: Event) => {
+    props.onOpenAutoFocus?.(event);
+    const panel = event.currentTarget;
+    const active = document.activeElement;
+    if (panel instanceof Element && active !== panel && panel.contains(active)) {
+      event.preventDefault();
+    }
   };
   return (
     <DialogPortal>
       <DialogOverlay presentation={presentation()} />
       <KobalteDialog.Content
+        ref={ref}
         class={clsx(
           "base:bg-ui-surface base:border-ui-hairline base:fixed base:z-50 base:w-full base:border base:shadow-[var(--ui-elev-2)] base:focus:outline-none",
           // Centred, as a card: every presentation but `bottom`, which is
@@ -845,28 +872,25 @@ const DialogContent: ParentComponent<DialogContentProps> = (props) => {
           "base:max-h-[85dvh] base:overflow-y-auto base:scroll-edge-timeline",
           "base:data-[dragging]:select-none max-md:base:data-[dragging]:cursor-grabbing",
           DIALOG_SCROLL_PADDING,
-          DIALOG_FOCUS_TRAP,
           DIALOG_PRESENTATION[presentation()],
           DIALOG_MOTION[presentation()],
-          local.class,
+          props.class,
         )}
-        onFocusIn={onFocusIn}
         onEscapeKeyDown={onEscapeKeyDown}
         onInteractOutside={onInteractOutside}
+        onOpenAutoFocus={onOpenAutoFocus}
         {...others}
       >
         <Show when={presentation() !== "centred"}>
           <SheetDrag dismissible={dismissible} setDragging={setDragging} />
         </Show>
-        <SheetHandleContext.Provider
+        <SheetHandleContext
           value={
-            presentation() === "centred"
-              ? undefined
-              : { dragging, always: presentation() === "bottom" }
+            presentation() === "centred" ? null : { dragging, always: presentation() === "bottom" }
           }
         >
-          {local.children}
-        </SheetHandleContext.Provider>
+          {props.children}
+        </SheetHandleContext>
       </KobalteDialog.Content>
     </DialogPortal>
   );
@@ -905,10 +929,10 @@ const SHEET_HANDLE = "max-md:base:touch-none max-md:base:select-none";
 const BOTTOM_HANDLE = "base:touch-none base:select-none";
 
 const DialogHeader: Component<ComponentProps<"div">> = (props) => {
-  const [local, others] = splitProps(props, ["class", "ref"]);
+  const others = omit(props, "class", "ref");
   const sheet = useContext(SheetHandleContext);
   let header: HTMLDivElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     const row = header;
     const panel = row?.closest<HTMLElement>('[role="dialog"]');
     if (!row || !panel || typeof ResizeObserver === "undefined") return;
@@ -923,16 +947,16 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
     });
     observer.observe(row);
     observer.observe(panel);
-    onCleanup(() => {
+    return () => {
       observer.disconnect();
       panel.style.removeProperty("--ui-dialog-header-height");
-    });
+    };
   });
   return (
     <div
       ref={(el) => {
         header = el;
-        if (typeof local.ref === "function") local.ref(el);
+        if (typeof props.ref === "function") props.ref(el);
       }}
       data-dialog-header=""
       class={clsx(
@@ -948,7 +972,7 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
             : sheet.dragging()
               ? "max-md:base:cursor-grabbing"
               : "max-md:base:cursor-grab"),
-        local.class,
+        props.class,
       )}
       {...others}
     />
@@ -956,12 +980,12 @@ const DialogHeader: Component<ComponentProps<"div">> = (props) => {
 };
 
 const DialogFooter: Component<ComponentProps<"div">> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
+  const others = omit(props, "class");
   return (
     <div
       class={clsx(
         "base:flex base:items-center base:justify-end base:gap-2 base:border-t base:border-ui-hairline base:p-4",
-        local.class,
+        props.class,
       )}
       {...others}
     />
@@ -973,21 +997,21 @@ const DialogFooter: Component<ComponentProps<"div">> = (props) => {
  * `--ui-weight-title` through `font-ui-title`, which falls back to 600, so an
  * app that maps nothing keeps the semibold title it always had.
  */
-const DialogTitle: Component<ComponentProps<"h2">> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
+const DialogTitle: Component<PartProps<ComponentProps<"h2">>> = (props) => {
+  const others = omit(props, "class");
   return (
     <KobalteDialog.Title
-      class={clsx("base:text-ui-ink base:text-ui-md base:font-ui-title", local.class)}
+      class={clsx("base:text-ui-ink base:text-ui-md base:font-ui-title", props.class)}
       {...others}
     />
   );
 };
 
-const DialogDescription: Component<ComponentProps<"p">> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
+const DialogDescription: Component<PartProps<ComponentProps<"p">>> = (props) => {
+  const others = omit(props, "class");
   return (
     <KobalteDialog.Description
-      class={clsx("base:text-ui-ink-secondary base:text-ui-base", local.class)}
+      class={clsx("base:text-ui-ink-secondary base:text-ui-base", props.class)}
       {...others}
     />
   );

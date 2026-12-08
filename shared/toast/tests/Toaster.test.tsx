@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, render, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "../src/index";
@@ -44,6 +45,7 @@ describe("Toaster", () => {
     // it the two-sided z-index regression guard it protects.
     render(() => <Toaster />);
     toast.error("Could not save");
+    flush();
     const match = [...document.querySelectorAll("div")].find(
       (d) => d.textContent === "Could not save",
     );
@@ -53,6 +55,7 @@ describe("Toaster", () => {
   it("names the tone for assistive tech without showing the word", () => {
     render(() => <Toaster />);
     toast.error("Could not save");
+    flush();
     const sr = document.querySelector(".ui-toast__sr");
     expect(sr?.textContent).toBe("Error: ");
     expect(document.querySelector(".ui-toast__glyph")?.getAttribute("aria-hidden")).toBe("true");
@@ -63,7 +66,9 @@ describe("Toaster", () => {
     // same id would cut every mark with the first one's shape.
     render(() => <Toaster />);
     toast.success("Saved");
+    flush();
     toast.error("Could not save");
+    flush();
     const marks = [...document.querySelectorAll(".ui-toast__glyph svg")];
     expect(marks).toHaveLength(2);
     const ids = marks.map((svg) => svg.querySelector("mask")?.id);
@@ -79,7 +84,9 @@ describe("Toaster", () => {
   it("interrupts for an error and waits its turn for a confirmation", () => {
     render(() => <Toaster />);
     toast.error("Could not save");
+    flush();
     toast.success("Saved");
+    flush();
     const error = document.querySelector(".ui-toast--error")!;
     const success = document.querySelector(".ui-toast--success")!;
     expect(error.getAttribute("role")).toBe("alert");
@@ -91,8 +98,11 @@ describe("Toaster", () => {
   it("caps the stack at `limit`, dropping the oldest", () => {
     render(() => <Toaster limit={2} />);
     toast.info("One");
+    flush();
     toast.info("Two");
+    flush();
     toast.info("Three");
+    flush();
     expect(document.querySelectorAll(".ui-toast")).toHaveLength(2);
     expect(screen.queryByText("One")).toBeNull();
     expect(screen.getByText("Three")).toBeTruthy();
@@ -102,9 +112,11 @@ describe("Toaster", () => {
     vi.useFakeTimers();
     render(() => <Toaster />);
     toast.success("Saved", { duration: 60 });
+    flush();
     const el = document.querySelector(".ui-toast") as HTMLElement;
     el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
     vi.advanceTimersByTime(60 + EXIT_MS + 100);
+    flush();
     expect(toasts(), "the toast expired while being read").toHaveLength(1);
   });
 
@@ -113,9 +125,12 @@ describe("Toaster", () => {
     const onClick = vi.fn();
     render(() => <Toaster />);
     toast.error("Could not save", { action: { label: "Retry", onClick }, duration: 10_000 });
+    flush();
     (screen.getByText("Retry") as HTMLButtonElement).click();
+    flush();
     expect(onClick).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(EXIT_MS);
+    flush();
     expect(toasts()).toHaveLength(0);
   });
 
@@ -123,11 +138,15 @@ describe("Toaster", () => {
     vi.useFakeTimers();
     render(() => <Toaster />);
     toast.info("Plain note");
+    flush();
     expect(screen.queryByLabelText("Dismiss notification")).toBeNull();
     toast.info("Standing note", { dismissible: true, duration: 10_000 });
+    flush();
     const close = screen.getByLabelText("Dismiss notification");
     close.click();
+    flush();
     vi.advanceTimersByTime(EXIT_MS);
+    flush();
     expect(toasts().map((t) => t.message)).toEqual(["Plain note"]);
   });
 });
@@ -144,6 +163,7 @@ describe("toast.promise", () => {
       success: (v) => `Saved ${v}`,
       error: "Failed",
     });
+    flush();
     expect(screen.getByText("Saving…")).toBeTruthy();
     expect(document.querySelectorAll(".ui-toast")).toHaveLength(1);
 
@@ -180,6 +200,7 @@ describe("toast.promise", () => {
     el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
     el.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));
     vi.advanceTimersByTime(DEFAULT_DURATION + EXIT_MS);
+    flush();
     expect(toasts()).toHaveLength(0);
   });
 
@@ -192,6 +213,7 @@ describe("toast.promise", () => {
       { duration: 60 },
     );
     vi.advanceTimersByTime(60 + EXIT_MS);
+    flush();
     expect(toasts()).toHaveLength(0);
   });
 });

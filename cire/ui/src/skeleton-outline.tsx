@@ -1,4 +1,5 @@
-import { children, type JSX, type ResolvedJSXElement } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { children, type ResolvedElement } from "solid-js";
 
 /** Marks a run of words; the outline's CSS draws it as a bar. */
 const RUN = "data-skeleton-run";
@@ -34,7 +35,7 @@ function wrap(text: Text): HTMLSpanElement {
  * insert it as bare text; nothing (`false`, `null`) passes through. Read by
  * `nodeType`, not `instanceof`.
  */
-function markRuns(child: ResolvedJSXElement): ResolvedJSXElement {
+function markRuns(child: ResolvedElement): ResolvedElement {
   if (typeof child === "string" || typeof child === "number") {
     const text = document.createTextNode(String(child));
     return needsRun(text) ? wrap(text) : text;

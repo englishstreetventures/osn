@@ -1,6 +1,7 @@
+import type { ComponentProps } from "@solidjs/web";
 import { cva, type VariantProps } from "class-variance-authority";
 import { clsx } from "clsx";
-import { splitProps, type Component, type ComponentProps } from "solid-js";
+import { type Component, omit } from "solid-js";
 
 import { LABEL_BASE, LABEL_SIZE_MD, LABEL_TONE_DEFAULT } from "./label-classes";
 
@@ -37,13 +38,13 @@ const labelVariants = cva(LABEL_BASE, {
 type LabelProps = ComponentProps<"label"> & VariantProps<typeof labelVariants>;
 
 const Label: Component<LabelProps> = (props) => {
-  const [local, others] = splitProps(props, ["class", "tone", "size"]);
+  const others = omit(props, "class", "tone", "size");
   return (
     <label
       class={clsx(
-        labelVariants({ tone: local.tone, size: local.size }),
+        labelVariants({ tone: props.tone, size: props.size }),
         "base:peer-disabled:cursor-not-allowed base:peer-disabled:opacity-70",
-        local.class,
+        props.class,
       )}
       {...others}
     />

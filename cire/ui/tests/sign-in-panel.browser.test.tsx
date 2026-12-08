@@ -8,15 +8,15 @@
  * and a press whose "Connecting to musubi…" wraps or resizes the button.
  */
 
+import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { signInCardClass } from "../src/sign-in-card-class";
 import SignInPanel, { type SignInAuth } from "../src/sign-in-panel";
-import { inkRatio } from "./test-support/paint";
 
 import "./test-support/tailwind.css";
+import { inkRatio } from "./test-support/paint";
 
 const RAMPS = ["dark", "light"] as const;
 type Ramp = (typeof RAMPS)[number];

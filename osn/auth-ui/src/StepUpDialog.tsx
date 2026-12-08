@@ -13,12 +13,13 @@ import { Notice } from "@shared/ui/ui/notice";
 import { OtpInput } from "@shared/ui/ui/otp-input";
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from "@simplewebauthn/browser";
 import {
-  createResource,
+  createMemo,
   createSignal,
   createUniqueId,
+  flush,
   Match,
   onCleanup,
-  onMount,
+  onSettled,
   Show,
   Switch,
 } from "solid-js";
@@ -239,9 +240,12 @@ type Mode = "choose" | "passkey" | "email" | "totp";
 export function StepUpDialog(props: StepUpDialogProps) {
   // Read before the host's update lands: the host disables its opener in the
   // same update that mounts this sheet, and a disabled control can drop focus
-  // to the page before the sheet's own focus hooks run.
+  // to the page before the sheet's own focus hooks run. The page's body is no
+  // control, and focus is never sent back to it.
   const opener =
-    typeof document !== "undefined" && document.activeElement instanceof HTMLElement
+    typeof document !== "undefined" &&
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body
       ? document.activeElement
       : null;
 
@@ -304,30 +308,26 @@ export function StepUpDialog(props: StepUpDialogProps) {
   const factors = () =>
     props.purpose === undefined ? { email: false, totp: true } : PURPOSE_FACTORS[props.purpose];
 
-  const [totpStatus] = createResource(
-    () => props.totpClient,
-    async (client: TotpClient) => {
-      try {
-        return await client.status();
-      } catch {
-        // Whether an authenticator exists is not worth failing a ceremony
-        // over — the user still has a passkey, and may still have email.
-        return null;
-      }
+  // `undefined` until the status lands, never a pending read: one would join
+  // its host's `Loading` boundary, and Settings would swap the whole tab, this
+  // sheet included, for its fallback until the status lands.
+  const totp = createMemo<Awaited<ReturnType<TotpClient["status"]>> | null | undefined>(
+    () => {
+      const client = props.totpClient;
+      if (!client) return undefined;
+      // Whether an authenticator exists is not worth failing a ceremony
+      // over — the user still has a passkey, and may still have email.
+      return client.status().catch(() => null);
     },
+    { loadingValue: undefined },
   );
-
-  // `state` first, never `totpStatus()`: a loading resource read in a
-  // component joins its host's Suspense boundary, and Settings would swap the
-  // whole tab, this sheet included, for its fallback until the status lands.
-  const totp = () => (totpStatus.state === "ready" ? totpStatus.latest : undefined);
   const totpOffered = () => factors().totp && totp()?.enrolled === true;
   const emailOffered = () => factors().email && !props.passkeyOnly;
 
   // Passkey-only contexts skip the factor picker — kick the ceremony off as
   // soon as the sheet mounts so the user lands straight on the platform
   // authenticator prompt.
-  onMount(() => {
+  onSettled(() => {
     if (autoStart()) void startPasskey();
   });
 
@@ -371,6 +371,9 @@ export function StepUpDialog(props: StepUpDialogProps) {
     setCode("");
     setError(null);
     setMode(start());
+    // The factors are drawn once the write is flushed; a ref read before
+    // then names the button the step left.
+    flush();
     (left === "email" ? emailFactor : left === "totp" ? totpFactor : passkeyFactor)?.focus();
   }
 
@@ -558,7 +561,9 @@ export function StepUpDialog(props: StepUpDialogProps) {
    * "Email me a link" (Enter would send an email) or Cancel.
    */
   function onOpenAutoFocus(event: Event) {
-    if (!passkeyFactor) return;
+    // Kobalte asks again whenever focus falls to the page while the sheet is
+    // open; a step with no passkey button leaves it to Kobalte.
+    if (!passkeyFactor?.isConnected) return;
     event.preventDefault();
     passkeyFactor.focus();
   }

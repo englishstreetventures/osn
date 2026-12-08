@@ -23,6 +23,7 @@
     "./ui/dialog": "./src/ui/dialog.tsx",
     "./ui/dropdown-menu": "./src/ui/dropdown-menu.tsx",
     "./ui/empty-state": "./src/ui/empty-state.tsx",
+    "./ui/exit-hold": "./src/ui/exit-hold.ts",
     "./ui/field": "./src/ui/field.tsx",
     "./ui/info-popover": "./src/ui/info-popover.tsx",
     "./ui/input": "./src/ui/input.tsx",

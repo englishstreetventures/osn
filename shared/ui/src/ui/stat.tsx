@@ -1,4 +1,5 @@
-import { Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 
 /** The figure's step: `md` for a stat among others, `lg` for the one a page leads with. */
 const FIGURE_SIZE = {

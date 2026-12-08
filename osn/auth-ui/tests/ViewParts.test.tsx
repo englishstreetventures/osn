@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
+import type { JSX } from "@solidjs/web";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { Show, type JSX } from "solid-js";
+import { Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ViewStep } from "../src/ViewParts";

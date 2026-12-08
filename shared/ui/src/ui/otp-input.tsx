@@ -2,10 +2,10 @@ import { clsx } from "clsx";
 import {
   createEffect,
   createUniqueId,
+  flush,
   For,
   onCleanup,
-  onMount,
-  splitProps,
+  onSettled,
   type Component,
 } from "solid-js";
 
@@ -52,28 +52,20 @@ const onlyDigits = (text: string) => text.replace(/\D/g, "");
  *   one digit (an autofill, a password manager), becomes the whole value.
  * - **Focus.** `autofocus`, and a `status` that turns to `error`, focus box 1
  *   one task later, and only if it is enabled then: callers disable the boxes
- *   while busy and re-enable them in the same synchronous run, and inside a
- *   Kobalte dialog the dialog's own first-focus runs first.
+ *   while busy and re-enable them in the same synchronous run. Inside
+ *   `DialogContent`, the dialog's own first focus, which comes later, leaves
+ *   it there.
  * - **Error.** While `status` is `error` every box is `aria-invalid`. The
  *   message is the caller's, wired through `aria-describedby`; it must be a
  *   live region, or it is read only when the refocus lands on box 1.
  */
 const OtpInput: Component<OtpInputProps> = (props) => {
-  const [local] = splitProps(props, [
-    "value",
-    "onChange",
-    "status",
-    "disabled",
-    "autofocus",
-    "aria-labelledby",
-    "aria-describedby",
-  ]);
   const inputs: HTMLInputElement[] = [];
   const boxId = createUniqueId();
 
-  const status = () => local.status ?? "idle";
+  const status = () => props.status ?? "idle";
   /** The box focus may rest on last: the first empty one, or box 6 when all hold a digit. */
-  const lastReachable = () => Math.min(local.value.length, LENGTH - 1);
+  const lastReachable = () => Math.min(props.value.length, LENGTH - 1);
 
   let pending: ReturnType<typeof setTimeout> | undefined;
   function focusFirstSoon() {
@@ -86,13 +78,16 @@ const OtpInput: Component<OtpInputProps> = (props) => {
   }
   onCleanup(() => clearTimeout(pending));
 
-  onMount(() => {
-    if (local.autofocus) focusFirstSoon();
+  onSettled(() => {
+    if (props.autofocus) focusFirstSoon();
   });
 
-  createEffect(() => {
-    if (status() === "error") focusFirstSoon();
-  });
+  createEffect(
+    () => status() === "error",
+    (failed) => {
+      if (failed) focusFirstSoon();
+    },
+  );
 
   function focusIndex(i: number) {
     if (i >= 0 && i < LENGTH) inputs[i]?.focus();
@@ -104,7 +99,10 @@ const OtpInput: Component<OtpInputProps> = (props) => {
    * box may hold text the value never had ("33", "a").
    */
   function commit(next: string, edited: number, focusAt: number) {
-    local.onChange(next);
+    props.onChange(next);
+    // The caller's write shows once flushed, and the focus below lands by
+    // the value it wrote: a box past the first empty one sends focus back.
+    flush();
     const box = inputs[edited];
     if (box) box.value = next[edited] ?? "";
     focusIndex(focusAt);
@@ -116,7 +114,7 @@ const OtpInput: Component<OtpInputProps> = (props) => {
   }
 
   function removeAt(index: number) {
-    const current = local.value;
+    const current = props.value;
     if (index >= current.length) return;
     commit(current.slice(0, index) + current.slice(index + 1), index, index);
   }
@@ -130,19 +128,19 @@ const OtpInput: Component<OtpInputProps> = (props) => {
     const incoming = removing ? "" : onlyDigits(e.data || box.value);
     if (incoming.length > 1) return fill(index, incoming);
     if (incoming.length === 1) {
-      const current = local.value;
+      const current = props.value;
       const at = Math.min(index, current.length);
       const next = current.slice(0, at) + incoming + current.slice(at + 1);
       return commit(next, index, Math.min(at + 1, LENGTH - 1));
     }
-    if ((removing || box.value === "") && index < local.value.length) return removeAt(index);
-    box.value = local.value[index] ?? "";
+    if ((removing || box.value === "") && index < props.value.length) return removeAt(index);
+    box.value = props.value[index] ?? "";
   }
 
   function handleKeyDown(index: number, e: KeyboardEvent) {
     if (e.key === "Backspace") {
       e.preventDefault();
-      const current = local.value;
+      const current = props.value;
       if (index < current.length) return removeAt(index);
       const previous = Math.min(index, current.length) - 1;
       if (previous >= 0) commit(current.slice(0, previous), index, previous);
@@ -181,7 +179,7 @@ const OtpInput: Component<OtpInputProps> = (props) => {
     return "base:border-ui-ink/55";
   }
 
-  const label = () => local["aria-labelledby"];
+  const label = () => props["aria-labelledby"];
 
   return (
     // A fieldset is a group without a role attribute. Its browser box (margin,
@@ -202,9 +200,9 @@ const OtpInput: Component<OtpInputProps> = (props) => {
             type="text"
             inputmode="numeric"
             autocomplete={i() === 0 ? "one-time-code" : "off"}
-            disabled={local.disabled || status() === "verifying" || status() === "accepted"}
-            value={local.value[i()] ?? ""}
-            tabIndex={i() > lastReachable() ? -1 : undefined}
+            disabled={props.disabled || status() === "verifying" || status() === "accepted"}
+            value={props.value[i()] ?? ""}
+            tabindex={i() > lastReachable() ? -1 : undefined}
             onInput={(e) => handleInput(i(), e)}
             onKeyDown={(e) => handleKeyDown(i(), e)}
             onPaste={(e) => handlePaste(i(), e)}
@@ -213,7 +211,7 @@ const OtpInput: Component<OtpInputProps> = (props) => {
             // Its own id in the list stands for its `aria-label`, not its value.
             aria-label={`Digit ${i() + 1}`}
             aria-labelledby={label() ? `${label()} ${boxId}-${i() + 1}` : undefined}
-            aria-describedby={local["aria-describedby"]}
+            aria-describedby={props["aria-describedby"]}
             aria-invalid={status() === "error" ? "true" : undefined}
             class={clsx(
               // Focus is the ground-fill text field's ring (a unit test holds

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, onCleanup, onSettled, Show } from "solid-js";
 
 import { LoadFailed } from "./LoadFailed";
 
@@ -263,25 +263,25 @@ export function TurnstileWidget(props: TurnstileWidgetProps) {
     show();
   }
 
-  onMount(show);
+  onSettled(() => {
+    show();
+  });
 
   // Turnstile has no call to change a drawn widget's theme: draw it again.
   // A challenge the person has passed stays as it is, so a theme change
   // never throws away a solved check; the next draw takes the new theme.
   createEffect(
-    on(
-      () => props.theme,
-      () => {
-        if (disposed || !container || solved) return;
-        // Focus inside the frame would fall to the page when it goes.
-        if (container.contains(document.activeElement)) container.focus();
-        setFailed(false);
-        props.onToken(null);
-        removeWidget();
-        show();
-      },
-      { defer: true },
-    ),
+    () => props.theme,
+    () => {
+      if (disposed || !container || solved) return;
+      // Focus inside the frame would fall to the page when it goes.
+      if (container.contains(document.activeElement)) container.focus();
+      setFailed(false);
+      props.onToken(null);
+      removeWidget();
+      show();
+    },
+    { defer: true },
   );
 
   onCleanup(() => {

@@ -13,10 +13,25 @@ import type { Toast, ToastOptions, ToastTone } from "./types";
  * The trade is that there is ONE queue per page. That is what we want — the
  * `<Toaster>` is mounted once at a page root, and a second one rendering the
  * same toasts twice would be a bug, not a feature.
+ *
+ * Written from anywhere, a cleanup or a component's body included, so the
+ * signal takes writes from owned scopes.
  */
-const [toasts, setToasts] = createSignal<Toast[]>([]);
+const [toasts, setToastsSignal] = createSignal<Toast[]>([], { ownedWrite: true });
 
 export { toasts };
+
+/**
+ * The queue as the store last wrote it. The signal shows a write once Solid
+ * flushes, and the store's own reads can follow a write in the same tick (two
+ * raises from one handler), so they read this instead.
+ */
+let queue: Toast[] = [];
+
+function setToasts(next: Toast[]) {
+  queue = next;
+  setToastsSignal(next);
+}
 
 /** Timers keyed by toast id, so an update can restart a toast's clock. */
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -54,7 +69,7 @@ function clearTimer(id: string) {
 /** Remove immediately, no exit animation. Used once the animation has run. */
 export function remove(id: string) {
   clearTimer(id);
-  setToasts((list) => list.filter((t) => t.id !== id));
+  setToasts(queue.filter((t) => t.id !== id));
 }
 
 /**
@@ -64,13 +79,13 @@ export function remove(id: string) {
  */
 export function dismiss(id?: string) {
   if (id === undefined) {
-    for (const t of toasts()) dismiss(t.id);
+    for (const t of queue) dismiss(t.id);
     return;
   }
-  const current = toasts().find((t) => t.id === id);
+  const current = queue.find((t) => t.id === id);
   if (!current || current.dismissing) return;
   clearTimer(id);
-  setToasts((list) => list.map((t) => (t.id === id ? { ...t, dismissing: true } : t)));
+  setToasts(queue.map((t) => (t.id === id ? { ...t, dismissing: true } : t)));
   timers.set(
     id,
     setTimeout(() => remove(id), EXIT_MS),
@@ -84,7 +99,7 @@ export function dismiss(id?: string) {
  * only thing that knows by then that the toast is leaving.
  */
 function leaving(id: string): boolean {
-  return toasts().some((t) => t.id === id && t.dismissing);
+  return queue.some((t) => t.id === id && t.dismissing);
 }
 
 /**
@@ -137,7 +152,7 @@ interface UpsertInput extends ToastOptions {
  */
 export function upsert(input: UpsertInput): string {
   const id = input.id ?? `t${++autoId}`;
-  const existing = toasts().find((t) => t.id === id);
+  const existing = queue.find((t) => t.id === id);
 
   if (existing) {
     // Reviving a toast that was on its way out: kill the pending removal, or
@@ -149,21 +164,22 @@ export function upsert(input: UpsertInput): string {
     // fields leak into it — `toast.promise` turning a `loading` (pinned at
     // `Infinity`) into a `success` would carry that duration across and pin the
     // result on screen for ever. Only `seq` survives, so raise order holds.
-    setToasts((list) =>
-      list.map((t) => (t.id === id ? { ...input, id, seq: t.seq, dismissing: false } : t)),
+    setToasts(
+      queue.map((t) => (t.id === id ? { ...input, id, seq: t.seq, dismissing: false } : t)),
     );
   } else {
-    setToasts((list) => {
-      const next = [...list, { ...input, id, seq: ++seq }];
-      if (next.length <= MAX_QUEUED) return next;
+    const next = [...queue, { ...input, id, seq: ++seq }];
+    if (next.length <= MAX_QUEUED) {
+      setToasts(next);
+    } else {
       // Evict the oldest entries that are not already leaving — a dismissing
       // toast is mid-animation and owns its own removal.
       const overflow = next.length - MAX_QUEUED;
       const doomed = next.filter((t) => !t.dismissing).slice(0, overflow);
       for (const t of doomed) clearTimer(t.id);
       const drop = new Set(doomed.map((t) => t.id));
-      return next.filter((t) => !drop.has(t.id));
-    });
+      setToasts(next.filter((t) => !drop.has(t.id)));
+    }
   }
 
   // The STORE starts the clock, not the rendered item — one owner. A toast

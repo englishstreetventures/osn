@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DEFAULT_THEME, LIGHT_QUERY, themeBootScript } from "../../src/lib/theme-boot";
@@ -49,6 +50,7 @@ function stubMatchMedia(matches: boolean) {
     fire(next: boolean) {
       query.matches = next;
       for (const fn of listeners) fn({ matches: next } as MediaQueryListEvent);
+      flush();
     },
     get listenerCount() {
       return listeners.size;
@@ -177,6 +179,7 @@ describe("setThemePreference", () => {
   it("persists an explicit choice and paints it", async () => {
     const { setThemePreference, theme, themePreference } = await loadTheme();
     setThemePreference("light");
+    flush();
     expect(themePreference()).toBe("light");
     expect(theme()).toBe("light");
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
@@ -189,6 +192,7 @@ describe("setThemePreference", () => {
     stubMatchMedia(true);
     const { setThemePreference, theme } = await loadTheme();
     setThemePreference("system");
+    flush();
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull();
     expect(theme()).toBe("light");
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
@@ -198,6 +202,7 @@ describe("setThemePreference", () => {
     const { setThemePreference, theme } = await loadTheme();
     vi.stubGlobal("localStorage", refusingStorage("setItem", "QuotaExceededError"));
     setThemePreference("light");
+    flush();
     expect(theme()).toBe("light");
     expect(document.documentElement.getAttribute("data-theme")).toBe("light");
   });
@@ -208,6 +213,7 @@ describe("setHapticsEnabled", () => {
     const { hapticsEnabled, setHapticsEnabled } = await loadTheme();
     expect(hapticsEnabled()).toBe(true);
     setHapticsEnabled(false);
+    flush();
     expect(hapticsEnabled()).toBe(false);
     expect(localStorage.getItem(HAPTICS_STORAGE_KEY)).toBe("off");
     setHapticsEnabled(true);
@@ -218,6 +224,7 @@ describe("setHapticsEnabled", () => {
     const { hapticsEnabled, setHapticsEnabled } = await loadTheme();
     vi.stubGlobal("localStorage", refusingStorage("setItem", "QuotaExceededError"));
     setHapticsEnabled(false);
+    flush();
     expect(hapticsEnabled()).toBe(false);
   });
 });
@@ -255,6 +262,7 @@ describe("initTheme", () => {
     expect(theme()).toBe("dark");
     stubMatchMedia(true);
     const stop = initTheme();
+    flush();
     expect(theme()).toBe("light");
     stop();
   });

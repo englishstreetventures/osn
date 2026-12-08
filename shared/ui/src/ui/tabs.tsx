@@ -1,12 +1,13 @@
 import { Tabs as KobalteTabs } from "@kobalte/core/tabs";
+import type { JSX } from "@solidjs/web";
 import { clsx } from "clsx";
-import { splitProps, type Component, type JSX } from "solid-js";
+import { type Component, omit } from "solid-js";
 
 const Tabs = KobalteTabs;
 
 const TabsList: Component<{ class?: string; children?: JSX.Element }> = (props) => {
-  const [local, others] = splitProps(props, ["class"]);
-  return <KobalteTabs.List class={clsx("base:flex base:gap-1", local.class)} {...others} />;
+  const others = omit(props, "class");
+  return <KobalteTabs.List class={clsx("base:flex base:gap-1", props.class)} {...others} />;
 };
 
 /**
@@ -27,16 +28,16 @@ const TabsTrigger: Component<{
   disabled?: boolean;
   size?: "sm" | "md";
 }> = (props) => {
-  const [local, others] = splitProps(props, ["class", "value", "size"]);
+  const others = omit(props, "class", "value", "size");
   return (
     <KobalteTabs.Trigger
-      value={local.value}
+      value={props.value}
       class={clsx(
         "base:rounded-ui-md base:font-medium base:transition-colors",
-        TABS_TRIGGER_SIZE[local.size ?? "md"],
+        TABS_TRIGGER_SIZE[props.size ?? "md"],
         "base:text-ui-ink-secondary base:hover:bg-ui-surface-sunk",
         "base:data-[selected]:bg-ui-accent base:data-[selected]:text-ui-on-accent",
-        local.class,
+        props.class,
       )}
       {...others}
     />
@@ -46,11 +47,11 @@ const TabsTrigger: Component<{
 const TabsContent: Component<{ value: string; class?: string; children?: JSX.Element }> = (
   props,
 ) => {
-  const [local, others] = splitProps(props, ["class", "value"]);
+  const others = omit(props, "class", "value");
   return (
     <KobalteTabs.Content
-      value={local.value}
-      class={clsx("base:mt-2 base:focus-visible:outline-none", local.class)}
+      value={props.value}
+      class={clsx("base:mt-2 base:focus-visible:outline-none", props.class)}
       {...others}
     />
   );

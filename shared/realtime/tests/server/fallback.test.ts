@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { Effect, Logger, type LogLevel } from "effect";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

@@ -1,3 +1,4 @@
+import type { JSX } from "@solidjs/web";
 /**
  * What `Checkbox`, `RadioGroupItem` and `Switch` share: the two ways a box is
  * drawn, the label's two type steps, and the one rule for a row
@@ -27,8 +28,6 @@
  * with the same values in a base-layer rule (`cire/host/DESIGN.md` §4,
  * "Checkboxes and radios").
  */
-
-import type { JSX } from "solid-js";
 
 export type ChoiceBox = "drawn" | "native";
 

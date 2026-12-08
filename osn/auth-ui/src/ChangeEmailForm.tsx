@@ -210,7 +210,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
   const tie = (field: FieldControlProps) => ({
     id: field.id,
     "aria-describedby": describedBy(field["aria-describedby"], error() && errorId),
-    "aria-invalid": error()?.invalid || undefined,
+    "aria-invalid": error()?.invalid ? ("true" as const) : undefined,
   });
 
   return (
@@ -225,7 +225,7 @@ export function ChangeEmailForm(props: ChangeEmailFormProps) {
                 type="email"
                 autocomplete="email"
                 autocapitalize="none"
-                spellcheck={false}
+                spellcheck="false"
                 value={newEmail()}
                 onInput={(e) => setNewEmail(e.currentTarget.value)}
                 {...tie(field)}

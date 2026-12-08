@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { SessionsClient, SessionSummary } from "@osn/client";
 import { render, cleanup, screen, fireEvent, waitFor, within } from "@tools/solid-testing";
-import { createSignal, Suspense } from "solid-js";
+import { createSignal, Loading } from "solid-js";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 import { SessionsView } from "../src/SessionsView";
@@ -425,14 +425,14 @@ describe("the list's read", () => {
     expect(busyRegion()).toBeNull();
   });
 
-  // A read under a host's Suspense boundary would hand the whole boundary to
+  // A read under a host's Loading boundary would hand the whole boundary to
   // the host's fallback; the view shows its own placeholder instead.
-  it("holds its place under a host's Suspense while the list loads", async () => {
+  it("holds its place under a host's Loading while the list loads", async () => {
     stub.list.mockReturnValue(new Promise(() => {}));
     render(() => (
-      <Suspense fallback={<p>HOST FALLBACK</p>}>
+      <Loading fallback={<p>HOST FALLBACK</p>}>
         <SessionsView client={asClient(stub)} />
-      </Suspense>
+      </Loading>
     ));
     await waitFor(() => expect(stub.list).toHaveBeenCalled());
     await Promise.resolve();

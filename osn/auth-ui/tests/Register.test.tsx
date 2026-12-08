@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach, onTestFinished } from "vitest";
 
 /**
@@ -593,7 +594,9 @@ describe("Register component", () => {
 
       view.unmount();
       window.dispatchEvent(new Event("focus"));
+      flush();
       document.dispatchEvent(new Event("visibilitychange"));
+      flush();
       await vi.advanceTimersByTimeAsync(60_000);
       expect(stub.registrationStatus.mock.calls.length).toBe(calls);
       expect(vi.getTimerCount()).toBe(0);
@@ -812,6 +815,7 @@ describe("Register component", () => {
       await vi.advanceTimersByTimeAsync(500);
       expect(stub.registrationStatus).not.toHaveBeenCalled();
       document.dispatchEvent(new Event("visibilitychange"));
+      flush();
       await vi.advanceTimersByTimeAsync(0);
       expect(stub.registrationStatus).toHaveBeenCalledTimes(1);
     });
@@ -823,7 +827,9 @@ describe("Register component", () => {
       renderRegister();
       await submitDetailsAs();
       window.dispatchEvent(new Event("focus"));
+      flush();
       document.dispatchEvent(new Event("visibilitychange"));
+      flush();
       await vi.advanceTimersByTimeAsync(2_000);
       expect(stub.registrationStatus).toHaveBeenCalledTimes(1);
       held.resolve({ status: "pending" });

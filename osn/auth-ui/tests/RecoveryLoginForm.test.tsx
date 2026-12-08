@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest";
 
 /**
@@ -594,7 +595,9 @@ describe("RecoveryLoginForm — email recovery", () => {
 
       cleanup();
       window.dispatchEvent(new Event("focus"));
+      flush();
       document.dispatchEvent(new Event("visibilitychange"));
+      flush();
       await vi.advanceTimersByTimeAsync(60_000);
       expect(stub.emailRecoveryStatus).toHaveBeenCalledTimes(1);
     } finally {

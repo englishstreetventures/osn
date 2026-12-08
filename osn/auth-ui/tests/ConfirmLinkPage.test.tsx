@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -190,7 +190,8 @@ describe("ConfirmLinkPage — only a tap confirms", () => {
     const [purpose, setPurpose] = createSignal<ConfirmLinkPurpose>("sign-up");
     const [email, setEmail] = createSignal<string | undefined>(EMAIL);
     const [set, setSet] = createSignal<string[]>([...CANDIDATES]);
-    const [onConfirm, setOnConfirm] = createSignal<OnConfirm>(first);
+    // A function is the signal's value, not its compute.
+    const [onConfirm, setOnConfirm] = createSignal<OnConfirm>(() => first);
     const [onContinue, setOnContinue] = createSignal<(() => void) | undefined>(undefined);
     render(() => (
       <ConfirmLinkPage
@@ -204,10 +205,15 @@ describe("ConfirmLinkPage — only a tap confirms", () => {
 
     await settle();
     setPurpose("recovery");
+    flush();
     setEmail(undefined);
+    flush();
     setSet(["12", "34", "56", "78"]);
+    flush();
     setOnConfirm(() => second);
+    flush();
     setOnContinue(() => () => {});
+    flush();
     await vi.advanceTimersByTimeAsync(60_000);
 
     expect(first).not.toHaveBeenCalled();
@@ -719,6 +725,7 @@ describe("ConfirmLinkPage — typing the number", () => {
     input.setSelectionRange(input.value.length, input.value.length);
     const event = new InputEvent("beforeinput", { bubbles: true, cancelable: true, ...init });
     input.dispatchEvent(event);
+    flush();
     return event.defaultPrevented;
   }
 

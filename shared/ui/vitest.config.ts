@@ -53,6 +53,12 @@ export default defineConfig({
           // Not "node": `@solidjs/vite-plugin` compiles a "node" project for
           // the server, where Solid's effects never re-run.
           environment: "happy-dom",
+          // `@solidjs/vite-plugin` leaves Kobalte's `@solid-primitives/*`
+          // packages to Node, which loads them against `@solidjs/web`'s
+          // server build: there `isServer` holds and they attach nothing
+          // (Escape, the focus trap, the scroll lock). Vite takes them in with
+          // the rest of Solid.
+          server: { deps: { inline: [/[\\/]node_modules[\\/]@solid-primitives[\\/]/] } },
           include: ["tests/**/*.test.{ts,tsx}"],
           exclude: ["**/node_modules/**", "**/dist/**", "**/*.browser.test.{ts,tsx}"],
           setupFiles: ["../../shared/test-config/no-jest-dom.ts"],

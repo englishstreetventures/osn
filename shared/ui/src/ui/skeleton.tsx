@@ -1,5 +1,5 @@
+import type { JSX } from "@solidjs/web";
 import { clsx } from "clsx";
-import type { JSX } from "solid-js";
 
 /**
  * "Something loads here." The block a list or a panel shows in place of each

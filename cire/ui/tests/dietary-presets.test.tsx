@@ -2,7 +2,7 @@ import { DIETARY_PRESETS, type DietaryPreset } from "@cire/dietary";
 import "@testing-library/jest-dom/vitest";
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import DietaryPresets from "../src/dietary-presets";
@@ -189,7 +189,9 @@ describe("a key this build does not know", () => {
     ));
     fireEvent.click(screen.getByRole("checkbox", { name: "A future key" }));
     setOpen(false);
+    flush();
     setOpen(true);
+    flush();
     expect(screen.queryByRole("checkbox", { name: "A future key" })).toBeNull();
   });
 

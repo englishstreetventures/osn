@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { createEffect, onCleanup, onMount, untrack } from "solid-js";
+import { createEffect, onSettled } from "solid-js";
 
 // `import type`, never a value import: `orb-api.ts` declares `Orb` with
 // `declare const`, which emits nothing, so a value import would bind to
@@ -366,8 +366,22 @@ function detach(orb: Mounted) {
 
 export const Orb: typeof Api.Orb = (props) => {
   let canvas!: HTMLCanvasElement;
+  let mountedOrb: Mounted | undefined;
 
-  onMount(() => {
+  /** Moves the mounted orb to `state` at `size`, and paints it. */
+  const show = (orb: Mounted, state: Mounted["state"], size: Mounted["size"]) => {
+    // A new size is a new box, which the observer measures after layout.
+    if (size !== orb.size) orb.box = 0;
+    orb.state = state;
+    orb.size = size;
+    orb.preset = resolvePreset(state, size);
+    fit(orb);
+    readInk(orb);
+    paintNow(orb);
+    schedule();
+  };
+
+  onSettled(() => {
     const orb: Mounted = {
       canvas,
       context: canvas.getContext("2d"),
@@ -385,24 +399,20 @@ export const Orb: typeof Api.Orb = (props) => {
       settled: false,
     };
     attach(orb);
-    onCleanup(() => detach(orb));
-
-    createEffect(() => {
-      const state = props.state ?? "working";
-      const size = props.size;
-      untrack(() => {
-        // A new size is a new box, which the observer measures after layout.
-        if (size !== orb.size) orb.box = 0;
-        orb.state = state;
-        orb.size = size;
-        orb.preset = resolvePreset(state, size);
-        fit(orb);
-        readInk(orb);
-        paintNow(orb);
-        schedule();
-      });
-    });
+    mountedOrb = orb;
+    show(orb, props.state ?? "working", props.size);
+    return () => {
+      if (mountedOrb === orb) mountedOrb = undefined;
+      detach(orb);
+    };
   });
+
+  createEffect(
+    () => [props.state ?? "working", props.size] as const,
+    ([state, size]) => {
+      if (mountedOrb) show(mountedOrb, state, size);
+    },
+  );
 
   return (
     <canvas

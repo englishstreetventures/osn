@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { it, expect } from "@effect/vitest";
 import { Effect, Fiber, Layer } from "effect";
 import { afterEach, vi } from "vitest";

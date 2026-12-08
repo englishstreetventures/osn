@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { Clock, Effect, Fiber, Logger } from "effect";
 import { TestClock } from "effect/testing";
 import { beforeEach, describe, expect, it, vi } from "vitest";

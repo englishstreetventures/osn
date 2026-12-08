@@ -26,7 +26,8 @@
  * containing block (`relative`), and the pill must be `absolute` with `inset-0`
  * unset — it takes its whole geometry from `style()`.
  */
-import { batch, createEffect, createSignal, type JSX, onCleanup, onMount } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal, onCleanup, onSettled } from "solid-js";
 
 /** The subset of DOMRect the geometry needs. Named so the maths can be tested. */
 export interface RectLike {
@@ -153,7 +154,11 @@ function createMotionReduced(): () => boolean {
 export interface SlidingPill {
   /** `ref` for the track. Must be the pill's containing block. */
   track: (el: HTMLElement) => void;
-  /** `ref` factory for each item, keyed by the same value `active` returns. */
+  /**
+   * `ref` factory for each item, keyed by the same value `active` returns.
+   * Call it in the item's JSX (`ref={pill.item(key)}`), where the item is
+   * built: the item lets go of its element when that scope ends.
+   */
   item: (key: string) => (el: HTMLElement) => void;
   /** `style` for the pill element. */
   style: () => JSX.CSSProperties;
@@ -187,10 +192,8 @@ export function createSlidingPill(
     if (!trackEl || !el?.isConnected) {
       last = null;
       lastWidth = null;
-      batch(() => {
-        setBox(null);
-        setSettled(false);
-      });
+      setBox(null);
+      setSettled(false);
       return;
     }
     const track = trackEl.getBoundingClientRect();
@@ -213,10 +216,8 @@ export function createSlidingPill(
     // next frame so only *subsequent* changes of active row animate.
     const appearing = next !== null && last === null;
     last = next;
-    batch(() => {
-      setBox(next);
-      if (next === null || appearing || reflowed) setSettled(false);
-    });
+    setBox(next);
+    if (next === null || appearing || reflowed) setSettled(false);
     if (next !== null && (appearing || reflowed)) requestAnimationFrame(() => setSettled(true));
   }
 
@@ -227,24 +228,20 @@ export function createSlidingPill(
     // lands after the first measure.
     observer ??= new ResizeObserver(() => measure());
     observer.observe(el);
-    // Released with the element, not with the component. A tab strip inside a
-    // `<For>` rebuilds every row on each module switch, and an observation the
-    // element never gets back holds the dead row and its subtree reachable,
-    // lengthens every subsequent delivery, and fires one spurious measure per
-    // switch. `disconnect()` on unmount covers the end; this covers the churn.
-    onCleanup(() => observer?.unobserve(el));
   }
 
-  onMount(() => {
+  onSettled(() => {
     mounted = true;
     measure();
-    onCleanup(() => observer?.disconnect());
+    return () => observer?.disconnect();
   });
 
-  createEffect(() => {
-    active();
-    if (mounted) measure();
-  });
+  createEffect(
+    () => active(),
+    () => {
+      if (mounted) measure();
+    },
+  );
 
   return {
     track: (el) => {
@@ -252,15 +249,27 @@ export function createSlidingPill(
       watch(el);
       if (mounted) measure();
     },
-    item: (key) => (el) => {
-      items.set(key, el);
-      watch(el);
+    item: (key) => {
+      let held: HTMLElement | undefined;
+      // Released with the item, not with the component. A tab strip inside a
+      // `<For>` rebuilds every row on each module switch, and an observation
+      // the element never gets back holds the dead row and its subtree
+      // reachable, lengthens every subsequent delivery, and fires one spurious
+      // measure per switch. `disconnect()` on unmount covers the end; this
+      // covers the churn.
       onCleanup(() => {
-        if (items.get(key) === el) items.delete(key);
+        if (!held) return;
+        observer?.unobserve(held);
+        if (items.get(key) === held) items.delete(key);
       });
-      // A ref runs before its element is in the document; one that is not yet
-      // waits for the observer's first report, rather than reading no layout.
-      if (mounted && el.isConnected) measure();
+      return (el) => {
+        held = el;
+        items.set(key, el);
+        watch(el);
+        // A ref runs before its element is in the document; one that is not yet
+        // waits for the observer's first report, rather than reading no layout.
+        if (mounted && el.isConnected) measure();
+      };
     },
     style: () => pillStyle(box(), settled() && !motionReduced(), options.ease),
   };

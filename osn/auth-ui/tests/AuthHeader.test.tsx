@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
+import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
-import { createSignal, Show, type JSX } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AuthHeader } from "../src/AuthHeader";
@@ -41,6 +42,7 @@ describe("AuthHeader in a dialog", () => {
       </OpenDialog>
     ));
     setTitle("Recover your account");
+    flush();
     expect(screen.getByRole("dialog", { name: "Recover your account" })).toBeTruthy();
   });
 
@@ -61,8 +63,10 @@ describe("AuthHeader in a dialog", () => {
     };
     named("Sign in to Musubi");
     setFirst(false);
+    flush();
     named("Recover your account");
     setFirst(true);
+    flush();
     named("Sign in to Musubi");
   });
 

@@ -1,4 +1,5 @@
-import { createMemo, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createMemo, Show } from "solid-js";
 
 /**
  * A block that opens to its own height when `when` turns true, and closes at
@@ -84,13 +85,17 @@ export default function Reveal(props: RevealProps): JSX.Element {
     // cannot be scrolled to: both axes clip, so this is not a scroll
     // container. `-m-1 p-1`: the ring's room, which takes no taps.
     <div
-      class="pointer-events-none -m-1 grid overflow-clip p-1 transition-[grid-template-rows,opacity] ease-out"
-      classList={{
-        "duration-(--dur-base,200ms)": props.pace !== "slow",
-        "duration-(--dur-slow,320ms)": props.pace === "slow",
-        "grid-rows-[1fr] opacity-100": open(),
-        "grid-rows-[0fr] opacity-0": !open(),
-      }}
+      class={[
+        "pointer-events-none -m-1 grid overflow-clip p-1 transition-[grid-template-rows,opacity] ease-out",
+        {
+          "duration-(--dur-base,200ms)": props.pace !== "slow",
+          "duration-(--dur-slow,320ms)": props.pace === "slow",
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- the open and shut row fractions are what the reveal animates; no token sizes a grid track
+          "grid-rows-[1fr] opacity-100": open(),
+          // oxlint-disable-next-line shadcn/no-arbitrary-values -- the shut row fraction, as above
+          "grid-rows-[0fr] opacity-0": !open(),
+        },
+      ]}
     >
       {/* `min-h-0` so the row may resolve smaller than the content — a grid
           item's automatic minimum size is its content, which would pin the

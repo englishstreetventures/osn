@@ -22,14 +22,13 @@
  * never against a custom property's raw text.
  */
 
+import type { JSX } from "@solidjs/web";
 import { cleanup, render } from "@tools/solid-testing";
-import type { JSX } from "solid-js";
 import { describe, expect, it } from "vitest";
 import { cdp, commands } from "vitest/browser";
 
-import { Skeleton, type SkeletonStandIn } from "../src/ui/skeleton";
-
 import "./test-support/tailwind.css";
+import { Skeleton, type SkeletonStandIn } from "../src/ui/skeleton";
 
 type MediaPreference = {
   reducedMotion?: "reduce" | "no-preference";

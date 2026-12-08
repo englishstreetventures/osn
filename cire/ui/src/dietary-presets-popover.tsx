@@ -1,6 +1,7 @@
 import { presetLabels, type DietaryPreset } from "@cire/dietary";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
-import { createSignal, onCleanup, Show, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, onCleanup, Show } from "solid-js";
 
 import Button from "./button";
 import DietaryPresets, { type DietaryPresetsProps } from "./dietary-presets";
@@ -54,10 +55,12 @@ const WIDE_QUERY = "(min-width: 48rem)";
  * any environment that outlives one page.
  */
 function createIsWide() {
-  const [wide, setWide] = createSignal(false);
-  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return wide;
-  const query = window.matchMedia(WIDE_QUERY);
-  setWide(query.matches);
+  const query =
+    typeof window === "undefined" || typeof window.matchMedia !== "function"
+      ? undefined
+      : window.matchMedia(WIDE_QUERY);
+  const [wide, setWide] = createSignal(query?.matches ?? false);
+  if (!query) return wide;
   const onChange = (event: MediaQueryListEvent) => setWide(event.matches);
   query.addEventListener("change", onChange);
   onCleanup(() => query.removeEventListener("change", onChange));
@@ -109,7 +112,7 @@ export default function DietaryPresetsPopover<K extends string = DietaryPreset>(
           disabled={props.disabled}
           class="w-full justify-between text-left"
         >
-          <span classList={{ "text-ui-ink-secondary": props.value.length === 0 }}>
+          <span class={{ "text-ui-ink-secondary": props.value.length === 0 }}>
             {summarise(props.value)}
           </span>
           <span aria-hidden="true" class="text-ui-ink-secondary text-ui-xs">

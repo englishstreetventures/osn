@@ -1,5 +1,5 @@
 import { Notice, NoticeAction } from "@shared/ui/ui/notice";
-import { createEffect, on, Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 
 import { canRetryLoad, loadFailureDetail } from "./error-lines";
 
@@ -30,22 +30,20 @@ export function LoadFailed(props: {
     props.onRetry();
   };
   createEffect(
-    on(
-      () => Boolean(props.retrying),
-      (retrying) => {
-        if (!heldFocus) return;
-        if (retrying) {
-          line.focus();
-          return;
-        }
-        heldFocus = false;
-        if (document.activeElement === line) line.querySelector("button")?.focus();
-      },
-      { defer: true },
-    ),
+    () => Boolean(props.retrying),
+    (retrying) => {
+      if (!heldFocus) return;
+      if (retrying) {
+        line.focus();
+        return;
+      }
+      heldFocus = false;
+      if (document.activeElement === line) line.querySelector("button")?.focus();
+    },
+    { defer: true },
   );
   return (
-    <div ref={line} tabIndex={-1} class="focus:outline-none">
+    <div ref={line} tabindex={-1} class="focus:outline-none">
       <Notice tone="danger" size="inline" alert>
         {[props.lead, loadFailureDetail(props.error)].filter(Boolean).join(" ")}{" "}
         <Show when={canRetryLoad(props.error) && !props.retrying}>

@@ -1,4 +1,5 @@
-import { createUniqueId, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createUniqueId, Show } from "solid-js";
 
 import { DEFAULT_DURATION, dismiss, pause, scheduleDismiss } from "./store";
 import type { Toast as ToastModel } from "./types";
