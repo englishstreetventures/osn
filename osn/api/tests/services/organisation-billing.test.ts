@@ -210,6 +210,30 @@ describe("drainOrganisationBilling", () => {
     });
   }
 
+  it.effect(
+    "logs a fixed error, and none of the Worker's words, for an answer outside the contract",
+    () => {
+      const { layer } = seeded();
+      const logs = capturedLogs();
+      const billing = worker([], () => ({ ok: false, error: "Free Text https://x:org_1" }));
+      return Effect.gen(function* () {
+        yield* drainOrganisationBilling(configFor(billing.binding), { nowSec: NOW });
+        const failed = logs.lines.filter(
+          (line) => (line.message as unknown[])[0] === "org.billing forget failed",
+        );
+        expect(failed).toHaveLength(1);
+        expect((failed[0]!.message as unknown[])[1]).toEqual({
+          outcome: "failed",
+          error: "answer_outside_contract",
+          age_hours: 0,
+        });
+        const text = JSON.stringify(logs.lines);
+        expect(text).not.toContain("Free Text");
+        expect(text).not.toContain("https://x:org_1");
+      }).pipe(Effect.provide(layer), Effect.provide(logs.layer));
+    },
+  );
+
   it.live("keeps the row when the call does not answer in time", () => {
     const { layer, sqlite } = seeded();
     const binding: OrganisationBillingBinding = { forget: () => new Promise(() => {}) };

@@ -160,6 +160,14 @@ const ForgetAnswer = Schema.Union([
   Schema.Struct({ ok: Schema.Literal(false), error: ErrorTag }),
 ]);
 
+/**
+ * What a decode failure becomes. The decoder's own message can repeat the
+ * answer it refused, so the log carries this fixed tag instead.
+ */
+class OutsideContract {
+  readonly error = "answer_outside_contract";
+}
+
 /** One row's call, and what came of it. */
 interface Sent {
   readonly orgId: string;
@@ -192,13 +200,19 @@ const forgetOne = (
       duration: Duration.millis(timeoutMs),
       orElse: () => Effect.fail(new Error("forget timed out")),
     }),
-    Effect.flatMap((raw) => Schema.decodeUnknownEffect(ForgetAnswer)(raw)),
+    Effect.flatMap((raw) =>
+      Schema.decodeUnknownEffect(ForgetAnswer)(raw).pipe(
+        Effect.mapError(() => new OutsideContract()),
+      ),
+    ),
     Effect.matchEffect({
       onFailure: (cause) =>
         Effect.logWarning("org.billing forget failed", {
           outcome: "failed",
           age_hours: ageHours,
-          ...safeErrorSummary(cause),
+          // A throw or a timeout is osn-api's or workerd's own message; an
+          // answer outside the contract is logged as the fixed tag alone.
+          ...(cause instanceof OutsideContract ? { error: cause.error } : safeErrorSummary(cause)),
         }).pipe(Effect.as<Sent>({ orgId: row.orgId, outcome: "failed" })),
       onSuccess: (answer) => {
         if (answer.ok) {
