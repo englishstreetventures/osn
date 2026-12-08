@@ -23,6 +23,20 @@ describe("BillingErasure", () => {
     );
   });
 
+  it("hands a configured Worker's forget to the billing service", async () => {
+    // A D1 binding nothing reads: the service refuses a malformed reference
+    // before any query or Stripe call, with a refusal only it makes.
+    const complete: Env = {
+      DB: {} as D1Database,
+      BILLING_STRIPE_SECRET_KEY: "sk_test_billing_api",
+      STRIPE_BILLING_WEBHOOK_SECRET: "whsec_billing_api_test",
+      BILLING_RETURN_ORIGINS: "https://vendor.cire.example.test",
+      BILLING_CHECKOUT_ENABLED: "false",
+    };
+    const erasure = new BillingErasure({} as ExecutionContext, complete);
+    expect(await erasure.forget("not a ref")).toEqual({ ok: false, error: "invalid_ref" });
+  });
+
   it("answers unavailable on a Worker missing its configuration", async () => {
     const unconfigured: Env = {};
     const erasure = new BillingErasure({} as ExecutionContext, unconfigured);
