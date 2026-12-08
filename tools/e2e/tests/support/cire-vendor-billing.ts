@@ -130,8 +130,13 @@ async function openComposer(page: Page, weddingId: string) {
   };
 }
 
-/** Presses Send and answers cire-api's status and error code. */
+/**
+ * Presses Send and answers cire-api's status and error code. An earlier
+ * send's "Enquiry sent" toast is first left to run out (4 s), so a check for
+ * the toast after this send reads this send's toast and no other.
+ */
 async function send(page: Page, weddingId: string) {
+  await expect(page.getByText("Enquiry sent")).toHaveCount(0);
   const answered = page.waitForResponse(
     (r) => r.request().method() === "POST" && r.url() === enquiriesUrl(weddingId),
   );
