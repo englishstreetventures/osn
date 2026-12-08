@@ -75,7 +75,11 @@ const draft = draftPending()
       even if it is added back. You cannot change an address a guest added themselves, only remove it.</li>
     <li><strong>Vendor enquiries</strong> — the enquiry threads between a couple and the
       vendors they contact. An enquiry sends the couple&rsquo;s wedding name and message to
-      the vendor they chose.</li>
+      the vendor they chose. An enquiry to a vendor who has not claimed their listing waits for
+      them to claim it. If a vendor who has claimed their listing has no Cire Vendor Pro
+      subscription when you send the enquiry, we email it to them instead, with the email address
+      on your account, and their reply goes to that address. If they claim it without a
+      subscription, an enquiry that waited for them is emailed without your address.</li>
     <li><strong>Purchases</strong> — when you buy a plan, Stripe takes the payment for us. We
       record what was bought, for which wedding, by which organiser, the amount and Stripe&rsquo;s
       reference for the payment, but never see your card details.</li>
@@ -112,9 +116,10 @@ const draft = draftPending()
       another of their weddings take gifts through the same account, and that wedding&rsquo;s
       guests then see its Stripe business name when they pay.</li>
     <li><strong>Resend</strong> — transactional email delivery, including vendor claim
-      invitations.</li>
+      invitations and the enquiries we email to vendors.</li>
     <li><strong>The vendor you enquire with</strong> — an enquiry is sent to that supplier,
-      who then holds it under their own responsibility.</li>
+      in some cases by email with the email address on your account (see Vendor enquiries above).
+      They then hold it under their own responsibility.</li>
     <li><strong>Grafana Cloud</strong> — service telemetry (metrics and traces; pseudonymised
       identifiers only, never guest content).</li>
   </ul>

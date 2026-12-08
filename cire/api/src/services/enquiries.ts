@@ -10,8 +10,9 @@
  * INJECTED DEPS, NOT SINGLETONS. `createEnquiryService(deps)` takes its
  * `ZapChatClient | null`, an already-wrapped `sendEmail` (error channel `never`
  * — the route swallows `EmailError` so a broken transport never fails an
- * enquiry), and `threadBaseUrl`. Tests stub all three. The service NEVER imports
- * a module-level zap/email singleton.
+ * enquiry; it answers whether the transport accepted the email), and
+ * `threadBaseUrl`. Tests stub all three. The service NEVER imports a
+ * module-level zap/email singleton.
  *
  * TWO LOCKED DECISIONS this file implements:
  *   1. Claimed → provision + send now; unclaimed → buffer `pendingBody`, null
@@ -19,20 +20,38 @@
  *   2. An operator-confirmed claim → each buffered enquiry is handed into Zap
  *      (`flushBufferedEnquiry`, run by the daily cron).
  *
+ * THE VENDOR GATE (`VENDOR_BILLING_ENFORCED`). While it is enforced, a new
+ * enquiry to a listing an organisation owns asks the billing Worker whether
+ * that organisation holds `vendor_pro` (asked once more when billing cannot
+ * answer). One that does not gets the enquiry as an email (`routing` =
+ * `email`): the whole message, with Reply going to the couple's address, and
+ * no thread in Cire; the message stays in `pending_body`. Until the transport
+ * accepts that email the row holds `email_due_at`, and the daily sweep tries
+ * it again (`claim-review.ts`), a few times at most. `routesByEmail` is the one
+ * test of whether an answer routes by email. Every other answer
+ * routes as before, a thread with a claimant and a buffer without; when
+ * billing cannot answer, that is one error line, so a paying vendor is never
+ * sent to email by an outage. Not enforced, or a listing with no owner
+ * organisation, never asks billing.
+ *
  * open() is idempotent on `(weddingId, directoryVendorId)` via the
  * `vendor_enquiries_wedding_directory_uniq` index: a repeat returns the existing
- * enquiry with no re-provision and no second email.
+ * enquiry with no re-provision and no second email. The one exception is an
+ * open email enquiry whose organisation now subscribes (or the gate is no
+ * longer enforced): it becomes a thread, and with a claimant its stored
+ * message is posted into a new chat, once.
  */
 
 import { directoryVendors, vendorEnquiries, vendors, weddings } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { EmailTemplateData, SendEmailInput } from "@shared/email";
-import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import type { EnquiryNewThreadData } from "@shared/email/templates";
+import { and, desc, eq, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/sqlite-core";
 import { Data, Effect, type Types } from "effect";
 
 import { commitBatch, type Db, DbService, dbQuery } from "../db";
-import { weddingIsLive } from "../db/live-wedding";
+import { epochSeconds, weddingIsLive } from "../db/live-wedding";
 import {
   encodeEnquiryCursor,
   type EnquiryCursor,
@@ -40,8 +59,11 @@ import {
 } from "../lib/enquiry-page";
 import { formatMinor } from "../lib/money";
 import type { ServiceCategory } from "../lib/service-categories";
+import { metricEnquiryRouting } from "../metrics";
+import { askVendorPro, type BillingClient } from "./billing";
 import { budgetService } from "./budget";
 import type { DirectoryVendorRow } from "./directory";
+import type { OsnOrganiserEmailLookup } from "./osn-bridge";
 import { vendorsService } from "./vendors";
 import { type ZapChatClient, ZapChatRejected } from "./zap-bridge";
 
@@ -58,6 +80,16 @@ export class ZapUnavailable extends Data.TaggedError("ZapUnavailable") {}
 
 type EnquiryError = EnquiryNotFound | EnquiryAwaitingVendor | ZapUnavailable;
 
+/** An email enquiry to a listing with no address: nobody could receive it. 409 `vendor_cannot_receive`. */
+export class EnquiryNoReplyAddress extends Data.TaggedError("EnquiryNoReplyAddress") {}
+/** The couple's address could not be had (osn-api did not answer, or no lookup is wired). 503 `couple_email_unavailable`. */
+export class CoupleEmailUnavailable extends Data.TaggedError("CoupleEmailUnavailable") {}
+/** The couple's account holds no address, so a vendor could not reply. 409 `couple_email_missing`. */
+export class CoupleEmailMissing extends Data.TaggedError("CoupleEmailMissing") {}
+
+/** Every way opening an enquiry is refused. */
+type OpenError = EnquiryError | EnquiryNoReplyAddress | CoupleEmailUnavailable | CoupleEmailMissing;
+
 // ---------------------------------------------------------------------------
 // Row + DTO shapes
 // ---------------------------------------------------------------------------
@@ -72,6 +104,20 @@ export interface EnquiryRow {
   pendingBody: string | null;
   /** Hand-off staging only; never a sign that a thread exists. */
   handoffChatId: string | null;
+  /** `thread`: a conversation in Cire, or one waiting for its vendor. `email`: sent as an email. */
+  routing: EnquiryRouting;
+  /** An email enquiry whose email is still owed: when it may next be tried. Null once sent, and on a thread. */
+  emailDueAt: Date | null;
+  /** Whether its email carries the couple's address and reply-to: only one routed to email as the couple sent it. */
+  emailCarriesAddress: boolean;
+  /** When the transport first accepted its email. Written once. */
+  emailedAt: Date | null;
+  /** Sends of its email tried. */
+  emailAttempts: number;
+  /** When the sweep stopped trying an email it could not send. */
+  emailFailedAt: Date | null;
+  /** A hand-off to Zap in flight until this time. */
+  handoffUntil: Date | null;
   status: "open" | "quoted" | "closed";
   createdBy: string;
   quotedMinor: number | null;
@@ -80,12 +126,16 @@ export interface EnquiryRow {
   updatedAt: Date;
 }
 
+/** How an enquiry reaches its vendor. */
+export type EnquiryRouting = "thread" | "email";
+
 export interface EnquiryDto {
   id: string;
   weddingId: string;
   directoryVendorId: string;
   vendorId: string;
   zapChatId: string | null;
+  routing: EnquiryRouting;
   status: "open" | "quoted" | "closed";
   createdBy: string;
   quotedMinor: number | null;
@@ -118,7 +168,17 @@ export interface MessageDto {
 }
 
 /** The columns a DTO is built from — the row without its hand-off staging. */
-type EnquiryDtoSource = Omit<EnquiryRow, "pendingBody" | "handoffChatId">;
+type EnquiryDtoSource = Omit<
+  EnquiryRow,
+  | "pendingBody"
+  | "handoffChatId"
+  | "emailDueAt"
+  | "emailCarriesAddress"
+  | "emailedAt"
+  | "emailAttempts"
+  | "emailFailedAt"
+  | "handoffUntil"
+>;
 
 const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
   id: r.id,
@@ -126,6 +186,7 @@ const toDto = (r: EnquiryDtoSource): EnquiryDto => ({
   directoryVendorId: r.directoryVendorId,
   vendorId: r.vendorId,
   zapChatId: r.zapChatId,
+  routing: r.routing,
   status: r.status,
   createdBy: r.createdBy,
   quotedMinor: r.quotedMinor,
@@ -144,12 +205,153 @@ interface EnquiryServiceDeps {
   /**
    * Pre-wrapped email sender — error channel is `never` so a broken transport
    * cannot fail an enquiry. The route builds this from `EmailService` and
-   * swallows `EmailError` (logging a warning).
+   * swallows `EmailError` (logging a warning). Answers `true` only when the
+   * transport accepted the email.
    */
-  readonly sendEmail: (msg: SendEmailInput) => Effect.Effect<void, never, never>;
+  readonly sendEmail: (msg: SendEmailInput) => Effect.Effect<boolean, never, never>;
   /** Base URL for thread deep-links in emails (host-agnostic; supplied by env). */
   readonly threadBaseUrl: string;
+  /** The vendor gate. Absent: not enforced, and billing is never asked. */
+  readonly gate?: EnquiryGate;
+  /** The couple's address, for an email enquiry's Reply. Absent: an email enquiry is refused, 503. */
+  readonly organiserEmail?: OsnOrganiserEmailLookup | undefined;
 }
+
+// ---------------------------------------------------------------------------
+// The vendor gate
+// ---------------------------------------------------------------------------
+
+/** The gate's answer for a listing: its organisation holds `vendor_pro`, does not, billing could not say, or it was not asked. */
+export type VendorGateAnswer = "subscribed" | "free" | "unavailable" | "ungated";
+
+/** Billing, and whether the gate is enforced (`VENDOR_BILLING_ENFORCED`). */
+export interface EnquiryGate {
+  /** Null when no billing binding is bound: every answer is `unavailable`. */
+  readonly billing: BillingClient | null;
+  readonly enforced: boolean;
+}
+
+/**
+ * The gate's answer for a listing that `ownerOrgId` owns. Not enforced, or no
+ * owner: `ungated`, and billing is not asked. `askAgain` asks once more when
+ * the first answer is `unavailable`. Never fails and logs nothing.
+ */
+export const vendorGate = (
+  gate: EnquiryGate | undefined,
+  ownerOrgId: string | null,
+  askAgain: boolean,
+): Effect.Effect<VendorGateAnswer> => {
+  if (!gate?.enforced || ownerOrgId === null) return Effect.succeed("ungated");
+  if (gate.billing === null) return Effect.succeed("unavailable");
+  const asked = askAgain
+    ? askVendorPro(gate.billing, ownerOrgId)
+    : gate.billing.holdsVendorPro(ownerOrgId);
+  return asked.pipe(
+    Effect.map((answer): VendorGateAnswer =>
+      answer === "yes" ? "subscribed" : answer === "no" ? "free" : "unavailable",
+    ),
+  );
+};
+
+/**
+ * Whether the gate's answer routes a new enquiry by email: only when billing
+ * says the listing's organisation does not hold `vendor_pro`. `open` and the
+ * daily sweep route by it, and the composer's notice that the vendor will
+ * get the couple's address shows exactly when it holds.
+ */
+export const routesByEmail = (answer: VendorGateAnswer): boolean => answer === "free";
+
+/** How long the couple's address lookup may take before it counts as unanswered. */
+const COUPLE_EMAIL_TIMEOUT = "3 seconds";
+
+/**
+ * The couple's addresses by profile id, from osn-api; `null` when no lookup is
+ * wired or osn-api did not answer in time. Never fails.
+ */
+export const coupleEmails = (
+  lookup: OsnOrganiserEmailLookup | undefined,
+  profileIds: readonly string[],
+): Effect.Effect<ReadonlyMap<string, string> | null> =>
+  lookup === undefined
+    ? Effect.succeed(null)
+    : Effect.tryPromise(() => lookup(profileIds)).pipe(
+        Effect.map((answer): ReadonlyMap<string, string> | null =>
+          answer.answered ? answer.emails : null,
+        ),
+        Effect.timeoutOrElse({
+          duration: COUPLE_EMAIL_TIMEOUT,
+          orElse: () => Effect.succeed(null),
+        }),
+        Effect.catch(() => Effect.succeed(null)),
+      );
+
+/**
+ * An enquiry sent as an email: the whole message, and with `coupleEmail` the
+ * couple's address, with Reply going to them. Without it the email names no
+ * address and asks the vendor to subscribe to reply in Cire.
+ */
+export interface EmailOnlyEnquiry {
+  readonly to: string;
+  readonly vendorName: string;
+  readonly weddingName: string;
+  readonly message: string;
+  readonly coupleEmail: string | null;
+}
+
+export const emailOnlyEnquiry = (enquiry: EmailOnlyEnquiry): SendEmailInput => {
+  const data = {
+    emailOnly: true,
+    vendorName: enquiry.vendorName,
+    weddingName: enquiry.weddingName,
+    message: enquiry.message,
+  } as const;
+  return enquiry.coupleEmail === null
+    ? { template: "enquiry-new", to: enquiry.to, data }
+    : {
+        template: "enquiry-new",
+        to: enquiry.to,
+        replyTo: enquiry.coupleEmail,
+        data: { ...data, coupleEmail: enquiry.coupleEmail },
+      };
+};
+
+/** What the daily hand-off needs to send a non-subscriber's buffered enquiry as an email. */
+export interface EmailOnlyDelivery {
+  readonly lookup: OsnOrganiserEmailLookup;
+  /** A real transport; it never fails, and answers `true` only when the transport accepted the email. */
+  readonly sendEmail: (msg: SendEmailInput) => Effect.Effect<boolean, never, never>;
+}
+
+/**
+ * How long a writer's claim on an owed email holds: a send in flight is not
+ * tried again before it runs out, and a failed one is tried by the first
+ * sweep after it.
+ */
+export const EMAIL_CLAIM_MS = 15 * 60 * 1000;
+
+/** The end of a claim of `ms` taken at `now`, in whole seconds as the columns store it. */
+const claimEnd = (now: Date, ms: number): Date =>
+  new Date(Math.ceil((now.getTime() + ms) / 1000) * 1000);
+
+/** The end of an email claim taken at `now`. */
+export const emailClaimUntil = (now: Date): Date => claimEnd(now, EMAIL_CLAIM_MS);
+
+/**
+ * Sends of one email tried before the sweep gives it up: the open's, and four
+ * daily retries. An email still refused after them is not going to be
+ * accepted; trying it every day would only take a slot from one that would.
+ */
+export const EMAIL_ATTEMPTS = 5;
+
+/**
+ * How long a writer's claim on a hand-off to Zap holds (`handoff_until`): no
+ * other writer provisions a chat for the enquiry before it runs out, and one
+ * whose writer died is handed off by the first sweep after.
+ */
+export const HANDOFF_CLAIM_MS = 15 * 60 * 1000;
+
+/** The end of a hand-off claim taken at `now`. */
+export const handoffClaimUntil = (now: Date): Date => claimEnd(now, HANDOFF_CLAIM_MS);
 
 interface OpenEnquiryInput {
   weddingId: string;
@@ -278,6 +480,7 @@ const vendorInboxColumns = {
   directoryVendorId: vendorEnquiries.directoryVendorId,
   vendorId: vendorEnquiries.vendorId,
   zapChatId: vendorEnquiries.zapChatId,
+  routing: vendorEnquiries.routing,
   status: vendorEnquiries.status,
   createdBy: vendorEnquiries.createdBy,
   quotedMinor: vendorEnquiries.quotedMinor,
@@ -350,9 +553,10 @@ const threadUrl = (base: string, enquiryId: string): string =>
  *     `zap_chat_id` is null), so a message there means an earlier attempt sent
  *     it and failed to record it.
  *  3. Record delivery: `zap_chat_id` set, `pending_body` and `handoff_chat_id`
- *     cleared, in one UPDATE that matches only while the enquiry is open with
- *     `zap_chat_id IS NULL`, so a second runner cannot overwrite the first's
- *     chat and a thread the couple closed meanwhile is not marked delivered.
+ *     cleared, in one UPDATE that matches only while the enquiry is an open
+ *     thread with `zap_chat_id IS NULL`, so a second runner cannot overwrite
+ *     the first's chat, a thread the couple closed meanwhile is not marked
+ *     delivered, and an email enquiry never gets a chat.
  *
  * A failure after provisioning writes the new chat to `handoff_chat_id` in the
  * same UPDATE that bumps `updated_at` (which moves the enquiry to the back of
@@ -365,8 +569,11 @@ const threadUrl = (base: string, enquiryId: string): string =>
  * thread exists, and it is set only once the body is delivered, so an open
  * enquiry never shows a chat while its first message waits.
  *
- * The daily cron calls this (`claimReviewService.sweep`) for listings an
- * operator has confirmed; nothing in the request path does.
+ * Only the writer that holds the enquiry's hand-off claim (`handoff_until`)
+ * calls this, so no two writers provision a chat for one enquiry: the daily
+ * sweep (`claimReviewService.sweep`) after its claim, for listings an operator
+ * has confirmed, and a re-open whose flip to a thread took the claim. Both the
+ * record and the failure path release it.
  */
 export function flushBufferedEnquiry(
   zap: ZapChatClient,
@@ -418,6 +625,7 @@ function flushOnce(
           zapChatId: deliverTo,
           handoffChatId: null,
           pendingBody: null,
+          handoffUntil: null,
           lastMessageAt: now,
           updatedAt: now,
         })
@@ -425,6 +633,7 @@ function flushOnce(
           and(
             eq(vendorEnquiries.id, enq.id),
             eq(vendorEnquiries.status, "open"),
+            eq(vendorEnquiries.routing, "thread"),
             isNull(vendorEnquiries.zapChatId),
           ),
         )
@@ -449,6 +658,7 @@ function flushOnce(
             .set({
               updatedAt: new Date(),
               handoffChatId: sql`CASE WHEN ${vendorEnquiries.zapChatId} IS NULL THEN ${kept} ELSE NULL END`,
+              handoffUntil: null,
             })
             .where(eq(vendorEnquiries.id, enq.id))
             .run(),
@@ -520,32 +730,241 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         ),
       );
 
-  return {
-    /** Open (or reuse) the enquiry thread for a (wedding, listing) pair — spec §5. */
-    open(input: OpenEnquiryInput): Effect.Effect<EnquiryDto, EnquiryError, DbService> {
-      return Effect.gen(function* () {
-        const db = yield* DbService;
+  /** The enquiry stored for a (wedding, listing) pair, if any. */
+  const storedEnquiry = (
+    weddingId: string,
+    directoryVendorId: string,
+  ): Effect.Effect<EnquiryRow | undefined, never, DbService> =>
+    Effect.gen(function* () {
+      const db = yield* DbService;
+      const [row] = yield* dbQuery(() =>
+        db
+          .select()
+          .from(vendorEnquiries)
+          .where(
+            and(
+              eq(vendorEnquiries.weddingId, weddingId),
+              eq(vendorEnquiries.directoryVendorId, directoryVendorId),
+            ),
+          )
+          .all(),
+      );
+      return row as EnquiryRow | undefined;
+    });
 
+  /**
+   * An existing enquiry opened again. An open email enquiry with no chat whose
+   * organisation now holds `vendor_pro`, or whose gate is no longer enforced,
+   * becomes a thread: with a claimant and Zap its stored message is posted
+   * into a new chat; without a claimant it waits as a buffered thread for the
+   * hand-off. The flip matches only an email row with no chat and no claim
+   * on its email still holding, so of two racing re-opens one wins, and a
+   * send in flight is not doubled by a thread. Anything else is returned as
+   * it is, unwritten; so is an email enquiry with a claimant and no Zap,
+   * which nothing could deliver. The flip clears an owed email: the thread
+   * delivers the message instead. With a claimant it also takes the hand-off
+   * claim, so the daily sweep does not hand the enquiry off at the same time.
+   * It keeps `emailed_at`: an email that went out stays sent.
+   */
+  const reopen = (
+    row: EnquiryRow,
+    listing: DirectoryVendorRow,
+  ): Effect.Effect<EnquiryDto, never, DbService> =>
+    Effect.gen(function* () {
+      const now = new Date();
+      const claimHolds = row.emailDueAt !== null && row.emailDueAt > now;
+      if (
+        row.routing !== "email" ||
+        row.status !== "open" ||
+        row.zapChatId !== null ||
+        claimHolds
+      ) {
+        return toDto(row);
+      }
+      const claimant = listing.claimedByProfileId;
+      const zap = deps.zap;
+      if (claimant && !zap) return toDto(row);
+      const gate = yield* vendorGate(deps.gate, listing.ownerOrgId, true);
+      if (routesByEmail(gate) || gate === "unavailable") return toDto(row);
+
+      const db = yield* DbService;
+      const flipped = yield* dbQuery(() =>
+        db
+          .update(vendorEnquiries)
+          .set({
+            routing: "thread",
+            emailDueAt: null,
+            handoffUntil: claimant && zap ? handoffClaimUntil(now) : null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(vendorEnquiries.id, row.id),
+              eq(vendorEnquiries.routing, "email"),
+              eq(vendorEnquiries.status, "open"),
+              isNull(vendorEnquiries.zapChatId),
+              or(isNull(vendorEnquiries.emailDueAt), lte(vendorEnquiries.emailDueAt, now)),
+            ),
+          )
+          .run(),
+      );
+      if (rowsChanged(flipped) === 1) {
+        yield* Effect.sync(() => metricEnquiryRouting(claimant ? "thread" : "buffered", "reopen"));
+        if (claimant && zap) yield* flushBufferedEnquiry(zap, row, claimant);
+      }
+      const [current] = yield* dbQuery(() =>
+        db.select().from(vendorEnquiries).where(eq(vendorEnquiries.id, row.id)).all(),
+      );
+      return toDto(current ?? row);
+    }).pipe(Effect.withSpan("cire.enquiries.reopen"));
+
+  /**
+   * Writes `row`, unless another open of the same (wedding, listing) stored its
+   * enquiry first, as `vendor_enquiries_wedding_directory_uniq` decides on
+   * both drivers. Answers null when `row` was written; otherwise the stored
+   * enquiry, opened again, and the caller sends nothing.
+   */
+  const insertUnlessStored = (
+    row: EnquiryRow,
+    listing: DirectoryVendorRow,
+  ): Effect.Effect<EnquiryDto | null, never, DbService> =>
+    Effect.gen(function* () {
+      const db = yield* DbService;
+      const written = yield* dbQuery(() =>
+        db
+          .insert(vendorEnquiries)
+          .values(row)
+          .onConflictDoNothing({
+            target: [vendorEnquiries.weddingId, vendorEnquiries.directoryVendorId],
+          })
+          .returning({ id: vendorEnquiries.id })
+          .all(),
+      );
+      if (written.length > 0) return null;
+      const stored = yield* storedEnquiry(row.weddingId, row.directoryVendorId);
+      if (!stored) {
+        return yield* Effect.die(
+          new Error("vendor_enquiries: the row that won the insert is gone"),
+        );
+      }
+      return yield* reopen(stored, listing);
+    });
+
+  /**
+   * A new enquiry to an organisation without `vendor_pro`: the whole message
+   * sent to the listing's address, with Reply going to the couple, and kept
+   * in `pending_body` with no chat. Refused before any write when the
+   * listing has no address, or the couple's address cannot be had. The row is
+   * written owing its email, claimed by this request; the claim is cleared
+   * once the transport accepts the email, and a refused send leaves it owed
+   * for the daily sweep. Another open that stored the enquiry first wins: this
+   * one answers that enquiry and sends nothing.
+   */
+  const openByEmail = (
+    input: OpenEnquiryInput,
+    listing: DirectoryVendorRow,
+  ): Effect.Effect<EnquiryDto, OpenError, DbService> =>
+    Effect.gen(function* () {
+      const to = listing.email;
+      if (!to) return yield* Effect.fail(new EnquiryNoReplyAddress());
+      const addresses = yield* coupleEmails(deps.organiserEmail, [input.createdBy]);
+      if (addresses === null) return yield* Effect.fail(new CoupleEmailUnavailable());
+      const coupleEmail = addresses.get(input.createdBy);
+      if (!coupleEmail) return yield* Effect.fail(new CoupleEmailMissing());
+
+      const db = yield* DbService;
+      const vendorId = yield* ensureVendorRow(
+        input.weddingId,
+        input.directoryVendorId,
+        listing,
+        input.category,
+      );
+      const now = new Date();
+      const claimUntil = emailClaimUntil(now);
+      const row: EnquiryRow = {
+        id: `enq_${crypto.randomUUID()}`,
+        weddingId: input.weddingId,
+        directoryVendorId: input.directoryVendorId,
+        vendorId,
+        zapChatId: null,
+        pendingBody: input.message,
+        handoffChatId: null,
+        routing: "email",
+        emailDueAt: claimUntil,
+        emailCarriesAddress: true,
+        emailedAt: null,
+        emailAttempts: 1,
+        emailFailedAt: null,
+        handoffUntil: null,
+        status: "open",
+        createdBy: input.createdBy,
+        quotedMinor: null,
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const stored = yield* insertUnlessStored(row, listing);
+      if (stored) return stored;
+      yield* Effect.sync(() => metricEnquiryRouting("email", "open"));
+      const sent = yield* deps.sendEmail(
+        emailOnlyEnquiry({
+          to,
+          vendorName: listing.name,
+          weddingName: input.weddingName,
+          message: input.message,
+          coupleEmail,
+        }),
+      );
+      if (sent) {
+        yield* dbQuery(() =>
+          db
+            .update(vendorEnquiries)
+            .set({
+              emailDueAt: null,
+              emailedAt: sql`COALESCE(${vendorEnquiries.emailedAt}, ${epochSeconds(now)})`,
+            })
+            .where(and(eq(vendorEnquiries.id, row.id), eq(vendorEnquiries.emailDueAt, claimUntil)))
+            .run(),
+        );
+      }
+      return toDto(row);
+    });
+
+  return {
+    /**
+     * Open (or reuse) the enquiry for a (wedding, listing) pair — spec §5. The
+     * vendor gate decides, before any write, whether it is a thread or an
+     * email (see the file header).
+     */
+    open(input: OpenEnquiryInput): Effect.Effect<EnquiryDto, OpenError, DbService> {
+      return Effect.gen(function* () {
         // Listing (name/email/phone for the CRM row + its claim state) is
         // resolved once by the caller and passed down.
         const listing = input.listing;
         if (!listing) return yield* Effect.fail(new EnquiryNotFound());
 
-        // (2) Idempotency: an existing thread for (wedding, listing) is returned
-        // as-is — no re-provision, no second email.
-        const [existing] = yield* dbQuery(() =>
-          db
-            .select()
-            .from(vendorEnquiries)
-            .where(
-              and(
-                eq(vendorEnquiries.weddingId, input.weddingId),
-                eq(vendorEnquiries.directoryVendorId, input.directoryVendorId),
-              ),
-            )
-            .all(),
-        );
-        if (existing) return toDto(existing as EnquiryRow);
+        // (2) Idempotency: an existing enquiry for (wedding, listing) is
+        // returned as-is — no re-provision, no second email — unless it is an
+        // email enquiry the gate would now route to a thread.
+        const existing = yield* storedEnquiry(input.weddingId, input.directoryVendorId);
+        if (existing) return yield* reopen(existing, listing);
+
+        const claimedBy = listing.claimedByProfileId;
+        // A confirm writes the owner organisation and the claimant together,
+        // so a claimant with no owner is a fault: it is routed ungated.
+        if (deps.gate?.enforced && claimedBy && listing.ownerOrgId === null) {
+          yield* Effect.logError(
+            "cire.enquiries: a claimed listing has no owner organisation; routing it ungated",
+          );
+        }
+        const gate = yield* vendorGate(deps.gate, listing.ownerOrgId, true);
+        yield* Effect.annotateCurrentSpan("gate", gate);
+        if (routesByEmail(gate)) return yield* openByEmail(input, listing);
+        if (gate === "unavailable") {
+          yield* Effect.logError(
+            "cire.enquiries: billing could not answer; routed as for a subscriber",
+          );
+        }
 
         // A CLAIMED listing has no future buffered-enquiry flush (the claim already
         // happened), so if zap is disabled we must NOT buffer — that message would
@@ -553,7 +972,6 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
         // vendors row, no enquiry INSERT), so nothing is orphaned; the route
         // surfaces it as 503 and the couple retries. Only genuinely UNCLAIMED
         // listings buffer.
-        const claimedBy = listing.claimedByProfileId;
         if (claimedBy && !deps.zap) return yield* Effect.fail(new ZapUnavailable());
 
         // (1) Create-if-missing the CRM vendor row.
@@ -597,6 +1015,13 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           zapChatId,
           pendingBody,
           handoffChatId: null,
+          routing: "thread",
+          emailDueAt: null,
+          emailCarriesAddress: false,
+          emailedAt: null,
+          emailAttempts: 0,
+          emailFailedAt: null,
+          handoffUntil: null,
           status: "open",
           createdBy: input.createdBy,
           quotedMinor: null,
@@ -604,14 +1029,23 @@ export function createEnquiryService(deps: EnquiryServiceDeps) {
           createdAt: now,
           updatedAt: now,
         };
-        yield* dbQuery(() => db.insert(vendorEnquiries).values(row).run());
+        // A claimed listing's loser has already posted into a chat of its own
+        // above; the stored enquiry keeps the winner's.
+        const stored = yield* insertUnlessStored(row, listing);
+        if (stored) return stored;
+        yield* Effect.sync(() =>
+          metricEnquiryRouting(
+            gate === "unavailable" ? "fallback" : claimedBy ? "thread" : "buffered",
+            "open",
+          ),
+        );
 
         // (5) Email the vendor (enquiry-new). Unclaimed → claim CTA + a separate
         // copy to the lead-forward address if set.
         const unclaimed = !claimedBy;
         const url = threadUrl(deps.threadBaseUrl, row.id);
         if (listing.email) {
-          const data: Types.Mutable<EmailTemplateData<"enquiry-new">> = {
+          const data: Types.Mutable<EnquiryNewThreadData> = {
             vendorName: listing.name,
             weddingName: input.weddingName,
             message: input.message,

@@ -6,7 +6,8 @@ related:
   - "[[cire-budget]]"
   - "[[cire-checklist-tasks]]"
   - "[[access-control]]"
-last-reviewed: 2026-11-19
+  - "[[billing-api]]"
+last-reviewed: 2026-12-08
 ---
 # Vendors — directory, CRM, and email-verification claim
 
@@ -174,15 +175,15 @@ bun scripts/cire-vendor-claim-review.ts reject  dv_… --env production --apply
 
 Every value the script puts in SQL is checked against a strict id pattern first (`wrangler d1 execute --command` takes no bound parameters), and writes use `RETURNING`, so a claim that changed between the check and the write reports zero rows rather than half-applying. Tests run its SQL against SQLite built from the real cire and OSN migrations (`scripts/tests/cire-vendor-claim-review.test.ts`).
 
-**Hand-off after a confirm.** A raw UPDATE cannot run app code, so the daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands buffered enquiries over: every open enquiry with no chat and a `pending_body`, on a listing with a `claimed_by_profile_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots.
+**Hand-off after a confirm.** A raw UPDATE cannot run app code, so the daily cron (04:00 UTC, `claimReviewService.sweep` in [`claim-review.ts`](../../cire/api/src/services/claim-review.ts)) hands buffered enquiries over: every open enquiry with `routing = 'thread'`, no chat and a `pending_body`, on a listing with a `claimed_by_profile_id`, gets its chat provisioned and its first message sent (`flushBufferedEnquiry` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts)). The work is read from that state, not from a flag, so a failed hand-off stays buffered and is retried the next day. The queue is the partial index `vendor_enquiries_buffered_idx`, oldest `updated_at` first, and a failure bumps `updated_at`, so an enquiry that keeps failing moves to the back rather than holding every run's slots. A re-open of an email enquiry also hands it off (see [[#The vendor gate]]); before provisioning, each writer claims the enquiry by setting `handoff_until` 15 minutes ahead, in one UPDATE for the whole run that matches only an open thread with no chat and no claim held, so two writers never provision a chat for one enquiry. The record and the failure path clear the claim; one a crashed writer left runs out, and the next run hands the enquiry off.
 
 A retry reuses the chat an earlier attempt provisioned:
 
 1. **Chat.** Reuse `handoff_chat_id` when set; otherwise provision one.
 2. **Send the buffered body**, unless the reused chat already holds a message. Only this send can reach that chat, since every reply path refuses while `zap_chat_id` is null, so a message there means an earlier attempt sent it and failed to record it.
-3. **Record delivery** in one UPDATE: set `zap_chat_id`, clear `pending_body` and `handoff_chat_id`, matching only while the enquiry is open with `zap_chat_id IS NULL`.
+3. **Record delivery** in one UPDATE: set `zap_chat_id`, clear `pending_body` and `handoff_chat_id`, matching only while the enquiry is an open thread with `zap_chat_id IS NULL`.
 
-A failure after provisioning writes the new chat to `handoff_chat_id` in the same UPDATE that bumps `updated_at`, so success and failure each cost one D1 write. Any other failure keeps the chat too, including a transient one on a reused chat, or a send that landed before the attempt failed, whose retry then skips the send. Only a definite refusal from zap for that chat (403, 404, 409 or 410, `ZapChatRejected` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)) clears `handoff_chat_id`, so the next attempt provisions a new chat rather than failing on the old one for good. A crash that skips that write, or two runners racing on one enquiry, can still leave a chat unrecorded in Zap; the daily cron runs once, so neither is expected. `zap_chat_id` alone tells readers that a thread exists, and it is set only once the body is delivered, so an open enquiry has exactly one of `zap_chat_id` and `pending_body` at all times. A run takes at most 10 enquiries (20 zap-api calls, 10 D1 writes), because the cron shares one invocation's Free-plan subrequest and D1 query ceilings with the other jobs ([[free-tier-limits]]). Until the sweep reaches an enquiry, the vendor sees it in their inbox but a reply answers 409 `awaiting_vendor`, for up to a day. Without vendor chat configured (`ZAP_API_URL`, as on dev) nothing is handed off and the cron logs that enquiries are waiting. An enquiry whose wedding is soft-deleted is not taken: it stays buffered, and a restore puts it back in the queue ([[cire-auth#Soft-deleted weddings]]).
+A failure after provisioning writes the new chat to `handoff_chat_id` in the same UPDATE that bumps `updated_at`, so success and failure each cost one D1 write. Any other failure keeps the chat too, including a transient one on a reused chat, or a send that landed before the attempt failed, whose retry then skips the send. Only a definite refusal from zap for that chat (403, 404, 409 or 410, `ZapChatRejected` in [`zap-bridge.ts`](../../cire/api/src/services/zap-bridge.ts)) clears `handoff_chat_id`, so the next attempt provisions a new chat rather than failing on the old one for good. A crash that skips that write can still leave a chat unrecorded in Zap. `zap_chat_id` alone tells readers that a thread exists, and it is set only once the body is delivered, so an open enquiry has exactly one of `zap_chat_id` and `pending_body` at all times. A run takes at most 10 enquiries (20 zap-api calls, the claim and 10 D1 writes), because the cron shares one invocation's Free-plan subrequest and D1 query ceilings with the other jobs ([[free-tier-limits]]). Until the sweep reaches an enquiry, the vendor sees it in their inbox but a reply answers 409 `awaiting_vendor`, for up to a day. Without vendor chat configured (`ZAP_API_URL`, as on dev) nothing is handed off and the cron logs that enquiries are waiting. An enquiry whose wedding is soft-deleted is not taken: it stays buffered, and a restore puts it back in the queue ([[cire-auth#Soft-deleted weddings]]).
 
 ---
 
@@ -216,6 +217,49 @@ The claim and listing routes, `createVendorPortalRoutes` in [`vendor-portal.ts`]
 | `PUT` | `/api/vendor/orgs/:orgId/listing` | `osnAuth`, then org membership | Create or update the org's listing; 409 while a claim is held |
 
 **Every route here shares one per-IP limiter**, 20 requests a minute (`defaultVendorPortalLimiter` in [`app.ts`](../../cire/api/src/app.ts)), which answers 429 with `Retry-After: 60` before `osnAuth`, the org check and the handler run. A limited claim consume therefore spends no claim statement, makes no ARC call, and does not even read the `cire_org_session` cookie's session row or verify a bearer token. `tests/routes/vendor-portal.test.ts` pins both paths: none of the work runs on a limited bearer request or a limited cookie request.
+
+---
+
+## Vendor billing
+
+A vendor organisation subscribes to Vendor Pro, the feature `vendor_pro`, through the billing Worker ([[billing-api]]). cire-api reaches it over the `BILLING` service binding, which the cire stack declares on dev and on investigation stages only. Three flags govern it, each on only when exactly `"true"` ([`index.ts`](../../cire/api/src/index.ts)):
+
+| Flag | On | Dev |
+|---|---|---|
+| `VENDOR_BILLING_CHECKOUT_ENABLED` | mounts the three routes below, when `BILLING` is bound | `"true"` |
+| `VENDOR_BILLING_ENFORCED` | routes each enquiry by the vendor gate | `"false"` |
+| `VENDOR_BILLING_INR_ENABLED` | lists INR prices on the billing routes | `"false"` |
+
+Production declares neither the binding nor the flags. The client ([`billing.ts`](../../cire/api/src/services/billing.ts)) builds an organisation's reference from `OSN_ISSUER_URL`'s origin and its id, and bounds each call at 3 seconds; a call that is refused, throws, times out or has no binding fails with the Worker's reason or `unavailable`.
+
+### Routes
+
+[`vendor-billing.ts`](../../cire/api/src/routes/vendor-billing.ts):
+
+| Method | Route | Who | Answers |
+|---|---|---|---|
+| `GET` | `/api/vendor/orgs/:orgId/billing` | any member | `{ status, plans, canManage }`: subscriptions, grants and feature answers without Stripe ids or the operator who granted a comp; plans with their prices |
+| `POST` | `/api/vendor/orgs/:orgId/billing/checkout` | admin | takes `{ plan, currency }`, answers `{ url }`, a Stripe Checkout session |
+| `POST` | `/api/vendor/orgs/:orgId/billing/portal` | admin | `{ url }`, a Stripe customer-portal session |
+
+Each needs an OSN session, spends a per-profile budget of 10 a minute, kept in each isolate's memory (`defaultVendorBillingLimiter` in [`app.ts`](../../cire/api/src/app.ts)), and checks the caller's role before any Worker call: 403 `not_org_member` for a non-member, 403 `forbidden` for a member on either `POST`. The currency must be exactly `AUD` or `INR`, else 400 `currency_refused`; the plan id goes to the Worker, which refuses one it does not sell (400 `unknown_plan`). The return URLs are `/billing?checkout=done`, `/billing?checkout=cancelled` and `/billing` on the vendor portal's origin, never anything the request names; the portal has no `/billing` page. A Worker refusal keeps its code: 409 for `already_subscribed`, `checkout_in_flight` and `no_billing_customer`; 503 for `checkout_disabled`, `return_url_refused`, `plan_unavailable` and `invalid_ref`, each logged as an error since it means the Worker is set up wrong for cire; 503 `billing_unavailable` for the rest. On dev the Worker's own `BILLING_CHECKOUT_ENABLED` is off, so checkout answers 503 `checkout_disabled`.
+
+### The vendor gate
+
+`vendor_enquiries.routing` says how an enquiry reaches its vendor: `thread`, a chat in Cire or a buffer waiting for one, or `email`. With `VENDOR_BILLING_ENFORCED` on, a new enquiry to a listing with an `owner_org_id` asks billing whether that organisation holds `vendor_pro`, and asks once more when billing cannot answer, both inside one 3-second limit, so a call that timed out is not asked again ([`enquiries.ts`](../../cire/api/src/services/enquiries.ts)):
+
+| Answer | The enquiry |
+|---|---|
+| it holds `vendor_pro` | as before: a chat with a claimant, a buffer without |
+| it does not | `routing = 'email'`: the whole message and the couple's address go to the listing's address, Reply goes to the couple, the message stays in `pending_body`, and no chat or Zap call is made |
+| billing could not say, twice, or is not bound | as for a subscriber, with one error line, so an outage never sends a paying vendor to email |
+| the gate is off, or the listing has no owner organisation | as before; billing is not asked |
+
+`routesByEmail` in [`enquiries.ts`](../../cire/api/src/services/enquiries.ts) is the one test of that second row; the open path and the hand-off route by it, and the composer's notice that a vendor will get the couple's address must show exactly when it holds. The email route refuses before any write: 409 `vendor_cannot_receive` when the listing has no address; 503 `couple_email_unavailable` when osn-api does not give the couple's address within 3 seconds, or no lookup is wired, as on a tier without Resend; 409 `couple_email_missing` when the couple's account holds none. A reply or a quote on an email enquiry answers 409 `awaiting_vendor`, and both sides see the stored message. Opening an email enquiry again once its organisation subscribes, or once the gate is off, makes it a thread: with a claimant and Zap, its stored message is posted into a new chat once; without a claimant it waits for the hand-off.
+
+The hand-off above takes threads only, and asks the gate too: once per organisation a run, with no second try, so it adds at most one billing call per organisation. A buffered enquiry to an organisation without `vendor_pro` is sent as an email instead, without the couple's address and without a reply-to: the couple sent it before anything could tell them a vendor would get their address. That email says their contact details are not included and asks the vendor to subscribe to Cire Vendor Pro to reply in Cire. One it cannot send, for want of a listing address or Resend, stays buffered and moves to the back of the queue, with one warning a run ([`claim-review.ts`](../../cire/api/src/services/claim-review.ts)). An enquiry whose email already went out once (`emailed_at`), and which a re-open has since made a thread, becomes an email again with nothing sent. The conversion keeps any `handoff_chat_id` an earlier hand-off left, so a later re-open reuses that chat.
+
+An email the transport refuses is retried. Until the transport accepts it, the enquiry holds `email_due_at`, the time it may next be tried, and the couple still gets 201 `routing: "email"`. Every writer that sends claims the row first by setting `email_due_at` 15 minutes ahead, in an UPDATE that matches only the state it read, and once the transport accepts clears it and writes `emailed_at`, once. The daily sweep sends up to five owed emails a run once their time has passed, least recently tried first, so two runs never send one enquiry twice and emails that keep failing cannot hold every slot. Its claims and its clear are one UPDATE each for the whole run. An email routed at open goes again with the couple's address and reply-to while its creator still holds a seat on the wedding and osn-api has an address for them; otherwise it goes without them, and while osn-api does not answer it waits. `email_attempts` counts the sends; an email refused on its fifth (`EMAIL_ATTEMPTS`), or whose listing has lost its address, is given up: `email_failed_at` is set, nothing is owed, and one error line a run counts them. A re-open does not turn an enquiry into a thread while a claim holds; once it has run out, including on a given-up email, the thread delivers the message and nothing is owed. CHECKs keep `email_due_at` off threads and a given-up email neither owed nor sent. Spans `cire.billing.<method>`, `cire.billing_routes.<op>` and `cire.enquiries.reopen`; counters `cire.billing.call.count` and `cire.enquiry.routing.count`.
 
 ---
 
@@ -345,6 +389,7 @@ Still open. Directory browse used to sit in this list; it shipped 2026-07-18 and
 - [[cire-budget]] — budget items that vendor bookings will feed (deferred linkage)
 - [[cire-checklist-tasks]] — tasks that vendor bookings will tick (deferred linkage)
 - [[arc-tokens]] — ARC token pattern used by the `org:read` bridge
+- [[billing-api]] — the billing Worker the vendor gate and the billing routes ask
 - [[compliance/data-map]] — vendor contact PII fields
 - [[compliance/retention]] — vendor data retention rows
 - [[production-deploy]] — §6.2 cire-api ARC key re-registration with `org:read`

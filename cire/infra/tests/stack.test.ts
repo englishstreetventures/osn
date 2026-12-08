@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   archivedPlaceholder,
+  BILLING_SERVICE,
   FREEZE_MIGRATION,
   migrationFiles,
   type MigrationSources,
@@ -16,7 +17,10 @@ import {
   stageHosts,
   tierSecrets,
 } from "@shared/infra";
-import { Redacted } from "effect";
+import * as Alchemy from "alchemy";
+import * as Output from "alchemy/Output";
+import { InMemoryService, State, type ResourceState } from "alchemy/State";
+import { Effect, Redacted } from "effect";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { SURFACES, type SurfaceKey } from "../../../scripts/deploy-surfaces";
@@ -50,6 +54,14 @@ import {
   type Evaluation,
   type SiteFixtures,
 } from "./evaluate";
+
+/** A service binding as Alchemy lowers it onto a Worker. */
+interface LoweredServiceBinding {
+  readonly type?: string;
+  readonly name?: string;
+  readonly service?: unknown;
+  readonly entrypoint?: string;
+}
 
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const packageDir = fileURLToPath(new URL("../", import.meta.url));
@@ -1084,6 +1096,78 @@ describe("the cire stack's deletion-record bucket", () => {
         expect({ prefix, deleted }).toEqual({ prefix, deleted: true });
       }
     }
+  });
+});
+
+describe("cire-api's binding to the billing Worker", () => {
+  /** cire-api's service bindings as the stack lowers them. */
+  const serviceBindings = (evaluation: Evaluation) =>
+    (evaluation.bindings.CireApi ?? [])
+      .flatMap(
+        (entry) =>
+          (entry.data as { readonly bindings?: readonly LoweredServiceBinding[] }).bindings ?? [],
+      )
+      .filter((binding) => binding.type === "service");
+
+  const BILLING_FLAGS = [
+    "VENDOR_BILLING_CHECKOUT_ENABLED",
+    "VENDOR_BILLING_ENFORCED",
+    "VENDOR_BILLING_INR_ENABLED",
+  ] as const;
+
+  // The musubi stack deploys the billing Worker on dev and on every
+  // investigation stage; cire-api reaches its BillingService entrypoint by
+  // the Worker's logical id there, and the cire stack declares no billing
+  // Worker of its own.
+  test("KB1: on dev and an investigation stage, BILLING is a service binding to BillingService on the musubi stack's BillingApi, with the routes on, the gate off and INR hidden", async () => {
+    const investigation = await evaluateCire({ stage: "probe", env: stackEnv() });
+    for (const [evaluation, stage, billingName] of [
+      [dev, "dev", "billing-api-dev"],
+      [investigation, "probe", "billing-api-probe"],
+    ] as const) {
+      expect(Object.keys(resourcesOf(evaluation))).not.toContain(BILLING_SERVICE.worker);
+      const [binding, ...others] = serviceBindings(evaluation);
+      expect(others).toEqual([]);
+      expect(binding).toMatchObject({
+        type: "service",
+        name: "BILLING",
+        entrypoint: "BillingService",
+      });
+
+      // What the musubi stack's deploy of BillingApi leaves in state.
+      const state: Record<string, Record<string, Record<string, ResourceState>>> = {
+        musubi: {
+          [stage]: {
+            BillingApi: { attr: { workerName: billingName } } as unknown as ResourceState,
+          },
+        },
+      };
+      const service = await Effect.runPromise(
+        Output.evaluate(binding?.service, {}).pipe(
+          Effect.provideService(State, InMemoryService(state)),
+          Effect.provideService(Alchemy.Stage, stage),
+        ),
+      );
+      expect(service).toBe(billingName);
+
+      const env = resourcesOf(evaluation).CireApi?.Props.env ?? {};
+      expect(Object.fromEntries(BILLING_FLAGS.map((flag) => [flag, env[flag]]))).toEqual({
+        VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+        VENDOR_BILLING_ENFORCED: "false",
+        VENDOR_BILLING_INR_ENABLED: "false",
+      });
+    }
+  });
+
+  // The billing Worker does not run on production, so a binding there would
+  // fail the plan; until it does, production cire-api has neither the
+  // binding nor a flag that could turn the routes or the gate on.
+  test("KB2: production cire-api has no service binding and none of the billing flags", async () => {
+    const production = await evaluateCire({ stage: "production", env: productionEnv() });
+    expect(serviceBindings(production)).toEqual([]);
+    const env = resourcesOf(production).CireApi?.Props.env ?? {};
+    expect(Object.keys(env)).not.toContain("BILLING");
+    for (const flag of BILLING_FLAGS) expect(Object.keys(env)).not.toContain(flag);
   });
 });
 

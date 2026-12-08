@@ -6331,7 +6331,7 @@ describe("cire/api over real D1 (Miniflare)", () => {
   describe("enquiry inboxes over D1", () => {
     const inboxes = createEnquiryService({
       zap: null,
-      sendEmail: () => Effect.void,
+      sendEmail: () => Effect.succeed(true),
       threadBaseUrl: "https://host.test/enquiries",
     });
 
@@ -7343,4 +7343,72 @@ describe("the RSVP view and events export over real D1 (Miniflare)", () => {
     },
     MF_TIMEOUT_MS,
   );
+
+  it("D1 refuses an enquiry routing other than thread or email", async () => {
+    const now = new Date();
+    await db.insert(vendors).values({
+      id: "ven_routing",
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      directoryVendorId: "dv_routing",
+      name: "Bloom",
+      category: "florist",
+      createdAt: now,
+      updatedAt: now,
+    });
+    const row = {
+      weddingId: BOOTSTRAP_WEDDING_ID,
+      directoryVendorId: "dv_routing",
+      vendorId: "ven_routing",
+      pendingBody: "hello",
+      status: "open" as const,
+      createdBy: "usr_test",
+      lastMessageAt: now,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await db.insert(vendorEnquiries).values({ ...row, id: "enq_email", routing: "email" });
+    let refusal = "accepted";
+    try {
+      await d1.prepare("UPDATE vendor_enquiries SET routing = 'sms' WHERE id = 'enq_email'").run();
+    } catch (error) {
+      refusal = String(error);
+    }
+    expect(refusal).toContain("CHECK constraint failed: vendor_enquiries_routing_ck");
+    const [stored] = await db
+      .select({ routing: vendorEnquiries.routing })
+      .from(vendorEnquiries)
+      .where(eq(vendorEnquiries.id, "enq_email"));
+    expect(stored).toEqual({ routing: "email" });
+
+    // An email may be owed only on an email enquiry.
+    await d1.prepare("UPDATE vendor_enquiries SET email_due_at = 1 WHERE id = 'enq_email'").run();
+    let owedThread = "accepted";
+    try {
+      await d1
+        .prepare("UPDATE vendor_enquiries SET routing = 'thread' WHERE id = 'enq_email'")
+        .run();
+    } catch (error) {
+      owedThread = String(error);
+    }
+    expect(owedThread).toContain("CHECK constraint failed: vendor_enquiries_email_due_ck");
+
+    // An email that failed for good is neither owed nor sent.
+    for (const set of [
+      "email_failed_at = 1",
+      "email_due_at = NULL, emailed_at = 1, email_failed_at = 1",
+    ]) {
+      let failed = "accepted";
+      try {
+        await d1.prepare(`UPDATE vendor_enquiries SET ${set} WHERE id = 'enq_email'`).run();
+      } catch (error) {
+        failed = String(error);
+      }
+      expect(failed).toContain("CHECK constraint failed: vendor_enquiries_email_failed_ck");
+    }
+    await d1
+      .prepare(
+        "UPDATE vendor_enquiries SET email_due_at = NULL, email_failed_at = 1 WHERE id = 'enq_email'",
+      )
+      .run();
+  });
 });

@@ -513,13 +513,24 @@ CREATE TABLE IF NOT EXISTS vendor_enquiries (
   last_message_at INTEGER NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  handoff_chat_id TEXT
+  handoff_chat_id TEXT,
+  routing TEXT NOT NULL DEFAULT 'thread',
+  email_due_at INTEGER,
+  email_carries_address INTEGER NOT NULL DEFAULT 0,
+  emailed_at INTEGER,
+  email_attempts INTEGER NOT NULL DEFAULT 0,
+  email_failed_at INTEGER,
+  handoff_until INTEGER,
+  CONSTRAINT vendor_enquiries_routing_ck CHECK (routing in ('thread','email')),
+  CONSTRAINT vendor_enquiries_email_due_ck CHECK (email_due_at IS NULL OR routing = 'email'),
+  CONSTRAINT vendor_enquiries_email_failed_ck CHECK (email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS vendor_enquiries_wedding_directory_uniq ON vendor_enquiries(wedding_id, directory_vendor_id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_wedding_last_msg_idx ON vendor_enquiries(wedding_id, last_message_at, id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_directory_last_msg_idx ON vendor_enquiries(directory_vendor_id, last_message_at, id);
 CREATE INDEX IF NOT EXISTS vendor_enquiries_vendor_idx ON vendor_enquiries(vendor_id);
-CREATE INDEX IF NOT EXISTS vendor_enquiries_buffered_idx ON vendor_enquiries(updated_at, id) WHERE status = 'open' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
+CREATE INDEX IF NOT EXISTS vendor_enquiries_buffered_idx ON vendor_enquiries(updated_at, id) WHERE status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL;
+CREATE INDEX IF NOT EXISTS vendor_enquiries_email_due_idx ON vendor_enquiries(updated_at, id) WHERE email_due_at IS NOT NULL;
 CREATE TABLE IF NOT EXISTS wedding_entitlements (
   wedding_id TEXT NOT NULL REFERENCES weddings(id) ON DELETE CASCADE,
   entitlement TEXT NOT NULL,

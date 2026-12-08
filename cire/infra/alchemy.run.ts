@@ -17,6 +17,7 @@ import {
   requireSecrets,
   retainedBucket,
   retainedD1,
+  serviceBinding,
   siteWorker,
   stackOptions,
   tierOf,
@@ -47,17 +48,32 @@ class UnresolvedBindingError extends Data.TaggedError("UnresolvedBindingError")<
   readonly message: string;
 }> {}
 
+/** The entrypoint a service binding reaches, resolved from another stack's state at plan time. */
+type ServiceBindingValue = Effect.Success<ReturnType<typeof serviceBinding>>;
+
+/** Each service binding `described` names, resolved to the entrypoint it reaches. */
+const resolveServices = (described: Readonly<Record<string, BindingDescription>>) =>
+  Effect.gen(function* () {
+    const services: Record<string, ServiceBindingValue> = {};
+    for (const [name, binding] of Object.entries(described)) {
+      if (binding.kind === "service") services[name] = yield* serviceBinding(binding.target);
+    }
+    return services;
+  });
+
 /**
  * Each described binding as the value Alchemy binds: a database or bucket
- * this stack declares, the Images service, a rate limiter, or a Durable
- * Object namespace the Worker hosts. A storage binding resolves by its name,
- * so it can only reach this stack's resources.
+ * this stack declares, the Images service, a rate limiter, a Durable Object
+ * namespace the Worker hosts, or a service binding to a Worker another stack
+ * deploys. A storage binding resolves by its name, so it can only reach this
+ * stack's resources.
  */
 function toBindings(
   described: Readonly<Record<string, BindingDescription>>,
   storage: {
     readonly databases: Readonly<Record<string, Cloudflare.D1.Database>>;
     readonly buckets: Readonly<Record<string, Cloudflare.R2.Bucket>>;
+    readonly services: Readonly<Record<string, ServiceBindingValue>>;
   },
 ): Cloudflare.WorkerBindingProps {
   return Object.fromEntries(
@@ -76,6 +92,16 @@ function toBindings(
         case "durable-object":
           // No script name: the class lives on this Worker, which exports it.
           return [name, Cloudflare.DurableObject(binding.className)];
+        case "service": {
+          const service = storage.services[name];
+          if (service === undefined) {
+            throw new UnresolvedBindingError({
+              binding: name,
+              message: `No service is resolved for the service binding ${name}.`,
+            });
+          }
+          return [name, service];
+        }
         case "d1":
         case "r2": {
           const resource = binding.kind === "d1" ? storage.databases[name] : storage.buckets[name];
@@ -145,6 +171,7 @@ const cireProductionStack = (input: {
       bindings: toBindings(apis.cireApi.bindings, {
         databases: { DB: db },
         buckets: { ASSETS: assets, SHEETS: sheets, DELETION_RECORDS: deletionRecords },
+        services: yield* resolveServices(apis.cireApi.bindings),
       }),
       secrets: apiSecrets,
     });
@@ -243,6 +270,7 @@ export const cireStack = (input: {
       bindings: toBindings(declared.cireApi.bindings, {
         databases: { DB: db },
         buckets: { ASSETS: assets, SHEETS: sheets, DELETION_RECORDS: deletionRecords },
+        services: yield* resolveServices(declared.cireApi.bindings),
       }),
       secrets: apiSecrets,
     });

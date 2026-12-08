@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 
-import { weddingHosts, weddings } from "@cire/db";
+import { directoryVendors, vendorEnquiries, vendors, weddingHosts, weddings } from "@cire/db";
 import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { eq } from "drizzle-orm";
@@ -14,10 +14,12 @@ import { DDL } from "../src/db/setup";
 import handler from "../src/index";
 import { DAILY_CRON, HAND_BACK_CRON } from "../src/lib/crons";
 import { CIRE_METRICS } from "../src/metrics";
+import type { BillingBinding } from "../src/services/billing";
 import * as osnBridge from "../src/services/osn-bridge";
 import { RECONCILE_STOP_KEY } from "../src/services/r2-reconcile";
 import { type GiftSummaryNotice, retentionService } from "../src/services/retention";
 import { jsonBody } from "./test-helpers";
+import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-binding";
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
 import { counterValue } from "./test-helpers/metrics-harness";
@@ -1637,6 +1639,208 @@ describe("D1 session routing at the entry points", () => {
     expect(landed.record?.owners_notified_at).toBeNull();
   }, 30_000);
 
+  /**
+   * Runs the daily cron over one buffered enquiry to a claimed listing whose
+   * organisation `BILLING` answers for, with osn-api and Resend stubbed at
+   * `fetch` (Resend refusing every email when `resendRefuses`). Reports what
+   * billing was asked, the mail Resend got, and the enquiry afterwards.
+   */
+  async function sweepGatedEnquiryThroughCron(
+    id: string,
+    env: Record<string, unknown>,
+    resendRefuses = false,
+  ) {
+    const db = createD1Db(DB);
+    const now = new Date();
+    const weddingId = `wed_${id}`;
+    const listingId = `dv_${id}`;
+    const couple = `usr_${id}_couple`;
+    await db
+      .insert(weddings)
+      .values({
+        id: weddingId,
+        slug: id.replaceAll("_", "-"),
+        displayName: "Gate Cron",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db.insert(weddingHosts).values(ownerSeat(weddingId, couple)).onConflictDoNothing();
+    await db
+      .insert(directoryVendors)
+      .values({
+        id: listingId,
+        ownerOrgId: `org_${id}`,
+        claimedByProfileId: `usr_${id}_vendor`,
+        name: "Gate Florist",
+        email: `${id}@vendor.example.test`,
+        listed: "live",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    // A claim waiting for an operator, so the run has a reminder to send.
+    await db
+      .insert(directoryVendors)
+      .values({
+        id: `${listingId}_pending`,
+        reviewOrgId: `org_${id}_pending`,
+        reviewProfileId: `usr_${id}_pending`,
+        name: "Pending Florist",
+        listed: "draft",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(vendors)
+      .values({
+        id: `ven_${id}`,
+        weddingId,
+        directoryVendorId: listingId,
+        name: "Gate Florist",
+        category: "florist",
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+    await db
+      .insert(vendorEnquiries)
+      .values({
+        id: `enq_${id}`,
+        weddingId,
+        directoryVendorId: listingId,
+        vendorId: `ven_${id}`,
+        pendingBody: "Are you free in March?",
+        status: "open",
+        createdBy: couple,
+        lastMessageAt: now,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .onConflictDoNothing();
+
+    const billing = fakeBillingBinding(vendorProAnswer(false));
+    const mail: { to: string[]; subject: string; reply_to?: string; text?: string }[] = [];
+    const lookedUp: string[] = [];
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === "https://osn.example.test/internal/accounts/emails") {
+        lookedUp.push(String(init?.body));
+        return Promise.resolve(
+          Response.json({ emails: [{ profile_id: couple, email: `${id}@couple.example.test` }] }),
+        );
+      }
+      if (url.startsWith("https://api.resend.com/")) {
+        const body = JSON.parse(String(init?.body)) as unknown;
+        for (const one of Array.isArray(body) ? body : [body]) {
+          mail.push(one as { to: string[]; subject: string; reply_to?: string; text?: string });
+        }
+        return Promise.resolve(
+          resendRefuses
+            ? Response.json({ message: "down" }, { status: 500 })
+            : Response.json({ id: "email_test", data: [{ id: "email_test" }] }),
+        );
+      }
+      // Any other sweep's call is not what is under test.
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    }) as typeof fetch);
+    try {
+      await captureLogs(() =>
+        runCron({ BILLING: billing.binding, RESEND_API_KEY: "re_test", ...env }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    const row = await DB.prepare(
+      "SELECT routing, email_due_at, zap_chat_id, pending_body FROM vendor_enquiries WHERE id = ?",
+    )
+      .bind(`enq_${id}`)
+      .first<{
+        routing: string;
+        email_due_at: number | null;
+        zap_chat_id: string | null;
+        pending_body: string | null;
+      }>();
+    const toVendor = mail.filter((m) => m.to.includes(`${id}@vendor.example.test`));
+    const reminders = mail.filter((m) => m.subject.includes("waiting for review"));
+    // Rows earlier cases left in the shared database are swept too; count only this one's.
+    const checks = billing.calls.filter(
+      (c) => c.method === "check" && c.input.ref.endsWith(`:org_${id}`),
+    );
+    const coupleLookedUp = lookedUp.some((body) => body.includes(couple));
+    return { checks, toVendor, reminders, row, coupleLookedUp };
+  }
+
+  // The cron builds the vendor gate from BILLING and VENDOR_BILLING_ENFORCED,
+  // and the email-only delivery from osn-api and Resend.
+  it("sends a free vendor's buffered enquiry as an email from the daily run, without the couple's address", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("gate_cron", {
+      VENDOR_BILLING_ENFORCED: "true",
+      CIRE_OPS_EMAIL: "ops@example.test",
+      ...(await osnArc()),
+    });
+    expect(swept.checks).toEqual([
+      {
+        method: "check",
+        input: { ref: "https://id.example.com:org_gate_cron", feature: "vendor_pro" },
+      },
+    ]);
+    expect(swept.toVendor).toEqual([
+      expect.objectContaining({ to: ["gate_cron@vendor.example.test"] }),
+    ]);
+    // The couple sent it before anything could tell them a vendor would get
+    // their address: no reply-to, no address in the body, no lookup.
+    expect(swept.toVendor[0]?.reply_to).toBeUndefined();
+    expect(JSON.stringify(swept.toVendor)).not.toContain("gate_cron@couple.example.test");
+    expect(swept.coupleLookedUp).toBe(false);
+    expect(swept.row).toEqual({
+      routing: "email",
+      email_due_at: null,
+      zap_chat_id: null,
+      pending_body: "Are you free in March?",
+    });
+    // The operator reminder rides the same run.
+    expect(swept.reminders).toHaveLength(1);
+  });
+
+  it("keeps the email owed when Resend refuses it in the daily run", async () => {
+    const swept = await sweepGatedEnquiryThroughCron(
+      "gate_cron_refused",
+      { VENDOR_BILLING_ENFORCED: "true", ...(await osnArc()) },
+      true,
+    );
+    expect(swept.toVendor).toHaveLength(1);
+    expect(swept.row).toMatchObject({ routing: "email", pending_body: "Are you free in March?" });
+    expect(swept.row?.email_due_at).not.toBeNull();
+  });
+
+  it("asks billing nothing in the daily run while VENDOR_BILLING_ENFORCED is unset", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("gate_cron_off", {
+      // The other two flags do not turn the gate on.
+      VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+      VENDOR_BILLING_INR_ENABLED: "true",
+      ...(await osnArc()),
+    });
+    expect(swept.checks).toEqual([]);
+    expect(swept.toVendor).toEqual([]);
+    expect(swept.row).toMatchObject({ routing: "thread", email_due_at: null });
+  });
+
+  it("leaves a free vendor's enquiry buffered without Resend, and still asks billing", async () => {
+    const swept = await sweepGatedEnquiryThroughCron("gate_cron_no_mail", {
+      VENDOR_BILLING_ENFORCED: "true",
+      RESEND_API_KEY: undefined,
+      ...(await osnArc()),
+    });
+    expect(swept.checks).toHaveLength(1);
+    expect(swept.toVendor).toEqual([]);
+    expect(swept.row).toMatchObject({ routing: "thread", zap_chat_id: null, email_due_at: null });
+  });
+
   it("adds the RSVP digest, in a session of its own, only when it has a transport and osn-api", async () => {
     const jwk = await exportKeyToJwk((await generateArcKeyPair()).privateKey);
     const mail = { RESEND_API_KEY: "re_test", OSN_API_URL: "https://osn.example.test" };
@@ -2344,5 +2548,119 @@ describe("osn-api's ARC key ids on the Worker", () => {
     const { status, fetches, logs } = await previewThroughWorker({}, "made-up");
     expect({ status, fetches }).toEqual({ status: 200, fetches: 1 });
     expect(logs).not.toContain(WARNING);
+  });
+});
+
+describe("vendor billing on the Worker's fetch entry", () => {
+  const ORG = "org_entry_billing";
+  const ADMIN = "usr_entry_billing_admin";
+  const status: BillingBinding["status"] = async (ref) => ({
+    ok: true,
+    customerRef: ref,
+    subscriptions: [],
+    grants: [],
+    features: { vendor_pro: { allowed: false, reason: "none", status: null, until: null } },
+  });
+  const catalogue: BillingBinding["catalogue"] = async () => ({
+    ok: true,
+    plans: [
+      {
+        planId: "vendor_pro_monthly",
+        name: "Vendor Pro, monthly",
+        group: "vendor",
+        lookupKey: "vendor_pro_monthly_v1",
+        available: true,
+        priceId: "price_m",
+        interval: "month",
+        taxBehavior: "exclusive",
+        defaultCurrency: "AUD",
+        prices: [
+          { currency: "AUD", unitAmount: 4900 },
+          { currency: "INR", unitAmount: 199900 },
+        ],
+      },
+    ],
+  });
+
+  /**
+   * One GET of the organisation's billing through `handler.fetch`, as its
+   * admin, osn-api stubbed at `fetch`. Each call is on a binding the handler
+   * has not seen, so it builds the app from `env` (the app is cached per D1
+   * binding).
+   */
+  async function getBilling(env: Record<string, unknown>) {
+    const token = await seedOrganiserSession(createD1Db(DB_REALTIME), ADMIN);
+    const freshBinding = {
+      prepare: (query: string) => DB_REALTIME.prepare(query),
+      batch: (statements: D1PreparedStatement[]) => DB_REALTIME.batch(statements),
+      withSession: (constraint: string) => DB_REALTIME.withSession(constraint),
+    };
+    const spy = spyOn(globalThis, "fetch").mockImplementation(((input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.startsWith("https://osn.example.test/organisations/internal/membership")) {
+        return Promise.resolve(Response.json({ role: "admin" }));
+      }
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    }) as typeof fetch);
+    try {
+      return await handler.fetch!(
+        new Request(`https://api.example.com/api/vendor/orgs/${ORG}/billing`, {
+          headers: { "cf-connecting-ip": "203.0.113.30", cookie: `cire_org_session=${token}` },
+        }) as Parameters<NonNullable<typeof handler.fetch>>[0],
+        {
+          ...BASE_ENV,
+          DB: freshBinding,
+          OSN_API_URL: "https://osn.example.test",
+          CIRE_API_ARC_PRIVATE_KEY: await exportKeyToJwk((await generateArcKeyPair()).privateKey),
+          CIRE_API_ARC_KEY_ID: "kid_test",
+          ...env,
+        } as unknown as Parameters<NonNullable<typeof handler.fetch>>[1],
+        ctx,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it("answers the organisation's billing from BILLING with VENDOR_BILLING_CHECKOUT_ENABLED, INR only with its flag", async () => {
+    const plain = fakeBillingBinding({ status, catalogue });
+    const res = await getBilling({
+      BILLING: plain.binding,
+      VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { plans: Array<{ prices: Array<{ currency: string }> }> };
+    expect(body.plans.flatMap((plan) => plan.prices.map((p) => p.currency))).toEqual(["AUD"]);
+    expect(plain.calls.map((c) => c.method).toSorted()).toEqual(["catalogue", "status"]);
+    expect(plain.calls).toContainEqual({
+      method: "status",
+      input: { ref: `https://id.example.com:${ORG}` },
+    });
+
+    const inr = fakeBillingBinding({ status, catalogue });
+    const withInr = await getBilling({
+      BILLING: inr.binding,
+      VENDOR_BILLING_CHECKOUT_ENABLED: "true",
+      VENDOR_BILLING_INR_ENABLED: "true",
+    });
+    const inrBody = (await withInr.json()) as {
+      plans: Array<{ prices: Array<{ currency: string }> }>;
+    };
+    expect(inrBody.plans.flatMap((plan) => plan.prices.map((p) => p.currency))).toEqual([
+      "AUD",
+      "INR",
+    ]);
+  });
+
+  it("mounts no billing route without VENDOR_BILLING_CHECKOUT_ENABLED or without BILLING", async () => {
+    const { binding, calls } = fakeBillingBinding({ status, catalogue });
+    for (const env of [
+      { BILLING: binding },
+      { BILLING: binding, VENDOR_BILLING_ENFORCED: "true", VENDOR_BILLING_INR_ENABLED: "true" },
+      { VENDOR_BILLING_CHECKOUT_ENABLED: "true" },
+    ]) {
+      expect((await getBilling(env)).status).toBe(404);
+    }
+    expect(calls).toEqual([]);
   });
 });

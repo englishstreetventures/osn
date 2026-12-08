@@ -249,6 +249,27 @@ export const createOrganiserEnquiriesRoutes = (
                         set.status = 503;
                         return { error: "vendor_chat_unavailable" };
                       }),
+                    // The vendor receives enquiries by email and its listing
+                    // has no address to send one to.
+                    EnquiryNoReplyAddress: () =>
+                      Effect.sync(() => {
+                        set.status = 409;
+                        return { error: "vendor_cannot_receive" };
+                      }),
+                    // The couple's address, which the vendor's Reply goes
+                    // to, could not be had: worth a retry.
+                    CoupleEmailUnavailable: () =>
+                      Effect.sync(() => {
+                        set.status = 503;
+                        return { error: "couple_email_unavailable" };
+                      }),
+                    // The couple's account holds no address: a retry would
+                    // fail the same way.
+                    CoupleEmailMissing: () =>
+                      Effect.sync(() => {
+                        set.status = 409;
+                        return { error: "couple_email_missing" };
+                      }),
                   }),
                   Effect.catchDefect(() => internal(set)),
                 ),

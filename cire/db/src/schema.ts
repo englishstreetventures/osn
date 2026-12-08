@@ -892,15 +892,19 @@ export const vendorEnquiries = sqliteTable(
       .references(() => vendors.id, { onDelete: "cascade" }),
     // The provisioned Zap c2b chat. Null until provisioned (unclaimed listing:
     // provisioning is deferred to claim time; the first message waits in
-    // `pendingBody`).
+    // `pendingBody`), and on an `email` enquiry, which has none.
     zapChatId: text("zap_chat_id"),
-    // Buffered first message for an enquiry whose chat isn't provisioned yet.
-    // Flushed into Zap + nulled when the vendor claims. Exactly one of
-    // (zapChatId set) / (pendingBody set) holds for an open enquiry.
+    // The couple's first message while no chat holds it: a thread waiting for
+    // its vendor (flushed into Zap and nulled at hand-off), or an `email`
+    // enquiry, which keeps it for good so both sides can read what was sent.
+    // Exactly one of (zapChatId set) / (pendingBody set) holds for an open
+    // enquiry.
     pendingBody: text("pending_body"),
     // The chat a failed hand-off attempt provisioned, kept so the retry reuses
     // it instead of provisioning another. Set only while `pendingBody` is and
-    // read only by the hand-off. Never a sign that a thread exists: that is
+    // read only by the hand-off. The daily sweep keeps it when it turns the
+    // thread into an `email` enquiry, so a re-open that makes it a thread
+    // again reuses that chat. Never a sign that a thread exists: that is
     // `zapChatId` alone. Its members are the couple and the listing's
     // claimant when it was provisioned, which holds because a confirmed
     // claimant never changes.
@@ -908,6 +912,41 @@ export const vendorEnquiries = sqliteTable(
     status: text("status", { enum: ["open", "quoted", "closed"] })
       .notNull()
       .default("open"),
+    // How the enquiry reaches its vendor: `thread`, a conversation in Cire (or
+    // one waiting for its vendor), or `email`, the whole enquiry sent as an
+    // email to a vendor without a subscription. An `email` enquiry has no
+    // chat; re-opened once its vendor subscribes, it becomes a thread.
+    routing: text("routing", { enum: ["thread", "email"] })
+      .notNull()
+      .default("thread"),
+    // An `email` enquiry whose email the transport has not accepted yet: the
+    // time it may next be tried. A writer sets it to claim the send and clears
+    // it once the transport accepts, so a failed send is tried again by the
+    // daily sweep, never lost. Null once sent, and always on a thread.
+    emailDueAt: integer("email_due_at", { mode: "timestamp" }),
+    // Whether an `email` enquiry's email carries the couple's address, with
+    // Reply going to them. Set by an enquiry routed to email as the couple
+    // sent it, where they are told so; cleared when the daily sweep turns a
+    // waiting thread into an email, which goes without them.
+    emailCarriesAddress: integer("email_carries_address", { mode: "boolean" })
+      .notNull()
+      .default(false),
+    // When the transport first accepted the enquiry's email. Written once, by
+    // the clear after an accepted send, and kept through a re-open, so a
+    // thread routed to email again is not emailed twice.
+    emailedAt: integer("emailed_at", { mode: "timestamp" }),
+    // Sends of the owed email tried: the open's counts as the first, each
+    // sweep claim adds one. A conversion by the sweep starts again at one.
+    emailAttempts: integer("email_attempts").notNull().default(0),
+    // When the sweep stopped trying an email it could not send (no listing
+    // address, or refused on its last allowed try). Such an email is neither
+    // owed nor sent; a re-open once its vendor subscribes still delivers the
+    // message as a thread.
+    emailFailedAt: integer("email_failed_at", { mode: "timestamp" }),
+    // A hand-off to Zap in flight: until this time only the writer that set
+    // this column hands the enquiry over, a re-open's flip or the sweep's
+    // claim. Cleared when the hand-off records its chat or fails.
+    handoffUntil: integer("handoff_until", { mode: "timestamp" }),
     createdBy: text("created_by").notNull(), // osn profile id of the organiser
     quotedMinor: integer("quoted_minor"), // latest quote; mirrors vendors.quoted_minor
     lastMessageAt: integer("last_message_at", { mode: "timestamp" }).notNull(),
@@ -928,11 +967,26 @@ export const vendorEnquiries = sqliteTable(
     // deletes all of a wedding's) searches this table on `vendor_id`, which
     // without an index is a scan of every wedding's enquiries per vendor.
     index("vendor_enquiries_vendor_idx").on(t.vendorId),
-    // The daily hand-off sweep's queue: only buffered enquiries, least
-    // recently tried first (a failed hand-off bumps `updated_at`).
+    // The daily hand-off sweep's queue: only buffered threads, least
+    // recently tried first (a failed hand-off bumps `updated_at`). An `email`
+    // enquiry holds a body and no chat too, and is never in it.
     index("vendor_enquiries_buffered_idx")
       .on(t.updatedAt, t.id)
-      .where(sql`status = 'open' AND zap_chat_id IS NULL AND pending_body IS NOT NULL`),
+      .where(
+        sql`status = 'open' AND routing = 'thread' AND zap_chat_id IS NULL AND pending_body IS NOT NULL`,
+      ),
+    // The daily sweep's queue of emails still owed, least recently tried
+    // first: a try bumps `updated_at`, so one that keeps failing moves to
+    // the back instead of holding the run's slots.
+    index("vendor_enquiries_email_due_idx")
+      .on(t.updatedAt, t.id)
+      .where(sql`email_due_at IS NOT NULL`),
+    check("vendor_enquiries_routing_ck", sql`routing in ('thread','email')`),
+    check("vendor_enquiries_email_due_ck", sql`email_due_at IS NULL OR routing = 'email'`),
+    check(
+      "vendor_enquiries_email_failed_ck",
+      sql`email_failed_at IS NULL OR (email_due_at IS NULL AND emailed_at IS NULL)`,
+    ),
   ],
 );
 

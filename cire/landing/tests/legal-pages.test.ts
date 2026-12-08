@@ -373,6 +373,31 @@ describe("legal pages", () => {
     expect(text).toMatch(/keep only your owner place on\s+that wedding/);
     expect(text).toMatch(/you are still an owner there, and get the emails Cire sends/);
   });
+
+  /**
+   * An enquiry opened to a vendor whose organisation does not hold Vendor Pro
+   * goes to the listing's address as an email, with the sender's address and
+   * Reply going to them (`openByEmail` in `cire/api/src/services/enquiries.ts`).
+   * One the daily sweep turns into an email later carries no address. The
+   * hosts' notice says both where it names the data and where it names the
+   * vendor as a recipient.
+   */
+  it("the hosts' notice says an enquiry to a vendor without a subscription goes by email with the sender's address", () => {
+    const collected = section(hosts, "What we collect");
+    expect(collected).toMatch(
+      /If a vendor who has claimed their listing has no Cire Vendor Pro subscription when you send the enquiry, we email it to them instead, with the email address on your account, and their reply goes to that address/,
+    );
+    expect(collected).toMatch(
+      /If they claim it without a subscription, an enquiry that waited for them is emailed without your address/,
+    );
+    const shared = section(hosts, "Who we share it with");
+    expect(shared).toMatch(
+      /The vendor you enquire with<\/strong> — an enquiry is sent to that supplier, in some cases by email with the email address on your account/,
+    );
+    expect(shared).toMatch(
+      /including vendor claim invitations and the enquiries we email to vendors/,
+    );
+  });
 });
 
 /** The page's text under the `<h2>` named `heading`, up to the next `<h2>`. */

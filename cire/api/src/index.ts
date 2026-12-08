@@ -2,7 +2,7 @@ import {
   missingDeletionRecordStore,
   r2DeletionRecordStore,
 } from "@shared/db-utils/deletion-records";
-import { makeResendEmailLive } from "@shared/email";
+import { EmailService, makeResendEmailLive } from "@shared/email";
 import { createFeatureFlags } from "@shared/feature-flags";
 import { parseDeploymentEnvironment } from "@shared/observability/config";
 import { installWorkersTracing } from "@shared/observability/tracing";
@@ -32,7 +32,12 @@ import { siteOriginOptions, webOriginProblem } from "./lib/web-origin";
 import { runCire } from "./observability";
 import { createRealtimeRoute, type RealtimeRoute } from "./routes/realtime";
 import { assetReconcileService } from "./services/asset-reconcile";
-import { claimReviewService, type PendingClaimsSummary } from "./services/claim-review";
+import { type BillingBinding, createBillingClient, vendorBillingFlags } from "./services/billing";
+import {
+  claimReviewService,
+  type ClaimReviewSweepOptions,
+  type PendingClaimsSummary,
+} from "./services/claim-review";
 import { maintenanceSweeps } from "./services/maintenance-sweeps";
 import { organiserSessionService } from "./services/organiser-session";
 import {
@@ -146,6 +151,18 @@ export interface Env {
   // The ARC signing key is shared with the osn-api bridge above; no new key
   // env vars are introduced.
   ZAP_API_URL?: string;
+  // The billing Worker (`@musubi/billing-api`), over a service binding to its
+  // `BillingService` entrypoint. Bound on the dev tier only; absent ⇒ the
+  // vendor billing routes are not mounted, and an enforced enquiry gate finds
+  // billing unavailable and opens a thread.
+  BILLING?: BillingBinding;
+  // Vendor billing flags, each on only when exactly "true". CHECKOUT_ENABLED
+  // mounts the vendor billing routes (with the binding); ENFORCED routes each
+  // enquiry by whether its vendor holds `vendor_pro`; INR_ENABLED lists INR
+  // prices on those routes.
+  VENDOR_BILLING_CHECKOUT_ENABLED?: string;
+  VENDOR_BILLING_ENFORCED?: string;
+  VENDOR_BILLING_INR_ENABLED?: string;
   // Native Workers Rate Limiting binding. When present, the claim limiter is
   // the global, atomic edge limiter. Absent ⇒ the per-isolate in-memory
   // fallback, allowed ONLY on a local run (`OSN_ENV` exactly `local`). On any
@@ -572,6 +589,7 @@ const handler: ExportedHandler<Env> = {
           }),
         );
       }
+      const billingFlags = vendorBillingFlags(env);
       const appOptions: AppOptions = {
         // The CSV exports run on the Effect handle over the same binding.
         effectDb: effectDbFor(env.DB, "fetch"),
@@ -663,6 +681,10 @@ const handler: ExportedHandler<Env> = {
         // (20/min); index.ts passes only the client + email layer.
         enquiryZapClient,
         enquiryEmailLayer: emailLayer,
+        billingBinding: env.BILLING,
+        vendorBillingCheckoutEnabled: billingFlags.checkoutEnabled,
+        vendorBillingEnforced: billingFlags.enforced,
+        vendorBillingInrEnabled: billingFlags.inrEnabled,
       };
       // WEB_ORIGIN is a comma-list: [guest invite, organiser host, vendor
       // portal]. Enquiry thread links live on the organiser origin; vendor
@@ -951,9 +973,37 @@ const handler: ExportedHandler<Env> = {
               Effect.provide(makeResendEmailLive(resendConfig)),
             )
         : undefined;
+    // The vendor gate, as `fetch` builds it: a non-subscriber's buffered
+    // enquiry is sent as an email, and an email the transport refused before
+    // is tried again. Both need the couple's address and a real transport;
+    // without them the enquiry waits for a later run and the sweep warns.
+    const sweepOptions: ClaimReviewSweepOptions = {
+      gate: {
+        billing: env.BILLING ? createBillingClient(env.BILLING, env.OSN_ISSUER_URL) : null,
+        enforced: vendorBillingFlags(env).enforced,
+      },
+    };
+    if (alertOperator) sweepOptions.alertOperator = alertOperator;
+    if (organiserEmailLookup && resendConfig) {
+      const transport = makeResendEmailLive(resendConfig);
+      sweepOptions.emailOnly = {
+        lookup: organiserEmailLookup,
+        sendEmail: (msg) =>
+          EmailService.pipe(
+            Effect.flatMap((email) => email.send(msg)),
+            Effect.as(true),
+            Effect.provide(transport),
+            Effect.catch((error) =>
+              Effect.logWarning("cire.claimReview: an email enquiry was not sent", {
+                reason: error.reason,
+              }).pipe(Effect.as(false)),
+            ),
+          ),
+      };
+    }
     runSweep(() =>
       runCire(
-        claimReviewService.sweep(handoffZap, alertOperator ? { alertOperator } : {}).pipe(
+        claimReviewService.sweep(handoffZap, sweepOptions).pipe(
           Effect.catch((err) =>
             Effect.logError("scheduled vendor claim review sweep failed", {
               reason: err.reason,

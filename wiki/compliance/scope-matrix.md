@@ -11,7 +11,7 @@ related:
   - "[[eaa]]"
   - "[[cire]]"
   - "[[cire-auth]]"
-last-reviewed: 2026-11-19
+last-reviewed: 2026-12-08
 ---
 
 # Compliance Scope Matrix
@@ -48,7 +48,7 @@ compliance obligations.
 | `@zap/api` locality channels (M4) | locality opt-in (= location), broadcast subscriptions | GDPR Art. 9 if locality reveals special-category info; DSA broadcaster transparency |
 | `@cire/api` guest RSVP | family + guest names, RSVP status, **dietary free-text (Art. 9 special-category)**, guest claim code | GDPR Art. 6(1)(f) (organiser-controlled) + **Art. 9(2)(a) explicit consent for dietary**; DPIA filed ([[dpia/cire-guest-data]]); controller = organiser, processor = cire; cross-DB DSAR/deletion orphan |
 | `@cire/api` organiser import | raw organiser spreadsheets (R2 `cire-sheets`), bulk guest PII | GDPR storage-limitation — deleted with the guest data 1 year after the final event (3 years after creation when an event's date cannot be read or the wedding has no events), and unreferenced objects reaped by a daily reconciler within one pass over the bucket, except while an operator has it stopped ([[retention]]); SOC 2 CC6 (separate D1/R2 access grant, [[access-control]]) |
-| `@cire/api` vendor enquiries (S4) | `vendor_enquiries` linkage (`wedding_id`, `directory_vendor_id`, `status`, `quoted_minor`); `pending_body` (transient first-message text, stored only until the vendor claims the listing and the buffer is flushed); `directory_vendors.lead_forward_email` (a second address for the lead; nothing writes it — englishstreetventures/osn#1622); Zap c2b message bodies (server-visible personal data, routed via `@zap/api` — see [[data-map]] S4 rows) | GDPR Art. 6(1)(b) — contract (couple–vendor pre-contractual communications); Art. 6(1)(f) — legit interest in business lead routing (`lead_forward_email`). DSA Art. 30 **out of scope** (pre-contractual only; no on-platform contract concluded — see DSA section). |
+| `@cire/api` vendor enquiries (S4) | `vendor_enquiries` linkage (`wedding_id`, `directory_vendor_id`, `status`, `quoted_minor`); `pending_body` (first-message text: on a thread, stored only until the vendor claims the listing and the buffer is flushed; on an enquiry sent as an email, kept with the row); the sender's account email address, sent to the vendor in the body and reply-to of an enquiry routed by email when it was opened (through Resend, not stored); `directory_vendors.lead_forward_email` (a second address for the lead; nothing writes it — englishstreetventures/osn#1622); Zap c2b message bodies (server-visible personal data, routed via `@zap/api` — see [[data-map]] S4 rows) | GDPR Art. 6(1)(b) — contract (couple–vendor pre-contractual communications); Art. 6(1)(f) — legit interest in business lead routing (`lead_forward_email`). DSA Art. 30 **out of scope** (pre-contractual only; no on-platform contract concluded — see DSA section). |
 | `@cire/invites` Pinterest embed | guest IP / UA / behaviour (only once the guest switches on Pinterest moodboards) | ePrivacy + GDPR — consent-gated under its own `pinterest` switch (off until allowed, separate from Google Maps), outbound link shown whenever the board is not; Pinterest subprocessor row + transfer basis TODO ([[subprocessors]]) |
 | Pulse ticketing (deferred) | payment data | PCI-DSS SAQ-A via Stripe-hosted; never touches our DB |
 | AI surfaces (Zap M5, Pulse discovery v2, locality query M4) | prompt + response + (potentially) chat history | EU AI Act transparency obligations; GDPR Art. 22 (no solely-automated decisions with legal effect); model-provider DPA |

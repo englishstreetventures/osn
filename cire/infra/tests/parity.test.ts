@@ -79,6 +79,11 @@ const DEV_ONLY: Readonly<Record<string, string>> = {
   STRIPE_CONNECT_CLIENT_ID: "the same: Stripe runs on dev only",
   STRIPE_SECRET_KEY: "the same: Stripe runs on dev only",
   STRIPE_WEBHOOK_SECRET: "the same: Stripe runs on dev only",
+  BILLING:
+    "the billing Worker runs on dev only (musubi/infra); a binding to it on production would fail the plan",
+  VENDOR_BILLING_CHECKOUT_ENABLED: "the same: vendor billing runs on dev only",
+  VENDOR_BILLING_ENFORCED: "the same: vendor billing runs on dev only",
+  VENDOR_BILLING_INR_ENABLED: "the same: vendor billing runs on dev only",
 };
 
 /** Names cire-api holds on production and not on dev, each with why. */

@@ -21,13 +21,15 @@ import {
   metricEmailSendAttempt,
   metricEmailSendDuration,
 } from "./metrics";
-import { EmailError, EmailService, type SendEmailInput } from "./service";
+import { EmailError, EmailService, replyToOf, type SendEmailInput } from "./service";
 import { renderTemplate, type RenderedEmail, type EmailTemplate } from "./templates";
 
 /** A captured send. Exposed via `recordedEmails` for unit tests. */
 export interface RecordedEmail {
   readonly template: EmailTemplate;
   readonly to: string;
+  /** The send's reply-to address, when it named one. */
+  readonly replyTo?: string;
   readonly subject: string;
   readonly text: string;
   readonly html: string;
@@ -66,15 +68,18 @@ export function makeLogEmailLive(): LogEmailTransport {
           return yield* Effect.fail(new EmailError({ reason: "render_failed", cause }));
         }
 
+        const replyTo = yield* replyToOf(input);
+
         if (ring.length >= MAX_RECORD) ring.shift();
-        ring.push({
+        const record: RecordedEmail = {
           template: input.template,
           to: input.to,
           subject: rendered.subject,
           text: rendered.text,
           html: rendered.html,
           at: Date.now(),
-        });
+        };
+        ring.push(replyTo === undefined ? record : { ...record, replyTo });
 
         // Debug-level log with bounded fields only — no OTP code, no full
         // body. Guarded by log-level config in production; the
