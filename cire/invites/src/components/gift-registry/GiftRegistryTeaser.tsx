@@ -1,23 +1,3 @@
-/**
- * THE GIFT LIST'S PLACE ON THE INVITE — a short band that says the couple have
- * one, shows a few of the gifts, and links to the page that holds them.
- *
- * The list itself used to render here, at the foot of the invite. It is now its
- * own route (`/<slug>/registry`) because it is the one part of an invitation a
- * guest comes back to, and coming back should not mean scrolling the whole
- * story again. What is left behind has to earn its band: a peek at the actual
- * gifts, not a bare "we have a registry" line.
- *
- * IT IS NOT THE ISLAND. `GiftRegistryTeaserIsland` makes the list read and
- * imports this module only once that read answers with a list, so a guest of a
- * wedding with no list for them (below Gold, unpublished, or none at all) never
- * downloads the band, nor the display helpers it imports. `registry` is that
- * answer.
- *
- * NO COUNTS AT ALL. Same rule as the page: the band says the couple have a list
- * and shows a few of the gifts on it. How many are left, and who took them, are
- * the couple's.
- */
 import { buttonClass } from "@cire/ui/button";
 import Eyebrow from "@cire/ui/eyebrow";
 import { createMemo, For, Show } from "solid-js";
@@ -33,7 +13,6 @@ import {
 import type { GiftRegistry } from "../../lib/gift-registry-read";
 import { buildSrcSet, variantSrc } from "../invite-images";
 
-/** How many gifts the peek row shows. The fourth is desktop-only — see below. */
 const GIFT_TEASER_PREVIEW_COUNT = 4;
 
 export interface GiftRegistryTeaserProps {
@@ -52,15 +31,6 @@ export interface GiftRegistryTeaserProps {
 }
 
 export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
-  /**
-   * The peek row: the first few gifts and cash funds that HAVE a picture, in
-   * the couple's order (`sortOrder`, then `id`, as the API's own index sorts).
-   *
-   * Pictureless ones are skipped rather than drawn as empty frames — a row of
-   * blank boxes says less than no row at all, and the couple's own order still
-   * decides which pictures show. Funds arrive only while the couple take
-   * money, so a fund's picture here is one a guest can give to.
-   */
   const previewItems = createMemo(() =>
     sortGiftRegistryItems([...props.registry.items, ...(props.registry.funds ?? [])])
       .filter((entry) => entry.imageName !== null)
@@ -72,7 +42,6 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
   const body = createMemo(() => giftRegistryBody(props.body, props.registry.message));
 
   function imageBase(item: { imageName: string | null }): string {
-    // Only ever called for the filtered preview items, which all have a name.
     return giftRegistryImageBase(props.apiUrl, props.slug, item.imageName ?? "");
   }
 
@@ -99,15 +68,7 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
           )}
         </Show>
 
-        {/* The peek. Three across on a phone, four from `md` — the fourth
-                tile is laid out only where a fourth fits, rather than wrapping
-                alone onto a second row and turning a glance into a grid. */}
         <Show when={previewItems().length > 0}>
-          {/* `aria-hidden`, because this row IS decoration: the images
-                  carry `alt=""` (the gift titles are not shown beside them, and
-                  the link below carries the action), so without it assistive
-                  tech announces "list, 4 items" and then four empty ones on the
-                  way to the only thing here worth reaching. */}
           <ul
             data-gift-teaser-preview
             aria-hidden="true"
@@ -119,12 +80,6 @@ export function GiftRegistryTeaser(props: GiftRegistryTeaserProps) {
                   <img
                     src={variantSrc(imageBase(item), "thumb")}
                     srcset={buildSrcSet(imageBase(item), ["thumb", "card"])}
-                    // A tile is a quarter of a 34rem row at most. `thumb`
-                    // (320w) covers it up to 2×; a 3× phone crosses that
-                    // and takes `card` (800w). Left alone deliberately: the
-                    // variant allowlist is kept small to cap transform-URL
-                    // cardinality, and a 480w entry would widen it for a
-                    // few lazy below-fold thumbnails.
                     sizes="(min-width: 768px) 8rem, 30vw"
                     alt=""
                     loading="lazy"

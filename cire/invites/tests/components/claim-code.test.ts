@@ -22,7 +22,6 @@ function submitEvent(): Event {
   return { preventDefault: () => {} } as unknown as Event;
 }
 
-/** An `onClaimed` spy, and a promise that settles on its first call. */
 function claimedSpy() {
   const onClaimed = vi.fn<(result: ClaimResult) => void>();
   const claimed = new Promise<void>((resolve) => {
@@ -31,8 +30,6 @@ function claimedSpy() {
   return { onClaimed, claimed };
 }
 
-/** Runs `createClaimCode` inside a root and hands back both the primitive
- * and its `dispose` — every test calls `dispose()` once it's done asserting. */
 function mount(options: Parameters<typeof createClaimCode>[0]) {
   let claim!: ReturnType<typeof createClaimCode>;
   let dispose!: () => void;
@@ -144,7 +141,6 @@ describe("createClaimCode", () => {
 
     const { dispose } = mount({ apiUrl: "http://x", result: () => null, onClaimed });
 
-    // The URL is stripped synchronously on mount, before the fetch settles.
     expect(window.location.search).not.toContain("code=");
 
     await claimed;
@@ -166,8 +162,6 @@ describe("createClaimCode", () => {
         }),
       ),
     );
-    // The organiser's preview link: the slug and the code share the query, so
-    // dropping the whole query would lose the wedding on a reload.
     window.history.replaceState(null, "", "/cire/invite?slug=anita-ben&code=HOST-ABCDEF01");
     const { onClaimed, claimed } = claimedSpy();
 

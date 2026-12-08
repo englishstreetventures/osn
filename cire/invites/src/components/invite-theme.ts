@@ -46,16 +46,6 @@ export interface InviteTheme {
 
 export type ThemeSection = "hero" | "story" | "details" | "welcome" | "registry";
 
-/**
- * Re-validate every seed at render time before it can reach a `style`.
- *
- * The API already rejected un-listed colours on write; this is the second half
- * of the same gate (defence in depth — a drifted validator on either side would
- * let an unvalidated value reach rendered CSS). A seed that fails is dropped,
- * and `derivePalette` resolves a missing seed to the default preset's value for
- * that role — so a corrupt value degrades to the built-in look rather than
- * breaking the page.
- */
 function safeSeeds(theme: InviteTheme | null | undefined): Partial<PaletteSeeds> {
   const raw = theme?.palette;
   if (!raw) return {};
@@ -77,32 +67,19 @@ function safeSeeds(theme: InviteTheme | null | undefined): Partial<PaletteSeeds>
  * body face), so applying them per-section was only ever repeated work.
  */
 export function paletteRootVars(theme: InviteTheme | null | undefined): Record<string, string> {
-  // The preset is part of what renders, not just a UI memento: an organiser who
-  // picks a scheme and changes nothing saves the KEY with five null seeds, and
-  // each null falls back to THAT preset's colour for the role. `derivePalette`
-  // reads an unknown key as the built-in scheme, so a stale value degrades.
   const vars: Record<string, string> = derivePalette(
     safeSeeds(theme),
     theme?.palettePreset ?? null,
   );
 
-  // Fonts resolve through the same closed allow-list; an unknown/absent key
-  // simply keeps the built-in token.
   const heading = fontStack(theme?.headingFont ?? null);
   if (heading) vars["--font-display"] = heading;
   const body = fontStack(theme?.bodyFont ?? null);
   if (body) {
     vars["--font-body"] = body;
-    // Tailwind's default family reads this; without it, unclassed text keeps
-    // the built-in body face while classed text switches — a split page.
     vars["--default-font-family"] = body;
   }
 
-  // Typography options (heading scale/weight/style + body weight/style) ride
-  // along the same way: emitted only when set, values from the closed maps in
-  // `@cire/theme` — never from the payload. The heading variables are consumed
-  // by the packs' heading elements; the body pair is applied by `global.css`'s
-  // `body` rule and cascades by inheritance.
   Object.assign(
     vars,
     typographyVars({
@@ -152,15 +129,6 @@ export function sectionScheme(
   );
 }
 
-/**
- * The only style keys a theme-vars map may carry: the derived palette tokens,
- * the two font families, Tailwind's default-family variable, and the section
- * background. Components that spread a theme map into a `style` attribute
- * (AnimatedModal) filter through this set, so a future caller wiring
- * unvalidated data into the prop can never smuggle an arbitrary CSS property
- * (e.g. `background-image`) into the DOM — the sink enforces the contract
- * instead of relying on every caller remembering it.
- */
 const ALLOWED_THEME_VAR_KEYS: ReadonlySet<string> = new Set<string>([
   ...DERIVED_TOKENS,
   "--font-display",
@@ -221,11 +189,6 @@ export function applyPaletteToRoot(theme: InviteTheme | null | undefined): void 
   const root = document.documentElement;
   const vars = paletteRootVars(theme);
 
-  // Remove what the PREVIOUS apply set and this one doesn't. Fonts are the case
-  // that matters: an organiser clearing their heading font back to the default
-  // makes `paletteRootVars` stop emitting `--font-display`, and without this the
-  // value written by the SSR shell would stay on the root forever — the guest
-  // would keep seeing a font the invite no longer specifies.
   for (const key of appliedKeys) {
     if (!(key in vars)) root.style.removeProperty(key);
   }
@@ -234,10 +197,7 @@ export function applyPaletteToRoot(theme: InviteTheme | null | undefined): void 
   for (const [key, value] of Object.entries(vars)) {
     root.style.setProperty(key, value);
   }
-  // Tells the edge loop (components/edge-boot.ts) the colours it reads have
-  // changed: the palette may have arrived after the loop started.
   document.dispatchEvent(new Event("cire:palette"));
 }
 
-/** The custom properties the last {@link applyPaletteToRoot} call set. */
 let appliedKeys: ReadonlySet<string> = new Set();

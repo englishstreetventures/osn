@@ -19,7 +19,6 @@ import MessageComposer, { type MessageComposerProps } from "./message-composer";
 
 export type { MessageThreadItem } from "./message-bubble";
 
-/** One loader for the menu's module, shared by the early fetch and `lazy()`. */
 const loadMenu = () => import("./message-info-menu");
 const MessageInfoMenu = lazy(loadMenu);
 
@@ -38,10 +37,8 @@ export interface MessageThreadProps {
   reply?: MessageThreadReply;
 }
 
-/** A `contextmenu` this soon after a key opened the menu is the browser's echo of that key. */
 const KEY_ECHO_MS = 500;
 
-/** Whether the page's selection holds text inside `row`. */
 function selectionInside(row: Element): boolean {
   const selection = typeof window === "undefined" ? null : window.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false;
@@ -55,7 +52,6 @@ function rowOf(target: EventTarget | null): HTMLElement | null {
 const isMenuKey = (event: KeyboardEvent) =>
   event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
 
-/** The pointer a click came from: the event's own, where the browser gives one. */
 function clickPointer(event: MouseEvent, fallback: string): string {
   return typeof PointerEvent !== "undefined" && event instanceof PointerEvent && event.pointerType
     ? event.pointerType
@@ -109,23 +105,17 @@ function clickPointer(event: MouseEvent, fallback: string): string {
 export default function MessageThread(props: MessageThreadProps): JSX.Element {
   const ordered = createMemo(() => orderMessages(props.messages));
   const byId = createMemo(() => new Map(ordered().map((m) => [m.id, m])));
-  /** The segments as ids, so the rows are matched by id rather than by object. */
   const segments = createMemo(() =>
     segmentMessages(ordered()).map((segment) => segment.map((m) => m.id)),
   );
 
   const [revealedId, setRevealedId] = createSignal<string | null>(null);
   const [chosenId, setChosenId] = createSignal<string | null>(null);
-  /** The thread's one tab stop: the row last moved to, or the newest. */
   const currentId = createMemo(() => {
     const chosen = chosenId();
     return chosen !== null && byId().has(chosen) ? chosen : (ordered().at(-1)?.id ?? null);
   });
 
-  /**
-   * Selectors, so a tap or an arrow key wakes the row switched off and the row
-   * switched on, not every row in the thread.
-   */
   const isRevealed = createSelector(revealedId);
   const isCurrent = createSelector(currentId);
 
@@ -148,9 +138,7 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     menuRequested = true;
     loadMenu().then(
       () => setMenuReady(true),
-      () => {
-        // Left to the browser's own menu; there is nothing to tell the reader.
-      },
+      () => {},
     );
   }
 
@@ -172,15 +160,12 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     row.focus();
   }
 
-  /** An event from inside the open menu, which reaches these handlers through its portal. */
   const fromMenu = (target: EventTarget | null) =>
     menuFor() !== null && target instanceof Node && !root?.contains(target);
 
   function onPointerDown(event: PointerEvent) {
     lastPointer = event.pointerType;
     if (event.pointerType === "mouse" && event.button === 2) {
-      // Read before the browser acts on the press: macOS selects the word
-      // under the pointer before `contextmenu` fires.
       const row = rowOf(event.target);
       selectedAtRightPress = row !== null && selectionInside(row);
     }
@@ -207,7 +192,6 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     if (!row || !menuReady() || selectedAtRightPress) return;
     if (lastPointer === "touch" || lastPointer === "pen") return;
     event.preventDefault();
-    // The word the press selected (macOS) is not a choice the reader made.
     window.getSelection()?.removeAllRanges();
     openMenu(row, { x: event.clientX, y: event.clientY });
   }
@@ -257,7 +241,6 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
     event.preventDefault();
   }
 
-  /** The run spacing of each message, by its place in its segment. */
   function spacingFor(segment: readonly string[], index: number): MessageSpacing {
     if (index === 0) return "first";
     const map = byId();
@@ -293,8 +276,6 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
           onPointerEnter={fetchMenu}
           onFocusIn={(event) => {
             fetchMenu();
-            // The row with focus is the tab stop, so a message arriving while
-            // the reader is on the newest one does not take the stop from them.
             const row = rowOf(event.target);
             if (row?.dataset.messageId) setChosenId(row.dataset.messageId);
           }}
@@ -340,10 +321,6 @@ export default function MessageThread(props: MessageThreadProps): JSX.Element {
             }}
           </Index>
           <Show when={menuReady()}>
-            {/* Inside the list's root, so the menu's events, which Solid carries
-                from its portal back to here, reach the root's handlers. Its own
-                boundary: the module has arrived, but `lazy()` still suspends for
-                a tick, and the one above is a portal's whole view. */}
             <Suspense>
               <MessageInfoMenu
                 message={menuFor()}

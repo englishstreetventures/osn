@@ -105,14 +105,11 @@ export function normaliseGrants(input: unknown): ConsentGrants {
   const grants = defaultGrants();
   if (typeof input !== "object" || input === null) return grants;
 
-  // Read as key/value pairs rather than as a dictionary: nothing here claims the
-  // stored object is a grant map, only that whatever key/value pairs it carries
-  // get checked one at a time against the category list.
   const entries: readonly (readonly [string, unknown])[] = Object.entries(input);
 
   for (const [key, value] of entries) {
     if (!isConsentCategory(key)) continue;
-    if (isRequiredCategory(key)) continue; // already true; not the caller's call
+    if (isRequiredCategory(key)) continue;
     grants[key] = value === true;
   }
   return grants;
@@ -133,16 +130,6 @@ export function encodeConsentRecord(record: ConsentRecord): string {
   return encodeURIComponent(JSON.stringify(record));
 }
 
-/**
- * Is this a timestamp we are willing to carry forward as the record of when the
- * guest decided?
- *
- * `decidedAt` is the one field documented as an audit trail, and it arrives
- * from a cookie the client can rewrite — so it gets the same fail-closed
- * treatment as the two version fields rather than a bare `typeof` check. The
- * length bound stops a multi-kilobyte string being carried around in a field
- * whose only legitimate value is an ISO-8601 instant.
- */
 const MAX_TIMESTAMP_LENGTH = 40;
 
 function isPlausibleTimestamp(value: unknown): value is string {
@@ -167,8 +154,6 @@ export function decodeConsentRecord(raw: string | null | undefined): ConsentReco
   try {
     parsed = JSON.parse(decodeURIComponent(raw));
   } catch {
-    // Undecodable percent-escapes or invalid JSON — a corrupted or hand-edited
-    // value. Discard rather than guess.
     return null;
   }
 

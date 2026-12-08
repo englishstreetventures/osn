@@ -35,13 +35,9 @@ describe("buildCsp", () => {
   });
 
   it("allowlists the Pinterest moodboard widget origins", () => {
-    // pinit_main.js script host
     expect(csp).toMatch(/script-src[^;]*https:\/\/assets\.pinterest\.com/);
-    // pidgets data fetch
     expect(csp).toMatch(/connect-src[^;]*https:\/\/widgets\.pinterest\.com/);
-    // pin thumbnails
     expect(csp).toMatch(/img-src[^;]*https:\/\/i\.pinimg\.com/);
-    // rendered board widget iframe
     expect(csp).toMatch(/frame-src[^;]*https:\/\/assets\.pinterest\.com/);
   });
 
@@ -68,9 +64,6 @@ describe("buildCsp", () => {
   });
 
   it("allows blob: images, which the envelope card draws the hero from", () => {
-    // `@cire/envelope` copies the hero image to a same-origin `blob:` URL so
-    // the opening's canvas may draw it; without `blob:` the card lands with no
-    // photo once the policy is enforced.
     expect(CSP_DIRECTIVES["img-src"]).toContain("blob:");
   });
 
@@ -86,36 +79,25 @@ describe("buildCsp", () => {
   });
 
   it("names this build's API and no loopback beyond it", () => {
-    // Each build names its own API, so the production policy carries no local
-    // origin for the devloop's sake.
     expect(buildCsp(cspDirectives(PRODUCTION_API_ORIGIN))).not.toMatch(/localhost/);
     expect(CSP_DIRECTIVES["connect-src"]).toContain(API_ORIGIN);
   });
 
   it("does NOT allowlist the OSN issuer — sign-in is a top-level redirect", () => {
-    // Account linking used to fetch the OSN issuer straight from the browser.
-    // Since the OIDC swap the guest site never talks to the issuer: it navigates
-    // to it (a top-level navigation is not a connect-src subject) and cire-api
-    // runs the code exchange server-side. Keep the issuer OUT of connect-src so
-    // a regression that re-adds a browser-side issuer fetch fails loudly.
     expect(csp).not.toMatch(/musubi\.social/);
   });
 
   it("keeps script-src host-restricted (no wildcard, no bare scheme source)", () => {
     const scriptSrc = csp.split(";").find((d) => d.trim().startsWith("script-src")) ?? "";
-    const sources = scriptSrc.trim().split(/\s+/).slice(1); // drop the directive name
+    const sources = scriptSrc.trim().split(/\s+/).slice(1);
     expect(scriptSrc).not.toContain("*");
-    // No bare-scheme source (e.g. `https:` / `http:`) that would allow ANY host.
     expect(sources).not.toContain("https:");
     expect(sources).not.toContain("http:");
-    // Every source is either a keyword or a fully-qualified https host.
     for (const src of sources) {
       const isKeyword = src.startsWith("'") && src.endsWith("'");
       const isHttpsHost = src.startsWith("https://");
       expect(isKeyword || isHttpsHost).toBe(true);
     }
-    // The documented, required relaxation for Astro island hydration. Hosts
-    // beyond these are explicit allowlist only.
     expect(sources).toContain("'self'");
     expect(sources).toContain("'unsafe-inline'");
   });
@@ -125,12 +107,10 @@ describe("buildCsp", () => {
   });
 
   it("wires the first-party CSP report collector via report-uri + report-to", () => {
-    // Legacy report-uri (a URL) targeting the first-party cire-api collector.
     expect(csp).toContain(`report-uri ${cspReportEndpoint()}`);
     expect(cspReportEndpoint(PRODUCTION_API_ORIGIN)).toBe(
       "https://api.cireweddings.com/api/csp-report",
     );
-    // Modern Reporting API report-to (a group name resolved by Reporting-Endpoints).
     expect(csp).toContain("report-to csp-endpoint");
   });
 
@@ -165,10 +145,6 @@ describe("securityHeaders", () => {
   });
 
   it("keeps the SSR pages out of search indexes", () => {
-    // The invite and gift pages carry a couple's names and photo and are meant
-    // for invited guests only. A header rather than a robots.txt disallow: a
-    // crawler that obeys a disallow never fetches the page to see a noindex,
-    // and a disallowed URL can still be indexed from links elsewhere.
     expect(headers["X-Robots-Tag"]).toBe("noindex, nofollow");
   });
 
@@ -183,8 +159,6 @@ describe("securityHeaders", () => {
 describe("Origin-Trial", () => {
   const sent = () => (securityHeaders()["Origin-Trial"] ?? "").split(", ");
 
-  // Production's token and the dev zone's, in one header: Chrome uses the one
-  // whose origin matches the page and ignores the other.
   it("sends the HTMLInCanvas tokens alone, which the invite uses", () => {
     expect(sent()).toEqual([ORIGIN_TRIAL_TOKENS.htmlInCanvas, ORIGIN_TRIAL_TOKENS.htmlInCanvasDev]);
     expect(securityHeaders()["Origin-Trial"]).toBe(
@@ -223,17 +197,10 @@ describe("applySecurityHeaders", () => {
     const h = new Headers({ "X-Frame-Options": "SAMEORIGIN" });
     applySecurityHeaders(h);
     expect(h.get("X-Frame-Options")).toBe("SAMEORIGIN");
-    // ...but still fills in the ones that were absent.
     expect(h.get(cspHeaderName())).toBeTruthy();
   });
 });
 
-/**
- * `public/_headers` covers what the middleware cannot reach: the prerendered
- * `/privacy` and `/terms`, the `/_astro/*` bundles and the other files in
- * `public/`, served by the static-asset layer without running the Worker. Only rule lines count — the file's comments
- * name headers too.
- */
 function headerRules(source: string): { path: string; name: string; value: string }[] {
   const rules: { path: string; name: string; value: string }[] = [];
   let path = "";
@@ -253,13 +220,11 @@ describe("public/_headers", () => {
   const source = readFileSync(join(import.meta.dirname, "../../public/_headers"), "utf8");
   const rules = headerRules(source);
 
-  /** What the static-asset layer sends on every path, as a header map. */
   const allPaths = (fileRules: ReturnType<typeof headerRules>) =>
     Object.fromEntries(
       fileRules.filter((rule) => rule.path === "/*").map((rule) => [rule.name, rule.value]),
     );
 
-  /** The SSR headers the file mirrors: all of them bar the two SSR-only ones. */
   const mirrored = (apiOrigin: string) =>
     Object.fromEntries(
       Object.entries(securityHeaders(apiOrigin)).filter(
@@ -272,8 +237,6 @@ describe("public/_headers", () => {
   });
 
   it("matches the middleware on every tier once the build points it at that tier's API", () => {
-    // `lib/tier-headers.ts` rewrites the built copy; the middleware derives the
-    // same origin from the same env. Checked for dev and for this test build.
     for (const origin of [DEV_API_ORIGIN, API_ORIGIN]) {
       expect(allPaths(headerRules(retargetHeaders(source, origin)))).toEqual(mirrored(origin));
     }

@@ -1,14 +1,3 @@
-/**
- * `PersonAvatar` and the account trigger, measured in Chromium against cire's
- * two ramps.
- *
- * Each case is one way a face can stop being the one the owner chose: an
- * initial under 4.5:1 on its disc, a letter that is not half the circle, a
- * stack ring that eats into the photo or is not the page's colour, a blank
- * disc the page shows through, and a trigger whose edge does not answer the
- * pointer or whose ring is not the house ring.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -82,7 +71,6 @@ describe("PersonAvatar", () => {
       </Ramp>
     ));
     const size = (letter: string) => getComputedStyle(screen.getByText(letter));
-    // 36px less its 1px edges is 34px inside, so 17px; 40px gives 19px.
     expect(parseFloat(size("A").fontSize)).toBeCloseTo(17, 1);
     expect(parseFloat(size("W").fontSize)).toBeCloseTo(19, 1);
     expect(size("A").fontWeight).toBe("600");
@@ -100,11 +88,9 @@ describe("PersonAvatar", () => {
     expect(parseFloat(getComputedStyle(avatar).borderTopLeftRadius)).toBeGreaterThanOrEqual(
       box.width / 2,
     );
-    // The text's own box, not its span's, which fills the circle.
     const range = document.createRange();
     range.selectNodeContents(letter);
     const glyph = range.getBoundingClientRect();
-    // Within 1.5px: a face's line box sits a little off its glyph's middle.
     expect(Math.abs(glyph.left + glyph.width / 2 - (box.left + box.width / 2))).toBeLessThan(1.5);
     expect(Math.abs(glyph.top + glyph.height / 2 - (box.top + box.height / 2))).toBeLessThan(1.5);
     expect(getComputedStyle(letter).fontFamily).toBe(token(letter, "--font-ui-display"));
@@ -118,13 +104,11 @@ describe("PersonAvatar", () => {
       </Ramp>
     ));
     const avatar = container.querySelector("[aria-hidden='true']")!;
-    // Tailwind stacks several shadows; the ring is the one spread 2px.
     const band = /((?:oklch|rgba?|color)\([^)]*\))\s+0px 0px 0px 2px/.exec(
       getComputedStyle(avatar).boxShadow,
     );
     expect(band).not.toBeNull();
     expect(painted(band![1]!)).toBe(painted(token(avatar, "--ui-ground")));
-    // The photo's box is the circle's: the band adds nothing inside it.
     const photo = avatar.firstElementChild!.getBoundingClientRect();
     expect([photo.width, photo.height]).toEqual([28, 28]);
   });
@@ -138,7 +122,6 @@ describe("PersonAvatar", () => {
       ));
       const disc = container.querySelector("[data-blank-avatar]")!;
       const style = getComputedStyle(disc);
-      // Opaque: over red and over black the disc's ground paints the same.
       expect(composite(["rgb(255, 0, 0)", style.backgroundColor])).toEqual(
         composite(["rgb(0, 0, 0)", style.backgroundColor]),
       );
@@ -152,8 +135,6 @@ describe("PersonAvatar", () => {
 describe("avatarTriggerClass", () => {
   for (const ramp of RAMPS) {
     it(`turns the avatar's edge under the pointer and draws the house ring, ${ramp}`, async () => {
-      // The ground the portals set (`--pill-ground`), which the trigger reads,
-      // declared where the ramp is so it takes that ramp's surface.
       const portal = {
         "--pill-ground": "color-mix(in oklab, var(--ui-surface) 30%, transparent)",
       } as JSX.CSSProperties;
@@ -167,8 +148,6 @@ describe("avatarTriggerClass", () => {
       const button = screen.getByRole("button", { name: "Account menu" });
       const avatar = button.firstElementChild!;
       expect(button.getBoundingClientRect().width).toBe(36);
-      // The trigger lays the portals' pill ground, the surface at 30%; the
-      // avatar adds no fill.
       const surface = token(button, "--ui-surface");
       expect(composite(["#000", getComputedStyle(button).backgroundColor])).toEqual(
         composite(["#000", `color-mix(in oklab, ${surface} 30%, transparent)`]),

@@ -1,8 +1,3 @@
-// Single source of truth for the marketing site's external targets and imagery.
-// Centralised so the apex cutover (organiser → host.cireweddings.com, invites →
-// invite.cireweddings.com) and any asset swap are one-line edits, not a hunt
-// through markup. See [[wiki/cire/cire-landing]].
-
 /**
  * Organiser portal — target of every primary "Create your invitation" CTA.
  * Build-time override via PUBLIC_ORGANISER_URL; the default is the local
@@ -52,7 +47,6 @@ export interface SiteImage {
 }
 
 export const IMAGES = {
-  // The craft section: a quiet, considered detail shot.
   craft: {
     files: [
       { width: 800, src: "/images/craft-place-setting-800.webp" },

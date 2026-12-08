@@ -1,9 +1,3 @@
-// Data layer for the vendor portal. Pure async helpers over `authFetch`
-// (from useAuth()) — no module-level auth state, mirroring how the organiser
-// app threads authFetch into its stores. EVERY call goes to cire-api: the
-// portal holds a cire session cookie, not an OSN token, so it cannot read
-// osn-api directly. The caller's organisations come from cire-api's
-// `GET /api/vendor/orgs`, which proxies osn-api over ARC.
 import { apiUrl } from "./api";
 
 type AuthFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -19,9 +13,6 @@ export interface OrgSummary {
   updatedAt: string;
 }
 
-// Field names mirror cire-api's ListingDto (directory.ts toDto()).
-// NOTE: the real ListingDto includes createdAt and updatedAt as epoch
-// milliseconds (number). These are added here to match the server shape.
 export interface Listing {
   id: string;
   ownerOrgId: string | null;
@@ -66,7 +57,6 @@ export interface ListingInput {
   priceMaxMinor?: number | null;
 }
 
-/** Read the response as JSON, or null if the body isn't JSON. */
 async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | null> {
   try {
     return (await res.json()) as T & { error?: string };
@@ -75,7 +65,6 @@ async function safeJson<T>(res: Response): Promise<(T & { error?: string }) | nu
   }
 }
 
-/** Throw a trimmed server error message on non-2xx. */
 async function ensureOk(res: Response): Promise<void> {
   if (res.ok) return;
   const body = await safeJson<{ error?: string }>(res);
@@ -92,10 +81,6 @@ export async function listMyOrgs(authFetch: AuthFetch): Promise<OrgSummary[]> {
   const body = await safeJson<{ organisations: OrgSummary[] }>(res);
   return body?.organisations ?? [];
 }
-
-// NB: organisation *creation* intentionally has no client here. Orgs are an
-// OSN account-level entity created/managed in the OSN app, not the vendor
-// portal — the portal only reads the caller's org membership (listMyOrgs).
 
 export async function fetchListing(authFetch: AuthFetch, orgId: string): Promise<Listing | null> {
   const res = await authFetch(apiUrl(`/api/vendor/orgs/${encodeURIComponent(orgId)}/listing`));
@@ -149,7 +134,6 @@ export async function consumeClaim(
     body: JSON.stringify({ orgId }),
   });
   if (res.status === 409) {
-    // Read the body from a copy, so `ensureOk` can still read the original.
     const body = await safeJson<{ error?: string }>(res.clone());
     if (body?.error === "org_has_listing") throw new OrgHasListingError();
   }
@@ -159,20 +143,6 @@ export async function consumeClaim(
   return body.listing;
 }
 
-// ── Claim → editor handoff ──────────────────────────────────────────────────
-// `consumeClaim` already returns the listing, but the claim page redirects
-// with a full document navigation (`window.location.href`), which drops
-// everything in memory. sessionStorage crosses that gap the same way
-// CLAIM_TOKEN_KEY crosses the sign-in redirect in ClaimApp.
-//
-// The listing carries the vendor's contact details, so the storage copy lives
-// for that one redirect and no longer. `drainClaimedListing` runs as the
-// dashboard page loads, before anything renders: it removes the key whether or
-// not the value is usable, and whether or not the vendor ever opens an editor,
-// and keeps a valid seed in page memory only. `takeSeededListing` hands that
-// on once, to the first editor that asks. If sessionStorage itself throws,
-// nothing is held and the key may stay; a browser that follows the HTML
-// standard cannot throw from `removeItem` once `getItem` has succeeded.
 const CLAIMED_LISTING_KEY = "cire.vendor.claimed-listing";
 
 interface ClaimedListingSeed {
@@ -180,10 +150,8 @@ interface ClaimedListingSeed {
   listing: Listing;
 }
 
-/** The seed the last {@link drainClaimedListing} took off storage, if valid. */
 let heldSeed: ClaimedListingSeed | undefined;
 
-/** A parsed seed, each field still `unknown`, as with {@link ListingCandidate}. */
 interface SeedCandidate {
   orgId?: unknown;
   listing?: unknown;
@@ -193,18 +161,6 @@ function isSeedCandidate(value: unknown): value is SeedCandidate {
   return typeof value === "object" && value !== null;
 }
 
-/**
- * The fields {@link isValidListing} reads, each still `unknown` because the
- * value came out of a JSON.parse of a sessionStorage string, not the network —
- * same idiom as `CropCandidate` in `cire/api/src/schemas/invite.ts`.
- *
- * These are every field {@link Listing} declares as required and non-nullable.
- * The nullable ones are deliberately left unchecked: `null` and absent are the
- * same thing to every reader of them, so a seed missing one behaves exactly
- * like a listing that never had it. The required ones are not so forgiving —
- * `ListingEditor` renders `listed` straight into the status chip, so a seed
- * without it puts the word "undefined" on screen.
- */
 interface ListingCandidate {
   id?: unknown;
   name?: unknown;
@@ -241,9 +197,7 @@ function isValidListing(value: unknown): value is Listing {
 export function seedClaimedListing(orgId: string, listing: Listing): void {
   try {
     sessionStorage.setItem(CLAIMED_LISTING_KEY, JSON.stringify({ orgId, listing }));
-  } catch {
-    // No seed, no problem.
-  }
+  } catch {}
 }
 
 /**

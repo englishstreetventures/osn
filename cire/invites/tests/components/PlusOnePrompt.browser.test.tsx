@@ -6,13 +6,6 @@ import "../../src/styles/global.css";
 import { LoginSection, type LoginSectionLayout } from "../../src/components/LoginSection";
 import type { ClaimResult, FamilyMember } from "../../src/components/types";
 
-/**
- * The plus-one prompt inside the claim and welcome panel, measured in a real
- * browser at phone width. The panel layout is a 400px card inside the page
- * gutter, so on a 375px phone the prompt gets well under 300px; the house
- * button never wraps its label, and a name is typed by a guest, so either can
- * push past the card. jsdom lays nothing out, so only this tier can see it.
- */
 vi.mock("@shared/rp-auth/solid", () => ({
   AuthProvider: (props: { children: unknown }) => props.children,
   useAuth: () => ({ session: () => null, authFetch: fetch, signIn: () => {} }),
@@ -45,8 +38,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The frame the prompt must stay inside: the card in the panel layout, the
- *  page-wide band otherwise. */
 function frame(): DOMRect {
   const el = [...document.querySelectorAll<HTMLElement>("[style]")].find(
     (e) => e.style.getPropertyValue("background-color") === "var(--invite-section-bg)",
@@ -60,8 +51,6 @@ function expectInside(section: HTMLElement) {
   expect(box.width, "the prompt has no box").toBeGreaterThan(0);
   expect(box.left).toBeGreaterThanOrEqual(outer.left);
   expect(box.right).toBeLessThanOrEqual(outer.right);
-  // A box keeps its width while its text spills out of it, so each is checked
-  // for overflow of its own as well as for where it sits.
   expect(section.scrollWidth, "the prompt's content spills sideways").toBeLessThanOrEqual(
     section.clientWidth,
   );
@@ -97,7 +86,6 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
       ));
       const heading = await view.findByText("Bringing a guest", {}, { timeout: 3000 });
       const section = heading.closest("section") as HTMLElement;
-      // Vacuity guard: the form is drawn.
       expect(view.getByLabelText("First name")).toBeTruthy();
       expect(view.getByText("Add guest")).toBeTruthy();
       expectInside(section);
@@ -137,9 +125,6 @@ describe.each<LoginSectionLayout>(["band", "panel"])(
       expectInside(section);
     });
 
-    // The name fields sit on whatever surface the organiser picked, like the
-    // code field above them, and take their edge from the same ink — the one
-    // measured to clear 3:1 on every palette.
     it("draws the name fields' edge from the code field's ink", async () => {
       vi.stubGlobal(
         "fetch",

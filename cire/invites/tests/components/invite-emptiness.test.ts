@@ -38,7 +38,7 @@ describe("isHeroEmpty", () => {
 
   it("is empty only when image, title and subtitle are all absent", () => {
     expect(isHeroEmpty(empty)).toBe(true);
-    expect(isHeroEmpty({ ...empty, title: "  " })).toBe(true); // whitespace-only ⇒ absent
+    expect(isHeroEmpty({ ...empty, title: "  " })).toBe(true);
   });
 
   it("is NOT empty with an image only", () => {
@@ -80,8 +80,6 @@ describe("hasPinterest", () => {
   });
 
   it("is false for a link the moodboard would not show (F16)", () => {
-    // `PinterestBoard` draws nothing for these, so a true here left an
-    // "Inspiration" label over an empty space.
     expect(hasPinterest("https://instagram.com/couple")).toBe(false);
     expect(hasPinterest("http://pinterest.com/x/board")).toBe(false);
     expect(hasPinterest("not a url")).toBe(false);
@@ -92,7 +90,6 @@ describe("hasVenue", () => {
   it("is false when nothing could open a map (F15)", () => {
     expect(hasVenue(null, null)).toBe(false);
     expect(hasVenue("   ", "  ")).toBe(false);
-    // A mapsUrl that is not http(s) never reaches a link, so it is no venue.
     expect(hasVenue(null, "javascript:alert(1)")).toBe(false);
   });
 
@@ -101,8 +98,6 @@ describe("hasVenue", () => {
     expect(hasVenue("   ", "https://maps.app.goo.gl/x")).toBe(true);
   });
 
-  // A sheet's Location with a blank Address leaves a name and nothing else,
-  // and the row still names the venue and searches the map for it.
   it("is true for a venue name alone, and false for a blank one", () => {
     expect(hasVenue(null, null, "The Glasshouse")).toBe(true);
     expect(hasVenue(null, null, "   ")).toBe(false);
@@ -146,22 +141,14 @@ describe("isFooterEmpty", () => {
     expect(isFooterEmpty({ message: undefined, imageUrl: undefined })).toBe(true);
   });
 
-  // The two are independent — either alone keeps the sign-off block alive.
   it("is not empty with only a note, or only an image", () => {
     expect(isFooterEmpty({ ...empty, message: "No boxed gifts please" })).toBe(false);
     expect(isFooterEmpty({ ...empty, imageUrl: "/api/invite/x/image/footer?v=1" })).toBe(false);
   });
 });
 
-/**
- * The switch combined with the content check — what decides whether the hero,
- * Our Story and the closing section render. The organiser builder's badge reads
- * the same three functions in its mirror, so these cases are the ones both
- * sides must agree on: on with content, off with content, and on but empty.
- */
 type StateFn = (visible: boolean | null | undefined, content: never) => string;
 
-/** The four cases every switchable section's state function must satisfy. */
 function stateContract<F extends StateFn>(
   state: F,
   filled: Parameters<F>[1],
@@ -199,7 +186,6 @@ describe("section state (switch + content)", () => {
     stateContract(
       storyState,
       { heading: null, body: "Once upon a time", imageUrl: null },
-      // The eyebrow is a label, so it is not part of the story's content.
       { heading: " ", body: null, imageUrl: null },
     );
   });
@@ -216,7 +202,6 @@ describe("section state (switch + content)", () => {
     stateContract(
       faqState,
       [{ question: "Parking?", answer: "Yes." }],
-      // Half an entry is not content: it would paint an empty disclosure.
       [{ question: "Parking?", answer: " " }],
     );
   });
@@ -243,8 +228,6 @@ describe("isFaqEmpty", () => {
   });
 });
 
-// The organiser's events tab shows these blocks by twins of these two
-// predicates (`cire/host/src/lib/invite-emptiness.ts`), held to the same cases.
 describe("hasRunOfShow", () => {
   it("is empty with no items, or none with both a 24-hour time and a label", () => {
     expect(hasRunOfShow([])).toBe(false);

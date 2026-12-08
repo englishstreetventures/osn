@@ -8,24 +8,14 @@ import {
   segmentMessages,
 } from "../../src/lib/message-time";
 
-/**
- * How an enquiry thread reads time: the order, where a new segment opens, and
- * what the line that opens it says (the owner's answers on
- * englishstreetventures/osn#1850). Pinned to one zone and one locale, so a
- * machine in UTC or in `en-US` reads the same strings; the components pass
- * neither and take the reader's own.
- */
-
 const ZONE = { locale: "en-AU", timeZone: "Australia/Sydney" } as const;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** An instant given as Sydney wall-clock time: AEST (+10) before 4 Oct 2026, AEDT (+11) from then to April. */
 function sydney(y: number, mo: number, d: number, h: number, mi: number, offset = 10): number {
   return Date.UTC(y, mo - 1, d, h - offset, mi);
 }
 
-/** Friday 30 October 2026, 10:30 am in Sydney (AEDT, +11). */
 const NOW = sydney(2026, 10, 30, 10, 30, 11);
 
 const at = (sentAt: number, id = String(sentAt)) => ({ id, sentAt });
@@ -39,7 +29,6 @@ describe("orderMessages", () => {
   });
 
   it("keeps two sent in one millisecond oldest first when the list arrives newest first", () => {
-    // zap lists by (createdAt desc, id desc): the later id comes first.
     const newestFirst = [at(5 * HOUR, "m2"), at(5 * HOUR, "m1"), at(HOUR, "m0")];
     expect(orderMessages(newestFirst).map((m) => m.id)).toEqual(["m0", "m1", "m2"]);
   });
@@ -78,8 +67,6 @@ describe("segmentMessages", () => {
   });
 
   it("lets a message with no usable time open the thread, and the next timed one open its own", () => {
-    // Today's date on purpose: a timed message must not be compared with the
-    // untimed one before it, which `Intl` would read as the present moment.
     const segments = segmentMessages([at(Number.NaN), at(Date.now())], ZONE);
     expect(segments.map((s) => s.length)).toEqual([1, 1]);
   });
@@ -106,14 +93,11 @@ describe("dividerLabel", () => {
   });
 
   it("adds the year only for another year", () => {
-    // August: ICU builds disagree on "Sep" and "Sept", "Jun" and "June".
     expect(dividerLabel(sydney(2026, 8, 10, 9, 12), opts)).toBe("Mon 10 Aug, 9:12 am");
     expect(dividerLabel(sydney(2025, 12, 31, 21, 0, 11), opts)).toBe("Wed 31 Dec 2025, 9:00 pm");
   });
 
   it("counts calendar days across the clock change, not 24-hour spans", () => {
-    // Sydney moves to daylight time on Sunday 4 October 2026: that day is 23
-    // hours long. A count of elapsed milliseconds calls the 4th "today" on the 5th.
     const midnight4 = sydney(2026, 10, 4, 0, 0, 10);
     const midnight5 = sydney(2026, 10, 5, 0, 0, 11);
     expect(midnight5 - midnight4).toBe(23 * HOUR);
@@ -127,7 +111,6 @@ describe("dividerLabel", () => {
   });
 
   it("dates a time ahead of today rather than naming a weekday", () => {
-    // A clock running fast on the sender's side puts a message tomorrow.
     expect(dividerLabel(sydney(2026, 10, 31, 9, 0, 11), opts)).toBe("Sat 31 Oct, 9:00 am");
   });
 

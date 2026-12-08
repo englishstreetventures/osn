@@ -83,8 +83,6 @@ describe("isValidClaimResponse", () => {
     ).toBe(true);
   });
 
-  // The site can reach production before the API that sends a venue name, so
-  // a response without one is still a household; a malformed one is not.
   it("accepts events with no venueName or a null one, and rejects a non-string one", () => {
     const withVenue = (venueName: unknown) =>
       isValidClaimResponse({
@@ -98,10 +96,6 @@ describe("isValidClaimResponse", () => {
     expect(withVenue("The Glasshouse")).toBe(true);
     expect(withVenue(42)).toBe(false);
 
-    // The run of show, notes and policy, by the same rule: absent or null is a
-    // household, a note of the wrong type is not. A malformed run of show or
-    // an unknown preset costs only its own block (`runOfShowLines`,
-    // `guestPolicyLines`), never the invite.
     const withDetails = (details: object) =>
       isValidClaimResponse({
         publicId: "T",
@@ -329,10 +323,6 @@ describe("isValidClaimResponse", () => {
   });
 
   describe("the two dietary fields", () => {
-    // Nothing orders this site's production deploy after the API's, and both
-    // callers read `false` as "no session" — so a field this guard insists on
-    // would send every signed-in household back to the code form whenever the
-    // site reached production first. Absence degrades; a wrong type still fails.
     const base = { guestId: "g1", eventId: "e1", status: "attending", dietary: "" };
     const wrap = (rsvp: unknown) => ({
       publicId: "X",
@@ -360,8 +350,6 @@ describe("isValidClaimResponse", () => {
     });
 
     it("accepts a preset key this build does not know", () => {
-      // The vocabulary grows server-first; rejecting here would strand a guest
-      // on an older deploy of this site.
       expect(
         isValidClaimResponse(
           wrap({ ...base, dietaryPresets: ["a_future_key"], dietaryConsentCurrent: true }),
@@ -370,8 +358,6 @@ describe("isValidClaimResponse", () => {
     });
 
     it("rejects dietaryConsentCurrent that is present but not a boolean", () => {
-      // It decides whether the consent box may open ticked; a truthy non-boolean
-      // must never be read as consent.
       for (const dietaryConsentCurrent of ["yes", 1, null]) {
         expect(
           isValidClaimResponse(wrap({ ...base, dietaryPresets: [], dietaryConsentCurrent })),
@@ -389,9 +375,6 @@ describe("isValidClaimResponse", () => {
       members: [{ ...validResponse.members[0], ...extra }],
     });
 
-    // The API sends `plusOneOf: null` for every member who is not a plus-one —
-    // nearly everyone. A guard that read "present means string" would send
-    // every signed-in household back to the code form.
     it("accepts a member who is not a plus-one, as the API sends them", () => {
       expect(isValidClaimResponse(withMember({ plusOneAllowed: true, plusOneOf: null }))).toBe(
         true,
@@ -484,8 +467,6 @@ describe("readAccountLink", () => {
 });
 
 describe("isValidRsvpSaveResponse", () => {
-  // The save response carries the same rows as the claim response, and they
-  // replace the page's copy, so they are held to the same row check.
   const row = {
     guestId: "g1",
     eventId: "e1",
@@ -518,7 +499,6 @@ describe("isValidRsvpSaveResponse", () => {
 });
 
 describe("formatNames", () => {
-  // The consent and attestation boxes name whose data they cover with this.
   it("joins one, two and three names as a sentence does", () => {
     expect(formatNames(["Ana"])).toBe("Ana");
     expect(formatNames(["Ana", "Ravi"])).toBe("Ana and Ravi");
@@ -549,8 +529,6 @@ describe("readMemberEmail", () => {
   const base = { publicId: "X", familyName: "Y", members: [], events: [], rsvps: [] };
   const email = { address: "cleo@example.test", source: "guest" };
 
-  // The address is optional and unproven. A malformed one costs only the
-  // email box's saved state, never the member step or the invite.
   it("reads no address when it is absent or malformed, and keeps the member step", () => {
     for (const bad of [
       undefined,

@@ -8,27 +8,10 @@ import type { EventSummary } from "../../src/components/types";
 
 import "../../src/styles/global.css";
 
-/**
- * An event image and a closing image whose request fails, in a real browser:
- * a plain image, and a cropped one drawn as a background, which cannot report
- * a failure itself. Every frame round a failed image goes, so a guest never
- * sees an empty bordered box where a picture was meant to be; the couple's
- * closing note stays.
- *
- * The images are asked of a host this file answers itself (`serveImages`):
- * under `/missing/` with the 404 a key with no stored object gets, anywhere
- * else with a picture. A cropped image that does load keeps its frame, and its
- * probe goes. The two widths are screenshotted into
- * `e2e-artifacts/cire-invites/failed-image/` at the repository root
- * (gitignored).
- */
-
-// Typed accessor for the command registered in `vitest.config.ts`.
 const serveImages = (commands as unknown as { serveImages: () => Promise<void> }).serveImages;
 
 const API = "https://images.test";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/cire-invites/failed-image";
 
 const VIEWPORTS = [
@@ -56,7 +39,6 @@ const CROP = { x: 0.1, y: 0.1, w: 0.5, h: 0.5, natW: 1200, natH: 800 };
 
 const noop = () => {};
 
-/** Wait until `done()` holds, polling each frame, or fail after `ms`. */
 async function until(done: () => boolean, ms: number): Promise<void> {
   const start = performance.now();
   while (!done()) {
@@ -97,8 +79,6 @@ for (const viewport of VIEWPORTS) {
       </div>
     ));
 
-    // An event card's picture or cropped frame, and the closing section's
-    // band: every child of the section but the note's own block.
     const frames = () =>
       container.querySelectorAll("article img:not([data-image-probe]), article [role='img']")
         .length +

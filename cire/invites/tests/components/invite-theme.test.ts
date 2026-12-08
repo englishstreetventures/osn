@@ -25,8 +25,6 @@ const themed: InviteTheme = {
 describe("paletteRootVars", () => {
   it("derives the whole token set from the five seeds", () => {
     const vars = paletteRootVars(themed);
-    // The colour half is exactly what @cire/theme derives — the guest site adds
-    // no colour maths of its own, so the organiser's preview cannot disagree.
     for (const [token, value] of Object.entries(derivePalette(PALETTE_PRESETS.jewel))) {
       expect({ token, value: vars[token] }).toEqual({ token, value });
     }
@@ -34,8 +32,6 @@ describe("paletteRootVars", () => {
 
   it("covers the tokens the old per-section bridge could not reach", () => {
     const vars = paletteRootVars(themed);
-    // These were hard-locked before: an organiser could pick eight colours and
-    // still not change the page background, borders, or body text.
     for (const token of ["--color-bg", "--color-border", "--color-text", "--color-text-muted"]) {
       expect(typeof vars[token]).toBe("string");
       expect(vars[token]).not.toBe("");
@@ -46,8 +42,6 @@ describe("paletteRootVars", () => {
     const vars = paletteRootVars(themed);
     expect(vars["--font-display"]).toContain("Cormorant Garamond");
     expect(vars["--font-body"]).toContain("system-ui");
-    // Tailwind's default family must follow the body face, or unclassed text
-    // keeps the built-in one and the page reads as two typefaces.
     expect(vars["--default-font-family"]).toBe(vars["--font-body"]);
   });
 
@@ -77,9 +71,7 @@ describe("paletteRootVars", () => {
   });
 
   it("omits the typography variables for unknown, default or absent keys", () => {
-    // `themed` predates the options entirely (fields absent) — nothing emitted.
     const absent = paletteRootVars(themed);
-    // A raw CSS value where a key belongs must not pass through.
     const garbage = paletteRootVars({
       ...themed,
       headingSize: "12rem",
@@ -106,8 +98,6 @@ describe("paletteRootVars", () => {
   });
 
   it("renders a chosen preset when the organiser edited no seed", () => {
-    // Caught on a live preview: the API returns `palettePreset: "chapel"` with
-    // five null seeds, and the guest rendered evergreen.
     const vars = paletteRootVars({
       headingFont: null,
       bodyFont: null,
@@ -134,7 +124,6 @@ describe("paletteRootVars", () => {
   });
 
   it("drops a seed that fails the allow-list (defence in depth at the render boundary)", () => {
-    // The API rejects these on write; this is the second half of the same gate.
     const malicious: InviteTheme = {
       headingFont: null,
       bodyFont: null,
@@ -146,8 +135,6 @@ describe("paletteRootVars", () => {
         bloom: "",
       },
     };
-    // Every seed is rejected, so the whole scheme falls back to the built-in —
-    // a corrupt value degrades to the default look, never to broken CSS.
     expect(paletteRootVars(malicious)).toEqual(derivePalette(PALETTE_PRESETS.evergreen));
   });
 
@@ -158,8 +145,6 @@ describe("paletteRootVars", () => {
   });
 
   it("never throws on a truthy-but-partial theme (shape drift mid-deploy)", () => {
-    // This map styles the guest's EVENTS section; a throw here would crash the
-    // island and make the events disappear entirely.
     const partial = { headingFont: "cormorant" } as InviteTheme;
     expect(() => paletteRootVars(partial)).not.toThrow();
     expect(paletteRootVars(partial)["--color-bg"]).toBeDefined();
@@ -170,7 +155,6 @@ describe("sectionScheme", () => {
   const blank = { headingFont: null, bodyFont: null };
 
   it("reads the section's tone over the organiser's preset and seeds", () => {
-    // A cream invite whose welcome section sits on a dark card.
     const theme: InviteTheme = {
       ...blank,
       palettePreset: "chapel",
@@ -179,17 +163,13 @@ describe("sectionScheme", () => {
     };
     expect(sectionScheme(theme, "welcome")).toBe("dark");
     expect(sectionScheme(theme, "details")).toBe("light");
-    // The preset alone decides when nothing is picked.
     expect(sectionScheme({ ...blank, palettePreset: "fog" }, "welcome")).toBe("light");
     expect(sectionScheme({ ...blank, palettePreset: "jewel" }, "welcome")).toBe("dark");
   });
 
   it("falls back the way the painted palette does", () => {
-    // No theme: the built-in evergreen, which is dark.
     expect(sectionScheme(null, "welcome")).toBe("dark");
     expect(sectionScheme(undefined, "welcome")).toBe("dark");
-    // A seed that fails validation is dropped, so the preset's own card wins,
-    // exactly as `paletteRootVars` paints it.
     const theme: InviteTheme = {
       ...blank,
       palettePreset: "chapel",
@@ -200,7 +180,6 @@ describe("sectionScheme", () => {
       derivePalette({}, "chapel")["--color-surface"],
     );
     expect(sectionScheme(theme, "welcome")).toBe("light");
-    // An unknown preset key paints the built-in scheme, so it reads dark.
     expect(sectionScheme({ ...blank, palettePreset: "nope" }, "welcome")).toBe("dark");
   });
 });
@@ -230,9 +209,6 @@ describe("sectionVars", () => {
 
 describe("global.css lockstep (T-S1)", () => {
   it("declares every derived token, so an un-themed invite has a fallback", () => {
-    // The palette overrides these at the root; global.css is what paints when
-    // no scheme is set. A token derived here but missing there would render as
-    // an empty custom property on an un-themed invite.
     const css = readFileSync(resolve(import.meta.dirname, "../../src/styles/global.css"), "utf8");
     for (const token of Object.keys(derivePalette(PALETTE_PRESETS.evergreen))) {
       expect(css).toContain(`${token}:`);
@@ -240,19 +216,12 @@ describe("global.css lockstep (T-S1)", () => {
   });
 
   it("keeps the built-in scheme identical to the evergreen preset's own tokens", () => {
-    // `evergreen` IS today's look, spelled out in `@cire/theme`. If someone
-    // retunes a token in global.css without updating the preset, an un-themed
-    // invite and an explicitly-evergreen one would drift apart.
     const css = readFileSync(resolve(import.meta.dirname, "../../src/styles/global.css"), "utf8");
     const token = (name: string): string => {
       const match = css.match(new RegExp(`${name}:\\s*([^;]+);`));
       expect(match, `${name} must exist in global.css`).not.toBeNull();
       return match![1].trim();
     };
-    // EVERY derived token, not a hand-picked four. The short list let
-    // `--color-text-muted` drift to an alpha form that no longer matched the
-    // derivation — and because the legal pages never receive a derived palette,
-    // they painted the drifted value with nothing to catch it.
     const derived = derivePalette(PALETTE_PRESETS.evergreen);
     for (const [name, value] of Object.entries(derived)) {
       expect({ name, value: token(name) }).toEqual({ name, value });
@@ -295,9 +264,6 @@ describe("styleAttr", () => {
   });
 
   it("carries the FONT declarations too (they contain quoted family names)", () => {
-    // Regression: an earlier filter rejected `"` as well, which silently dropped
-    // every font — a themed invite server-rendered its colours but not its
-    // typography, and only picked the fonts up on hydration.
     const attr = styleAttr(paletteRootVars(themed));
     expect(attr).toContain("--font-display:");
     expect(attr).toContain("Cormorant Garamond");
@@ -311,7 +277,6 @@ describe("styleAttr", () => {
         "--color-bg": "#123456",
       }),
     ).toBe("--color-bg:#123456");
-    // A CSS escape sequence must not be able to reconstruct a terminator.
     expect(styleAttr({ "--color-gold": "#fff\\3b x", "--color-bg": "#123456" })).toBe(
       "--color-bg:#123456",
     );
@@ -332,8 +297,6 @@ describe("applyPaletteToRoot", () => {
     const derived = derivePalette(PALETTE_PRESETS.jewel);
     expect(root.style.getPropertyValue("--color-bg")).toBe(derived["--color-bg"]);
     expect(root.style.getPropertyValue("--color-gold")).toBe(derived["--color-gold"]);
-    // The footer sits outside every section wrapper — the root is the only
-    // place a theme can reach it from.
     expect(root.style.getPropertyValue("--color-text-muted")).toBe(derived["--color-text-muted"]);
   });
 
@@ -346,17 +309,12 @@ describe("applyPaletteToRoot", () => {
   });
 
   it("clears a variable the new theme no longer sets", () => {
-    // An organiser clearing their heading font back to the default stops
-    // `paletteRootVars` emitting --font-display. Without removal the value from
-    // the previous apply (or the SSR shell) would stick forever, and the guest
-    // would keep seeing a font the invite no longer specifies.
     applyPaletteToRoot(themed);
     expect(document.documentElement.style.getPropertyValue("--font-display")).toContain(
       "Cormorant Garamond",
     );
     applyPaletteToRoot({ ...themed, headingFont: null });
     expect(document.documentElement.style.getPropertyValue("--font-display")).toBe("");
-    // …while the colours it still sets are untouched.
     expect(document.documentElement.style.getPropertyValue("--color-bg")).not.toBe("");
   });
 });

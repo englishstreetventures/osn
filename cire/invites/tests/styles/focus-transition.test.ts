@@ -3,25 +3,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-/**
- * A control that takes focus fades only its text, background, border and
- * underline colours on hover, so its focus ring shows the moment focus lands.
- * Tailwind's `transition-colors` also fades `outline-color`, so the ring would
- * fade in over the hover's duration. A focusable control names its properties
- * instead: `transition-ui-colors`, the utility that lists those four properties.
- *
- * Static: this reads each opening tag of a button, link, field or `Button`, of
- * any tag with a `tabindex`, and each `buttonClass(` call under `src/`, and
- * lists the ones whose class text holds `transition-colors`. A tag runs to the
- * first `>` outside braces and quotes, so an arrow function's `=>` cannot end it
- * early. A class built elsewhere and passed in is not seen here.
- */
-
 const SRC = join(import.meta.dirname, "..", "..", "src");
 
 const FOCUSABLE = /^<(?:button|a|input|select|textarea|Button)(?=[\s/>])/;
 
-/** The opening tag at `start`, through its closing `>` outside braces and quotes. */
 function openingTag(text: string, start: number): string {
   let depth = 0;
   let quote = "";
@@ -42,7 +27,6 @@ function openingTag(text: string, start: number): string {
   return text.slice(start);
 }
 
-/** The call at `start` (`buttonClass(`), through its matching `)`. */
 function callText(text: string, start: number): string {
   let depth = 0;
   for (let i = text.indexOf("(", start); i < text.length; i += 1) {
@@ -52,7 +36,6 @@ function callText(text: string, start: number): string {
   return text.slice(start);
 }
 
-/** Every focusable control's opening tag or class call in `src/`, as `file:line` and its text. */
 function controls(): Array<{ at: string; text: string }> {
   const found: Array<{ at: string; text: string }> = [];
   const files = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) =>
@@ -74,7 +57,6 @@ function controls(): Array<{ at: string; text: string }> {
 describe("focusable controls", () => {
   it("fade no outline colour, so the focus ring lands at once", () => {
     const all = controls();
-    // A scan that found nothing would pass whatever the source says.
     expect(all.length).toBeGreaterThan(50);
     expect(all.filter((c) => c.text.includes("transition-colors")).map((c) => c.at)).toEqual([]);
   });

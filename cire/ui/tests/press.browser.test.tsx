@@ -1,22 +1,3 @@
-/**
- * `Button`'s press, in Chromium with real input.
- *
- * While a pointer, a held Space or a held Enter presses it, a `Button` scales
- * to 0.97 on `--dur-fast` and `--ease-out`, and eases back when let go. Every
- * variant presses, and so does an element wearing `buttonClass`. A caller's
- * own `scale` class wins over the press, and a `translate` or `transform` it
- * sets stays while the button scales. Never while it is `disabled`,
- * `aria-disabled` or `aria-busy`, never under `prefers-reduced-motion: reduce`,
- * and never left pressed: Enter, which gives no `:active` in Chromium, is let
- * go by its keyup wherever it lands, by the button losing focus, by the window
- * losing it and by the button leaving the page, and leaves no listener behind.
- *
- * Real input throughout: `:active` holds only while the browser holds a real
- * mouse button or key down, so a dispatched event would test nothing. Each
- * case named below leaves a screenshot of the button in the gitignored
- * `__screenshots__/` beside this file.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal, type JSX, Show } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -61,7 +42,6 @@ const TARGET = '[data-testid="target"]';
 
 const shot = (name: string) => `__screenshots__/press.browser.test.tsx/${name}.png`;
 
-/** Puts back the listener methods {@link trackListeners} wrapped. */
 let stopTrackingListeners: (() => void) | undefined;
 
 afterEach(async () => {
@@ -74,7 +54,6 @@ afterEach(async () => {
   cleanup();
 });
 
-/** Render inside a padded frame with a test id, so the pointer and the shot can find it. */
 function renderInFrame(children: () => JSX.Element) {
   render(() => (
     <div data-testid="frame" class="bg-ui-ground inline-flex gap-3 p-4">
@@ -84,7 +63,6 @@ function renderInFrame(children: () => JSX.Element) {
   return { frame: screen.getByTestId("frame"), target: screen.getByTestId("target") };
 }
 
-/** The running transition on `scale`, if the press started one. */
 function scaleTransition(element: Element): CSSTransition | undefined {
   return element
     .getAnimations()
@@ -94,7 +72,6 @@ function scaleTransition(element: Element): CSSTransition | undefined {
     );
 }
 
-/** Wait out the press: the `scale` transition's end, or a frame when none runs. */
 async function settled(element: Element) {
   const running = scaleTransition(element);
   if (running) await running.finished;
@@ -103,7 +80,6 @@ async function settled(element: Element) {
 
 const scaleOf = (element: Element) => getComputedStyle(element).scale;
 
-/** A duration token as the browser resolves it under `from`, in milliseconds. */
 function tokenMs(from: Element, token: string): number {
   const probe = document.createElement("div");
   probe.style.transitionDuration = `var(${token})`;
@@ -113,7 +89,6 @@ function tokenMs(from: Element, token: string): number {
   return value;
 }
 
-/** An easing token as the browser writes a computed timing function, under `from`. */
 function tokenEasing(from: Element, token: string): string {
   const probe = document.createElement("div");
   probe.style.transitionTimingFunction = `var(${token})`;
@@ -123,7 +98,6 @@ function tokenEasing(from: Element, token: string): string {
   return value;
 }
 
-/** The scale transition now running on `target` runs on `--dur-fast` and `--ease-out`. */
 function expectFastOut(target: Element, frame: Element) {
   const running = scaleTransition(target);
   expect(running, "a transition on scale").toBeDefined();
@@ -192,9 +166,6 @@ describe("Button pressed by a pointer", () => {
     expect(scaleOf(target)).toBe("1");
   });
 
-  // Tailwind's `translate-*` writes `translate`; only an arbitrary
-  // `[transform:…]` writes `transform`, the property a press written as
-  // `transform` would fight over.
   it.each([
     ["translate-x-1", "translate"],
     ["[transform:translateX(4px)]", "transform"],
@@ -220,9 +191,6 @@ describe("Button pressed by a pointer", () => {
   ] as const)(
     "presses a chosen %s on the fast clock, not the choosing one (%o)",
     async (variant, mark) => {
-      // Values apart from each other and from the fallbacks, so the tokens are
-      // what is read. `portal-pills.browser.test.tsx` holds the colours to the
-      // choosing clock.
       render(() => (
         <div
           data-testid="frame"
@@ -249,16 +217,6 @@ describe("Button pressed by a pointer", () => {
 
 type Tracked = { target: EventTarget; type: string; listener: unknown; capture: boolean };
 
-/**
- * Track every `keyup` and `blur` listener added on the named targets from now
- * on that is still attached, as the DOM keeps them: one per target, type,
- * listener and capture flag, so a remove with another capture flag takes
- * nothing off. Returns the live ones, each as "<name> <type>[ capture]".
- *
- * Each target's own methods are wrapped, not `EventTarget.prototype`'s: the
- * test runner gives `window` its own `addEventListener`, which calls the
- * original and never looks at the prototype.
- */
 function trackListeners(names: Map<EventTarget, string>) {
   const live: Tracked[] = [];
   const captureOf = (options?: boolean | EventListenerOptions) =>
@@ -328,7 +286,6 @@ describe("Button pressed from the keyboard", () => {
     const held = ["document keyup capture", "button blur", "window blur"];
     target.focus();
 
-    // A held key repeats: the second keydown comes with `repeat` set.
     await input.holdKey("Enter");
     await input.holdKey("Enter");
     expect(downs).toEqual([false, true]);
@@ -338,7 +295,6 @@ describe("Button pressed from the keyboard", () => {
     expect(target.hasAttribute("data-enter-press")).toBe(false);
     expect(listening()).toEqual([]);
 
-    // Held again, then taken off the page before Enter comes up.
     await input.holdKey("Enter");
     expect(listening()).toEqual(held);
     setShown(false);
@@ -377,7 +333,6 @@ describe("Button pressed from the keyboard", () => {
     expect(scaleOf(target)).toBe(PRESSED);
     await page.screenshot({ path: shot("enter-held"), element: frame });
 
-    // Another key let go while Enter is held does not let go of the press.
     await input.holdKey("Shift");
     await input.releaseKey("Shift");
     await settled(target);
@@ -413,7 +368,6 @@ describe("Button pressed from the keyboard", () => {
     await settled(target);
     expect(scaleOf(target)).toBe("none");
 
-    // The keyup lands on the other control; nothing is left pressed after it.
     await input.releaseKey("Enter");
     await settled(target);
     expect(scaleOf(target)).toBe("none");
@@ -445,7 +399,6 @@ describe("Button pressed from the keyboard", () => {
     await settled(target);
     expect(scaleOf(target)).toBe(PRESSED);
 
-    // Its keyup then goes to another window, and never reaches this page.
     window.dispatchEvent(new FocusEvent("blur"));
     await settled(target);
     expect(scaleOf(target)).toBe("none");
@@ -454,7 +407,6 @@ describe("Button pressed from the keyboard", () => {
 
   it("lets go of Enter even when something it sits in stops the keyup on its way up", async () => {
     const { frame, target } = renderInFrame(() => <Button data-testid="target">Save</Button>);
-    // As a menu or a dialog that keeps its keys to itself does.
     frame.addEventListener("keyup", (event) => event.stopPropagation());
     target.focus();
     await input.holdKey("Enter");
@@ -516,12 +468,7 @@ describe("Button pressed from the keyboard", () => {
   });
 });
 
-/** A button that cannot act, and how each input reaches it. */
 const UNAVAILABLE = [
-  // `pointer-events-auto` beats the disabled button's `pointer-events-none`,
-  // as a caller that wants a tooltip over a disabled button would write it, so
-  // the press reaches the button and only the press rule's own guard keeps it
-  // still. A disabled button takes no focus, so no key reaches it.
   ["disabled", "pointer", { disabled: true, style: { "pointer-events": "auto" } }],
   ["aria-disabled", "pointer", { "aria-disabled": "true" }],
   ["aria-disabled", "Space", { "aria-disabled": "true" }],
@@ -531,7 +478,6 @@ const UNAVAILABLE = [
   ["aria-busy", "Enter", { "aria-busy": "true" }],
 ] as const;
 
-/** Hold `target` down: the mouse on its centre, or a key once it has focus. */
 async function holdDown(target: HTMLElement, by: "pointer" | "Space" | "Enter") {
   if (by === "pointer") await input.pressPointer({ selector: TARGET });
   else {
@@ -540,11 +486,6 @@ async function holdDown(target: HTMLElement, by: "pointer" | "Space" | "Enter") 
   }
 }
 
-/**
- * The press reached the button: `:active` under the mouse or Space, or
- * Enter's mark. So a button that stays still is held there by the press rule's
- * own guard, not by an input that never arrived.
- */
 const reached = (target: Element) =>
   target.matches(":active") || target.hasAttribute("data-enter-press");
 

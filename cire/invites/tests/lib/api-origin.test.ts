@@ -10,9 +10,6 @@ describe("resolveApiUrl", () => {
   });
 
   it("keeps an empty value rather than skipping it", () => {
-    // `??`, not `||`: an empty `PUBLIC_API_URL=` is a misconfiguration the
-    // build reports (the header rewrite cannot parse it), not a silent switch
-    // to the local API.
     expect(resolveApiUrl("")).toBe("");
   });
 });
@@ -45,7 +42,6 @@ describe("apiPreconnectHref", () => {
 
   it("returns null for a non-http(s) scheme", () => {
     expect(apiPreconnectHref("ftp://api.cireweddings.com")).toBeNull();
-    // Opaque origin — `new URL` succeeds but `origin` is the string "null".
     expect(apiPreconnectHref("data:text/plain,hi")).toBeNull();
   });
 });
