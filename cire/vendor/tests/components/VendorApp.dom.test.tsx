@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 let mockSession: () => { profile: { id: string } } | null | undefined = () => ({
   profile: { id: "p1" },
@@ -96,6 +96,10 @@ const enquiry = (id: string, weddingName: string, lastMessageAt: number) =>
     category: "venue",
     weddingName,
   }) satisfies VendorEnquiryListItem;
+
+beforeAll(async () => {
+  await import("../../src/components/ProfileMenu");
+});
 
 afterEach(() => {
   cleanup();
