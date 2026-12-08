@@ -145,10 +145,10 @@ const isHeldEntry = (v: unknown): v is HeldProfile & { readonly id: string } =>
  * The profiles in a deletion job's `restore` record, by profile id: what the
  * soft delete redacted, which the person still owns while the deletion is
  * pending. An entry not in the shape the soft delete writes is left out, and
- * a record that does not parse reads as empty, so the export then shows the
- * rows as they stand.
+ * a record that does not parse reads as empty: the export then shows the rows
+ * as they stand, and a cancel puts back no display name for such a profile.
  */
-function heldProfiles(restore: string | null): Map<string, HeldProfile> {
+export function heldProfiles(restore: string | null): Map<string, HeldProfile> {
   const held = new Map<string, HeldProfile>();
   if (restore === null) return held;
   let parsed: unknown;

@@ -10,7 +10,7 @@ related:
   - "[[account-deletion-laws]]"
   - "[[production-deploy]]"
   - "[[billing-api]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Backup + Disaster Recovery
@@ -184,7 +184,8 @@ Each step is the owner's on production; an agent runs this on dev only, and only
 
 10. **Settle the holds within 7 days of the restore.** When the restore point is inside the last 7 days and step 4 found no lost withdrawal, release every hold. A hold whose account has an `account_erased` record in `zap-deletion-records` or `cire-deletion-records` after the restore point is safe to release: its purge had begun, and no withdrawal was possible after that. Every other hold the owner decides: release it, or keep it, and the account stays pending and is never erased. Release by dispatching `replay-deletions` with `product` `osn` and `release_holds` naming the keys, up to 200 a call. Hold keys name no one, and show in the run's inputs.
 11. **zap-api**: after a restore of `zap-db-prod`, dispatch `replay-deletions` with `product` `zap`. It erases each recorded account again, bounded by its profile ids; it has no stop and no hold.
-12. **Note on the restore's issue** how many records each reason held and how many holds were released, with no ids.
+12. **Display names**: after a restore of `osn-db-prod`, dispatch `normalise-display-names`, a dry run and then an applied run ([[production-deploy#3.6 Normalise stored display names (owner step) 🔑]]). The restored rows can hold names stored before the display-name rule.
+13. **Note on the restore's issue** how many records each reason held and how many holds were released, with no ids.
 
 **A dev drill.** On dev the route is off until the secret is put by hand: `bunx wrangler secret put OSN_DELETION_REPLAY_SECRET --name osn-api-dev`, then a dry run with `curl` against `https://id.musubi.<DEV_DOMAIN>/internal/deletion-records/replay` with a body of `since`, `restoredAt`, `run` and `dryRun: true`, then `bunx wrangler secret delete OSN_DELETION_REPLAY_SECRET --name osn-api-dev`. A call stays inside Workers Free's 50 D1 queries (40 for its steps, two for the holds); its 10 ms of CPU fits a small window only.
 

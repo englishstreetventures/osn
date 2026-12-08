@@ -73,8 +73,8 @@
 # the runner sends calls and sees counts only. Every write is conditional on
 # the value osn-api read, so a run is safe to dispatch again, and each dispatch
 # starts from the first profile. Run it with dry_run first; then applied; then
-# again at least 7 days after the first applied run finished, and after any
-# restore of osn-db-prod.
+# again after a release that tightens the rule, and after any restore of
+# osn-db-prod. A cancelled account deletion puts each name back by the rule.
 # wiki/shared/production-deploy.md §3.6 is the runbook.
 #
 # replay-deletions applies a product's deletion records again after a D1 Time
