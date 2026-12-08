@@ -48,6 +48,7 @@ const makeItem = (over: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   routing: "thread",
   emailCarriesAddress: false,
   emailed: false,
+  emailFailed: false,
   status: "open",
   createdBy: "p_me",
   quotedMinor: null,

@@ -17,6 +17,7 @@ const item = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   routing: "thread",
   emailCarriesAddress: false,
   emailed: false,
+  emailFailed: false,
   status: "quoted",
   createdBy: "p",
   quotedMinor: 250000,

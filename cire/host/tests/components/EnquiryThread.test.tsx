@@ -33,6 +33,7 @@ const enquiry = (o: Partial<EnquiryListItem> = {}): EnquiryListItem => ({
   routing: "thread",
   emailCarriesAddress: false,
   emailed: false,
+  emailFailed: false,
   ...o,
 });
 
@@ -127,6 +128,28 @@ describe("EnquiryThread", () => {
       expect(screen.getByText("Sending to Blue Roses by email.")).toBeInTheDocument();
       expect(screen.queryByText(/^Sent to/)).not.toBeInTheDocument();
       // Nothing has reached the vendor yet, so the message says so.
+      expect(
+        screen.getByText("Are you free in March?").closest("[data-message-id]"),
+      ).toHaveTextContent(/not delivered yet/);
+    });
+
+    it("tells a co-host who did not send it that the vendor replies to the sender, not to them", () => {
+      emailed({ emailed: true, emailCarriesAddress: true, createdBy: "p_cohost" });
+      expect(
+        screen.getByText(
+          "Sent to Blue Roses by email with the email address of the host who sent it; they reply to that host there.",
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/your email address/)).not.toBeInTheDocument();
+    });
+
+    it("warns once the email was given up, and never says it is still sending", () => {
+      emailed({ emailed: false, emailFailed: true, emailCarriesAddress: true });
+      expect(
+        screen.getByText("We couldn't email Blue Roses. Try contacting them another way."),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/^Sending to/)).not.toBeInTheDocument();
+      // The vendor never got it.
       expect(
         screen.getByText("Are you free in March?").closest("[data-message-id]"),
       ).toHaveTextContent(/not delivered yet/);

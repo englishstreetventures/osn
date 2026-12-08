@@ -30,6 +30,7 @@ const enquiry: EnquiryListItem = {
   routing: "thread",
   emailCarriesAddress: false,
   emailed: false,
+  emailFailed: false,
   status: "open",
   createdBy: "p_organiser",
   quotedMinor: null,

@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { cardBoxClass } from "@cire/ui/card";
 import Eyebrow from "@cire/ui/eyebrow";
 import MessageThread, { type MessageThreadItem } from "@cire/ui/message-thread";
 import { toast } from "@shared/toast";
@@ -31,13 +32,19 @@ const fmtMinor = (minor: number, currency: string): string =>
 
 /**
  * What an enquiry sent by email says in place of the reply box: whether the
- * email has gone, and whether it carried the couple's address.
+ * email has gone or was given up, and whether it carried an address. The
+ * address is the sender's (`createdBy`), so only they read "your".
  */
-function emailNote(enquiry: EnquiryListItem): string {
-  if (!enquiry.emailed) return `Sending to ${enquiry.vendorName} by email.`;
-  return enquiry.emailCarriesAddress
-    ? `Sent to ${enquiry.vendorName} by email with your email address; they reply to you there.`
-    : `Sent to ${enquiry.vendorName} by email. They can reply once they subscribe to Cire Vendor Pro.`;
+function emailNote(enquiry: EnquiryListItem, ownProfileId: string): string {
+  const vendor = enquiry.vendorName;
+  if (enquiry.emailFailed) return `We couldn't email ${vendor}. Try contacting them another way.`;
+  if (!enquiry.emailed) return `Sending to ${vendor} by email.`;
+  if (!enquiry.emailCarriesAddress) {
+    return `Sent to ${vendor} by email. They can reply once they subscribe to Cire Vendor Pro.`;
+  }
+  return enquiry.createdBy === ownProfileId
+    ? `Sent to ${vendor} by email with your email address; they reply to you there.`
+    : `Sent to ${vendor} by email with the email address of the host who sent it; they reply to that host there.`;
 }
 
 export default function EnquiryThread(props: EnquiryThreadProps) {
@@ -74,7 +81,10 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
           ← Back
         </Button>
         <div class="flex flex-1 flex-wrap items-center gap-2">
-          <span class="text-text text-ui-base font-medium">{props.enquiry.vendorName}</span>
+          {/* A vendor's name is user data and can be one long word. */}
+          <span class="text-text text-ui-base min-w-0 font-medium wrap-anywhere">
+            {props.enquiry.vendorName}
+          </span>
           <Chip treatment="tag">{categoryLabel(props.enquiry.category)}</Chip>
         </div>
       </div>
@@ -88,7 +98,9 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
 
       {/* Quote card */}
       <Show when={props.enquiry.quotedMinor != null}>
-        <div class="border-border bg-surface/10 flex flex-wrap items-center gap-3 rounded-sm border px-3 py-2">
+        <div
+          class={`${cardBoxClass({ nested: true })} flex flex-wrap items-center gap-3 px-3 py-2`}
+        >
           <Eyebrow as="span" tone="muted">
             Quote
           </Eyebrow>
@@ -121,10 +133,12 @@ export default function EnquiryThread(props: EnquiryThreadProps) {
       />
 
       {/* An enquiry sent by email has no thread to reply in: the vendor
-          answers by email, so this says where the message went instead. */}
+          answers by email, so this says where the message went instead, and
+          warns once Cire has given the email up. The vendor's name in it can
+          be one long word. */}
       <Show when={byEmail()}>
-        <Notice tone="info" size="sm">
-          {emailNote(props.enquiry)}
+        <Notice tone={props.enquiry.emailFailed ? "warn" : "info"} size="sm">
+          <span class="wrap-anywhere">{emailNote(props.enquiry, props.ownProfileId)}</span>
         </Notice>
       </Show>
     </div>
