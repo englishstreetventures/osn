@@ -23,7 +23,7 @@ related:
   - "[[commands]]"
   - "[[bundle-size-guards]]"
   - "[[cire-registry]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Cire development guide
@@ -84,6 +84,20 @@ The platform shape is in [[backend-patterns]]. Cire's departures:
   `cire/host` or `cire/vendor`.
 - **Cloudflare bindings are typed from `wrangler types`** output
   (`worker-configuration.d.ts`); regenerate after any schema or binding change.
+- **Elysia 1.4 hooks are local by default.** An auth or gate plugin declares its
+  `resolve` and `onBeforeHandle` with `{ as: "scoped" }`. Without it they never
+  run in the parent app, and every request passes unauthenticated
+  (`cire/api/src/middleware/osn-auth.ts`).
+- **The error handler in `createApp` answers with a generic body** and logs only
+  the error's code, name and `_tag`, never `error.message`: `redact()` scrubs by
+  object key, not inside a string, so a message could carry guest data past it.
+- **Decode a webhook body with `stream: true`** (`cire/api/src/lib/webhook-body.ts`),
+  so a multi-byte character split across two chunks decodes as one character;
+  the signature covers the exact text.
+- **R2 `delete` takes one key or an array.** `services/r2-cleanup.ts` sends the
+  array and falls back to one key at a time only when the call throws
+  synchronously; an async rejection is a real failure. A test stub of the bucket
+  must accept an array, or the per-key fallback is never exercised.
 
 ### Middleware
 
@@ -253,6 +267,9 @@ owner, in memory), then the shared one, which it spends too. What it keeps to:
   wedding with much in it can pass 10 ms and be stopped, mid-stream if it
   happens while R2 objects are read. The archive then has no
   end-of-central-directory record, and the portal saves nothing.
+- **Data descriptors.** fflate writes a data descriptor after every entry
+  (`lib/stored-zip.ts`), which Java's `ZipInputStream` cannot read for a stored
+  entry.
 
 ## Tests
 
@@ -809,6 +826,11 @@ a report-only policy. The log is harder to read than it looks:
 - The collector drops reports past 60 a minute from one IP address and still
   answers 204. Walk at a normal pace. From one request it logs at most 20
   reports, then one `csp report batch truncated` line with the number dropped.
+- The collector (`cire/api/src/routes/csp-report.ts`) is public by design:
+  browsers send reports without credentials and from other origins, so it has
+  no `Origin`, auth or Turnstile gate. It reads at most 16 KB of a body, writes
+  nothing to D1, always answers 204, and logs origins and paths with the query
+  string cut off.
 - The `cire.csp.report` counter is keyed by directive, site and disposition,
   never by blocked origin, and records nothing on workerd until metric export
   is wired ([[cire-workerd]]). Read the logs.
