@@ -1,5 +1,16 @@
 # @zap/api
 
+## 0.13.3
+
+### Patch Changes
+
+- ff2d5cc: `@shared/db-utils` adds `@shared/db-utils/replay-engine` (`runReplayCall`, `checkReplayWindow`, `ReplayWindowChanged`), the one loop a product's deletion replay runs a call through. osn-api's and zap-api's replays run on it, and their routes answer the same.
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+  - @zap/db@0.7.14
+  - @shared/crypto@0.18.1
+  - @shared/osn-auth-client@0.8.19
+
 ## 0.13.2
 
 ### Patch Changes

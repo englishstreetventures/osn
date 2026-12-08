@@ -1,5 +1,12 @@
 # @pulse/db
 
+## 0.20.34
+
+### Patch Changes
+
+- Updated dependencies [ff2d5cc]
+  - @shared/db-utils@0.15.0
+
 ## 0.20.33
 
 ### Patch Changes
