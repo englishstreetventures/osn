@@ -56,6 +56,8 @@ is_allowed() {
     # to live in THIS block because a path with no `/` never reaches the one
     # below.
     skills-lock.json) return 0 ;;
+    # Git hook config: lefthook reads it on commit and push, no build does.
+    lefthook.yml) return 0 ;;
     *.md) return 0 ;; # top-level README.md, AGENTS.md, CLAUDE.md
     *) return 1 ;;    # any other root file (bun.lock, turbo.json, …)
   esac
