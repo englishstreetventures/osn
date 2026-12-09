@@ -138,6 +138,7 @@ describe("OnboardingGate", () => {
     mockIsSkipped.mockReturnValue(true);
     renderAt("/");
     await settle(10);
+    expect(mockIsSkipped).toHaveBeenCalledWith("usr_test");
     expect(mockFetchStatus).not.toHaveBeenCalled();
     expect(lastPathname).toBe("/");
   });

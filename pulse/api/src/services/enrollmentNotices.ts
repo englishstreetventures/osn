@@ -3,12 +3,13 @@ import {
   pulseAccountPurges,
   pulseDeletionJobs,
   pulseEnrollmentNotices,
+  pulseProfileAccounts,
   type EnrollmentState,
 } from "@pulse/db/schema";
 import { Db, type DbService } from "@pulse/db/service";
 import { rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, gt, isNull, lte, notExists, sql } from "drizzle-orm";
-import type { AnySQLiteColumn } from "drizzle-orm/sqlite-core";
+import { and, asc, eq, exists, gt, isNull, lte, ne, not, notExists, sql } from "drizzle-orm";
+import { alias, type AnySQLiteColumn } from "drizzle-orm/sqlite-core";
 import { Cause, Clock, Data, Effect, Option } from "effect";
 
 import { notifyAppJoined, notifyAppLeft } from "../lib/osn-bridge";
@@ -43,11 +44,93 @@ const overwrite = {
   },
 };
 
-/** Asks osn-api to close the account's Pulse enrolment. For the leave's batch. */
-export const askLeft = (db: Handle, accountId: string, now: number) =>
+const otherProfile = alias(pulseProfileAccounts, "other_profile");
+const otherProfileJob = alias(pulseDeletionJobs, "other_profile_job");
+
+/**
+ * True while Pulse maps a profile of `accountId` other than `profileId` that
+ * has no leave pending: a profile of the account that still uses Pulse.
+ */
+export const anotherProfileUsesPulse = (db: Handle, accountId: string, profileId: string) =>
+  exists(
+    db
+      .select({ one: sql`1` })
+      .from(otherProfile)
+      .where(
+        and(
+          eq(otherProfile.accountId, accountId),
+          ne(otherProfile.profileId, profileId),
+          notExists(
+            db
+              .select({ one: sql`1` })
+              .from(otherProfileJob)
+              .where(eq(otherProfileJob.profileId, otherProfile.profileId)),
+          ),
+        ),
+      ),
+  );
+
+const noLeavePending = (db: Handle, profileId: string) =>
+  notExists(
+    db
+      .select({ one: sql`1` })
+      .from(pulseDeletionJobs)
+      .where(eq(pulseDeletionJobs.profileId, profileId)),
+  );
+
+/**
+ * Asks osn-api to close the account's Pulse enrolment when `profileId`, whose
+ * leave job stands, is the account's last profile that uses Pulse, and writes
+ * nothing otherwise. For the leave's batch, after the job's insert, so of two
+ * leaves at once the later check sees the earlier job.
+ */
+export const askLeft = (db: Handle, profileId: string, accountId: string, now: number) =>
   db
     .insert(pulseEnrollmentNotices)
-    .values({ accountId, state: "left", requestedAt: now, sentAt: null })
+    .select(
+      db
+        .select({
+          accountId: pulseDeletionJobs.accountId,
+          state: bound<EnrollmentState>("left", pulseEnrollmentNotices.state),
+          requestedAt: bound(now, pulseEnrollmentNotices.requestedAt),
+        })
+        .from(pulseDeletionJobs)
+        .where(
+          and(
+            eq(pulseDeletionJobs.profileId, profileId),
+            eq(pulseDeletionJobs.accountId, accountId),
+            not(anotherProfileUsesPulse(db, accountId, profileId)),
+          ),
+        ),
+    )
+    .onConflictDoUpdate(overwrite);
+
+/**
+ * Asks osn-api to reopen the account's Pulse enrolment when the account's last
+ * ask is `left` and `profileId` has no leave pending: a profile that starts
+ * using Pulse while the account's other profiles are leaving. Writes nothing
+ * otherwise. For the batch that first writes the profile's
+ * `pulse_profile_accounts` row, after that write.
+ */
+export const askJoinedOnArrival = (db: Handle, accountId: string, profileId: string, now: number) =>
+  db
+    .insert(pulseEnrollmentNotices)
+    .select(
+      db
+        .select({
+          accountId: pulseEnrollmentNotices.accountId,
+          state: bound<EnrollmentState>("joined", pulseEnrollmentNotices.state),
+          requestedAt: bound(now, pulseEnrollmentNotices.requestedAt),
+        })
+        .from(pulseEnrollmentNotices)
+        .where(
+          and(
+            eq(pulseEnrollmentNotices.accountId, accountId),
+            eq(pulseEnrollmentNotices.state, "left"),
+            noLeavePending(db, profileId),
+          ),
+        ),
+    )
     .onConflictDoUpdate(overwrite);
 
 /**
@@ -74,12 +157,18 @@ export const askJoinedOnRestore = (db: Handle, profileId: string, now: number) =
 
 /**
  * Asks osn-api to open the account's Pulse enrolment once its onboarding row
- * is stored, unless a leave is pending for the account (completing onboarding
- * does not cancel the leave, so it must not undo the leave's ask) or the
- * account has been erased here (`pulse_account_purges`). For onboarding's
- * batch, after the onboarding insert.
+ * is stored, unless the leave of `profileId`, the profile completing it, is
+ * pending (completing onboarding does not cancel that leave, so it must not
+ * undo its ask) or the account has been erased here (`pulse_account_purges`).
+ * Another profile's pending leave does not stop it: the completing profile
+ * uses Pulse. For onboarding's batch, after the onboarding insert.
  */
-export const askJoinedOnOnboarding = (db: Handle, accountId: string, now: number) =>
+export const askJoinedOnOnboarding = (
+  db: Handle,
+  accountId: string,
+  profileId: string,
+  now: number,
+) =>
   db
     .insert(pulseEnrollmentNotices)
     .select(
@@ -93,12 +182,7 @@ export const askJoinedOnOnboarding = (db: Handle, accountId: string, now: number
         .where(
           and(
             eq(pulseAccountOnboarding.accountId, accountId),
-            notExists(
-              db
-                .select({ one: sql`1` })
-                .from(pulseDeletionJobs)
-                .where(eq(pulseDeletionJobs.accountId, accountId)),
-            ),
+            noLeavePending(db, profileId),
             notExists(
               db
                 .select({ one: sql`1` })

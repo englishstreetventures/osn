@@ -7,7 +7,9 @@ export type EnrollmentState = "joined" | "left";
  * What Pulse last asked osn-api to record about an account's Pulse
  * enrolment: one row per account, and the latest ask overwrites the last.
  *
- * Onboarding and a restore ask `joined`; a leave asks `left`. Every ask sets
+ * Onboarding, a restore, and a profile Pulse maps while the row holds `left`
+ * ask `joined`; the leave of the account's last profile that uses Pulse asks
+ * `left`, and another profile's leave asks nothing. Every ask sets
  * `requested_at` to a value greater than the row's previous one and clears
  * `sent_at`, so a send can name the ask it delivered by
  * `(account_id, requested_at)`.
@@ -18,8 +20,9 @@ export type EnrollmentState = "joined" | "left";
  * not yet settled: the sweep sends the ask again on each pass until it is.
  *
  * `account_id` is server-side only and never appears in a response. A `left`
- * row goes with the account's last leave job; a `joined` row stays while the
- * account uses Pulse, like `pulse_account_onboarding`.
+ * row goes with the account's last leave job, or becomes a `joined` ask then
+ * when another profile of the account uses Pulse; a `joined` row stays while
+ * the account uses Pulse, like `pulse_account_onboarding`.
  */
 export const pulseEnrollmentNotices = sqliteTable(
   "pulse_enrollment_notices",

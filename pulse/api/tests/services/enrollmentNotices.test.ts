@@ -212,8 +212,17 @@ describe("sendPendingEnrollmentNotice", () => {
     Effect.gen(function* () {
       const { db } = yield* Db;
       yield* seed({ accountId: "acc_ahead", state: "joined", requestedAt: T0 + 100 });
+      yield* Effect.promise(() =>
+        db.insert(pulseDeletionJobs).values({
+          profileId: "usr_ahead",
+          accountId: "acc_ahead",
+          softDeletedAt: T0,
+          hardDeleteAt: T0 + WEEK,
+          reason: "user_request",
+        }),
+      );
 
-      yield* Effect.promise(() => askLeft(db, "acc_ahead", T0));
+      yield* Effect.promise(() => askLeft(db, "usr_ahead", "acc_ahead", T0));
 
       expect(yield* noticeOf("acc_ahead")).toEqual({
         state: "left",

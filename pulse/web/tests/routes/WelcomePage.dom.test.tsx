@@ -24,7 +24,7 @@ vi.mock("@solidjs/router", async () => {
 
 const mockMarkResolved = vi.fn();
 vi.mock("../../src/lib/onboarding", () => ({
-  markOnboardingResolvedThisSession: () => mockMarkResolved(),
+  markOnboardingResolvedThisSession: (...a: unknown[]) => mockMarkResolved(...a),
 }));
 
 vi.mock("../../src/components/onboarding/OnboardingStepper", () => ({
@@ -69,6 +69,7 @@ describe("WelcomePage", () => {
     const { getByTestId } = render(() => <WelcomePage />);
     fireEvent.click(getByTestId("complete"));
     expect(mockMarkResolved).toHaveBeenCalledTimes(1);
+    expect(mockMarkResolved).toHaveBeenCalledWith("usr_test");
     expect(mockNavigate).toHaveBeenCalledWith("/", { replace: true });
     const markOrder = mockMarkResolved.mock.invocationCallOrder[0];
     const navOrder = mockNavigate.mock.invocationCallOrder[0];

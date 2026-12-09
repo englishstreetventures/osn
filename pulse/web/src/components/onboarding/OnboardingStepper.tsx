@@ -24,6 +24,7 @@ const TOTAL_STEPS = 6;
 
 interface OnboardingStepperProps {
   displayName: string | null;
+  profileId: string;
   /** Called after a successful POST /me/onboarding/complete. Caller invalidates the resource and navigates home. */
   onCompleted: () => void;
 }
@@ -50,7 +51,7 @@ export function OnboardingStepper(props: OnboardingStepperProps) {
   };
 
   const skipAll = () => {
-    markOnboardingResolvedThisSession();
+    markOnboardingResolvedThisSession(props.profileId);
     navigate("/", { replace: true });
   };
 
