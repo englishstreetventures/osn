@@ -41,6 +41,7 @@ import {
 import { accountLinkService } from "../../src/services/account-link";
 import {
   CIRE_REPLAY_COST,
+  CIRE_REPLAY_DRY_COST,
   CIRE_REPLAY_KINDS,
   CIRE_REPLAY_RELEASE_MAX,
   CIRE_REPLAY_STATEMENT_BUDGET,
@@ -1837,14 +1838,45 @@ describe("a run", () => {
     expect(holdsOf(db).map((h) => h.weddingId)).toEqual(["w_del"]);
   });
 
-  it("a dry call spends no more statements than its subjects are charged and the one hook count", async () => {
-    const db = makeDb();
-    const records = await everyKind(db);
+  it("a dry call charges each subject the reads it sends, and still sends an account too big for a live call to the operator", async () => {
+    const seed = async () => {
+      const live = makeDb();
+      seedAccount(live);
+      const record = await liveErase(live, "account_erased", at(30));
+      const db = makeDb();
+      seedAccount(db);
+      for (const w of ["w_first", "w_second"]) {
+        wedding(db, w);
+        seat(db, w, Q, "owner");
+      }
+      return {
+        db,
+        records: [record, deleted("w_first", Q, at(40)), deleted("w_second", Q, at(50))],
+      };
+    };
+    const accountReads = 5 * CIRE_REPLAY_DRY_COST.accountStage;
+    const dryCharged = accountReads + 2 * CIRE_REPLAY_DRY_COST.wedding;
+
+    const { db, records } = await seed();
     const { bucket } = await bucketWith(records);
     const statements = recordStatements(db);
-    const result = await replay(db, bucket, { dryRun: true, budget: EVERY_KIND_COST });
-    expect(result.done).toBe(true);
-    expect(statements.length).toBeLessThanOrEqual(EVERY_KIND_COST + 1);
+    const dry = await replayAll(db, bucket, { dryRun: true, budget: ERASED_ONCE_COST });
+    expect(dry).toHaveLength(1);
+    expect(statements).toHaveLength(dryCharged + 1);
+    const live = await replayAll(db, bucket, { budget: ERASED_ONCE_COST });
+    expect(live).toHaveLength(2);
+    expect(tallyAll(dry)).toEqual(tallyAll(live));
+
+    const short = await seed();
+    const shortBucket = await bucketWith(short.records);
+    const [refused] = await replayAll(short.db, shortBucket.bucket, {
+      dryRun: true,
+      budget: ERASED_ONCE_COST - 1,
+    });
+    expect(tally(refused!.counts)).toEqual({
+      account_erased: { needs_operator: 1 },
+      wedding_deleted: { applied: 2 },
+    });
   });
 
   it("a budget below a wedding's or a guest's cost is raised to it, so the first subject of every call still runs", async () => {
@@ -1990,38 +2022,33 @@ describe("the stop and the holds", () => {
   it("a later call places holds again and writes the list on the run's last call", async () => {
     const db = makeDb();
     seedDeleted(db);
-    wedding(db, "w_a");
-    seat(db, "w_a", Q, "owner");
-    wedding(db, "w_b");
-    seat(db, "w_b", Q, "owner");
-    const { bucket, keys } = await bucketWith([
-      deleted("w_a", Q, at(10)),
-      deleted("w_b", Q, at(20)),
-    ]);
+    const ids = ["w_a", "w_b", "w_c", "w_d"];
+    for (const w of ids) {
+      wedding(db, w);
+      seat(db, w, Q, "owner");
+    }
+    const { bucket, keys } = await bucketWith(ids.map((w, i) => deleted(w, Q, at(10 * (i + 1)))));
+    const budget = CIRE_REPLAY_COST.wedding;
 
-    const dry = await replay(db, bucket, { dryRun: true, budget: CIRE_REPLAY_COST.wedding });
-    expect(dry).toMatchObject({ done: false, cursor: keys[1], holdsPlaced: 1 });
-    const dryLast = await replay(db, bucket, {
-      dryRun: true,
-      budget: CIRE_REPLAY_COST.wedding,
-      cursor: dry.cursor,
-    });
+    const dry = await replay(db, bucket, { dryRun: true, budget });
+    expect(dry).toMatchObject({ done: false, cursor: keys[3], holdsPlaced: 1 });
+    const dryLast = await replay(db, bucket, { dryRun: true, budget, cursor: dry.cursor });
     expect(dryLast).toMatchObject({ done: true, holdsPlaced: null });
 
-    const first = await replay(db, bucket, { budget: CIRE_REPLAY_COST.wedding });
+    const first = await replay(db, bucket, { budget });
     expect(first).toMatchObject({ done: false, cursor: keys[1], holdsPlaced: 1, held: 1 });
     db.update(weddings)
       .set({ deletedAt: new Date(SINCE_MS - HOUR) })
       .where(eq(weddings.id, "w_old"))
       .run();
-    const last = await replay(db, bucket, {
-      budget: CIRE_REPLAY_COST.wedding,
-      cursor: first.cursor,
-    });
-    expect(last).toMatchObject({ done: true, holdsPlaced: 1, held: 4, holdsList: true });
+    const second = await replay(db, bucket, { budget, cursor: first.cursor });
+    expect(second).toMatchObject({ done: false, holdsPlaced: 1, held: null, holdsList: null });
+    let last = second;
+    while (last.cursor !== null) last = await replay(db, bucket, { budget, cursor: last.cursor });
+    expect(last).toMatchObject({ done: true, holdsPlaced: 0, held: 6, holdsList: true });
     expect(
       ((await readList(bucket, HOLDS_LIST_KEY)) ?? []).map((e) => e.subject).toSorted(),
-    ).toEqual(["w_a", "w_b", "w_held", "w_old"]);
+    ).toEqual(["w_a", "w_b", "w_c", "w_d", "w_held", "w_old"]);
   });
 
   it("a holds list that cannot be written is answered and logged, with no id", async () => {
