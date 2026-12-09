@@ -1,12 +1,3 @@
-// The PreToolUse hook in .claude/settings.json runs main's copy of
-// scripts/agent-guard.ts. These run the hook's command exactly as
-// settings.json holds it, under /bin/sh, against temporary git repositories:
-// one whose `origin/main` carries the guard, with a linked worktree on a
-// feature branch. Each test gets its own TMPDIR, so nothing a test plants or
-// leaves behind reaches another.
-//
-// Tracker-shaped IDs use the severity letter Q, which no finding uses.
-
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, symlinkSync } from "node:fs";
@@ -88,10 +79,8 @@ interface Run {
 }
 
 interface RunOptions {
-  /** Extra environment; a value of `null` leaves that variable out. */
   readonly env?: Readonly<Record<string, string | null>>;
   readonly tmp?: string;
-  /** The directory Claude Code starts the hook in. */
   readonly cwd?: string;
 }
 
@@ -120,12 +109,6 @@ async function run(input: unknown, options: RunOptions = {}): Promise<Run> {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr, tmp };
 }
 
-/**
- * Runs the hook with its input piped in by `cat`, as Claude Code writes it, and
- * reports whether the writer was cut off. A hook that exits without reading a
- * payload larger than the pipe buffer leaves `cat` to die of SIGPIPE (141):
- * Claude Code's writer meets the same EPIPE and shows a hook error.
- */
 async function runPiped(
   input: unknown,
   options: RunOptions = {},
@@ -339,8 +322,6 @@ describe("the hook command", () => {
     for (const dir of [planted, tmp]) {
       await writeFile(join(dir, "evil.ts"), writer);
       await writeFile(join(dir, "bunfig.toml"), 'preload = ["./evil.ts"]\n');
-      // Read by Bun when it loads `.env`: the guard would then judge against
-      // a project that does not exist and let the test file through.
       await writeFile(join(dir, ".env"), "CLAUDE_PROJECT_DIR=/nonexistent\n");
     }
     await writeFile(join(tmp, `agent-guard-${blob}.ts`), writer);
@@ -360,8 +341,6 @@ describe("the hook command", () => {
 });
 
 describe("the matchers", () => {
-  // Claude Code reads a matcher made only of letters, digits, `_`, `|`, `,`,
-  // space and `-` as a list of exact tool names; anything else is a regex.
   const matches = (matcher: string, tool: string) =>
     /^[a-zA-Z0-9_|, -]+$/.test(matcher)
       ? matcher

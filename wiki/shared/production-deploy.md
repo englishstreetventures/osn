@@ -792,6 +792,8 @@ and [`scripts/production-operator.ts`](../../scripts/production-operator.ts):
   nothing and fails, pointing at the registration above. It sets one fixed value, so
   dispatching again is safe.
 
+Every action in `scripts/production-operator.ts` keeps three rules, because run logs on this repository are public. No path prints a token, a bearer, an account id, a row or a response body. No request follows a redirect, so a bearer reaches only the host the action names. The script runs under `bun --no-install`, so a package import fails rather than being fetched beside a production secret.
+
 The address is built in code, never typed at dispatch: the organiser portal's origin
 (`PRODUCTION_HOSTS.cireHost` in
 [`shared/infra/src/production-sites.ts`](../../shared/infra/src/production-sites.ts)) and
@@ -1360,6 +1362,8 @@ surface's record job, which runs only when its stack job deployed, its compare s
 read every Worker, and its smoke check passed ([[infrastructure-as-code#The dev deploy]]). Every production surface has one,
 so the dev gate applies to all ten, zap-api included. Pulse landing deploys to dev
 only; the planner never offers it to production.
+
+`scripts/release-plan.ts` treats a Deployment record as a claim, since anyone who can write Deployments can create one and point its status at any job. A record counts only when the job it links succeeded at the record's commit, in a run of a deploying workflow on `main` of this repository. It lists a run's jobs with `filter=all`: by default GitHub lists only the latest attempt's jobs, and a record can link a job from an earlier attempt. Any GitHub API error fails the plan. A planner that shipped everything when it could not read the records would hide the fault behind an approval.
 
 ### 5.1 osn-api (Worker)
 
@@ -2403,7 +2407,7 @@ which writes every API Worker's origin and every non-off site's
 | osn-api | `https://id.musubi.social/health`, `/.well-known/jwks.json` and `/health/coordination` | the same paths | 200 `{"status":"ok"}`; 200 with an ES256 key on P-256; 200 `{"ok":true}`, a write, read and remove through the coordination store ([[coordination-store#The health probe]]). The last answers only the `INTERNAL_SERVICE_SECRET` bearer, which the check sends to it alone, from the job's Environment |
 | billing-api | `POST https://billing.musubi.social/webhook` with the body `{}` and no signature | the same | 400 `{"outcome":"invalid_signature"}`: the Worker holds its secrets and database. It reads no D1 row and calls no Stripe API, so it passes on a test-mode key as on a live one; 503 means a secret, the database or the return origins are missing ([[billing-api#The public route]]) |
 | cire-api | `https://api.cireweddings.com/api/auth/session` | the same path | 200 `{"signedIn":false}`. cire-api has no health route — its root and `/health` answer 404 |
-| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not |
+| cire-invites | `https://invite.cireweddings.com/` and `/smoke-check-no-such-wedding` | the same paths, the redirect judged against `SMOKE_MARKETING_ORIGIN` | a redirect to the marketing site; a rendered page, 404 or 200 — so a broken design import fails it, and cire-api being down does not. The guest site has no health route: a page named `health` would shadow a wedding of that slug |
 | zap-api | `https://zap.cireweddings.com/health` | the same path | 200 `{"status":"ok"}` |
 | cire host | `https://host.cireweddings.com/` and `/vendors/enquiries/smoke-check` | the same paths | 200 HTML for both: the second is the path cire-api's enquiry emails link, which the single-page fallback serves. |
 | cire vendor | `https://vendor.cireweddings.com/` | `/` | 200 HTML. |

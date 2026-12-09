@@ -1,40 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Generate the next migration for one database package, as a single flat file.
- *
- * Usage, as each db package's `db:generate` script calls it:
- *   db-generate.ts <package dir> --name <snake_case> [--from <rev>] [--custom] [--hints <json>]
- *
- * A migration here is one file, `<migrations dir>/<YYYYMMDDHHMMSS>_<name>.sql`,
- * stamped in UTC. Nothing else is committed with it: no journal, no snapshot.
- * Two branches that each add a migration therefore touch no file in common.
- *
- * drizzle-kit still writes the SQL. It needs a snapshot of the schema the
- * migration starts from, so this script builds one on the spot: it exports the
- * package's `src/` at `--from` (default `HEAD`) to a temporary directory and
- * has drizzle-kit snapshot it there, then runs drizzle-kit against the working
- * tree's schema with that snapshot as its only history. One parent, so none of
- * drizzle-kit's merge logic for branching histories is ever reached. Only the
- * resulting `migration.sql` is kept.
- *
- * Generate against the commit that holds every earlier migration of this
- * branch: commit one migration and its schema change before generating the
- * next. The script refuses to run while a `.sql` file in the migrations
- * directory is uncommitted, and refuses an empty diff (the schema change was
- * committed before generating: pass `--from <the commit before it>`).
- *
- * A rename is never guessed. On a terminal drizzle-kit asks; elsewhere it exits
- * 2 and prints the `--hints` JSON that answers it, and this script exits 2 too.
- *
- * Two pieces of drizzle-kit's SQLite output are corrected on the way out,
- * because the chain this repository already deployed does them otherwise:
- * a non-integer `PRIMARY KEY` gets `NOT NULL` (SQLite lets a text primary key
- * hold NULL), and a boolean default is written `1` or `0`, not `true` or
- * `false`. A table rebuild (`__new_<table>` copy-and-swap, or a migration that
- * switches foreign keys off) is refused outright: D1 enforces foreign keys, so
- * dropping a parent table cascades into its children. Write such a migration
- * by hand, with `--custom`, following `wiki/cire/cire-development.md`.
- */
 
 import { spawnSync } from "node:child_process";
 import {
@@ -153,7 +117,6 @@ function writeConfig(dir: string, schema: string, out: string): void {
   );
 }
 
-/** Run drizzle-kit `generate` in `cwd`; returns its exit code. */
 function generate(drizzleKit: string, cwd: string, args: readonly string[]): number {
   const result = spawnSync(drizzleKit, ["generate", ...args], { cwd, stdio: "inherit" });
   return result.status ?? 1;
@@ -177,9 +140,6 @@ function fail(message: string, code = 1): never {
 }
 
 async function main(args: Args): Promise<void> {
-  // A real path, like the repository root git reports below: every path this
-  // function hands git is made relative to that root, and a package reached
-  // through a link (macOS's `/var` is one) would otherwise sit outside it.
   const packageDir = realpathSync(args.packageDir);
   const config = (
     (await import(join(packageDir, "drizzle.config.ts"))) as { default: DrizzleConfig }
@@ -210,7 +170,6 @@ async function main(args: Args): Promise<void> {
       symlinkSync(join(packageDir, "node_modules"), join(dir, "node_modules"));
     }
 
-    // The schema at `--from`: its `src/` exported as it stood then, snapshotted.
     const source = relative(root, join(packageDir, "src"));
     const archive = spawnSync("git", ["archive", "--format=tar", args.from, "--", source], {
       cwd: root,
@@ -226,7 +185,6 @@ async function main(args: Args): Promise<void> {
       fail(`drizzle-kit could not snapshot the schema at ${args.from}`);
     }
 
-    // The working tree's schema, against that one snapshot.
     writeConfig(current, schemaPath, history);
     const flags = ["--name", args.name, ...(args.custom ? ["--custom"] : [])];
     if (args.hints !== undefined) flags.push("--hints", args.hints);

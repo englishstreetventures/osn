@@ -1,12 +1,3 @@
-// The tests beside this one feed `checkAuditIgnores` synthetic YAML and never
-// run the `import.meta.main` block that reads the real `lefthook.yml`. These run
-// the script itself, the way the `audit-ignores` pre-push command and the
-// `script-tests` CI job do.
-//
-// The script reads `../lefthook.yml` relative to its own file, so a copy at
-// `<tmp>/scripts/check-audit-ignores.ts` reads `<tmp>/lefthook.yml`. The script
-// imports nothing local, so the copy runs on its own.
-
 import { expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +5,6 @@ import { join } from "node:path";
 
 const REAL_SCRIPT = new URL("../check-audit-ignores.ts", import.meta.url).pathname;
 
-/** A date `days` from today, so the fixtures do not expire on the calendar. */
 function daysFromToday(days: number): string {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }

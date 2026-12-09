@@ -1,49 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Collect a session-performance card for the current branch and write it to
- * `.claude/metrics/<branch-slug>.json`, or `<branch-slug>-<pr>.json` when an
- * earlier pull request already used the branch name.
- *
- * The question this exists to answer: where is agent effort going, and which
- * of it was worth spending? A PR that cost 60M tokens is not a problem on its
- * own — a hard task should cost more than an easy one. It is only a problem
- * next to a task that was declared easy before anyone knew what it would cost.
- *
- * That comparison is the whole design, and it constrains the shape of this
- * file in one way worth stating up front: **the card holds one scalar
- * judgement and no others.** `complexity.declared` is set on the issue before
- * work starts. Everything else here — lines changed, files touched, tokens,
- * turns — is recorded raw. There is deliberately no composite "complexity
- * score" computed from the diff, because a single blended number cannot
- * distinguish the two cases that matter most:
- *
- *   - small diff, low declared, huge spend  → waste, the thing we are hunting
- *   - small diff, HIGH declared, huge spend → a hard debug that ended in a
- *                                             one-line fix, which is fine
- *
- * Any formula that folds diff size into a difficulty number collapses those
- * into the same row, and the metric then quietly punishes the hardest
- * legitimate work in the repository. So outliers are a query over raw fields
- * (see `wiki/conventions/session-metrics.md`), never a field in here.
- *
- * Data comes from Claude Code's own session transcripts under
- * `~/.claude/projects/<encoded-cwd>/`, which record `gitBranch` on every
- * assistant message. That field is what makes a card possible at all: this
- * repository's rule is one worktree and one branch per task, so branch is a
- * reliable join key from a transcript to a pull request while no branch name is
- * used twice. `new-feat` checks a name is unused before cutting it. Where a name
- * was used twice anyway, the merges split its records (`recordWindow`), and the
- * CLI never writes over a card that names another pull request.
- *
- * Subagent spend lives in a sibling `<session-id>/subagents/*.jsonl` directory
- * rather than the main transcript — miss it and a card under-reports by however
- * much was delegated, which on an orchestrated task is most of it. Agents a
- * Workflow run starts write one level deeper, under
- * `subagents/workflows/<run-id>/agent-*.jsonl`.
- *
- * `SCHEMA_VERSION` is bumped whenever a field changes meaning or leaves.
- * Readers key off this.
- */
 
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync } from "node:fs";
 import { posix } from "node:path";
@@ -95,9 +50,6 @@ export const MODEL_RATES = {
 
 export type PricedModel = keyof typeof MODEL_RATES;
 
-/** A transcript names a model either bare (`claude-opus-5`) or with the
- * snapshot date appended (`claude-haiku-4-5-20251001`). Both are the same model
- * at the same rates, so the date comes off before the table is consulted. */
 const MODEL_SNAPSHOT_SUFFIX = /-\d{8}$/;
 
 /**
@@ -323,8 +275,6 @@ export function isFileWritingCommand(command: string): boolean {
   if (/\btee\s+(?!\/dev\/null)[^\s|;&]+/.test(command)) return true;
   if (/\b(?:mv|cp|install)\s+[^\s|;&]+\s+[^\s|;&]+/.test(command)) return true;
 
-  // A redirect naming a path. `2>&1`, `>&2` and `/dev/null` are excluded, and
-  // the target must look like a filename rather than a descriptor.
   return /(?<![0-9&])>>?\s*(?!\/dev\/null\b)(?!&)[\w./~$-]*[\w.-]/.test(command);
 }
 
@@ -399,9 +349,6 @@ export function humanTurnText(record: SessionRecord): string | null {
   }
 
   if (record.type !== "user") return null;
-  // Hook feedback ("Stop hook feedback: …") and a subagent's hand-back
-  // ("Another Claude session sent a message: …") arrive as plain-text user
-  // records that open with no tag, so only this flag tells them from a person.
   if (record.isMeta) return null;
 
   const content = record.message?.content;
@@ -409,30 +356,12 @@ export function humanTurnText(record: SessionRecord): string | null {
   return typeof content === "string" ? humanText(content) : null;
 }
 
-/**
- * A prompt, or `null` if it is machinery wearing a prompt's clothes.
- *
- * Tool results, hook output, system reminders, slash-command envelopes,
- * subagent hand-backs and task notifications all reach the transcript in a
- * record a person could have written, and every one of them opens with a tag.
- * Both shapes `humanTurnText` reads need this: a queued `<agent-message>` or
- * `<task-notification>` let through would count as an interruption on
- * `corrective_turns`.
- *
- * The bias is not random. Those records arrive in proportion to how many
- * background subagents a session runs, which is what `orchestrate` and
- * `prep-pr` tell it to do.
- */
 function humanText(raw: string | undefined): string | null {
   const trimmed = raw?.trim();
   if (!trimmed) return null;
 
   if (trimmed.startsWith("<")) return null;
 
-  // A subagent hand-back or task notification can also arrive as a plain
-  // `user` record that opens with prose before its block. Only the block's
-  // position decides it, so a person who quotes the tag mid-sentence still
-  // counts.
   if (MACHINE_PREFIX.test(trimmed)) return null;
 
   return trimmed;
@@ -441,19 +370,8 @@ function humanText(raw: string | undefined): string | null {
 const MACHINE_PREFIX =
   /^(?:Another Claude session sent a message:\s*)?<(?:agent-message|task-notification)\b/;
 
-/** The `origin.kind` values a queued record is known to carry. Only `human` is a person. */
 const KNOWN_QUEUE_ORIGINS = new Set(["human", "task-notification", "peer", "coordinator"]);
 
-/**
- * Whether the harness labelled a queued record as one a person typed.
- *
- * An allow-list: where the record names its sender, only `human` (or the
- * harness's own `humanTurn` mark) is a person, so a sender added later is left
- * out rather than counted — and {@link unknownQueuedOrigins} names it, so the
- * CLI can say so. A transcript older than the label falls back on
- * `commandMode`, where only `prompt` is typed text, and one with neither keeps
- * the tag test alone.
- */
 function queuedByPerson(attachment: NonNullable<SessionRecord["attachment"]>): boolean {
   if (attachment.humanTurn === true) return true;
   if (attachment.origin) return attachment.origin.kind === "human";
@@ -484,21 +402,6 @@ export function unknownQueuedOrigins(records: SessionRecord[]): string[] {
   return [...kinds].toSorted();
 }
 
-/**
- * Whether a program, rather than a person, drove this session.
- *
- * `~/.claude/projects` keys transcripts by working directory, so a tool that
- * runs its own headless session against a worktree writes into the same
- * directory as the person working there. Its opening instruction is an ordinary
- * `user` record — not a sidechain, no tag to reject it by — so it counted as a
- * human turn on that branch's card. Three such sessions sit in one branch's
- * directory here, each an automated security review.
- *
- * `entrypoint` is what separates them: `cli` is a terminal, `sdk-py` and
- * `sdk-cli` are programs. Absent means a transcript older than the field, and
- * an absent value keeps the previous behaviour rather than guessing — this
- * check only ever removes a false positive.
- */
 function isMachineDriven(record: SessionRecord): boolean {
   return record.entrypoint?.startsWith("sdk") ?? false;
 }
@@ -511,14 +414,6 @@ export function isCompactionCommand(record: SessionRecord): boolean {
   return typeof content === "string" && content.includes("<command-name>/compact</command-name>");
 }
 
-/**
- * Commands built into the CLI rather than skills this repository wrote.
- *
- * They dominate the `<command-name>` records — `/compact` alone outnumbers
- * every skill invocation in the transcripts combined — so counting them as
- * skills would bury the signal under session housekeeping. `/compact` is
- * already counted separately as `window.compactions`, where it means something.
- */
 const BUILTIN_COMMANDS = new Set([
   "add-dir",
   "agents",
@@ -575,20 +470,6 @@ export function skillCommandsIn(record: SessionRecord): string[] {
   return found;
 }
 
-/**
- * Whether this record is the first of its API response to be seen, recording
- * it as seen if so.
- *
- * `message.usage` on a split response is the whole response's usage, repeated
- * verbatim on every record that carries a block of it. Summing it per record
- * would multiply a response's cost by the number of blocks it was split
- * across. Every reader of `message.usage` needs this guard; the tool counts
- * next to it do not, because those are per record and each block holds its own.
- *
- * A record with no `requestId` is always counted. Two of them from one
- * response would double-count, which is the lesser of the two errors and the
- * one this tool has always preferred.
- */
 function firstOfResponse(record: SessionRecord, seen: Set<string>): boolean {
   const id = record.requestId;
   if (typeof id !== "string") return true;
@@ -619,9 +500,6 @@ export function aggregateSpend(records: SessionRecord[]): SpendSummary {
 
   for (const record of records) {
     if (record.type !== "assistant") continue;
-    // A later block of a response the loop has already priced. It repeats that
-    // response's usage, so counting it again would inflate both the cost and
-    // the message count — `messages` counts responses, not records.
     if (!firstOfResponse(record, countedResponses)) continue;
 
     const model = record.message?.model ?? "unknown";
@@ -758,7 +636,6 @@ export interface RequestSummary {
   context_p90: number;
 }
 
-/** Nearest-rank percentile of an ascending list; 0 for an empty one. */
 function nearestRank(sorted: number[], p: number): number {
   if (sorted.length === 0) return 0;
 
@@ -848,11 +725,6 @@ export function aggregateInteraction(records: SessionRecord[]): InteractionSumma
   const editsPerFile = new Map<string, number>();
   const sessionsPastFirstEdit = new Set<string>();
 
-  // Accumulated per session, not globally, and only banked once that session
-  // actually shows an edit. A session that never edited anything the collector
-  // could see contributes nothing rather than contributing all of its tokens —
-  // "we did not observe the boundary" and "every token was exploration" are
-  // very different claims, and only one of them is true.
   const pendingBySession = new Map<string, number>();
   const countedResponses = new Set<string>();
   let tokensBeforeFirstEdit = 0;
@@ -863,11 +735,6 @@ export function aggregateInteraction(records: SessionRecord[]): InteractionSumma
 
   const ordered = [...records].sort((a, b) => (a.timestamp ?? "").localeCompare(b.timestamp ?? ""));
 
-  // A queued prompt is sometimes echoed as a `user` record once it is
-  // dequeued. Both copies are one instruction, so a `user` record is dropped
-  // when it is the next human record in its session after a queued prompt with
-  // the same text. Never two `user` records: a person who types "continue"
-  // twice steered twice.
   const lastQueued = new Map<string, string>();
 
   for (const record of ordered) {
@@ -880,7 +747,6 @@ export function aggregateInteraction(records: SessionRecord[]): InteractionSumma
       if (echoed) continue;
 
       userTurns += 1;
-      // Queued means the agent was mid-turn when it arrived: an interruption.
       if (record.type === "attachment") {
         correctiveTurns += 1;
         lastQueued.set(session, turnText);
@@ -888,9 +754,6 @@ export function aggregateInteraction(records: SessionRecord[]): InteractionSumma
       continue;
     }
 
-    // A slash-invoked skill lands here rather than above: the record opens with
-    // `<command-name>`, so `humanTurnText` rejects it as machinery. It is both
-    // — an envelope, and evidence that a skill ran.
     for (const name of skillCommandsIn(record)) {
       skills[name] = (skills[name] ?? 0) + 1;
     }
@@ -899,9 +762,6 @@ export function aggregateInteraction(records: SessionRecord[]): InteractionSumma
 
     const uses = toolUses(record);
 
-    // The same guard `aggregateSpend` uses, and for the same reason: this sum
-    // reads `message.usage`, which a split response repeats on every block.
-    // The tool counting below is per record and needs no guard.
     if (
       firstOfResponse(record, countedResponses) &&
       !sessionsPastFirstEdit.has(session) &&
@@ -1068,12 +928,6 @@ export function parseNumstat(numstat: string, commits: number): DiffSummary {
 
     if (path.includes("/drizzle/") || path.includes("/migrations/")) touchesMigration = true;
 
-    // The workspace globs are `<dir>/*` for the product directories, `tools`
-    // and `musubi`, so the first two segments name the package. A file
-    // directly inside one of those directories (`zap/README.md`) is not in a
-    // package, so it needs a third segment before it counts.
-    // `tools/oxlint` is the one place that resolves to a parent of the real
-    // workspace (`tools/oxlint/house`) — still the right grouping for a card.
     const parts = path.split("/");
     if (parts.length >= 3 && WORKSPACE_ROOTS.includes(parts[0])) {
       packages.add(`${parts[0]}/${parts[1]}`);
@@ -1238,7 +1092,6 @@ export interface ReviewSummary {
  * and performance reports hold only tracker kinds, so they are never opened. */
 export const DEFAULT_REVIEW_REPORTS = ["TEST-REVIEW.md", "DOCS-REVIEW.md"];
 
-/** Finding kinds that may be counted on a public card. */
 const PUBLIC_FINDING_KINDS = new Set(["T", "D"]);
 
 const FINDING_LABEL = /^\*\*([A-Z])-[A-Z]\d+\*\*/;
@@ -1425,10 +1278,6 @@ export function sameApartFromGeneratedAt(existing: Card, next: Card): boolean {
   return JSON.stringify(existing) === JSON.stringify(rebased);
 }
 
-// ---------------------------------------------------------------------------
-// Rendering
-// ---------------------------------------------------------------------------
-
 export { compactTokens, humanDuration } from "./format.ts";
 
 function share(part: number, whole: number): string {
@@ -1466,10 +1315,6 @@ export function renderDetails(card: Card, file = `${branchSlug(card.pr.branch)}.
       ? "unrated"
       : `${complexity.declared}${notes.length > 0 ? ` (${notes.join("; ")})` : ""}`;
 
-  // `interaction.subagents` counts the `Agent` calls this card's own sessions
-  // made. A subagent dispatched from a session outside them still spent from
-  // this branch, so an empty count says nothing about whether delegation
-  // happened: only the spend does.
   const delegated = spend.by_actor.subagent;
   const subagentShare = share(delegated.usd_equivalent, spend.usd_equivalent);
   const subagents =
@@ -1548,30 +1393,9 @@ export function renderDetails(card: Card, file = `${branchSlug(card.pr.branch)}.
   ].join("\n");
 }
 
-/**
- * The repository root, so `.claude/metrics` means the same directory whichever
- * way these commands are invoked.
- *
- * This is not a nicety. The documented form is
- * `bun run --cwd tools/pr-metrics report`, and `--cwd` sets the process
- * working directory — so a default of `.claude/metrics` resolved against the
- * cwd pointed at `tools/pr-metrics/.claude/metrics`, which never exists.
- * `report` exited 1 on the exact command in its own README. `card` was worse:
- * it silently *created* that directory inside the package, and the
- * `SessionEnd` hook ends in `|| true`, so every card the hook ever wrote went
- * there and nobody saw it fail.
- *
- * Falling back to the cwd keeps the tests working outside a checkout, where
- * every path is passed explicitly anyway.
- */
 let memoisedRepoRoot: string | null = null;
 
 export function repoRoot(): string {
-  // Memoised for the process. The unattended `SessionEnd` fallback reaches here
-  // through `defaultMetricsDir` before its guard, and a `git rev-parse` costs
-  // about 8 ms against a guard that costs one file read — so the spawn, not the
-  // work, was the fallback's bill. Nothing here re-reads a repository that
-  // could have moved inside one invocation.
   if (memoisedRepoRoot !== null) return memoisedRepoRoot;
 
   const result = Bun.spawnSync(["git", "rev-parse", "--show-toplevel"], {
@@ -1600,21 +1424,6 @@ export function branchSlug(branch: string): string {
   return branch.replace(/[^a-zA-Z0-9._-]/g, "-").replace(/^-+|-+$/g, "") || "unknown";
 }
 
-/**
- * The card already on disk at `path`, or `null` where there is nothing a reader
- * could use — no file, malformed JSON, or JSON that is not card-shaped.
- *
- * The shape check is the part that matters. `JSON.parse` succeeds on
- * `{"schema_version": 1}`, and a cast cannot make that a `Card`:
- * `sameApartFromGeneratedAt` then reads `existing.pr.generated_at` off
- * `undefined` and the collector dies with a `TypeError`, having written
- * nothing. A `SessionEnd` hook killed at its timeout leaves exactly such a
- * file, so the case is reachable rather than hypothetical.
- *
- * The CLI reads the file once, through here, and every check uses that read:
- * `--if-absent` has to treat as absent whatever the writer would replace, or
- * the fallback ends up defending a file nobody can read.
- */
 function readCardFile(path: string): Card | null {
   let parsed: unknown;
   try {
@@ -1785,35 +1594,12 @@ export function recordsInWindow(
   });
 }
 
-// ---------------------------------------------------------------------------
-// CLI
-// ---------------------------------------------------------------------------
-
-/** The marker `orchestrate` puts at the top of every dispatch prompt.
- *
- * `m` because the marker is not required to be the very first line — a
- * dispatch may lead with a worktree instruction — only to be alone on its own. */
 const TASK_BRANCH_MARKER = /^TASK-BRANCH:[ \t]*(\S+)[ \t]*$/m;
 
-/** The marker as a Workflow harness hands it on: the harness indents every
- * line of the task a script computed, so leading spaces or tabs are allowed.
- * Read only from that task (`workflowTaskBranch`); everywhere else the marker
- * is a line an agent wrote, and stays at column 0. */
 const INDENTED_TASK_BRANCH_MARKER = /^[ \t]*TASK-BRANCH:[ \t]*(\S+)[ \t]*$/m;
 
-/** How far into a prompt the marker is honoured.
- *
- * A dispatch prompt routinely quotes text this repository did not author —
- * issue bodies, review comments, fetched pages — and a planted
- * `TASK-BRANCH: something-else` line would otherwise re-point a subagent's whole
- * spend onto another branch's card, which is then committed publicly. The skill
- * asks for the marker on the first line; a small window allows a leading
- * worktree instruction without honouring anything quoted further down. */
 const MARKER_WINDOW_LINES = 3;
 
-/** A ref this repository could actually have. Rejects `..`, a leading dash and
- * anything outside the characters a branch name uses, so a malformed or hostile
- * capture names no card at all rather than an unexpected one. */
 const PLAUSIBLE_REF = /^[A-Za-z0-9][\w.\-/]*$/;
 
 function markerBranch(prompt: string, marker = TASK_BRANCH_MARKER): string | null {
@@ -1824,38 +1610,12 @@ function markerBranch(prompt: string, marker = TASK_BRANCH_MARKER): string | nul
   return captured;
 }
 
-/**
- * The branch a subagent was dispatched to work on, or `null`.
- *
- * A *subagent's* own `gitBranch` cannot answer this: it is fixed to whatever
- * its parent's was at the moment of dispatch and never re-derived afterward,
- * even under `isolation: "worktree"`, so a subagent working in a task
- * worktree records the branch its parent started on. Across this machine's
- * transcripts that is 85.8% of subagent spend stamped `HEAD`. (A top-level
- * session's own `gitBranch`, by contrast, is recomputed per record from its
- * live cwd — see `resolveSessionBranch` below for the one shape where that
- * stays `main` throughout anyway: a session that plans and dispatches
- * without ever `cd`-ing itself.)
- *
- * The pairing is already on disk: every `agent-<id>.jsonl` an `Agent` tool
- * call starts has a sibling `agent-<id>.meta.json` carrying that call's
- * `toolUseId`, and that id appears in the parent transcript on the `tool_use`
- * block whose `input.prompt` is the dispatch.
- *
- * An agent a Workflow run starts has no such call to join to: a script starts
- * it, and its transcript sits under `subagents/workflows/<run-id>/`. There the
- * marker is read from the agent's own transcript instead — see
- * `workflowTaskBranch`.
- */
 const resolvedBranches = new Map<string, string | null>();
 
 export function resolveDispatchBranch(
   subagentFile: string,
   seen = new Set<string>(),
 ): string | null {
-  // Resolution is a pure function of the tree, and both readers plus the CLI's
-  // warning path resolve the same files; without this the later walks repeat
-  // the first in full.
   const memo = resolvedBranches.get(subagentFile);
   if (memo !== undefined) return memo;
 
@@ -1866,14 +1626,9 @@ export function resolveDispatchBranch(
 }
 
 function resolveUncached(subagentFile: string, seen: Set<string>): string | null {
-  // A malformed tree could point a parent back at its child; a chain this long
-  // is not a real dispatch either way.
   if (seen.has(subagentFile) || seen.size > 8) return null;
   seen.add(subagentFile);
 
-  // Decided by where the file sits, whatever its sidecar holds: the parent
-  // search below looks in the session file and the agent's siblings, and a
-  // workflow agent's task is in neither.
   if (WORKFLOW_AGENT_FILE.test(subagentFile)) return workflowTaskBranch(subagentFile);
 
   const meta = readSubagentMeta(subagentFile.replace(/\.jsonl$/, ".meta.json"));
@@ -1887,13 +1642,6 @@ function resolveUncached(subagentFile: string, seen: Set<string>): string | null
     const marked = markerBranch(prompt);
     if (marked) return marked;
 
-    // No marker on this dispatch. If another subagent wrote it, that agent was
-    // itself dispatched to a branch, and this one inherits it: the skills that
-    // dispatch at depth 2 do not emit the marker and cannot all be edited. If
-    // the dispatcher is the top-level session file, fall back to the single
-    // branch it cut for itself, if any — the ordinary new-feat/stress-plan/
-    // prep-pr shape, and the reason an unmarked dispatch from that kind of
-    // session need not stay unattributed.
     return parent.includes("/subagents/")
       ? resolveDispatchBranch(parent, seen)
       : resolveSessionBranch(parent);
@@ -1902,42 +1650,17 @@ function resolveUncached(subagentFile: string, seen: Set<string>): string | null
   return null;
 }
 
-/** Where a Workflow run's agents write: `<session>/subagents/workflows/<run-id>/`. */
 const WORKFLOW_AGENT_FILE = /\/subagents\/workflows\/[^/]+\/[^/]+\.jsonl$/;
 
-/** The line a Workflow harness writes above the task a script computed for one
- * agent, as the first line of that task's own user record. */
 const WORKFLOW_TASK_HEADER = "[Workflow harness — computed task]";
 
-/** How much of a workflow agent's transcript is read for its task. The task is
- * its second record, and some 250 KB of attachments come before its first reply. */
 const WORKFLOW_HEAD_BYTES = 1024 * 1024;
 
-/**
- * The branch a Workflow run's agent was started for, or `null`.
- *
- * The harness opens the agent's transcript with its relay of the user request
- * that started the run, then the task the script computed for this agent. Each
- * is a user record whose first line is the harness's own header, and every line
- * the harness relays below it is indented by two spaces. The marker is read
- * from the task alone, inside the usual window, and nowhere else:
- *
- * - the relay is the same text for every agent of a run that may drive several
- *   branches, and it quotes whatever the user pasted;
- * - text the harness or a hook adds is not the task;
- * - anything after the agent's first reply — tool results, later prompts — is
- *   text nobody here wrote.
- *
- * The header is safe to key on because the harness indents what it relays, so
- * relayed text cannot begin a record with it. A harness that renamed it would
- * stop attribution, and `unattributedSubagentFiles` would count every such agent.
- */
 function workflowTaskBranch(file: string): string | null {
   const head = readHead(file, WORKFLOW_HEAD_BYTES);
   if (head === null) return null;
 
   const lines = head.text.split("\n");
-  // A partial read can end mid-record.
   if (!head.whole) lines.pop();
 
   for (const line of lines) {
@@ -1982,23 +1705,10 @@ function readSubagentMeta(file: string): SubagentMeta | null {
   }
 }
 
-/**
- * Where the `tool_use` that spawned this subagent might live: the session
- * transcript first, then every sibling subagent transcript.
- *
- * The siblings are not optional. 79 of this machine's 363 subagent files are
- * `spawnDepth: 2` — dispatched by another subagent — and every one of those
- * parents is a sibling rather than the session file.
- */
 function parentCandidates(subagentFile: string, meta: SubagentMeta | null): string[] {
   const subagentsDir = subagentFile.replace(/\/[^/]+$/, "");
   const session = `${subagentFile.replace(/\/subagents\/[^/]+$/, "")}.jsonl`;
 
-  // The sidecar names the dispatching agent outright on every nested subagent —
-  // 79 of 79 depth-2 sidecars on this machine carry `parentAgentId`, and the
-  // file it names exists in all 79 — so the sibling scan is a fallback, not the
-  // mechanism. Scanning first was O(n²): the largest directory here holds 127
-  // subagent transcripts and every nested child re-read all of them.
   const named = meta?.parentAgentId ? [`${subagentsDir}/agent-${meta.parentAgentId}.jsonl`] : [];
 
   let siblings: string[] = [];
@@ -2014,23 +1724,8 @@ function parentCandidates(subagentFile: string, meta: SubagentMeta | null): stri
   return [...named, session, ...siblings];
 }
 
-/** Branch names captured from the exact commands `new-feat` Step 1 runs:
- * local `git worktree add <dir> -b <branch> …`, or remote
- * `git checkout -B <branch>`.
- *
- * Matches only that argument order and spelling — not git's other documented
- * order (`worktree add -b <branch> <dir>`) and not `git switch -c` — because
- * that is what the two skills actually run; this is a signal reader for a
- * known shape, not a general git-command parser. Read only through
- * `matchAll` (never `.exec`/`.test`), so the module-level `g` flag's
- * `lastIndex` is never left stateful for a later call: `matchAll` iterates a
- * copy of the regex. */
 const BRANCH_CUT_COMMAND = /(?:worktree\s+add\s+\S+\s+-b|checkout\s+-B)\s+(\S+)/g;
 
-/** A captured branch name worth keeping: passes the same plausibility check
- * `markerBranch` applies to the `TASK-BRANCH:` marker, and is not `main` or
- * `HEAD` — `git checkout -B main` should never count as "cutting a task
- * branch". */
 function plausibleCutBranch(candidate: string): boolean {
   return (
     candidate !== "main" &&
@@ -2040,32 +1735,17 @@ function plausibleCutBranch(candidate: string): boolean {
   );
 }
 
-/** One transcript file's `tool_use` blocks, scanned once: every dispatch
- * prompt by `tool_use` id, every branch name a `Bash` block's command cut via
- * {@link BRANCH_CUT_COMMAND}, and the branch of every worktree the session
- * made with the `EnterWorktree` tool. */
 interface FileScan {
   prompts: Map<string, string>;
   cutBranches: Set<string>;
   enteredBranches: Set<string>;
 }
 
-/** The record Claude Code writes when a session enters a worktree. It is
- * written only when the move succeeds, and it names the branch git gave the
- * worktree. `enteredExisting` is `true` when the session stepped into a
- * worktree that was already there; a worktree the session made has no such
- * field and names the commit it was made from. */
 interface WorktreeStateRecord {
   type?: string;
   worktreeSession?: { worktreeBranch?: unknown; enteredExisting?: unknown } | null;
 }
 
-/**
- * A branch name taken from a `worktree-state` record. Git wrote it, not an
- * agent, so it is held to git's rules rather than {@link PLAUSIBLE_REF}'s
- * narrower ones: `EnterWorktree` turns a worktree name `feat/x` into the branch
- * `worktree-feat+x`, and `+` is legal in a ref.
- */
 function plausibleEnteredBranch(candidate: unknown): candidate is string {
   return (
     typeof candidate === "string" &&
@@ -2076,12 +1756,6 @@ function plausibleEnteredBranch(candidate: unknown): candidate is string {
   );
 }
 
-/** Built once per file. A session file is the parent of many subagents — one
- * 9.4 MB file here was read 203 times before this cache, and the largest
- * transcript is 72 MB — so a per-call read was quadratic in subagents per
- * session, and the `split("\n")` array was re-allocated on each one.
- * `resolveSessionBranch` shares this same scan rather than reading the file
- * a second time for its own pass over the same `tool_use` blocks. */
 const fileScans = new Map<string, FileScan>();
 
 function scanFile(file: string): FileScan {
@@ -2099,8 +1773,6 @@ function scanFile(file: string): FileScan {
   }
 
   for (const line of text.split("\n")) {
-    // Most lines carry no dispatch, no shell command and no worktree move, and
-    // these files reach tens of megabytes, so reject before the parse.
     const toolUse = line.includes('"tool_use"');
     if (!toolUse && !line.includes('"worktree-state"')) continue;
 
@@ -2112,9 +1784,6 @@ function scanFile(file: string): FileScan {
     }
 
     if (record.type === "worktree-state") {
-      // Only a worktree this session made. One it stepped into was cut for
-      // other work, and what the session did before the move — a review, a
-      // triage, another task — has nothing to do with that branch.
       if (record.worktreeSession?.enteredExisting === true) continue;
       const entered = record.worktreeSession?.worktreeBranch;
       if (plausibleEnteredBranch(entered)) scan.enteredBranches.add(entered);
@@ -2125,8 +1794,6 @@ function scanFile(file: string): FileScan {
     if (!Array.isArray(content)) continue;
 
     for (const block of content) {
-      // `content` holds plain strings as well as blocks, so narrow before
-      // reading a field — the same guard `toolUses` uses.
       if (block === null || typeof block !== "object" || block.type !== "tool_use") continue;
 
       if (block.id && typeof block.input?.prompt === "string") {
@@ -2145,7 +1812,6 @@ function scanFile(file: string): FileScan {
   return scan;
 }
 
-/** The `input.prompt` of the `tool_use` block with this id, or `null`. */
 function findDispatchPrompt(file: string, toolUseId: string): string | null {
   return scanFile(file).prompts.get(toolUseId) ?? null;
 }
@@ -2212,8 +1878,6 @@ export function repoProjectPaths(): string[] {
     stdout: "pipe",
   });
   const dir = common.stdout.toString().trim();
-  // A bare repo's common dir IS the root every worktree hangs off, and an
-  // orchestrator session runs there. A normal clone's is `<root>/.git`.
   if (dir) paths.add(dir.replace(/\/\.git$/, ""));
 
   return [...paths].filter(Boolean);
@@ -2251,8 +1915,6 @@ export function defaultSessionsRoots(
   const configured = env.CLAUDE_CONFIG_DIR?.replace(/\/+$/, "");
   if (configured) roots.push(`${configured}/projects`);
 
-  // With no HOME there is no home directory to read. Without this guard the
-  // root would be the literal string "undefined/.claude/projects".
   if (env.HOME) {
     const home = `${env.HOME}/.claude/projects`;
     if (!roots.includes(home)) roots.push(home);
@@ -2261,7 +1923,6 @@ export function defaultSessionsRoots(
   return roots;
 }
 
-/** Every transcript file under one or more `~/.claude/projects`-shaped directories. */
 function transcriptFiles(
   sessionsDir: SessionsRoots,
   repoPaths?: string[],
@@ -2270,23 +1931,14 @@ function transcriptFiles(
   const files: { file: string; isSubagent: boolean; ownedByRepo: boolean }[] = [];
 
   for (const root of [sessionsDir].flat()) {
-    // A root that does not exist holds no transcripts. Scanning it would throw.
     if (!existsSync(root)) continue;
 
     const patterns: [string, boolean][] = [
       ["*/*.jsonl", false],
       ["*/*/subagents/*.jsonl", true],
-      // Agents a Workflow run starts write one level deeper, under
-      // `subagents/workflows/<run-id>/`. They are subagent spend all the same.
-      // The run's `journal.jsonl` beside them is its log, not a transcript: it
-      // holds no spend and no branch, and counted it would only add a file to
-      // the unattributed warning.
       ["*/*/subagents/workflows/*/agent-*.jsonl", true],
     ];
 
-    // Globbed in-process rather than through `sh -c`: the root comes from an
-    // environment variable, and a path with a space or a metacharacter in it
-    // would otherwise split the pattern and drop transcripts without a word.
     for (const [pattern, isSubagent] of patterns) {
       const matches = [
         ...new Bun.Glob(pattern).scanSync({ cwd: root, absolute: true, followSymlinks: true }),
@@ -2301,8 +1953,6 @@ function transcriptFiles(
   return files;
 }
 
-/** The first line of a file, without reading the rest of it. The 366 subagent
- * transcripts here total 200 MB and only their first line is wanted. */
 function firstLine(file: string): string | null {
   const head = readHead(file, 64 * 1024);
   if (head === null) return null;
@@ -2312,7 +1962,6 @@ function firstLine(file: string): string | null {
   return newline === -1 ? head.text : head.text.slice(0, newline);
 }
 
-/** A file's first `bytes` bytes as text, and whether they are all of it. */
 function readHead(file: string, bytes: number): { text: string; whole: boolean } | null {
   let fd: number | null = null;
   try {
@@ -2328,8 +1977,6 @@ function readHead(file: string, bytes: number): { text: string; whole: boolean }
   }
 }
 
-/** Whether a transcript's project directory belongs to this repository. With
- * no prefixes given, nothing is scoped and every file counts as owned. */
 function ownedByRepo(root: string, file: string, prefixes: string[] | undefined): boolean {
   if (!prefixes || prefixes.length === 0) return true;
 
@@ -2338,52 +1985,14 @@ function ownedByRepo(root: string, file: string, prefixes: string[] | undefined)
   return prefixes.some((prefix) => project === prefix || project.startsWith(`${prefix}-`));
 }
 
-/**
- * The record's own uuid, which is what a cross-file duplicate repeats.
- *
- * This keys the *record* dedupe, and it deliberately does not fall back to
- * `requestId`. One API response reaches the transcript as several records — a
- * thinking block, a text block, one per `tool_use` — all sharing a
- * `requestId`, so keying on that kept the first block of every response and
- * threw the rest away. On one branch here that dropped 167 of 973 records,
- * including all three `Agent` dispatches and 101 of 161 `Bash` calls, and the
- * card then stated the session used no subagents.
- *
- * The two phenomena separate cleanly: duplicate records repeat a `uuid`,
- * duplicate *usage* repeats a `requestId`. So records dedupe here and usage
- * deduped where it is read — `firstOfResponse`, in the two aggregators.
- *
- * A record with no uuid is always kept: dropping it would be worse than
- * counting it twice, and the usage guard stops the one cost that would follow.
- */
 function dedupeKey(record: SessionRecord): string | null {
   return record.uuid ?? null;
 }
 
-/**
- * Whether a record's own `gitBranch` is too weak to trust on its own —
- * absent, `"main"`, or the bare-repo root's `"HEAD"` — and so eligible for a
- * file's `resolveSessionBranch` fallback to fill in.
- *
- * Both readers below apply this exact same test before falling back, on
- * purpose: two readers with different rules produced a backfilled card and a
- * live card that disagreed about the same branch once already (see
- * `recordsByBranch`'s doc comment), and this is the same trap in miniature —
- * `recordsByBranch`'s cheap pre-parse reject on `'"gitBranch"'` would
- * otherwise drop a record with no `gitBranch` key at all before the fallback
- * ever saw it, while `readRecordsForBranch` would keep it.
- */
 function isAmbiguousBranch(branch: string | undefined): boolean {
   return !branch || branch === "main" || branch === "HEAD";
 }
 
-/**
- * Whether a file's session fallback may claim this record: its branch is too
- * weak to trust, and it belongs to a session. Claude Code also writes
- * bookkeeping into a session file — file-history records among them — with a
- * timestamp but no session id; claimed, each would count as a session of its
- * own on the card.
- */
 function fallbackClaims(record: SessionRecord): boolean {
   return isAmbiguousBranch(record.gitBranch) && typeof record.sessionId === "string";
 }
@@ -2450,11 +2059,6 @@ export function recordsByBranch(
     }
 
     for (const line of text.split("\n")) {
-      // Disabled whenever this file has a session-branch fallback: a record
-      // with no `gitBranch` key at all is still `isAmbiguousBranch` and still
-      // eligible for it, so this reject must never remove that record before
-      // the fallback below gets to see it — the same requirement
-      // `readRecordsForBranch` applies to its own pre-parse reject.
       if (resolved === null && sessionBranch === null && !line.includes('"gitBranch"')) continue;
 
       let record: SessionRecord;
@@ -2466,8 +2070,6 @@ export function recordsByBranch(
 
       const branch =
         resolved ?? (sessionBranch && fallbackClaims(record) ? sessionBranch : record.gitBranch);
-      // `main` and the bare-repo `HEAD` are not task branches, and `card`
-      // refuses both.
       if (!branch || branch === "main" || branch === "HEAD") continue;
 
       const key = dedupeKey(record);
@@ -2503,19 +2105,9 @@ export function readRecordsForBranch(
   const seen = new Set<string>();
 
   for (const { file, isSubagent, ownedByRepo } of transcriptFiles(sessionsDir, options.repoPaths)) {
-    // One resolve per file, before any line is read. When it answers, it
-    // answers for every record in the file — and it also decides whether the
-    // per-line reject below can be used at all.
-    // A marker admits a file only from a project directory this repository
-    // owns; see `ReadOptions.repoPaths`.
     const resolved = isSubagent && ownedByRepo ? resolveDispatchBranch(file) : null;
     if (resolved !== null && resolved !== branch) continue;
 
-    // A main-thread file's own fallback, from the single branch it cut for
-    // itself (`resolveSessionBranch`). Unlike `resolved` above, a mismatch
-    // here does not skip the whole file: it only ever adds records whose own
-    // `gitBranch` is too weak to trust (`isAmbiguousBranch`), never removes
-    // one that already carries a real, different branch.
     const sessionBranch = !isSubagent && ownedByRepo ? resolveSessionBranch(file) : null;
     const sessionFallbackApplies = sessionBranch === branch;
 
@@ -2527,12 +2119,6 @@ export function readRecordsForBranch(
     }
 
     for (const line of text.split("\n")) {
-      // These files run to tens of megabytes and most lines belong to other
-      // branches, so reject before the parse. It cannot be used on a resolved
-      // file, or when the session fallback could apply: both admit records
-      // whose raw line never mentions `branch` at all — a resolved file's
-      // lines are stamped with the parent's branch, and a session-fallback
-      // record is stamped `main`/`HEAD`.
       if (resolved === null && !sessionFallbackApplies && !line.includes(branch)) continue;
 
       let record: SessionRecord;
@@ -2561,11 +2147,6 @@ export function readRecordsForBranch(
   return records;
 }
 
-/** Memoised because the unattended fallback pays for every spawn it makes and
- * nothing here re-runs git for a changed working tree inside one invocation: a
- * `git rev-parse` costs about 8 ms, and the fallback made two of them before
- * reaching a guard that costs one file read. Keyed on the whole argument list,
- * so no two different questions share an answer. */
 const gitAnswers = new Map<string, string>();
 
 function git(args: string[]): string {
@@ -2580,14 +2161,6 @@ function git(args: string[]): string {
   return out;
 }
 
-/**
- * A git call's exit code and stdout, run at the repository root.
- *
- * Separate from `git()` because the questions here are answered by the exit
- * code — `cat-file -e` prints nothing either way — and `git()` maps every
- * failure to "" and memoises it. `-C <root>` because `retro` runs this script
- * from `tools/pr-metrics`, where a pathspec would resolve inside the package.
- */
 interface GitAnswer {
   ok: boolean;
   out: string;
@@ -2624,11 +2197,8 @@ export function summariseReviews(
     try {
       const text = fs.readFileSync(file, "utf8");
       reports.push({ text, written: Math.floor(fs.statSync(file).mtimeMs / 1000) });
-    } catch {
-      // Absent: that review did not run, or its worktree has gone.
-    }
+    } catch {}
   }
-  // No report, no git: the common case on a branch nobody has reviewed yet.
   if (reports.length === 0) return null;
 
   const commits = gitStatus(root, ["log", "--first-parent", "--format=%H %at %ct", `${base}..HEAD`])
@@ -2655,10 +2225,6 @@ export function summariseReviews(
   for (const { text, written } of reports) {
     const baseline = commits.find((commit) => commit.at <= written);
     if (baseline === undefined) continue;
-    // The newest commit, written before the review but committed after it:
-    // the reviewed commit was amended or squashed, and any fix went into it.
-    // Nothing after it is left to diff, so the report cannot be read — a zero
-    // here would claim the fixes did not happen.
     if (baseline === commits[0] && baseline.ct > written) continue;
 
     summary.reports += 1;
@@ -2685,7 +2251,6 @@ export function summariseReviews(
       baseline.sha,
       located.flatMap((location) => (location ? [location.path] : [])),
     );
-    // Only a tests finding whose window did not change can count by its test.
     const tested = testedPaths(
       root,
       baseline.sha,
@@ -2723,10 +2288,6 @@ export function summariseReviews(
   return summary.reports > 0 ? summary : null;
 }
 
-/** Each path's blob at `sha`, from one `cat-file --batch`. A path absent there
- * or naming no blob has no entry, and neither does one holding a newline (the
- * input is one path per line) or starting `../`: git reads that against the
- * working directory, and one that leaves the repository ends the whole batch. */
 function blobsAt(root: string, sha: string, paths: string[]): Map<string, Uint8Array> {
   const unique = [...new Set(paths)].filter(
     (path) => !path.includes("\n") && path !== ".." && !path.startsWith("../"),
@@ -2741,9 +2302,6 @@ function blobsAt(root: string, sha: string, paths: string[]): Map<string, Uint8A
   });
   if (!result.success) return blobs;
 
-  // Each answer is `<oid> <type> <size>\n<size bytes>\n`, or `<input> missing\n`
-  // with no body. A path can hold spaces, so a missing answer is told by its
-  // ending, not by how many words it has.
   const out = result.stdout;
   let at = 0;
   for (const path of unique) {
@@ -2765,7 +2323,6 @@ function blobsAt(root: string, sha: string, paths: string[]): Map<string, Uint8A
   return blobs;
 }
 
-/** Each path's line count at `sha`; a path absent there has no entry. */
 function lineCounts(root: string, sha: string, paths: string[]): Map<string, number> {
   const counts = new Map<string, number>();
 
@@ -2779,34 +2336,17 @@ function lineCounts(root: string, sha: string, paths: string[]): Map<string, num
   return counts;
 }
 
-/**
- * A relative specifier in a form that loads a module: `from`, a bare or
- * dynamic `import`, `require`, `importActual`, a mock (`vi.mock`, `doMock`,
- * `mock.module`) or `new URL(…, import.meta.url)`. A path in a plain string is
- * not one. The whitespace after the keyword and the whitespace inside the
- * optional `(` are separate runs, so a keyword followed by whitespace and no
- * quote fails in time linear in the run, not quadratic.
- */
 const MODULE_REFERENCE =
   /(?:\bfrom|\bimport|\brequire|\bimportActual|[mM]ock|\bmodule|\bURL)\s*(?:\(\s*)?["'](\.{1,2}\/[^"'\n]*)["']/g;
 
 const CODE_EXTENSION = /\.[cm]?[jt]sx?$/;
 
-/** What a path is imported as: no trailing `/`, no code extension, and a
- * directory's `index` named by the directory. */
 function moduleId(path: string): string {
   const bare = path.replace(/\/+$/, "").replace(CODE_EXTENSION, "");
 
   return bare.endsWith("/index") ? bare.slice(0, -"/index".length) : bare;
 }
 
-/**
- * Each path's package: the deepest directory above it that holds a
- * `package.json` or a `tests/` directory at HEAD, or the repository root (`""`)
- * where none does. A `tests/` directory counts because `scripts/` keeps its
- * tests there with no `package.json`; HEAD, because the fix for an untested
- * file can be the commit that creates `tests/`.
- */
 function packageRoots(root: string, paths: string[]): Map<string, string> {
   const ancestors = (path: string): string[] => {
     const parts = path.split("/").slice(0, -1);
@@ -2824,7 +2364,6 @@ function packageRoots(root: string, paths: string[]): Map<string, string> {
       stdout: "pipe",
       stderr: "pipe",
     });
-    // One line per input, in order: `<oid> <type> <size>`, or `<input> missing`.
     const answers = result.success ? result.stdout.toString().split("\n") : [];
     markers.forEach((marker, i) => {
       if (answers[i] !== undefined && !answers[i].endsWith(" missing") && answers[i] !== "") {
@@ -2838,12 +2377,6 @@ function packageRoots(root: string, paths: string[]): Map<string, string> {
   );
 }
 
-/**
- * The cited paths a test landed for after the review: a commit since `sha`
- * added lines to a file under the same package's `tests/`, and that file, as
- * it stands at HEAD, imports the cited path by a relative specifier. An import
- * by package name is not resolved.
- */
 function testedPaths(root: string, sha: string, paths: string[]): Set<string> {
   const tested = new Set<string>();
   if (paths.length === 0) return tested;
@@ -2853,7 +2386,6 @@ function testedPaths(root: string, sha: string, paths: string[]): Set<string> {
     pkg === "" ? "tests/" : `${pkg}/tests/`,
   );
 
-  // `-z` so a path git would quote arrives verbatim: `<added>\t<deleted>\t<path>\0`.
   const numstat = gitStatus(root, [
     "diff",
     "--numstat",
@@ -2873,7 +2405,6 @@ function testedPaths(root: string, sha: string, paths: string[]): Set<string> {
 
   const references = new Set<string>();
   for (const [file, body] of blobsAt(root, "HEAD", grown)) {
-    // The package whose tests/ holds the file; the deepest one when nested.
     const owner = testDirs.reduce<string | undefined>(
       (best, dir) =>
         file.startsWith(dir) && (best === undefined || dir.length > best.length) ? dir : best,
@@ -2897,7 +2428,6 @@ function testedPaths(root: string, sha: string, paths: string[]): Set<string> {
   return tested;
 }
 
-/** Old-side changed ranges per path between `sha` and HEAD, from one diff. */
 function changedRangesByPath(
   root: string,
   sha: string,
@@ -2917,8 +2447,6 @@ function changedRangesByPath(
     ...unique.map((path) => `:(top)${path}`),
   ]);
 
-  // Every path here existed at `sha`, so each file's section names it on its
-  // `--- a/` line, deleted files included.
   for (const section of diff.out.split(/^diff --git /m)) {
     const old = /^--- a\/(.+)$/m.exec(section);
     if (old) ranges.set(old[1], changedRanges(section));
@@ -2927,9 +2455,6 @@ function changedRangesByPath(
   return ranges;
 }
 
-/** One `gh` invocation's stdout, or `null` where `gh` is missing, unauthenticated
- * or simply had nothing to say. Never throws: every caller here is a best-effort
- * lookup on a path that must still produce a card without it. */
 function gh(args: string[]): string | null {
   try {
     const result = Bun.spawnSync(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -2942,10 +2467,6 @@ function gh(args: string[]): string | null {
   }
 }
 
-/** One `gh` invocation's stdout whatever its exit status, or `null` where `gh`
- * could not run or printed nothing. For `gh api graphql`, which exits non-zero
- * when any one alias in a document does not resolve and still prints the
- * `data` it found for the rest. */
 function ghOutput(args: string[]): string | null {
   try {
     const result = Bun.spawnSync(["gh", ...args], { stdout: "pipe", stderr: "pipe" });
@@ -2957,8 +2478,6 @@ function ghOutput(args: string[]): string | null {
   }
 }
 
-/** A pull request's state and merge time from `gh`, or both `null` where the
- * call fails or answers with something else. */
 function mergeState(number: number): Pick<BranchPull, "mergedAt" | "state"> {
   const raw = gh(["pr", "view", String(number), "--json", "state,mergedAt"]);
   if (raw === null) return { mergedAt: null, state: null };
@@ -2978,7 +2497,6 @@ function mergeState(number: number): Pick<BranchPull, "mergedAt" | "state"> {
   }
 }
 
-/** A repository's `nameWithOwner`, the only shape trusted from `gh` or a flag. */
 const NAME_WITH_OWNER = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 /**
@@ -3015,8 +2533,6 @@ export function sameRepository(ref: IssueReference, repo: string): boolean {
   );
 }
 
-/** What `--resolve-issue` recovers: the pull request for a branch, the issue
- * the branch was cut for, and the declared complexity of what it closes. */
 interface ResolvedIdentity {
   prNumber: number | null;
   issueNumber: number | null;
@@ -3026,9 +2542,6 @@ interface ResolvedIdentity {
   issues: number;
 }
 
-/** One issue's label names, or `null` when the call did not land. JSON rather
- * than a joined string, so an issue with no labels reads as an empty list and
- * not as a failed call. */
 function fetchIssueLabels(issue: number, repo: string): string[] | null {
   const raw = gh(["issue", "view", String(issue), "--repo", repo, "--json", "labels"]);
   if (raw === null) return null;
@@ -3043,17 +2556,12 @@ function fetchIssueLabels(issue: number, repo: string): string[] | null {
   }
 }
 
-/** The most tracker issues one run asks about. A pull-request body decides
- * the list, and the `SessionEnd` hook that runs this has 60 seconds; past this
- * many, nothing is asked and the rating is `not-fetched`. */
 const TRACKER_QUERY_CAP = 50;
 
-/** One issue in the tracker call's answer, under its `i<number>` alias. */
 interface TrackerIssueNode {
   labels?: { nodes?: { name?: unknown }[] };
 }
 
-/** The largest number GraphQL's `Int` holds. */
 const GRAPHQL_INT_MAX = 2 ** 31 - 1;
 
 /**
@@ -3094,12 +2602,6 @@ export function trackerLabelsFromAnswer(
   return read;
 }
 
-/**
- * The rating labels of the given issues in {@link TRACKER_REPO}, in one call.
- * Only the tracker's issues are asked about; any other repository's, and every
- * one of them when there are more than {@link TRACKER_QUERY_CAP} or one number
- * is not a GraphQL `Int`, are left out, which reads as `not-fetched`.
- */
 function fetchTrackerLabels(issues: ForeignIssue[]): Map<string, string[]> {
   const wanted = issues.filter((issue) => issue.repo.toLowerCase() === TRACKER_REPO);
   const askable =
@@ -3127,35 +2629,6 @@ function fetchTrackerLabels(issues: ForeignIssue[]): Map<string, string[]> {
   );
 }
 
-/**
- * Recover a branch's pull request, issue and rating from `gh`, for a run that
- * was given none of them.
- *
- * The `SessionEnd` fallback in `.claude/settings.json` has no way to know them:
- * it fires as a session closes, often before a pull request exists at all, and
- * then records nothing. With no pull request this finds nothing, so `retro`,
- * which writes the card before the branch's first push, passes `--issue` and
- * `--issue-labels` itself, and runs this only on a pull request already open.
- *
- * The rules are `wiki/conventions/session-metrics.md` §Which issue a card
- * names: {@link selectIssues} names the issue, {@link issuesToRate} says which
- * issues the rating sums and {@link decideComplexity} sums them. **A card's
- * `issue.labels` are read only from an issue in this same repository.** Many of
- * this repository's pull requests close a finding in the private
- * {@link TRACKER_REPO}, whose `severity:`/`area:` labels must never reach a
- * card committed to a public one. A pull request that links no issue here is
- * rated from the tracker issues it closes, and from those only their
- * `complexity:` pair is kept ({@link ratingLabels}); a token that cannot read
- * the tracker leaves the rating `not-fetched`. `backfill.ts` draws the same
- * outcomes from the same functions.
- *
- * `explicitIssue` is `--issue`: it names the issue and nothing else, so the
- * rating is still the sum of what the pull request closes. The card is public,
- * so it is refused when it is the number of another repository's issue the
- * pull request links and no issue of this repository's with that number is
- * linked too: the card then names no issue. With no pull request there is
- * nothing to check it against, and it stands as given.
- */
 function resolveIdentity(branch: string, explicitIssue: number | null): ResolvedIdentity {
   const miss: ResolvedIdentity = {
     prNumber: null,
@@ -3193,14 +2666,9 @@ function resolveIdentity(branch: string, explicitIssue: number | null): Resolved
     return miss;
   }
 
-  // `--head` matches the branch name in every fork too. The card describes the
-  // newest pull request whose branch lives in this repository, and only its
-  // body says which tracker issues are asked about.
   const pull = pulls.find((candidate) => candidate.isCrossRepository !== true);
   if (pull === undefined) return miss;
 
-  // NEW-FEAT.md is this checkout's scratch file, so it speaks for the branch
-  // only when this checkout has that branch out.
   const onBranch = git(["rev-parse", "--abbrev-ref", "HEAD"]) === branch;
   const plan = onBranch ? readTextFile(`${repoRoot()}/NEW-FEAT.md`) : null;
 
@@ -3266,7 +2734,6 @@ function resolveIdentity(branch: string, explicitIssue: number | null): Resolved
   };
 }
 
-/** A file's text, or `null` when it cannot be read. */
 function readTextFile(path: string): string | null {
   try {
     return readFileSync(path, "utf8") as string;
@@ -3283,8 +2750,6 @@ function readTextFile(path: string): string | null {
  */
 export function parentBranch(branch: string): string | null {
   const parent = git(["config", "--get", `branch.${branch}.gh-merge-base`]);
-  // A branch name cannot start with `-`. Passed to `git diff`, such a value
-  // would be read as an option, so it is refused rather than used.
   if (!parent || parent.startsWith("-")) return null;
 
   return git(["rev-parse", "--verify", "--quiet", `origin/${parent}`])
@@ -3292,14 +2757,6 @@ export function parentBranch(branch: string): string | null {
     : parent;
 }
 
-/**
- * A pull-request body with the parts GitHub reads no closing keyword in taken
- * out: fenced code blocks, inline code spans, HTML comments and table rows.
- *
- * Every step is a forward scan with `indexOf`, never a backtracking pattern, so
- * a body of unclosed `<!--` or lone backticks costs time in proportion to its
- * length. An unclosed comment runs to the end of the body, as it does in HTML.
- */
 function proseOnly(body: string): string {
   let uncommented = "";
   for (let at = 0; ;) {
@@ -3336,10 +2793,6 @@ function proseOnly(body: string): string {
   return kept.join("\n");
 }
 
-/** One line with its inline code spans removed. A run of backticks opens a span
- * that the next run of the same length closes; a run with no partner is
- * literal text. A length searched for and not found is not searched for again,
- * which keeps a line of lone backticks linear. */
 function withoutCodeSpans(line: string): string {
   if (!line.includes("`")) return line;
 
@@ -3371,14 +2824,12 @@ function withoutCodeSpans(line: string): string {
   return out;
 }
 
-/** Where the next run of exactly `length` backticks starts, from `from`. */
 function findRun(line: string, length: number, from: number): number {
   const ticks = "`".repeat(length);
   for (let at = line.indexOf(ticks, from); at !== -1; at = line.indexOf(ticks, at + 1)) {
     const before = at > 0 && line[at - 1] === "`";
     const after = line[at + length] === "`";
     if (!before && !after) return at;
-    // Skip the whole longer run rather than every offset inside it.
     let end = at;
     while (line[end] === "`") end += 1;
     at = end - 1;
@@ -3409,8 +2860,6 @@ export interface BodyIssueLinks {
 }
 
 export function bodyIssueLinks(body: string, repo: string | null = null): BodyIssueLinks {
-  // The alternatives have no overlapping quantifiers, so a long run of spaces
-  // after a keyword cannot backtrack quadratically on a crafted pull-request body.
   const matches = proseOnly(body).matchAll(
     /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?|part\s+of)(?::\s*|\s+)([A-Za-z0-9-]+\/[A-Za-z0-9._-]+)?#(\d+)\b/gi,
   );
@@ -3641,7 +3090,6 @@ export function decideComplexity(
   return unknown("none");
 }
 
-/** The longest stretch of `NEW-FEAT.md` read for its header lines. */
 const NEW_FEAT_HEADER_LINES = 30;
 
 /**
@@ -3673,8 +3121,6 @@ export function newFeatIssue(text: string, branch: string, repo: string | null):
   const labelled = header.find((line) => /^\s*(?:[-*]\s+|\|\s*)?\**Issues?\**\s*[:|]/i.test(line));
   if (labelled === undefined) return null;
 
-  // A Markdown link's target decides which repository it names, whatever its
-  // text says: `[#712](…/osn-tracker/issues/712)` is the tracker's issue.
   const value = labelled
     .replace(/^\s*(?:[-*]\s+|\|\s*)?\**Issues?\**\s*[:|]/i, "")
     .replaceAll(/\[[^\]\n]*\]\(([^)\s]*)\)/g, " $1 ");
@@ -3712,39 +3158,12 @@ if (import.meta.main) {
     process.exit(1);
   }
 
-  // `--if-absent` exists for one caller: the unattended `SessionEnd` fallback in
-  // `.claude/settings.json`. That run carries no `--pr`, `--issue` or
-  // `--issue-labels`, so the card it builds is identity-less — and writing it
-  // over the one `retro` committed would strip the pull request, the issue and
-  // the `complexity.declared` every session-metrics query divides spend by,
-  // silently, into a working tree nobody is watching at session end. So the
-  // fallback writes a card for a branch that has none and never touches one
-  // that exists. `retro` owns the identity-bearing write and always overwrites.
   const outDir = flag("out-dir") ?? defaultMetricsDir();
   const slugPath = `${outDir}/${branchSlug(branch)}.json`;
 
-  // One read serves the `--if-absent` check. `branchSlug` turns `/` and
-  // anything else outside `[A-Za-z0-9._-]` into `-`, so `feat/a-b` and
-  // `feat-a-b` land on one file, and `.claude/metrics/` is tracked, so every
-  // worktree already holds every merged branch's card. `ownCard` is the card
-  // only when it is this branch's: without that, `--if-absent` would read a
-  // colliding neighbour as this branch's card and leave that other branch's
-  // spend and `tool_calls` standing as this one's public record — silently,
-  // since the hook discards its output. On a reused branch name the earlier
-  // pull request's card is this branch's too, so the fallback leaves it alone
-  // and `retro` writes the later one.
   const slugCard = readCardFile(slugPath);
   const ownCard = slugCard !== null && slugCard.pr.branch === branch ? slugCard : null;
 
-  // Checked here rather than beside the write below so the fallback costs one
-  // read and not a transcript scan — `SessionEnd` hooks run on a timeout.
-  // `--format markdown` writes nothing at all, so it is never what is skipped.
-  //
-  // What counts as present is a card that parses, not a file that exists. The
-  // un-flagged path below rewrites an unreadable card rather than preserving
-  // it, and this has to agree: a hook killed at its timeout mid-write leaves a
-  // truncated file, and a guard keyed on existence alone would then protect
-  // that forever, with nothing but a human running `retro` to repair it.
   const skipExisting =
     Bun.argv.includes("--if-absent") && flag("format") !== "markdown" && ownCard !== null;
 
@@ -3755,20 +3174,9 @@ if (import.meta.main) {
 
   const issueLabels = (flag("issue-labels") ?? "").split(",").filter(Boolean);
 
-  // The labels are the normal source — `retro` passes whatever the issue
-  // carries and the rating comes along with them, so nobody has to retype a
-  // number the issue already holds. `--complexity` stays as an override for a
-  // branch with no issue, and it is recorded as `manual` so a hand-typed
-  // rating never sits in a query beside one an owner confirmed on an issue.
   const fromLabels = declaredFromLabels(issueLabels);
   const override = flag("complexity");
 
-  // `--resolve-issue` is the unattended fallback's other half. Explicit flags
-  // always win: a caller that named the pull request, the issue or the labels
-  // knows more than `gh` does, and only the gaps it left are filled in.
-  // `--issue` names the issue and nothing else, so the lookup still runs for
-  // the pull request and the sum of what it closes; `--issue-labels` supplies
-  // the rating itself and turns the lookup off.
   const explicitIssue = flag("issue") ? Number.parseInt(flag("issue") as string, 10) : null;
   const resolved =
     Bun.argv.includes("--resolve-issue") && issueLabels.length === 0
@@ -3779,10 +3187,6 @@ if (import.meta.main) {
     ? Number.parseInt(flag("pr") as string, 10)
     : (resolved?.prNumber ?? null);
 
-  // A branch name an earlier pull request used: its card keeps `<slug>.json`,
-  // and this one goes to `<slug>-<pr>.json`. A run that names no pull request
-  // cannot name that file, and a slug neighbour's card (another branch name)
-  // is not a reuse; both fall to the refusal below.
   const reused =
     prNumber !== null &&
     ownCard !== null &&
@@ -3792,11 +3196,6 @@ if (import.meta.main) {
   const onDisk = reused ? readCardFile(outPath) : slugCard;
   const existing = onDisk !== null && onDisk.pr.branch === branch ? onDisk : null;
 
-  // Checked before a single transcript is read, since a refused run would
-  // discard the scan, and before the markdown render as well as the write:
-  // `retro` appends that render to the pull-request body, and it is built from
-  // the same transcripts the card would be. Against `onDisk`, not `existing`,
-  // because a slug neighbour's card is another pull request's record too.
   const owner = otherPullRequest(onDisk, prNumber);
 
   if (owner !== null) {
@@ -3815,8 +3214,6 @@ if (import.meta.main) {
     process.exit(1);
   }
 
-  // The other pull requests on this branch name decide which records are this
-  // one's. Only a `--resolve-issue` run asks `gh`, as for the identity above.
   const resolveMerges = Bun.argv.includes("--resolve-issue");
   const others: BranchPull[] = branchCards(outDir, branch)
     .filter(({ card: c }) => typeof c.pr.number === "number" && c.pr.number !== prNumber)
@@ -3888,15 +3285,6 @@ if (import.meta.main) {
   const commits = git(["rev-list", "--count", `${base}..HEAD`]);
   const diff = parseNumstat(numstat, Number.parseInt(commits, 10) || 0);
 
-  // The reports are gitignored scratch, gone once the worktree is, so the
-  // first run that reads them is the record: a later refresh finds none, or a
-  // report rewritten since, and must not replace that record. Only a run that
-  // names its reports explicitly does.
-  //
-  // The `--if-absent` fallback never reads them. It fires when a session ends,
-  // which can fall between the reviews and the commits that fix what they
-  // found; counted then, every finding reads as not acted on, and the rule
-  // above would keep that figure. `retro` runs after the fixes.
   const namedReports = flag("review-reports");
   const root = repoRoot();
   const reportFiles = (namedReports?.split(",").filter(Boolean) ?? DEFAULT_REVIEW_REPORTS).map(
@@ -3929,17 +3317,11 @@ if (import.meta.main) {
     review,
   });
 
-  // `--format markdown` prints the `<details>` block on stdout and writes
-  // nothing, so `retro` can append it to a pull-request body without a
-  // temporary file and without the warnings below landing in the markdown.
   if (flag("format") === "markdown") {
     console.log(renderDetails(card, outPath.slice(outDir.length + 1)));
     process.exit(0);
   }
 
-  // A re-run on the same branch is common — `retro` writes the card, then the
-  // review adds a commit and it is written again. Where nothing but the
-  // timestamp moved, leave the file as it stands.
   if (existing === null || !sameApartFromGeneratedAt(existing, card)) {
     require("node:fs").mkdirSync(outDir, { recursive: true });
     require("node:fs").writeFileSync(outPath, `${JSON.stringify(card, null, 2)}\n`);
@@ -3952,13 +3334,6 @@ if (import.meta.main) {
     console.warn("   The card still carries the diff; spend and interaction are zero.");
   }
 
-  // Checked unconditionally, not only when `records.length === 0`:
-  // `resolveSessionBranch` now gives a `main/` session that cut exactly one
-  // branch some records of its own (its main-thread spend), so this file no
-  // longer implies the marker warning would never fire. A `stress-plan` or
-  // `prep-pr` dispatch that still forgets `TASK-BRANCH:` must keep warning
-  // regardless of whether the rest of the session's spend made it onto the
-  // card.
   const unattributed = unattributedSubagentFiles(sessionsDir, { repoPaths: repoProjectPaths() });
   if (unattributed > 0) {
     console.warn(

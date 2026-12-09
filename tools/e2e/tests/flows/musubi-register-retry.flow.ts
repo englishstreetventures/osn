@@ -1,22 +1,3 @@
-/**
- * Musubi: a sign-up whose first link the mail provider refuses, then declined,
- * then started again.
- *
- * The person is told a link was sent, as every sign-up is told. A refused send
- * leaves the request live, so "Resend link" sends a new link for the same
- * request. That link opens on another device and offers the numbers, which a
- * dead link would not, and "I didn't ask for this" there is answered
- * "Cancelled": the request ends and no account is made. The tab that began
- * keeps waiting, as it would for an address nobody was mailed, and its
- * "Start again" goes back to the details with the fields kept.
- * osn-api's log says why the first send failed — the status, Resend's error
- * code and what its message meant — and never the address it was for or the
- * key it was sent with.
- *
- * The mail stand-in refuses the first send the way Resend refuses a sender
- * domain it has not verified (`tools/e2e/src/mail.ts`).
- */
-
 import { E2E_RESEND_KEY, ORIGINS, PEOPLE } from "../../src/config";
 import {
   declineLinkOnPage,
@@ -32,7 +13,6 @@ import {
 
 const grace = PEOPLE.musubiRetry;
 
-// Musubi's forms load Turnstile, which the fixtures stand in for.
 test.use({ turnstile: true });
 
 test("musubi-register-retry", async ({ page, browser, flow }) => {
@@ -52,8 +32,6 @@ test("musubi-register-retry", async ({ page, browser, flow }) => {
     await page.getByRole("button", { name: "Send verification link" }).click();
     await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   });
-  // osn-api sends the link after it answers, so the refusal can land just
-  // after the screen moves on.
   await expect.poll(() => refusedMailCount(grace.email), { timeout: 15_000 }).toBe(1);
   flow.check("the stand-in refused the first send", 1, await refusedMailCount(grace.email));
 
@@ -118,15 +96,11 @@ test("musubi-register-retry", async ({ page, browser, flow }) => {
   );
   flow.check("one link reached the inbox, the resent one", 1, (await mailFor(grace.email)).length);
 
-  // A begin from here would be this run's sixth in a minute from one address
-  // (`flows.test.ts`); `musubi-passkey` sends the restart's link.
   await flow.step("register: start again, back to the details", async () => {
     await page.getByRole("button", { name: "Start again" }).click();
     await expect(page.getByLabel("Email")).toHaveValue(grace.email);
   });
 
-  // What was typed survives a reload of the tab; the number never reaches its
-  // storage.
   await flow.step("register: a reload keeps every field typed", async () => {
     await page.reload();
     await page.getByRole("button", { name: "Create account" }).first().click();

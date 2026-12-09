@@ -1,17 +1,3 @@
-// scripts/check-directory-links.ts: no cire site links one of the sites'
-// directory pages (`/privacy`, a page the build writes as
-// `privacy/index.html`) without its trailing slash. Cloudflare's asset server
-// answers the slash-less address with a redirect to the slash form, so such a
-// link costs every click a round trip.
-//
-// One case per way the guard can fail. The strings are the forms today's
-// minified builds use (Solid drops attribute quotes inside its templates,
-// Rolldown turns plain strings into template literals), so a guard that
-// stops reading one of them goes red here.
-//
-// No `bun install`: this only imports `bun:test`, `node:*` and the script
-// under test, like every other file under scripts/.
-
 import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -97,7 +83,6 @@ describe("directoryLinks", () => {
   });
 });
 
-/** Writes `files` (path → content) under a fresh directory and returns it. */
 async function fixture(files: Readonly<Record<string, string>>): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "check-directory-links-"));
   for (const [path, content] of Object.entries(files)) {
@@ -166,8 +151,6 @@ describe("checkDirectoryLinks", () => {
   });
 
   test("a server chunk is read as a script", async () => {
-    // The guest site renders some pages on the Worker, so a link may sit only
-    // in `dist/server/chunks/*.mjs`.
     const root = await fixture({
       "index.html": PRIVACY_PAGE,
       "privacy/index.html": PRIVACY_PAGE,
@@ -211,8 +194,6 @@ describe("checkDirectoryLinks", () => {
   });
 
   test("a site served from the server at its root, with directory pages below, passes", async () => {
-    // The guest site's shape: `/` is rendered by the Worker, so `dist/client`
-    // holds `privacy/index.html` and `terms/index.html` but no root page.
     const root = await fixture({
       "privacy/index.html": `<a href="/privacy/">Privacy</a> <a href="/terms/">Terms</a>`,
       "terms/index.html": `<a href="/privacy/">Privacy</a>`,
@@ -229,8 +210,6 @@ describe("checkDirectoryLinks", () => {
   });
 
   test("a site whose files link no directory page in the slash form is a finding", async () => {
-    // The scan stopped reading this build's links, or the build stopped
-    // linking its own pages. Either way a pass would mean nothing.
     const root = await fixture({
       "index.html": `<a href="https://example.com/">x</a>`,
       "privacy/index.html": "<html></html>",
@@ -246,9 +225,6 @@ describe("checkDirectoryLinks", () => {
 });
 
 describe("CIRE_SITES", () => {
-  // CI runs the guard with no arguments, so this list is all it checks. It is
-  // read against the repository, not a copy of itself: a cire Astro site added,
-  // dropped or switched to server output fails here until the list follows.
   test("names every cire Astro site, with its pages and, for a server site, its chunks", async () => {
     const repo = resolve(import.meta.dir, "../..");
     const expected = [];

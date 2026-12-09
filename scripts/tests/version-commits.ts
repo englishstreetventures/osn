@@ -1,14 +1,3 @@
-// Trimmed copies of the files a real release on main touched, for the tests of
-// how the release planner reads a version commit. The merge is ed7813d0a
-// (`Button` presses in @shared/ui). The Release workflow then pushed two bot
-// commits: 355c9c2e9, which `changeset version` wrote (each package's
-// `version`, a CHANGELOG entry, the consumed changeset deleted), and 9689d29c9,
-// in which the next run's `bun install` rewrote each workspace's `version`
-// line in bun.lock. The lint-warning ceiling line is 43d82674f's, a version
-// commit that also lowered it. Every version line, changelog entry and
-// lockfile entry below is copied from those commits; the files are cut down
-// to the fields around them.
-
 /** Each package's version before the release and after it, from 355c9c2e9. */
 export const BEFORE = { ui: "0.15.3", authUi: "6.0.0", social: "0.23.0", infra: "0.4.0" } as const;
 export const AFTER = { ui: "0.16.0", authUi: "6.0.1", social: "0.23.1", infra: "0.5.0" } as const;

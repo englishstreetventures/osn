@@ -7,16 +7,6 @@ import type {
   StoryModule,
 } from "./types.ts";
 
-/**
- * Every `*.story.tsx` in the monorepo, wherever it lives. Scratch stories and
- * every UI-package component's stories sit in `tools/lab/src/stories`; a story
- * for an app component may sit next to that component and is picked up from
- * here.
- *
- * The globs are literal on purpose — Vite resolves `import.meta.glob` at build
- * time and cannot see through a variable. Adding a workspace root means adding
- * a line.
- */
 const modules = import.meta.glob<StoryModule>([
   "../stories/**/*.story.tsx",
   "../../../../osn/*/src/**/*.story.tsx",
@@ -53,10 +43,6 @@ export function titleFromPath(path: string): string {
     .replace(/^stories\//, "lab/");
 }
 
-/**
- * Bare-component exports are the fast path for a spike; normalising them here
- * means the rest of the lab only ever deals with one shape.
- */
 function toStory(value: StoryExport | StoryMeta | undefined): Story | undefined {
   if (typeof value === "function") return { render: value };
   if (value && "render" in value) return value;
@@ -107,10 +93,6 @@ export async function loadRegistry(): Promise<Registry> {
     }),
   );
 
-  // Two files can claim the same id — same `meta.title`, same export name.
-  // The sidebar keys on id and selection looks up the first match, so the
-  // second row would silently open the first row's story. Disambiguate with
-  // the file path rather than dropping one, since both are real stories.
   const seen = new Map<string, number>();
   for (const entry of entries) {
     const count = seen.get(entry.id) ?? 0;

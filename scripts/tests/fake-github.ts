@@ -1,9 +1,3 @@
-// A fake api.github.com for the release planner's and the dev order check's
-// tests: Deployment records, their statuses, and the runs and jobs the
-// statuses link, served the way the REST API serves them, and the records with
-// their statuses the way the GraphQL deployments query does. Tests call it as
-// an injected `fetch`, or serve it over HTTP to the real script.
-
 import {
   PRODUCTION_STACKS,
   PRODUCTION_SURFACES,
@@ -96,8 +90,6 @@ export function fakeGitHub(
     if (headers.get("authorization") !== `Bearer ${TOKEN}`)
       return json({ message: "Bad credentials" }, 401);
 
-    // The GraphQL deployments query: a page of records with their statuses,
-    // newest first, states in GraphQL's upper case, paged by an opaque cursor.
     if (url.pathname === "/graphql") {
       const text = request === undefined ? String(init?.body ?? "") : await request.text();
       const variables = (
@@ -182,10 +174,6 @@ export function fakeGitHub(
                 ? "success"
                 : "failure"
               : r.conclusion;
-          // A dev stack job's steps hold its deploy step, by the name the
-          // planner reads, among steps that succeed whether it deploys or
-          // not, as a real job's do; GitHub reports a step still running with
-          // no conclusion, as it does the job.
           const devStack = STACKS.find((s) => s.job.name === r.job);
           const around = (name: string) => ({
             name,
@@ -273,10 +261,6 @@ export function fullRun(tier: "production" | "dev", sha: string, run: number): F
       states,
     };
   });
-  // Each stack's own job leaves a record too: in production its production
-  // job's, on dev its dev job's. A production run's number is kept apart from
-  // any dev run's, so a test that gives both the same number still finds the
-  // production run in production-release.yml.
   const stacks = (tier === "production" ? PRODUCTION_STACKS : STACKS).map((s): FixtureRecord => ({
     environment: tier,
     sha,

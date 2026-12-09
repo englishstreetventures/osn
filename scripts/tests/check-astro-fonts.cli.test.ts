@@ -1,14 +1,3 @@
-// S-H1 (see check-release-age-excludes.cli.test.ts for the pattern this
-// mirrors) — the pure-function tests in check-astro-fonts.test.ts import
-// `checkAstroFonts` directly and never exercise the `import.meta.main` CLI
-// block, so they prove nothing about the real binary CI actually runs
-// (`bun run ../../scripts/check-astro-fonts.ts dist` from inside each
-// package's `build` script). `bun test` sets `import.meta.main` to `false`
-// for every file it loads, so that block is dead code as far as the test
-// run above is concerned. These tests run the actual script file as a
-// subprocess against a synthetic `dist/`, the same way each package's
-// `build` script invokes it.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";

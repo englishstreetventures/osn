@@ -1,24 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Write cire's baseline, `cire/db/migrations/0001_initial.sql`, from a replay
- * of the chain it stands for: `cire/db/migrations-archive/long-lived/`, the
- * previous baseline and every migration a squash moved out after it.
- *
- * The chain is replayed into `bun:sqlite` with `PRAGMA foreign_keys = ON`, as
- * D1 enforces them. Each table's, view's, index's and trigger's SQL, as SQLite
- * stored it in `sqlite_master` (never a `sqlite_%` object), becomes one
- * statement: tables, then views, then indexes, then triggers, each kind in
- * creation (`rowid`) order, each statement ended by `;` and separated from the
- * next by `--> statement-breakpoint`. So the baseline keeps the column order
- * and index names a deployed database has, and
- * `cire/api/tests/db/ddl-lockstep.test.ts` holds it to building exactly what
- * the chain builds. The squash method is in `cire/db/README.md`.
- *
- * Usage, from the repository root: `bun run scripts/cire-db-baseline.ts`.
- * Writes the file; reads nothing else.
- *
- * Imports nothing but Node built-ins, `bun:sqlite` and a sibling script.
- */
 
 import { Database } from "bun:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -64,7 +44,6 @@ const HEADER = `-- 0001_initial.sql — the cire D1 BASELINE.
 -- New migrations are timestamped and applied after this file, in name order.
 `;
 
-/** One heading per kind of object, in the order the baseline creates them. */
 const KINDS = [
   { type: "table", heading: "Tables" },
   { type: "view", heading: "Views" },

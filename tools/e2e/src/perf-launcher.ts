@@ -1,39 +1,8 @@
-/**
- * `bun run test:e2e:perf`: how long the Guests views take to draw, timed from
- * a Chrome trace against a production build of the organiser portal — the
- * nightly `E2E perf` workflow's run (`.github/workflows/e2e-perf.yml`), and a
- * local run before and after a change to how the views draw.
- *
- *  1. The suite clock starts at the real now: `E2E_REAL_CLOCK_T0` is set before
- *     `config.ts` first loads, and the run refuses to go on unless the loaded
- *     clock agrees. The flow's page keeps the real clock, since a faked one
- *     changes what is timed, and the servers must agree with it: a session
- *     cookie the API sets on the suite's fixed date has expired by the real one.
- *  2. `launch` boots osn-api (the organiser's sign-in), cire-api and the portal.
- *     The portal is built first (`astro build` into `cire/host/dist-perf`, so a
- *     developer's `dist` is left alone, then the font check every portal build
- *     runs) and served by `astro preview`: a dev server's unbundled modules and
- *     its client would be what the run timed. The build fetches the portal's
- *     fonts from Google Fonts, so it needs the network.
- *  3. Playwright runs `tests/perf/` alone (`playwright.perf.config.ts`), which
- *     writes `e2e-artifacts/perf/timings.json` and the median run's trace of
- *     each step beside it.
- *
- * `PERF_GATE=0` records the timings without failing on them; every other
- * check still fails the run. The nightly job sets it: a shared runner's
- * timings move from night to night.
- *
- * Its imports up front are node built-ins and types alone: anything that
- * reaches `config.ts` would fix the clock before step 1.
- */
-
 import type { LaunchOptions } from "./launcher";
 import type { AppSpec } from "./stack";
 
-/** The apps the flow needs: the organiser's sign-in, cire-api and the portal. */
 const APPS = ["osnApi", "cireApi", "cireHost"] as const;
 
-/** How far the loaded suite clock may sit from the real now. */
 const CLOCK_SLACK_MS = 5_000;
 
 /** Where the portal's production build goes, inside `cire/host`, and the variable that says so. */

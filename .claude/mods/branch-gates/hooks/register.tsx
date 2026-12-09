@@ -19,9 +19,7 @@ import type { ChangesetMemo, IssueRef } from "./measure";
 import { readPr } from "./pr";
 import { git, printable } from "./spawn";
 
-// What the pane draws from, held by the host for the session so a hot reload
-// keeps it. A tag changes whenever its value's fields change: a value stored
-// under another tag reads as absent.
+// WARNING: the host keeps these atoms across a hot reload, so a change to a value's fields needs a new shape tag.
 // oxlint-disable anti-slop/no-shape-in-symbol-names -- `shape` is the engine's own name for an atom's tag
 const repo = atom({ plugin: "branch-gates", key: "repo" } as const, null, {
   shape: "repo-2",
@@ -37,7 +35,6 @@ const pr = atom({ plugin: "branch-gates", key: "pr" } as const, null, {
 });
 // oxlint-enable anti-slop/no-shape-in-symbol-names
 
-// The last refresh's error, null once a refresh succeeds.
 const fault = atom({ plugin: "branch-gates", key: "fault" } as const, null);
 
 const PANE = "branch-gates";
@@ -45,17 +42,11 @@ const TITLE = "Branch gates";
 const DESCRIPTION =
   "Run this checkout's own lint, format and lint-warning scripts (about 30 s) and refresh the branch-gates pane";
 
-// The one repository the mod works in, on github.com: https or ssh, with or
-// without `.git`.
 const OSN_REMOTE =
   /^(https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)englishstreetventures\/osn(\.git)?\/?$/i;
 
-// Tools whose run can change the branch, the plan or the working tree.
 const MUTATING = new Set(["Bash", "Edit", "Write", "NotebookEdit"]);
-// The tools main's guard hook judges, whose refusal text the engine writes.
 const GUARDED = new Set(["Bash", "Write", "Edit", "Agent"]);
-// A Bash command that can change what `gh pr view` answers: a push, `git -C`
-// or `-c` options before it allowed, or any gh command.
 const PR_TRIGGER = /(^|[\s;&|(])(git(\s+-[Cc]\s+\S+)*\s+push|gh)(\s|$)/;
 
 const MEASURE_WINDOW_MS = 2_000;
@@ -100,7 +91,6 @@ const CHECK_GLYPH = {
   "not-run": "○",
 } satisfies Record<CheckVerdict, string>;
 
-// A time as hh:mm:ss on the machine's own clock.
 const clockText = (ms: number) => {
   const at = new Date(ms);
   return [at.getHours(), at.getMinutes(), at.getSeconds()]
@@ -110,8 +100,6 @@ const clockText = (ms: number) => {
 
 const shortHead = (head: string | null) => head?.slice(0, 7) ?? "unknown HEAD";
 
-// The reason the guard hook gave, when this call's result is its refusal: the
-// call's own tool named at the very start of an errored result's text.
 const guardReason = (tool: string, ran: ToolCallResult) => {
   if (!GUARDED.has(tool) || ran.isError !== true || ran.text === undefined) return null;
   const prefix = `PreToolUse:${tool} hook error: agent-guard: `;
@@ -209,8 +197,6 @@ const summaryOf = (run: Checks, root: string) => {
   return `Ran this checkout's own ${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""} scripts at ${shortHead(run.head)}: ${verdicts.join(", ")}.`;
 };
 
-// What one load of the module holds: a hot reload starts it over and keeps
-// what is in `$.state`.
 type Live = {
   complexities: Map<string, string | null>;
   asking: Set<string>;
@@ -237,8 +223,6 @@ const live: Live = {
   isTouchedDuringRun: false,
 };
 
-// The repository the session started in, and whether it is this one: its
-// root from `git rev-parse --show-toplevel` in `cwd`, then that root's origin.
 const decide = async ($: EngineInterface, cwd: string) => {
   const root = await git($, cwd, "rev-parse", "--show-toplevel");
   const url = root === null ? null : await git($, root, "config", "--get", "remote.origin.url");
@@ -250,9 +234,6 @@ const decide = async ($: EngineInterface, cwd: string) => {
   return gate;
 };
 
-// The pinned root while the mod is on, null while it is off. Worked out once:
-// from the session's directory at `session.start`, or from the session's
-// project root when another call comes first, then kept in state.
 const rootOf = async ($: EngineInterface, cwd?: string) => {
   const held = await read($, repo);
   if (held !== null) return held.verdict === "on" ? held.root : null;
@@ -261,8 +242,6 @@ const rootOf = async ($: EngineInterface, cwd?: string) => {
   return gate.verdict === "on" ? gate.root : null;
 };
 
-// The issue's complexity label, asked of gh once per issue per load and
-// drawn into the snapshot already on screen.
 const fillComplexity = async (
   $: EngineInterface,
   root: string,
@@ -298,7 +277,6 @@ const measureOnce = async ($: EngineInterface, root: string) => {
   }
 };
 
-// One measure at a time, each after the one before it.
 const measureNow = ($: EngineInterface, root: string) => {
   live.measuring = live.measuring.then(() => measureOnce($, root));
   return live.measuring;
@@ -311,7 +289,6 @@ const forceMeasure = async ($: EngineInterface, root: string) => {
   return measureNow($, root);
 };
 
-// At most one measure per window; a request inside it runs once at its end.
 const requestMeasure = async ($: EngineInterface, root: string) => {
   const now = await $.clock.now();
   const { measuredAt } = live;
@@ -327,8 +304,6 @@ const requestMeasure = async ($: EngineInterface, root: string) => {
   });
 };
 
-// At most one pull-request read a minute, start and `/gates` excepted; a
-// request inside the window runs once at its end.
 const requestPr = async ($: EngineInterface, root: string, isForced: boolean) => {
   const now = await $.clock.now();
   const { prAt } = live;
@@ -396,7 +371,6 @@ export const register: Register = (on) => {
     return next(e);
   });
 
-  // Outside this repository a project's own `/gates` answers instead.
   on("command.run", { command: "gates" }, async ($, e, next) => {
     const root = await rootOf($);
     if (root === null) return next(e);

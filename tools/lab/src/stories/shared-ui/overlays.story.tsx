@@ -59,7 +59,6 @@ export const DialogStory = () => {
   return <LeaveDialog />;
 };
 
-/** The dialog every Dialog story opens: a title, a sentence and two buttons. */
 function LeaveDialog(props: {
   presentation?: "centred" | "sheet" | "bottom";
   title?: (el: HTMLHeadingElement) => void;
@@ -91,13 +90,6 @@ function LeaveDialog(props: {
   );
 }
 
-/**
- * Lend contract tokens to `<body>` while the story is up, following its
- * controls. The panel portals to `<body>`, so a wrapper's style never reaches
- * it. `initial` is the guaranteed-invalid value, which makes each
- * `var(--ui-x, fallback)` take its fallback: what an app that maps nothing
- * draws, whatever the lab's own stylesheet maps.
- */
 function lend(tokens: () => Record<string, string>) {
   createEffect(() => {
     const lent = Object.entries(tokens());
@@ -108,11 +100,6 @@ function lend(tokens: () => Record<string, string>) {
   });
 }
 
-/**
- * The title's weight, read back from the page once the dialog has opened and
- * again each time `weight` changes. It reads one frame later, because `lend`
- * may set the token after this runs.
- */
 function ReadBack(props: { title: () => HTMLHeadingElement | undefined; weight: () => string }) {
   const [read, setRead] = createSignal("");
   createEffect(() => {
@@ -293,7 +280,6 @@ export const Dropdown = () => {
           Account
         </DropdownMenuTrigger>
         <DropdownMenuContent>
-          {/* Kobalte names a label by its group, and throws on one outside it. */}
           <DropdownMenuGroup>
             <DropdownMenuLabel>Signed in as ada</DropdownMenuLabel>
           </DropdownMenuGroup>
@@ -309,14 +295,6 @@ export const Dropdown = () => {
   );
 };
 
-/**
- * One menu holding every kind of row: a group label, a radio group, a check
- * row, a switch row, a link and a disabled row. Open on load, and not modal,
- * so the panel is there to look at; it still closes on Escape or a click
- * outside, and the trigger opens it again.
- *
- * `variant` is set once, on the panel, and every row inside follows it.
- */
 function EveryRow(props: { variant?: "default" | "accent"; theme?: CireTheme }) {
   const [theme, setTheme] = createSignal("system");
   const [past, setPast] = createSignal(true);
@@ -331,8 +309,6 @@ function EveryRow(props: { variant?: "default" | "accent"; theme?: CireTheme }) 
         <DropdownMenuTrigger as={Button} variant="outline">
           Account
         </DropdownMenuTrigger>
-        {/* The panel portals out of the wrapper above, so it takes the
-            mapping itself. */}
         <DropdownMenuContent variant={props.variant} style={style()} class="w-60">
           <DropdownMenuGroup>
             <DropdownMenuLabel tone="eyebrow">Appearance</DropdownMenuLabel>
@@ -411,8 +387,6 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
     const [read, setRead] = createSignal({ corner: "", row: "", box: "" });
     createEffect(() => {
       const corner = args.corner;
-      // One frame later: `lend` may set the token after this runs, and the
-      // panel mounts in a portal after the story's own tree.
       const frame = requestAnimationFrame(() => {
         const row = document.querySelector("[data-corner-row]");
         const box = boxRow?.querySelector("input + span");
@@ -424,9 +398,6 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
       });
       onCleanup(() => cancelAnimationFrame(frame));
     });
-    // The panel opens below its trigger, so the trigger comes last, with room
-    // under it. Point at a row, or arrow down to it, to see its corner in the
-    // focus fill.
     return (
       <div class="flex min-h-80 flex-col items-start gap-4">
         <div ref={boxRow}>
@@ -570,9 +541,6 @@ export const NativeModal = () => {
         </Button>
       </div>
 
-      {/* The hostile ancestor: transformed, `position: relative`, and at the
-          top of the z-index range. Anything `position: fixed` inside it is
-          trapped; the dialog is not. */}
       <div
         class="border-border relative rounded-lg border border-dashed p-6"
         style={{ transform: "translateZ(0)", "z-index": 2147483647 }}
@@ -598,9 +566,6 @@ export const NativeModal = () => {
         </div>
       </Modal>
 
-      {/* `dismissable={false}`: the backdrop stops closing it, Escape still
-          does. That asymmetry is the platform's, and it is the right one —
-          Escape is a deliberate act, a backdrop click is usually a near-miss. */}
       <Modal
         open={guarded()}
         onClose={() => setGuarded(false)}

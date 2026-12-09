@@ -1,10 +1,3 @@
-// The operator tool's SQL runs here against SQLite built from cire's real
-// migrations, through a runner that stands in for `wrangler d1 execute --json`
-// and returns its shape (one result object per statement, rows in `results`,
-// no `meta.changes`, as a local run gives). So these tests prove the statements
-// against the schema production has — the checks, the guarded UPDATEs with
-// RETURNING — not just the strings.
-
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -24,7 +17,6 @@ import { listMigrations, migrationStatements } from "../migration-files";
 
 const ROOT = join(import.meta.dir, "..", "..");
 
-/** A schema as production has it: every migration in `dir`, in wrangler's order. */
 function migratedDb(dir: string): Database {
   const db = new Database(":memory:");
   for (const file of listMigrations(dir)) {
@@ -38,7 +30,6 @@ function migratedDb(dir: string): Database {
 function setup() {
   const db = migratedDb(join(ROOT, "cire", "db", "migrations"));
   const osn = migratedDb(join(ROOT, "osn", "db", "drizzle"));
-  // Only the columns the lookup reads matter; the profile needs no account row.
   osn.exec("PRAGMA foreign_keys = OFF;");
   osn.run(
     `INSERT INTO users (id, account_id, handle, created_at, updated_at) VALUES ('usr_v', 'acc_v', 'bloomvendor', 0, 0)`,
@@ -125,13 +116,8 @@ describe("SQL builders", () => {
       "production",
       "--remote",
     ]);
-    // Dev's databases live in the dev account and in no wrangler.toml, so
-    // wrangler finds them by name through the API, in the account the
-    // exported credentials name. No `--env dev`: neither config declares one.
     expect(targetArgs("cire", "dev")).toEqual(["cire-db-dev", "--remote"]);
     expect(targetArgs("osn", "dev")).toEqual(["osn-db-dev", "--remote"]);
-    // A `--remote` name the top-level block holds would resolve to that block's
-    // database_id: osn's names a database in the production account.
     for (const [db, config] of [
       ["cire", "cire/api/wrangler.toml"],
       ["osn", "osn/api/wrangler.toml"],
@@ -180,7 +166,6 @@ describe("run", () => {
   });
 
   test("confirm --apply moves the claim into the owner columns and makes it live", async () => {
-    // updated_at is written in seconds, the unit Drizzle's `mode: "timestamp"` reads.
     const t = setup();
     expect(await run(["confirm", "dv_pending", "--env", "dev", "--apply"], t.runner, t.print)).toBe(
       0,

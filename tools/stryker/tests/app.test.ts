@@ -1,6 +1,3 @@
-// The command is run through Stricli with a stand-in context, so each test
-// sees exactly the Stryker invocation (or the refusal) a person would get.
-
 import { expect, test } from "bun:test";
 
 import { run } from "@stricli/core";

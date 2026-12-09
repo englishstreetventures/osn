@@ -1,13 +1,3 @@
-// Tests live in `tests/` at each package root, never under `src/`. A test
-// left under `src/` either runs where nobody looks for it or runs nowhere
-// while reading as coverage, and neither turns a check red, so
-// check-tests-outside-src.ts does. These run it as a subprocess against
-// fixture repository roots, the way check-astro-test-routes.cli.test.ts does.
-//
-// `TESTS_OUTSIDE_SRC_ROOT` points the script at a fixture root instead of the
-// real repository; CI never sets it. The last test runs with it unset, against
-// this checkout.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -35,7 +25,6 @@ async function runCli(
   return { exitCode, stdout, stderr };
 }
 
-/** A fixture root holding `files` (path → contents), each written with its parent dirs. */
 async function withFixtureRoot(
   files: Readonly<Record<string, string>>,
   run: (root: string) => Promise<void>,
@@ -52,8 +41,6 @@ async function withFixtureRoot(
   }
 }
 
-// One glob pattern and one literal path, the two shapes the root
-// package.json's `workspaces` holds.
 const WORKSPACES = {
   "package.json": JSON.stringify({ name: "fixture", workspaces: ["pkgs/*", "tools/one"] }),
   "pkgs/a/package.json": JSON.stringify({ name: "a" }),
@@ -66,10 +53,7 @@ test("exits non-zero naming each test file under a workspace's src/", async () =
     {
       ...WORKSPACES,
       "pkgs/a/src/x.test.ts": "",
-      // Two-part suffix: a Vitest project that includes only tests/** never
-      // collects it, so it reads as coverage and runs nowhere.
       "tools/one/src/lib/Panel.browser.test.tsx": "",
-      // `bun test` collects the underscore form too.
       "pkgs/b/src/util_test.ts": "",
       "pkgs/a/src/deep/Thing.spec.tsx": "",
     },
@@ -90,11 +74,9 @@ test("exits 0 when tests sit in tests/ and src/ holds only source", async () => 
     {
       ...WORKSPACES,
       "pkgs/a/src/index.ts": "",
-      // A source name that merely contains the word.
       "pkgs/a/src/latest.ts": "",
       "pkgs/a/tests/x.test.ts": "",
       "tools/one/src/lib/util.ts": "",
-      // pkgs/b has no src/ at all.
     },
     async (root) => {
       const { exitCode, stdout, stderr } = await runCli(root);
@@ -105,8 +87,6 @@ test("exits 0 when tests sit in tests/ and src/ holds only source", async () => 
   );
 });
 
-// Each of these leaves the check with nothing it can walk. Printing success
-// after checking nothing would be a pass that proves nothing.
 test.each([
   ["a pattern that matches no workspace", { workspaces: ["nothing/*"] }],
   ["a workspaces value that is not a list", { workspaces: "pkgs/*" }],
@@ -123,8 +103,6 @@ test.each([
   );
 });
 
-// Only a missing src/ means nothing to check. One the walk cannot read is an
-// error, not an empty directory.
 test("exits non-zero when a workspace's src/ cannot be read", async () => {
   await withFixtureRoot({ ...WORKSPACES, "pkgs/b/src": "" }, async (root) => {
     const { exitCode, stdout } = await runCli(root);
@@ -133,7 +111,6 @@ test("exits non-zero when a workspace's src/ cannot be read", async () => {
   });
 });
 
-// The walk does not follow links, so it cannot see what sits behind one.
 test("exits non-zero on a symlinked directory under src/", async () => {
   await withFixtureRoot({ ...WORKSPACES, "pkgs/a/elsewhere/x.test.ts": "" }, async (root) => {
     await mkdir(join(root, "pkgs/a/src"), { recursive: true });
@@ -145,8 +122,6 @@ test("exits non-zero on a symlinked directory under src/", async () => {
   });
 });
 
-// Every other test sets the override. This one resolves the default root from
-// the script's own location, the join a move of scripts/ would break.
 test("exits 0 on this repository with no override set", async () => {
   const { exitCode, stdout, stderr } = await runCli(undefined);
   expect(stderr).toBe("");

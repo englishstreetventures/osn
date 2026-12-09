@@ -1,27 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Guard: every third-party skill under `.agents/skills/` is the tree
- * `skills-lock.json` says was installed, taken from a pinned upstream commit.
- *
- * `npx skills add` writes one lock entry per skill: `ref` is the upstream
- * commit when the source was given as `<owner>/<repo>#<sha>`, and
- * `computedHash` is a SHA-256 over the installed folder. The CLI never
- * checks that hash again — `npx skills update` re-installs without comparing
- * it — so without this script nothing notices a file edited in place, a
- * folder copied in by hand, or an entry installed from a branch.
- *
- * Findings, one per skill:
- * - `ref` is not a full 40-character commit SHA (a branch or tag moves);
- * - the lock names a skill with no folder under `.agents/skills/`;
- * - the folder's hash is not the lock's `computedHash`;
- * - a folder under `.agents/skills/` has no lock entry.
- *
- * The hash is the `skills` CLI's own algorithm, so a CLI version that
- * changes it fails this check on the install that bumps the version.
- *
- * Tests in scripts/tests/check-skills-lock.test.ts, which also run this
- * against the real tree on every pull request.
- */
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";

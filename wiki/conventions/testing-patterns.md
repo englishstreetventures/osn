@@ -116,6 +116,8 @@ A script test that needs no install but waits out seconds is named out of `bun t
 7. Runs Playwright, serially and with no retries. CI's retry runs the launcher again, so a second run starts from step 1.
 8. Stops every process group, the Playwright runner's included, whether the run passed, failed or was interrupted. A `SIGINT` or `SIGTERM` sent to the launcher alone stops them too.
 
+Each server runs in a process group of its own and writes to its log file (`tools/e2e/src/processes.ts`): a pipe nobody reads fills up and blocks the server mid-request, and a group can be stopped whole, so no grandchild keeps a port. pulse-api starts after osn-api, because it registers its two service keys with osn-api once, at boot. The suite clock (`tools/e2e/src/clock.mjs`) wraps `Date` in a `Proxy` rather than a subclass, so a date made anywhere keeps the native prototype and `instanceof Date` holds.
+
 | App | Port | Started as |
 |---|---|---|
 | osn-api | 4000 | `bun --no-env-file --preload src/clock.mjs src/local.ts` |

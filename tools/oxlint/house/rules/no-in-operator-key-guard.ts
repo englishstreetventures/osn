@@ -15,7 +15,6 @@ function isFunctionLike(node: ESTree.Node): node is FunctionLike {
   return functionKinds.has(node.type);
 }
 
-/** The nearest enclosing function, or null when the node sits at the top level. */
 function enclosingFunction(node: ESTree.Node): FunctionLike | null {
   let current: ESTree.Node | null = node.parent;
   while (current !== null && current.type !== "Program") {
@@ -25,7 +24,6 @@ function enclosingFunction(node: ESTree.Node): FunctionLike | null {
   return null;
 }
 
-/** The parameter name a `x is T` / `asserts x is T` return type narrows, if there is one. */
 function narrowedParameterName(fn: FunctionLike): string | null {
   const annotation = fn.returnType?.typeAnnotation;
   if (annotation === undefined || annotation === null) return null;

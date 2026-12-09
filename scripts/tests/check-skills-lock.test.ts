@@ -52,9 +52,6 @@ describe("hashSkillFolder", () => {
 
   test("hashes each file's relative path then its bytes, sorted by path", async () => {
     await writeSkill("demo", { "b.md": "bee", "a/c.md": "sea", "SKILL.md": "skill" });
-    // Written out by hand so the vector does not come from the function under
-    // test. The order is locale order, as the CLI sorts: byte order would put
-    // `SKILL.md` first.
     const expected = createHash("sha256");
     for (const [path, body] of [
       ["a/c.md", "sea"],
@@ -162,9 +159,6 @@ describe("checkSkillsLock", () => {
   });
 });
 
-// The cases above prove the check works; this one proves the tree the
-// repository ships still passes it. It is the gate: `bun run test:scripts`
-// runs on every pull request.
 test("this repository's skills-lock.json pins every installed skill and matches its tree", async () => {
   expect(await checkSkillsLock(REPO_ROOT)).toEqual([]);
 });
@@ -195,8 +189,6 @@ describe("the script run as a command", () => {
     try {
       const { computedHash } = await installClean();
       await writeLock({ demo: { ref: "main", computedHash } });
-      // The script resolves its root as `../` from its own file, so a copy at
-      // `<tmp>/scripts/` checks `<tmp>` and never the real repository.
       await mkdir(join(root, "scripts"));
       const copy = join(root, "scripts/check-skills-lock.ts");
       await cp(REAL_SCRIPT, copy);

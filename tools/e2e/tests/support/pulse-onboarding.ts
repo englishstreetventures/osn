@@ -1,34 +1,13 @@
-/**
- * Pulse's first-run onboarding, walked to the end: the six steps of
- * `OnboardingStepper` from `/welcome`, with two interests chosen, location and
- * notifications granted, and event reminders left on, then the row
- * `POST /me/onboarding/complete` writes.
- *
- * `pulse-event-rsvp` calls it for the guest, whose sign-in stops on `/welcome`;
- * the host skips, so both paths have a flow. The caller's context grants
- * geolocation and notifications and sets a position, so neither permission
- * waits on a prompt. Step 6 draws today's date from the page clock, so no step
- * here takes a screenshot. Leaves the page on `/`.
- *
- * The completion also asks osn-api to open the account's Pulse enrolment:
- * pulse-api writes the ask to `pulse_enrollment_notices` with the row and
- * sends it at once over ARC, so osn-api's `app_enrollments` gains an open
- * `pulse` row. The ask stays unsettled: only pulse-api's six-hourly sweep
- * settles one, and no run lasts that long.
- */
-
 import type { Page } from "@playwright/test";
 
 import { DB_FILES, ORIGINS } from "../../src/config";
 import { expect, onSuiteClock, queryOne, type Flow } from "./fixtures";
 
-/** The two interests the walk picks: their chip labels and their wire values, in order. */
 const INTERESTS = [
   { label: "Music", value: "music" },
   { label: "Tech", value: "tech" },
 ] as const;
 
-/** `Step5Notifications`' checkbox, which a grant ticks. */
 const REMINDERS = "Remind me before events I'm going to";
 
 /** How many `pulse` enrolment rows osn-api holds for `account`, and how many are open. */
@@ -106,7 +85,6 @@ export async function walkPulseOnboarding(
     await primary("Allow notifications").click();
     await expect(page.getByText("Notifications enabled.")).toBeVisible();
     const reminders = page.getByRole("checkbox", { name: REMINDERS });
-    // The grant ticks the box, and the row's `event_reminders_opt_in` reads it.
     await expect(reminders).toBeChecked();
     await primary("Continue").click();
   });
@@ -158,7 +136,6 @@ export async function walkPulseOnboarding(
     onSuiteClock(row?.completed_at),
   );
 
-  // pulse-api sends the join after it answers, so the flow waits for osn-api's row.
   await flow.step("onboarding: osn-api opens the account's Pulse enrolment", () =>
     expect.poll(() => pulseEnrolments(account ?? "").open, { timeout: 15_000 }).toBe(1),
   );

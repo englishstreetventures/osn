@@ -1,20 +1,3 @@
-/**
- * What the run against Stripe's test mode decides from text it is handed: the
- * key and account it may use, whether the GitHub Environment holding them is
- * open to `main` alone, what of `stripe listen`'s output reaches the log, and
- * how the Stripe stand-in's answers compare with Stripe's own.
- *
- * Imports nothing from this repository. The test-mode entry
- * (`stripe-test-mode-launcher.ts`) loads this before it sets the suite clock's
- * start, and `config.ts` reads that start when it is first loaded, so nothing
- * here may reach `config.ts`. `tests/stripe-test-mode.test.ts` holds both
- * files' import lists to that.
- *
- * No function here returns or prints a key it was given: a refusal names the
- * variable and the rule it breaks, and the log goes through
- * {@link redactStripeSecrets}.
- */
-
 /** The GitHub Environment the nightly job reads its Stripe values from. */
 export const STRIPE_TEST_ENVIRONMENT = "stripe-test-mode";
 /** The secret: the sandbox's test-mode secret key. */
@@ -29,7 +12,6 @@ export const ACCOUNT_VAR = "STRIPE_TEST_CONNECTED_ACCOUNT";
  */
 export const STRIPE_TEST_API_VERSION = "2026-08-26.dahlia";
 
-/** Stripe's API origin, where every call of the test-mode run goes. */
 const STRIPE_API = "https://api.stripe.com";
 
 export type StripeTestMode =
@@ -37,12 +19,6 @@ export type StripeTestMode =
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "ready"; readonly secretKey: string; readonly account: string };
 
-/**
- * A test-mode key, and nothing around it. The same rule the dev tier's cire
- * stack holds `STRIPE_SECRET_KEY` to (`shared/infra/src/secrets/require.ts`),
- * with the body after the prefix spelled out: a value is never trimmed, since
- * a pasted newline would otherwise reach Stripe as a different key.
- */
 const TEST_KEY = /^(sk|rk)_test_[A-Za-z0-9]+$/;
 const ACCOUNT_ID = /^acct_[A-Za-z0-9]+$/;
 
@@ -124,11 +100,6 @@ export function branchPolicyRefusal(environment: unknown, policies: unknown): st
   return null;
 }
 
-/**
- * ANSI colour and hyperlink sequences. `stripe listen` runs with `--color off`
- * into a pipe and should write none; one that slips through would otherwise
- * split a JSON line or a status line.
- */
 // oxlint-disable-next-line no-control-regex -- matching the escape character is the point
 const ANSI = /\u001b\[[0-9;]*m|\u001b\]8;[^\u0007\u001b]*(?:\u0007|\u001b\\)/g;
 
@@ -164,9 +135,7 @@ export function listenLine(line: string, account: string): string | null {
     try {
       const event = JSON.parse(plain) as { account?: unknown };
       if (event.account !== account) return null;
-    } catch {
-      // Not an event: kept, redacted, like any other line.
-    }
+    } catch {}
   }
   return redactStripeSecrets(plain);
 }

@@ -1,18 +1,3 @@
-/**
- * Cire: the invite's top and bottom edge strips, on the real invite page
- * (issue #1700).
- *
- * A device with a notch reports a safe-area inset; Chromium does not, so the
- * flow sets one through CDP (`Emulation.setSafeAreaInsetsOverride`) before the
- * page loads. The probe reads that inset, the classes are set, the strips take
- * their heights, and the first-paint colours come from the server. Rotating the
- * phone changes the insets and the viewport without a reload. A second context
- * with no inset checks the regression: no strips, no classes.
- *
- * The flow makes no guest claim. It opens the seeded household's invitation
- * and only reads it.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -26,11 +11,9 @@ const INVITE = `${ORIGINS.cireInvites}/${CIRE_HOUSEHOLD.slug}`;
 const VIEWPORT_META =
   'name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"';
 
-/** A phone with a notch: a status bar inset at the top and a home indicator at the bottom. */
 const PHONE = { width: 390, height: 844 };
 const NOTCH = { top: 47, bottom: 34, left: 0, right: 0 };
 
-/** Landscape with side insets, for the body padding. */
 const LANDSCAPE = { width: 844, height: 390 };
 const SIDES = { top: 0, bottom: 21, left: 47, right: 47 };
 
@@ -38,11 +21,9 @@ const HEX = /^#[0-9a-f]{6}$/;
 
 async function setInsets(page: Page, insets: typeof NOTCH) {
   const session = await page.context().newCDPSession(page);
-  // All four sides every time: the protocol treats an omitted side as undefined.
   await session.send("Emulation.setSafeAreaInsetsOverride", { insets });
 }
 
-/** Let the browser run the resize listeners and the edge loop's frame. */
 async function settle(page: Page) {
   await page.evaluate(
     () =>
@@ -50,7 +31,6 @@ async function settle(page: Page) {
   );
 }
 
-/** Answer the first-visit consent prompt, which idle-hydrates after the page is up. */
 async function rejectConsent(page: Page) {
   const prompt = page.getByRole("dialog", { name: "Privacy choices" });
   await expect(prompt).toBeVisible({ timeout: 60_000 });
@@ -156,8 +136,6 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
     flow.check("bottom colour is a hex value", true, HEX.test(m.bottomVar));
     flow.check("theme-color matches the top colour", m.topVar, m.themeColor ?? "missing");
     flow.check("anchors scroll below the top strip", "47px", m.scrollPaddingTop);
-    // A control focused in the footer must scroll clear of the bottom strip, or a
-    // keyboard user can focus the privacy choices and never see them.
     const clearOfStrip = await page.evaluate(() => {
       const target = [...document.querySelectorAll<HTMLElement>("footer button, footer a")].find(
         (el) => /Privacy choices/.test(el.textContent ?? ""),
@@ -190,8 +168,6 @@ test("cire-invite-edges", async ({ page, browser, flow }) => {
     await page.screenshot({ path: resolve(SHOTS, "landscape.png") });
   });
 
-  // An unknown wedding is served the guest site's 404, which ends on the
-  // footer's legal row with no couple to sign off for.
   await flow.step("the not-found page's footer is the legal row alone", async () => {
     const response = await page.goto(`${ORIGINS.cireInvites}/no-such-wedding-for-edges`);
     flow.check("an unknown wedding is a 404", 404, response?.status() ?? 0);

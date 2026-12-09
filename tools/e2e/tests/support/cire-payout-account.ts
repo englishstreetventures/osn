@@ -1,57 +1,3 @@
-/**
- * The payout account's holder, and handing it over, in the organiser portal:
- * three sections of `cire-registry-money` that share its one sign-in as the
- * dev profile (`tests/flows.test.ts` caps organiser sign-ins).
- *
- * 1. **The holder's seat** (`holderSeatSteps`). On Money Wedding Kit holds the
- *    Stripe account and the dev profile is the other owner. The hosts panel
- *    shows a note on Kit's seat, which its role select and Remove are
- *    described by; the dev profile's own row has no note. The controls stay
- *    usable, since the mark can be stale: pressing Remove sends
- *    `DELETE /hosts/usr_e2e_kit`, which answers 409 `holds_payout_account`, and
- *    Kit is still an owner.
- * 2. **Handing over** (`handOverSteps`). On Handover Wedding the dev profile
- *    holds the account and Kit is the other owner. The dev profile's own role
- *    select and "Leave this wedding" are described by the holder's sentence.
- *    "Leave this wedding" still asks, and its "Yes, leave" sends
- *    `DELETE /hosts/me`, which answers 409 `holds_payout_account`. The note's
- *    link opens Money gifts, where "Hand money gifts to another owner" opens a
- *    dialog naming Kit; "Hand over" retires the account at the generation the
- *    panel read: the panel shows none, the row has none at generation 1, and
- *    one retired row says `handed_over`. Back in the hosts panel the dev
- *    profile's step-down to editor then goes through.
- * 3. **Replacing an absent holder's account** (`replaceAbsentHolderSteps`). On
- *    Absent Holder Wedding Kit holds the account and is an editor, so money
- *    gifts are closed: the registry read names `payout_holder_absent` and
- *    `payoutHolderAbsent: true` — the stack takes money, so no
- *    `payments_unavailable` hides it — the panel says why and keeps the switch
- *    off, and `PUT /registry/settings` turning money on answers 409
- *    `payout_holder_absent`. "Use your own account" retires the account and
- *    asks which account takes the wedding's gifts; a new one goes to the Stripe
- *    stand-in, which makes an Express account and an onboarding link on
- *    Stripe's own Connect host, which the flow answers. The row then names the
- *    new account with the dev profile as its holder, and the panel shows it
- *    still being set up.
- *
- * Every section ends with a screenshot of the panel under
- * `screenshots/cire-registry-money/`.
- *
- * The Stripe routes and the retire share one per-profile limiter, ten a minute
- * in one fixed window (`defaultRegistryStripeLimiter` in cire/api/src/app.ts).
- * The flow's calls before the third section reach nine, so on a fast machine
- * its four calls — the retire, the account list, the onboarding session and
- * the panel's own status read when it comes back — would pass the limit. The
- * section first has the limiter open a window of its own (`openStripeWindow`),
- * waiting on the limiter's answers, never on a clock (`tests/flows.test.ts`).
- * It skips that when more than 62 seconds have passed since the flow's last
- * earlier Stripe call, which it reads from `performance.now()`: every window
- * those calls opened has closed by then, so nothing is waited for that is not
- * needed.
- *
- * Every id the run makes (the new account's) is compared, never recorded, so
- * `results.json` reads the same on every run.
- */
-
 import { performance } from "node:perf_hooks";
 
 import type { BrowserContext, Page } from "@playwright/test";
@@ -64,11 +10,9 @@ const SHOTS = "cire-registry-money";
 const DEV = CIRE_ORGANISER.profileId;
 const KIT = "usr_e2e_kit";
 
-/** A wedding's organiser API path. */
 const weddingApi = (weddingId: string, path: string) =>
   `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}${path}`;
 
-/** A seat's role, or "absent" with no seat. */
 const roleOf = (weddingId: string, profileId: string): string =>
   queryOne<{ role: string }>(
     DB_FILES.cire,
@@ -77,7 +21,6 @@ const roleOf = (weddingId: string, profileId: string): string =>
     profileId,
   )?.role ?? "absent";
 
-/** A wedding's Stripe account as its settings row names it. */
 const accountOf = (weddingId: string) =>
   queryOne<{
     account: string | null;
@@ -92,7 +35,6 @@ const accountOf = (weddingId: string) =>
     weddingId,
   );
 
-/** A wedding's retired accounts, as `account reason`, oldest first. */
 const retiredOf = (weddingId: string): string =>
   queryOne<{ rows: string | null }>(
     DB_FILES.cire,
@@ -102,15 +44,9 @@ const retiredOf = (weddingId: string): string =>
     weddingId,
   )?.rows ?? "";
 
-/** The hosts panel's row for a person, found by the role select it holds. */
 const rowWithSelect = (page: Page, name: string) =>
   page.getByRole("listitem").filter({ has: page.getByRole("combobox", { name }) });
 
-/**
- * A control as the holder's mark leaves it: whether it is marked disabled
- * (`aria-disabled`, which would swallow the press), and whether its
- * `aria-describedby` names the note beside it.
- */
 async function markedBy(
   control: ReturnType<Page["getByRole"]>,
   note: ReturnType<Page["getByTestId"]>,
@@ -123,7 +59,6 @@ async function markedBy(
   };
 }
 
-/** The status and error code of a seat's `DELETE`, as the browser received it. */
 async function seatDeleted(
   page: Page,
   weddingId: string,
@@ -155,7 +90,6 @@ export async function holderSeatSteps(flow: Flow, page: Page): Promise<void> {
     return {
       note: (await note.textContent()) ?? "",
       select: await markedBy(kit.getByRole("combobox", { name: `Role for ${KIT}` }), note),
-      // A seat whose handle OSN cannot resolve is "Remove host" (the stack resolves none).
       remove: await markedBy(kit.getByRole("button", { name: "Remove host" }), note),
       ownNotes: await own.getByTestId("payout-holder-note").count(),
     };
@@ -236,7 +170,6 @@ export async function handOverSteps(flow: Flow, page: Page): Promise<void> {
       const answer = await seatDeleted(page, weddingId, "me", () =>
         confirm.getByRole("button", { name: "Yes, leave" }).click(),
       );
-      // The dialog goes, and the page stays on the wedding.
       await expect(confirm).toBeHidden();
       return answer;
     },
@@ -246,12 +179,10 @@ export async function handOverSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("the dev profile is still an owner there", "owner", roleOf(weddingId, DEV));
 
   const retireUrl = weddingApi(weddingId, "/registry/stripe/retire");
-  // The generation the panel will read: the retire must send it back.
   const shown = accountOf(weddingId)?.generation ?? -1;
   const handed = await flow.step(
     "Handover Wedding: hand money gifts to Kit from the Money gifts panel",
     async () => {
-      // From the holder's own note, by its link to Money gifts.
       await page.goto(hostsUrl);
       await rowWithSelect(page, "Your role on this wedding")
         .getByTestId("payout-holder-note")
@@ -321,19 +252,6 @@ export async function handOverSteps(flow: Flow, page: Page): Promise<void> {
   flow.check("the dev profile is an editor of Handover Wedding", "editor", roleOf(weddingId, DEV));
 }
 
-/**
- * Has the Stripe routes' limiter open a window of its own for section 3, by
- * its own answers rather than a clock (see the header): it spends what is left
- * of the window the flow's earlier calls opened, through the one Stripe route
- * that asks Stripe nothing (`…/stripe/accounts`), until the limiter refuses;
- * then asks again until a call passes, which is the first of a new window. A
- * refused call counts against nothing, so the new window holds that one call
- * and the section's four. These calls go outside the browser and are not
- * recorded, so `results.json` does not depend on how many were left. More than
- * 62 seconds after `lastStripeCall` (a `performance.now()` reading), every
- * window the earlier calls opened has closed, so it asks nothing; the step is
- * recorded either way, so the run's steps read the same on every machine.
- */
 async function openStripeWindow(
   flow: Flow,
   context: BrowserContext,
@@ -345,7 +263,6 @@ async function openStripeWindow(
   await flow.step("let the Stripe routes' limiter open a window for this section", async () => {
     if (performance.now() - lastStripeCall > 62_000) return;
     let refused = false;
-    // One call at a time: each must be counted before the next is asked.
     // oxlint-disable-next-line no-await-in-loop
     for (let calls = 0; calls < 25 && !refused; calls += 1) refused = (await status()) === 429;
     expect(refused, "the limiter refuses once its window is spent").toBe(true);
@@ -419,13 +336,11 @@ export async function replaceAbsentHolderSteps(
   flow.check("cire-api says the holder is absent", "payout_holder_absent", turnedOn.error);
 
   const before = await standInCalls();
-  // The generation the panel's check before the retire reads.
   const shown = accountOf(weddingId)?.generation ?? -1;
   const replaced = await flow.step(
     "Absent Holder Wedding: use the owner's own account, a new one at Stripe",
     async () => {
       let sentTo = "";
-      // Stripe's own onboarding page, which the stack cannot reach.
       await page.route("https://connect.stripe.com/**", async (route) => {
         sentTo = route.request().url();
         await route.fulfill({

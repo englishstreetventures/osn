@@ -1,88 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Decide what a production release ships.
- *
- * Run by the `plan` job of .github/workflows/production-release.yml. For each
- * production surface in scripts/deploy-surfaces.ts (PRODUCTION_SURFACES; a
- * surface with only a dev job never ships from here) it finds the commit
- * production last deployed, diffs that commit against the release commit, and
- * ships the surface when anything it builds from differs. The baseline is what
- * production runs, not what the previous run tried to ship, so a release that
- * was skipped, cancelled or rejected leaves nothing behind: the next one sees
- * the same gap.
- *
- * Where the baseline comes from. Every job that declares an environment
- * leaves a GitHub Deployment record for its commit, and the record gains a
- * `success` status when the job succeeds. The record does not say which
- * surface the job deployed, but its status links the job, and the job's name
- * does. So this reads the records newest first, keeps those with a `success`
- * status, and maps each job name back to a surface through the map. A
- * surface's record is read from `production-records`, where the record job
- * after its stack's job leaves it, and a stack's own from the `production`
- * Environment. The newest such record is what production runs: every run of
- * one stack takes the same concurrency group without cancelling, so they run
- * in the order they were created, and a re-run makes a new record.
- *
- * A record is only a claim: anyone who can write Deployments can create one
- * and point its status at any job. So a record counts only when the job it
- * links succeeded at the record's own commit, in a run of a workflow that
- * deploys that tier (`DEPLOYING_WORKFLOWS`), on `main`, from this repository.
- * A dev stack job's record counts only when its deploy step succeeded too: a
- * stack job that finds its commit older than one its stack already passed on
- * dev succeeds without deploying (scripts/dev-deploy-order.ts). And a dev
- * record counts only at a commit on main (an ancestor of `origin/main`, or of
- * the release commit in a checkout without it): GitHub reports a run from a
- * tag as on a branch of the tag's name.
- *
- * Dev gates production. A changed surface ships only when a recent successful
- * dev deployment of it was built from the same content (its own paths and the
- * shared ones) as the release commit. Otherwise it is held back, and the next
- * release asks again.
- *
- * What a release's version bump wrote is not content. Each diff, for both
- * checks, first sets aside the files whose only change is a package version
- * or a changelog — the bot commits release.yml pushes after a merge — so a
- * surface whose only change is a version is unchanged, and dev's run of the
- * merge counts for the version commits after it (scripts/version-bump.ts).
- *
- * A release never rolls a surface back. When production already runs a commit
- * that contains the release commit — an older release re-run in full — the
- * surface is left alone unless the release is forced.
- *
- * A production stack deploys every surface it declares at once, its API
- * Workers and its sites, so it ships when one of its surfaces ships, or when
- * its own paths (its `infra/` directory and shared/infra/) changed since the
- * commit its stack job last deployed — the newest successful record of that
- * job in `production` — and dev has run its stack job at the same paths; and
- * only when none of its surfaces, nor that change, is held back or newer on
- * production. Otherwise its surfaces wait with it. Only a stack one of whose
- * surfaces the request names is asked about. Asking for one of a stack's
- * surfaces asks for all of them.
- *
- * Inputs, from the environment:
- *   GITHUB_TOKEN        read access to deployments and Actions runs and jobs
- *   GITHUB_REPOSITORY   owner/name
- *   GITHUB_SHA          the release commit (default: git rev-parse HEAD)
- *   GITHUB_API_URL, GITHUB_SERVER_URL   default to github.com's
- *   SURFACES            comma or space separated production surface keys;
- *                       empty = all
- *   FORCE               "true" ships the requested surfaces whatever the
- *                       diff and dev say — for a change no path rule sees
- *                       (a repo Variable, a rollback made by hand);
- *                       SHIPS_AFTER still holds
- * Writes `<key>=true|false` per surface, `stack_<stack>=true|false` per
- * production stack, `any` and `any_stack` (a site build is needed) to
- * $GITHUB_OUTPUT (stdout when unset), and a table of what ships and why to
- * $GITHUB_STEP_SUMMARY and stdout.
- *
- * Read-only against GitHub. Any API error fails the run: a planner that
- * shipped everything whenever it could not read the records would hide the
- * fault behind an approval.
- *
- * Dry run from a checkout:
- *   GITHUB_TOKEN=$(gh auth token) GITHUB_REPOSITORY=englishstreetventures/osn \
- *     bun run scripts/release-plan.ts
- */
 
 import { appendFileSync } from "node:fs";
 
@@ -113,8 +29,6 @@ import { contentDiff } from "./version-bump";
  * stack deploys. It has no reviewer, so its record jobs run unapproved.
  */
 export type Environment = Tier | "production-records";
-
-// ── reading GitHub ──────────────────────────────────────────────────────────
 
 export interface DeploymentRecord {
   readonly id: number;
@@ -221,7 +135,6 @@ function parseStatus(item: unknown): DeploymentStatus {
   return { state: status.state, log_url: typeof status.log_url === "string" ? status.log_url : "" };
 }
 
-/** A job's steps; GitHub lists none, or `null`, for a job still queued. */
 function parseSteps(value: unknown): readonly JobStep[] {
   if (value === undefined || value === null) return [];
   return listOf(value, "job steps").map((item) => {
@@ -288,7 +201,6 @@ export function restReader(options: {
   readonly repository: string;
   readonly apiUrl: string;
 }): DeploymentReader {
-  /** The response, or undefined for a 404 the caller allows. Throws on any other error. */
   async function request(path: string, notFound?: "allow"): Promise<Response | undefined> {
     const response = await options.fetch(`${options.apiUrl}/repos/${options.repository}${path}`, {
       headers: {
@@ -327,9 +239,6 @@ export function restReader(options: {
 
     async jobs(runId) {
       const jobs = new Map<number, RunJob>();
-      // `filter=all`: the default lists only the latest attempt's jobs, and a
-      // record made by an earlier attempt links one of those. One page at a
-      // time, each depending on the last one's length.
       const readFrom = async (page: number): Promise<ReadonlyMap<number, RunJob>> => {
         const response = await request(
           `/actions/runs/${runId}/jobs?filter=all&per_page=${PAGE_SIZE}&page=${page}`,
@@ -378,24 +287,11 @@ export interface DeployedCommits {
   readonly accepted: ReadonlyMap<RecordKey, string>;
 }
 
-/**
- * The job whose Deployment records in `environment` say what `s` runs there:
- * its dev record job in `dev`, its production record job in
- * `production-records`, and none in `production`, which holds the stacks'
- * own records alone.
- */
 function recordJob(s: Surface, environment: Environment): Job | undefined {
   if (environment === "dev") return s.dev;
   return environment === "production-records" ? s.production : undefined;
 }
 
-/**
- * Each job whose records in `environment` the planner reads, by name: every
- * surface's record job, and each stack's job — in `production` its
- * production job, whose success means the stack deployed and every surface
- * it serves passed its check, and in `dev` its dev job, which passes the same
- * way once its deploy step ran (`ranItsDeploy`).
- */
 function recordJobs(environment: Environment): ReadonlyMap<string, RecordKey> {
   const byName = new Map<string, RecordKey>();
   for (const s of SURFACES) {
@@ -411,12 +307,6 @@ function recordJobs(environment: Environment): ReadonlyMap<string, RecordKey> {
   return byName;
 }
 
-/**
- * Whether a job did what its record claims. A dev stack job can succeed
- * without deploying — scripts/dev-deploy-order.ts refuses a commit older than
- * one its stack already passed on dev — so its record counts only when its
- * deploy step succeeded. Every other job's success is its claim.
- */
 function ranItsDeploy(job: RunJob, key: RecordKey, environment: Environment): boolean {
   if (environment !== "dev" || !isStackRecordKey(key)) return true;
   const step = devDeployStep(stackOfRecord(key));
@@ -467,7 +357,6 @@ export async function findDeployed(
   const jobsByRun = new Map<number, ReadonlyMap<number, RunJob>>();
   const origins = new Map<number, RunOrigin | undefined>();
 
-  /** Read what `cache` lacks for `runIds`, all at once. */
   const fill = async <T>(
     cache: Map<number, T>,
     runIds: readonly number[],
@@ -485,7 +374,6 @@ export async function findDeployed(
     return open.some((key) => !newest.has(key) || accept(key, record.sha));
   };
 
-  /** Read one batch; true once the accepted records are `enough`. */
   const readBatch = async (records: readonly DeploymentRecord[]): Promise<boolean> => {
     const read = records.filter(worthReading);
     const statuses = await Promise.all(read.map((record) => reader.statuses(record.id)));
@@ -526,7 +414,6 @@ export async function findDeployed(
     return false;
   };
 
-  /** Read pages until done; recursion keeps each page's read after the last. */
   const readFrom = async (page: number, scanned: number): Promise<void> => {
     if (scanned >= maxRecords) return;
     const records = (await reader.deployments(environment, page)).slice(0, maxRecords - scanned);
@@ -568,14 +455,11 @@ export async function lastDeployed(
   return new Map([...own.accepted, ...recorded.accepted]);
 }
 
-// ── deciding ────────────────────────────────────────────────────────────────
-
 export interface ReleaseRequest {
   readonly surfaces: readonly SurfaceKey[];
   readonly force: boolean;
 }
 
-/** The surfaces a production stack deploys, API Workers and sites, in map order. */
 const stackSites = (key: StackKey): readonly SurfaceKey[] =>
   PRODUCTION_SURFACES.filter((s) => s.stack === key && stackDeployed(s)).map((s) => s.key);
 
@@ -1034,11 +918,6 @@ export function apiAheadOfHost(decisions: readonly PlanDecision[]): boolean {
   return api?.ship === true && host?.ship === true;
 }
 
-/**
- * Text for one cell of the summary's table. A reason can name any file in the
- * diff, and a file's name can hold a `|` or a line break, which would end the
- * cell or the row and let the name draw a row of its own.
- */
 const cell = (text: string): string => text.replace(/[\r\n]+/g, " ").replaceAll("|", "\\|");
 
 /** The table the approver reads on the run page before approving. */
@@ -1092,8 +971,6 @@ export function renderSummary(
   ].join("\n");
 }
 
-// ── the plan job ────────────────────────────────────────────────────────────
-
 export interface ReleasePlan extends ReleaseDecisions {
   readonly outputs: string;
   readonly summary: string;
@@ -1137,8 +1014,6 @@ export async function runReleasePlan(options: {
     repository,
     apiUrl: env.GITHUB_API_URL || "https://api.github.com",
   });
-  // Every comparison below, the production check and the dev gate alike,
-  // reads this one diff, which leaves out what a release's version bump wrote.
   const diff: Diff = contentDiff(head, options.cwd);
 
   const newer = new Map<string, boolean>();
@@ -1147,8 +1022,6 @@ export async function runReleasePlan(options: {
     return newer.get(commit) === true;
   };
 
-  // A requested surface in the stack of a SHIPS_AFTER surface needs that
-  // surface's first, since the stack would upload it.
   const firsts = [...SHIPS_AFTER].flatMap(([key, first]) =>
     request.surfaces.includes(first) ||
     !request.surfaces.some((s) => surface(s).stack === surface(key).stack)
@@ -1161,9 +1034,6 @@ export async function runReleasePlan(options: {
   ]);
   const changed = changedSurfaces({ head, request, production, diff, productionIsNewer });
   const stackChanges = changedStacks({ head, request, production, diff, productionIsNewer });
-  // Dev deploys only from main, so a dev record whose commit main never held
-  // proves nothing, whatever branch its run reports: GitHub reports a run
-  // from a tag as on a branch of the tag's name.
   const mainTip = mainCommit(options.cwd) ?? head;
   const onMain = new Map<string, boolean>();
   const isOnMain = (commit: string): boolean => {

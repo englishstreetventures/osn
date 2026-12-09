@@ -1,17 +1,3 @@
-/**
- * The portal's navigation, signed in: the account menu on the shared menu's
- * accent look, the glass strips (the Guests views, the Edit modes), and the
- * invite builder's two tiers — on one row at a desktop width,
- * one glass pill and its menu on a phone — with a draft kept, and no prompt,
- * across a move between the builder's views.
- *
- * Runs inside `cire-soft-shapes` on its signed-in page: no sign-in of its own,
- * and no RSVP read — the flow's own RSVP shots and the host browser tier
- * (`RsvpView.events.browser.test.tsx`, `GuestsMarks.browser.test.tsx`) hold
- * the events strip, and a second read here meets the organiser rate limit on
- * a back-to-back repro run.
- * Leaves the page on Invite → Template, in the system theme.
- */
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -24,7 +10,6 @@ const SHOTS = resolve(SCREENSHOT_DIR, "cire-nav");
 const PHONE = { width: 390, height: 844 } as const;
 const DESKTOP = { width: 1440, height: 900 } as const;
 
-/** One computed property of `target`. */
 function computed(target: Locator, property: string): Promise<string> {
   return target.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property);
 }
@@ -32,7 +17,6 @@ function computed(target: Locator, property: string): Promise<string> {
 const height = (target: Locator) => target.evaluate((el) => el.getBoundingClientRect().height);
 const top = (target: Locator) => target.evaluate((el) => el.getBoundingClientRect().top);
 
-/** Shoots the page at `size` in both schemes, with `settle` after each change. */
 async function shoot(
   page: Page,
   view: string,
@@ -55,7 +39,6 @@ async function shoot(
 }
 
 export async function navSurfaces(flow: Flow, page: Page, host: string): Promise<void> {
-  // ── The account menu ───────────────────────────────────────────────────
   const account = page.getByRole("button", { name: "Account menu" });
   const menu = page.getByRole("menu");
   await flow.step("nav: open the account menu", async () => {
@@ -113,7 +96,6 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
     await expect(account).toBeFocused();
   });
 
-  // ── The glass strips ───────────────────────────────────────────────────
   const views = page.getByRole("tablist", { name: "Views" });
   const chosenView = views.getByRole("tab", { selected: true });
   flow.check("nav: the Guests views strip is 28px", 28, await height(views));
@@ -132,7 +114,6 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
   flow.check("nav: the Edit modes strip is 28px", 28, await height(modes));
   flow.check("nav: the Edit modes are two radios", 2, await modes.getByRole("radio").count());
 
-  // ── The invite builder's two tiers ─────────────────────────────────────
   const sections = page.getByRole("tablist", { name: "Invite sections" });
   const title = page.getByLabel("Couple title");
   await flow.step("nav: open Invite → Content, Hero", async () => {
@@ -170,8 +151,6 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
   flow.check("nav: no unsaved-changes prompt between the builder's views", "", asked.join(" | "));
   const rail = page.getByRole("navigation", { name: "Wedding modules" });
   await flow.step("nav: leaving Invite with the draft asks, and a refusal keeps it", async () => {
-    // Armed before the click, so the prompt cannot come and go unseen; the
-    // limit is the suite's expect timeout, not the test's two minutes.
     const prompted = page.waitForEvent("dialog", { timeout: 15_000 });
     await rail.getByRole("button", { name: /^Guests/ }).click();
     await prompted;
@@ -190,7 +169,6 @@ export async function navSurfaces(flow: Flow, page: Page, host: string): Promise
   });
   page.off("dialog", onDialog);
 
-  // ── The phone ──────────────────────────────────────────────────────────
   const place = page.getByRole("button", { name: /Choose a view or section$/ });
   await flow.step("nav: on a phone, one pill names the place", async () => {
     await page.setViewportSize(PHONE);

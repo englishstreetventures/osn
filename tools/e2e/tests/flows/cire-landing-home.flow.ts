@@ -1,26 +1,3 @@
-/**
- * Cire: the home page at cireweddings.com, read as a couple deciding whether
- * to start.
- *
- * The hero is a fan of phones whose middle one is a finished invitation, and
- * four chips under it switch that phone between sealed, opened, the RSVP and
- * the day itself. The chips are radios, so they switch with JavaScript off.
- * Below it: the working no-op RSVP demo, the guest-and-organiser journey in
- * five tabs (radios again), the three plans with their prices and guest caps,
- * and a closing field that previews the couple's link and carries their names
- * to the organiser portal.
- *
- * The flow never loads the portal: the portal calls cire-api as it loads, and
- * those lines would land in results.json in a different order on each run. It
- * checks every organiser link's href instead, and follows the claim link once,
- * into a page the flow itself serves at the portal's address. The portal's
- * half, the form opening with the names, is `cire-checklist-starter`'s.
- *
- * The stack starts the landing site with no `PUBLIC_DEMO_INVITE_URL`, so "See
- * a live invite" is the in-page anchor. A developer's own `cire/landing/.env`
- * can set it, and then the first step fails locally and nowhere else.
- */
-
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -34,11 +11,6 @@ const HOME = `${ORIGINS.cireLanding}/`;
 const SHOTS = resolve(SCREENSHOT_DIR, "cire-landing-home");
 const PORTAL = ORIGINS.cireHost;
 
-/**
- * The hero's four states, in the order the chips list them, and the caption a
- * screen reader hears for each: the phones are hidden from assistive
- * technology, so the figure's name is all it says of the invitation.
- */
 const HERO_STATES = [
   {
     id: "sealed",
@@ -63,13 +35,10 @@ const HERO_STATES = [
   },
 ] as const;
 
-/** The three plans' ids, in the order the pricing section shows them. */
 const PLAN_IDS = ["ivory", "gold", "crimson"] as const;
 
-/** The craft section's photograph, by its alt text. */
 const CRAFT_PHOTO = "A beautifully laid place setting with a handwritten name card";
 
-/** The journey's five tabs, the heading of each panel, and the plan it needs. */
 const JOURNEY = [
   { id: "invite", label: "Invite", heading: "An invitation in your colours.", gold: false },
   { id: "rsvp", label: "RSVP", heading: "Every reply, counted as it lands.", gold: false },
@@ -78,10 +47,8 @@ const JOURNEY = [
   { id: "gifts", label: "Gifts", heading: "A gift list nobody doubles up on.", gold: true },
 ] as const;
 
-/** The section ids the page is built from, top to bottom. */
 const SECTIONS = ["hero", "see-it-live", "journey", "pricing", "faq", "cta"] as const;
 
-/** Every text node on the page, hidden states included, without scripts and styles. */
 async function allText(page: Page): Promise<string> {
   return page.evaluate(() => {
     const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
@@ -98,48 +65,40 @@ async function allText(page: Page): Promise<string> {
   });
 }
 
-/** Every link into the organiser portal, by href, in document order. */
 async function organiserHrefs(page: Page): Promise<string[]> {
   return page
     .locator(`a[href^="${PORTAL}"]`)
     .evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""));
 }
 
-/** The href of the link named `name` inside `scope`. */
 async function hrefOf(scope: Locator, name: string): Promise<string> {
   return (await scope.getByRole("link", { name, exact: true }).getAttribute("href")) ?? "";
 }
 
-/** How many figures in the hero a screen reader names exactly `caption`. */
 async function heroFiguresNamed(page: Page, caption: string): Promise<number> {
   return page.locator("#hero").getByRole("figure", { name: caption, exact: true }).count();
 }
 
-/** The hero state on screen, once exactly one is. */
 async function visibleHeroState(page: Page): Promise<string> {
   const shown = page.locator("#hero [data-state]:visible");
   await expect(shown).toHaveCount(1);
   return (await shown.getAttribute("data-state")) ?? "";
 }
 
-/** The journey panel on screen, once exactly one is. */
 async function visibleJourneyStep(page: Page): Promise<string> {
   const shown = page.locator("#journey [data-step]:visible");
   await expect(shown).toHaveCount(1);
   return (await shown.getAttribute("data-step")) ?? "";
 }
 
-/** The claim field's link preview, whitespace collapsed. */
 async function claimPreview(page: Page): Promise<string> {
   return ((await page.locator("[data-claim-preview]").textContent()) ?? "").replace(/\s+/g, "");
 }
 
-/** Whether the document is wider than the viewport. */
 async function overflowsSideways(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 }
 
-/** Paint every scroll-revealed block and hide the dev toolbar, for a screenshot. */
 async function readyForScreenshot(page: Page): Promise<void> {
   await page.addStyleTag({ content: "astro-dev-toolbar { display: none !important; }" });
   await page.evaluate(() => {
@@ -199,9 +158,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
   });
 
   await flow.step("every organiser link points at the portal", async () => {
-    // Counted here for the JavaScript-off step to compare with, where the
-    // count lands in results.json; each link a couple can press to start is
-    // checked by name below.
     const hrefs = await organiserHrefs(page);
     organiserLinkCount = hrefs.length;
     flow.check(
@@ -294,9 +250,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
   });
 
   await flow.step("press Enter in the claim field", async () => {
-    // The field sits in no form, so Enter is the field's own handler following
-    // the link. A page served here stands in for the portal, so no request
-    // reaches the portal or cire-api.
     const portal = (url: URL): boolean => url.origin === PORTAL;
     const standIn = (route: Route) =>
       route.fulfill({ status: 200, contentType: "text/html", body: "<title>portal</title>" });
@@ -308,9 +261,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       `${PORTAL}/?name=Amara%20%26%20Sam`,
       page.url(),
     );
-    // Back on the home page the link must match the field, whether or not the
-    // browser put the names back in it, so the check is that they agree and
-    // not what either holds.
     await page.goBack();
     const back = await page.locator("[data-claim]").evaluate((claim) => ({
       value: claim.querySelector<HTMLInputElement>("[data-claim-input]")?.value ?? "",
@@ -382,9 +332,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     );
     await page.keyboard.press("ArrowLeft");
     flow.check("ArrowLeft steps back one chip", "rsvp", await visibleHeroState(page));
-    // A fieldset, not role=radiogroup: the group also holds the phones, so the
-    // radios can sit before them for the sibling selectors, and a radiogroup
-    // may own only radios.
     flow.check(
       "the chips are one named group",
       1,
@@ -398,9 +345,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     const demo = page.locator("#see-it-live");
     await demo.scrollIntoViewIfNeeded();
     await expect(demo.locator("astro-island:not([ssr])")).toHaveCount(1);
-    // `astro dev`'s toolbar audit fetches each of the page's own images to
-    // weigh them, whenever it runs; that is the dev server, not the demo, so
-    // a GET of exactly one of those files is not counted.
     const pageImages = new Set(
       await page
         .locator("img[src]")
@@ -417,8 +361,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     await demo.getByRole("button", { name: "Respond" }).first().click();
     const sheet = page.getByRole("dialog");
     await expect(sheet.getByRole("heading", { name: "The Ceremony" })).toBeVisible();
-    // By each person's fieldset name: "Sam" as text also matches "Sesame" in
-    // the dietary list.
     const amara = sheet.getByRole("group", { name: "Amara Reyes", exact: true });
     const sam = sheet.getByRole("group", { name: "Sam Reyes", exact: true });
     await amara.getByRole("button", { name: "Attending", exact: true }).click();
@@ -431,7 +373,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
       "",
       await eyebrowOver(confirmation),
     );
-    // The open dialog keeps a name once the form gives way to the confirmation.
     await expect(sheet).toHaveAccessibleName(/That.s the feeling/);
     flow.check(
       "the demo confirms the reply",
@@ -440,7 +381,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     );
     page.off("request", collect);
     flow.check("requests the demo sent", "", sent.join(" "));
-    // The sheet's × and the confirmation's button are both named Close.
     await page.keyboard.press("Escape");
     await expect(sheet).toBeHidden();
   });
@@ -498,8 +438,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
     );
     const upgrade = (await pricing.locator("[data-plan-upgrade]").textContent()) ?? "";
     flow.check("the footnote prices the move from Gold to Crimson", true, upgrade.includes("A$70"));
-    // Each plan's price and cap as the cards show them, bound to its name, so
-    // a FAQ with two caps swapped, or an old price, fails.
     const faq = ((await page.locator("#faq").textContent()) ?? "").replace(/\s+/g, " ");
     flow.check(
       "the FAQ gives each plan the price and guest cap its card shows",
@@ -522,7 +460,6 @@ test("cire-landing-home", async ({ page, browser, flow }) => {
   await flow.step("see the craft photograph served from the site itself", async () => {
     const photo = page.getByRole("img", { name: CRAFT_PHOTO, exact: true });
     await photo.scrollIntoViewIfNeeded();
-    // Lazy: it loads once it nears the viewport.
     await expect
       .poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth > 0))
       .toBe(true);

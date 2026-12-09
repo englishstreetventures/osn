@@ -4,8 +4,6 @@ import { join } from "node:path";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
 
-// Files that route work to a third-party skill by path. A pin move that drops
-// one of those files would leave the instruction pointing at nothing.
 const ROUTERS = [
   ".claude/agents/designer.md",
   ".claude/skills/design-system/SKILL.md",
@@ -63,9 +61,6 @@ describe("modern-web-guidance routing", () => {
 });
 
 describe("modern-web-guidance CLI matches the installed skill", () => {
-  // Each CLI release bundles its own copy of the guides, stamped with a skill
-  // version. A pair goes in this table only once someone has checked that the
-  // release's bundled skill-version.txt says that version.
   const REVIEWED: Record<string, string> = {
     "1.0.1": "2026_11_10-47b4c80e",
     "1.0.2": "2026_11_16-268fb9ea",

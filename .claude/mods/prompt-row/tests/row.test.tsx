@@ -1,9 +1,6 @@
 import type { On, TurnStepChunk, TurnStepInput, TurnStepResult } from "claude-code";
 import { expect, test } from "claude-code/testing";
 
-// The hint text in auto mode with six agents, as the owner's terminal showed
-// the mod receives it: the mode's own pill is drawn by the terminal, ahead of
-// the row, and its key hint arrives in the text.
 const LIVE_HINT = "(shift+tab to cycle) · ← 6 agents";
 
 const hint = (text: string) =>
@@ -34,9 +31,6 @@ const RESULT: TurnStepResult = {
   usage: null,
 };
 
-// What the engine beneath the mod answers; each field can change mid-test.
-// `session` and `percent` null mean the read is refused; `percent`
-// undefined means no reading yet.
 type Engine = {
   model: string;
   session: string | null;
@@ -44,9 +38,6 @@ type Engine = {
   steps: number;
 };
 
-// The engine beneath the mod: the model, the session id, the context window,
-// a bottom for each event the mod passes on, and a drawing of its own that
-// reads `engine`, so a test can see whether the mod drew it.
 const engine = (on: On, init: Partial<Engine> = {}): Engine => {
   const state: Engine = {
     model: "claude-opus-5-5",
@@ -97,7 +88,6 @@ type Drawing = {
   findAll: (q: { type: string }) => Promise<readonly Found[]>;
 };
 
-// The row's texts in order, separators included.
 const row = async (ui: Drawing) => (await ui.findAll({ type: "Text" })).map((t) => t.text.trim());
 const part = (ui: Drawing, text: RegExp) => ui.find({ type: "Text", text });
 const tagText = async (ui: Drawing) => (await part(ui, /●/))?.text.trim();
@@ -112,7 +102,6 @@ const step = (overrides: Partial<TurnStepInput> = {}): TurnStepInput => ({
   ...overrides,
 });
 
-// Raises one model request through the mod and reads its stream to the end.
 const runStep = async (
   $: { turn: { step: (e: TurnStepInput) => AsyncGenerator<TurnStepChunk, TurnStepResult> } },
   e: TurnStepInput,

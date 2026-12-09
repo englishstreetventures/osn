@@ -8,16 +8,9 @@ import { type CireTheme, cireStyle } from "./cire-mapping.ts";
 
 export const meta = { title: "cire/ui/Note", layout: "padded" as const };
 
-/**
- * Cire's standing note: `Notice`'s accent tone led by a ✦, "Note" read in its
- * place. Placed only where the owner asks for one. Each story shows both of
- * cire's ramps.
- */
-
 const WORDS =
   "Preview — try the RSVP as a guest would. Nothing you send here is saved, and the couple sees nothing.";
 
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div

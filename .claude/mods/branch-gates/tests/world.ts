@@ -2,9 +2,6 @@ import type { FsStat, On, ToolCallResult } from "claude-code";
 import { mock } from "claude-code/testing";
 import type { MockClock } from "claude-code/testing";
 
-// The engine beneath branch-gates in a test: git, gh, the scripts, the file
-// system and the display, each answered from memory and recorded.
-
 export const ROOT = "/repo";
 export const OSN_REMOTE = "https://github.com/englishstreetventures/osn.git";
 export const SCRIPT_TEXT = "# the mods' own copy of changeset-required.sh";
@@ -12,24 +9,17 @@ export const DIFF = "osn/api/src/a.ts\nosn/api/src/b.ts";
 export const HEAD = "abc1234def567890abc1234def567890abc12345";
 export const MERGE_BASE = "f00df00df00df00df00df00df00df00df00df00d";
 
-// A test module's own URL, which the test runner sets.
 declare global {
   interface ImportMeta {
     readonly url: string;
   }
 }
 
-// Where the mod's own worktree keeps the script: four folders up from this
-// file (tests, branch-gates, mods, .claude), worked out from the test's own
-// location rather than from anything the mod computes.
 export const PLUGIN_SCRIPT = new URL("../../../../scripts/changeset-required.sh", import.meta.url)
   .pathname;
 
-// Noon on 26 October 2026 on the machine's own clock, which the pane draws
-// as 12:00:00 in every time zone.
 export const T0 = new Date(2026, 9, 26, 12, 0, 0).getTime();
 
-// This repository's own Gates table, in the shape NEW-FEAT.md writes it.
 export const PLAN = `# NEW-FEAT — feat/example
 
 Issue: #412
@@ -92,8 +82,6 @@ export const GATES = {
   presentation: { isFullscreen: false, columns: 80 },
 } as const;
 
-// What git prints in the root for each argument list, joined by spaces.
-// Every ref is spelled in full: an argument list not listed here exits 1.
 export const gitTable = () =>
   new Map([
     ["rev-parse --show-toplevel", ROOT],
@@ -114,8 +102,6 @@ export type Spawn = {
   timeoutMs: number | undefined;
 };
 
-// A test's own answer for a spawn: a reply, `'refuse'` for a spawn that
-// rejects, or undefined to fall through to the default answers below.
 export type Answer = Reply | "refuse" | undefined;
 
 export type CheckRun = { kind: "run"; status: string; conclusion: string };
@@ -167,7 +153,6 @@ export const threadsJson = (threads: readonly boolean[]) =>
     },
   });
 
-// The raw string fields and the typed number the thread count must carry.
 const THREAD_FIELDS = [
   ["-f", "owner=englishstreetventures"],
   ["-f", "name=osn"],
@@ -306,13 +291,11 @@ export const world = (on: On, setup: Setup = {}): Fake => {
   return fake;
 };
 
-// Every argument list the plugin spawned, each joined by spaces.
 export const commands = (fake: Fake) => fake.spawned.map((spawn) => spawn.argv.join(" "));
 
 export const count = (fake: Fake, pattern: RegExp) =>
   commands(fake).filter((command) => pattern.test(command)).length;
 
-// The texts a mounted drawing shows, in document order.
 export const texts = async (ui: {
   findAll: (query: { type: string }) => Promise<readonly { text: string }[]>;
 }) => (await ui.findAll({ type: "Text" })).map((element) => element.text);

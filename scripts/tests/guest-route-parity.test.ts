@@ -1,9 +1,3 @@
-// The comparison rules of scripts/guest-route-parity.ts and the relay that
-// carries the Wrangler side's calls to cire-api, one test per way they can
-// fail (NEW-FEAT.md, PF1–PF13, PF15, PF17, PF20, PF21, PF25, PF29–PF31, PF36,
-// PF37, PF41, PF45). The run itself — the reference started, both sides
-// probed, the report written — is in guest-route-parity.cli.test.ts.
-
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
@@ -46,7 +40,6 @@ const PAGES = join(ROOT, "cire", "invites", "src", "pages");
 const PUBLIC = join(ROOT, "cire", "invites", "public");
 const SEED = join(ROOT, "cire", "db", "seed", "dev-seed.sql");
 
-/** The routes Astro adds beside the pages in this app's manifest: its image endpoint and server islands. */
 const BUILT_IN_ROUTES = ["/_image", "/_server-islands/[name]"];
 
 function tree(files: Readonly<Record<string, string>>): string {
@@ -96,7 +89,6 @@ describe("routes and probes", () => {
     expect(routeFor("/cire/registry?slug=x", routes)).toBe("/cire/registry");
     expect(routeFor("/x/registry", routes)).toBe("/[slug]/registry");
     expect(routeFor("/privacy/index.html", routes)).toBeUndefined();
-    // So the query route does not stand in for the path route.
     expect(uncoveredRoutes(routes, ["/privacy", "/cire/registry?slug=x"])).toEqual([
       "/[slug]",
       "/[slug]/registry",
@@ -130,7 +122,6 @@ describe("routes and probes", () => {
     const client = tree({
       "_astro/b.js": "",
       "_astro/a.js": "",
-      // The asset layer reads an extension in any case: one probe for both.
       "_astro/c.JS": "",
       "_astro/z.css": "",
       "_astro/y.css": "",
@@ -144,7 +135,6 @@ describe("routes and probes", () => {
       ".assetsignore": "wrangler.json\n.dev.vars\n# a comment\nprivate/\n",
       "wrangler.json": "{}",
       ".dev.vars": "SECRET=x\n",
-      // A name in `.assetsignore` matches at any depth, as gitignore reads it.
       "nested/wrangler.json": "{}",
       "private/a.txt": "",
       "private/b.json": "{}",
@@ -160,14 +150,11 @@ describe("routes and probes", () => {
     ]);
     const probes = probePaths(client, PUBLIC);
     for (const path of assetProbes(client)) expect(probes).toContain(path);
-    // The fixed probes stay: the platform files and what `.assetsignore` keeps out.
     for (const path of ["/_headers", "/.assetsignore", "/wrangler.json", "/.dev.vars"]) {
       expect(probes).toContain(path);
     }
     expect(probes).not.toContain("/private/b.json");
-    // A file both public/ and the build hold is asked once.
     expect(new Set(probes).size).toBe(probes.length);
-    // A trailing `/` names a directory only: a file of that name stays.
     expect(
       assetProbes(tree({ ".assetsignore": "cache/\n", "cache/a.json": "{}", "data/cache": "" })),
     ).toEqual(["/data/cache"]);
@@ -187,7 +174,6 @@ describe("routes and probes", () => {
       "[ab].txt",
       "back\\slash",
     ]);
-    // What the guest build's plugin writes, and no file at all.
     expect(
       unreadAssetsIgnoreLines(tree({ ".assetsignore": "wrangler.json\n.dev.vars\n" })),
     ).toEqual([]);
@@ -240,7 +226,6 @@ describe("compare", () => {
     expect(allowancesUsed("/privacy/", edge, local)).toEqual([
       `${allowance.header}: ${allowance.reason}`,
     ]);
-    // Another path, another local value, another edge value: each reported.
     expect(compare("/cire-wedding", edge, local)).toHaveLength(1);
     expect(compare("/privacy/", edge, withType("text/plain"))).toHaveLength(1);
     expect(compare("/privacy/", withType("text/plain"), local)).toHaveLength(1);
@@ -258,7 +243,6 @@ describe("compare", () => {
     expect(compare("/robots.txt", edge, local)).toEqual([]);
     expect(allowancesUsed("/robots.txt", edge, local)).toHaveLength(1);
     expect(compare("/notes/a.txt", edge, local)).toEqual([]);
-    // Another path, another local value, another edge value: each reported.
     expect(compare("/robots.txt.bak", edge, local)).toHaveLength(1);
     expect(compare("/_astro/a.css", edge, local)).toHaveLength(1);
     expect(compare("/robots.txt", edge, withType("text/plain; charset=latin1"))).toHaveLength(1);
@@ -383,7 +367,6 @@ describe("refusals", () => {
         OWN,
       );
     expect(seedRendered(await titled("Ada &amp; Kit — You're Invited"))).toBe(true);
-    // cire-api failing renders the shell with the built-in title.
     expect(seedRendered(await titled("You're Invited"))).toBe(false);
     expect(seedRendered(await titled("Ada &amp; Kit — You're Invited", 404))).toBe(false);
     expect(seedRendered(undefined)).toBe(false);
@@ -419,8 +402,6 @@ describe("refusals", () => {
   });
 
   test("PF31: the probes that ask cire-api for a slug are the seeded probes and the unknown-slug probes, found from the pages, not listed", () => {
-    // A page asks cire-api when it loads an invitation: by its `[slug]`
-    // segment, or by the `slug` its query carries.
     const asking = readdirSync(PAGES, { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".astro"))
       .map((file) => ({ file, source: readFileSync(join(PAGES, file), "utf8") }))
@@ -433,7 +414,6 @@ describe("refusals", () => {
     for (const { route } of asking) expect(routes).toContain(route);
     expect(asking.filter((one) => one.byQuery).length).toBeGreaterThan(0);
     expect(asking.filter((one) => !one.byQuery).length).toBeGreaterThan(0);
-    // The upload serves every public/ file but the platform's own, which fall through to the Worker.
     const served = new Set(
       readdirSync(PUBLIC, { recursive: true, encoding: "utf8" })
         .filter((file) => !PLATFORM_FILES.has(file))
@@ -491,11 +471,8 @@ describe("refusals", () => {
   });
 });
 
-// ── the relay ──────────────────────────────────────────────────────────────
-
 const API = "https://api.cire.example.test";
 
-/** A stand-in for cire-api: every request it is handed, and one answer. */
 function upstream(answer: () => Response = () => Response.json({ ok: true })): {
   readonly sent: { readonly url: string; readonly init: RequestInit }[];
   readonly fetchImpl: FetchLike;
@@ -510,7 +487,6 @@ function upstream(answer: () => Response = () => Response.json({ ok: true })): {
   };
 }
 
-/** A loopback port nothing listens on. */
 function closedPort(): Promise<number> {
   return new Promise((resolvePort, reject) => {
     const server = createServer();
@@ -554,7 +530,6 @@ describe("the relay", () => {
         workerUserAgent: "present",
       },
     ]);
-    // A Worker request with no user agent of its own is recorded as such.
     await relayRequest(
       new Request("http://127.0.0.1:4444/api/invite/x", {
         headers: { [WORKER_UA_HEADER]: "absent" },
@@ -605,7 +580,6 @@ describe("the relay", () => {
     expect(redirect.headers.get("location")).toBe(`${API}/elsewhere`);
     expect(moved.sent).toHaveLength(1);
 
-    // cire-api is not behind Access: its own 403 is its status, not Cloudflare's.
     const refused = upstream(() => new Response("no", { status: 403 }));
     await relayRequest(
       new Request("http://127.0.0.1:4444/api/invite/x"),
@@ -684,7 +658,6 @@ describe("the relay", () => {
     expect(calls[0]?.error).toBeString();
     expect(calls[0]?.error).not.toContain(String(port));
     expect(calls[0]?.error).not.toMatch(/(127\.0\.0\.1|localhost|\[::1\]):\d/);
-    // An error that names the address, as Node's does, loses its port.
     await relayRequest(
       new Request("http://127.0.0.1:4444/api/invite/cire-wedding"),
       `http://127.0.0.1:${port}`,
@@ -692,7 +665,6 @@ describe("the relay", () => {
       (one) => calls.push(one),
     );
     expect(calls[1]?.error).toBe("connect ECONNREFUSED 127.0.0.1");
-    // And by its other loopback names.
     for (const host of ["localhost", "[::1]"]) {
       // eslint-disable-next-line no-await-in-loop
       await relayRequest(
@@ -766,7 +738,6 @@ describe("the relay", () => {
       expect(without.status).toBe(403);
       const wrong = await fetch(at, { headers: { [RELAY_TOKEN_HEADER]: "another" } });
       expect(wrong.status).toBe(403);
-      // The right length, one byte off: only comparing the bytes refuses it.
       const near = await fetch(at, { headers: { [RELAY_TOKEN_HEADER]: "run-tokem" } });
       expect(near.status).toBe(403);
       expect(api.sent).toHaveLength(0);

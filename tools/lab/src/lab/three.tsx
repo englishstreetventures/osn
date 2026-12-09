@@ -59,11 +59,6 @@ export interface ThreeCanvasProps {
   maxDpr?: number;
 }
 
-/**
- * The texture slots a standard three.js material can carry. Not every material
- * has every one — `MeshBasicMaterial` has no `roughnessMap` — so they are all
- * optional and the read is a plain property access.
- */
 interface TexturedMaterial {
   map?: Texture | null;
   alphaMap?: Texture | null;
@@ -95,23 +90,10 @@ function disposeMaterial(material: Material) {
     textured.roughnessMap,
     textured.specularMap,
   ];
-  // A slot can hold the same texture twice (map and emissiveMap, say).
-  // `dispose()` on an already-disposed texture is a no-op in three.js, so a
-  // second call costs nothing.
   for (const texture of textures) texture?.dispose();
   material.dispose();
 }
 
-/**
- * Frees the GPU-side memory a scene holds: geometries, materials, and the
- * textures those materials point at.
- *
- * `Material.dispose()` does not touch its own textures, and a texture is the
- * expensive upload — a remount that leaves them behind grows GPU memory every
- * cycle, which in this tool means every save. Only the standard map slots are
- * walked; a texture a story keeps somewhere else is that story's to free in
- * `onDispose`.
- */
 function disposeScene(scene: Scene) {
   scene.traverse((object) => {
     const mesh = object as Mesh;
@@ -151,8 +133,6 @@ export function ThreeCanvas(props: ThreeCanvasProps) {
       const layer = css3dRenderer.domElement;
       layer.style.position = "absolute";
       layer.style.inset = "0";
-      // The WebGL canvas underneath still needs to receive pointer events;
-      // individual CSS3D elements re-enable them for themselves.
       layer.style.pointerEvents = "none";
       host.append(layer);
     }
@@ -198,8 +178,6 @@ export function ThreeCanvas(props: ThreeCanvasProps) {
     let last = performance.now();
     let elapsed = 0;
     renderer.setAnimationLoop((now) => {
-      // 100ms ceiling: a tab that was hidden for a minute resumes as a normal
-      // frame instead of one enormous integration step.
       const delta = Math.min((now - last) / 1000, 0.1);
       last = now;
       elapsed += delta;
@@ -215,11 +193,6 @@ export function ThreeCanvas(props: ThreeCanvasProps) {
       disposeScene(scene);
       if (css3dScene) disposeScene(css3dScene);
       renderer.dispose();
-      // `dispose()` frees programs and buffers but keeps the GL context, which
-      // then lives until the detached canvas is collected. A browser allows
-      // only about sixteen at once and drops the oldest to make room — and the
-      // oldest may be the story on screen. Remount and hot reload both land
-      // here, so this path runs far more often than in an app.
       renderer.forceContextLoss();
       renderer.domElement.remove();
       css3dRenderer?.domElement.remove();
@@ -275,7 +248,6 @@ export function Canvas2D(props: Canvas2DProps) {
       height = Math.max(1, Math.round(rect.height));
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
-      // setTransform, not scale — resize runs repeatedly and scale compounds.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       for (const fn of resizeFns) fn(width, height);
     };
@@ -351,8 +323,6 @@ export function htmlToImage(html: string, options: HtmlRasterOptions): Promise<H
   ].join("");
 
   const image = new Image();
-  // encodeURIComponent, not btoa — btoa throws on any non-Latin-1 character,
-  // which includes every emoji and curly quote a real design uses.
   image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
   return image.decode().then(() => image);
 }

@@ -1,10 +1,3 @@
-// Runs scripts/smoke-check.ts as a process, the way the workflows' smoke step
-// does: `bun run scripts/smoke-check.ts <surface> <tier>` from the repository
-// root. The exit code is the step's verdict, so these pin it for the cases
-// that decide before any request — a bad call, and a dev check the stack job
-// gave no origin. The
-// request-and-rollback paths run in smoke-check.test.ts, against a fake fetch.
-
 import { afterAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,10 +11,6 @@ import {
 
 const root = join(import.meta.dir, "..", "..");
 
-// A home with no stored login, and a Cloudflare token that is set but valid
-// nowhere: should one of these cases ever get as far as a rollback, the
-// Cloudflare API refuses it instead of acting with whoever is logged in on
-// this machine.
 const home = mkdtempSync(join(tmpdir(), "smoke-check-cli-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
@@ -53,8 +42,6 @@ test("a call with no tier exits 2 with an annotation", async () => {
   expect(result.stdout).toContain("::error::smoke-check: usage");
 });
 
-// A site PRODUCTION_HOST_HOLDS does not hold: a held one's check reads the
-// Cloudflare API instead of its origin. None only while every site is held.
 const unheld = SITE_SURFACES.find(
   (site) => PRODUCTION_SITE_MODES[site] === "worker" && heldHost(site) === undefined,
 );

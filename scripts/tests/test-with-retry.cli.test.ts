@@ -1,18 +1,8 @@
-// scripts/test-with-retry.sh, one test per way it can fail. It wraps CI's
-// Scripts and browser test steps: a wrong exit code turns a red tier green, a
-// second run of a passing tier doubles the step for nothing, and a missing or
-// empty warning lets a flaky test pass the merge queue unseen. Each command
-// here is a small bash script standing in for the tier: it counts its runs in
-// `<dir>/runs`, prints what the case gives that run, and exits as the case
-// says.
-
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// Each case runs bash, retry.sh and one bash per run; the one that waits on a
-// limit waits two seconds.
 setDefaultTimeout(15_000);
 
 const SCRIPT = join(import.meta.dir, "..", "test-with-retry.sh");
@@ -25,7 +15,6 @@ afterAll(() => {
 
 let next = 0;
 
-/** A working directory of the case's own. */
 function dir(): string {
   next += 1;
   return mkdtempSync(join(scratch, `case-${next}-`));
@@ -33,14 +22,9 @@ function dir(): string {
 
 interface Run {
   readonly exit: number;
-  /** What the run prints, to stderr as bun test does. */
   readonly prints?: string;
 }
 
-/**
- * A stand-in for the tier: adds one to `<at>/runs`, prints `runs[n - 1]`'s
- * text and exits with its code (the last run serves every run after it).
- */
 function tier(at: string, runs: readonly Run[]): string[] {
   const cases = runs
     .map((run, i) => {
@@ -83,15 +67,11 @@ async function attempt(
   return { exitCode, output: stdout + stderr, summary };
 }
 
-/** The script's own flake warnings, as opposed to retry.sh's per-attempt ones. */
 const flakes = (output: string, label: string): string[] =>
   output.split("\n").filter((line) => line.startsWith(`::warning::${label} passed`));
 
 const ESC = "\u001B";
 
-// What a first run that fails prints: bun's line, Vitest's two through turbo's
-// prefix and in colour (Vitest colours its output whenever CI is set), and
-// lines that must not be taken for a failure.
 const FIRST_RUN = [
   "bun test v1.4.5",
   "(pass) grid > keeps 3×3 cells [0.20ms]",
@@ -130,15 +110,12 @@ describe("test-with-retry.sh", () => {
       ]),
     ]);
     expect({ exitCode, runs: runsIn(at) }, output).toEqual({ exitCode: 0, runs: 2 });
-    // Both runs' output stays in the step's log.
     expect(output).toContain("(fail) grid > fills 100% of the row");
     expect(output).toContain("only the second run printed this");
     const flagged = flakes(output, "Browser tests (rest)");
     expect(flagged, output).toHaveLength(1);
     const warning = flagged[0] ?? "";
     expect(warning).toContain("passed on run 2 of 2 after run 1 failed");
-    // One annotation line: the failing tests are joined by encoded line ends,
-    // and the `%` of a test name is encoded so GitHub does not read it as one.
     expect(warning).toContain("%0A(fail) grid > fills 100%25 of the row [5001.23ms]");
     expect(warning).toContain("%0A@shared/ui:test:browser: × opens the menu 12ms");
     expect(warning).toContain(
@@ -224,8 +201,6 @@ describe("test-with-retry.sh", () => {
     expect(flakes(output, "Scripts")).toEqual([]);
   });
 
-  // A missing command must not reach the run with nothing to run, which bash
-  // treats as success.
   test.each([
     ["no command", ["2", "10", "Scripts"], false],
     ["an empty label", ["2", "10", ""], true],

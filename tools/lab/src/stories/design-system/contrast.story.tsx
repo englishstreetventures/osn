@@ -27,18 +27,11 @@ interface FillPair {
   min: number;
 }
 
-/** The harness's flat pair list, folded into what the matrix renders. */
 interface PairMatrix {
   rows: InkRow[];
   onFill: FillPair[];
 }
 
-/**
- * `contrastPairs()` is flat: one entry per (fg, bg, floor). The matrix wants
- * one row per ink with the grounds across the top, so the ink rows are folded
- * back out of it — from the export, never retyped — and the three on-fill
- * pairs, whose ground is a fill rather than a page, are kept aside.
- */
 function foldPairs(): PairMatrix {
   const rows: InkRow[] = [];
   const onFill: FillPair[] = [];

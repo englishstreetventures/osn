@@ -1,10 +1,3 @@
-// scripts/version-bump.ts tells the release planner which changed files hold
-// only what a release's version bump wrote. A file it wrongly sets aside is
-// one a production release never ships and the dev gate never checks, so each
-// case here is a change it must keep; the few it may set aside are marked.
-// The planner's own tests (release-plan.test.ts, `VC`) drive real version
-// commits through a whole plan.
-
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -74,15 +67,12 @@ describe("package.json", () => {
     expect(judge(UI, uiManifest(BEFORE.ui), bumped(edit))).toBe(false);
   });
 
-  // Its line looks like a version line, so only the parsed check sees it.
   test("content: a dependency named version changed", () => {
     const before = uiManifest(BEFORE.ui, (m) => void (deps(m).version = "^1.0.0"));
     const after = bumped((m) => void (deps(m).version = "^1.0.1"));
     expect(judge(UI, before, after)).toBe(false);
   });
 
-  // JSON.parse keeps the last of two equal keys; another reader may keep the
-  // first. Two copies that parse alike are still two different files.
   test("content: a repeated key, though both copies parse alike", () => {
     const after = uiManifest(AFTER.ui).replace(
       '  "dependencies": {',
@@ -167,7 +157,6 @@ describe("bun.lock", () => {
     expect(judge("bun.lock", broken, lockfile(AFTER))).toBe(false);
   });
 
-  // Its line looks like a workspace's version line, so only the parsed check sees it.
   test("content: a workspace dependency named version changed", () => {
     const withDependency = (range: string) => (versions: typeof BEFORE | typeof AFTER) =>
       lockfile(versions, { uiDependencies: `\n        "version": "${range}",` });
@@ -210,8 +199,6 @@ test.each([
 ])("content: %s, whose path only looks like one", (path) => {
   expect(judge(path, "a", "b")).toBe(false);
 });
-
-// ── against git ─────────────────────────────────────────────────────────────
 
 const GIT_ENV = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" };
 
@@ -275,7 +262,6 @@ describe("contentDiff and the CLI", () => {
       const a = await commit(dir, released());
       const b = await commit(dir, { "shared/ui/package.json": uiManifest(AFTER.ui) });
       expect(contentDiff(b, dir)(a)).toEqual([]);
-      // The diff reads only the trees; the blob itself is gone.
       const blob = git(dir, "rev-parse", `${b}:shared/ui/package.json`);
       await rm(join(dir, ".git/objects", blob.slice(0, 2), blob.slice(2)));
       expect(contentDiff(b, dir)(a)).toEqual(["shared/ui/package.json"]);
@@ -342,15 +328,6 @@ describe("contentDiff and the CLI", () => {
   });
 });
 
-// ── what the rule rests on ──────────────────────────────────────────────────
-
-// Setting a version bump aside is safe only while no surface is built from a
-// package's version or changelog. A file any surface, stack or shared path
-// counts that names a package.json, an npm_package_* variable or a CHANGELOG
-// in its code, or a glob or raw import of Markdown, or a deploy that sets the
-// service version, makes a version bump content: change scripts/version-bump.ts
-// before adding one here. Comments are left out, since they read nothing; a
-// path assembled from parts is beyond any pattern.
 describe("no surface is built from a package version or a changelog", () => {
   const READS = [
     { what: "a package.json", pattern: /[`"'][^`"'\n]*package\.json/ },
@@ -359,17 +336,13 @@ describe("no surface is built from a package version or a changelog", () => {
     { what: "a Markdown glob", pattern: /glob\w*\s*\([^)]*\.md\b/ },
     { what: "a raw Markdown import", pattern: /\.md\?raw/ },
   ];
-  /** The code of a file, less its comment lines and trailing line comments. */
   const code = (text: string): string =>
     text
       .split("\n")
       .filter((line) => !/^\s*(\/\/|\/\*|\*|#|<!--)/.test(line))
       .map((line) => line.replace(/\s\/\/\s.*$/, ""))
       .join("\n");
-  /** Each file allowed a read, and what it reads. */
   const ALLOWED: ReadonlyMap<string, string> = new Map([
-    // The local devloop's launcher reads the app's `name`, never its version,
-    // and no build runs it.
     ["shared/dev-urls/src/cli.ts", "a package.json"],
   ]);
 

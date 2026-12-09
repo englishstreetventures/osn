@@ -6,15 +6,6 @@ import { type CireTheme, cireStyle } from "./cire-mapping.ts";
 
 export const meta = { title: "cire/ui/DietaryPresets", layout: "padded" as const };
 
-/*
- * The dietary pills a guest ticks on the invite and an organiser in the reply
- * editor. A ticked pill wears `Button`'s `choice` look — a gold edge, the
- * readable gold word and a 2px ring — and an unticked one goes halfway under
- * the pointer. Tab to a pill to see the house outline 2px off its edge. Each
- * story shows both of cire's ramps; the lab loads no cire face.
- */
-
-/** A wrapper that carries cire's whole `--ui-*` mapping for one theme. */
 function CirePanel(props: { theme: CireTheme; children: JSX.Element }) {
   return (
     <div
@@ -37,7 +28,6 @@ function BothRamps(props: { children: () => JSX.Element }) {
   );
 }
 
-/** A picker with its own state, so a pill can be ticked and unticked by hand. */
 function Picker(props: { initial: readonly string[]; wrap?: boolean }) {
   const [value, setValue] = createSignal<readonly string[]>(props.initial);
   return <DietaryPresets value={value()} onChange={setValue} wrap={props.wrap} />;

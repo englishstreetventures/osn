@@ -1,27 +1,3 @@
-/**
- * Cire organiser portal: an owner sets how much of the day's run sheet a helper
- * sees, and the run sheet itself, as an owner and as such a helper.
- *
- * The scope: widening it to the whole run sheet asks first; narrowing it back
- * to their own tasks does not. A role change resets it: a helper with the whole
- * run sheet made a viewer and then a helper again sees their own tasks only.
- * Each step is checked in cire-api's `wedding_hosts` row. That wedding
- * (`CIRE_ORGANISER.scope`) holds the owner and one helper, shown, and found, by
- * profile id: the local cire-api resolves no names.
- *
- * The run sheet (`CIRE_ORGANISER.runSheet`), with the page's clock held at
- * 10:05 Sydney on the day: the owner reads the day in order, on Sydney's clock
- * while the browser is in UTC, a task twenty minutes away flagged "Coming up",
- * and the Reception's run of show inside its band in the order guests read it.
- * Then three schedule changes in the Events editor: the Ceremony moves and the
- * task linked to it moves with it; the Reception is removed and its task kept,
- * at its last time, marked "Event removed"; the Brunch is removed with its task.
- * Last, the dev profile's seat on another wedding (`CIRE_ORGANISER.runSheetHelper`),
- * a helper seeing their own tasks: the API answers only their task, its event
- * and that event's run of show, and nothing of the co-host's task or its event.
- * Every write is checked in cire-api's rows. No sign-in beyond the one above.
- */
-
 import { resolve } from "node:path";
 
 import type { Locator, Page } from "@playwright/test";
@@ -35,7 +11,6 @@ const RSH = CIRE_ORGANISER.runSheetHelper;
 const weddingApi = (id: string) => `${ORIGINS.cireApi}/api/organiser/weddings/${id}`;
 const HOSTS_API = `${ORIGINS.cireApi}/api/organiser/weddings/${weddingId}/hosts/${helper.profileId}`;
 
-/** The helper's seat as cire-api stores it: `role/scope`. */
 function seatInDb(): string {
   const row = queryOne<{ role: string; run_sheet_scope: string }>(
     DB_FILES.cire,
@@ -49,7 +24,6 @@ const scopeSelect = (page: Page) =>
   page.getByLabel(`What ${helper.profileId} sees on the run sheet`);
 const roleSelect = (page: Page) => page.getByLabel(`Role for ${helper.profileId}`);
 
-/** Runs `act` and returns the status of the one PUT it sends to `path` under the helper's seat. */
 async function answered(page: Page, path: "run-sheet-scope" | "role", act: () => Promise<void>) {
   const response = page.waitForResponse(
     (r) => r.request().method() === "PUT" && r.url() === `${HOSTS_API}/${path}`,
@@ -58,19 +32,14 @@ async function answered(page: Page, path: "run-sheet-scope" | "role", act: () =>
   return (await response).status();
 }
 
-/** Resolves with the first `method` response from exactly `url`. */
 function responseTo(page: Page, method: string, url: string) {
   return page.waitForResponse((r) => r.url() === url && r.request().method() === method);
 }
 
-/** A run-sheet row by its item id. */
 const sheetRow = (page: Page, id: string) => page.locator(`[data-run-sheet-item="${id}"]`);
 
-/** Text with every run of white space as one space: `Intl` puts a narrow
- *  no-break space before "am". */
 const flat = (text: string | null) => (text ?? "").replace(/\s+/g, " ").trim();
 
-/** The run sheet's rows, in order, by item id. */
 async function rowIds(page: Page): Promise<string> {
   const ids = await page
     .locator("[data-run-sheet-item]")
@@ -78,29 +47,21 @@ async function rowIds(page: Page): Promise<string> {
   return ids.join(" ");
 }
 
-/** A row's time as `<time datetime>` states it, or "none". */
 async function rowTime(page: Page, id: string): Promise<string> {
   const time = sheetRow(page, id).locator("time").first();
   return (await time.count()) > 0 ? ((await time.getAttribute("datetime")) ?? "none") : "none";
 }
 
-/** A row's run of show, as it reads, `|`-joined. */
 async function runOfShowOf(page: Page, id: string): Promise<string> {
   const lines = await sheetRow(page, id).locator("[data-run-of-show-item]").allTextContents();
   return lines.map(flat).join(" | ");
 }
 
-/**
- * Loads `hash` in the portal as a fresh page, from a blank one: the rows it
- * shows are the ones the API sends now, and no toast from an earlier step
- * covers a screenshot. The page clock carries over.
- */
 async function freshPortal(page: Page, hash: string): Promise<void> {
   await page.goto("about:blank");
   await page.goto(`${ORIGINS.cireHost}/${hash}`);
 }
 
-/** Opens a wedding's run sheet in the module shell and waits for its read. */
 async function openRunSheet(page: Page, id: string, firstRow: string): Promise<number> {
   const read = responseTo(page, "GET", `${weddingApi(id)}/run-sheet`);
   await freshPortal(page, `#/w/${id}/run-sheet`);
@@ -109,7 +70,6 @@ async function openRunSheet(page: Page, id: string, firstRow: string): Promise<n
   return status;
 }
 
-/** A task row of the run-sheet wedding as cire-api stores it, or undefined. */
 function taskInDb(id: string) {
   return queryOne<{
     event_id: string | null;
@@ -124,18 +84,12 @@ function taskInDb(id: string) {
   );
 }
 
-/** The run-sheet wedding's event row in the Events editor. */
 const eventRow = (page: Page, name: string) =>
   page
     .getByRole("listitem")
     .filter({ has: page.getByText(name, { exact: true }) })
     .filter({ has: page.getByRole("button", { name: "Edit", exact: true }) });
 
-/**
- * Saves the Events editor's draft: the preview, then `choose` on the review
- * dialog, then Confirm & save. Answers the apply's status and the titles of the
- * checklist tasks the preview listed as linked to an event it removes.
- */
 async function saveSchedule(
   page: Page,
   choose: (dialog: Locator) => Promise<void> = async () => {},
@@ -153,21 +107,17 @@ async function saveSchedule(
   const reload = responseTo(page, "GET", `${api}/events`);
   await dialog.getByRole("button", { name: "Confirm & save" }).click();
   const status = (await apply).status();
-  // The editor reads its rows again after a save; let it, so the next
-  // navigation does not cut it off.
   await reload;
   await expect(page.getByRole("button", { name: "Save changes" })).toBeHidden();
   return { status, linked: (plan.linkedTasks ?? []).map((t) => t.title).join(", ") || "none" };
 }
 
-/** Deletes an event from the Events editor's draft, accepting its confirm. */
 async function deleteEvent(page: Page, name: string): Promise<void> {
   page.once("dialog", (confirm) => void confirm.accept());
   await eventRow(page, name).getByRole("button", { name: "Delete", exact: true }).click();
   await expect(eventRow(page, name)).toHaveCount(0);
 }
 
-/** A screenshot of the whole page, into the run's artifacts. */
 function shot(page: Page, name: string) {
   return page.screenshot({
     path: resolve(SCREENSHOT_DIR, `cire-helper-scope--${name}.png`),
@@ -176,7 +126,6 @@ function shot(page: Page, name: string) {
   });
 }
 
-/** Widens the helper to the whole run sheet, through the confirmation it asks for. */
 async function widen(flow: Flow, page: Page, name: string): Promise<number> {
   return flow.step(name, async () => {
     const dialog = page.getByRole("dialog", { name: "Confirm showing the whole run sheet" });
@@ -194,12 +143,10 @@ async function widen(flow: Flow, page: Page, name: string): Promise<number> {
 test("cire-helper-scope", async ({ page, flow }) => {
   await signInToCireHost(flow, page);
 
-  // The wedding's push topic, as the portal names it (`weddingTopicUrl`).
   const topic = `cire:wedding:${weddingId}`;
   const socket = await flow.step("open the wedding's co-hosts", async () => {
     await page.goto(`${ORIGINS.cireHost}/#/w/${weddingId}/settings/hosts`);
     await expect(scopeSelect(page)).toHaveValue("own");
-    // The route reaches the fixture a moment after the page opens the socket.
     const reached = await expect
       .poll(() => flow.realtimeTopics())
       .toContain(topic)
@@ -210,8 +157,6 @@ test("cire-helper-scope", async ({ page, flow }) => {
     return { reached, opened: flow.realtimeTopics().filter((t) => t === topic).length };
   });
   flow.check("the helper starts on their own tasks", "helper/own", seatInDb());
-  // A socket that missed the stand-in would meet cire-api's 404, retry, and
-  // post the fallback beacon at a moment no two runs share.
   flow.check(
     "portal: the co-hosts page's push socket reached the hub stand-in",
     true,
@@ -267,17 +212,12 @@ test("cire-helper-scope", async ({ page, flow }) => {
   });
   flow.check("made a helper again", 200, toHelper);
   flow.check("wedding_hosts row as a helper again: own tasks", "helper/own", seatInDb());
-  // The scope and role writes above must not reopen the socket: a reopen's
-  // re-read would land in some runs only.
   flow.check(
     "portal: the co-hosts page still holds one push socket after the role changes",
     1,
     flow.realtimeTopics().filter((t) => t === topic).length,
   );
 
-  // ── The run sheet ──────────────────────────────────────────────────────────
-  // 10:05 in Sydney on the day, held: Greet the celebrant, at 10:20, is coming
-  // up, and every flag reads the same on every run.
   await page.clock.setFixedTime(CLOCK_T0 + 5 * 60_000);
 
   const owner = await flow.step("open the run sheet as its owner", async () => {
@@ -403,8 +343,6 @@ test("cire-helper-scope", async ({ page, flow }) => {
   );
 
   const removed = await flow.step("remove the Brunch with its task", async () => {
-    // A fresh editor: the Reception save's toast would cover "Save changes"
-    // for its full four seconds.
     await freshPortal(page, `#/w/${RS.weddingId}/events/edit`);
     await deleteEvent(page, RS.events.brunch.name);
     return saveSchedule(page, async (dialog) => {
@@ -448,7 +386,6 @@ test("cire-helper-scope", async ({ page, flow }) => {
     afterRemovals.cakeText.includes("Event removed"),
   );
 
-  // ── A helper who sees their own tasks ─────────────────────────────────────
   const seat = await flow.step("open the wedding the dev profile helps on", async () => {
     await page.setViewportSize({ width: 390, height: 844 });
     const read = responseTo(page, "GET", `${weddingApi(RSH.weddingId)}/run-sheet`);

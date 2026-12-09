@@ -1,13 +1,3 @@
-// The tests next door drive `bareRootFrom` with fixture strings and
-// `bootstrap` with a plain directory, so none of them runs the part that reads
-// git — which is the part that decides whether this script does anything at
-// all. A wrong answer there is silent both ways: it would either guard a
-// directory nobody starts a session in, or skip the one everybody does.
-//
-// So these build real repositories with real git and run the real script in
-// them: the worktree-holding layout this repository uses locally, and an
-// ordinary clone, which must come away untouched.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -38,7 +28,6 @@ async function git(cwd: string, ...args: readonly string[]): Promise<void> {
   if (exitCode !== 0) throw new Error(`git ${args.join(" ")} failed: ${stderr}`);
 }
 
-/** A clone with one commit, at `<dir>/origin`. */
 async function seedOrigin(dir: string): Promise<string> {
   const origin = join(dir, "origin");
   await mkdir(origin, { recursive: true });
@@ -49,10 +38,6 @@ async function seedOrigin(dir: string): Promise<string> {
   return origin;
 }
 
-/**
- * The local layout: a bare clone at `<dir>/osn.git` whose worktrees are its own
- * subdirectories, `main/` among them.
- */
 async function withBareLayout(body: (root: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), "bootstrap-bare-root-cli-"));
   try {
@@ -97,8 +82,6 @@ test("a second run reports both as unchanged", async () => {
   });
 });
 
-// The gate a guard is only worth having once it has been seen to refuse: a
-// settings.json that is already there must survive, whatever it holds.
 test("it refuses an unreadable settings.json and says the guard is not installed", async () => {
   await withBareLayout(async (root) => {
     await mkdir(join(root, ".claude"), { recursive: true });

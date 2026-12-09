@@ -8,7 +8,7 @@ related:
   - "[[frontend-patterns]]"
   - "[[commands]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Component Lab
@@ -242,7 +242,7 @@ not Musubi's.
 **No iframe.** Stories render in the same document as the chrome. Hot reload
 stays instant and the code stays small; the trade is isolation — a story that
 sets global CSS affects the chrome, and Dialog, DropdownMenu and Popover content
-portals into `document.body`, so an open one covers the whole lab window.
+portals into `document.body`, so an open one covers the whole lab window. For the same reason, `--ui-*` tokens set on a story's wrapper never reach an open panel: `overlays.story.tsx` sets them on `<body>`.
 `?bare` is the escape hatch, and is also what a screenshot tool should be
 pointed at; `?theme=dark` forces a theme, since a screenshot tool cannot click
 the toggle. Even bare, a story scrolls inside the lab's own box, so a
@@ -313,7 +313,7 @@ Three routes, demonstrated in `src/stories/html-in-canvas.story.tsx`:
 
 The first two go through an SVG `foreignObject`, which loads nothing external
 (no web fonts, no remote images) and parses its markup as XML (every tag closed).
-Both limits belong to the technique, not the helper.
+Both limits belong to the technique, not the helper. No stylesheet from the page reaches the markup either, so its styles are inline. Rasters are async and can finish out of order, so the story counts its requests and lets only the newest land; an older one would otherwise dispose the texture in use and show stale content.
 
 ## WebGPU and TSL
 
@@ -341,7 +341,7 @@ worked out in `src/lab/three.tsx`:
 
 | Put back | Why | Worked version |
 |---|---|---|
-| Teardown in `onCleanup` — `setAnimationLoop(null)`, dispose the scene, `renderer.dispose()`, `forceContextLoss()`, remove the canvas | A browser keeps about sixteen GPU contexts and drops the oldest to make room, which may be the story on screen. Hot reload runs this path on every save | `three.tsx:211-225` |
+| Teardown in `onCleanup` — `setAnimationLoop(null)`, dispose the scene, `renderer.dispose()`, `forceContextLoss()`, remove the canvas | A browser keeps about sixteen GPU contexts and drops the oldest to make room, which may be the story on screen. Hot reload runs this path on every save. `Material.dispose()` leaves the material's textures alone, so the teardown disposes each texture as well | `three.tsx:211-225` |
 | `setPixelRatio(Math.min(window.devicePixelRatio, 2))` | The examples pass the raw ratio. On a 3× display that is nine device pixels per CSS pixel against four, so 2.25× the fragment work every frame | `three.tsx:136` |
 | A `ResizeObserver` on the host element, not a `window` resize listener | A story is a panel inside the lab, not the window, and an unthrottled listener reallocates the swapchain and every full-screen target through a drag-resize | `three.tsx:166-181` |
 | Objects held in variables the frame callback closes over | `templates/webgpu-project.js:243` finds its mesh with `scene.children.find(…)` inside the animation callback — a linear scan per frame | — |

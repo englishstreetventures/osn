@@ -9,7 +9,7 @@ related:
   - "[[review-findings]]"
   - "[[free-tier-limits]]"
   - "[[dev-environment]]"
-last-reviewed: 2026-12-01
+last-reviewed: 2026-12-09
 ---
 
 # Guards with a threshold
@@ -702,7 +702,13 @@ test or spec file to the package's `tests/` and asks for a symlink to be
 replaced; only a fixture or a matching directory is told it may take the prefix.
 
 It needs no build and no per-app baseline — a plain directory walk — so it runs
-in the fast `lint` job in `ci.yml`, not `build-test`.
+in the fast `lint` job in `ci.yml`, not `build-test`. A listed app with no `src/pages`, or an empty app list, fails the check: finding zero routes and printing the success line is the empty pass this guard exists to stop.
+
+## `scripts/check-astro-fonts.ts` — the font check
+
+Astro's Google Fonts fetch fails without a sound. Astro builds unifont with `throwOnError: false`; when a fetch fails it finds no data for the family and skips it, so `astro build` exits 0 and the site ships with fallback fonts. The check reads the build output and fails unless `dist/_astro/fonts/` holds files, at least one `@font-face` rule exists (in a CSS file, or inlined into a page's `<style>` block, where Astro puts it when it is small), and every family the app's `astro.config.mjs` declares is present.
+
+It runs as a second `&&` command in the `build` script of cire host, cire landing and cire vendor, so a failure fails the turbo task and turbo never caches the broken build.
 
 ## `scripts/guard-d1-migration-cost.ts` — the D1 rebuild-cost guard
 

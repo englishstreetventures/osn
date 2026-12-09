@@ -1,11 +1,3 @@
-// `queries.sql` declares the card's shape for DuckDB rather than inferring it,
-// so that a key's case never decides whether the script runs. A declared shape
-// can drift from the card the collector writes: a field the view leaves out
-// cannot be queried, one the card no longer carries reads as NULL without an
-// error, and a whole-number type truncates a fraction. This test reads the
-// declaration as text and needs no DuckDB, so it runs in CI and remote sessions,
-// where the collector also changes.
-
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -21,7 +13,6 @@ type SqlType =
 
 const SCALARS = new Set(["BIGINT", "DOUBLE", "VARCHAR", "TIMESTAMPTZ", "BOOLEAN"]);
 
-/** Parses the subset of DuckDB's type syntax the view uses. */
 function parseType(text: string, named: Map<string, SqlType>): SqlType {
   let at = 0;
   const skip = () => {
@@ -91,7 +82,6 @@ function parseType(text: string, named: Map<string, SqlType>): SqlType {
   return parsed;
 }
 
-/** The `cards` view's declared shape, from the text of `queries.sql`. */
 async function declaredCard(): Promise<SqlType> {
   const sql = await Bun.file(QUERIES).text();
   const named = new Map<string, SqlType>();
@@ -112,11 +102,6 @@ async function declaredCard(): Promise<SqlType> {
 
 const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 
-/**
- * Every disagreement between the card and the declaration, by path. Maps and
- * lists must be non-empty so their element type is checked against a value.
- * `fractional` collects the `DOUBLE` paths that held a fraction somewhere.
- */
 function mismatches(
   value: unknown,
   type: SqlType,
@@ -178,8 +163,6 @@ function mismatches(
   }
 }
 
-/** A card with every optional field set, a fraction in every cost and an entry
- * in every map and list. */
 function fullCard() {
   const usage = {
     input_tokens: 1_234_567,
@@ -266,7 +249,6 @@ test("queries.sql declares every card field, with a type that holds its value", 
   const fractional = new Map<string, boolean>();
 
   expect(mismatches(fullCard(), await declaredCard(), "", fractional)).toEqual([]);
-  // A whole number in a `DOUBLE` field would hide one declared `BIGINT`.
   expect([...fractional].filter(([, seen]) => !seen).map(([path]) => path)).toEqual([]);
   expect(fractional.size).toBeGreaterThan(0);
 });

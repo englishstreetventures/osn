@@ -1,18 +1,3 @@
-// The general half of the invites bundle-size finding: Astro
-// routes every file under `src/pages`, so an un-prefixed `*.test.ts` there is
-// built and deployed as a live route. This is the guard for that, run as a
-// subprocess against fixture app roots the same way
-// scripts/tests/guard-bundle-size.cli.test.ts does.
-//
-// The real script's app list is the six committed Astro apps, which this test
-// cannot fixture without touching the real repo — `ASTRO_TEST_ROUTE_APPS`
-// (checked only by `import.meta.main`, so it has no effect on the
-// `findTestRoutes` import test below) overrides it with fixture roots
-// instead.
-//
-// No `bun install`: this only imports `bun:test`, `node:fs/promises`, and the
-// script under test, matching every other file under scripts/.
-
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -81,8 +66,6 @@ test("the real CLI exits non-zero on an un-prefixed *.test.ts under src/pages", 
       const { exitCode, stderr } = await runCli([appRoot]);
       expect(stderr).toContain("drift-guard.test.ts");
       expect(stderr).toContain("no `_` prefix");
-      // A `_` prefix would satisfy this check and still fail the next step,
-      // check-tests-outside-src.ts, so the message sends the file to tests/.
       expect(stderr).toContain("move it to the package's tests/");
       expect(exitCode).not.toBe(0);
     },
@@ -106,8 +89,6 @@ test("the real CLI exits non-zero on an un-prefixed *.spec.ts under src/pages", 
   );
 });
 
-// A fixture is test data, not a page, but Astro cannot tell: an un-prefixed
-// `fixtures.ts` under src/pages is an endpoint like any other `.ts` file there.
 test.each([
   "fixtures.ts",
   "invite.fixture.ts",
@@ -128,9 +109,6 @@ test.each([
   );
 });
 
-// Every file under an un-prefixed `fixtures/` directory is routed
-// (`/fixtures/<name>`), whatever the file itself is called. The directory is
-// reported once, not once per file inside it.
 test("the real CLI reports an un-prefixed fixtures directory once, not each file in it", async () => {
   await withFixtureApp(
     async (pagesDir) => {
@@ -161,8 +139,6 @@ test("the real CLI exits non-zero on an un-prefixed *.spec.* directory under src
   );
 });
 
-// `test` and `spec` count only between dots, so an ordinary page whose name
-// merely contains the letters is left alone.
 test.each([
   "latest.astro",
   "contest.ts",
@@ -203,8 +179,6 @@ test("the real CLI exits 0 on `_`-prefixed fixture files and directories", async
   );
 });
 
-// Astro follows a symlink under src/pages and routes what it points at,
-// whatever that is called, so the check refuses any link it would walk past.
 test.each([
   ["a file", "about.astro", false],
   ["a directory", "weddings", true],
@@ -334,12 +308,6 @@ test("the real CLI exits non-zero, naming the path, when a configured app's src/
   expect(exitCode).not.toBe(0);
 });
 
-// ASTRO_TEST_ROUTE_APPS uses `?? DEFAULT_ASTRO_APPS`, which only falls back on
-// undefined/null — set to "", `.split(",").filter(Boolean)` reduces it to
-// `[]`, and without the guard added for this finding the for loop below would
-// just never run, `failed` would stay false, and the success banner would
-// print having checked zero apps. `runCli([])` joins to the empty string, the
-// same value the CLI test harness itself could produce by accident.
 test("the real CLI exits non-zero when the app override list is empty", async () => {
   const { exitCode, stdout, stderr } = await runCli([]);
   expect(stderr).toContain("empty list");
@@ -347,14 +315,6 @@ test("the real CLI exits non-zero when the app override list is empty", async ()
   expect(exitCode).not.toBe(0);
 });
 
-// Pins the DEFAULT (unset ASTRO_TEST_ROUTE_APPS) relative-join resolution
-// against the real repo, rather than a fixture — every other test above
-// overrides ASTRO_TEST_ROUTE_APPS, so none of them exercise
-// `resolvePagesDir`'s `new URL("../${app}/src/pages", import.meta.url)`
-// branch, the one a future scripts/ reorganisation could silently break. If
-// that join ever stops landing on cire/invites' real `src/pages`, the new
-// pagesDirIsMissing() check added for this same finding turns this red
-// instead of the old silent-success behavior.
 test("the real CLI resolves the default apps' real src/pages with no override set", async () => {
   const env = { ...Bun.env };
   delete env.ASTRO_TEST_ROUTE_APPS;
