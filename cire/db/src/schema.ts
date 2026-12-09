@@ -1302,19 +1302,6 @@ export const seatingCopyBudget = sqliteTable(
   ],
 );
 
-// The purge hold a replay of the deletion records places on a soft-deleted
-// wedding after a restore of the database: one row per (wedding, restore
-// point). `since` is the restore point in unix MILLISECONDS; `deleted_at` is
-// the wedding's `deleted_at` the hold was placed for, in its unit (seconds).
-// The hold stands while the row is unreleased, the wedding's `deleted_at` still
-// equals it, and an owner seat is left on the wedding; the daily purge skips a
-// wedding while one does (`replayHeld` in
-// `cire/api/src/services/maintenance-sweeps.ts`). `key` is a random 32-hex
-// token made in SQL, never derived from the wedding id: the operator releases a
-// hold by it. A release sets `released_at` and keeps the row, so the same
-// restore point never holds the wedding again; a later one can. The rows go
-// with their wedding. `wedding_id` leads the primary key, the probe the purge's
-// check and the cascade read.
 export const weddingReplayHolds = sqliteTable(
   "wedding_replay_holds",
   {

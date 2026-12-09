@@ -20,27 +20,11 @@ import {
 } from "../../src/services/deletion-replay-holds";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * The purge hold a replay of the deletion records places on soft-deleted
- * weddings after a restore of `cire-db`. What the purge does with a hold is in
- * `wedding-purge.test.ts`.
- *
- * Each way a hold can go wrong has a test here: a wedding held that the rules
- * leave out (live, ownerless, past its window at the restore point, deleted
- * after the restore finished), a second hold for one restore point, a released
- * hold placed or moved again, a key that names a wedding, a dry run that
- * writes, a hold listed that no longer applies, and a release that frees a
- * hold no key names.
- */
-
 const S = 1_000;
-// A restore point and finish half a second into their seconds, so that the
-// window's ends show which way each is rounded.
 const SINCE_MS = Date.parse("2026-10-01T00:00:00.000Z") + 500;
 const UNTIL_MS = SINCE_MS + 2 * 3_600 * S;
 const SINCE_S = Math.floor(SINCE_MS / S);
 const UNTIL_S = Math.ceil(UNTIL_MS / S);
-/** A wedding deleted at or before this had passed its window at the restore point. */
 const CLOSED_AT_S = SINCE_S - RESTORE_WINDOW_S;
 const DAY_S = 86_400;
 const HEX_KEY = /^[0-9a-f]{32}$/;
@@ -209,7 +193,6 @@ describe("holdWedding", () => {
 
     setDeletedAt(db, "wed_a", SINCE_S + 60);
     expect(await run(db, holdWedding("wed_a", SINCE_MS))).toBe(1);
-    // A hold that already names the wedding's deleted_at is not written.
     expect(await run(db, holdWedding("wed_a", SINCE_MS))).toBe(0);
 
     const rows = holdRows(db);
@@ -331,7 +314,6 @@ describe("releaseWeddingHolds", () => {
 });
 
 describe("a statement that fails", () => {
-  // Every query method throws, as a driver does when D1 refuses a statement.
   const broken = new Proxy(
     {},
     {
