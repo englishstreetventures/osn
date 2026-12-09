@@ -122,9 +122,15 @@ plan's price back by lookup key, with each currency's amount and the price's
    nothing migrates four tables and the purchase code never names the fifth.
 
    The consumer also adds the tables to its data map ([[data-map]]) and a
-   retention row ([[retention]]). The package writes no address, tax id, email
-   or amount into them: customer refs, Stripe ids, statuses, plan ids and period
-   times, and `customer_ref` and `granted_by` hold whatever the consumer passes. Its
+   retention row ([[retention]]). Into the four subscription tables the package
+   writes no address, tax id, email or amount: customer refs, Stripe ids,
+   statuses, plan ids and period times, and `customer_ref` and `granted_by` hold
+   whatever the consumer passes. `billing_purchases` holds more, so it takes its
+   own data-map and retention rows: the consumer's reference, the Stripe
+   session, payment-intent and refund ids, and the amounts total, tax and
+   refunded by a person ([[#Storage]]). A purchase row is deleted by
+   `forConsumer(consumer).forgetPurchase({ reference })`
+   ([[#Products and purchases]]). The consumer's
    account-deletion path calls `forgetCustomer({ customerRef })` until it
    succeeds. Under the customer's access lease, that hands `onAccess` a final
    decision denying every feature, deletes the customer at Stripe (which ends
@@ -167,7 +173,8 @@ plan's price back by lookup key, with each currency's amount and the price's
    number that is not finite or not above zero; an access lease that does not
    outlast the hook timeout plus the budget; an event lease that does not
    outlast that plus one provider call; an empty `returnOrigins`, or an entry
-   that is not a bare origin; `tax.requireTaxId` without `tax.collectTaxIds`;
+   that is not a bare `https:` origin (plain `http:` passes only on
+   `localhost` and `127.0.0.1`); `tax.requireTaxId` without `tax.collectTaxIds`;
    and an id or a lookup key used twice across plans and products. With
    `products` it also throws without `hooks.onPurchaseChanges` or a storage
    holding `purchases`, unless `purchaseSessionMs` is between 60 minutes and
@@ -342,9 +349,11 @@ are unknown.
 ## Checkout and the portal
 
 `checkout({ customerRef, planId, currency, successUrl, cancelUrl })` answers
-`{ url, reused }`. Both URLs, and the portal's `returnUrl`, must be on one of
+`{ url, reused }`. Both URLs, and the portal's `returnUrl`, must be `https:`
+(plain `http:` only on `localhost` and `127.0.0.1`) and on one of
 `returnOrigins`, or the call fails `ReturnUrlRefused` before any write or Stripe
-call: build them on the server, never from the request. It refuses `AlreadySubscribed` while the customer holds a non-ended
+call: build them on the server, never from the request. Each URL is parsed
+once, and Stripe gets it as it parsed, never the string the call sent. It refuses `AlreadySubscribed` while the customer holds a non-ended
 subscription in the plan's group, or on a plan this instance does not know
 (selling another could bill the customer twice), `CurrencyNotOffered` when the price has no
 amount in that currency, and `PlanUnavailable` when Stripe has no active price
@@ -399,42 +408,60 @@ A product sells in one currency, by card, on billing's own Stripe account,
 with no Stripe customer and no tax id. `defineProduct` throws on an id or
 consumer outside its pattern, a currency that is not upper-case ISO 4217, an
 amount that is not a positive whole number, an empty lookup key, an empty
-`returnOrigins` or one that is not a bare origin, and any `paymentMethods`
-but `["card"]`. Product ids share the `billing_<id>` namespace with plans, so
-no id or lookup key appears in both.
+`returnOrigins` or one that is not a bare `https:` origin (plain `http:` only
+on `localhost` and `127.0.0.1`), and any `paymentMethods` but `["card"]`.
+Product ids share the `billing_<id>` namespace with plans, so no id or lookup
+key appears in both.
 
-Every call names its `consumer`; another consumer's purchase does not exist
-for it. Each answers in the Effect API and through `./promise`.
+`billing.forConsumer(consumer)` answers one consumer's purchase calls, and
+none of them takes a consumer: another consumer's purchase does not exist for
+them. `consumer` is typed to the consumers the configured products name, and
+`productId` to that consumer's products. The handle exists in the Effect API
+and through `./promise`. On a billing that sells nothing, `purchase` fails
+`UnknownProduct`, the next four `PurchaseNotFound` and `forgetPurchase`
+answers `false`, with no Stripe call and no purchase read.
 
 | Call | Answers | Refuses |
 |---|---|---|
-| `purchase({ consumer, reference, productId, successUrl, cancelUrl, replaces? })` | `{ url, reused, expiresAt }` | `UnknownProduct`, `ReturnUrlRefused`, `ProductUnavailable` (`missing`, `mismatched`, `recurring`, `tax_behavior`, `currency`), `ReferenceUsed`, `ReferenceRetryChanged`, `PurchaseUnsettled`, provider and storage errors |
-| `purchaseStatus({ consumer, reference })` | status, acknowledged status, currency, amounts, `expiresAt`; an `open` purchase past `expiresAt` reads `expired` | `PurchaseNotFound` |
-| `completePurchase({ consumer, reference })` | `{ status: "completed" }`; a repeat writes nothing | `PurchaseNotFound`, `PurchaseStateRefused` |
-| `refundPurchase({ consumer, reference })` | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person`; a repeat calls no Stripe | `PurchaseNotFound`, `PurchaseStateRefused` |
-| `acknowledgePurchase({ consumer, reference, status })` | `{ status, acknowledged }` | `PurchaseNotFound`, `AcknowledgementRefused` |
-| `reconcilePurchases({ checkLimit, resendLimit })` | counts: checked, expired, paid, refunded, refund failed, refunded by a person, refunds retried, re-sent, stuck, failed | storage errors |
+| `purchase({ reference, productId, successUrl, cancelUrl, replaces? })` | `{ url, reused, expiresAt }` | `UnknownProduct`, `ReturnUrlRefused`, `ProductUnavailable` (`missing`, `mismatched`, `recurring`, `tax_behavior`, `currency`), `ReferenceUsed`, `ReferenceRetryChanged`, `PurchaseUnsettled`, provider and storage errors |
+| `purchaseStatus({ reference })` | status, acknowledged status, currency, amounts, `expiresAt`; an `open` purchase past `expiresAt` reads `expired` | `PurchaseNotFound` |
+| `completePurchase({ reference })` | `{ status: "completed" }`; a repeat writes nothing | `PurchaseNotFound`, `PurchaseStateRefused` |
+| `refundPurchase({ reference })` | `{ status }`: `refunding`, `refunded`, `refund_failed` or `refunded_by_person`; a repeat calls no Stripe | `PurchaseNotFound`, `PurchaseStateRefused` |
+| `acknowledgePurchase({ reference, status })` | `{ status, acknowledged }` | `PurchaseNotFound`, `AcknowledgementRefused` |
+| `forgetPurchase({ reference })` | `true` when the reference held a purchase and now holds none, `false` when it held none; the row is deleted | `PurchaseStateRefused` for an `open` or `refunding` purchase, which may still take or return money; storage errors |
+
+`reconcilePurchases({ checkLimit, resendLimit })` is on `billing` itself and
+covers every consumer. It answers counts — checked, expired, paid, refunded,
+refund failed, refunded by a person, refunds retried, re-sent, stuck, failed —
+and refuses only with storage errors.
 
 ### Starting a purchase
 
 `purchase` holds one row per (`consumer`, `reference`), the reference being
 the consumer's own id for the thing bought. In order it checks the product
 (another consumer's is `UnknownProduct`), both URLs against the product's
-`returnOrigins` (never the instance's), and that `replaces` is not the
-reference itself; then reads the reference:
+`returnOrigins` (never the instance's) under the scheme rule of
+[[#Checkout and the portal]], and that `replaces` is not the reference itself;
+then reads the reference, and `replaces` with it in the same statement:
 
-- **A new reference** looks the price up by lookup key and refuses
-  `ProductUnavailable` when Stripe has none, it names another plan or
-  product, it recurs, its tax behaviour is not the product's, or it lacks the
-  product's currency. Then it closes `replaces` (below), and inserts the row
-  `open` with the price, currency, `automatic_tax`, a hash of the two URLs
-  and `expires_at` — now plus `purchaseSessionMs` (23 h), in whole seconds.
+- **A new reference** whose `replaces` is in any status but `open` or
+  `expired` is `PurchaseUnsettled`, with no Stripe call. Otherwise it looks
+  the price up by lookup key — through a per-instance cache that holds each
+  product's checked price, or why it is unavailable, for `catalogueTtlMs`
+  (5 min) — and refuses `ProductUnavailable` when Stripe has none, it names
+  another plan or product, it recurs, its tax behaviour is not the product's,
+  or it lacks the product's currency. Then it closes `replaces` (below), and
+  inserts the row `open` with the price, currency, `automatic_tax`, a hash of
+  the two URLs as parsed and `expires_at` — now plus `purchaseSessionMs`
+  (23 h), in whole seconds.
 - **A known reference** for another product, `expired`, or `open` past
   `expires_at` is `ReferenceUsed`; any other status but `open` is
   `PurchaseUnsettled`. An `open` row with a session reads it back from Stripe:
   still open answers its URL with `reused: true`, whatever URLs this call
   sent; complete is `PurchaseUnsettled`; expired moves the row to `expired`
-  and answers `ReferenceUsed`. With no session yet, other URLs are
+  and answers `ReferenceUsed`; a status Stripe does not document fails
+  `BillingProviderError` (`unexpected_payload`) and writes nothing. With no
+  session yet, other URLs are
   `ReferenceRetryChanged`, and under 31 minutes left expires the row and
   answers `ReferenceUsed`; otherwise it creates.
 
@@ -452,14 +479,16 @@ session and answers by the row's status.
 unknown or `expired` one is skipped; an `open` one with a session is expired
 at Stripe (key `billing-checkout-expire-<cs id>`) and moved to `expired`; one
 with no session is moved with no call; any other status, or a page Stripe
-reads back as paid, is `PurchaseUnsettled` and nothing new opens.
+reads back as paid, is `PurchaseUnsettled` and nothing new opens. When the
+expire fails, the page is read back: still open, or a status Stripe does not
+document, fails the call and closes nothing.
 
 | Parameter | Value |
 |---|---|
 | `mode`, `submit_type` | `payment`, `pay` |
 | `line_items[0][price]`, `line_items[0][quantity]` | the stored price, `1` |
 | `currency` | the stored currency, lower case |
-| `success_url`, `cancel_url` | the call's, on the product's origins |
+| `success_url`, `cancel_url` | the call's as parsed, on the product's origins |
 | `client_reference_id`, `metadata[billing_purchase]`, `payment_intent_data[metadata][billing_purchase]` | the `bpur_` id |
 | `payment_method_types[0]` | `card` |
 | `automatic_tax[enabled]=true` | when the row's `automatic_tax` is set |
@@ -493,7 +522,8 @@ stateDiagram-v2
 dashboard, in full. A partial refund by a person raises
 `amountRefundedByPerson`, logs an error and leaves the status. Every status
 write names the statuses it moves from, and a write a Stripe session drove
-names the stored session too, so a stale event changes nothing. `paid`,
+names the stored session too, so a stale event changes nothing. Every write
+to `expired` clears the cron's due time in the same statement. `paid`,
 `refunded`, `refund_failed` and `refunded_by_person` are the waiting
 statuses ([[#Telling the consumer]]).
 
@@ -518,7 +548,9 @@ page read decides.
 
 `hooks.onPurchaseChanges(changes, { signal })` receives
 `{ consumer, reference, status }` for each change, after the write commits,
-with `purchaseHookTimeoutMs` (3 s) before it is aborted. It is never told of
+with `purchaseHookTimeoutMs` (3 s) before it is aborted. One call carries one
+consumer's changes: a batch that spans consumers is one call per consumer, in
+turn, each counted sent or failed on its own. It is never told of
 a change the consumer caused itself: `completePurchase`, `refundPurchase`'s
 move to `refunding`, or `purchase` and `replaces` expiring a row. A failed or
 timed-out hook is logged with the purchase id and changes nothing.
@@ -541,10 +573,10 @@ the claim and answers 500.
 
 | Event | Finds the purchase by | Does |
 |---|---|---|
-| `checkout.session.completed`, `mode=payment` | stored session | Reads the session back with `payment_intent.latest_charge`. Unless it is complete, paid and names this purchase, it logs and writes nothing. An `open` purchase moves to `paid` with the payment intent and amounts in one write — or to `refunded_by_person` when people refunded it all already, listing refunds only when the charge shows some. A `paid` or `completed` one redelivered lists refunds if the charge shows more than recorded, settles by them, and tells the consumer again if the purchase is waiting; an `expired` one logs an error |
+| `checkout.session.completed`, `mode=payment` | stored session | Reads the session back with `payment_intent.latest_charge`. Unless it is complete, paid, names this purchase and carries a payment intent and a total, it logs and writes nothing. An `open` purchase moves to `paid` with the payment intent and amounts in one write — or to `refunded_by_person` when people refunded it all already, listing refunds only when the charge shows some. A `paid` or `completed` one redelivered lists refunds if the charge shows more than recorded, settles by them, and tells the consumer again if the purchase is waiting; an `expired` one logs an error |
 | `checkout.session.expired`, `mode=payment` | stored session | Moves an `open` purchase to `expired`. No Stripe call |
-| `charge.refunded` | payment intent | Lists refunds and settles: a person's full refund, then its own refund succeeded, then a person's partial refund |
-| `refund.failed` | payment intent | Reads the refund. Its own, failed or canceled, moves `refunding` or `refunded` to `refund_failed`. Another's is ignored with a warning, or logged as an error when the purchase is `refunded_by_person` |
+| `charge.refunded` | payment intent | Lists refunds and settles: a person's full refund (some of a person's money, covering the total), then its own refund succeeded, then a person's partial refund. A purchase already `refunded` is told to the consumer again with no listing: nothing can move it. When no purchase holds the payment intent, it reads the intent once: if its `metadata.billing_purchase` names a purchase still `open`, the paid write has not landed, so the handler fails and Stripe delivers again; otherwise the event is ignored |
+| `refund.failed` | payment intent | Reads the refund. Its own, failed or canceled, moves `refunding` or `refunded` to `refund_failed`, and on a purchase already `refund_failed` tells the consumer again; its own read back as anything else is ignored. Another's, or one Stripe no longer has, is ignored with a warning, or logged as an error when the purchase is `refunded_by_person` |
 
 ### The purchase cron
 
@@ -553,19 +585,24 @@ statement, moving each one's next check (an hour) before any is acted on, so
 a failing purchase cannot hold the head of the queue:
 
 - **`open` past `expires_at`.** With no session it expires, no Stripe call.
-  Otherwise the session is read back: expired expires it; complete and paid
-  settles it as the completion webhook would.
+  Otherwise the session is read back: expired expires it; complete, paid and
+  its own settles it as the completion webhook would; a status Stripe does
+  not document counts the purchase failed and writes nothing. Complete but
+  not its own paid purchase (logged as an error), or still open, writes
+  nothing but the next check, until a week after `expires_at`: then the
+  checks stop, guarded on the purchase still being `open`, with one error log.
 - **`refunding`.** Lists refunds and settles as `charge.refunded` does. If
   that settles nothing: 13 days after the refund was asked for it moves to
   `refund_failed`, logged and counted `gave_up`; before then, an own refund
   pending or needing action waits, and with none the refund is created
-  again under its key.
+  again under its key. An own refund the purchase does not record yet (its
+  create answer was lost) is recorded and counted `adopted`, once.
 - **`refund_failed` still watched** (given up with its own refund pending).
   Its refund succeeding moves it to `refunded`; failing ends the watch, and so
   do 30 days from the request, with an error log.
 
 Then it re-sends up to `resendLimit` waiting changes, selected and stamped
-in one statement, oldest send first, in one hook call.
+in one statement, oldest send first, in one hook call per consumer.
 
 ## Cron costs
 
@@ -585,12 +622,14 @@ whatever else the cron runs.
 `reconcilePurchases` makes at most **2 + 2 × `checkLimit` queries** a run:
 one claim for the due purchases, one for the re-send (whatever
 `resendLimit` is), and per checked purchase at most a partial person refund
-recorded and one status write. Per checked purchase it makes at most 2
-Stripe calls (a session read-back and a refund listing, or a listing and a
-create) and one hook call when its status moves; the re-send is one hook
-call for all of them.
+recorded and one other write: a status, a refund attempt, or the end of its
+checks. Per checked purchase it makes at most 3 Stripe calls (a session
+read-back and a refund listing; or a listing and a create, and a second
+listing when the create finds the charge already refunded) and one hook call
+when its status moves; the re-send is one hook call per consumer. So the
+worst checked purchase spends 4 subrequests.
 
-*Measured 2026-12-09 — `bunx --bun vitest run tests/billing/purchase-cron.test.ts` in `shared/billing`, "run at most two per checked purchase plus one for each claim, with both limits full", which counts every statement over two refunding purchases that each record a person's partial refund and then settle, with both limits full.*
+*Measured 2026-12-09 — `bunx --bun vitest run tests/billing/purchase-cron.test.ts` in `shared/billing`, "run at most two per checked purchase plus one for each claim, with both limits full", which counts every statement over two refunding purchases that each record a person's partial refund and then settle, with both limits full; and "are at most three for a refund a person makes between the listing and the create", which counts the Stripe calls on that path.*
 
 The reconcile selection reads only due rows: each of its three branches (a
 trial past its end, a live period past its end, an unconfirmed recent period)
@@ -626,7 +665,11 @@ A subscription's `status` has no CHECK: Stripe adds statuses, and the package
 stores a new one and denies access on it rather than fail the webhook.
 A purchase's statuses are the package's own, so they have one.
 
-The purchases table has no foreign key and no name, email or URL. Two
+The purchases table has no foreign key and no name, email or URL.
+`forgetPurchase` deletes one row by consumer and reference, in one statement
+that refuses `open` and `refunding`; when it refuses, one read tells a
+missing row from a refused one, and a row that settled in between is deleted
+on a second pass. Two
 partial indexes serve the cron: waiting rows by `last_notified_at`, and due
 rows (`open`, `refunding`, and a watched `refund_failed`) by `next_check_at`;
 a test reads both claims' query plans.
@@ -745,9 +788,11 @@ Purchases were checked on 2026-12-09, at each page's current version:
   Worker ships inside a compressed size budget. Its errors never carry the
   secret key or Stripe's raw error bodies, which can echo request parameters
   back.
-- **The price cache is per instance**, a plain value with a TTL, not
+- **The price caches are per instance** — the catalogue's and each
+  product's, both held `catalogueTtlMs` — plain values with a TTL, not
   module-level: two instances with different keys can never read each other's
-  prices. It is never an `Effect.cached`, `Deferred` or `Semaphore`: a request
+  prices. A product price cached stale costs at most one Checkout create that
+  Stripe refuses, for at most that long after a sync. It is never an `Effect.cached`, `Deferred` or `Semaphore`: a request
   woken from another request's fiber would ride that request's D1 session
   (`cire/api/src/db/d1-session.ts`).
 - **`commitBatch` from `@shared/db-utils`, no private batch helper.** It takes
@@ -787,6 +832,15 @@ Purchases were checked on 2026-12-09, at each page's current version:
   the consumer's.
 - **A completion that does not read back paid answers 200** with an error
   log: card only, so a redelivery would not change Stripe's answer.
+- **The consumer comes from the handle, not each call.** `forConsumer` fixes
+  it once, the types keep a consumer to its own products, and the hook never
+  hands one consumer another's changes.
+- **`charge.refunded` on a `refunded` purchase tells the consumer again**,
+  with no refund listing: a redelivery repeats a lost first tell sooner than
+  the 15-minute re-send would.
+- **A refund event for an open purchase's payment answers 500.** The paid
+  write may not have landed; a 200 would drop a person's refund for good,
+  since Stripe does not resend an acknowledged event.
 - **`catalogue()` lists plans only**, so the vendor catalogue a consumer
   reads does not change with products.
 
@@ -797,7 +851,8 @@ Purchases were checked on 2026-12-09, at each page's current version:
   `.access.apply`, `.reconcile`, `.sweep`, `.reapply`, `.prune_webhook_events`,
   `.forget_customer`, `.sync`, `.purchase`, `.purchase_status`,
   `.complete_purchase`, `.refund_purchase`, `.acknowledge_purchase`,
-  `.purchase_changes` (each hook call), `.reconcile_purchases`,
+  `.forget_purchase`, `.purchase_changes` (each hook call),
+  `.reconcile_purchases`,
   `billing.stripe.<op>`, `billing.storage.<operation>`. On a Worker,
   Cloudflare traces each outbound call as a `fetch` span.
 - **Metrics** (`src/metrics.ts`, [[shared/observability/metrics|metrics]]):
@@ -816,10 +871,11 @@ Purchases were checked on 2026-12-09, at each page's current version:
   error carries the SQLite error code (or the error's class name) and a fixed
   message, never the database's text, which can quote SQL and bound values.
   A purchase log carries the `bpur_` id at most. Errors: a hook that failed or
-  timed out, a read-back not paid or not this purchase's, a completion on an
-  `expired` purchase, a person's partial refund, an own refund failed, a
-  refund given up or no longer watched, a re-send past 48 hours, a cron check
-  that failed, a refund listing longer than one page. Warnings: a refund
+  timed out, a read-back not paid, not this purchase's or with no total, a
+  completion on an `expired` purchase, a person's partial refund, an own
+  refund failed, a refund given up or no longer watched, an `open` purchase
+  no longer checked, a re-send past 48 hours, a cron check that failed, a
+  refund listing longer than one page. Warnings: a refund
   create that failed and will be tried again, a failed refund that is not the
   purchase's.
 
@@ -840,6 +896,9 @@ For purchases, these are left to a person, each with an error log:
 
 - An own refund still pending 30 days after it was asked for is no longer
   watched; the purchase stays `refund_failed`.
+- An `open` purchase whose page reads back complete but not as its own paid
+  purchase, or still open, is no longer checked a week after `expires_at`;
+  it stays `open`.
 - A refund by a person that fails on a `refunded_by_person` purchase leaves
   that status: no status leads back from it.
 - A payment holding more than 100 refunds is judged on the first page.
