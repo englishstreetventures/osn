@@ -616,47 +616,73 @@ describe("each kind replays its live call on the rows restored to before it", ()
     ]);
   });
 
-  it("guest_email_removed leaves an address given once the restore finished and sends the guest to the operator refused, live or dry", async () => {
-    const givenAt = async (db: TestDb, guestId: string, address: string, consentAt: number) =>
+  it("guest_email_removed leaves an address the guest gave once the restore finished, and sends the guest to the operator refused, live or dry", async () => {
+    const givenAt = async (
+      db: TestDb,
+      guestId: string,
+      address: string,
+      source: "guest" | "organiser_attested",
+      consentAt: number,
+    ) =>
       db
         .update(guests)
         .set({
           email: address,
           emailHash: await hashGuestEmail(`w_${guestId}`, address),
-          emailSource: "guest",
+          emailSource: source,
           emailConsentAt: new Date(consentAt),
         })
         .where(eq(guests.id, guestId))
         .run();
     const db = makeDb();
-    await seedGuest(db, "w_gst_old", "gst_old", "old@example.test", "organiser_attested");
-    await seedGuest(db, "w_gst_new", "gst_new", "old@example.test", "organiser_attested");
-    await givenAt(db, "gst_old", "restored@example.test", UNTIL_MS - S);
-    await givenAt(db, "gst_new", "given-later@example.test", UNTIL_MS);
+    await seedGuest(db, "w_gst_old", "gst_old", "old@example.test", "guest");
+    await seedGuest(db, "w_gst_new", "gst_new", "old@example.test", "guest");
+    await seedGuest(db, "w_gst_put", "gst_put", "old@example.test", "guest");
+    await givenAt(db, "gst_old", "restored@example.test", "guest", UNTIL_MS - S);
+    await givenAt(db, "gst_new", "given-later@example.test", "guest", UNTIL_MS);
+    await givenAt(db, "gst_put", "put-back@example.test", "organiser_attested", UNTIL_MS + MIN);
     seedBystander(db);
     const bystander = bystanderRows(db);
     const later = db.select().from(guests).where(eq(guests.id, "gst_new")).get();
     const { bucket, keys } = await bucketWith([
       emailRemoved("w_gst_old", "gst_old", at(10)),
       emailRemoved("w_gst_new", "gst_new", at(20)),
+      emailRemoved("w_gst_put", "gst_put", at(30)),
     ]);
-    const counted = { guest_email_removed: { applied: 1, refused: 1 } };
+    const counted = { guest_email_removed: { applied: 2, refused: 1 } };
 
     expect(tallyAll(await replayAll(db, bucket, { dryRun: true }))).toEqual(counted);
     expect(tallyAll(await replayAll(db, bucket))).toEqual(counted);
     expect(db.select().from(guests).where(eq(guests.id, "gst_new")).get()).toEqual(later);
-    expect(db.select().from(guests).where(eq(guests.id, "gst_old")).get()).toMatchObject({
-      email: null,
-      emailConsentAt: null,
-    });
+    for (const cleared of ["gst_old", "gst_put"]) {
+      expect(db.select().from(guests).where(eq(guests.id, cleared)).get()).toMatchObject({
+        email: null,
+        emailSource: null,
+        emailConsentAt: null,
+      });
+    }
     expect(
       db
-        .select({ guest: emailSuppressions.guestId, hash: emailSuppressions.emailHash })
+        .select({
+          guest: emailSuppressions.guestId,
+          hash: emailSuppressions.emailHash,
+          reason: emailSuppressions.reason,
+        })
         .from(emailSuppressions)
-        .where(inArray(emailSuppressions.weddingId, ["w_gst_old", "w_gst_new"]))
-        .all(),
+        .where(inArray(emailSuppressions.weddingId, ["w_gst_old", "w_gst_new", "w_gst_put"]))
+        .all()
+        .toSorted((a, b) => String(a.guest).localeCompare(String(b.guest))),
     ).toEqual([
-      { guest: "gst_old", hash: await hashGuestEmail("w_gst_old", "restored@example.test") },
+      {
+        guest: "gst_old",
+        hash: await hashGuestEmail("w_gst_old", "restored@example.test"),
+        reason: "guest_removed_own",
+      },
+      {
+        guest: "gst_put",
+        hash: await hashGuestEmail("w_gst_put", "put-back@example.test"),
+        reason: "guest_removed",
+      },
     ]);
     expect(await operatorEntries(bucket)).toEqual([
       { reason: "refused", subject: "gst_new", key: keys[1], kind: "guest_email_removed" },
@@ -664,20 +690,30 @@ describe("each kind replays its live call on the rows restored to before it", ()
     expect(bystanderRows(db)).toEqual(bystander);
   });
 
-  it("an address given in the second the restore finished counts as restored", async () => {
+  it("an address counts as restored when given in the second the restore finished, or with no stamp or no source", async () => {
     const db = makeDb();
     await seedGuest(db, "w_edge", "gst_edge", "edge@example.test", "guest");
-    db.update(guests)
-      .set({ emailConsentAt: new Date(UNTIL_MS) })
-      .where(eq(guests.id, "gst_edge"))
-      .run();
-    const { bucket } = await bucketWith([emailRemoved("w_edge", "gst_edge", at(10))]);
-    const result = await run(
-      db,
-      replayCireRecords({ ...replayInput(bucket), untilMs: UNTIL_MS + 500 }),
-    );
-    expect(tally(result.counts)).toEqual({ guest_email_removed: { applied: 1 } });
-    expect(db.select().from(guests).where(eq(guests.id, "gst_edge")).get()?.email).toBeNull();
+    await seedGuest(db, "w_unstamped", "gst_unstamped", "unstamped@example.test", "guest");
+    await seedGuest(db, "w_unsourced", "gst_unsourced", "unsourced@example.test", "guest");
+    const stamp = (guestId: string, fields: Partial<typeof guests.$inferInsert>) =>
+      db.update(guests).set(fields).where(eq(guests.id, guestId)).run();
+    stamp("gst_edge", { emailConsentAt: new Date(UNTIL_MS) });
+    stamp("gst_unstamped", { emailConsentAt: null });
+    stamp("gst_unsourced", { emailSource: null, emailConsentAt: new Date(UNTIL_MS + MIN) });
+    const { bucket } = await bucketWith([
+      emailRemoved("w_edge", "gst_edge", at(10)),
+      emailRemoved("w_unstamped", "gst_unstamped", at(20)),
+      emailRemoved("w_unsourced", "gst_unsourced", at(30)),
+    ]);
+    const input = { ...replayInput(bucket), untilMs: UNTIL_MS + 500 };
+    const dry = await run(db, replayCireRecords({ ...input, dryRun: true }));
+    const live = await run(db, replayCireRecords(input));
+    for (const result of [dry, live]) {
+      expect(tally(result.counts)).toEqual({ guest_email_removed: { applied: 3 } });
+    }
+    for (const guestId of ["gst_edge", "gst_unstamped", "gst_unsourced"]) {
+      expect(db.select().from(guests).where(eq(guests.id, guestId)).get()?.email).toBeNull();
+    }
   });
 
   it("a guest's removal counts applied, unchanged when no address is left, and refused when the seat is gone, live or dry", async () => {

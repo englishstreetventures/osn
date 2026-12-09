@@ -20,7 +20,7 @@ import {
   type ReplayWindowChanged,
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
-import { and, eq, inArray, isNotNull, isNull, lt, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
 import { Data, Effect } from "effect";
 
 import { commitBatchResults, DbService } from "../db";
@@ -623,17 +623,30 @@ const applyGuest = (subject: ReplaySubject<GuestRecord>, step: SubjectStep) =>
     if (step.dryRun) {
       const [row] = yield* guestQuery(() =>
         db
-          .select({ email: guests.email, consentAt: guests.emailConsentAt })
+          .select({
+            email: guests.email,
+            source: guests.emailSource,
+            consentAt: guests.emailConsentAt,
+          })
           .from(guests)
           .where(eq(guests.id, guestId))
           .all(),
       );
-      const givenLater = row?.email != null && row.consentAt !== null && row.consentAt >= finished;
+      const givenLater =
+        row?.email != null &&
+        row.source === "guest" &&
+        row.consentAt !== null &&
+        row.consentAt >= finished;
       refused = row === undefined || givenLater;
       changed = row !== undefined && row.email !== null && !givenLater;
     } else {
       const now = new Date(newest.at);
-      const restored = or(isNull(guests.emailConsentAt), lt(guests.emailConsentAt, finished));
+      const restored = or(
+        isNull(guests.emailSource),
+        ne(guests.emailSource, "guest"),
+        isNull(guests.emailConsentAt),
+        lt(guests.emailConsentAt, finished),
+      );
       const [, cleared, standing] = yield* guestQuery(() =>
         commitBatchResults(db, [
           suppressCurrentStatement(db, { weddingId: newest.weddingId, guestId, now }, restored),
