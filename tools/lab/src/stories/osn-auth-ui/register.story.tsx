@@ -2,7 +2,8 @@ import { ENROLLING_KEY, forgetEnrolling } from "@osn/auth-ui/pending-sign-up";
 import { Register } from "@osn/auth-ui/Register";
 import type { PublicProfile, RegistrationClient, Session } from "@osn/client";
 import { AuthContext } from "@osn/client/solid";
-import { createResource, onMount, type ComponentProps } from "solid-js";
+import type { ComponentProps } from "@solidjs/web";
+import { onSettled } from "solid-js";
 
 import type { Story } from "../../lab/types.ts";
 import { Gallery } from "../design-system/chrome.tsx";
@@ -15,7 +16,7 @@ import { AuthorizeColumn, DialogBench, never } from "./settings-bench.tsx";
  */
 export const meta = { title: "osn/auth-ui/Register", layout: "padded" as const };
 
-type AuthValue = ComponentProps<typeof AuthContext.Provider>["value"];
+type AuthValue = ComponentProps<typeof AuthContext>["value"];
 
 const client: RegistrationClient = {
   checkHandle: () => Promise.resolve({ available: true }),
@@ -29,11 +30,10 @@ const client: RegistrationClient = {
 const legal = { termsHref: "/terms", privacyHref: "/privacy" };
 
 function signedOut(): AuthValue {
-  const [session] = createResource<Session | null>(() => null, { initialValue: null });
-  const [profiles] = createResource<PublicProfile[] | null>(() => null, { initialValue: null });
   return {
-    session,
-    profiles,
+    session: (): Session | null => null,
+    sessionError: () => undefined,
+    profiles: (): PublicProfile[] | null => null,
     maxProfiles: () => null,
     profilesError: () => undefined,
     refetchProfiles: () => never(),
@@ -58,7 +58,7 @@ export const Default: Story = {
       intro='The details step in the real sheet, named "Create your Musubi account", ending with the way across to sign-in, as Musubi passes it.'
     >
       <DialogBench>
-        <AuthContext.Provider value={signedOut()}>
+        <AuthContext value={signedOut()}>
           <Register
             host="dialog"
             client={client}
@@ -67,7 +67,7 @@ export const Default: Story = {
             onCancel={() => {}}
             onSignIn={() => {}}
           />
-        </AuthContext.Provider>
+        </AuthContext>
       </DialogBench>
     </Gallery>
   ),
@@ -80,7 +80,7 @@ export const OnAuthorize: Story = {
       intro='The page host, with Cancel as a ghost "Sign in instead", since it switches views.'
     >
       <AuthorizeColumn>
-        <AuthContext.Provider value={signedOut()}>
+        <AuthContext value={signedOut()}>
           <Register
             host="page"
             client={client}
@@ -89,14 +89,16 @@ export const OnAuthorize: Story = {
             cancelLabel="Sign in instead"
             onCancel={() => {}}
           />
-        </AuthContext.Provider>
+        </AuthContext>
       </AuthorizeColumn>
     </Gallery>
   ),
 };
 
 function ForgetOnMount() {
-  onMount(forgetEnrolling);
+  onSettled(() => {
+    forgetEnrolling();
+  });
   return null;
 }
 
@@ -118,7 +120,7 @@ export const PasskeyStep: Story = {
         intro="Add a passkey, naming the handle the account was made under."
       >
         <DialogBench>
-          <AuthContext.Provider value={signedOut()}>
+          <AuthContext value={signedOut()}>
             <Register
               host="dialog"
               client={client}
@@ -128,7 +130,7 @@ export const PasskeyStep: Story = {
               onSignIn={() => {}}
             />
             <ForgetOnMount />
-          </AuthContext.Provider>
+          </AuthContext>
         </DialogBench>
       </Gallery>
     );

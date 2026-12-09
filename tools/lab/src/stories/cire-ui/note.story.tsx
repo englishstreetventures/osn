@@ -1,6 +1,7 @@
 import Note from "@cire/ui/note";
 import type { NoticeSize } from "@shared/ui/ui/notice";
-import { For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Eyebrow } from "../design-system/chrome.tsx";

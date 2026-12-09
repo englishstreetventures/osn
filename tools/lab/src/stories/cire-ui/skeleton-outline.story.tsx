@@ -1,5 +1,6 @@
 import SkeletonOutline from "@cire/ui/skeleton-outline";
-import { For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, Show } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Eyebrow, Gallery, Mono, Rule, Section } from "../design-system/chrome.tsx";

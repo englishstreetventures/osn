@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount } from "solid-js";
+import { createSignal, For, onSettled } from "solid-js";
 
 const COLORS = [
   "var(--cat-1)",
@@ -67,9 +67,10 @@ export function PulseField() {
   let dotEls: { el: SVGElement; speed: number; phase: number }[] = [];
   let ringEls: SVGElement[] = [];
 
-  onMount(() => {
+  onSettled(() => {
     const seed = (Math.floor(Math.random() * 0xffffffff) || 1) >>> 0;
     let lastW = 0;
+    let stale = true;
 
     const recache = () => {
       dotEls = Array.from(layerRef.querySelectorAll<SVGElement>("[data-dot]")).map((el) => ({
@@ -87,7 +88,7 @@ export function PulseField() {
       setWidth(w);
       setHeight(h);
       setDots(buildDots(w, h, seed));
-      recache();
+      stale = true;
     };
     regen();
     setAnimated(true);
@@ -98,6 +99,10 @@ export function PulseField() {
     let start = 0;
     const tick = (now: number) => {
       if (start === 0) start = now;
+      if (stale) {
+        stale = false;
+        recache();
+      }
       const t = (now - start) / 1000;
       for (const { el, speed, phase } of dotEls) {
         const wave = Math.sin((t * speed + phase) * Math.PI * 2);
@@ -122,22 +127,17 @@ export function PulseField() {
     };
     window.addEventListener("resize", onResize, { passive: true });
 
-    onCleanup(() => {
+    return () => {
       cancelAnimationFrame(raf);
       window.removeEventListener("resize", onResize);
       window.clearTimeout(resizeTimer);
-    });
+    };
   });
 
   const rings = () => dots().filter((_, i) => i % 4 === 0);
 
   return (
-    <div
-      ref={layerRef}
-      class="pulse-layer"
-      classList={{ "is-animated": animated() }}
-      aria-hidden="true"
-    >
+    <div ref={layerRef} class={["pulse-layer", { "is-animated": animated() }]} aria-hidden="true">
       <svg
         width="100%"
         height="100%"

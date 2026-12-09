@@ -16,7 +16,7 @@ function persistedSignal<T extends string>(
     )
       initial = stored as T;
   } catch {}
-  const [get, set] = createSignal<T>(initial);
+  const [get, set] = createSignal<T>(initial as Exclude<T, Function>);
   const wrapped = ((value: unknown) => {
     const next = set(value as never);
     try {

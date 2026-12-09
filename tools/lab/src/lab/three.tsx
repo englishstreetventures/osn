@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { getOwner, onSettled, runWithOwner } from "solid-js";
 import {
   CanvasTexture,
   Color,
@@ -112,8 +112,9 @@ function disposeScene(scene: Scene) {
  */
 export function ThreeCanvas(props: ThreeCanvasProps) {
   let host!: HTMLDivElement;
+  const owner = getOwner();
 
-  onMount(() => {
+  onSettled(() => {
     const renderer = new WebGLRenderer({ antialias: true, alpha: props.alpha ?? false });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, props.maxDpr ?? 2));
     renderer.outputColorSpace = SRGBColorSpace;
@@ -161,19 +162,21 @@ export function ThreeCanvas(props: ThreeCanvasProps) {
     observer.observe(host);
     resize();
 
-    props.setup({
-      renderer,
-      scene,
-      camera,
-      canvas: renderer.domElement,
-      css3dScene,
-      onFrame: (fn) => frameFns.push(fn),
-      onResize: (fn) => {
-        resizeFns.push(fn);
-        fn(width, height);
-      },
-      onDispose: (fn) => disposeFns.push(fn),
-    });
+    runWithOwner(owner, () =>
+      props.setup({
+        renderer,
+        scene,
+        camera,
+        canvas: renderer.domElement,
+        css3dScene,
+        onFrame: (fn) => frameFns.push(fn),
+        onResize: (fn) => {
+          resizeFns.push(fn);
+          fn(width, height);
+        },
+        onDispose: (fn) => disposeFns.push(fn),
+      }),
+    );
 
     let last = performance.now();
     let elapsed = 0;
@@ -186,7 +189,7 @@ export function ThreeCanvas(props: ThreeCanvasProps) {
       if (css3dRenderer && css3dScene) css3dRenderer.render(css3dScene, camera);
     });
 
-    onCleanup(() => {
+    return () => {
       renderer.setAnimationLoop(null);
       observer.disconnect();
       for (const fn of disposeFns) fn();
@@ -196,7 +199,7 @@ export function ThreeCanvas(props: ThreeCanvasProps) {
       renderer.forceContextLoss();
       renderer.domElement.remove();
       css3dRenderer?.domElement.remove();
-    });
+    };
   });
 
   return <div ref={host} class={props.class ?? "relative size-full"} />;
@@ -223,8 +226,9 @@ export interface Canvas2DProps {
  */
 export function Canvas2D(props: Canvas2DProps) {
   let host!: HTMLDivElement;
+  const owner = getOwner();
 
-  onMount(() => {
+  onSettled(() => {
     const canvas = document.createElement("canvas");
     canvas.style.display = "block";
     canvas.style.width = "100%";
@@ -256,16 +260,18 @@ export function Canvas2D(props: Canvas2DProps) {
     observer.observe(host);
     resize();
 
-    props.setup({
-      ctx,
-      canvas,
-      onFrame: (fn) => frameFns.push(fn),
-      onResize: (fn) => {
-        resizeFns.push(fn);
-        fn(width, height);
-      },
-      onDispose: (fn) => disposeFns.push(fn),
-    });
+    runWithOwner(owner, () =>
+      props.setup({
+        ctx,
+        canvas,
+        onFrame: (fn) => frameFns.push(fn),
+        onResize: (fn) => {
+          resizeFns.push(fn);
+          fn(width, height);
+        },
+        onDispose: (fn) => disposeFns.push(fn),
+      }),
+    );
 
     let raf = 0;
     let last = performance.now();
@@ -279,12 +285,12 @@ export function Canvas2D(props: Canvas2DProps) {
     };
     raf = requestAnimationFrame(tick);
 
-    onCleanup(() => {
+    return () => {
       cancelAnimationFrame(raf);
       observer.disconnect();
       for (const fn of disposeFns) fn();
       canvas.remove();
-    });
+    };
   });
 
   return <div ref={host} class={props.class ?? "relative size-full"} />;

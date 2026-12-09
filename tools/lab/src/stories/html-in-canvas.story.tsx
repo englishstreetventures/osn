@@ -65,15 +65,17 @@ export const Raster2D: Story<RasterArgs> = {
       setup={({ ctx, onFrame }) => {
         let source: HTMLCanvasElement | undefined;
         let latest = 0;
-        createEffect(() => {
-          const html = cardHtml(args.title, args.subtitle, args.accent);
-          const generation = ++latest;
-          void (async () => {
-            const next = await htmlToCanvas(html, { width: 420, height: 220, css: CARD_CSS });
-            if (generation !== latest) return;
-            source = next;
-          })();
-        });
+        createEffect(
+          () => cardHtml(args.title, args.subtitle, args.accent),
+          (html) => {
+            const generation = ++latest;
+            void (async () => {
+              const next = await htmlToCanvas(html, { width: 420, height: 220, css: CARD_CSS });
+              if (generation !== latest) return;
+              source = next;
+            })();
+          },
+        );
 
         onFrame(({ elapsed, width, height }) => {
           ctx.clearRect(0, 0, width, height);
@@ -122,21 +124,23 @@ export const HtmlTexture: Story<TextureArgs> = {
 
         let texture: CanvasTexture | undefined;
         let latest = 0;
-        createEffect(() => {
-          const html = cardHtml(args.title, "Rasterised into a CanvasTexture.", args.accent);
-          const generation = ++latest;
-          void (async () => {
-            const next = await htmlToTexture(html, { width: 420, height: 220, css: CARD_CSS });
-            if (generation !== latest) {
-              next.dispose();
-              return;
-            }
-            texture?.dispose();
-            texture = next;
-            material.map = next;
-            material.needsUpdate = true;
-          })();
-        });
+        createEffect(
+          () => cardHtml(args.title, "Rasterised into a CanvasTexture.", args.accent),
+          (html) => {
+            const generation = ++latest;
+            void (async () => {
+              const next = await htmlToTexture(html, { width: 420, height: 220, css: CARD_CSS });
+              if (generation !== latest) {
+                next.dispose();
+                return;
+              }
+              texture?.dispose();
+              texture = next;
+              material.map = next;
+              material.needsUpdate = true;
+            })();
+          },
+        );
         onDispose(() => texture?.dispose());
 
         onFrame(({ elapsed }) => {
@@ -197,9 +201,12 @@ export const Css3dLayer: Story<Css3dArgs> = {
         scene.add(shadow);
         camera.position.set(0, 0, 5);
 
-        createEffect(() => {
-          button.textContent = clicks === 0 ? args.label : `${args.label} · ${clicks}`;
-        });
+        createEffect(
+          () => args.label,
+          (label) => {
+            button.textContent = clicks === 0 ? label : `${label} · ${clicks}`;
+          },
+        );
 
         onFrame(({ elapsed }) => {
           const y = Math.sin(elapsed * args.spin) * 0.5;

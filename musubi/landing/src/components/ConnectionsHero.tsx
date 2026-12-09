@@ -1,4 +1,4 @@
-import { onCleanup, onMount } from "solid-js";
+import { onSettled } from "solid-js";
 
 interface ConnectionsHeroProps {
   /** Primary CTA target — the Musubi identity / social app. */
@@ -43,7 +43,7 @@ const RING_EDGES: [number, number][] = [
 export function ConnectionsHero(props: ConnectionsHeroProps) {
   let canvasRef!: HTMLCanvasElement;
 
-  onMount(() => {
+  onSettled(() => {
     const canvas = canvasRef;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -145,11 +145,11 @@ export function ConnectionsHero(props: ConnectionsHeroProps) {
     };
     window.addEventListener("resize", onResize, { passive: true });
 
-    onCleanup(() => {
+    return () => {
       if (raf) cancelAnimationFrame(raf);
       window.clearTimeout(resizeTimer);
       window.removeEventListener("resize", onResize);
-    });
+    };
   });
 
   return (

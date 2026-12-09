@@ -1,6 +1,7 @@
 import { type ProseLinkTone, proseLinkClass } from "@cire/ui/button";
 import { Notice } from "@shared/ui/ui/notice";
-import { For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Eyebrow, Gallery, Mono, Readout, Rule } from "../design-system/chrome.tsx";

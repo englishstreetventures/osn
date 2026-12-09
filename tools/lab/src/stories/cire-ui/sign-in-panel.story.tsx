@@ -1,7 +1,8 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { signInCardClass } from "@cire/ui/sign-in-card-class";
 import SignInPanel, { type SignInAuth } from "@cire/ui/sign-in-panel";
-import { For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Eyebrow, Gallery, Mono } from "../design-system/chrome.tsx";

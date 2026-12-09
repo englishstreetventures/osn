@@ -11,7 +11,8 @@ import { Input } from "@shared/ui/ui/input";
 import { Meter } from "@shared/ui/ui/meter";
 import { Notice } from "@shared/ui/ui/notice";
 import { Stat } from "@shared/ui/ui/stat";
-import { type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { Show } from "solid-js";
 
 import { theme } from "../../lab/state.ts";
 import type { Story, StoryArgs } from "../../lab/types.ts";

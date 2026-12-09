@@ -1,13 +1,11 @@
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
+  createStore,
   For,
   onCleanup,
   Show,
-  createStore,
-  produce,
 } from "solid-js";
 
 import { ControlsPanel } from "./lab/controls.tsx";
@@ -54,7 +52,7 @@ function StoryFrame(props: StoryFrameProps) {
 }
 
 export function Lab() {
-  const [registry] = createResource(loadRegistry);
+  const registry = createMemo(() => loadRegistry(), { loadingValue: undefined });
   const entries = () => registry()?.entries ?? [];
   const failures = () => registry()?.failures ?? [];
 
@@ -67,22 +65,27 @@ export function Lab() {
     return list.find((entry) => entry.id === hash()) ?? list[0];
   });
 
-  createEffect(() => {
-    const entry = current();
-    if (entry && hash() !== entry.id) selectStory(entry.id);
-  });
+  createEffect(
+    () => ({ entry: current(), at: hash() }),
+    ({ entry, at }) => {
+      if (entry && at !== entry.id) selectStory(entry.id);
+    },
+  );
 
   const [args, setArgs] = createStore<StoryArgs>({});
-  const resetArgs = () => {
-    const defaults = { ...current()?.story.args };
-    setArgs(
-      produce((draft) => {
-        for (const key of Object.keys(draft)) delete draft[key];
-        Object.assign(draft, defaults);
-      }),
-    );
+  const replaceArgs = (defaults: StoryArgs) => {
+    setArgs((draft) => {
+      for (const key of Object.keys(draft)) delete draft[key];
+      Object.assign(draft, defaults);
+    });
   };
-  createEffect(resetArgs);
+  const resetArgs = () => replaceArgs({ ...current()?.story.args });
+  createEffect(
+    () => current()?.story.args,
+    (defaults) => {
+      replaceArgs({ ...defaults });
+    },
+  );
 
   const specs = createMemo(() => {
     const story = current()?.story;
@@ -166,7 +169,7 @@ export function Lab() {
         />
         <nav class="flex-1 overflow-y-auto px-2 pb-4">
           <Show
-            when={!registry.loading}
+            when={registry() !== undefined}
             fallback={<p class="text-meta text-subtle p-2">Loading…</p>}
           >
             <For
@@ -262,7 +265,11 @@ export function Lab() {
               <ControlsPanel
                 args={args}
                 specs={specs()}
-                onChange={(name, value) => setArgs(name, value)}
+                onChange={(name, value) =>
+                  setArgs((draft) => {
+                    draft[name] = value;
+                  })
+                }
                 onReset={resetArgs}
               />
             </div>

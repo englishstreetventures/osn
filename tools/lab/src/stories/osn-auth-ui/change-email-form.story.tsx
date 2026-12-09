@@ -6,7 +6,7 @@ import {
   type EmailChangeRequest,
   type StepUpClient,
 } from "@osn/client";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 import type { Story } from "../../lab/types.ts";
 import { Gallery, Mono } from "../design-system/chrome.tsx";

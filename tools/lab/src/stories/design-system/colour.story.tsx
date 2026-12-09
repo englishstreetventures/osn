@@ -5,7 +5,8 @@ import { Chip } from "@shared/ui/ui/chip";
 import { Input } from "@shared/ui/ui/input";
 import { Meter } from "@shared/ui/ui/meter";
 import { Notice } from "@shared/ui/ui/notice";
-import { For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For, Show } from "solid-js";
 
 import { Eyebrow, Gallery, Mono, Rule, Section, Swatch, type SwatchKind } from "./chrome.tsx";
 import { BG, BORDER, type ColorToken, TEXT } from "./utilities.ts";
@@ -273,7 +274,7 @@ const ROLES: readonly Role[] = [
         <Input
           class="w-48"
           value="Focused"
-          readOnly
+          readonly
           style={{
             outline: "var(--ui-focus-width) solid var(--ui-focus)",
             "outline-offset": "var(--ui-focus-offset)",

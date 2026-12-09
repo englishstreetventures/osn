@@ -1,6 +1,7 @@
 import { avatarTriggerClass } from "@cire/ui/avatar-trigger-class";
 import PersonAvatar from "@cire/ui/person-avatar";
-import { For, type JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { For } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Eyebrow, Gallery, Mono, Readout } from "../design-system/chrome.tsx";

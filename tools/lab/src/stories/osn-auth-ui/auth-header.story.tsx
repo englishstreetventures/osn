@@ -1,7 +1,8 @@
 import { AuthHeader, type AuthHeaderProps, type PageHostHeader } from "@osn/auth-ui/AuthHeader";
 import { Button } from "@shared/ui/ui/button";
 import { Dialog, DialogContent } from "@shared/ui/ui/dialog";
-import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, onSettled, Show } from "solid-js";
 
 import type { Story } from "../../lab/types.ts";
 import { Gallery, Mono } from "../design-system/chrome.tsx";
@@ -39,7 +40,7 @@ function PageHeader(props: PageProps) {
 function DialogName() {
   const [name, setName] = createSignal<string>();
   let line: HTMLParagraphElement | undefined;
-  onMount(() => {
+  onSettled(() => {
     const dialog = line?.closest('[role="dialog"]');
     const read = () => {
       const id = dialog?.getAttribute("aria-labelledby");
@@ -58,7 +59,7 @@ function DialogName() {
         attributeFilter: ["aria-labelledby"],
       });
     }
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   });
   return (
     <p ref={line} class="text-ui-ink-secondary text-ui-sm">

@@ -1,5 +1,6 @@
 import Wordmark, { WordmarkPlaceholder } from "@cire/ui/wordmark";
-import { createSignal, For, type JSX, onMount } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, onSettled } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Caption, Eyebrow, Gallery, Mono, Readout, Rule } from "../design-system/chrome.tsx";
@@ -184,7 +185,9 @@ function Overlay() {
   let real: HTMLDivElement | undefined;
   let boot: HTMLDivElement | undefined;
   const [edges, setEdges] = createSignal("unmeasured");
-  onMount(() => requestAnimationFrame(() => read()));
+  onSettled(() => {
+    requestAnimationFrame(() => read());
+  });
   const read = () => {
     const a = real?.querySelector("button")?.getBoundingClientRect().left;
     const b = boot?.querySelector("span[aria-hidden]")?.getBoundingClientRect().left;

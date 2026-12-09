@@ -30,7 +30,8 @@ import { Modal } from "@shared/ui/ui/modal";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@shared/ui/ui/tabs";
 import { Tooltip } from "@shared/ui/ui/tooltip";
-import { createEffect, createSignal, type JSX, onCleanup } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createEffect, createSignal } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { type CireTheme, cireStyle } from "../cire-ui/cire-mapping.ts";
@@ -91,24 +92,25 @@ function LeaveDialog(props: {
 }
 
 function lend(tokens: () => Record<string, string>) {
-  createEffect(() => {
-    const lent = Object.entries(tokens());
-    for (const [name, value] of lent) document.body.style.setProperty(name, value);
-    onCleanup(() => {
-      for (const [name] of lent) document.body.style.removeProperty(name);
-    });
-  });
+  createEffect(
+    () => Object.entries(tokens()),
+    (lent) => {
+      for (const [name, value] of lent) document.body.style.setProperty(name, value);
+      return () => {
+        for (const [name] of lent) document.body.style.removeProperty(name);
+      };
+    },
+  );
 }
 
 function ReadBack(props: { title: () => HTMLHeadingElement | undefined; weight: () => string }) {
   const [read, setRead] = createSignal("");
-  createEffect(() => {
-    props.weight();
+  createEffect(props.weight, () => {
     const frame = requestAnimationFrame(() => {
       const title = props.title();
       if (title) setRead(getComputedStyle(title).fontWeight);
     });
-    onCleanup(() => cancelAnimationFrame(frame));
+    return () => cancelAnimationFrame(frame);
   });
   return <p class="text-ui-sm text-ui-ink-secondary">Title weight, read back: {read()}</p>;
 }
@@ -385,19 +387,21 @@ export const MenuRowCorner: Story<{ corner: string } & StoryArgs> = {
     const [ticked, setTicked] = createSignal(true);
     let boxRow: HTMLDivElement | undefined;
     const [read, setRead] = createSignal({ corner: "", row: "", box: "" });
-    createEffect(() => {
-      const corner = args.corner;
-      const frame = requestAnimationFrame(() => {
-        const row = document.querySelector("[data-corner-row]");
-        const box = boxRow?.querySelector("input + span");
-        setRead({
-          corner,
-          row: row ? getComputedStyle(row).borderTopLeftRadius : "unmeasured",
-          box: box ? getComputedStyle(box).borderTopLeftRadius : "unmeasured",
+    createEffect(
+      () => args.corner,
+      (corner) => {
+        const frame = requestAnimationFrame(() => {
+          const row = document.querySelector("[data-corner-row]");
+          const box = boxRow?.querySelector("input + span");
+          setRead({
+            corner,
+            row: row ? getComputedStyle(row).borderTopLeftRadius : "unmeasured",
+            box: box ? getComputedStyle(box).borderTopLeftRadius : "unmeasured",
+          });
         });
-      });
-      onCleanup(() => cancelAnimationFrame(frame));
-    });
+        return () => cancelAnimationFrame(frame);
+      },
+    );
     return (
       <div class="flex min-h-80 flex-col items-start gap-4">
         <div ref={boxRow}>

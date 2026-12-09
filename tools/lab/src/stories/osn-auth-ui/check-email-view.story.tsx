@@ -4,7 +4,8 @@ import {
   type CheckEmailStatus,
 } from "@osn/auth-ui/CheckEmailView";
 import { Card } from "@shared/ui/ui/card";
-import { createSignal, For, type JSX, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createSignal, For, Show } from "solid-js";
 
 import type { Story, StoryArgs } from "../../lab/types.ts";
 import { Eyebrow, Gallery, Mono } from "../design-system/chrome.tsx";
