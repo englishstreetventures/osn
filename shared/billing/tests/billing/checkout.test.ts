@@ -349,6 +349,7 @@ describe("checkout", () => {
     ["successUrl", { successUrl: "https://evil.example/done" }],
     ["cancelUrl", { cancelUrl: "http://app.example.test/billing" }],
     ["successUrl", { successUrl: "https://app.example.test.evil.example/done" }],
+    ["cancelUrl", { cancelUrl: "blob:https://app.example.test/billing" }],
   ] as const)(
     "refuses a %s on an origin it was not given, before any write or Stripe call",
     async (field, over) => {
@@ -361,6 +362,24 @@ describe("checkout", () => {
       expect(await run(h.storage.findCustomer("org_1"))).toBeNull();
     },
   );
+});
+
+describe("checkout return URLs", () => {
+  it("sends Stripe each URL as it parsed, not as it was given", async () => {
+    const h = await createHarness();
+    await run(
+      h.billing.checkout({
+        ...input(),
+        successUrl: "https://app.example.test\\@evil.example/done",
+        cancelUrl: "https://app.example.test/billing/../billing",
+      }),
+    );
+    const form = h.stripe.callsTo("POST", "/v1/checkout/sessions")[0]!.form;
+    expect([form.success_url, form.cancel_url]).toEqual([
+      "https://app.example.test/@evil.example/done",
+      "https://app.example.test/billing",
+    ]);
+  });
 });
 
 describe("which price a plan is sold at", () => {
@@ -476,7 +495,7 @@ describe("portal", () => {
     const h = await createHarness();
     await run(h.billing.checkout(input()));
     const { url } = await run(
-      h.billing.portal({ customerRef: "org_1", returnUrl: "https://app.example.test/billing" }),
+      h.billing.portal({ customerRef: "org_1", returnUrl: "https://app.example.test/./billing" }),
     );
     const [call] = h.stripe.callsTo("POST", "/v1/billing_portal/sessions");
     const customer = (await run(h.storage.findCustomer("org_1")))!;
@@ -499,7 +518,12 @@ describe("portal", () => {
     const h = await createHarness();
     await run(h.billing.checkout(input()));
     const before = h.stripe.calls.length;
-    for (const returnUrl of ["https://evil.example/billing", "/billing", "javascript:alert(1)"]) {
+    for (const returnUrl of [
+      "https://evil.example/billing",
+      "/billing",
+      "javascript:alert(1)",
+      "blob:https://app.example.test/billing",
+    ]) {
       expect(await flip(h.billing.portal({ customerRef: "org_1", returnUrl }))).toMatchObject({
         _tag: "ReturnUrlRefused",
         field: "returnUrl",

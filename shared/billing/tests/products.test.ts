@@ -56,6 +56,19 @@ describe("defineProduct", () => {
     );
   });
 
+  it.each([
+    "http://host.example.test",
+    "blob:https://host.example.test",
+    "ftp://host.example.test",
+  ])("refuses the return origin %s, whose scheme is not https", (origin) => {
+    expect(() => product({ returnOrigins: [origin] })).toThrow(/returnOrigins/);
+  });
+
+  it("accepts plain http on localhost and 127.0.0.1 only", () => {
+    const local = product({ returnOrigins: ["http://localhost:4321", "http://127.0.0.1:4321"] });
+    expect(local.returnOrigins).toHaveLength(2);
+  });
+
   it("refuses payment methods other than card alone", () => {
     expect(() => product({ paymentMethods: ["card", "link"] })).toThrow(/paymentMethods/);
   });

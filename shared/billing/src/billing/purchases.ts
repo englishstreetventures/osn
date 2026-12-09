@@ -25,8 +25,9 @@ import {
 import { productIdFor } from "../plans";
 import { isWaitingStatus, type AnyProduct, type PurchaseStatus } from "../products";
 import type { ProviderRefund, RefundStatus } from "../provider/port";
+import { allowedReturnUrl } from "../return-url";
 import type { PurchaseColumns, PurchaseRecord, PurchaseStorage } from "../storage/port";
-import { after, originOf, type BillingContext, type PurchaseChangesHook } from "./context";
+import { after, type BillingContext, type PurchaseChangesHook } from "./context";
 import type {
   PurchaseCalls,
   PurchaseError,
@@ -381,10 +382,10 @@ export function createPurchases(ctx: BillingContext) {
   const sell = sellingOf(ctx);
 
   const allowedReturn = (product: AnyProduct, field: ReturnUrlRefused["field"], url: string) => {
-    const origin = originOf(url);
-    return origin !== null && product.returnOrigins.includes(origin)
-      ? Effect.void
-      : Effect.fail(new ReturnUrlRefused({ field }));
+    const allowed = allowedReturnUrl(url, new Set(product.returnOrigins));
+    return allowed === null
+      ? Effect.fail(new ReturnUrlRefused({ field }))
+      : Effect.succeed(allowed);
   };
 
   const priceFor = (s: SellingContext, product: AnyProduct) =>
@@ -472,7 +473,7 @@ export function createPurchases(ctx: BillingContext) {
   const createFor = (
     s: SellingContext,
     first: PurchaseRecord,
-    input: PurchaseInput<string>,
+    urls: { readonly successUrl: string; readonly cancelUrl: string },
     hash: string,
   ): Effect.Effect<PurchaseStarted, PurchaseError> =>
     Effect.gen(function* () {
@@ -485,8 +486,8 @@ export function createPurchases(ctx: BillingContext) {
             purchaseId: row.id,
             priceId: row.priceId,
             currency: row.currency,
-            successUrl: input.successUrl,
-            cancelUrl: input.cancelUrl,
+            successUrl: urls.successUrl,
+            cancelUrl: urls.cancelUrl,
             automaticTax: row.automaticTax,
             expiresAt: row.expiresAt,
             idempotencyKey: `billing-purchase-${row.id}`,
@@ -526,10 +527,12 @@ export function createPurchases(ctx: BillingContext) {
         if (sell === null || product === undefined || product.consumer !== consumer) {
           return yield* Effect.fail(new UnknownProduct({ productId: input.productId }));
         }
-        yield* allowedReturn(product, "successUrl", input.successUrl);
-        yield* allowedReturn(product, "cancelUrl", input.cancelUrl);
+        const urls = {
+          successUrl: yield* allowedReturn(product, "successUrl", input.successUrl),
+          cancelUrl: yield* allowedReturn(product, "cancelUrl", input.cancelUrl),
+        };
         if (input.replaces === input.reference) return yield* Effect.fail(new ReferenceUsed());
-        const hash = yield* returnHashOf(input.successUrl, input.cancelUrl);
+        const hash = yield* returnHashOf(urls.successUrl, urls.cancelUrl);
         const ref = keyOf(input);
 
         let row = yield* sell.purchases.findPurchase(ref);
@@ -560,7 +563,7 @@ export function createPurchases(ctx: BillingContext) {
           const answer = yield* answerExisting(sell, row, hash);
           if (answer !== "create") return answer;
         }
-        return yield* createFor(sell, row, input, hash);
+        return yield* createFor(sell, row, urls, hash);
       }).pipe(
         Effect.tap((started) =>
           Effect.sync(() => metricPurchaseStarted(started.reused ? "reused" : "created")),

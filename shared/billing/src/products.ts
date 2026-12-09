@@ -1,4 +1,5 @@
 import type { AnyPlan, TaxBehavior } from "./plans";
+import { isReturnOrigin } from "./return-url";
 
 export interface ProductPrice {
   /** Upper-case ISO 4217. A product sells in this one currency. */
@@ -26,7 +27,10 @@ export interface Product<Id extends string = string, Consumer extends string = s
   /** A Stripe product tax code; omitted, Stripe Tax uses the account's preset. */
   readonly taxCode?: string;
   readonly price: ProductPrice;
-  /** The bare origins a purchase's success and cancel URLs may point at. */
+  /**
+   * The bare origins a purchase's success and cancel URLs may point at, each
+   * `https:` (plain `http:` only on `localhost` or `127.0.0.1`).
+   */
   readonly returnOrigins: readonly string[];
   /** Stripe Tax computes the tax at checkout. Fixed on a purchase when it is first started. */
   readonly tax: { readonly automatic: boolean };
@@ -67,14 +71,6 @@ const ID = /^[a-z][a-z0-9_]{0,63}$/;
 const CONSUMER = /^[a-z][a-z0-9_-]{0,31}$/;
 const CURRENCY = /^[A-Z]{3}$/;
 
-const isBareOrigin = (origin: string) => {
-  try {
-    return new URL(origin).origin === origin;
-  } catch {
-    return false;
-  }
-};
-
 export const defineProduct = <const Id extends string, const Consumer extends string>(
   product: Product<Id, Consumer>,
 ): Product<Id, Consumer> => {
@@ -95,9 +91,9 @@ export const defineProduct = <const Id extends string, const Consumer extends st
     throw new Error(`${name} returnOrigins must name at least one origin`);
   }
   for (const origin of product.returnOrigins) {
-    if (!isBareOrigin(origin)) {
+    if (!isReturnOrigin(origin)) {
       throw new Error(
-        `${name} returnOrigins: ${origin} is not an origin such as https://app.example.com`,
+        `${name} returnOrigins: ${origin} is not an https origin such as https://app.example.com`,
       );
     }
   }

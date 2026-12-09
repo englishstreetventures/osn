@@ -68,12 +68,14 @@ describe("createBilling's configuration checks", () => {
     expect(h.billing).toBeDefined();
   });
 
-  it.each([[[]], [["https://app.example.test/billing"]], [["app.example.test"]]])(
-    "refuses returnOrigins %j",
-    async (returnOrigins) => {
-      await expect(build({ returnOrigins })).rejects.toThrow(/returnOrigins/);
-    },
-  );
+  it.each([
+    [[]],
+    [["https://app.example.test/billing"]],
+    [["app.example.test"]],
+    [["http://app.example.test"]],
+  ])("refuses returnOrigins %j", async (returnOrigins) => {
+    await expect(build({ returnOrigins })).rejects.toThrow(/returnOrigins/);
+  });
 });
 
 describe("createBilling's checks on products", () => {

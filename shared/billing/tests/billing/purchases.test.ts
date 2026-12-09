@@ -163,6 +163,16 @@ describe("purchase refusals", () => {
     expect([await find(h), h.stripe.calls.length]).toEqual([null, 0]);
   });
 
+  it.each([`blob:${HOST_ORIGIN}/upgrade/done`, "http://host.example.test/upgrade/done"])(
+    "refuses the return URL %s, whose scheme is not https",
+    async (successUrl) => {
+      const h = await sellingHarness();
+      const error = await flip(h.cire.purchase(buy({ successUrl })));
+      expect(error).toMatchObject({ _tag: "ReturnUrlRefused", field: "successUrl" });
+      expect([await find(h), h.stripe.calls.length]).toEqual([null, 0]);
+    },
+  );
+
   it("refuses a product with no active price under its lookup key", async () => {
     const h = await sellingHarness();
     editPrice(h, "price_gold", { lookup_key: null });
@@ -418,6 +428,30 @@ describe("purchase", () => {
     expect(error._tag).toBe("ReferenceUsed");
     expect((await find(h))!.status).toBe("expired");
     expect([h.stripe.sessions.size, h.changes]).toEqual([1, []]);
+  });
+
+  it("sends Stripe each return URL as it parsed, and a retry that parses the same reuses the key", async () => {
+    const h = await sellingHarness();
+    failFirstCreate(h);
+    const given = {
+      successUrl: `${HOST_ORIGIN}\\@evil.example/done`,
+      cancelUrl: `${HOST_ORIGIN}/upgrade/./back`,
+    };
+    expect((await flip(h.cire.purchase(buy(given))))._tag).toBe("BillingProviderError");
+    await run(
+      h.cire.purchase(
+        buy({
+          successUrl: `${HOST_ORIGIN}/@evil.example/done`,
+          cancelUrl: `${HOST_ORIGIN}/upgrade/back`,
+        }),
+      ),
+    );
+    const [first, retry] = creates(h);
+    expect([first!.form.success_url, first!.form.cancel_url]).toEqual([
+      `${HOST_ORIGIN}/@evil.example/done`,
+      `${HOST_ORIGIN}/upgrade/back`,
+    ]);
+    expect(retry!.form).toEqual(first!.form);
   });
 
   it("answers a stored open page whatever return URLs the retry sends", async () => {

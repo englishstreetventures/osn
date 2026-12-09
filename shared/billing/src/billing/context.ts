@@ -4,6 +4,7 @@ import type { AnyPlan } from "../plans";
 import { DEFAULT_POLICY, type AccessPolicy } from "../policy";
 import type { AnyProduct } from "../products";
 import type { BillingProvider, TaxOptions } from "../provider/port";
+import { isReturnOrigin } from "../return-url";
 import type { BillingStorage, PurchaseStorage } from "../storage/port";
 import {
   DEFAULT_TUNING,
@@ -34,7 +35,7 @@ export interface BillingContext {
   readonly policy: AccessPolicy;
   readonly tax: TaxOptions;
   readonly tuning: Tuning;
-  /** Origins a return URL may point at, each as `URL.origin` gives it. */
+  /** Origins a return URL may point at, each as `URL.origin` gives it; `https:` but on loopback. */
   readonly returnOrigins: ReadonlySet<string>;
   readonly portalConfiguration: string | undefined;
   readonly onAccess:
@@ -90,8 +91,10 @@ export function createContext(input: {
   }
   const returnOrigins = new Set<string>();
   for (const origin of input.returnOrigins) {
-    if (originOf(origin) !== origin) {
-      throw new Error(`returnOrigins: ${origin} is not an origin such as https://app.example.com`);
+    if (!isReturnOrigin(origin)) {
+      throw new Error(
+        `returnOrigins: ${origin} is not an https origin such as https://app.example.com`,
+      );
     }
     returnOrigins.add(origin);
   }
@@ -135,15 +138,6 @@ export function createContext(input: {
 }
 
 export const after = (date: Date, ms: number) => new Date(date.getTime() + ms);
-
-/** The URL's origin, or `null` when it does not parse. */
-export function originOf(url: string): string | null {
-  try {
-    return new URL(url).origin;
-  } catch {
-    return null;
-  }
-}
 
 function definedOnly<T extends object>(overrides: Partial<T> | undefined): Partial<T> {
   const out: Partial<T> = {};
