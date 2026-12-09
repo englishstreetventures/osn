@@ -618,15 +618,17 @@ export function createPurchases(ctx: BillingContext) {
       if (!isWaitingStatus(input.status)) {
         return yield* Effect.fail(new AcknowledgementRefused({ status: input.status }));
       }
-      const { s, row } = yield* rowFor(input);
-      const landed = yield* s.purchases.acknowledgePurchase({ id: row.id, status: input.status });
-      const current = landed
-        ? { status: input.status, acknowledgedStatus: input.status }
-        : ((yield* s.purchases.findPurchaseById(row.id)) ?? row);
+      if (sell === null) return yield* Effect.fail(new PurchaseNotFound());
+      const landed = yield* sell.purchases.acknowledgePurchase({
+        consumer: input.consumer,
+        reference: input.reference,
+        status: input.status,
+      });
+      if (landed) return { status: input.status, acknowledged: true };
+      const { row } = yield* rowFor(input);
       return {
-        status: current.status,
-        acknowledged:
-          current.status === input.status && current.acknowledgedStatus === input.status,
+        status: row.status,
+        acknowledged: row.status === input.status && row.acknowledgedStatus === input.status,
       };
     }).pipe(Effect.withSpan("billing.acknowledge_purchase"));
 

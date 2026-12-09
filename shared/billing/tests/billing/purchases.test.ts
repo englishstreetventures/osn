@@ -30,6 +30,7 @@ import {
   STATUS_PATHS,
   type Harness,
 } from "../support/purchases";
+import { recordStatements } from "../support/statements";
 
 const creates = (h: Harness) => h.stripe.calls.filter(isCreate);
 const expires = (h: Harness) =>
@@ -792,6 +793,23 @@ describe("acknowledgePurchase", () => {
     const h = await sellingHarness();
     const error = await flip(h.billing.acknowledgePurchase({ ...ref("upg_9"), status: "paid" }));
     expect(error._tag).toBe("PurchaseNotFound");
+  });
+
+  it("lands in one statement, and reads the purchase only when it did not land", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    const landed = recordStatements(h.db);
+    expect(await run(h.billing.acknowledgePurchase({ ...ref(), status: "paid" }))).toEqual({
+      status: "paid",
+      acknowledged: true,
+    });
+    expect(landed).toHaveLength(1);
+    const missed = recordStatements(h.db);
+    expect(await run(h.billing.acknowledgePurchase({ ...ref(), status: "refunded" }))).toEqual({
+      status: "paid",
+      acknowledged: false,
+    });
+    expect(missed).toHaveLength(2);
   });
 
   it("stops re-sending a paid purchase once paid is acknowledged, leaving it paid", async () => {

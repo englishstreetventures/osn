@@ -205,7 +205,13 @@ export function storageContract(
         }),
       );
       expect([failed!.acknowledgedStatus, failed!.nextCheckAt]).toEqual([null, null]);
-      await run(purchases.acknowledgePurchase({ id: "bpur_1", status: "refund_failed" }));
+      await run(
+        purchases.acknowledgePurchase({
+          consumer: "cire",
+          reference: "upg_1",
+          status: "refund_failed",
+        }),
+      );
       const refunded = await run(
         purchases.transitionPurchase({
           id: "bpur_1",
@@ -237,15 +243,70 @@ export function storageContract(
       );
     });
 
-    it("lands an acknowledgement only while the status equals it, once", async () => {
+    it("lands an acknowledgement only on its consumer's reference, while the status equals it, once", async () => {
       const { purchases } = await fresh();
       await purchaseIn(purchases, "bpur_1", ["paid"], 0);
-      const ack = (status: PurchaseStatus) =>
-        run(purchases.acknowledgePurchase({ id: "bpur_1", status }));
+      const ack = (status: PurchaseStatus, consumer = "cire") =>
+        run(purchases.acknowledgePurchase({ consumer, reference: "ref_bpur_1", status }));
       expect(await ack("refunded")).toBe(false);
+      expect(await ack("paid", "other")).toBe(false);
       expect(await ack("paid")).toBe(true);
       expect(await ack("paid")).toBe(false);
       expect((await run(purchases.findPurchaseById("bpur_1")))!.acknowledgedStatus).toBe("paid");
+    });
+
+    it("finds a consumer's purchases under several references in one read", async () => {
+      const { purchases } = await fresh();
+      await run(purchases.insertPurchase(purchaseInsert({ id: "bpur_1" })));
+      await run(purchases.insertPurchase(purchaseInsert({ id: "bpur_2", reference: "upg_2" })));
+      await run(
+        purchases.insertPurchase(
+          purchaseInsert({ id: "bpur_o", consumer: "other", reference: "upg_3" }),
+        ),
+      );
+      const found = (references: readonly string[]) =>
+        run(purchases.findPurchases({ consumer: "cire", references }));
+      expect(ids(await found(["upg_1", "upg_2", "upg_3", "upg_9"]))).toEqual(["bpur_1", "bpur_2"]);
+      expect(ids(await found(["upg_2"]))).toEqual(["bpur_2"]);
+      expect(await found([])).toEqual([]);
+    });
+
+    it("forgets a purchase only outside open and refunding, and only its consumer's", async () => {
+      const { purchases } = await fresh();
+      const paths: Record<string, readonly PurchaseStatus[]> = {
+        open: [],
+        refunding: ["paid", "refunding"],
+        expired: ["expired"],
+        paid: ["paid"],
+        completed: ["paid", "completed"],
+        refunded: ["paid", "refunding", "refunded"],
+        refund_failed: ["paid", "refunding", "refund_failed"],
+        refunded_by_person: ["paid", "refunded_by_person"],
+      };
+      for (const [id, path] of Object.entries(paths)) await purchaseIn(purchases, id, path, 0);
+      const forget = (id: string, consumer = "cire") =>
+        run(purchases.forgetPurchase({ consumer, reference: `ref_${id}` }));
+      expect(await forget("paid", "other")).toBe(false);
+      const forgotten: Record<string, boolean> = {};
+      for (const id of Object.keys(paths)) forgotten[id] = await forget(id);
+      expect(forgotten).toEqual({
+        open: false,
+        refunding: false,
+        expired: true,
+        paid: true,
+        completed: true,
+        refunded: true,
+        refund_failed: true,
+        refunded_by_person: true,
+      });
+      const left = await run(
+        purchases.findPurchases({
+          consumer: "cire",
+          references: Object.keys(paths).map((id) => `ref_${id}`),
+        }),
+      );
+      expect(ids(left)).toEqual(["open", "refunding"]);
+      expect(await forget("paid")).toBe(false);
     });
 
     it("only ever raises the amount a person refunded", async () => {
@@ -294,7 +355,13 @@ export function storageContract(
       await purchaseIn(purchases, "early_edge", ["paid", "refunding", "refunded"], 165 * m);
       await purchaseIn(purchases, "person", ["paid", "refunded_by_person"], -10 * HOUR);
       await purchaseIn(purchases, "acked", ["paid", "refunding", "refund_failed"], -10 * HOUR);
-      await run(purchases.acknowledgePurchase({ id: "acked", status: "refund_failed" }));
+      await run(
+        purchases.acknowledgePurchase({
+          consumer: "cire",
+          reference: "ref_acked",
+          status: "refund_failed",
+        }),
+      );
       await purchaseIn(purchases, "completed", ["paid", "completed"], -10 * HOUR);
       await purchaseIn(purchases, "refunding", ["paid", "refunding"], -10 * HOUR);
       await purchaseIn(purchases, "expired", ["expired"], -10 * HOUR);

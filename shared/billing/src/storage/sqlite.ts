@@ -1,5 +1,19 @@
 import { commitBatch, jsonEachIn, rowsChanged, type Db } from "@shared/db-utils";
-import { and, asc, eq, gte, inArray, isNull, lt, lte, ne, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { Effect } from "effect";
 
 import { BillingStorageError } from "../errors";
@@ -86,6 +100,16 @@ function createPurchaseStorage(
         "find_purchase",
         and(eq(t.consumer, input.consumer), eq(t.reference, input.reference)),
       ),
+    findPurchases: (input) =>
+      q("find_purchases", () =>
+        db
+          .select()
+          .from(t)
+          .where(
+            and(eq(t.consumer, input.consumer), inArray(t.reference, jsonEachIn(input.references))),
+          )
+          .all(),
+      ),
     findPurchaseById: (id) => findWhere("find_purchase_by_id", eq(t.id, id)),
     findPurchaseByPaymentIntent: (paymentIntentId) =>
       findWhere("find_purchase_by_payment_intent", eq(t.providerPaymentIntentId, paymentIntentId)),
@@ -149,9 +173,24 @@ function createPurchaseStorage(
           .set({ acknowledgedStatus: input.status })
           .where(
             and(
-              eq(t.id, input.id),
+              eq(t.consumer, input.consumer),
+              eq(t.reference, input.reference),
               eq(t.status, input.status),
               sql`${t.acknowledgedStatus} IS NOT ${input.status}`,
+            ),
+          )
+          .run(),
+      ).pipe(Effect.map((result) => rowsChanged(result) > 0)),
+
+    forgetPurchase: (input) =>
+      q("forget_purchase", () =>
+        db
+          .delete(t)
+          .where(
+            and(
+              eq(t.consumer, input.consumer),
+              eq(t.reference, input.reference),
+              notInArray(t.status, ["open", "refunding"]),
             ),
           )
           .run(),

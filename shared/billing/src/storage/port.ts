@@ -188,6 +188,11 @@ export interface PurchaseStorage {
     readonly consumer: string;
     readonly reference: string;
   }): Effect.Effect<PurchaseRecord | null, E>;
+  /** The consumer's purchases under any of these references, in one read. */
+  findPurchases(input: {
+    readonly consumer: string;
+    readonly references: readonly string[];
+  }): Effect.Effect<readonly PurchaseRecord[], E>;
   findPurchaseById(id: string): Effect.Effect<PurchaseRecord | null, E>;
   findPurchaseByPaymentIntent(paymentIntentId: string): Effect.Effect<PurchaseRecord | null, E>;
   findPurchaseBySession(sessionId: string): Effect.Effect<PurchaseRecord | null, E>;
@@ -203,10 +208,22 @@ export interface PurchaseStorage {
     readonly id: string;
     readonly amount: number;
   }): Effect.Effect<boolean, E>;
-  /** Records the acknowledgement, only while the status equals it and it is not recorded yet. */
+  /**
+   * Records the acknowledgement on the consumer's reference, only while the
+   * status equals it and it is not recorded yet.
+   */
   acknowledgePurchase(input: {
-    readonly id: string;
+    readonly consumer: string;
+    readonly reference: string;
     readonly status: PurchaseStatus;
+  }): Effect.Effect<boolean, E>;
+  /**
+   * Deletes the consumer's purchase under this reference, only while it is
+   * neither `open` nor `refunding`. True when a row was deleted.
+   */
+  forgetPurchase(input: {
+    readonly consumer: string;
+    readonly reference: string;
   }): Effect.Effect<boolean, E>;
   /**
    * Counts a refund create and moves the next check, only while `refunding`;
