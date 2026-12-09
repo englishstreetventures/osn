@@ -5,6 +5,7 @@ import { exportKeyToJwk, generateArcKeyPair } from "@shared/crypto/jwk";
 import { memoryDeletionRecordBucket, SWEEP_STOP_KEY } from "@shared/db-utils/deletion-replay";
 import { installWorkersTracing } from "@shared/observability/tracing";
 import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import { Effect } from "effect";
 import { Miniflare } from "miniflare";
 
@@ -23,6 +24,7 @@ import { jsonBody } from "./test-helpers";
 import { fakeBillingBinding, vendorProAnswer } from "./test-helpers/billing-binding";
 import { captureLogs } from "./test-helpers/capture-logs";
 import { ddlStatements } from "./test-helpers/ddl-statements";
+import { fullWeddingKeys, fullWeddingStatements } from "./test-helpers/full-wedding";
 import { counterValue } from "./test-helpers/metrics-harness";
 import { seedOrganiserSession } from "./test-helpers/organiser-session";
 import { KID_SECRET, osnArc as osnArcStandIn } from "./test-helpers/osn-arc";
@@ -1198,6 +1200,53 @@ describe("D1 session routing at the entry points", () => {
       /ERROR[^\n]*deletion sweep stop unreadable; the wedding purge waits/,
     );
   }, 30_000);
+
+  it("hands the purge both R2 buckets, so a purged wedding's sheets and assets are deleted", async () => {
+    const id = "wed_cron_purged";
+    const d1 = drizzle(DB);
+    for (const statement of fullWeddingStatements(id, {
+      deletedAt: new Date(Date.now() - 9 * 24 * 60 * 60 * 1000),
+    })) {
+      // oxlint-disable-next-line no-await-in-loop -- in order
+      await d1.run(statement);
+    }
+    const recording = () => {
+      const deleted: string[] = [];
+      return {
+        deleted,
+        bucket: {
+          list: () => Promise.resolve({ objects: [], truncated: false }),
+          delete: (keys: string | string[]) => {
+            deleted.push(...(Array.isArray(keys) ? keys : [keys]));
+            return Promise.resolve();
+          },
+          head: () => Promise.resolve(null),
+          get: () => Promise.resolve(null),
+          put: () => Promise.resolve(),
+        },
+      };
+    };
+    const sheets = recording();
+    const assets = recording();
+    try {
+      const { opened } = await runCron({ SHEETS: sheets.bucket, ASSETS: assets.bucket });
+      expect(opened).toContain("cire.maintenance.purgeDeletedWeddings");
+      const left = await DB.prepare("SELECT count(*) AS n FROM weddings WHERE id = ?")
+        .bind(id)
+        .first<{ n: number }>();
+      expect(left?.n).toBe(0);
+      const keys = fullWeddingKeys(id);
+      expect(sheets.deleted.toSorted()).toEqual(keys.sheets.toSorted());
+      expect(assets.deleted.toSorted()).toEqual(keys.assets.toSorted());
+    } finally {
+      await DB.batch([
+        DB.prepare("DELETE FROM weddings WHERE id = ?").bind(id),
+        DB.prepare("DELETE FROM platform_sales WHERE id = ?").bind(`sale_${id}`),
+        DB.prepare("DELETE FROM unlock_codes WHERE id = ?").bind(`ulc_${id}`),
+        DB.prepare("DELETE FROM directory_vendors WHERE id = ?").bind(`dv_${id}`),
+      ]);
+    }
+  });
 
   it("gives the cire-sheets reconciliation a session of its own: a live sample read first, then one lookup", async () => {
     await DB.batch([
