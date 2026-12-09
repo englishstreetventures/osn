@@ -27,6 +27,7 @@ vi.mock("../../src/lib/download", () => ({
 }));
 
 import GuestTable from "../../src/components/GuestTable";
+import { ViewBarContext, type ViewBarContextValue } from "../../src/components/ViewBar";
 import { __resetEventsCache } from "../../src/lib/events-store";
 import { __resetGuestsCache, guestsAccessor } from "../../src/lib/guests-store";
 import {
@@ -116,6 +117,42 @@ describe("GuestTable", () => {
       configurable: true,
     });
   }
+
+  it("holds the panel until the guest list arrives", async () => {
+    let answer: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    authFetchMock.mockImplementation(async (url: string) => {
+      await gate;
+      if (String(url).endsWith("/guests")) return json(GUESTS);
+      if (String(url).endsWith("/events")) return json(EVENTS);
+      return json({ inviteMessage: null });
+    });
+    const released = vi.fn();
+    const bar: ViewBarContextValue = {
+      mount: () => undefined,
+      panelWidth: () => null,
+      hold: () => released,
+      replaceTabs: () => () => {},
+    };
+    render(() => (
+      <ViewBarContext value={bar}>
+        <GuestTable
+          weddingId="wed_a"
+          canManage
+          weddingName="Nadia & Sam"
+          weddingSlug="nadia-sam-abc123"
+        />
+      </ViewBarContext>
+    ));
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalled());
+    expect(released).not.toHaveBeenCalled();
+
+    expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    answer();
+    await waitFor(() => expect(released).toHaveBeenCalledTimes(1));
+    expect(document.querySelector('[aria-busy="true"]')).toBeNull();
+  });
 
   it("copies the invite message with the link + family code and marks shared", async () => {
     withClipboard();

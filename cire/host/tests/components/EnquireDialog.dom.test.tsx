@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
+import { createSignal } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const authFetch = vi.fn();
@@ -55,6 +56,16 @@ function answer(detail: () => Response, other: () => Response) {
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+async function afterLateAnswer(res: Response, land: (res: Response) => void) {
+  const read = res.json.bind(res);
+  const parsed = new Promise<void>((done) => {
+    res.json = () => read().finally(done);
+  });
+  land(res);
+  await parsed;
+  for (let i = 0; i < 10; i += 1) await Promise.resolve();
+}
 
 describe("EnquireDialog", () => {
   it.each([
@@ -114,6 +125,31 @@ describe("EnquireDialog", () => {
     expect(signal!.aborted).toBe(false);
     unmount();
     expect(signal!.aborted).toBe(true);
+  });
+
+  it("keeps the next vendor's answer when the last vendor's read lands after it", async () => {
+    const EnquireDialog = await importComponent();
+    let landFirst: (res: Response) => void = () => {};
+    authFetch.mockImplementation((url: string) => {
+      if (url === DETAIL_URL) return new Promise<Response>((resolve) => (landFirst = resolve));
+      return Promise.resolve(
+        json({ listing: { id: "dv_2", repliesByEmail: false, canReceive: false } }),
+      );
+    });
+    const [vendor, setVendor] = createSignal("dv_1");
+    render(() => <EnquireDialog {...baseProps} directoryVendorId={vendor()} open={true} />);
+    await waitFor(() => expect(authFetch).toHaveBeenCalledTimes(1));
+
+    setVendor("dv_2");
+    const refusal = "This vendor can't take enquiries yet: their listing has no email address.";
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+
+    await afterLateAnswer(
+      json({ listing: { id: "dv_1", repliesByEmail: false, canReceive: true } }),
+      landFirst,
+    );
+    expect(screen.getByText(refusal)).toBeInTheDocument();
+    expect(screen.getByRole("textbox")).toBeDisabled();
   });
 
   it("on 401 error calls redirectToLogin", async () => {

@@ -520,9 +520,9 @@ describe("Remove my Cire data, painted", () => {
         expect(
           await screen.findByRole("heading", { name: "Your Cire data is removed" }),
         ).toBeTruthy();
-        expect(document.activeElement).toBe(
-          screen.getByRole("heading", { name: "Your Cire data is removed" }),
-        );
+        const heading = screen.getByRole("heading", { name: "Your Cire data is removed" });
+        expect(document.activeElement).toBe(heading);
+        expect(heading.tabIndex).toBe(-1);
         await shot("14-done", viewport, theme);
       });
     }

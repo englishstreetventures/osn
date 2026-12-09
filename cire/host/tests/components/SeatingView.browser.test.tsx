@@ -368,6 +368,7 @@ describe("SeatingView in Chromium", () => {
     await renderChart();
     expect(document.querySelector("body > [data-print-sheet]")).toBeNull();
     window.dispatchEvent(new Event("beforeprint"));
+    expect(document.querySelector("body > [data-print-sheet]")).not.toBeNull();
     await commands.emulateMedia({ media: "print" });
 
     const sheet = document.querySelector("body > [data-print-sheet]") as HTMLElement;

@@ -1,6 +1,7 @@
+import { cleanup, render } from "@tools/solid-testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { bindCommandShortcut } from "../../src/lib/command-shortcut";
+import { bindCommandShortcut, createCommandShortcut } from "../../src/lib/command-shortcut";
 
 const disposers: Array<() => void> = [];
 
@@ -67,5 +68,23 @@ describe("bindCommandShortcut", () => {
     bindCommandShortcut(toggle)();
     press({ key: "k", metaKey: true });
     expect(toggle).not.toHaveBeenCalled();
+  });
+});
+
+describe("createCommandShortcut", () => {
+  afterEach(cleanup);
+
+  it("listens while its component is mounted, and stops when it goes", () => {
+    const toggle = vi.fn();
+    const { unmount } = render(() => {
+      createCommandShortcut(toggle);
+      return null;
+    });
+    press({ key: "k", ctrlKey: true });
+    expect(toggle).toHaveBeenCalledOnce();
+
+    unmount();
+    press({ key: "k", ctrlKey: true });
+    expect(toggle).toHaveBeenCalledOnce();
   });
 });

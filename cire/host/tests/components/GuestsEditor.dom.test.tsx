@@ -17,6 +17,7 @@ vi.mock("../../src/lib/api", async () => {
 });
 
 import GuestsEditor from "../../src/components/GuestsEditor";
+import { ViewBarContext, type ViewBarContextValue } from "../../src/components/ViewBar";
 import { __resetEventsCache, ensureEventsLoaded } from "../../src/lib/events-store";
 import type { DesiredStateWire } from "../../src/lib/guest-event-draft";
 import {
@@ -186,8 +187,17 @@ describe("GuestsEditor", () => {
     render(() => <GuestsEditor weddingId="wed_a" />);
     await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
 
-    fireEvent.input(screen.getByDisplayValue("Ada"), { target: { value: "" } });
+    const first = screen.getByDisplayValue("Ada");
+    const household = screen.getByRole("textbox", { name: "Household name" });
+    expect([first.getAttribute("aria-invalid"), household.getAttribute("aria-invalid")]).toEqual([
+      "false",
+      "false",
+    ]);
+    fireEvent.input(first, { target: { value: "" } });
     await waitFor(() => expect(screen.getByText(/First name is required/i)).toBeTruthy());
+    expect(first.getAttribute("aria-invalid")).toBe("true");
+    fireEvent.input(household, { target: { value: "" } });
+    await waitFor(() => expect(household.getAttribute("aria-invalid")).toBe("true"));
     const save = screen.getByRole("button", { name: /Save changes/i }) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
     const cell = screen.getByText(/First name is required/i).closest("td")!;
@@ -1557,5 +1567,57 @@ describe("GuestsEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: /Confirm & save/i }));
     await waitFor(() => expect(applyBody).not.toBeNull());
     expect(applyBody).toEqual({ changeId: "chg_1", confirmClears: { events: 0, households: 1 } });
+  });
+});
+
+describe("GuestsEditor's hold on the panel", () => {
+  afterEach(() => {
+    cleanup();
+    resetOrganiserMocks();
+    __resetGuestsCache();
+    __resetHouseholdsCache();
+    __resetEventsCache();
+  });
+
+  function renderHeld() {
+    const released = vi.fn();
+    const bar: ViewBarContextValue = {
+      mount: () => undefined,
+      panelWidth: () => null,
+      hold: () => released,
+      replaceTabs: () => () => {},
+    };
+    render(() => (
+      <ViewBarContext value={bar}>
+        <GuestsEditor weddingId="wed_a" />
+      </ViewBarContext>
+    ));
+    return released;
+  }
+
+  it("holds the panel until the guest list arrives", async () => {
+    let answer: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    authFetchMock.mockImplementation(async (url: string) => {
+      await gate;
+      if (String(url).endsWith("/events")) return json(EVENTS);
+      if (String(url).endsWith("/guests")) return json(GUESTS);
+      if (String(url).endsWith("/households")) return json(HOUSEHOLDS);
+      return fallback(url);
+    });
+    const released = renderHeld();
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalled());
+    expect(released).not.toHaveBeenCalled();
+
+    answer();
+    await waitFor(() => expect(screen.getByDisplayValue("Ada")).toBeTruthy());
+    expect(released).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets the panel go when the guest list cannot be read", async () => {
+    authFetchMock.mockImplementation(() => Promise.reject(new TypeError("Failed to fetch")));
+    const released = renderHeld();
+    await waitFor(() => expect(screen.getByText(/Could not load the guest list/i)).toBeTruthy());
+    expect(released).toHaveBeenCalledTimes(1);
   });
 });

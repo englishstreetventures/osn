@@ -228,6 +228,17 @@ describe("createGuestEventDraft — attendance matrix", () => {
       "Reception",
     );
   });
+
+  it("untoggling one event leaves the guest's other events ticked", () => {
+    const store = loaded();
+    const ada = store.draft.families[0]!.guests[0]!;
+    const names = () => toDesiredState(store.draft).families[0]!.guests[0]!.eventNames;
+    const before = names();
+    expect(before.length).toBeGreaterThan(1);
+    const first = store.draft.events.find((e) => e.name === before[0])!.key;
+    store.toggleAttendance(ada.key, first);
+    expect(names()).toEqual(before.slice(1));
+  });
 });
 
 describe("createGuestEventDraft — undo + discard", () => {
@@ -329,6 +340,19 @@ describe("createGuestEventDraft — event editing (E6)", () => {
       .flatMap((f) => f.guests)
       .some((g) => g.eventNames.includes("Reception"));
     expect(stillInvited).toBe(false);
+  });
+
+  it("removing an event keeps every other attendance and closes the gap in the order", () => {
+    const store = loaded();
+    const attendance = () =>
+      store.toWire().families.flatMap((f) => f.guests.map((g) => g.eventNames));
+    const first = store.draft.events[0]!;
+    const kept = attendance().map((names) => names.filter((n) => n !== first.name));
+    expect(kept.flat().length).toBeGreaterThan(0);
+    store.removeEvent(first.key);
+    const wire = store.toWire();
+    expect(wire.events.map((e) => e.sortOrder)).toEqual(wire.events.map((_, i) => i));
+    expect(attendance()).toEqual(kept);
   });
 
   it("reorders events and rewrites sortOrder to the new index", () => {

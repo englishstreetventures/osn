@@ -720,6 +720,156 @@ describe("InviteBuilder theme", () => {
     expect(sent.welcomeMessage).toBe("So happy you're here!");
   });
 
+  it("sends each field's edit under that field's own key", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+
+    fireEvent.change(screen.getByLabelText("Body font"), { target: { value: "georgia" } });
+    fireEvent.change(screen.getByLabelText("Heading size"), { target: { value: "large" } });
+    fireEvent.change(screen.getByLabelText("Body style"), { target: { value: "italic" } });
+    for (const [label, value] of [
+      ["Subtitle", "We're getting married"],
+      ["Eyebrow", "How we met"],
+      ["Heading", "Our story"],
+      ["Story", "We met at a wedding."],
+      ["Welcome greeting", "Welcome, friends"],
+    ] as const) {
+      fireEvent.input(screen.getByLabelText(label), { target: { value } });
+    }
+    const raised = screen.getAllByText("Raised");
+    fireEvent.click(raised[1]!);
+    fireEvent.click(raised[3]!);
+    flush();
+    const story = within(document.getElementById("invite-story")!);
+    expect(
+      ["Page", "Card", "Raised"].map((tone) =>
+        story.getByText(tone).closest("button")!.getAttribute("aria-pressed"),
+      ),
+    ).toEqual(["false", "false", "true"]);
+    fireEvent.click(screen.getByText("Save invite"));
+
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
+    expect(sentBody("/text")).toMatchObject({
+      heroSubtitle: "We're getting married",
+      storyEyebrow: "How we met",
+      storyHeading: "Our story",
+      storyBody: "We met at a wedding.",
+      welcomeMessage: "Welcome, friends",
+      heroTitle: null,
+      detailsEyebrow: null,
+    });
+    expect(sentBody("/theme")).toMatchObject({
+      headingFont: null,
+      bodyFont: "georgia",
+      headingSize: "large",
+      headingWeight: null,
+      bodyStyle: "italic",
+      heroTone: null,
+      storyTone: "raised",
+      welcomeTone: null,
+      detailsTone: "raised",
+    });
+  });
+
+  it("puts every section back to its defaults on Reset section", async () => {
+    authFetchMock.mockResolvedValueOnce(
+      json({
+        ...EMPTY_CUSTOMISATION,
+        hero: { title: "Anita & Ben", subtitle: "Are getting married", imageUrl: null },
+        story: {
+          eyebrow: "How we met",
+          heading: "Our story",
+          body: "At a wedding.",
+          imageUrl: null,
+        },
+        details: { eyebrow: "Join Us", heading: "The Festivities" },
+        welcome: { message: "So happy you're here!" },
+        theme: {
+          ...EMPTY_CUSTOMISATION.theme,
+          headingFont: "georgia",
+          bodyFont: "system-sans",
+          headingSize: "large",
+          headingWeight: "bold",
+          headingStyle: "italic",
+          bodyWeight: "light",
+          bodyStyle: "italic",
+          palettePreset: "jewel",
+          palette: { ...EMPTY_CUSTOMISATION.theme.palette, ground: "#f4efe6" },
+          tones: { hero: "raised", story: "raised", details: "raised", welcome: "raised" },
+        },
+      }),
+    );
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+
+    for (const id of [
+      "invite-look",
+      "invite-hero",
+      "invite-story",
+      "invite-welcome",
+      "invite-events",
+    ]) {
+      fireEvent.click(
+        within(document.getElementById(id)!).getByRole("button", {
+          name: "Reset section",
+          hidden: true,
+        }),
+      );
+    }
+    fireEvent.click(screen.getByText("Save invite"));
+
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
+    expect(sentBody("/text")).toMatchObject({
+      heroTitle: null,
+      heroSubtitle: null,
+      storyEyebrow: null,
+      storyHeading: null,
+      storyBody: null,
+      welcomeMessage: null,
+      detailsEyebrow: null,
+      detailsHeading: null,
+    });
+    expect(sentBody("/theme")).toMatchObject({
+      headingFont: null,
+      bodyFont: null,
+      headingSize: null,
+      headingWeight: null,
+      headingStyle: null,
+      bodyWeight: null,
+      bodyStyle: null,
+      palettePreset: null,
+      paletteGround: null,
+      heroTone: null,
+      storyTone: null,
+      welcomeTone: null,
+      detailsTone: null,
+    });
+  });
+
+  it("asks before the page is left only while the invite has unsaved changes", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    fireEvent.input(screen.getByLabelText("Subtitle"), { target: { value: "Save the date" } });
+    flush();
+    expect(leave()).toBe(true);
+  });
+
   it("tolerates a payload without details/welcome copy (older API) — fields seed empty", async () => {
     authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
 
@@ -1238,7 +1388,11 @@ describe("InviteBuilder hero phone crop (migration 0046)", () => {
     const toggles = screen.getAllByRole("group", { name: "Preview device" });
     expect(toggles.length).toBeGreaterThanOrEqual(1);
     const phoneButtons = screen.getAllByRole("button", { name: "Phone" });
+    const desktop = within(toggles[0]!).getByRole("button", { name: "Desktop" });
+    const phone = within(toggles[0]!).getByRole("button", { name: "Phone" });
+    expect([desktop, phone].map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
     fireEvent.click(phoneButtons[0]);
+    expect([desktop, phone].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
 
     await waitFor(() => {
       const cropLayer = preview().querySelector("div[style*='background-size']");
@@ -1456,6 +1610,51 @@ describe("InviteBuilder UX guards", () => {
     expect(confirmNavigation({ next: to("guests", "list") })).toBe(false);
     expect(confirmNavigation({ next: to("invite", "style", "wed_2") })).toBe(false);
     expect(confirmSpy).toHaveBeenCalledTimes(2);
+  });
+
+  it("says an upload failed when nothing better is known, and drops that error when a retry starts", async () => {
+    authFetchMock.mockResolvedValueOnce(json(EMPTY_CUSTOMISATION));
+    authFetchMock.mockRejectedValueOnce("offline");
+    let answer!: (res: Response) => void;
+    authFetchMock.mockReturnValueOnce(new Promise<Response>((done) => (answer = done)));
+
+    const { container } = render(() => <InviteBuilder {...WEDDING} />);
+    await waitFor(() => screen.getByText("Save invite"));
+
+    const input = container.querySelector('#invite-hero input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", {
+      value: [new File(["x"], "hero.jpg", { type: "image/jpeg" })],
+    });
+    fireEvent.change(input);
+    const alert = await waitFor(() => screen.getByText("Upload failed."));
+    expect(document.getElementById("invite-hero")!.contains(alert)).toBe(true);
+
+    fireEvent.change(input);
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByText("Upload failed.")).toBeNull());
+    answer(json({ error: "Image too large (max 5 MB)" }, 413));
+    await waitFor(() => screen.getByText("Image too large (max 5 MB)"));
+  });
+
+  it("says a remove failed when nothing better is known, and drops that error when a retry starts", async () => {
+    authFetchMock.mockResolvedValueOnce(json(WITH_HERO_IMAGE));
+    authFetchMock.mockRejectedValueOnce("offline");
+    let answer!: (res: Response) => void;
+    authFetchMock.mockReturnValueOnce(new Promise<Response>((done) => (answer = done)));
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+
+    render(() => <InviteBuilder {...WEDDING} />);
+    await openSection("Hero");
+
+    fireEvent.click(await waitFor(() => screen.getByRole("button", { name: "Remove" })));
+    const alert = await waitFor(() => screen.getByText("Remove failed."));
+    expect(document.getElementById("invite-hero")!.contains(alert)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(authFetchMock).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(screen.queryByText("Remove failed.")).toBeNull());
+    answer(json({ error: "Remove failed upstream" }, 500));
+    await waitFor(() => screen.getByText("Remove failed upstream"));
   });
 
   it("surfaces a remove failure inside its own section, not the save bar", async () => {
@@ -1730,6 +1929,7 @@ describe("InviteBuilder preview layer", () => {
     expect(builder.hasAttribute("inert")).toBe(true);
     await waitFor(() => screen.getByRole("button", { name: "Back to editing" }));
     expect(document.activeElement).toBe(region);
+    expect(region.tabIndex).toBe(-1);
     expect(within(region).queryByRole("heading", { name: "Live preview" })).toBeNull();
 
     fireEvent.keyDown(region, { key: "Escape" });

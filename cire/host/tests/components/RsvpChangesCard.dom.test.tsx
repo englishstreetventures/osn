@@ -101,6 +101,18 @@ describe("RsvpChangesCard", () => {
     expect(screen.queryByRole("button", { name: /See the RSVP table/ })).toBeNull();
   });
 
+  it("holds nothing else on the page back while the feed is still being read", async () => {
+    authFetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    render(() => (
+      <>
+        <p>Rest of the overview</p>
+        <Harness onNavigate={() => {}} />
+      </>
+    ));
+    expect(await screen.findByText("Rest of the overview")).toBeInTheDocument();
+    expect(screen.queryByText("RSVP changes since your last visit")).toBeNull();
+  });
+
   it("renders nothing when the feed cannot be read", async () => {
     routeFetch(FEED);
     const good = render(() => <Harness onNavigate={() => {}} />);

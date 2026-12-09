@@ -1055,6 +1055,16 @@ describe("EventsEditor", () => {
 
     await waitFor(() => expect(beforeUnloadAdds()).toBe(1));
     add.mockRestore();
+
+    const leave = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: /Save changes/i })).toBeNull());
+    expect(leave()).toBe(false);
   });
 
   async function renameAndPreview(

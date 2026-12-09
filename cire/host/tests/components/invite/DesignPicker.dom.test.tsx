@@ -28,8 +28,10 @@ function renderPicker(currentId: string) {
 
 describe("DesignPicker tab stop", () => {
   it("makes the stored design the one tab stop", () => {
-    const tabbable = renderPicker("gala").filter((r) => r.tabIndex === 0);
+    const radios = renderPicker("gala");
+    const tabbable = radios.filter((r) => r.tabIndex === 0);
     expect(tabbable.map((r) => r.textContent)).toEqual([expect.stringContaining("Gala")]);
+    expect(radios.filter((r) => r.tabIndex !== 0).every((r) => r.tabIndex === -1)).toBe(true);
   });
 
   it("falls back to the first card when the stored design is not in this build", () => {

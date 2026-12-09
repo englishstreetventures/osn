@@ -1710,12 +1710,19 @@ describe("the editor's cards draw near the screen", () => {
     expectPass("edit popover: the page moved", scrollY - from > 10 * innerHeight);
     expectPass("edit popover: its head is still drawn", head.isConnected);
     expectPass("edit popover: it is still open", screen.queryByRole("dialog") !== null);
+    const away = scrollY;
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expectPass(
       "edit popover: closing gives focus back to its head",
       document.activeElement === head,
       `focus on ${document.activeElement?.tagName} ${document.activeElement?.getAttribute("aria-label") ?? ""}`,
+    );
+    await frames(2);
+    expectPass(
+      "edit popover: giving focus back leaves the page where it was",
+      scrollY === away,
+      `${away} → ${scrollY}`,
     );
   });
 

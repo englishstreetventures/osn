@@ -315,6 +315,7 @@ describe("the collapsed rail at desktop width", () => {
 
     expect(await describedAs("Overview")).toBe("Your wedding at a glance");
     expect(await describedAs("Collapse sidebar")).toBe("");
+    expect(toggle().getAttribute("aria-expanded")).toBe("true");
 
     (document.activeElement as HTMLElement | null)?.blur();
     await userEvent.tab();

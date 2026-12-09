@@ -32,6 +32,26 @@ describe("DatePicker", () => {
     expect(onChange).toHaveBeenCalledWith("2027-03-25");
   });
 
+  it("tells assistive tech which day is the set date, and that no other is", async () => {
+    render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={() => {}} />);
+    fireEvent.click(screen.getByText(/20 March 2027/));
+    await waitFor(() => expect(screen.getByRole("grid")).toBeTruthy());
+
+    const selected = (name: RegExp) =>
+      screen.getByRole("gridcell", { name }).getAttribute("aria-selected");
+    expect([selected(/\b20 March 2027/), selected(/\b21 March 2027/)]).toEqual(["true", "false"]);
+  });
+
+  it("opens on the set day, with focus on it, after the value changed while closed", async () => {
+    const [value, setValue] = createSignal<string | null>("2027-03-20");
+    render(() => <DatePicker label="Wedding date" value={value()} onChange={() => {}} />);
+    setValue("2027-06-14");
+    fireEvent.click(await screen.findByText(/14 June 2027/));
+
+    const day = await screen.findByRole("gridcell", { name: /\b14 June 2027/ });
+    await waitFor(() => expect(document.activeElement).toBe(day));
+  });
+
   it("navigates days with the arrow keys and selects with Enter", async () => {
     const onChange = vi.fn();
     render(() => <DatePicker label="Wedding date" value="2027-03-20" onChange={onChange} />);

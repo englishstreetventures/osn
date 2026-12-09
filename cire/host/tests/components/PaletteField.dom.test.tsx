@@ -49,6 +49,10 @@ describe("PaletteField", () => {
       <PaletteField value={{ preset: "fog", seeds: { ink: "#112233" } }} onChange={onChange} />
     ));
 
+    expect(screen.getByRole("button", { name: /Fog/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /Chapel/ }).getAttribute("aria-pressed")).toBe(
+      "false",
+    );
     fireEvent.click(screen.getByRole("button", { name: /Chapel/ }));
 
     expect(onChange).toHaveBeenCalledWith({ preset: "chapel", seeds: {} });

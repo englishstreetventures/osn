@@ -266,6 +266,17 @@ describe("closing", () => {
     expect(authFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("reads the catalogue once per wedding, not again on the next opening", async () => {
+    authFetch.mockResolvedValueOnce(catalogue([GOLD]));
+    const first = render(() => <UpgradeDialog {...PROPS} />);
+    await screen.findByText(/\$29\.00/);
+    first.unmount();
+
+    render(() => <UpgradeDialog {...PROPS} />);
+    expect(await screen.findByText(/\$29\.00/)).toBeInTheDocument();
+    expect(authFetch).toHaveBeenCalledTimes(1);
+  });
+
   it("renders nothing when closed", () => {
     render(() => <UpgradeDialog {...PROPS} open={false} />);
     expect(screen.queryByRole("dialog")).toBeNull();

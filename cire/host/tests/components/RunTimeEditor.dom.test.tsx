@@ -449,7 +449,10 @@ describe("RunTimeEditor", () => {
     fireEvent.input(screen.getByLabelText("Time"), { target: { value: "12:00" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy());
-    fireEvent.submit(screen.getByRole("button", { name: "Saving…" }).closest("form")!);
+    const busy = screen.getByRole("button", { name: "Saving…" });
+    expect(busy.getAttribute("aria-disabled")).toBe("true");
+    expect(busy.closest("form")!.getAttribute("aria-busy")).toBe("true");
+    fireEvent.submit(busy.closest("form")!);
     answer(saved({ runAt: "2099-06-20T12:00:00+10:00" }));
     await waitFor(() => expect(document.activeElement).toBe(trigger()));
     expect(authFetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);

@@ -1534,14 +1534,23 @@ describe("HostsPanel", () => {
     );
     render(() => <HostsPanel weddingId="wed_a" callerRole="owner" />);
     await waitFor(() => expect(screen.getByText(/No co-hosts yet/i)).toBeTruthy());
+    expect(handleInput().getAttribute("aria-expanded")).toBe("false");
 
     focusHandle();
     await waitFor(() => expect(screen.getByRole("listbox")).toBeTruthy());
+    expect(handleInput().getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByText("@alina")).toBeTruthy();
     expect(screen.getByText("@zoe")).toBeTruthy();
     expect(screen.getByText("From your OSN connections")).toBeTruthy();
     const [url] = authFetchMock.mock.calls[1]!;
     expect(String(url)).toBe("https://api.test/api/organiser/handle-search?q=");
+
+    const selected = () =>
+      screen.getAllByRole("option").map((o) => o.getAttribute("aria-selected"));
+    fireEvent.keyDown(handleInput(), { key: "ArrowDown" });
+    await waitFor(() => expect(selected()).toEqual(["true", "false"]));
+    fireEvent.keyDown(handleInput(), { key: "ArrowDown" });
+    await waitFor(() => expect(selected()).toEqual(["false", "true"]));
   });
 
   it("fetches the connections list once per focus cycle, not on every focus", async () => {

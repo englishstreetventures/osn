@@ -220,7 +220,7 @@ interface Indexed<T> {
 export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   let boxEl: HTMLElement | undefined;
   const [boxSeen, setBoxSeen] = createSignal(false);
-  const [active, setActive] = createSignal<string | null>(null);
+  const [active, setActive] = createSignal<string | null>(null, { ownedWrite: true });
   const [printing, setPrinting] = createSignal(false);
   const [fitted, setFitted] = createSignal(0);
   let fitCount = 0;

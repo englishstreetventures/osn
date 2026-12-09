@@ -1,5 +1,5 @@
 import type { JSX } from "@solidjs/web";
-import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import { createEffect, createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -355,6 +355,17 @@ describe("ModuleShell", () => {
     fireEvent.click(within(rail()).getByRole("button", { name: /Events/ }));
     expect(onModule).toHaveBeenCalledWith("events");
     expect(screen.getByTestId("events")).toBeTruthy();
+  });
+
+  it("holds the panel a screen tall across a module switch, and not on first load", async () => {
+    renderShell({});
+    const minHeight = (id: string) => document.getElementById(id)!.style.minHeight;
+    expect(minHeight("subpanel-overview")).toBe("");
+
+    fireEvent.click(within(rail()).getByRole("button", { name: /Events/ }));
+    flush();
+    expect(minHeight("subpanel-events")).toBe("100svh");
+    await waitFor(() => expect(minHeight("subpanel-events")).toBe(""));
   });
 
   it("moves an Overview card's target module and sub in one step", () => {

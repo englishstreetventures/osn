@@ -290,6 +290,36 @@ describe("OrganiserApp Dashboard", () => {
     expect(screen.getByTestId("count").textContent).toBe("1");
   });
 
+  it("writes the theme onto the page as it starts", async () => {
+    document.documentElement.removeAttribute("data-theme");
+    authFetchMock.mockResolvedValue(listResponse([]));
+    render(() => <OrganiserApp />);
+    await waitFor(() =>
+      expect(document.documentElement.getAttribute("data-theme")).toMatch(/^(light|dark)$/),
+    );
+  });
+
+  it("draws the account menu while the wedding list is still being read", async () => {
+    authFetchMock.mockImplementation(() => new Promise<Response>(() => {}));
+    render(() => <OrganiserApp />);
+    expect(await screen.findByRole("button", { name: /account menu/i })).toBeTruthy();
+    expect(screen.queryByTestId("wedding-list")).toBeNull();
+  });
+
+  it("reloads a page the browser restores from its back-forward cache", async () => {
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    authFetchMock.mockResolvedValue(listResponse([]));
+    render(() => <OrganiserApp />);
+    await waitFor(() => expect(screen.getByTestId("wedding-list")).toBeTruthy());
+    const pageshow = (persisted: boolean) =>
+      window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted }));
+    pageshow(false);
+    expect(reload).not.toHaveBeenCalled();
+    pageshow(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    reload.mockRestore();
+  });
+
   it("says how a Stripe connect ended, once, and strips the word", async () => {
     for (const [outcome, said] of [
       ["connected", toastSuccess],

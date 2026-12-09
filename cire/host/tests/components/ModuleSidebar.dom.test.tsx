@@ -190,9 +190,11 @@ describe("ModuleSidebar", () => {
       name: /^More, open wedding navigation$/,
     });
     expect(trigger.textContent).toBe("More");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(trigger);
 
     const sheet = await screen.findByRole("dialog", { name: /Wedding modules/i });
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
     const sheetLabels = within(sheet)
       .getAllByRole("button")
       .filter((b) => b.getAttribute("aria-label") !== "Close modules")
