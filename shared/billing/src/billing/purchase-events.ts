@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Data, Effect } from "effect";
 
 import { BillingProviderError } from "../errors";
 import { metricPurchaseNotify, metricRefund } from "../metrics";
@@ -9,11 +9,34 @@ import {
   applyRefunds,
   move,
   notify,
+  personRefundedAll,
   readRefunds,
   type ProviderBound,
   type RefundReading,
   type SellingContext,
 } from "./purchases";
+
+class PaymentAheadOfPurchase extends Data.TaggedError("PaymentAheadOfPurchase")<{}> {}
+
+/** What a read-back must show to settle its purchase: paid, its own, with an intent and a total. */
+export interface PaidReadBack {
+  readonly session: ProviderPaymentSession;
+  readonly paymentIntentId: string;
+  readonly amountTotal: number;
+}
+
+/** The read-back as a {@link PaidReadBack} of `row`, or `null` when it does not show `row` paid. */
+export const paidReadBack = (
+  row: PurchaseRecord,
+  session: ProviderPaymentSession,
+): PaidReadBack | null =>
+  session.status === "complete" &&
+  session.paymentStatus === "paid" &&
+  session.purchaseId === row.id &&
+  session.paymentIntentId !== null &&
+  session.amountTotal !== null
+    ? { session, paymentIntentId: session.paymentIntentId, amountTotal: session.amountTotal }
+    : null;
 
 /** The webhook events a one-off purchase acts on. */
 export type PurchaseEvent =
@@ -37,17 +60,16 @@ export const isPurchaseEvent = (event: ProviderEvent): event is PurchaseEvent =>
 export const settleCheckout = (
   ctx: SellingContext,
   row: PurchaseRecord,
-  session: ProviderPaymentSession,
-  paymentIntentId: string,
+  paid: PaidReadBack,
   bound: ProviderBound,
 ) =>
   Effect.gen(function* () {
+    const { session, paymentIntentId, amountTotal: total } = paid;
     const personAmount =
       session.amountRefunded > 0
         ? (yield* readRefunds(ctx, row, paymentIntentId, bound)).personAmount
         : 0;
-    const total = session.amountTotal ?? 0;
-    const full = personAmount > 0 && personAmount >= total;
+    const full = personRefundedAll(total, personAmount);
     const moved = yield* move(ctx, row, full ? "refunded_by_person" : "paid", "webhook", {
       sessionId: session.id,
       set: {
@@ -69,7 +91,7 @@ export const settleCheckout = (
   });
 
 const targetOf = (row: PurchaseRecord, reading: RefundReading) =>
-  row.amountTotal !== null && reading.personAmount >= row.amountTotal
+  personRefundedAll(row.amountTotal, reading.personAmount)
     ? "refunded_by_person"
     : reading.own?.status === "succeeded"
       ? "refunded"
@@ -121,18 +143,14 @@ export const handlePurchaseEvent = (
         const row = yield* ctx.purchases.findPurchaseBySession(event.sessionId);
         if (row === null) return "ignored";
         const session = yield* bound(ctx.provider.readPaymentSession(event.sessionId));
-        const intent = session.paymentIntentId;
-        if (
-          session.status !== "complete" ||
-          session.paymentStatus !== "paid" ||
-          session.purchaseId !== row.id ||
-          intent === null
-        ) {
+        const paid = paidReadBack(row, session);
+        if (paid === null) {
           yield* logFor(row, "billing: a completed page does not read back as its purchase paid");
           return "ignored";
         }
+        const intent = paid.paymentIntentId;
         if (row.status === "open") {
-          const moved = yield* settleCheckout(ctx, row, session, intent, bound);
+          const moved = yield* settleCheckout(ctx, row, paid, bound);
           if (moved !== null) yield* tell([moved]);
           return "processed";
         }
@@ -166,7 +184,19 @@ export const handlePurchaseEvent = (
     case "charge_refunded": {
       return Effect.gen(function* () {
         const row = yield* ctx.purchases.findPurchaseByPaymentIntent(event.paymentIntentId);
-        if (row === null) return "ignored";
+        if (row === null) {
+          const intent = yield* bound(ctx.provider.retrievePaymentIntent(event.paymentIntentId));
+          const named =
+            intent?.purchaseId == null
+              ? null
+              : yield* ctx.purchases.findPurchaseById(intent.purchaseId);
+          if (named?.status === "open") return yield* Effect.fail(new PaymentAheadOfPurchase());
+          return "ignored";
+        }
+        if (row.status === "refunded") {
+          yield* tell([row]);
+          return "processed";
+        }
         const reading = yield* readRefunds(ctx, row, event.paymentIntentId, bound);
         const moved = yield* applyRefunds(ctx, row, reading, "webhook");
         if (moved !== null) yield* tell([moved]);

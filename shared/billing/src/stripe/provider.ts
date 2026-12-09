@@ -27,6 +27,7 @@ import {
   StripeEventEnvelope,
   StripeIdOnly,
   StripeInvoice,
+  StripePaymentIntent,
   StripePaymentSession,
   StripePortalSession,
   StripePriceList,
@@ -435,6 +436,18 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
         request("GET", `/v1/refunds/${encodeURIComponent(id)}`).pipe(
           Effect.flatMap(decodeStripe(StripeRefund)),
           Effect.map(toProviderRefund),
+          Effect.catchTag("StripeError", (error) =>
+            error.status === 404 ? Effect.succeed(null) : Effect.fail(error),
+          ),
+        ),
+      ),
+
+    retrievePaymentIntent: (id) =>
+      stripeCall(
+        "retrieve_payment_intent",
+        request("GET", `/v1/payment_intents/${encodeURIComponent(id)}`).pipe(
+          Effect.flatMap(decodeStripe(StripePaymentIntent)),
+          Effect.map((intent) => ({ purchaseId: str(intent.metadata?.billing_purchase) })),
           Effect.catchTag("StripeError", (error) =>
             error.status === 404 ? Effect.succeed(null) : Effect.fail(error),
           ),

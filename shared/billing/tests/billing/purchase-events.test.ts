@@ -3,8 +3,8 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { BILLING_METRICS } from "../../src";
-import { createHarness, HOUR, run } from "../support/billing";
+import { BILLING_METRICS, type PurchaseStorage } from "../../src";
+import { createHarness, HOUR, run, T0 } from "../support/billing";
 import { chargeJson, signedEvent } from "../support/fake-stripe";
 import { counterDelta } from "../support/metrics";
 import {
@@ -16,6 +16,7 @@ import {
   sellingHarness,
   type Harness,
 } from "../support/purchases";
+import { recordStatements } from "../support/statements";
 
 type Json = Record<string, unknown>;
 
@@ -164,6 +165,69 @@ describe("a completed payment page", () => {
     expect([result.status, (await find(h))!.status, h.changes]).toEqual([200, "open", []]);
     expect(logged).toContain(row.id);
     expect(logged).toContain("Error");
+  });
+
+  it("writes nothing and logs when the read-back has no total", async () => {
+    const h = await sellingHarness();
+    const row = await started(h);
+    const session = h.stripe.pay(row.providerSessionId!);
+    h.stripe.sessions.get(row.providerSessionId!)!.amount_total = null;
+    const { result, logged } = await deliverLogged(h, completion("evt_1", session));
+    expect([result.status, (await find(h))!.status, h.changes]).toEqual([200, "open", []]);
+    expect(logged).toContain(row.id);
+  });
+
+  it("settles billing's own refund of a purchase whose total read back as zero as refunded", async () => {
+    const h = await sellingHarness();
+    const row = await started(h);
+    const session = h.stripe.pay(row.providerSessionId!);
+    h.stripe.sessions.get(row.providerSessionId!)!.amount_total = 0;
+    await deliver(h, completion("evt_1", session));
+    expect((await find(h))!.amountTotal).toBe(0);
+    expect(await run(h.cire.refundPurchase(ref()))).toEqual({ status: "refunded" });
+  });
+
+  it("writes nothing when the purchase was closed between the read-back and the write", async () => {
+    const h = await sellingHarness({
+      wrap: (inner) => {
+        const purchases = inner.purchases!;
+        const closing: PurchaseStorage = {
+          ...purchases,
+          transitionPurchase: (input) =>
+            input.to === "paid"
+              ? purchases
+                  .transitionPurchase({
+                    id: input.id,
+                    from: ["open"],
+                    to: "expired",
+                    now: T0,
+                    sessionId: input.sessionId,
+                    set: { nextCheckAt: null },
+                  })
+                  .pipe(Effect.andThen(purchases.transitionPurchase(input)))
+              : purchases.transitionPurchase(input),
+        };
+        return { ...inner, purchases: closing };
+      },
+    });
+    const row = await started(h);
+    const session = h.stripe.pay(row.providerSessionId!);
+    await deliver(h, completion("evt_1", session));
+    expect([(await find(h))!.status, h.changes]).toEqual(["expired", []]);
+  });
+
+  it("writes nothing when the purchase's stored page changed between the read-back and the write", async () => {
+    const h = await sellingHarness();
+    const row = await started(h);
+    const session = h.stripe.pay(row.providerSessionId!);
+    recordStatements(h.db, (statement, exec) => {
+      if (/^update/i.test(statement.sql) && statement.params.includes("paid")) {
+        exec("UPDATE billing_purchases SET provider_session_id = 'cs_other' WHERE id = ?", row.id);
+      }
+    });
+    await deliver(h, completion("evt_1", session));
+    const after = (await find(h))!;
+    expect([after.status, after.providerSessionId, h.changes]).toEqual(["open", "cs_other", []]);
   });
 
   it("writes nothing and logs when the read-back names another purchase", async () => {
@@ -340,6 +404,42 @@ describe("refund.failed", () => {
       null,
       [change("refund_failed")],
     ]);
+    const again = recordStatements(h.db);
+    await deliver(h, refundFailed("evt_2", failed));
+    expect(again.filter((s) => /purchases/.test(s.sql) && /^update/i.test(s.sql))).toEqual([]);
+    expect([await find(h), h.changes]).toEqual([
+      row,
+      [change("refund_failed"), change("refund_failed")],
+    ]);
+  });
+
+  it("is ignored when its own refund now reads back as succeeded", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    await run(h.cire.refundPurchase(ref()));
+    const refund = h.stripe.refunds[0]!;
+    const result = await deliver(h, refundFailed("evt_1", { ...refund, status: "failed" }));
+    expect([result.body.outcome, (await find(h))!.status, h.changes]).toEqual([
+      "ignored",
+      "refunded",
+      [change("refunded")],
+    ]);
+  });
+
+  it("is ignored with a warning when Stripe no longer has the refund", async () => {
+    const h = await sellingHarness();
+    const paid = await paidPurchase(h);
+    const { result, logged } = await deliverLogged(
+      h,
+      refundFailed("evt_1", {
+        id: "re_missing",
+        object: "refund",
+        payment_intent: paid.providerPaymentIntentId,
+        status: "failed",
+      }),
+    );
+    expect([result.status, result.body.outcome, await find(h)]).toEqual([200, "ignored", paid]);
+    expect(logged).toContain("Warn");
   });
 
   it("moves a refunded purchase to refund_failed when the bank returned its refund", async () => {
@@ -383,7 +483,25 @@ describe("charge.refunded", () => {
     const { paid, refund } = await pendingRefund(h);
     h.stripe.setRefundStatus(String(refund.id), "succeeded");
     await deliver(h, chargeRefunded("evt_1", paid.providerPaymentIntentId!));
-    expect([(await find(h))!.status, h.changes]).toEqual(["refunded", [change("refunded")]]);
+    const refunded = (await find(h))!;
+    expect([refunded.status, h.changes]).toEqual(["refunded", [change("refunded")]]);
+    const listings = h.stripe.callsTo("GET", "/v1/refunds").length;
+    await deliver(h, chargeRefunded("evt_2", paid.providerPaymentIntentId!));
+    expect([await find(h), h.stripe.callsTo("GET", "/v1/refunds").length]).toEqual([
+      refunded,
+      listings,
+    ]);
+    expect(h.changes).toEqual([change("refunded"), change("refunded")]);
+  });
+
+  it("on a purchase billing refunded tells the consumer again without listing refunds", async () => {
+    const h = await sellingHarness();
+    const paid = await paidPurchase(h);
+    await run(h.cire.refundPurchase(ref()));
+    const calls = h.stripe.calls.length;
+    const result = await deliver(h, chargeRefunded("evt_1", paid.providerPaymentIntentId!));
+    expect([result.body.outcome, h.stripe.calls.length - calls]).toEqual(["processed", 0]);
+    expect(h.changes).toEqual([change("refunded"), change("refunded")]);
   });
 
   it("moves a refund_failed purchase to refunded when its own refund succeeds late", async () => {
@@ -467,10 +585,75 @@ describe("charge.refunded", () => {
     expect([await find(h), again.logged, h.changes]).toEqual([raised, "", []]);
   });
 
+  it("classifies on the first page and logs when the refunds run past one page", async () => {
+    const h = await sellingHarness();
+    const paid = await paidPurchase(h);
+    const intent = paid.providerPaymentIntentId!;
+    for (let i = 0; i < 101; i += 1) h.stripe.personRefund(intent, { amount: 10 });
+    const truncated = await counterDelta(BILLING_METRICS.refundOutcomes, {
+      outcome: "listing_truncated",
+    });
+    const { result, logged } = await deliverLogged(h, chargeRefunded("evt_1", intent));
+    expect([result.status, await truncated()]).toEqual([200, 1]);
+    const row = (await find(h))!;
+    expect([row.status, row.amountRefundedByPerson]).toEqual(["paid", 1000]);
+    expect(logged).toContain(paid.id);
+    expect(logged).toContain("Error");
+  });
+
   it("is ignored with no refund listing for a payment no purchase holds", async () => {
     const h = await sellingHarness();
     const result = await deliver(h, chargeRefunded("evt_1", "pi_unknown"));
-    expect([result.body.outcome, h.stripe.calls.length]).toEqual(["ignored", 0]);
+    expect(result.body.outcome).toBe("ignored");
+    expect(h.stripe.calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      "GET /v1/payment_intents/pi_unknown",
+    ]);
+  });
+
+  it("is ignored for a payment that names a purchase no longer open", async () => {
+    const h = await sellingHarness();
+    const row = await started(h);
+    const session = h.stripe.pay(row.providerSessionId!);
+    await moveTo(h, "upg_1", ["expired"]);
+    const result = await deliver(h, chargeRefunded("evt_1", String(session.payment_intent)));
+    expect([result.status, result.body.outcome]).toEqual([200, "ignored"]);
+    expect(h.stripe.callsTo("GET", "/v1/refunds")).toHaveLength(0);
+  });
+
+  it("answers 500 while the payment's purchase is still being paid, and settles on redelivery", async () => {
+    let duringPaidWrite: (() => Promise<void>) | null = null;
+    const h = await sellingHarness({
+      wrap: (inner) => {
+        const purchases = inner.purchases!;
+        const held: PurchaseStorage = {
+          ...purchases,
+          transitionPurchase: (input) => {
+            const before = input.to === "paid" ? duringPaidWrite : null;
+            duringPaidWrite = null;
+            return before === null
+              ? purchases.transitionPurchase(input)
+              : Effect.promise(before).pipe(Effect.andThen(purchases.transitionPurchase(input)));
+          },
+        };
+        return { ...inner, purchases: held };
+      },
+    });
+    const row = await started(h);
+    const session = h.stripe.pay(row.providerSessionId!);
+    const intent = String(session.payment_intent);
+    const early: { status?: number } = {};
+    duringPaidWrite = async () => {
+      h.stripe.personRefund(intent);
+      early.status = (await deliver(h, chargeRefunded("evt_refund", intent))).status;
+    };
+    await deliver(h, completion("evt_1", session));
+    expect([early.status, (await find(h))!.status]).toEqual([500, "paid"]);
+    const again = await deliver(h, chargeRefunded("evt_refund", intent));
+    expect([again.body.outcome, (await find(h))!.status]).toEqual([
+      "processed",
+      "refunded_by_person",
+    ]);
+    expect(h.changes).toEqual([change("paid"), change("refunded_by_person")]);
   });
 
   it("from a connected account is refused", async () => {

@@ -5,7 +5,7 @@ import { metricPurchaseResend, metricPurchaseStuck, metricRefund } from "../metr
 import { isWaitingStatus } from "../products";
 import type { PurchaseRecord } from "../storage/port";
 import { after, type BillingContext } from "./context";
-import { settleCheckout } from "./purchase-events";
+import { paidReadBack, settleCheckout } from "./purchase-events";
 import {
   applyRefunds,
   createRefundFor,
@@ -66,15 +66,15 @@ const checkOpen = (ctx: SellingContext, row: PurchaseRecord) =>
       });
       return yield* settled(ctx, moved);
     }
-    const intent = session.paymentIntentId;
     if (session.status === "complete") {
-      if (session.paymentStatus !== "paid" || session.purchaseId !== row.id || intent === null) {
+      const paid = paidReadBack(row, session);
+      if (paid === null) {
         yield* Effect.logError(
           "billing: a closed page does not read back as its purchase paid",
         ).pipe(Effect.annotateLogs({ purchaseId: row.id }));
         return NONE;
       }
-      const moved = yield* settleCheckout(ctx, row, session, intent, (call) => call);
+      const moved = yield* settleCheckout(ctx, row, paid, (call) => call);
       return yield* settled(ctx, moved);
     }
     return NONE;

@@ -100,6 +100,8 @@ export const StripeRefund = Schema.Struct({
 });
 export type StripeRefund = typeof StripeRefund.Type;
 
+export const StripePaymentIntent = Schema.Struct({ id: Str, metadata: Metadata });
+
 export const StripeRefundList = Schema.Struct({
   data: Schema.Array(StripeRefund),
   has_more: Schema.optional(Schema.Boolean),

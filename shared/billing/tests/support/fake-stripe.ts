@@ -361,6 +361,10 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
         has_more: matching.length > limit,
       });
     }
+    if ((m = path.match(/^\/v1\/payment_intents\/([^/]+)$/)) && method === "GET") {
+      const intent = paymentIntents.get(decodeURIComponent(m[1]!));
+      return intent ? Response.json(intent) : error(404, "resource_missing");
+    }
     if ((m = path.match(/^\/v1\/refunds\/([^/]+)$/)) && method === "GET") {
       const refund = refunds.find((r) => r.id === decodeURIComponent(m![1]!));
       return refund ? Response.json(refund) : error(404, "resource_missing");

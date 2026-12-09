@@ -231,6 +231,10 @@ export const readRefunds = (
     }),
   );
 
+/** True when people refunded some money and at least the whole recorded total. */
+export const personRefundedAll = (amountTotal: number | null, personAmount: number) =>
+  amountTotal !== null && personAmount > 0 && personAmount >= amountTotal;
+
 /**
  * Settles a paid or refunding purchase from what its refunds say: a person's
  * full refund, then billing's own refund succeeded or failed, then a person's
@@ -245,11 +249,7 @@ export const applyRefunds = (
 ) =>
   Effect.gen(function* () {
     const { own, personAmount } = reading;
-    if (
-      row.amountTotal !== null &&
-      personAmount >= row.amountTotal &&
-      PERSON_FULL_FROM.has(row.status)
-    ) {
+    if (personRefundedAll(row.amountTotal, personAmount) && PERSON_FULL_FROM.has(row.status)) {
       const moved = yield* move(ctx, row, "refunded_by_person", trigger, {
         set: {
           amountRefundedByPerson: Math.max(personAmount, row.amountRefundedByPerson),

@@ -213,6 +213,14 @@ export interface BillingProvider {
   }): Effect.Effect<ProviderRefund, BillingProviderError>;
   /** `null` when the provider has no such refund. */
   retrieveRefund(id: string): Effect.Effect<ProviderRefund | null, BillingProviderError>;
+  /**
+   * The purchase a payment intent names in `metadata.billing_purchase`
+   * (`null` when it names none), or `null` when the provider has no such
+   * payment intent.
+   */
+  retrievePaymentIntent(
+    id: string,
+  ): Effect.Effect<{ readonly purchaseId: string | null } | null, BillingProviderError>;
   createPortalSession(input: {
     readonly customerId: string;
     readonly returnUrl: string;

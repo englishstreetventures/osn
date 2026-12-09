@@ -318,22 +318,29 @@ describe("handleWebhook", () => {
     expect((await deliver(h, subEvent("evt_1"))).status).toBe(500);
   });
 
-  it("stores the subscription from a completed checkout, then clears the pending session", async () => {
-    const h = await createHarness();
-    await withPendingCheckout(h);
-    stripeHas(h, { status: "trialing", trialEnd: unix(T0) + 30 * 86_400 });
-    await deliver(h, {
-      id: "evt_1",
-      type: "checkout.session.completed",
-      object: sessionObject(),
-    });
-    const after = (await run(h.storage.findCustomer("org_1")))!;
-    expect([
-      (await run(h.storage.findSubscription("sub_1")))?.status,
-      after.pendingCheckout,
-      after.trialUsedAt,
-    ]).toEqual(["trialing", null, h.now()]);
-  });
+  it.each([
+    ["with no products", false],
+    ["on a billing that sells products", true],
+  ] as const)(
+    "stores the subscription from a completed checkout, then clears the pending session, %s",
+    async (_, purchases) => {
+      const h = await createHarness({ purchases });
+      await withPendingCheckout(h);
+      stripeHas(h, { status: "trialing", trialEnd: unix(T0) + 30 * 86_400 });
+      const result = await deliver(h, {
+        id: "evt_1",
+        type: "checkout.session.completed",
+        object: sessionObject(),
+      });
+      const after = (await run(h.storage.findCustomer("org_1")))!;
+      expect([
+        result.body.outcome,
+        (await run(h.storage.findSubscription("sub_1")))?.status,
+        after.pendingCheckout,
+        after.trialUsedAt,
+      ]).toEqual(["processed", "trialing", null, h.now()]);
+    },
+  );
 
   it("ignores a subscription whose Stripe customer is not one of ours", async () => {
     const h = await createHarness();
@@ -411,8 +418,11 @@ describe("handleWebhook", () => {
     });
   });
 
-  it("clears the pending checkout when its session expires", async () => {
-    const h = await createHarness();
+  it.each([
+    ["with no products", false],
+    ["on a billing that sells products", true],
+  ] as const)("clears the pending checkout when its session expires, %s", async (_, purchases) => {
+    const h = await createHarness({ purchases });
     await withPendingCheckout(h);
     expect((await run(h.storage.findCustomer("org_1")))!.pendingCheckout?.sessionId).toBe("cs_1");
     const result = await deliver(h, {

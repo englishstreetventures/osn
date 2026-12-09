@@ -65,6 +65,7 @@ export type StripeOp =
   | "create_refund"
   | "list_refunds"
   | "retrieve_refund"
+  | "retrieve_payment_intent"
   | "create_portal_session"
   | "retrieve_subscription"
   | "retrieve_invoice"
