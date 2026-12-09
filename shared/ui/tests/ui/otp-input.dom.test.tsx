@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { render, cleanup, screen, fireEvent } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
@@ -28,8 +27,6 @@ describe("OtpInput", () => {
     expect(onChange).toHaveBeenCalledWith("123456");
   });
 
-  // A paste replaces the code, wherever it lands: it is never an insert at
-  // the box it was pasted into.
   it("paste into a later box replaces the whole value", () => {
     const { onChange } = renderOtp("12");
     fireEvent.paste(digit(3), {
@@ -86,8 +83,6 @@ describe("OtpInput", () => {
     }
   });
 
-  // The code boxes sit under the text fields in every auth form, so a change to
-  // the text field's ring has to reach them too.
   it("draws the ground text field's focus ring", () => {
     render(() => (
       <div>
@@ -101,8 +96,6 @@ describe("OtpInput", () => {
     expect(ring.filter((c) => !box.contains(c))).toEqual([]);
   });
 
-  // Every caller's own tests, and the sign-up E2E flows, find the boxes by these
-  // names, so a caller that passes no label has to get exactly today's.
   it("keeps the fixed names when no label is passed", () => {
     render(() => <OtpInput value="" onChange={() => {}} />);
     const group = screen.getByRole("group");
@@ -114,9 +107,6 @@ describe("OtpInput", () => {
     }
   });
 
-  // A call site that names the boxes from its own label keeps every test that
-  // finds them by digit: testing-library matches the `aria-label` attribute as
-  // well as the `aria-labelledby` text.
   it("still finds each box by its digit name when a label is passed", () => {
     render(() => (
       <div>

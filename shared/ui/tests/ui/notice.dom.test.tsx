@@ -1,18 +1,8 @@
-// @vitest-environment happy-dom
 import { cleanup, render } from "@solidjs/testing-library";
 import type { JSX } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Notice } from "../../src/ui/notice";
-
-/**
- * `Notice` is drawn in musubi, pulse and cire, and gaining sizes and a tone
- * must not move any of them. So, unlike the rest of this package's tests, this
- * one reads the class list by name: the default box is a promise to every app
- * that already renders one, and a different string is a different box. The
- * browser tier (`primitives.browser.test.tsx`) checks the same default by its
- * computed look.
- */
 
 afterEach(cleanup);
 
@@ -20,7 +10,6 @@ const BOX =
   "base:font-ui-body base:flex base:items-start base:gap-2.5 base:rounded-ui-sm " +
   "base:border base:p-4 base:text-ui-base base:leading-ui-relaxed";
 
-/** Each tone's classes as they were before `Notice` had sizes. */
 const TODAY = {
   danger: `${BOX} base:border-ui-danger/20 base:bg-ui-danger/5 base:text-ui-danger`,
   warn: `${BOX} base:border-ui-warn/20 base:bg-ui-warn/5 base:text-ui-warn`,
@@ -46,7 +35,6 @@ describe("Notice's default size", () => {
 const BOXED = ["sm", "md"] as const;
 const EVERY_TONE = ["danger", "warn", "success", "info", "accent"] as const;
 
-/** The class list `view` renders on the notice's element. */
 function classesOf(view: () => JSX.Element): string[] {
   const { container, unmount } = render(view);
   const list = container.firstElementChild?.getAttribute("class")?.split(" ") ?? [];
@@ -73,7 +61,6 @@ describe("Notice's fill", () => {
           x
         </Notice>
       ));
-      // `tint` is the default, class for class, so no app's box moves.
       expect(tint).toEqual(omitted);
       expect(tint.filter((c) => c.startsWith("base:bg-"))).toHaveLength(1);
       expect(none).toEqual(tint.filter((c) => !c.startsWith("base:bg-")));
@@ -83,10 +70,6 @@ describe("Notice's fill", () => {
 
 describe("Notice's props", () => {
   it("leaves the role, the handlers and the hiding attributes to the component", () => {
-    // Type checks, not runtime: `bun run typecheck` fails if any becomes a
-    // prop a caller may set. TSX never checks a hyphenated attribute such as
-    // `aria-hidden` against the props, so those are held at run time by the
-    // browser test "lets nothing past its allow-list reach the element".
     const refused = () => (
       <>
         {/* @ts-expect-error — the role follows `alert`. */}
@@ -105,7 +88,6 @@ describe("Notice's props", () => {
   });
 
   it("lets a box drop its fill, and gives the inline line, which has no box, none to drop", () => {
-    // Type checks, as above.
     const accepted = () => (
       <>
         <Notice fill="none">x</Notice>

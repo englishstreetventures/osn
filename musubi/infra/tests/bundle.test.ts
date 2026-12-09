@@ -22,13 +22,11 @@ afterAll(removeEvaluations);
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
 const osnApiWrangler = fileURLToPath(new URL("../../../osn/api/wrangler.toml", import.meta.url));
 
-/** Workers Free's limit on a Worker's compressed size: 3 MiB. */
 const FREE_LIMIT = 3 * 1024 * 1024;
 
 const textOf = (content: string | Uint8Array): string =>
   typeof content === "string" ? content : new TextDecoder().decode(content);
 
-/** A Durable Object namespace binding whose class this Worker hosts: no script name. */
 const isHostedDurableObject = (binding: unknown): binding is { readonly className: string } =>
   typeof binding === "object" &&
   binding !== null &&
@@ -45,13 +43,10 @@ describe("osn-api's bundle", () => {
     const props = resourcesOf(evaluation).OsnApi?.Props;
     if (props?.main === undefined) throw new Error("osn-api declares no main");
     const main = props.main;
-    // The stack bundles osn-api from the entry its Wrangler config names.
     const wrangler = Bun.TOML.parse(readFileSync(osnApiWrangler, "utf8")) as { main: string };
     expect(resolve(packageDir, main)).toBe(resolve(dirname(osnApiWrangler), wrangler.main));
     expect(props.bundle).toBe(true);
 
-    // What the Worker provider does for a bundled Worker declared by props
-    // alone (`@alchemy.run/cloudflare` src/Workers/WorkerProvider.ts, prepareBundle).
     const bundle = await Effect.runPromise(
       Effect.gen(function* () {
         const bundler = yield* WorkerBundle;
@@ -69,13 +64,10 @@ describe("osn-api's bundle", () => {
     const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
     expect(modules.length).toBeGreaterThan(0);
 
-    // Cloudflare refuses an upload whose bindings name a class the main
-    // module does not export, and Alchemy runs no dry run that would say so.
     const hosted = Object.values(props.env ?? {}).flatMap((binding) =>
       isHostedDurableObject(binding) ? [binding.className] : [],
     );
     expect(hosted).toEqual(["CoordinationStore"]);
-    // Alchemy's BundleOutput puts the entry first (alchemy src/Bundle/Bundle.ts).
     const [entry] = bundle.files;
     const exported = new Bun.Transpiler({ loader: "js" }).scan(textOf(entry.content)).exports;
     expect(hosted.filter((className) => !exported.includes(className))).toEqual([]);
@@ -84,8 +76,6 @@ describe("osn-api's bundle", () => {
       .map((file) => file.path);
     expect(naming).toEqual([]);
 
-    // Workers Free refuses a Worker over 3 MiB compressed, and Alchemy
-    // uploads every file the bundle holds, source maps included.
     const gzipBytes = bundle.files.reduce(
       (sum, file) => sum + gzipSync(file.content).byteLength,
       0,
@@ -124,15 +114,12 @@ const buildBillingBundle = async () => {
 describe("the billing Worker's bundle", () => {
   let bundle: Awaited<ReturnType<typeof buildBillingBundle>>;
 
-  // The bundling is the slow part; it runs once, outside the test's own time.
   beforeAll(async () => {
     bundle = await buildBillingBundle();
   });
 
   test("KB3: bundled offline as the stack declares it, its main module exports BillingService and a default handler, no module names bun:sqlite, and every file gzips to 3 MiB or less in total", async () => {
     const modules = bundle.files.filter((file) => !file.path.endsWith(".map"));
-    // Products bind `{ entrypoint: "BillingService" }`; Cloudflare refuses a
-    // binding to an entrypoint the Worker does not export.
     const [entry] = bundle.files;
     const exported = new Bun.Transpiler({ loader: "js" }).scan(textOf(entry.content)).exports;
     expect(exported).toEqual(expect.arrayContaining(["BillingService", "default"]));

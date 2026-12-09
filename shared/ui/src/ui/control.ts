@@ -1,36 +1,4 @@
 /**
- * The box every text control shares: `Input`, `Textarea` and `Select`.
- *
- * ## Why this is one module and not three class strings
- *
- * Counted across the products before the lift, the text input had drifted into
- * four shapes — `px-3 py-2 text-[0.9rem]` on cire's planning modules, the same
- * padding at `text-[0.95rem]` on its settings forms, `px-2 py-1` with no text
- * size at all in the guest editor's inline cells, and `px-2 py-1 text-[0.8rem]`
- * in the budget table. Three of the four had no focus treatment, so typing into
- * a guest row and typing into a wedding name looked like two different products.
- *
- * So one box, at five sizes, in two fills, and three ways to set the value. `Input` and `Select` take a fixed
- * height at every size from {@link CONTROL_HEIGHT}, so no field's height depends
- * on the platform's font; `Textarea` grows with its rows.
- *
- * ## One class per property
- *
- * Every class here is `base:` — zero specificity — so two of them setting one
- * property tie, and the order Tailwind writes them into the stylesheet decides,
- * not the order in the attribute. {@link controlClass} therefore picks exactly
- * one padding, one type size and at most one letter-spacing for each size, face
- * and fill, rather than stacking a fill's type on a size's.
- *
- * ## `size` is not the native attribute
- *
- * `<input size>` and `<select size>` size a box in characters and rows — neither
- * of which anything here wants, and both of which would collide with the name.
- * The prop types below omit the native one, so passing `size={30}` is a compile
- * error rather than a control that quietly ignores its variant.
- */
-
-/**
  * - `sm` — inside a table row or a filter bar, 28px.
  * - `md` — a form, 36px.
  * - `form` — a form at 34px, md's 12px sides and type: cire's portals, where a
@@ -71,21 +39,6 @@ export type ControlFill = "ground" | "ink";
  */
 export type ControlFace = "text" | "code" | "claim" | "amount";
 
-/**
- * Everything that does not change with size, in each fill, either side of the
- * width (which `Select` leaves out: its select fills a grid cell instead).
- *
- * `aria-[invalid=true]:` rather than `aria-invalid:`: Tailwind's built-in `aria-*`
- * variants cover `busy`, `checked`, `disabled`, `expanded`, `hidden`, `pressed`,
- * `readonly`, `required` and `selected` — not `invalid`. This is the pair that
- * makes `Field`'s error state visible on the control itself rather than only in
- * the message below it, so it is load-bearing rather than decorative.
- *
- * The corner is the contract's `field` radius role (`--ui-radius-field`), not
- * the `control` role `Button` takes, so an app can give its buttons pill ends
- * and its text fields a softer square. An app that maps no field radius gets
- * its control radius here.
- */
 const GROUND_HEAD =
   "base:border-ui-hairline-strong base:bg-ui-ground base:text-ui-ink " +
   "base:ring-offset-ui-ground base:placeholder:text-ui-ink-secondary";
@@ -97,13 +50,6 @@ const GROUND_TAIL =
   "base:aria-[invalid=true]:border-ui-danger " +
   "base:disabled:cursor-not-allowed base:disabled:opacity-50";
 
-/**
- * The ink fill: edge and fill from the text colour, focus turning the edge to
- * the accent and drawing the house outline. An outline, not the ground fill's
- * ring: a ring's offset is painted in `--ui-ground`, which is the wrong colour
- * on a card or a coloured section. Only the colours fade, on the app's
- * `--dur-fast` where it declares one, so the outline lands at once.
- */
 const INK_HEAD =
   "base:border-ui-ink/55 base:bg-ui-ink/4.5 base:text-ui-ink " +
   "base:placeholder:text-[color:color-mix(in_oklab,var(--ui-ink-secondary),var(--ui-ink)_15%)]";
@@ -122,10 +68,8 @@ const CONTROL_FILL = {
   ink: [INK_HEAD, INK_TAIL],
 } satisfies Readonly<Record<ControlFill, readonly [string, string]>>;
 
-/** 16px below 640px, where iOS zooms on anything smaller; the base step above. */
 const TYPE_FLOOR = "base:text-base base:sm:text-ui-base";
 
-/** Each size's sides (and, for the two padded sizes, its top and bottom). */
 const CONTROL_PAD = {
   sm: "base:px-2 base:py-1",
   md: "base:px-3 base:py-2",
@@ -157,10 +101,6 @@ export const CONTROL_HEIGHT = {
   touch: "base:h-11.5 base:sm:h-11",
 } satisfies Readonly<Record<ControlSize, string>>;
 
-/**
- * What a face sets. `type`, `pad` and `tracking` replace the size's and the
- * fill's own when present, so no property is set twice.
- */
 interface FaceParts {
   readonly face: string;
   readonly type?: string;
@@ -205,9 +145,6 @@ export function composeControl(
   const ink = fill === "ink";
   const [head, tail] = CONTROL_FILL[fill ?? "ground"];
   const type = f.type ?? (ink ? TYPE_FLOOR : CONTROL_TYPE[s]);
-  // A face that sets its own letter-spacing keeps it; otherwise the ink fill
-  // sets the normal one, because the label above a guest field is often widely
-  // tracked and an input inherits it.
   const tracking = f.tracking ?? (ink ? "base:tracking-ui-normal" : "");
   const parts = [f.face, tracking].filter((part) => part !== "").join(" ");
   const box = width ? `${head} base:w-full ${tail}` : `${head} ${tail}`;

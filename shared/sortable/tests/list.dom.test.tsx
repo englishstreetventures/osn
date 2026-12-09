@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { cleanup, fireEvent, render } from "@solidjs/testing-library";
 import { createSignal, For, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +6,6 @@ import { createSortableList } from "../src/list";
 
 afterEach(() => cleanup());
 
-/** `labels` names a row by its id; a row it leaves out is named by its id. */
 function setup(initial = ["Ceremony", "Reception", "Brunch"], labels: Record<string, string> = {}) {
   const [ids, setIds] = createSignal(initial);
   const onPhase = vi.fn();
@@ -90,29 +88,19 @@ describe("keyboard re-ordering", () => {
   });
 
   it("ignores auto-repeat — one press, one move", () => {
-    // Repeat fires ~30x/s and each move is a draft checkpoint plus a
-    // revalidation, so a held key would stall the list and burn the undo stack.
     const { ids } = setup();
     fireEvent.keyDown(grip("Ceremony"), { key: "ArrowDown", repeat: true });
     expect(ids()).toEqual(["Ceremony", "Reception", "Brunch"]);
   });
 
   it("claims the arrows even at a boundary, so the page never scrolls instead", () => {
-    // `preventDefault` runs BEFORE the bounds check: a focused grip owns Up/Down
-    // unconditionally rather than sometimes moving the row and sometimes
-    // scrolling the page out from under it.
     setup();
-    // `bubbles` because Solid delegates `onKeyDown` to the document root —
-    // a non-bubbling event never reaches the handler at all.
     const event = new KeyboardEvent("keydown", { key: "ArrowUp", cancelable: true, bubbles: true });
     grip("Ceremony").dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
   });
 
   it("restores focus to the grip that moved", () => {
-    // `<For>` moves the node rather than re-creating it, but a DOM move is a
-    // remove-then-insert and focus does not survive it — without the explicit
-    // restore, one keypress leaves focus on <body>.
     setup();
     grip("Ceremony").focus();
     fireEvent.keyDown(grip("Ceremony"), { key: "ArrowDown" });
@@ -122,8 +110,6 @@ describe("keyboard re-ordering", () => {
 
 describe("screen-reader move controls", () => {
   it("moves the row when activated", () => {
-    // NVDA and JAWS browse mode eats bare arrows and never forwards them to a
-    // button, so these are the only working path for those users.
     const { ids } = setup();
     (document.querySelector('[data-down="Ceremony"]') as HTMLButtonElement).click();
     expect(ids()).toEqual(["Reception", "Ceremony", "Brunch"]);
@@ -156,18 +142,11 @@ describe("announcements", () => {
   });
 
   it("re-announces an identical consecutive move", () => {
-    // A live region only speaks when its text CHANGES, and a signal set to the
-    // value it already holds writes nothing to the DOM. Two rows that share a
-    // label make the same sentence twice in a row: x moves down, then y (now
-    // first) moves down. The clear-then-set is what makes the second press
-    // write to the region at all.
     setup(["x", "y", "z"], { x: "Reception", y: "Reception", z: "Brunch" });
     const region = document.querySelector('[aria-live="polite"]')!;
     const observer = new MutationObserver(() => {});
     observer.observe(region, { childList: true, characterData: true, subtree: true });
 
-    // `takeRecords()` straight after each press: happy-dom hands queued
-    // records to the callback on a microtask, which would empty the queue.
     fireEvent.keyDown(grip("x"), { key: "ArrowDown" });
     observer.takeRecords();
     expect(region.textContent).toBe("Reception moved to position 2 of 3.");
@@ -181,8 +160,6 @@ describe("announcements", () => {
   });
 
   it("clears rather than re-announcing, for an undo", () => {
-    // An undo may have reverted a field edit rather than a re-order, and
-    // guessing which would be worse than silence.
     const { list } = setup();
     fireEvent.keyDown(grip("Ceremony"), { key: "ArrowDown" });
     expect(list().announcement()).not.toBe("");
@@ -204,9 +181,6 @@ describe("announcements", () => {
   });
 
   it("generates a distinct hint id per list, so several can share a page", () => {
-    // `id="reorder-hint"` was hardcoded when only one list had dragging. Two
-    // lists would then both claim it and every grip on the page would describe
-    // itself with whichever won.
     const a = setup();
     const b = setup();
     expect(a.list().hintId).not.toBe(b.list().hintId);

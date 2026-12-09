@@ -1,12 +1,3 @@
-/**
- * The billing webhook as an Elysia route.
- *
- * `parse: () => ({})` keeps Elysia from reading the body: the signature is over
- * the exact bytes Stripe sent, so the handler must receive the request unread,
- * whatever its content type. Exempt the path from any CSRF origin guard;
- * Stripe sends no `Origin`.
- */
-
 import type { Effect } from "effect";
 import { Elysia } from "elysia";
 

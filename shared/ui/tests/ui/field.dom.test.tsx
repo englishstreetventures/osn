@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,12 +9,6 @@ afterEach(cleanup);
 
 describe("Field's hint", () => {
   it("builds a JSX hint once, however often the field rereads it", async () => {
-    // A JSX prop reaches a component as a getter, so every `props.hint` read
-    // builds the element again. Field reads the hint to decide whether to draw
-    // it, to draw it, and each time it works out `aria-describedby`, which
-    // reruns whenever `errors` changes. A hint holding a component — a
-    // popover, a running total with its own effects — would then be built
-    // several times over, the extras running unseen beside the one on screen.
     let mounts = 0;
     function Total() {
       mounts += 1;
@@ -40,10 +33,6 @@ describe("Field's hint", () => {
   });
 
   it("follows a hint that changes, disappears and comes back", async () => {
-    // Held once is not read once: a time-zone note that follows the chosen
-    // date, a quote total that follows the amount, a note shown only while a
-    // box is empty. A hint frozen at its first value would keep a stale note
-    // on screen, and `aria-describedby` would point at a hint that is gone.
     const [hint, setHint] = createSignal<string | undefined>("Whole dollars");
     render(() => (
       <Field label="Total budget" hint={hint()}>

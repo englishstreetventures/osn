@@ -34,7 +34,6 @@ describe("createBilling's configuration checks", () => {
   });
 
   it("keeps the default for a policy value passed as undefined", async () => {
-    // The shape `Number(env.X) || undefined` produces for an unset variable.
     const h = await createHarness({ policy: { graceDays: undefined } });
     expect(h.billing).toBeDefined();
   });
@@ -55,8 +54,6 @@ describe("createBilling's configuration checks", () => {
     ).rejects.toThrow(/leaseMs must exceed/);
   });
 
-  // The hook timeout (3 s), the access budget and the harness's provider call
-  // timeout (1 s): an event lease must outlast all three, and 1 ms more does.
   it("refuses an event lease that one delivery could outlast", async () => {
     await expect(
       createHarness({ tuning: { accessBudgetMs: 150, eventLeaseMs: 3_000 + 150 + 1_000 } }),

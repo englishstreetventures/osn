@@ -1,19 +1,4 @@
 #!/usr/bin/env bun
-/**
- * Compares what one tier's GitHub Environment must hold with the secret names
- * it does hold: `bun run secrets:check-github -- --tier <dev|production>`.
- * It must hold every required Worker secret in the inventory, the tier's
- * required credentials and the secrets only its workflows read
- * (`WORKFLOW_SECRETS`). Reads names only, so it cannot tell which account a
- * token belongs to. Needs a `gh` login that can list Environment secrets, run
- * inside the repository (or with GH_REPO set) so `gh` fills in
- * `{owner}/{repo}`. Exits 0 when nothing required is missing and the
- * Environment holds no forbidden credential (the other tier's, or a retired
- * dev one), 1 otherwise, 2 when the arguments or `gh` fail. A name it does
- * not know is printed but does not fail the check. It lists Environment
- * secrets only, never repository-level ones. The rules are in
- * `src/secrets/check.ts` (`checkGithub`).
- */
 import { spawnSync } from "node:child_process";
 
 import { checkGithub, githubSecretNamesArgs } from "../src/secrets/check";

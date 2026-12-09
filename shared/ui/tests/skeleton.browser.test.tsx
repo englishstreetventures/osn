@@ -1,27 +1,3 @@
-/**
- * `Skeleton` in real Chromium: what a DOM shim cannot see.
- *
- * - The pulse. It runs the theme's `--animate-pulse` (Tailwind's own token, 2s,
- *   down to half strength and back), follows an app that redefines that token,
- *   and stops for a reader who asked for reduced motion. This tier's stylesheet
- *   has no `*` reduced-motion switch, and neither have Musubi's or pulse's, so
- *   only the component's `motion-safe:` prefix can stop it.
- * - The fill and the corner: the contract's sunk well for every stand-in
- *   (Musubi's `--ui-surface` is its page white), no edge, and in a contrast
- *   theme an edge in the theme's text colour, whatever the page's own, and the corner of what each
- *   stands in for — a role's for a field and a button — a row's for a value it
- *   does not know.
- * - The size: spacing steps, as Tailwind's `w-n` and `h-n` compute them, 0
- *   included, never wider than its container, a square pill kept square in a
- *   crowded row, a bad number refused rather than written into an invalid
- *   `calc()`, and no caller's `w-*` or `h-*` able to resize it.
- * - Chrome hides it from a screen reader because it is `aria-hidden`, and a
- *   caller's placement class reaches it.
- *
- * Values are compared against a probe resolved the same way beside the block,
- * never against a custom property's raw text.
- */
-
 import { cleanup, render } from "@solidjs/testing-library";
 import type { JSX } from "solid-js";
 import { describe, expect, it } from "vitest";
@@ -49,10 +25,6 @@ const STAND_INS = [
   "pill",
 ] as const satisfies readonly SkeletonStandIn[];
 
-/**
- * Renders `ui` alone in a 400px host carrying `style`, and returns the host's
- * first child: the block itself, which takes no attribute a query could find.
- */
 function mountOne(ui: () => JSX.Element, style = ""): HTMLElement {
   render(() => (
     <div data-host style={`width: 400px; ${style}`}>
@@ -64,7 +36,6 @@ function mountOne(ui: () => JSX.Element, style = ""): HTMLElement {
   return block;
 }
 
-/** `property` on a probe styled `css`, beside `block` so it inherits the same tokens. */
 function probed(block: HTMLElement, css: string, property: string): string {
   const probe = document.createElement("div");
   probe.style.cssText = css;
@@ -89,7 +60,6 @@ interface AXNode {
   ignoredReasons?: { name: string }[];
 }
 
-/** Chrome's accessibility node for `element` itself, ignored or not. */
 async function accessibilityNode(element: HTMLElement): Promise<AXNode> {
   const session = cdp();
   const marker = crypto.randomUUID();
@@ -126,7 +96,6 @@ describe("Skeleton: the pulse", () => {
   it("runs the theme's --animate-pulse: 2s, on its curve, without end", () => {
     const block = mountOne(() => <Skeleton height={10} />);
     const style = getComputedStyle(block);
-    // The control: the probe reads the token, so the token is in the build.
     expect(probed(block, "animation: var(--animate-pulse)", "animation-name")).toBe("pulse");
     expect(style.animationName).toBe("pulse");
     expect(style.animationDuration).toBe("2s");
@@ -175,8 +144,6 @@ describe("Skeleton: fill and corner", () => {
     expect(getComputedStyle(block).borderTopWidth).toBe("0px");
   });
 
-  // The host's own text colour is near-white, as a dark page's is, so a block
-  // that took the page's colour instead of the theme's would show it here.
   const PAGE_TEXT = "rgb(250, 250, 250)";
 
   it.each(STAND_INS)(
@@ -199,8 +166,6 @@ describe("Skeleton: fill and corner", () => {
     },
   );
 
-  // Every corner token at a value no other one takes, so a stand-in that reads
-  // a sized step where its role is meant (or the reverse) lands on the wrong one.
   const RADII = [
     "--ui-radius-sm: 3px;",
     "--ui-radius-md: 7px;",

@@ -1,12 +1,3 @@
-/**
- * Subscription checkout, the billing portal, and the price catalogue.
- *
- * At most one checkout is pending per customer. Its plan, currency and a nonce
- * live on the customer row; the nonce is in the Checkout idempotency key, so
- * every request working on one pending checkout reaches the same Stripe
- * session, and a new nonce is what makes a new session.
- */
-
 import { Duration, Effect } from "effect";
 
 import {
@@ -30,7 +21,6 @@ import type { CatalogueEntry, CheckoutError, CheckoutInput, PortalError } from "
 
 const CUSTOMER_CREATE_ATTEMPTS = 3;
 
-/** Refuses a return URL whose origin is not one the consumer named. */
 const allowedReturn = (ctx: BillingContext, field: ReturnUrlRefused["field"], url: string) => {
   const origin = originOf(url);
   return origin !== null && ctx.returnOrigins.has(origin)
@@ -109,7 +99,6 @@ export function createCatalogue(ctx: BillingContext) {
 export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof createCatalogue>) {
   const { storage, provider, tuning } = ctx;
 
-  /** The Stripe customer, created once. A 409 is the same key still in flight: replay it. */
   const ensureProviderCustomer = (customer: CustomerRecord) =>
     Effect.gen(function* () {
       if (customer.providerCustomerId !== null) return customer.providerCustomerId;
@@ -145,14 +134,8 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
       yield* allowedReturn(ctx, "cancelUrl", input.cancelUrl);
       const currency = input.currency.toUpperCase();
       const started = ctx.now();
-      // The customer row first, then the subscriptions: the completion webhook
-      // stores the subscription before it clears the pending checkout, so a
-      // read that finds the checkout cleared is followed by one that finds
-      // the subscription.
       const customer0 = yield* storage.ensureCustomer(input.customerRef, started);
       const subscriptions = yield* storage.listSubscriptions(input.customerRef);
-      // A live subscription on a plan this instance does not know blocks every
-      // group: selling another could bill the customer twice.
       const live = subscriptions.some((s) => {
         const group = planOf(ctx, s)?.group;
         return !isTerminalStatus(s.status) && (group === undefined || group === plan.group);
@@ -177,7 +160,6 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
       const matches = (pending: { planId: string; currency: string }) =>
         pending.planId === plan.id && pending.currency === currency;
 
-      /** Create the session for a nonce this request holds. */
       const create = (customer: CustomerRecord, nonce: string) =>
         Effect.gen(function* () {
           const session = yield* provider
@@ -204,13 +186,10 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
           ) {
             return { url: session.url, reused: false };
           }
-          // Another request replaced this checkout while the session was made.
-          // Nobody tracks this session, so nobody may pay it.
           yield* provider.expireCheckoutSession(session.id).pipe(Effect.ignore);
           return yield* Effect.fail(new CheckoutInFlight());
         });
 
-      /** Replace the pending checkout (whose nonce was `expected`) with one of ours. */
       const replace = (customer: CustomerRecord, expected: string | null) =>
         Effect.gen(function* () {
           const nonce = newNonce();
@@ -239,8 +218,6 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
           if (session.status === "open" && session.url !== null && matches(pending)) {
             return { url: session.url, reused: true };
           }
-          // Claim first, then expire: a late `expired` webhook clears by session
-          // id, so it cannot clear the checkout that replaces this one.
           const nonce = yield* replace(customer, pending.nonce);
           if (nonce !== null) {
             if (session.status === "open") {
@@ -248,9 +225,6 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
               if (expired._tag === "Failure") {
                 const now = yield* provider.retrieveCheckoutSession(session.id);
                 if (now.status !== "expired") {
-                  // It completed under us: the buyer has paid and the webhook is
-                  // coming. Put the paid session back, so every request until
-                  // then sees it complete rather than a free slot.
                   yield* storage.abandonCheckout({
                     customerId: customer.id,
                     nonce,
@@ -263,13 +237,11 @@ export function createCheckout(ctx: BillingContext, catalogue: ReturnType<typeof
             return yield* create(customer, nonce);
           }
         } else if (ctx.now().getTime() - pending.startedAt.getTime() > tuning.pendingStaleMs) {
-          // A request claimed this and never recorded a session; it is gone.
           const nonce = yield* replace(customer, pending.nonce);
           if (nonce !== null) return yield* create(customer, nonce);
         } else if (!matches(pending)) {
           return yield* Effect.fail(new CheckoutInFlight());
         }
-        // Another request is creating this checkout: wait for its session.
         if (performance.now() >= deadline) return yield* Effect.fail(new CheckoutInFlight());
         yield* Effect.sleep(Duration.millis(pollMs));
         pollMs = Math.min(pollMs * 2, tuning.checkoutPollMaxMs);

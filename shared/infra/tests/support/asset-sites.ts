@@ -27,7 +27,6 @@ export const CIRE_DECLARATION = "cire/infra/src/declaration.ts";
 
 const read = (declaration: string): string => readFileSync(join(repoRoot, declaration), "utf8");
 
-/** `relativePath`, as a declaration's stack package resolves it, from the repository root. */
 const resolvedFrom = (declaration: string, relativePath: string): string =>
   fromRoot(resolve(repoRoot, declaration, "..", "..", relativePath));
 
@@ -44,7 +43,6 @@ export function declaredAssetDirectories(declaration: string): readonly string[]
     .toSorted();
 }
 
-/** The guest site's client build, as the cire stack uploads it: `INVITES_CLIENT`, the `directory` of its `assets`. */
 function invitesClient(): string {
   const text = read(CIRE_DECLARATION);
   const value = /^const INVITES_CLIENT = "([^"]+)";$/m.exec(text)?.[1];

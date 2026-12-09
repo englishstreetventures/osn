@@ -4,13 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { makeResendEmailLive, RESEND_BATCH_LIMIT } from "../src/resend";
 import { EmailError, EmailService, type SendEmailInput } from "../src/service";
 
-/**
- * `sendBatch` on the Resend transport: many emails in one `POST /emails/batch`
- * (up to 100 per call), all or nothing. It exists for senders that run inside
- * one Worker invocation with a fixed budget of outbound requests — cire's daily
- * RSVP digest mails up to 100 organisers for the cost of one request.
- */
-
 const KEY = "re_test_SuperSecretApiKey_123";
 const BATCH_URL = "https://api.resend.com/emails/batch";
 
@@ -98,9 +91,6 @@ describe("ResendEmailLive.sendBatch", () => {
   });
 
   it("renders data shared by several recipients once, and sends each its own copy", async () => {
-    // Rendering depends only on the template and the data, so one wedding's
-    // record mailed to three owners renders once. Counted through a getter
-    // the template reads, against the reads one render makes.
     let reads = 0;
     const counted = () => {
       const data = { ...digest("x").data };

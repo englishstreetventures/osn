@@ -2,13 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { renderTemplate, type ChangeNoticeData } from "../src/templates";
 
-// The change notice tells every account holder that a page they agreed to is
-// changing: which page, what changes, the day it takes effect, and where to
-// read it. It is a legal notice, not marketing, so it carries no unsubscribe
-// link or header. Each test checks a fact the email must state, or that the
-// notice's own text is escaped and kept off the subject's line.
-
-/** 1 January 2027, 00:00 UTC. */
 const TAKES_EFFECT = Date.UTC(2027, 0, 1) / 1_000;
 
 const notice: ChangeNoticeData = {
@@ -26,8 +19,6 @@ describe("change-notice", () => {
   let zone: string | undefined;
   beforeEach(() => {
     zone = process.env.TZ;
-    // Behind UTC, so a UTC midnight is the day before in the host's zone, and
-    // a date read in the host's zone shows.
     process.env.TZ = "Pacific/Pago_Pago";
   });
   afterEach(() => {
@@ -45,8 +36,6 @@ describe("change-notice", () => {
       expect(part).toContain(notice.url);
     }
     expect(out.html).toContain(`href="${notice.url}"`);
-    // The link as text under the button, for a client that drops its styles,
-    // and the same label in the plain text as on the button.
     expect(out.html).toContain(`<p style="color:#666;word-break:break-all">${notice.url}</p>`);
     expect(out.html).toContain(">Read the privacy notice</a>");
     expect(out.text).toContain(`Read the privacy notice: ${notice.url}`);
@@ -61,8 +50,6 @@ describe("change-notice", () => {
   });
 
   it("shows the UTC day, not the day in the zone the sender runs in", () => {
-    // In Pago Pago (UTC-11) the UTC midnight that starts 1 January 2027 is
-    // still 31 December 2026, at 13:00.
     const out = renderTemplate("change-notice", notice);
     expect(out.text).toContain("The changes take effect on 1 January 2027 (UTC).");
     expect(out.html).toContain("The changes take effect on 1 January 2027 (UTC).");

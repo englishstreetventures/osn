@@ -71,19 +71,7 @@ const parseLogLevel = (value: string | undefined, env: DeploymentEnvironment): L
   }
 };
 
-/**
- * Strict OTLP header parser.
- *
- * These headers are passed straight to the OTLP HTTP exporter and
- * typically include the Grafana Cloud / Axiom / etc. Authorization
- * token. Malformed values (CRLF, control chars, spaces) must NOT reach
- * the HTTP layer — they enable header smuggling attacks against the
- * collector. We throw on malformed input rather than silently dropping
- * so misconfiguration crashes loudly at boot.
- */
 const HEADER_KEY_RE = /^[A-Za-z0-9-]+$/;
-// Values: any printable ASCII except CR/LF. OTLP uses tokens, base64,
-// and JWT-like strings as auth headers; this range covers all of them.
 const HEADER_VALUE_RE = /^[\x20-\x7E]+$/;
 
 const parseHeaders = (value: string | undefined) => {
@@ -134,12 +122,6 @@ export const loadConfig = (overrides: ConfigOverrides = {}): ObservabilityConfig
     overrides.env ??
     parseDeploymentEnvironment(process.env.OSN_ENV ?? process.env.NODE_ENV ?? undefined);
 
-  // An explicit `OSN_ENV=production` cannot be overridden: an override
-  // that resolves the tier to anything else refuses to boot, rather than
-  // run production as `local` (pretty logs, debug level, 100% trace
-  // sampling, local-only code paths). `NODE_ENV` is read only when
-  // `OSN_ENV` is unset, and Bun leaves it empty by default, which
-  // resolves to `local`.
   if (process.env.OSN_ENV === "production" && env !== "production") {
     throw new Error(
       `loadConfig: OSN_ENV=production in the environment but resolved env is "${env}". Refusing to boot with a mismatched environment.`,
@@ -157,9 +139,6 @@ export const loadConfig = (overrides: ConfigOverrides = {}): ObservabilityConfig
     env,
     logLevel: parseLogLevel(process.env.OSN_LOG_LEVEL, env),
     otlpEndpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
-    // Parsed only alongside an endpoint, the one thing that sends them. A
-    // Worker sets no endpoint, so a stale header value there cannot stop the
-    // logger, and every request and cron sweep built on it, from starting.
     otlpHeaders: process.env.OTEL_EXPORTER_OTLP_ENDPOINT
       ? parseHeaders(process.env.OTEL_EXPORTER_OTLP_HEADERS)
       : {},

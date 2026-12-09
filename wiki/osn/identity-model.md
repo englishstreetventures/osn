@@ -163,6 +163,8 @@ Access tokens live only in the page's memory: `@osn/client` writes no token to s
 
 **Issuer pinning.** Access and step-up JWTs are signed with `iss = AuthConfig.issuerUrl` and every verify pins `issuer` with a **30s `clockTolerance`** (`signJwt` / `verifyJwt` in `osn/api/src/services/auth/helpers.ts`). A token minted by a different OSN deployment is rejected. The downstream `@shared/osn-auth-client` verifier carries the same contract — rollout is **verifier-first**: the tolerant verifier must deploy before the signer enforces `iss`, or every legacy iss-less token would be rejected the instant the signer rolls out.
 
+The downstream verifier ([verify.ts](../../shared/osn-auth-client/src/verify.ts), [jwks-cache.ts](../../shared/osn-auth-client/src/jwks-cache.ts)) keeps a flood of junk tokens from reaching the issuer. Only a signature that fails against a key it did find forces a fresh JWKS fetch; an unknown `kid` is final, so the negative cache holds. The cache bounds its negative entries, shares one fetch among concurrent callers, times each fetch out, and limits forced refetches per `kid`: kids are public, so without these a caller could drive one upstream fetch per request. The verifier requires `exp` and ignores a trailing slash on `iss`. An expected issuer that is set but empty fails closed; one left undefined is not checked.
+
 ### Server-side sessions (Copenhagen Book C1)
 
 Session tokens (formerly "refresh tokens") are **opaque** — not JWTs. The server stores only the **SHA-256 hash** of each token in the `sessions` table. A database leak does not expose valid tokens because the tokens have 160 bits of entropy.

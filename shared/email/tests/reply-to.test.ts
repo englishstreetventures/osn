@@ -6,12 +6,6 @@ import { makeLogEmailLive } from "../src/log";
 import { makeResendEmailLive } from "../src/resend";
 import { EmailError, EmailService, type SendEmailInput } from "../src/service";
 
-/**
- * `replyTo` on a send: the address a recipient's Reply goes to. cire's
- * email-only enquiry sets it to the couple's address, so a vendor who answers
- * the mail reaches the couple rather than Cire's sender.
- */
-
 let bodies: unknown[] = [];
 
 beforeEach(() => {
@@ -107,8 +101,6 @@ describe("reply-to", () => {
       expect(failure).toBeInstanceOf(EmailError);
       expect(failure?.reason).toBe("render_failed");
     }
-    // Resend's batch has its own copy of the check: one bad address fails the
-    // whole batch, and nothing is sent.
     const batch = await Effect.runPromise(
       Effect.gen(function* () {
         const email = yield* EmailService;

@@ -67,13 +67,9 @@ const Switch: Component<SwitchProps> = (props) => {
   const inert = () => local.readOnly === true || local.busy === true;
   const flag = (on: boolean | undefined) => (on ? "" : undefined);
   let input!: HTMLInputElement;
-  // A server-rendered page that the browser restores — a reload, a back
-  // navigation the cache missed — can flip the input before it hydrates, and
-  // hydration writes no property. Put the caller's value back once mounted.
   onMount(() => {
     input.checked = local.checked;
   });
-  // `peer` is a marker for the track's focus outline, not a utility.
   const element = (
     <input
       ref={input}
@@ -82,37 +78,25 @@ const Switch: Component<SwitchProps> = (props) => {
       class="peer base:sr-only"
       name={local.name}
       checked={local.checked}
-      // Always equal to `checked`: the element is put back to the given value
-      // on every change, so the two cannot disagree.
       aria-checked={local.checked}
       disabled={local.disabled}
       aria-readonly={inert() ? "true" : undefined}
       aria-busy={local.busy ? "true" : undefined}
       aria-describedby={local.describedBy}
       onClick={(event) => {
-        // A read-only checkbox is not a thing the platform has: cancelling
-        // the click is what stops it toggling, from a pointer or from Space.
         if (inert()) {
           event.preventDefault();
           return;
         }
-        // A click on the label reaches the input without focusing it in
-        // every engine; focus it, so whatever the change opens hands focus
-        // back here.
         event.currentTarget.focus();
       }}
       onChange={(event) => {
         const next = event.currentTarget.checked;
-        // Controlled: put the element back to the value it was given, and let
-        // `checked` move it if the caller agrees.
         event.currentTarget.checked = local.checked;
         local.onChange?.(next);
       }}
     />
   );
-  // A contrast theme repaints both the track and the thumb in the ground's
-  // system colour, so there the thumb keeps the theme's text colour (its
-  // `currentColor`) and its place still says on or off.
   const track = (
     <span
       aria-hidden="true"
@@ -125,9 +109,6 @@ const Switch: Component<SwitchProps> = (props) => {
     </span>
   );
   return (
-    // The row's type, at prose leading, so the track sits on the words' first
-    // line (`FIRST_LINE`) 8px from them, as a box or a radio does. A hidden
-    // label leaves the track alone in the row.
     <label
       class={clsx(
         "base:text-ui-base base:leading-ui-normal base:text-ui-ink base:inline-flex base:items-start base:gap-2",

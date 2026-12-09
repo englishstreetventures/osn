@@ -43,7 +43,6 @@ function stripeHas(h: Harness, over: Partial<FakeSubscriptionInput> = {}) {
 const deliver = async (h: Harness, event: Parameters<typeof signedEvent>[0]) =>
   run(h.billing.handleWebhook(await signedEvent(event, h.now())));
 
-/** The customer starts a checkout that has made session `cs_1`. */
 async function withPendingCheckout(h: Harness) {
   const customer = await customerWithStripe(h);
   await run(
@@ -72,7 +71,6 @@ const sessionObject = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** Whether the event is still unrecorded: only a delivery that stopped before the claim leaves it so. */
 const neverClaimed = (h: Harness, eventId: string) =>
   run(
     h.storage.claimEvent({
@@ -275,9 +273,7 @@ describe("handleWebhook", () => {
     h.stripe.setIntercept(async (call) => {
       if (call.path === "/v1/subscriptions/sub_1" && first) {
         first = false;
-        // The slow delivery has taken its `fetchStartedAt` once this call arrives.
         reached();
-        // The first fetch reads `active`, then stalls past the second.
         const stale = Response.json(
           subscriptionJson({
             id: "sub_1",
@@ -552,7 +548,6 @@ describe("failure logs", () => {
     );
     expect(failed.status).toBe(500);
 
-    // A row due for reconcile whose Stripe call fails with a secret in its reply.
     (h.storage as { upsertSubscription: typeof upsert }).upsertSubscription = upsert;
     await run(
       h.storage.upsertSubscription(
@@ -615,7 +610,6 @@ describe("paid periods", () => {
 
   it("confirms nothing for a trial, a 100%-off invoice, a proration, or a reason that is no period", async () => {
     const cases = [
-      // A trial: the subscription line is 0, even beside a paid one-off item.
       invoiceJson({
         id: "in_t",
         subscription: "sub_1",
@@ -625,14 +619,12 @@ describe("paid periods", () => {
           { amount: 1500, start: PERIOD_START, end: PERIOD_START, kind: "invoice_item_details" },
         ],
       }),
-      // A coupon: the line is pre-discount, the invoice total is 0.
       invoiceJson({
         id: "in_c",
         subscription: "sub_1",
         total: 0,
         lines: [{ amount: 4900, start: PERIOD_START, end: PERIOD_END }],
       }),
-      // An upgrade mid-period: proration lines only.
       invoiceJson({
         id: "in_p",
         subscription: "sub_1",
@@ -641,7 +633,6 @@ describe("paid periods", () => {
           { amount: 2100, start: PERIOD_START + 10 * 86_400, end: PERIOD_END, proration: true },
         ],
       }),
-      // Paid, positive, not a proration: only its reason keeps it from a period.
       invoiceJson({
         id: "in_m",
         subscription: "sub_1",
@@ -689,7 +680,6 @@ describe("paid periods", () => {
         lines: [{ amount: 4900, start: PERIOD_START, end: PERIOD_END }],
       }),
     );
-    // The period rolls over; the renewal invoice is still a draft.
     stripeHas(h, { periodStart: PERIOD_END, periodEnd: PERIOD_END + 30 * 86_400 });
     await deliver(h, subEvent("evt_2"));
     const [sub] = (await run(h.billing.status("org_1"))).subscriptions;
@@ -706,8 +696,6 @@ describe("billingWebhookRoute", () => {
     const h = await createHarness();
     await customerWithStripe(h);
     stripeHas(h);
-    // A hook that reads `body` is what makes the route's `parse` option matter:
-    // without it Elysia drains the stream first and the signature has no bytes.
     const app = new Elysia()
       .onBeforeHandle(({ body }) => void body)
       .use(billingWebhookRoute(h.billing, { path: "/billing/webhook", run: Effect.runPromise }));

@@ -7,21 +7,6 @@ import { describe, expect, test } from "vitest";
 
 import { summarisePlan } from "../src/plan-summary";
 
-/*
- * Fixtures are the lines Alchemy 2.0.0-beta.83 prints in a non-interactive
- * terminal, with colour on. `formatPlanLines` (alchemy src/Cli/LoggingCli.ts:84-135)
- * builds `${bold("Plan:")} ${summary}`: bold and dim are `ESC[1m`/`ESC[2m`
- * closed by `ESC[0m`, the counts are truecolor (`ESC[38;2;r;g;bm`) from the
- * theme (alchemy src/Util/Theme.ts, src/Cli/components/view/statusStyle.ts),
- * and parts are joined by a dim ", ". Each line goes out through
- * `Effect.logInfo` (LoggingCli.ts:240-250) to Effect's pretty console logger,
- * which prefixes `[HH:MM:SS.mmm] INFO (#fiber):` with the timestamp in white
- * and the level in green, wraps the message in bold cyan (effect 4.0.3
- * src/internal/effect.ts:6762-6782), and Alchemy's sink puts `ESC[0m` before
- * the message (alchemy src/Util/ConsoleSink.ts:5-17, src/Cli/GlobalLog.ts:64-76).
- * The pinned 2.0.0-beta.85 prints `[HH:MM:SS.mmm] INFO: ` with no fiber id;
- * tests/plan-guard.test.ts G15, G16 and G19 read the lines it prints itself.
- */
 const ESC = "\u001b";
 const reset = `${ESC}[0m`;
 const bold = (text: string): string => `${ESC}[1m${text}${reset}`;
@@ -32,12 +17,10 @@ const success = rgb(154, 203, 105);
 const warning = rgb(239, 184, 90);
 const info = rgb(182, 199, 122);
 
-/** One record as the pretty console logger prints it. */
 const logged = (message: string): string =>
   `${ESC}[37m[03:40:12.345]${reset} ${ESC}[32mINFO${reset} (#12): ${ESC}[1m${ESC}[36m${reset}${message}${reset}`;
 
 const ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
-/** Lines a deploy log carries besides the plan, which the summary must never repeat. */
 const NOISE = [
   logged(`ALCHEMY_CLOUDFLARE_ACCOUNT_ID: ${ACCOUNT_ID}`),
   logged(`[osn-api/OSN_JWT_PRIVATE_KEY] secret_text`),
@@ -57,7 +40,6 @@ interface Run {
   readonly summary: string;
 }
 
-/** Runs the CLI over a log holding `lines`, with a fresh step summary file. */
 function run(lines: readonly string[], flags: readonly string[]): Run {
   const dir = mkdtempSync(join(tmpdir(), "plan-summary-"));
   const log = join(dir, "alchemy.log");
@@ -96,7 +78,6 @@ describe("plan-summary", () => {
       kind: "changes",
       counts: { create: 2, update: 1, "binding changes": 3 },
     });
-    // The last plan line wins: `deploy` prints the plan again when it applies.
     expect(summarisePlan([CHANGES, NO_CHANGES].join("\n"))).toEqual({ kind: "no-changes" });
   });
 

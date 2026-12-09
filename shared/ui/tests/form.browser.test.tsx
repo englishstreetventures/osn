@@ -1,14 +1,3 @@
-/**
- * The form controls and the scaffolding around them.
- *
- * Almost every claim these make is a claim about what a browser does with them,
- * and the unit tier can see none of it: whether the size variants are actually
- * different sizes, whether `aria-invalid` turns a border that a person can see,
- * whether a label reaches its control, whether a rejected save destroys the box
- * somebody is typing in. A shim can confirm the class string and the attribute
- * and tell you nothing about any of that.
- */
-
 import { render } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { describe, expect, it } from "vitest";
@@ -26,9 +15,6 @@ const px = (el: Element, prop: "fontSize" | "paddingLeft") =>
 
 describe("the control box", () => {
   it("gives an input, a textarea and a select the same box", () => {
-    // The drift this replaces: four input shapes across the write surfaces, so
-    // a date and a currency on one form did not line up. Padding and type size
-    // are what made them differ, so those are what this pins together.
     const { getByRole, getByPlaceholderText } = render(() => (
       <>
         <Input placeholder="text" />
@@ -49,10 +35,6 @@ describe("the control box", () => {
   });
 
   it("paints a focus ring that is the focus token and not the accent", () => {
-    // Its own token on purpose: a focus indicator has a 3:1 floor and plenty of
-    // brand colours do not clear it. This asserts the utility resolves at all —
-    // `focus-visible:ring-ui-focus` emitting nothing would be invisible to
-    // every string assertion in the repo.
     const { getByRole } = render(() => <Input />);
     const input = getByRole("textbox") as HTMLInputElement;
     input.focus();
@@ -60,8 +42,6 @@ describe("the control box", () => {
   });
 
   it("turns the control's own border when it is marked invalid", () => {
-    // Without this the error state lives only in the message underneath, which
-    // is below the fold on a long form and gone entirely for anyone scanning.
     const ok = render(() => <Input />);
     const bad = render(() => <Input aria-invalid="true" />);
 
@@ -91,9 +71,6 @@ describe("the control box", () => {
   });
 
   it("honours `resize` as a prop, which a passed class cannot do reliably", () => {
-    // Both classes land on the element, and Tailwind resolves a conflict by
-    // stylesheet order rather than attribute order — so `class="resize-none"`
-    // is a coin flip and the prop is not.
     const y = render(() => <Textarea />);
     const none = render(() => <Textarea resize="none" />);
     expect(getComputedStyle(y.getByRole("textbox")).resize).toBe("vertical");
@@ -101,9 +78,6 @@ describe("the control box", () => {
   });
 
   it("gives fields the field radius and buttons the control radius", () => {
-    // A pill button beside a softly squared field: the two roles are separate
-    // tokens, so an app can set them apart. A field that read the control role
-    // would turn into a pill with its buttons.
     const { getByRole, getByPlaceholderText } = render(() => (
       <div style="--ui-radius-control: 999px; --ui-radius-field: 14px">
         <Input placeholder="text" />
@@ -130,9 +104,6 @@ describe("the control box", () => {
   });
 
   it("lets a subtree that sets only the control radius reach the field radius", () => {
-    // The field role falls back to the control role, so an inner scope that
-    // overrides only control still moves its fields, rather than the fields
-    // keeping an outer value.
     const { getByPlaceholderText } = render(() => (
       <div style="--ui-radius-control: 8px">
         <div style="--ui-radius-control: 3px">
@@ -147,8 +118,6 @@ describe("the control box", () => {
 
 describe("Field", () => {
   it("wires the label to the control it was given", () => {
-    // `getByLabelText` resolves the association the way an assistive technology
-    // would, so this fails if the minted id ever stops reaching the control.
     const { getByLabelText } = render(() => (
       <Field label="Wedding name">{(field) => <Input {...field} />}</Field>
     ));
@@ -156,9 +125,6 @@ describe("Field", () => {
   });
 
   it("describes with the hint instead of naming with it", () => {
-    // The defect this component exists for: a hint inside the `<label>` becomes
-    // part of the accessible NAME, so the box is announced as "Wedding name,
-    // shown to guests" and re-announced in full whenever the hint changes.
     const { getByLabelText, container } = render(() => (
       <Field label="Wedding name" hint="Shown to guests">
         {(field) => <Input {...field} />}
@@ -185,11 +151,6 @@ describe("Field", () => {
   });
 
   it("keeps the caret and the focus when a save comes back rejected", async () => {
-    // The reason `children` is called under `untrack` and held. A call in child
-    // position compiles to a render effect, and `errors` is reactive — so the
-    // first rejected save would dispose the control and mount a new one,
-    // throwing away focus and the caret at the exact moment somebody is fixing
-    // what they typed. This is that, made falsifiable.
     const [errors, setErrors] = createSignal<readonly string[]>([]);
     const { getByRole } = render(() => (
       <Field label="Budget" errors={errors()}>
@@ -209,7 +170,6 @@ describe("Field", () => {
     expect(document.activeElement).toBe(after);
     expect(after.selectionStart).toBe(3);
 
-    // And the attribute still updated on the node that stayed put.
     expect(after.getAttribute("aria-invalid")).toBe("true");
   });
 
@@ -224,7 +184,6 @@ describe("Field", () => {
     expect(getComputedStyle(alert.querySelector("p")!).color).toBe(paintToken("--ui-danger"));
   });
 
-  // `labelHidden` wins over either label treatment.
   it.each(["caps", "plain"] as const)(
     "hides a %s label from the eye without hiding it from a reader",
     (treatment) => {
@@ -236,8 +195,6 @@ describe("Field", () => {
       const input = getByLabelText("Guest name");
       const label = document.querySelector(`label[for='${input.id}']`)!;
 
-      // `sr-only` is a 1px clipped box, not `display: none` — the distinction is
-      // the whole point, and it is only visible to a browser.
       expect(getComputedStyle(label).display).not.toBe("none");
       expect(label.getBoundingClientRect().width).toBeLessThan(2);
     },
@@ -265,16 +222,12 @@ describe("Fieldset", () => {
         <span>one</span>
       </Fieldset>
     ));
-    // Width rather than style: the UA sheet gives a fieldset a 2px groove, and
-    // `border-0` zeroes the width while leaving the style word in place. Width
-    // is what is drawn.
     const style = getComputedStyle(getByRole("group"));
     expect(Number.parseFloat(style.borderTopWidth)).toBe(0);
     expect(Number.parseFloat(style.paddingInlineStart)).toBe(0);
   });
 });
 
-/** The colour a token resolves to, by letting the browser resolve it. */
 function paintToken(name: string): string {
   const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const probe = document.createElement("div");

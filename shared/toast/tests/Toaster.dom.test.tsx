@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -14,10 +13,6 @@ afterEach(() => {
 
 describe("Toaster", () => {
   it("portals the container to <body>, so an animated ancestor can't trap it", () => {
-    // A `transform` on an ancestor makes it the containing block AND a stacking
-    // context for a `position: fixed` descendant — the exact mechanism that put
-    // the cire RSVP toast behind the sheet it fires under. The portal is what
-    // makes that impossible rather than merely discouraged.
     const { container } = render(() => (
       <div style={{ transform: "translateY(0)" }}>
         <Toaster />
@@ -28,9 +23,6 @@ describe("Toaster", () => {
   });
 
   it("sets NO z-index of its own, and takes the layer from `class`", () => {
-    // The library this replaced hardcoded `z-index: 9999` into the container's
-    // inline style, which silently beat every class a caller passed and parked
-    // toasts above the consent banner. An inline z-index here would be that bug.
     render(() => <Toaster class="z-150" />);
     const el = document.body.querySelector(".ui-toaster") as HTMLElement;
     expect(el.style.zIndex).toBe("");
@@ -38,10 +30,6 @@ describe("Toaster", () => {
   });
 
   it("puts the message in an element whose textContent is EXACTLY the message", () => {
-    // `cire/invites`'s browser test finds a toast with
-    // `[...querySelectorAll("div")].find(d => d.textContent === message)`.
-    // Folding the tone word into this element would break that lookup, and with
-    // it the two-sided z-index regression guard it protects.
     render(() => <Toaster />);
     toast.error("Could not save");
     const match = [...document.querySelectorAll("div")].find(
@@ -59,8 +47,6 @@ describe("Toaster", () => {
   });
 
   it("cuts each toast's mark with a mask of its own", () => {
-    // Two toasts up at once must not share a mask id: the second mask with the
-    // same id would cut every mark with the first one's shape.
     render(() => <Toaster />);
     toast.success("Saved");
     toast.error("Could not save");
@@ -149,8 +135,6 @@ describe("toast.promise", () => {
 
     settle!("draft");
     await done;
-    // Same single toast, now the outcome — not a spinner vanishing and a tick
-    // appearing elsewhere in the stack.
     expect(document.querySelectorAll(".ui-toast")).toHaveLength(1);
     expect(screen.getByText("Saved draft")).toBeTruthy();
   });
@@ -173,9 +157,6 @@ describe("toast.promise", () => {
     render(() => <Toaster />);
     await toast.promise(Promise.resolve(1), { loading: "Saving…", success: "Saved", error: "No" });
     expect(screen.getByText("Saved")).toBeTruthy();
-    // The pointer passing over restarts the clock from the duration the toast
-    // holds, so this would hang for ever if the success inherited `loading`'s
-    // pinned duration.
     const el = document.querySelector(".ui-toast") as HTMLElement;
     el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
     el.dispatchEvent(new MouseEvent("mouseleave", { bubbles: false }));

@@ -12,13 +12,6 @@ import {
   verifyTotpCode,
 } from "../src/totp";
 
-/**
- * The comparison is wrapped, not replaced: every test still compares for real,
- * and the wrapper only counts. Counting is how "no early return" is asserted
- * at all — the property is about how many comparisons happen, and a timing
- * measurement would decide it differently on a loaded CI machine than on a
- * quiet one.
- */
 vi.mock("../src/timing-safe", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../src/timing-safe")>();
   return { timingSafeEqualString: vi.fn(actual.timingSafeEqualString) };
@@ -26,13 +19,8 @@ vi.mock("../src/timing-safe", async (importOriginal) => {
 
 const comparisons = vi.mocked(timingSafeEqualString);
 
-/**
- * The seed both RFC 4226 Appendix D and RFC 6238 Appendix B publish their
- * vectors against: the ASCII string "12345678901234567890", 20 bytes.
- */
 const RFC_SEED = new TextEncoder().encode("12345678901234567890");
 
-/** RFC 4226 Appendix D, HOTP counters 0 through 9. Six digits, as published. */
 const HOTP_VECTORS = [
   "755224",
   "287082",
@@ -46,13 +34,6 @@ const HOTP_VECTORS = [
   "520489",
 ];
 
-/**
- * RFC 6238 Appendix B, the SHA-1 rows. The RFC publishes eight digits; this
- * module derives six, and the low six of the published value is exactly that
- * — dynamic truncation yields a 31-bit integer and the code is
- * `truncated % 10**digits`, so `(x % 10**8) % 10**6 === x % 10**6` because
- * 10**6 divides 10**8.
- */
 const TOTP_VECTORS = [
   { seconds: 59, eightDigit: "94287082" },
   { seconds: 1_111_111_109, eightDigit: "07081804" },
@@ -62,7 +43,6 @@ const TOTP_VECTORS = [
   { seconds: 20_000_000_000, eightDigit: "65353130" },
 ];
 
-/** RFC 4648 §10, base32 column. Encoding here is unpadded. */
 const BASE32_VECTORS = [
   { plain: "", encoded: "", padded: "" },
   { plain: "f", encoded: "MY", padded: "MY======" },
@@ -73,7 +53,6 @@ const BASE32_VECTORS = [
   { plain: "foobar", encoded: "MZXW6YTBOI", padded: "MZXW6YTBOI======" },
 ];
 
-/** The RFC seed, base32-encoded — the string an authenticator app receives. */
 const RFC_SEED_BASE32 = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
 const TOTP_STEP_SECONDS = 30;
@@ -82,12 +61,6 @@ function counterAt(seconds: number): number {
   return Math.floor(seconds / TOTP_STEP_SECONDS);
 }
 
-/**
- * A six-digit code no candidate in the window can equal, chosen rather than
- * assumed: of the ten repeated-digit codes at most three are in any window, so
- * one of them is always free and the test never turns on a one-in-a-million
- * collision.
- */
 async function unmatchableCode(secret: Uint8Array, counter: number, span: number): Promise<string> {
   const accepted = new Set(
     await Promise.all(
@@ -292,11 +265,6 @@ describe("verifyTotpCode — drift window", () => {
     }
   });
 
-  // The whole reason the return type is a step rather than a boolean: a caller
-  // enforcing RFC 6238 §5.2 single use has to persist WHICH step was accepted,
-  // and a code from the far edge of the drift window must report that edge
-  // rather than the current step — otherwise storing it would refuse the two
-  // legitimate codes that follow.
   it("reports the step it matched, not the step it was asked at", async () => {
     for (const offset of [-1, 0, 1]) {
       const code = await deriveTotpCode(RFC_SEED, counter + offset);
@@ -307,9 +275,6 @@ describe("verifyTotpCode — drift window", () => {
   });
 
   it("reports a step of 0 as a match rather than as a falsy miss", async () => {
-    // Counter 0 is a legal step. A `number | null` return would make the
-    // idiomatic `if (!matched)` reject this, which is why the return is an
-    // object — this pins the property rather than the implementation.
     const at0 = new Date(0);
     const code = await deriveTotpCode(RFC_SEED, 0);
     const matched = await verifyTotpCode({ secret: RFC_SEED, code, at: at0, window: 0 });
@@ -449,8 +414,6 @@ describe("verifyTotpCode — malformed input", () => {
   });
 
   it("returns null for a pre-1970 date, whose step counter is negative", async () => {
-    // The code for counter 0 — what a negative counter clamps to if it is not
-    // refused first, and so the code such a date would wrongly accept.
     expect(
       await verifyTotpCode({ secret: RFC_SEED, code: HOTP_VECTORS[0], at: new Date(-1000) }),
     ).toBeNull();

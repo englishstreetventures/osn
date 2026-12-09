@@ -1,46 +1,22 @@
 import { Data } from "effect";
 import { SignJWT, exportJWK, importJWK, calculateJwkThumbprint } from "jose";
 
-// Pure ES256 key/JWK helpers — no DB, no Drizzle, no bun:sqlite. Lives apart
-// from arc.ts (which imports @osn/db for DB-backed key resolution) so that
-// JWKS-verification consumers — e.g. @shared/osn-auth-client running on
-// Cloudflare Workers — can import the key helpers without dragging the
-// @osn/db → bun:sqlite chain into a Worker bundle. arc.ts re-imports these and
-// the barrel (`@shared/crypto`) re-exports them, so existing call sites are
-// unchanged; Worker consumers import from `@shared/crypto/jwk`.
-
-// ---------------------------------------------------------------------------
-// Errors
-// ---------------------------------------------------------------------------
-
 export class ArcTokenError extends Data.TaggedError("ArcTokenError")<{
   readonly message: string;
   readonly cause?: unknown;
 }> {}
 
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
 export const ARC_ALG = "ES256";
-
-// ---------------------------------------------------------------------------
-// Key generation
-// ---------------------------------------------------------------------------
 
 /**
  * Generates an ES256 (ECDSA P-256) key pair for ARC token signing/verification.
  * Returns Web Crypto CryptoKeyPair with extractable keys suitable for JWK export.
  */
 export async function generateArcKeyPair(): Promise<CryptoKeyPair> {
-  const key = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" },
-    true, // extractable — needed for JWK export
-    ["sign", "verify"],
-  );
-  // `generateKey` is typed as returning `CryptoKey | CryptoKeyPair` because it
-  // serves symmetric algorithms too. ECDSA always yields the pair, so this
-  // narrows rather than asserts — the throw is unreachable in practice.
+  const key = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
+    "sign",
+    "verify",
+  ]);
   if (!("privateKey" in key)) {
     throw new TypeError("generateKey returned a single key for ECDSA P-256");
   }
@@ -76,10 +52,6 @@ export interface Es256Jwk {
   readonly use?: string;
 }
 
-/**
- * Validates that a parsed JWK has the expected ES256 (EC P-256) structure.
- * Prevents algorithm confusion attacks from malicious JWK material.
- */
 function validateEs256Jwk(jwk: unknown): asserts jwk is Es256Jwk {
   if (typeof jwk !== "object" || jwk === null) {
     throw new ArcTokenError({ message: `Invalid JWK: expected an object, got "${typeof jwk}"` });
@@ -125,30 +97,9 @@ export async function importKeyFromJwk(jwk: unknown): Promise<CryptoKey> {
   return importJWK(parsed, ARC_ALG) as Promise<CryptoKey>;
 }
 
-// ---------------------------------------------------------------------------
-// ARC token signing (pure — no DB, no metrics)
-//
-// The signing primitive lives here, alongside the key helpers, so Worker
-// consumers (cire/api on Cloudflare Workers) can MINT ARC tokens via
-// `@shared/crypto/jwk` without dragging the @osn/db → bun:sqlite chain (in
-// arc.ts) or the node OpenTelemetry SDK (via arc-metrics.ts) into the Worker
-// bundle. arc.ts wraps `signArcToken` to add the `arc.token.issued` metric for
-// the bun/node services; the barrel re-exports both.
-// ---------------------------------------------------------------------------
-
 /** Default ARC token TTL — 5 minutes. */
 export const ARC_DEFAULT_TTL_SECONDS = 300;
 
-/**
- * Scopes are lowercase identifiers with `:` / `_` / `-` separators
- * (e.g. `graph:read`, `step-up:verify`, `app-enrollment:write`).
- *
- * The hyphen matters: the deployed scope taxonomy (osn-api
- * `PERMITTED_SCOPES`) contains hyphenated scopes, and until 2026-07 this
- * pattern rejected them — every Flow B leave-app token mint
- * (`pulse/api/src/lib/osn-bridge.ts`) threw `Invalid scope format` at
- * runtime. Regression-tested in `tests/jwk-sign.test.ts`.
- */
 const SCOPE_PATTERN = /^[a-z0-9_:-]+$/;
 
 export interface ArcTokenClaims {
@@ -208,10 +159,6 @@ export async function signArcToken(
   const scopes = normaliseScopes(claims.scope);
   validateScopeFormat(scopes);
 
-  // One clock read for both claims. `setIssuedAt()` and a relative
-  // `setExpirationTime("300s")` each call Date.now() separately, so a token
-  // minted across a second boundary carries exp - iat = ttl + 1 — a lifetime
-  // the caller never asked for, and a flaky assertion for anyone checking it.
   const issuedAt = Math.floor(Date.now() / 1000);
 
   return new SignJWT({ scope: scopes.join(",") })

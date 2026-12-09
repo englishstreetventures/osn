@@ -142,7 +142,7 @@ Four routes make up the surface, plus the middleware:
 
 **Why `SameSite=Lax` and not `Strict`.** The callback is a cross-site top-level GET arriving from `musubi.social`; `Strict` would drop the cookie on exactly the navigation that sets it. Lax plus the app-wide `originGuard` is the pair that covers organiser writes — see [CSRF origin guard](#csrf-origin-guard). Both have to stay.
 
-**Open-redirect guard.** Exactly one redirect URI is registered per environment (`…/api/auth/oidc/callback` on the API host), so the issuer's own allowlist is a single value. The real destination rides in the tx cookie, not in the URL, and is re-validated against the CORS allowlist both when it goes in and when it comes back out.
+**Open-redirect guard.** Exactly one redirect URI is registered per environment (`…/api/auth/oidc/callback` on the API host), so the issuer's own allowlist is a single value. The real destination rides in the tx cookie, not in the URL, and is re-validated against the CORS allowlist both when it goes in and when it comes back out. The tx cookie carries an HMAC under a key derived from the client secret with HKDF (`shared/osn-auth-client/src/oidc-rp.ts`), so nobody can plant a transaction that ties a victim's sign-in to the attacker's `state` (login CSRF).
 
 **Client auth is `client_secret_post`, never Basic.** The issuer's token endpoint rejects a request that carries both (RFC 6749 §2.3). `CIRE_OIDC_CLIENT_SECRET` is a wrangler secret; its SHA-256 lives in osn-api's `oauth_clients.client_secret_hash`. Rotating it means changing **both** — see [[production-deploy]].
 

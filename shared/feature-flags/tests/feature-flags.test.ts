@@ -11,10 +11,6 @@ import {
 
 const FLAG = "cire.account-linking" as const;
 
-/**
- * Build a stub fetch that returns a GrowthBook SDK payload and records every
- * call, so tests can assert how many times (and whether) the CDN was hit.
- */
 function stubFetch(
   payload: unknown,
   init: { ok?: boolean; status?: number } = {},
@@ -31,7 +27,6 @@ function stubFetch(
   return { fetch, calls };
 }
 
-/** A payload where the flag is on only for `role: "vip"`, else off. */
 const vipOnlyPayload = {
   features: {
     [FLAG]: {
@@ -41,7 +36,6 @@ const vipOnlyPayload = {
   },
 };
 
-/** In-memory KV double implementing the subset the module uses. */
 function memoryKv(): FlagsKV & { store: Map<string, string> } {
   const store = new Map<string, string>();
   return {
@@ -61,8 +55,6 @@ describe("createFeatureFlags — key-optional (no client key)", () => {
     const flags = createFeatureFlags({ clientKey: undefined, fetchImpl: fetch });
     const evaluator = await flags.forRequest({ id: "u1", role: "vip" });
 
-    // Registry default for the flag is `false`; the vip rule is ignored because
-    // GrowthBook is never consulted.
     expect(evaluator.isOn(FLAG)).toBe(FLAGS[FLAG]);
     expect(evaluator.isOn(FLAG)).toBe(false);
     expect(calls).toHaveLength(0);
@@ -87,7 +79,6 @@ describe("createFeatureFlags — configured", () => {
     const guest = await flags.forRequest({ id: "u2", role: "guest" });
     expect(guest.isOn(FLAG)).toBe(false);
 
-    // Hit the default CDN host on the client-key path.
     expect(calls[0]).toBe(`${DEFAULT_API_HOST}/api/features/sdk-123`);
   });
 
@@ -95,7 +86,6 @@ describe("createFeatureFlags — configured", () => {
     const { fetch } = stubFetch({ features: { [FLAG]: { defaultValue: true } } });
     const flags = createFeatureFlags({ clientKey: "sdk-123", fetchImpl: fetch });
     const evaluator = await flags.forRequest({ id: "u1" });
-    // Typed as boolean (the registry default's type).
     const value: boolean = evaluator.getValue(FLAG);
     expect(value).toBe(true);
   });
@@ -113,7 +103,7 @@ describe("payload cache", () => {
     });
 
     await flags.forRequest({ id: "a" });
-    clock += 30_000; // still inside the 60s window
+    clock += 30_000;
     await flags.forRequest({ id: "b" });
     await flags.forRequest({ id: "c" });
 
@@ -141,23 +131,20 @@ describe("fail-safe ladder", () => {
       now: () => clock,
     });
 
-    // Warm the memo with a good payload.
     const first = await flags.forRequest({ id: "u", role: "vip" });
     expect(first.isOn(FLAG)).toBe(true);
 
-    // Next window the CDN is down — evaluator must keep serving the stale payload.
     ok = false;
     clock += 61_000;
     const second = await flags.forRequest({ id: "u", role: "vip" });
     expect(second.isOn(FLAG)).toBe(true);
-    expect(calls).toHaveLength(2); // it did try, then fell back
+    expect(calls).toHaveLength(2);
   });
 
   it("serves registry defaults when the very first fetch fails (no payload yet)", async () => {
     const { fetch } = stubFetch(vipOnlyPayload, { ok: false, status: 503 });
     const flags = createFeatureFlags({ clientKey: "sdk-123", fetchImpl: fetch });
     const evaluator = await flags.forRequest({ id: "u", role: "vip" });
-    // Cold cache + failed fetch ⇒ coded default (false), never a throw.
     expect(evaluator.isOn(FLAG)).toBe(false);
   });
 });
@@ -168,7 +155,6 @@ describe("createStaticFlags", () => {
     expect(on.isOn(FLAG)).toBe(true);
     expect(on.getValue(FLAG)).toBe(true);
 
-    // No override ⇒ the registry default (false).
     const off = await createStaticFlags().forRequest();
     expect(off.isOn(FLAG)).toBe(FLAGS[FLAG]);
     expect(off.isOn(FLAG)).toBe(false);
@@ -186,7 +172,6 @@ describe("KV cross-isolate cache", () => {
 
   it("serves a fresh payload from KV without hitting the CDN", async () => {
     const kv = memoryKv();
-    // Pre-seed KV as though another isolate already fetched at the same clock.
     kv.store.set("gb:payload", JSON.stringify({ payload: vipOnlyPayload, fetchedAt: 1_000 }));
     const { fetch, calls } = stubFetch({ features: {} });
     const flags = createFeatureFlags({
@@ -194,17 +179,16 @@ describe("KV cross-isolate cache", () => {
       fetchImpl: fetch,
       kv,
       ttlSeconds: 60,
-      now: () => 5_000, // 4s later — inside the 60s window
+      now: () => 5_000,
     });
 
     const evaluator = await flags.forRequest({ id: "u", role: "vip" });
-    expect(evaluator.isOn(FLAG)).toBe(true); // came from KV's payload
-    expect(calls).toHaveLength(0); // CDN never touched
+    expect(evaluator.isOn(FLAG)).toBe(true);
+    expect(calls).toHaveLength(0);
   });
 });
 
 describe("stale payload with a waitUntil", () => {
-  /** A fetch whose responses the test releases by hand, one per call. */
   function gatedFetch() {
     const calls: string[] = [];
     const release: ((payload: unknown) => void)[] = [];
@@ -231,14 +215,12 @@ describe("stale payload with a waitUntil", () => {
       now: () => clock,
     });
 
-    // Cold: nothing cached, so the first call must wait for the CDN.
     const cold = flags.forRequest({ id: "u", role: "vip" });
     release[0]?.(vipOnlyPayload);
     expect((await cold).isOn(FLAG)).toBe(true);
 
     clock += 61_000;
     const held: Promise<unknown>[] = [];
-    // Resolves while the refresh is still unanswered: the stale payload.
     const stale = await flags.forRequest(
       { id: "u", role: "vip" },
       { waitUntil: (promise) => held.push(promise) },
@@ -250,7 +232,6 @@ describe("stale payload with a waitUntil", () => {
     release[1]?.(offPayload);
     await Promise.all(held);
 
-    // The next request reads the refreshed payload, with no fetch of its own.
     const fresh = await flags.forRequest({ id: "u", role: "vip" }, { waitUntil: () => {} });
     expect(fresh.isOn(FLAG)).toBe(false);
     expect(calls).toHaveLength(2);
@@ -318,7 +299,6 @@ describe("stale payload with a waitUntil", () => {
     expect(calls).toHaveLength(1);
 
     release[0]?.(offPayload);
-    // Settle the refresh, then the KV write it handed to the same waitUntil.
     await Promise.all(held);
     await Promise.all(held);
     expect(held).toHaveLength(2);
@@ -345,7 +325,6 @@ describe("stale payload with a waitUntil", () => {
     release[0]?.(vipOnlyPayload);
     await cold;
 
-    // An isolate idle past the bound: the flag was turned off meanwhile.
     clock += 121_000;
     const held: Promise<unknown>[] = [];
     let settled = false;
@@ -392,7 +371,6 @@ describe("stale payload with a waitUntil", () => {
       expect(stale.isOn(FLAG)).toBe(true);
       expect(await held[0]).toBeNull();
 
-      // The failed refresh cleared its slot: the next call tries again.
       const again = await flags.forRequest({ id: "u", role: "vip" }, { waitUntil });
       expect(again.isOn(FLAG)).toBe(true);
       expect(calls).toHaveLength(3);

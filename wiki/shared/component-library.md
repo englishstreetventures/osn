@@ -783,7 +783,9 @@ control the field holds — an `Input`, a `Select`, a `UsernameInput`:
 - **Wiring.** `aria-describedby` names the errors first, then the hint, so a
   screen reader hears what is wrong before the format note it broke.
   `aria-invalid` is `"true"` while there is an error, and `Input`, `Select` and
-  `Textarea` turn their edge to `--ui-danger` on it. The function runs once, so
+  `Textarea` turn their edge to `--ui-danger` on it, through the
+  `aria-[invalid=true]:` variant in `control.ts`: Tailwind's built-in `aria-*`
+  variants include no `invalid`. The function runs once, so
   an error arriving does not rebuild the control and the caret stays put.
 - **Hint.** The secondary ink at `text-ui-xs`, snug. Held, so a hint written as
   JSX is built once, and still tracked: a hint that changes redraws, and one that
@@ -932,7 +934,9 @@ the trigger renders as (`as`), as it would a `Button`: `shadcn/no-restyle`
 lets a `DropdownMenuTrigger` take layout classes only. The guest site's
 `LinkMenu` draws no Kobalte menu and takes `MENU_TOUCH` (below).
 
-**Inside a `Modal`** the panel portals into the open dialog and carries
+**Inside a `Modal`** the panel portals into the last open modal dialog in
+document order (with two open, the top layer stacks them in the order they
+opened, so the last is on top) and carries
 `data-kb-top-layer` (`portal-mount.ts`, shared with `PopoverContent`), so a
 click on a row lands. With no modal open it portals to `<body>` with no such
 mark: Kobalte reads the mark outside modals too, and a press inside a marked
@@ -969,7 +973,9 @@ scroll modes.
 
 - **`scroll="box"`, the default** — the box scrolls sideways so a wide table
   never takes the page with it, and it is a named, focusable region so its far
-  columns are reachable from the keyboard. `label` is required.
+  columns are reachable from the keyboard. `label` is required: WebKit does not
+  make an overflow container focusable on its own, so the box carries
+  `tabindex="0"`, and a focusable region needs a name.
 - **`scroll="page"`** — the box clips sideways (`overflow-x: clip`), so the page
   stays the scroller and a pinned head row sticks to the page under the call
   site's offset. No tab stop and no region: the call site names the `<table>`
@@ -1995,6 +2001,8 @@ covers every browser:
 
 An unmount never fires `onClose` (the listener is removed first), so closing
 the dialog by answering it cannot trigger the reopen.
+
+`Modal` attaches its `close` listener by hand, not through JSX: `close` does not bubble and is not in Solid's delegated-event list, so whether a JSX handler attaches at all depends on framework internals, and without the listener Escape left `open` true.
 
 **`onClose` always sets `open` back to false.** Escape and the back gesture
 close the element before `onClose` runs, so a guard that returns early — "not

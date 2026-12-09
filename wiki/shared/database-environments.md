@@ -18,7 +18,7 @@ related:
   - "[[d1-read-replication]]"
   - "[[cire-development]]"
   - "[[infrastructure-as-code]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Database Environments
@@ -59,7 +59,9 @@ bun:sqlite result is a harmless no-op; D1 returns a real Promise.
 `@shared/db-utils` exports:
 
 - `createDrizzleClient(path)` / `makeDbLive(tag, path)` — bun:sqlite handle
-  and layer (the `local` env), with foreign keys on and a busy timeout of
+  and layer (the `local` env), with foreign keys on (SQLite turns them off by
+  default and D1 enforces them, so with them off a suite passes and the deploy
+  fails with `FOREIGN KEY constraint failed`) and a busy timeout of
   `LOCAL_SQLITE_BUSY_TIMEOUT_MS` (5 s). Local files use the rollback journal,
   so a commit that meets another process's read lock (the E2E launcher, a
   fixture, a seed) waits for it rather than failing at once with `database is
@@ -219,7 +221,8 @@ which pulls it transitively). `createDrizzleClient` therefore imports
 a runtime import and bundles neither module, and drizzle opens the database from
 the path itself. The code runs only on Bun (the dev servers and seeds, through
 `makeDbLive`) and never executes on Workers, so `makeDbLive` builds its layer
-asynchronously. Guard this with the Worker build: `bun run --cwd <pkg> build`
+asynchronously, and takes its path as a function called only on Bun, because
+`import.meta.url` is undefined on workerd. Guard this with the Worker build: `bun run --cwd <pkg> build`
 (= `wrangler deploy --dry-run`).
 
 Alchemy's bundler, rolldown, which builds the dev tier's API Workers, does resolve

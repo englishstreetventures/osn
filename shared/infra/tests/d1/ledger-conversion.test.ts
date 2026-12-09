@@ -1,36 +1,3 @@
-/**
- * The move of each production database from Wrangler's migrator to
- * Alchemy's, proved on local D1 databases that Wrangler migrated the way it
- * migrated production.
- *
- * For cire-db, osn-db-prod and zap-db-prod, the Wrangler `cire/api` installs
- * (the version that migrated production) applies the database's history to a
- * local database: cire's archived chain file by file and then its live
- * directory, as production met them, osn's and zap's drizzle chains. Its `d1_migrations`
- * then holds what production's holds. The Alchemy Cloudflare provider's own
- * `read`, `diff` and `reconcile` for `Cloudflare.D1Database` then run against
- * that database through a scripted Cloudflare API, whose `/query` runs each
- * request's SQL on it in one batch, as Wrangler's local `d1 execute` does, and
- * records every SQL text. The migrations directory is the one each production
- * stack flattens, from the stack's own `*_PRODUCTION_MIGRATIONS`; the ledger
- * counts are the live read's (`readLedger`) and the plan guard's
- * (`judgeLedger`).
- *
- * The squash cases (S1 to S8) run the same provider over cire's databases
- * after the chain moved to `cire/db/migrations-archive/long-lived/`: dev's and
- * production's ledgers from before it take the release that ships it with no
- * write, a new database builds the whole schema from the baseline, and each
- * release after it applies the migrations it adds. They read the live
- * directory's baseline for the squash release and its later files for the
- * releases after it, over the repository's directory and over it with one
- * migration more, so no migration a later branch adds breaks them.
- *
- * Each case starts Wrangler and workerd, seconds apiece, so this is the D1
- * tier: `bun run --cwd shared/infra test:d1` sets INFRA_D1_TIER. It writes
- * `d1-artifacts/ledger-conversion.json`: per database and case, the ledger's
- * rows, every write sent, and the counts.
- */
-
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -88,19 +55,16 @@ const TIER = process.env.INFRA_D1_TIER === "1";
 const API = "https://api.cloudflare.test/client/v4";
 const ACCOUNT = "account";
 
-/** A statement of Wrangler's local D1 binding, as far as this file uses one. */
 interface LocalStatement {
   all(): Promise<{ readonly results: Record<string, unknown>[] }>;
   run(): Promise<unknown>;
 }
 
-/** Wrangler's local D1 binding, as far as this file uses it. */
 interface LocalD1 {
   prepare(sql: string): LocalStatement;
   batch(statements: LocalStatement[]): Promise<{ readonly results: unknown[] }[]>;
 }
 
-/** What this file uses of the Wrangler that binary runs: its local D1 and its SQL splitter. */
 interface WranglerModule {
   readonly getPlatformProxy: (options: {
     readonly configPath: string;
@@ -111,13 +75,10 @@ interface WranglerModule {
 
 let wrangler: WranglerModule;
 
-/** One production database, as its stack declares it and as Wrangler built it. */
 interface Target {
   readonly name: string;
-  /** The stack's directory, which its migration sources are relative to. */
   readonly stack: string;
   readonly sources: MigrationSources;
-  /** The directories Wrangler applied production's history from, in order. */
   readonly history: readonly string[];
   readonly readReplication: "auto" | "disabled";
 }
@@ -127,9 +88,6 @@ const TARGETS: readonly Target[] = [
     name: "cire-db",
     stack: join(REPO, "cire", "infra"),
     sources: CIRE_DB_PRODUCTION_MIGRATIONS,
-    // The original chain file by file, then the long-lived chain (Wrangler
-    // skipping its baseline by name), then the live directory, whose baseline
-    // it skips the same way.
     history: [
       join(REPO, "cire/db/migrations-archive"),
       join(REPO, "cire/db/migrations-archive/long-lived"),
@@ -161,21 +119,15 @@ const record = (target: Target, label: string, value: unknown) => {
   artifact[target.name] = { ...artifact[target.name], [label]: value };
 };
 
-/**
- * SQL as the artifact keeps it: each timestamp Wrangler wrote, which the
- * conversion copies, as `<applied_at>`, so a rerun writes the same file.
- */
 const stable = (sql: readonly string[]) =>
   sql.map((text) => text.replaceAll(/'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}'/g, "'<applied_at>'"));
 
-/** A local D1 and the directory its Wrangler configs live in. */
 interface LocalDb {
   readonly target: Target;
   readonly dir: string;
   readonly persist: string;
 }
 
-/** A Wrangler config naming the database under a local id, its migrations in `migrationsDir`. */
 function configFor(db: LocalDb, migrationsDir: string): string {
   const path = join(db.dir, `wrangler-${migrationsDir.replaceAll(/[^a-z0-9]+/gi, "-")}.toml`);
   writeFileSync(
@@ -202,15 +154,12 @@ function wranglerRun(args: readonly string[]): {
     cwd: CIRE_API,
     stdio: ["ignore", "pipe", "pipe"],
     encoding: "utf8",
-    // Wrangler prints a table row per migration and per statement: cire's
-    // archive alone passes spawnSync's default 1 MiB.
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, CI: "true", WRANGLER_SEND_METRICS: "false" },
   });
   return { exitCode: result.status ?? 1, output: `${result.stdout}${result.stderr}` };
 }
 
-/** Wrangler applies `migrationsDir` to the database, as `wrangler d1 migrations apply` did on production. */
 const wranglerApply = (db: LocalDb, migrationsDir: string) =>
   wranglerRun([
     "d1",
@@ -224,7 +173,6 @@ const wranglerApply = (db: LocalDb, migrationsDir: string) =>
     configFor(db, migrationsDir),
   ]);
 
-/** Each database's history, built once by Wrangler; every case works on a copy. */
 const histories = new Map<string, LocalDb>();
 
 function history(target: Target): LocalDb {
@@ -244,7 +192,6 @@ function history(target: Target): LocalDb {
   return db;
 }
 
-/** A copy of `target`'s history, for a case to change. */
 function copyOfHistory(target: Target, label: string): LocalDb {
   const dir = join(root, `${target.name}-${label}`);
   mkdirSync(dir, { recursive: true });
@@ -252,7 +199,6 @@ function copyOfHistory(target: Target, label: string): LocalDb {
   return { target, dir, persist: join(dir, "persist") };
 }
 
-/** The database through Wrangler's own local D1. */
 const open = (db: LocalDb) =>
   wrangler.getPlatformProxy({
     configPath: configFor(db, db.target.history[0]!),
@@ -264,7 +210,6 @@ const rows = async (DB: LocalD1, sql: string) => (await DB.prepare(sql).all()).r
 const names = async (DB: LocalD1, table: string) =>
   (await rows(DB, `SELECT name FROM "${table}" ORDER BY id`)).map((row) => String(row.name));
 
-/** The schema and each table's row count: what a migration run twice, or a lost write, would change. */
 async function snapshot(DB: LocalD1) {
   const objects = await rows(
     DB,
@@ -278,7 +223,6 @@ async function snapshot(DB: LocalD1) {
   return { objects, counts };
 }
 
-/** The snapshot without Alchemy's ledger and the freeze, which are all a clean move may add. */
 const withoutAlchemy = (taken: Awaited<ReturnType<typeof snapshot>>) => ({
   objects: taken.objects.filter(
     (object) => object.name !== "__alchemy_migrations" && object.name !== "d1_migrations_frozen",
@@ -288,17 +232,8 @@ const withoutAlchemy = (taken: Awaited<ReturnType<typeof snapshot>>) => ({
   ),
 });
 
-/** What the scripted API does with one `/query`: run it, run it and lose the reply, fail before it runs, or refuse it. */
 type QueryAction = "run" | "lose-reply" | "fail-before" | "refuse";
 
-/**
- * A scripted Cloudflare API over one local D1. `/query` runs the request's SQL
- * as one batch (Wrangler's split, then the binding's `batch`, which commits or
- * rolls back as one, as Cloudflare documents a failed migration rolling back)
- * and answers as Cloudflare does; a SQL error answers 400 with code 7500.
- * `sent` records every SQL text the provider asked it to run; `hook` decides
- * what happens to each.
- */
 function cloudflare(DB: LocalD1, target: Target, hook: (sql: string) => QueryAction = () => "run") {
   const sent: string[] = [];
   const answer = (body: unknown, status: number) => Response.json(body, { status });
@@ -366,10 +301,8 @@ function cloudflare(DB: LocalD1, target: Target, hook: (sql: string) => QueryAct
   return { fetch: fetch as typeof globalThis.fetch, sent };
 }
 
-/** The D1 provider's attributes, as state holds them. */
 type Attributes = D1.Database["Attributes"];
 
-/** Runs `use` with the installed Alchemy D1 provider, reaching Cloudflare through `fetch`. */
 function withProvider<A>(
   fetch: typeof globalThis.fetch,
   use: (provider: Provider.ProviderService<D1.Database>) => Effect.Effect<A, unknown, unknown>,
@@ -414,11 +347,9 @@ const failure = (exit: Exit.Exit<unknown, unknown>): string => {
   return error instanceof Error ? `${error.name}: ${error.message}` : JSON.stringify(error);
 };
 
-/** The production directory the stack flattens for `target`, under `dir`. */
 const flattened = (target: Target, dir: string, sources: MigrationSources = target.sources) =>
   flattenMigrations({ ...sources, target: join(dir, "migrations") }, target.stack);
 
-/** The props the production stack declares now, its migrations in `migrations`. */
 const productionProps = (target: Target, migrations: string) =>
   retainedD1Props({
     name: target.name,
@@ -430,10 +361,6 @@ const productionProps = (target: Target, migrations: string) =>
     importFiles: [],
   });
 
-/**
- * The state the adoption left: the provider's own `read` of the database by
- * name, given the props #2238 declared it with, which named no migrations.
- */
 async function adoptedState(fetch: typeof globalThis.fetch, target: Target): Promise<Attributes> {
   const adopted = {
     name: target.name,
@@ -453,7 +380,6 @@ const diffOf = async (fetch: typeof globalThis.fetch, news: object, output: Attr
     ),
   );
 
-/** One run of the stack job's migrate step: the provider's reconcile, which `--force` runs every release. */
 const reconcile = (fetch: typeof globalThis.fetch, news: object, output: Attributes) =>
   withProvider(
     fetch,
@@ -465,11 +391,9 @@ const reconcile = (fetch: typeof globalThis.fetch, news: object, output: Attribu
       >,
   );
 
-/** The SQL texts that write: every one sent but a read. */
 const writes = (sent: readonly string[]) =>
   sent.filter((sql) => !/^\s*(?:PRAGMA table_info|SELECT )/.test(sql));
 
-/** The live read's counts over the database, and what the plan guard makes of them, the release building it or not. */
 async function counted(DB: LocalD1, target: Target, building = false) {
   const ledger = await readLedger(
     async (sql) => (await DB.prepare(sql).all()).results as LedgerRow[],
@@ -478,7 +402,6 @@ async function counted(DB: LocalD1, target: Target, building = false) {
   return { ledger, judged: judgeLedger(target.name, ledger, building) };
 }
 
-/** A database converted by the migrate step, ready for what comes after. */
 async function converted(label: string, target: Target = ZAP) {
   const db = copyOfHistory(target, label);
   const local = await open(db);
@@ -524,7 +447,6 @@ describe.skipIf(!TIER)(
         const { DB } = local.env;
         let wranglerLedger: string[] = [];
         try {
-          // Rows no migration owns, which nothing may touch.
           await DB.prepare(
             "CREATE TABLE conversion_sentinel (id INTEGER PRIMARY KEY, note TEXT NOT NULL)",
           ).run();
@@ -533,7 +455,6 @@ describe.skipIf(!TIER)(
           record(target, "wranglerRows", wranglerLedger.length);
           const before = await snapshot(DB);
 
-          // The release check on the ledger Wrangler left: nothing refused, the freeze to apply.
           const pre = await counted(DB, target);
           record(target, "countsBeforeTheMove", pre.ledger);
           expect(pre.ledger).toEqual({
@@ -561,14 +482,12 @@ describe.skipIf(!TIER)(
           const adopted = await adoptedState(api.fetch, target);
           expect(adopted.migrationsTable).toBeUndefined();
           expect(adopted.migrationsHashes).toEqual({});
-          // The plan: the adopted database, now with migrations, is an update.
           expect(await diffOf(api.fetch, news, adopted)).toEqual({ action: "update" });
 
           api.sent.length = 0;
           const moved = value(await reconcile(api.fetch, news, adopted));
           const sent = writes(api.sent);
           record(target, "writesOfTheMove", stable(sent));
-          // Two writes: the ledger's conversion, and the freeze. No migration Wrangler applied.
           expect(sent).toHaveLength(2);
           const [conversion = "", freeze] = sent;
           expect(conversion).toMatch(/^CREATE TABLE IF NOT EXISTS "__alchemy_migrations" \(/);
@@ -580,7 +499,6 @@ describe.skipIf(!TIER)(
           );
           expect(moved.migrationsTable).toBe("__alchemy_migrations");
 
-          // No row moved, no object changed, Wrangler's ledger is as it was.
           const after = await snapshot(DB);
           expect(withoutAlchemy(after)).toEqual(before);
           expect(await names(DB, "__alchemy_migrations")).toEqual([
@@ -604,7 +522,6 @@ describe.skipIf(!TIER)(
           } satisfies Partial<LedgerCounts>);
           expect(post.judged.refusals).toEqual([]);
 
-          // A new migration: an update in the plan, applied once, then nothing.
           writeFileSync(join(migrations, PROBE), PROBE_SQL);
           expect(await diffOf(api.fetch, news, moved)).toEqual({ action: "update" });
           api.sent.length = 0;
@@ -625,9 +542,6 @@ describe.skipIf(!TIER)(
           await local.dispose();
         }
 
-        // Wrangler from an older checkout, whose directory holds a file the
-        // frozen ledger lacks, applies nothing: its ledger INSERT fails and the
-        // whole migration rolls back.
         const stale = join(db.dir, "older-checkout");
         mkdirSync(stale);
         for (const file of migrationFiles({ source: target.history.at(-1)! })) {
@@ -699,8 +613,6 @@ describe.skipIf(!TIER)(
         expect(judged.refusals.join("\n")).toContain(
           "1 migration file of cire-db is missing from its ledger",
         );
-        // What the guard stops: Alchemy would run the placeholder, which fails
-        // before its ledger row is written, and never the archived SQL.
         const before = withoutAlchemy(await snapshot(DB));
         const migrations = flattened(CIRE, join(db.dir, "stack"));
         const api = cloudflare(DB, CIRE);
@@ -736,7 +648,6 @@ describe.skipIf(!TIER)(
         expect(withoutAlchemy(await snapshot(DB))).toEqual(before);
         const { ledger, judged } = await counted(DB, ZAP);
         record(ZAP, "countsAfterAnUnreadLedger", ledger);
-        // Every migration of zap's chain was applied by Wrangler.
         const zapChain = readdirSync(ZAP.history[0]!).filter((file) =>
           file.endsWith(".sql"),
         ).length;
@@ -846,7 +757,6 @@ describe.skipIf(!TIER)(
     test("C9 zap-db-prod: a migration file changed after it applied is refused by the release check, and Alchemy refuses it before it writes anything", async () => {
       const moved = await converted("rewritten-file");
       try {
-        // A squash or a rewrite: the bytes of a file Alchemy recorded change.
         const [first] = migrationFiles({ source: moved.migrations });
         writeFileSync(join(moved.migrations, first!.name), `${first!.sql}-- rewritten\n`);
         const ledger = await readLedger(
@@ -877,7 +787,6 @@ describe.skipIf(!TIER)(
         const ledgerSql = () => counted(DB, ZAP);
         expect((await ledgerSql()).judged.refusals).toEqual([]);
 
-        // A d1_migrations repair drops the trigger; no release puts it back.
         await DB.prepare('DROP TRIGGER "d1_migrations_frozen"').run();
         const thawed = await ledgerSql();
         record(ZAP, "countsWithTheTriggerDropped", thawed.ledger);
@@ -885,15 +794,12 @@ describe.skipIf(!TIER)(
         expect(thawed.judged.refusals.join("\n")).toContain(
           "zap-db-prod's d1_migrations_frozen trigger is gone",
         );
-        // The forced migrate step sends nothing: Alchemy's ledger records the freeze.
         const api = cloudflare(DB, ZAP);
         value(await reconcile(api.fetch, moved.news, moved.state));
         expect(writes(api.sent)).toEqual([]);
-        // §4.2's recovery: the freeze file's own statement.
         await DB.prepare(FREEZE_MIGRATION.sql).run();
         expect((await ledgerSql()).judged.refusals).toEqual([]);
 
-        // Alchemy's ledger dropped: Wrangler's, frozen at the move, is all that is left.
         await DB.prepare('DROP TABLE "__alchemy_migrations"').run();
         const dropped = await ledgerSql();
         record(ZAP, "countsWithAlchemysLedgerDropped", dropped.ledger);
@@ -944,19 +850,11 @@ describe.skipIf(!TIER)(
   },
 );
 
-/**
- * billing-db-prod: a database the owner made empty, which the first release
- * that declares it adopts. It never had Wrangler's ledger, so the migrate step
- * builds it from every migration, and the plan guard passes it only because it
- * holds no ledger row and no schema object of its own, and only while the
- * release builds it: adopts it, or adopts the billing Worker that binds it.
- */
 describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts", () => {
   const BILLING: Target = {
     name: "billing-db-prod",
     stack: join(REPO, "musubi", "infra"),
     sources: BILLING_DB_MIGRATIONS,
-    // Never applied: the config names a directory, and nothing migrates from it.
     history: [join(REPO, "musubi/billing-api/migrations")],
     readReplication: "disabled",
   };
@@ -970,7 +868,6 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
       const { DB } = local.env;
       const files = migrationFiles(BILLING.sources, BILLING.stack);
 
-      // The release check on the database as the owner made it.
       const pre = await counted(DB, BILLING, true);
       record(BILLING, "countsBeforeTheBuild", pre.ledger);
       expect(pre.ledger).toMatchObject({
@@ -985,7 +882,6 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
       expect(pre.judged.notices).toContain(
         `billing-db-prod is empty: no migration ledger and no schema object of its own, so the migrate step builds it from its ${files.length === 1 ? "1 migration" : `${files.length} migrations`}`,
       );
-      // The same database on a release that does not adopt it: refused.
       const kept = await counted(DB, BILLING);
       expect(kept.judged.refusals.join("\n")).toContain("billing-db-prod has no migration ledger");
 
@@ -998,7 +894,6 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
       const built = value(await reconcile(api.fetch, news, adopted));
       const sent = writes(api.sent);
       record(BILLING, "writesOfTheBuild", sent);
-      // The ledger's table, then each migration with its ledger row, one query apiece.
       expect(sent).toHaveLength(1 + files.length);
       expect(sent[0]).toMatch(/^CREATE TABLE IF NOT EXISTS "__alchemy_migrations" \(/);
       for (const [at, file] of files.entries()) {
@@ -1020,7 +915,6 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
       } satisfies Partial<LedgerCounts>);
       expect(post.judged.refusals).toEqual([]);
 
-      // The next release's migrate step writes nothing.
       api.sent.length = 0;
       value(await reconcile(api.fetch, news, built));
       expect(writes(api.sent)).toEqual([]);
@@ -1029,7 +923,6 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
     }
   });
 
-  /** A fresh local billing-db-prod under `label`, and its binding. */
   async function fresh(label: string) {
     const dir = join(root, `billing-db-prod-${label}`);
     mkdirSync(join(dir, "persist"), { recursive: true });
@@ -1042,8 +935,6 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
     try {
       const files = migrationFiles(BILLING.sources, BILLING.stack);
       const news = productionProps(BILLING, flattened(BILLING, join(dir, "stack")));
-      // The ledger's table lands in a query of its own; each migration's query,
-      // which carries its ledger row, is refused.
       const failing = cloudflare(DB, BILLING, (sql) =>
         sql.includes("datetime('now')") ? "refuse" : "run",
       );
@@ -1086,11 +977,8 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
   test("B3: a table and an index of its own are both counted and refused, built by the release or not; no table of its own can take a `_cf_` name; once the table is dropped the database counts none", async () => {
     const { local, DB } = await fresh("own-objects");
     try {
-      // `scfg` is what `LIKE '_cf_%'` would pass over.
       await DB.prepare("CREATE TABLE scfg (id INTEGER PRIMARY KEY, note TEXT)").run();
       await DB.prepare("CREATE INDEX scfg_note ON scfg (note)").run();
-      // D1 keeps the `_cf_` prefix to itself, so the count's skip of it hides
-      // no table of the database's own.
       await expect(DB.prepare("CREATE TABLE _cf_probe (id INTEGER)").run()).rejects.toThrow(
         /not authorized/i,
       );
@@ -1111,14 +999,6 @@ describe.skipIf(!TIER)("billing-db-prod: the empty database the release adopts",
   });
 });
 
-/**
- * The live directories the squash cases run over: the repository's own, and
- * the same with one migration after everything in it. The squash cases are
- * about the release that shipped the squash, whose live directory held the
- * baseline alone; every migration added after it belongs to a later release,
- * which S7 and S8 apply on top. Running both directories keeps every case true
- * whatever migrations a later branch adds after the baseline.
- */
 const SQUASH_LIVE_DIRECTORIES: readonly (readonly [
   key: string,
   label: string,
@@ -1143,28 +1023,16 @@ const SQUASH_LIVE_DIRECTORIES: readonly (readonly [
   ],
 ];
 
-/**
- * The squash that moved cire's live chain into
- * `cire/db/migrations-archive/long-lived/` and left a new baseline in
- * `cire/db/migrations/`. Dev and production must take the release that ships
- * it with no write, whatever their ledger holds of the chain; a new database
- * must build the whole schema from the baseline in one migration; and all of
- * them must end with one schema. Then each release after it applies its own
- * migrations once, and nothing else.
- */
 for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
   describe.skipIf(!TIER)(`cire-db: the squash, over ${over}`, () => {
     const LONG_LIVED = join(REPO, "cire/db/migrations-archive/long-lived");
     const ARCHIVE = join(REPO, "cire/db/migrations-archive");
     const DEV_SEED = join(REPO, "cire/db/seed/dev-seed.sql");
 
-    /** Built once per directory, on first use: `root` exists only once the suite starts. */
     let made: { live: string; atTheSquash: string } | undefined;
     const dirs = () => {
       if (made !== undefined) return made;
       const live = make();
-      // The live directory as the squash release shipped it: its baseline,
-      // which sorts first, and nothing after it.
       const atTheSquash = join(root, `${key.replace(/\W/g, "-")}-at-the-squash`);
       mkdirSync(atTheSquash, { recursive: true });
       const [baseline] = migrationFiles({ source: live });
@@ -1172,23 +1040,18 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       made = { live, atTheSquash };
       return made;
     };
-    /** Every migration the live directory holds after its baseline: the releases after the squash. */
     const later = () => migrationFiles({ source: dirs().live }).slice(1);
 
-    /** What production was handed before the squash: its live directory was the long-lived chain. */
     const PRE_SQUASH_PRODUCTION: MigrationSources = {
       source: "../db/migrations-archive/long-lived",
       archive: "../db/migrations-archive",
       freeze: true,
     };
-    /** What dev was handed before the squash: the long-lived chain, then its live directory. */
     const PRE_SQUASH_DEV: MigrationSources = { source: "../db/migrations-archive/long-lived" };
 
-    /** Production's database at the squash release, handed its live directory as `source`. */
     const production = (source: string): Target => ({
       ...CIRE,
       sources: { ...CIRE_DB_PRODUCTION_MIGRATIONS, source },
-      // Wrangler skips the baseline by name: the long-lived chain recorded it.
       history: [ARCHIVE, LONG_LIVED, dirs().atTheSquash],
     });
     const dev = (source: string): Target => ({
@@ -1208,10 +1071,8 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
     const SQUASH = () => dirs().atTheSquash;
     const LATER = () => dirs().live;
 
-    /** The artifact's label for this directory's run. */
     const at = (name: string) => `${key}:${name}`;
 
-    /** A timestamped migration's creation time, as Alchemy records it: its name's UTC stamp. */
     const stampMillis = (name: string): number => {
       const [, year, month, day, hour, minute, second] =
         /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})_/.exec(name) ?? [];
@@ -1226,7 +1087,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       );
     };
 
-    /** The one query Alchemy sends for one migration: its statements, then its ledger row. */
     const appliedAs = (
       file: { readonly name: string; readonly sql: string },
       hashes: Record<string, string>,
@@ -1240,7 +1100,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         `INSERT INTO "__alchemy_migrations" (hash, created_at, name, applied_at) VALUES ('${hashes[file.name]}', ${stampMillis(file.name)}, '${file.name}', datetime('now'));`,
       ].join("\n");
 
-    /** Dev's and an investigation stage's props, their migrations in `migrations`; no seed, which the squash leaves alone. */
     const devProps = (target: Target, migrations: string) =>
       retainedD1Props({
         name: target.name,
@@ -1252,7 +1111,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         importFiles: [],
       });
 
-    /** Every row of every table, the ledgers included: what a write of any kind would change. */
     async function dump(DB: LocalD1) {
       const tables = await rows(
         DB,
@@ -1268,7 +1126,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       return out;
     }
 
-    /** The schema, without the ledgers, the freeze and the conversion sentinel, which no migration owns. */
     async function schemaOf(DB: LocalD1) {
       return rows(
         DB,
@@ -1276,14 +1133,12 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       );
     }
 
-    /** An empty local D1 for `target`. */
     function emptyDb(target: Target, label: string): LocalDb {
       const dir = join(root, `${key.replace(/\W/g, "-")}-${target.name}-${label}`);
       mkdirSync(join(dir, "persist"), { recursive: true });
       return { target, dir, persist: join(dir, "persist") };
     }
 
-    /** An empty D1 that Alchemy migrates from `sources`, as dev's or a new stage's first deploy does. */
     async function builtByAlchemy(target: Target, label: string, sources: MigrationSources) {
       const db = emptyDb(target, label);
       const local = await open(db);
@@ -1300,7 +1155,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       return { db, local, DB, api, state };
     }
 
-    /** Production's history, converted by the releases before the squash from `sources`. */
     async function productionBeforeTheSquash(
       target: Target,
       label: string,
@@ -1332,9 +1186,7 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         const before = await dump(DB);
         const after = flattened(target, join(db.dir, "after"));
         const news = productionProps(target, after);
-        // The plan: nothing about the database changes.
         expect(await diffOf(api.fetch, news, state)).toBeUndefined();
-        // The forced migrate step every release runs.
         api.sent.length = 0;
         value(await reconcile(api.fetch, news, state));
         record(CIRE, at("squashReleaseWrites"), stable(writes(api.sent)));
@@ -1359,7 +1211,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
     test("S2 production: a ledger one migration behind takes the squash release with that migration's write alone, then nothing", async () => {
       const chain = migrationFiles({ source: LONG_LIVED });
       const last = chain.at(-1)!;
-      // Production as it was before that migration shipped.
       const behind = join(root, `${key.replace(/\W/g, "-")}-long-lived-behind`);
       mkdirSync(behind, { recursive: true });
       for (const file of chain.slice(0, -1)) copyFileSync(file.path!, join(behind, file.name));
@@ -1390,8 +1241,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
           at("squashReleaseWritesOneBehind"),
           stable(sent).map((sql) => sql.slice(-200)),
         );
-        // The file's statements as Alchemy sends one migration (split on its
-        // breakpoints, each ended by `;`), then its ledger row: one query.
         expect(sent).toEqual([appliedAs(last, migrated.migrationsHashes)]);
         api.sent.length = 0;
         value(await reconcile(api.fetch, news, migrated));
@@ -1431,7 +1280,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
           ledgerTable: sent[0]?.split("\n")[0],
           objectsCreated: created.length,
         });
-        // The ledger's table, then the baseline and its ledger row as one query.
         expect(sent).toHaveLength(2);
         expect(sent[0]).toMatch(/^CREATE TABLE IF NOT EXISTS "__alchemy_migrations" \(/);
         expect(sent[1]).toContain(`'0001_initial.sql', datetime('now'));`);
@@ -1456,7 +1304,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         const schema = await schemaOf(atFresh.DB);
         record(target, at("schemaObjects"), schema.length);
         expect(await schemaOf(atDev.DB)).toEqual(schema);
-        // Production's database holds the conversion sentinel only when C1 made it; this copy has none.
         expect(await schemaOf(atProduction.DB)).toEqual(schema);
 
         const seed = wrangler.unstable_splitSqlQuery(readFileSync(DEV_SEED, "utf8"));
@@ -1513,7 +1360,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
         PRE_SQUASH_PRODUCTION,
       );
       try {
-        // The squash release first, as production took it.
         const squashed = value(
           await reconcile(
             api.fetch,
@@ -1554,7 +1400,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
       const target = fresh(LATER());
       const atFresh = await builtByAlchemy(target, "after-the-squash", target.sources);
       try {
-        // Production and dev take the later release on top of the squash.
         const productionTarget = production(LATER());
         value(
           await reconcile(
@@ -1576,7 +1421,6 @@ for (const [key, over, make] of SQUASH_LIVE_DIRECTORIES) {
           ),
         );
         expect(writes(atDev.api.sent)).toHaveLength(later().length);
-        // A new database: the ledger's table, the baseline, then each later migration.
         const built = writes(atFresh.api.sent);
         expect(built).toHaveLength(2 + later().length);
         later().forEach((file, i) =>

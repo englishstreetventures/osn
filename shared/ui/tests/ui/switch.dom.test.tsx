@@ -1,17 +1,8 @@
-// @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Switch } from "../../src/ui/switch";
-
-/**
- * The switch is controlled: it shows `checked` and asks for a change through
- * `onChange`. What this tier can check is the wiring — the role, the state a
- * screen reader hears, which gestures ask for a change and which states refuse
- * one. Whether the thumb actually moves is paint, and lives in
- * `switch.browser.test.tsx`.
- */
 
 afterEach(() => cleanup());
 

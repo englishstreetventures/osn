@@ -12,8 +12,6 @@ export const READS_REPO = ["tests/no-raw-rows-affected.test.ts"];
 export default defineConfig({
   test: {
     environment: "node",
-    // `include` lives in each project: vitest joins a root `include` onto every
-    // project's, which would put the whole suite in `repo` as well.
     projects: [
       {
         extends: true,

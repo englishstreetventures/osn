@@ -1,15 +1,3 @@
-/**
- * Security-event email templates.
- *
- * These never include secret material (codes, tokens). The audit row in
- * `security_events` is the signal; the email is the confirmation. Framing
- * mirrors the OTP email-change template ("somebody did this on your
- * account") so a misdirected message is clearly junk.
- *
- * Each names the identity instance the account lives on (`instanceName`),
- * which the sender passes in: this package names no product of its own.
- */
-
 import type { RenderedEmail } from "./index";
 
 /** Data every security notice takes: the identity instance, e.g. "Musubi". */
@@ -116,12 +104,6 @@ export interface EmailChangedData extends InstanceNameData {
   readonly newEmail: string;
 }
 
-/**
- * The first character of the local part, then `•••`, then the domain:
- * `a•••@example.com`. Control and format characters go first (`EmailSchema`
- * admits them), so a bidi override or a zero-width character cannot reorder or
- * hide what the recipient reads.
- */
 const maskEmail = (address: string): string => {
   const clean = address.replace(/[\p{Cc}\p{Cf}]/gu, "");
   const at = clean.lastIndexOf("@");

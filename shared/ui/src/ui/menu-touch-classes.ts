@@ -1,14 +1,4 @@
 /**
- * The rows of a menu drawn without Kobalte, at a guest's touch size, as class
- * strings with nothing imported.
- *
- * A file of its own, apart from `menu-classes.ts`: the guest site draws this
- * menu and no Kobalte one, so its stylesheet scans this file and leaves the
- * Kobalte menu's classes out (`@source not` in `cire/invites`' global
- * stylesheet).
- */
-
-/**
  * The guest site's menu of links (`cire/invites` `LinkMenu`), which draws its
  * own menu in the top layer rather than load Kobalte's.
  *

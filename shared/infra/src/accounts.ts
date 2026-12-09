@@ -15,16 +15,11 @@ export interface TierAccount {
 }
 
 export const TIER_ACCOUNTS = {
-  // A separate account from production. Its credentials take names of their
-  // own: production's account-id name, read in the dev Environment, falls
-  // back to the repository's CLOUDFLARE_ACCOUNT_ID, the production account.
   dev: {
     environment: "dev",
     accountIdSecret: "CLOUDFLARE_DEV_ACCOUNT_ID",
     apiTokenSecret: "CLOUDFLARE_DEV_ACCOUNT_API_TOKEN",
   },
-  // The account production has always run in, under the names the
-  // production release jobs read.
   production: {
     environment: "production",
     accountIdSecret: "CLOUDFLARE_ACCOUNT_ID",

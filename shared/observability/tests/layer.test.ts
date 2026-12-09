@@ -10,23 +10,7 @@ import { makeLoggerLayer, PrettyLoggerLive } from "../src/logger/layer";
 import { makeTracingLayer, otlpExporterUrl } from "../src/tracing/layer";
 import { NoopTracingLive } from "../src/tracing/noop";
 
-/**
- * Layer tests. These don't spin up a real OTel collector — the goal is to
- * prove the redacting logger actually scrubs annotations end-to-end (not just
- * the pure `redact()` function, which is tested separately), that each tier
- * gets the output format it needs, and that tracing is a true no-op without
- * an endpoint.
- */
 describe("makeLoggerLayer", () => {
-  // The real end-to-end redaction test. The case this replaced was named for
-  // this behaviour but did not check it: it built `makeLoggerLayer` into an
-  // unused `_loggerLayer`, provided a RAW capture logger with no redaction in
-  // the chain, and then asserted the annotation came through unredacted. So
-  // redaction was covered by `redact.test.ts` at the pure-function level and by
-  // nothing at all at the layer level — which is how the per-value bug below
-  // survived.
-  //
-  // This runs the actual layer and reads what reached stdout.
   it("end-to-end: secret annotations are redacted in the emitted entry", async () => {
     const written: string[] = [];
     const original = globalThis.console.log;
@@ -54,15 +38,9 @@ describe("makeLoggerLayer", () => {
       annotations: Record<string, unknown>;
     };
 
-    // `accessToken` and `email` are both on the deny-list in redact.ts.
-    // Under v3 neither was redacted here: the redacting logger mapped over
-    // each annotation VALUE, and `redact` matches an object's KEYS, so a bare
-    // string reached it with no key attached and passed straight through.
     expect(entry.annotations.accessToken).toBe("[REDACTED]");
     expect(entry.annotations.email).toBe("[REDACTED]");
 
-    // Not on the deny-list — proves this is the deny-list at work and not a
-    // blanket scrub of every annotation.
     expect(entry.annotations.profileId).toBe("u_123");
 
     expect(entry.message).toBe("login attempt");
@@ -70,11 +48,6 @@ describe("makeLoggerLayer", () => {
 });
 
 describe("makeLoggerLayer output format", () => {
-  // Runs one `Effect.logInfo` through the real layer for a tier and returns
-  // whatever reached stdout. Both loggers write via console.log, so the shape
-  // of that string is the only observable difference between them — and an
-  // empty string means the tier emitted nothing at all, which is the failure
-  // these tests exist to catch.
   const emit = async (env: DeploymentEnvironment): Promise<string> => {
     const written: string[] = [];
     const original = globalThis.console.log;
@@ -93,17 +66,6 @@ describe("makeLoggerLayer output format", () => {
   };
 
   it("writes machine-readable JSON on every deployed tier", async () => {
-    // `dev` belongs in this list. It reads like a developer tier but it is
-    // deployed, and its logs land in Workers Logs beside production's — where
-    // pretty output is multi-line ANSI, costs several ingested events per
-    // entry, and cannot be queried by field. It used to get prettyLogger.
-    //
-    // The emptiness assertion is the load-bearing one. `Logger.jsonLogger` is
-    // `Logger<unknown, string>` — it formats and returns, it does not write —
-    // and TypeScript accepts it where a `Logger<unknown, void>` is wanted, so
-    // for as long as the deployed tiers used it bare they emitted *nothing*
-    // and nothing complained. Only `local` (prettyLogger, which writes for
-    // itself) ever produced output, which is exactly why no one noticed.
     for (const env of ["dev", "staging", "production"] as const) {
       const line = await emit(env);
       expect(line, `${env} emitted no log line at all`).not.toBe("");
@@ -119,8 +81,6 @@ describe("makeLoggerLayer output format", () => {
   });
 
   it("hands the console an object, through its level's method, on workerd", async () => {
-    // Workers Logs indexes the keys of a logged object and stores a logged
-    // string as one opaque message, so a deployed Worker must log the object.
     vi.stubGlobal("navigator", { userAgent: "Cloudflare-Workers" });
     const calls: { readonly method: string; readonly args: readonly unknown[] }[] = [];
     const c = globalThis.console;
@@ -158,19 +118,7 @@ describe("makeLoggerLayer output format", () => {
   });
 });
 
-/**
- * The pretty logger is redactable, and these tests are the proof.
- *
- * `Logger.consolePretty()` writes and returns `void`, so there is no output to
- * map over — but v4 exposes both of its inputs: `options.message`, and the
- * annotations it reads for itself as
- * `options.fiber.getRef(References.CurrentLogAnnotations)`. `redactInput`
- * shadows those two and delegates to an untouched pretty logger, which is why
- * colour, spans and date formatting survive the scrub.
- */
 describe("a logged cause", () => {
-  // A failure that is not an `Error` renders as its whole object in the
-  // cause text, so the cause must be scrubbed before any sink renders it.
   const failure = { _tag: "LookupFailed", email: "alice@example.com", reason: "no row" };
   const logWithCause = (layer: typeof PrettyLoggerLive) =>
     Effect.runPromise(
@@ -249,13 +197,10 @@ describe("a logged cause", () => {
 });
 
 describe("PrettyLoggerLive", () => {
-  /** Capture everything the pretty logger writes for one `Effect.log*` call. */
   const capture = async (run: () => Promise<unknown>): Promise<string> => {
     const lines: string[] = [];
     const { log, error, group, groupEnd } = globalThis.console;
     const sink = (...args: unknown[]) => {
-      // An `Error` argument is kept identifiable, since preserving it as a real
-      // Error (rather than a `{ name, message }` record) is the point.
       lines.push(
         args
           .map((a) =>
@@ -292,7 +237,6 @@ describe("PrettyLoggerLive", () => {
 
     expect(out).not.toContain("eyJ-secret");
     expect(out).toContain("[REDACTED]");
-    // The deny-list at work, not a blanket scrub.
     expect(out).toContain("u_123");
     expect(out).toContain("login attempt");
   });
@@ -325,8 +269,6 @@ describe("PrettyLoggerLive", () => {
       ),
     );
 
-    // Still an Error when it reaches the console — a `{ name, message }` record
-    // would have no frames, and local stack traces are what this logger is for.
     expect(out).toContain("Error<Error:registration failed>");
     expect(out).not.toContain("eyJ-secret");
     expect(out).toContain("[REDACTED]");
@@ -334,11 +276,6 @@ describe("PrettyLoggerLive", () => {
   });
 
   it("turns a log line inside a span into a span event carrying the redacted message and annotations", async () => {
-    // `Logger.layer` REPLACES the whole set, so dropping the tracer logger from
-    // the list costs log-to-span correlation with no error and no failing
-    // type-check. The tracer logger copies a line's message and annotations
-    // onto the span, which the Bun OTLP path exports, so it must see them
-    // redacted like every other sink. Both layers that ship a logger are checked.
     const eventsFor = async (layer: typeof PrettyLoggerLive) => {
       const spans: Tracer.NativeSpan[] = [];
       const recording = Tracer.make({
@@ -375,11 +312,6 @@ describe("PrettyLoggerLive", () => {
   });
 
   it("still emits ANSI colour when stdout is a TTY", async () => {
-    // Colour was the cost the migration paid for redaction, on the belief that
-    // `consolePretty` had no seam to redact through. It has one, so there is no
-    // trade to make — but `consolePretty()` samples `process.stdout.isTTY` at
-    // CONSTRUCTION time, and layer.ts constructs it at module eval. Hence
-    // resetModules + a fresh import rather than a plain assertion.
     const stdout = process.stdout as { isTTY?: boolean };
     const prevIsTTY = stdout.isTTY;
     stdout.isTTY = true;
@@ -424,9 +356,6 @@ describe("makeTracingLayer", () => {
   it("is a true no-op (NoopTracingLive) when no OTLP endpoint is configured", () => {
     const config = loadConfig({ serviceName: "test", env: "dev" });
     expect(config.otlpEndpoint).toBeUndefined();
-    // An unset endpoint must NOT spin up the NodeSdk pointed at
-    // localhost:4318 — it must return the empty no-op layer so there are
-    // zero export attempts. Identity check pins exactly that.
     expect(makeTracingLayer(config)).toBe(NoopTracingLive);
   });
 
@@ -437,10 +366,8 @@ describe("makeTracingLayer", () => {
     process.env.OTEL_EXPORTER_OTLP_HEADERS = "authorization=Bearer test-token";
     try {
       const config = loadConfig({ serviceName: "test", env: "dev" });
-      // The endpoint + auth header are read straight from env.
       expect(config.otlpEndpoint).toBe("https://otlp.grafana.net/otlp");
       expect(config.otlpHeaders).toEqual({ authorization: "Bearer test-token" });
-      // With an endpoint set we get the real NodeSdk layer, not the no-op.
       const layer = makeTracingLayer(config);
       expect(layer).not.toBe(NoopTracingLive);
       expect(layer).toBeDefined();
@@ -454,10 +381,6 @@ describe("makeTracingLayer", () => {
 });
 
 describe("makeTracingLayer sampling", () => {
-  // A local collector that accepts every OTLP POST and records its path.
-  // Releasing the layer flushes the span processor and the metric reader; an
-  // endpoint that refused connections would make both retry up to the
-  // shutdown cap on every test.
   let server: Server;
   let endpoint: string;
   const posted: string[] = [];
@@ -485,9 +408,6 @@ describe("makeTracingLayer sampling", () => {
     posted.length = 0;
   });
 
-  // Runs one root span under the layer the Bun entry points install, releases
-  // the layer so everything sampled is exported, and returns the sampling
-  // decision the span carried.
   const rootSpanSampled = async (traceSampleRatio: number): Promise<boolean> => {
     const config: ObservabilityConfig = {
       ...loadConfig({ serviceName: "test", env: "dev" }),
@@ -513,8 +433,6 @@ describe("makeTracingLayer sampling", () => {
   });
 
   it("samples and exports every root trace at a ratio of 1", async () => {
-    // Also proves the ratio-0 result is the sampler's: Effect's no-op span
-    // reports `sampled: false` as well, and exports nothing.
     expect(await rootSpanSampled(1)).toBe(true);
     expect(posted).toContain("/v1/traces");
   });

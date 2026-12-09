@@ -1,16 +1,7 @@
-// @vitest-environment happy-dom
 import { cleanup, render } from "@solidjs/testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { Chip } from "../../src/ui/chip";
-
-/**
- * `Chip` gaining variants must not move the neutral chip the portals already
- * draw, so this reads its default class list by name, as `notice.test.tsx`
- * does. The other filled tones moved on purpose — to an 8% tint, so their words
- * clear 4.5:1 on cire's pale theme (owner, englishstreetventures/osn#1836) —
- * and `cire/host`'s `chip-contrast.browser.test.tsx` holds what they paint.
- */
 
 afterEach(cleanup);
 

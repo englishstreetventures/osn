@@ -1,18 +1,4 @@
 /**
- * Post-processing for the OpenAPI document `@elysiajs/openapi` renders.
- *
- * The plugin's output is not directly consumable by swift-openapi-generator:
- * some of it is invalid OpenAPI 3.1, and some of it is valid-but-lossy (fields
- * silently vanish from the generated client). Each fix below records the exact
- * failure it exists to prevent — every one of them was observed against a real
- * generator run, not anticipated.
- *
- * Shared by `pulse/api` and `osn/api`, which both boot their real app and fetch
- * its own `/openapi/json` rather than re-deriving the document by hand, so a
- * committed spec can never drift from what the app serves.
- */
-
-/**
  * One node of the OpenAPI document as it sits in memory: the JSON value space,
  * plus `undefined` for a key `JSON.stringify` will drop on the way out.
  *
@@ -39,10 +25,6 @@ export type Doc = { [key: string]: JsonNode };
 const isSchema = (value: unknown): value is Doc =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-// The leaves of the walk. Spelled out rather than asserted, so a value JSON
-// cannot represent (a function, a Symbol, a Date the plugin somehow left in)
-// stops the generator here instead of silently serialising to `null` or
-// vanishing from the committed spec.
 function asJsonScalar(value: unknown): string | number | boolean | null | undefined {
   if (value === null || value === undefined) return value;
   if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
@@ -54,9 +36,6 @@ function asJsonScalar(value: unknown): string | number | boolean | null | undefi
   );
 }
 
-// Recursively sorts object keys so re-running the generator on an unchanged
-// route tree produces byte-identical output — required for the CI freshness
-// check (`git diff --exit-code`) to be meaningful rather than flaky.
 export function sortKeys(value: unknown): JsonNode {
   if (Array.isArray(value)) {
     return value.map(sortKeys);
@@ -71,22 +50,6 @@ export function sortKeys(value: unknown): JsonNode {
   return asJsonScalar(value);
 }
 
-// `t.Void()` on a bodyless status (the 204s on DELETE /events/:id,
-// POST /events/:id/share and POST /events/:id/exposure) makes
-// @elysiajs/openapi emit `"content": { "type": "void" }`. A response's
-// `content` must be a map of media type to media-type object, so that shape is
-// invalid OpenAPI, and swift-openapi-generator rejects the entire document over
-// it:
-//
-//   error: Expected `type` value in .content for the status code '204'
-//   response of the DELETE endpoint under `/events/{id}` to be parsable as
-//   Mapping but it was not.
-//
-// The fix cannot live on the route: whenever a route declares `response:`, the
-// plugin discards `detail.responses` wholesale, so a 204 cannot be both
-// validated by Elysia and hand-documented. Keep `t.Void()` for its runtime
-// validation and drop the bogus `content` here — a bodyless response is
-// correctly spelled as a description with no `content` at all.
 export function stripVoidContent(doc: Doc): Doc {
   const paths = doc["paths"];
   if (paths === null || typeof paths !== "object") return doc;
@@ -101,8 +64,6 @@ export function stripVoidContent(doc: Doc): Doc {
         const holder = response as Doc;
         const content = holder["content"];
         if (content === null || typeof content !== "object") continue;
-        // A real `content` is keyed by media type, which always contains a
-        // slash. Anything else is the plugin leaking a schema into that slot.
         const keys = Object.keys(content as Doc);
         if (keys.length > 0 && keys.every((key) => !key.includes("/"))) {
           delete holder["content"];
@@ -113,16 +74,6 @@ export function stripVoidContent(doc: Doc): Doc {
   return doc;
 }
 
-// `t.Nullable(...)` makes the plugin emit both spellings of nullability at
-// once: a 3.1-correct one *and* OpenAPI 3.0's `nullable: true` keyword, which
-// does not exist in 3.1. The document declares 3.1, so the extra keyword is
-// invalid — swift-openapi-generator emits one validation warning per
-// occurrence (253 of them) before falling back to the correct spelling.
-//
-// The 3.1-correct spelling comes in two shapes and both have been seen from
-// this plugin: `anyOf: [X, { type: "null" }]`, and a type array
-// `type: ["string", "null"]`. Drop `nullable` where either one already carries
-// null, so nullability is never silently lost.
 export function stripRedundantNullable(node: unknown): void {
   if (Array.isArray(node)) {
     for (const child of node) stripRedundantNullable(child);
@@ -142,38 +93,6 @@ export function stripRedundantNullable(node: unknown): void {
   for (const child of Object.values(schema)) stripRedundantNullable(child);
 }
 
-// Even spelled correctly for 3.1, `anyOf: [X, { type: "null" }]` loses the
-// field outright. swift-openapi-generator (via OpenAPIKit) has no
-// representation for a `null` member of a union, warns
-//
-//   warning: Schema "null" is not supported, reason: "schema type", skipping
-//
-// and then omits the whole property from the generated Swift type. That is 254
-// occurrences in the Pulse document — roughly half of every event field,
-// `latitude` and `longitude` among them, silently absent from the client.
-//
-// The spelling it does understand is a type array: `type: ["number", "null"]`
-// generates `Swift.Double?` with no warning, even for a `required` property.
-// The two are equivalent in JSON Schema, so this rewrites one into the other.
-//
-// Three shapes occur, all handled here:
-//   { anyOf: [{ type: "string" }, { type: "null" }] }
-//     → { type: ["string", "null"] }
-//   { anyOf: [{ anyOf: [{ const: "a" }, { const: "b" }] }, { type: "null" }] }
-//   { anyOf: [{ const: "going" }, { const: "maybe" }, { type: "null" }] }
-//     → { type: ["string", "null"], enum: ["a", "b"] }
-//
-// The const unions collapse to an `enum` because that is the only spelling a
-// type array can carry, and it generates a far better type besides: a plain
-// Swift enum, where an `anyOf` of consts generates a struct of one optional
-// per member (`value1`, `value2`, …). Nothing regresses from that — every
-// const union in these documents sits inside a null union, so all of them are
-// being dropped today anyway; the unions the plugin already spells as `enum`
-// are untouched.
-//
-// Anything that doesn't match a handled shape is left exactly as it was and
-// reported, so a new route shape shows up as a warning here rather than as a
-// field that quietly vanishes from the client.
 export function collapseNullUnions(node: unknown, unhandled: string[], path = "#"): void {
   if (Array.isArray(node)) {
     for (const [index, child] of node.entries()) {
@@ -183,8 +102,6 @@ export function collapseNullUnions(node: unknown, unhandled: string[], path = "#
   }
   if (node === null || typeof node !== "object") return;
 
-  // Depth first: a nested union has to be collapsed before its parent can
-  // decide what it's looking at.
   for (const [key, child] of Object.entries(node as Doc)) {
     collapseNullUnions(child, unhandled, `${path}/${key}`);
   }
@@ -199,8 +116,6 @@ export function collapseNullUnions(node: unknown, unhandled: string[], path = "#
   if (!anyOf.some(isNullMember)) return;
 
   let members = anyOf.filter((member) => !isNullMember(member));
-  // `t.Union([t.Literal(…)])` inside `t.Nullable(…)` nests one union in the
-  // other; flatten it so both nesting depths reach the same branches below.
   const [only] = members;
   if (
     members.length === 1 &&
@@ -238,17 +153,6 @@ export function collapseNullUnions(node: unknown, unhandled: string[], path = "#
   unhandled.push(path);
 }
 
-// A route that names its response schema at the top level (`response: { 200:
-// "Event" }`) gets a correct `#/components/schemas/Event` pointer from the
-// plugin. A `t.Ref("Event")` *nested* inside a `t.Object` or `t.Array` does
-// not: TypeBox stores the bare name it was given, and the plugin emits it
-// verbatim as `{"$ref": "Event"}`. That is a valid JSON Schema `$ref` — it just
-// resolves to nothing here — and swift-openapi-generator fails on the document.
-//
-// Elysia resolves either spelling at runtime, so the two are equivalent to the
-// server and only the document needs correcting. Every name must match a
-// component; an unresolvable one is a typo'd `t.Ref` and should stop the build
-// rather than reach the generator.
 export function resolveBareRefs(doc: Doc): void {
   const components = doc["components"];
   const schemas =
@@ -281,11 +185,6 @@ export function resolveBareRefs(doc: Doc): void {
   walk(doc);
 }
 
-// The plugin stamps `"$id": "#/components/schemas/Event"` onto each component
-// it hoists. `$id` is a JSON Schema identifier, not an OpenAPI schema keyword,
-// and the value is a document pointer rather than the URI reference `$id` is
-// defined to hold. It carries no information the component's key doesn't
-// already give, so drop it.
 export function stripComponentIds(doc: Doc): void {
   const components = doc["components"];
   if (components === null || typeof components !== "object") return;
@@ -297,11 +196,6 @@ export function stripComponentIds(doc: Doc): void {
   }
 }
 
-// The plugin's own `exclude.paths` option is documented (and typed) as taking
-// `string | RegExp | (string | RegExp)[]`, but it matches with
-// `excludePaths.includes(route.path)` — a plain `Array.prototype.includes`, so
-// a RegExp entry can never match anything. Prefixes therefore have to be
-// dropped from the finished document instead of at route-collection time.
 export function excludePaths(doc: Doc, patterns: readonly (string | RegExp)[]): void {
   const paths = doc["paths"];
   if (paths === null || typeof paths !== "object") return;
@@ -331,8 +225,6 @@ export function normalizeOpenApiDocument(doc: Doc): NormalizedDocument {
   resolveBareRefs(doc);
   stripComponentIds(doc);
 
-  // Order matters: `stripRedundantNullable` looks for the `anyOf` that
-  // `collapseNullUnions` removes, so it has to run first.
   stripRedundantNullable(doc);
   const unhandledNullUnions: string[] = [];
   collapseNullUnions(doc, unhandledNullUnions);

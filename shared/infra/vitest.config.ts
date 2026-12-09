@@ -41,9 +41,6 @@ export const D1_TIER = ["tests/d1/ledger-conversion.test.ts"];
 export default defineConfig({
   test: {
     environment: "node",
-    // Loading Alchemy and the tests that spawn `bun` take about a second
-    // alone, and several times that under `bun run test`, which runs every
-    // workspace's tests at once.
     testTimeout: 30_000,
     projects: [
       {
@@ -56,7 +53,6 @@ export default defineConfig({
       },
       { extends: true, test: { name: "repo", include: READS_REPO } },
       { extends: true, test: { name: "alchemy", include: RUNS_ALCHEMY } },
-      // Each case builds a production-shaped D1 with Wrangler first.
       { extends: true, test: { name: "d1", include: D1_TIER, testTimeout: 300_000 } },
     ],
   },

@@ -1,4 +1,3 @@
-// @vitest-environment happy-dom
 import { cleanup, render } from "@solidjs/testing-library";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,28 +9,10 @@ import { Input } from "../src/ui/input";
 import { meterPct } from "../src/ui/meter";
 import { Table, Td } from "../src/ui/table";
 
-/**
- * The DOM contract of the primitives lifted out of cire's two portals that the
- * real-Chromium tier does not already check: the cell prop that must not leak
- * into a native attribute, the meter's guard against an unset maximum, the
- * label wiring a JSX label and a second field depend on, the checkbox's
- * reported state, and the card's padding default.
- *
- * The claims that need a layout engine or that a browser check already makes
- * stronger — tones, glyphs, live regions, table scroll and focus, the meter,
- * hint and error wiring, control sizing and resize — live in the
- * `*.browser.test.tsx` files beside this one.
- */
-
 afterEach(cleanup);
 
 describe("Table cells", () => {
   it("keeps the native `align` attribute out of the way of the prop", () => {
-    // `<td align>` is a deprecated native attribute typed
-    // `"left" | "center" | "right"`. Intersecting rather than omitting it
-    // narrows the prop to the one value both unions share, so `align="end"`
-    // becomes a type error with a baffling message. This is the runtime half:
-    // the value reaches the class list, not the attribute.
     const { getByRole } = render(() => (
       <Table label="Budget">
         <tbody>
@@ -47,7 +28,6 @@ describe("Table cells", () => {
 
 describe("meterPct", () => {
   it("reads a zero or missing maximum as empty, not as a division by zero", () => {
-    // A checklist with no items, a budget nobody has set yet.
     expect(meterPct(5, 0)).toBe(0);
     expect(meterPct(5, Number.NaN)).toBe(0);
   });
@@ -97,9 +77,6 @@ describe("Fieldset", () => {
 
 describe("Card", () => {
   it("adds no padding by default, so a composed card is not double-padded", () => {
-    // `CardHeader`, `CardContent` and `CardFooter` carry their own padding. A
-    // default on the Card would add to theirs, which is why `none` is the
-    // default rather than an oversight.
     const { container } = render(() => (
       <Card>
         <CardHeader>Head</CardHeader>

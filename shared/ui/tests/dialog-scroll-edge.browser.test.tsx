@@ -1,24 +1,3 @@
-/**
- * A `Dialog` whose body is taller than the panel, in real Chromium.
- *
- * The panel is capped at 85% of the window at every width and scrolls. Its
- * `DialogHeader` stays at the top of the panel while the body scrolls under
- * it, with no line under it; a 16px fade from the panel's surface to clear
- * comes in under it over the first 16px of scroll, on a scroll timeline the
- * panel names. Nothing is drawn under the header at rest, or in a dialog
- * whose body fits. The fade takes no pointer, and the panel's scroll padding
- * follows the header's height, so focus never parks a field or its ring
- * under the header or the fade. Under reduced motion the fade ramps the same
- * way, the owner's choice on #2391: it moves nothing, and its opacity follows
- * only the reader's scroll, never time. A browser that
- * cannot read a scroll timeline keeps the hairline and draws no fade, which
- * Chromium cannot be made to show, so the stylesheet's `@supports` rules are
- * read instead.
- *
- * Every number here is layout, computed style or hit testing, which a DOM shim
- * cannot see. The shots go under the gitignored `__screenshots__/`.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal, For } from "solid-js";
 import { describe, expect, it, vi } from "vitest";
@@ -33,9 +12,7 @@ import "./test-support/tailwind.css";
 
 const shot = (name: string) => `__screenshots__/dialog-scroll-edge.browser.test.tsx/${name}.png`;
 
-/** The fade's height, and the scroll over which it comes in. */
 const FADE = 16;
-/** What the panel's scroll padding allows above a control for its label and a focus mark (`DIALOG_SCROLL_PADDING`). */
 const LABEL = 24;
 
 interface Opened {
@@ -43,12 +20,6 @@ interface Opened {
   header: HTMLElement;
 }
 
-/**
- * A dialog with `fields` labelled fields in a 16px-padded body and a footer,
- * open and with its entry run finished. Only the entry and the scrim's runs are
- * finished: the fade's run follows the scroll, and finishing it would hold it
- * at full opacity.
- */
 async function open(options: {
   presentation?: "centred" | "sheet";
   fields: number;
@@ -85,11 +56,6 @@ async function open(options: {
   return { panel, header };
 }
 
-/**
- * How far the focus mark of `element` reaches above its box: its outline's
- * width and offset, or the widest spread among its box shadows, a ring and its
- * offset drawn as two.
- */
 function focusReach(element: Element): number {
   const style = getComputedStyle(element);
   const outline =
@@ -102,7 +68,6 @@ function focusReach(element: Element): number {
   return Math.max(outline, 0, ...spreads);
 }
 
-/** The fade's opacity, as the `::after` under the header computes it now. */
 const fade = (header: HTMLElement) => Number(getComputedStyle(header, "::after").opacity);
 
 async function scrollTo(panel: HTMLElement, top: number) {
@@ -112,7 +77,6 @@ async function scrollTo(panel: HTMLElement, top: number) {
 
 const end = (panel: HTMLElement) => panel.scrollHeight - panel.clientHeight;
 
-/** Where the header's top sits, from the inside of the panel's top edge. */
 function headerOffset({ panel, header }: Opened): number {
   const edge = panel.getBoundingClientRect().top + panel.clientTop;
   return header.getBoundingClientRect().top - edge;
@@ -148,8 +112,6 @@ describe("a sheet taller than 85% of a 390px phone", () => {
       await scrollTo(panel, top);
       expect(fade(header)).toBe(1);
     }
-    // Drawn, not only opaque: a 16px gradient band hung from the header's
-    // inner bottom edge, over the body, taking no pointer.
     const band = getComputedStyle(header, "::after");
     expect(band.position).toBe("absolute");
     expect(band.height).toBe(`${FADE}px`);
@@ -168,13 +130,10 @@ describe("a sheet taller than 85% of a 390px phone", () => {
     const { header } = await open({ presentation: "sheet", fields: 24 });
     expect(CSS.supports("animation-timeline: scroll()")).toBe(true);
     const style = getComputedStyle(header);
-    // The edge keeps its 1px, so the header is as tall as it is with the line.
     expect(style.borderBottomWidth).toBe("1px");
     expect(style.borderBottomColor).toBe("rgba(0, 0, 0, 0)");
   });
 
-  // The second pass maps only `--ui-surface` to a dark grey: a stand-in for a
-  // dark theme's sheet colour, not a dark theme (its labels stay dark).
   it("paints the fade from the panel's own surface to clear, under the test palette and a dark surface", async () => {
     await page.viewport(390, 844);
     for (const surface of [undefined, "#242424"]) {
@@ -203,10 +162,6 @@ describe("a sheet taller than 85% of a 390px phone", () => {
     expect(panel.contains(hit)).toBe(true);
   });
 
-  // Two places Shift+Tab can find a field: half under the header, where it
-  // would park under the header with no padding, and its top just under the
-  // fade's, where a padding with no room for the label would park the label
-  // under the fade.
   it.each([
     [
       "half under the header",
@@ -222,7 +177,6 @@ describe("a sheet taller than 85% of a 390px phone", () => {
       await page.viewport(390, 844);
       const { panel, header } = await open({ presentation: "sheet", fields: 24 });
       const field = document.getElementById("field-6")!;
-      // Scroll field 6 to where it starts, then Shift+Tab to it from field 7.
       await scrollTo(
         panel,
         panel.scrollTop + offset(field.getBoundingClientRect(), header.getBoundingClientRect()),
@@ -234,13 +188,10 @@ describe("a sheet taller than 85% of a 390px phone", () => {
       await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
       expect(document.activeElement).toBe(field);
       await frames(2);
-      // The field's own ring, read from the page: a wider ring than the padding
-      // allows for would park its top under the fade.
       const reach = focusReach(field);
       expect(reach).toBeGreaterThan(0);
       const clear = header.getBoundingClientRect().bottom + FADE - 0.5;
       expect(field.getBoundingClientRect().top - reach).toBeGreaterThanOrEqual(clear);
-      // And the field's label, which names it, clear of the fade too.
       const label = document.querySelector(`label[for="${field.id}"]`)!;
       expect(label.getBoundingClientRect().top).toBeGreaterThanOrEqual(clear);
       await page.screenshot({ path: shot(`sheet-390-focus-back-${where.split(" ").join("-")}`) });
@@ -263,7 +214,6 @@ describe("a sheet taller than 85% of a 390px phone", () => {
 });
 
 describe("a sheet past its cap, at the start of the focus trap", () => {
-  /** Whether `control` sits inside the panel's box, below the scroll padding's clear line. */
   function inView(panel: HTMLElement, control: Element): boolean {
     const box = panel.getBoundingClientRect();
     const top = box.top + panel.clientTop;
@@ -287,9 +237,6 @@ describe("a sheet past its cap, at the start of the focus trap", () => {
 });
 
 describe("a title too long for the panel", () => {
-  // A name another person chose can run to a thousand characters. Stuck, a
-  // title row taller than the panel would cover the dialog's words and its
-  // buttons for good; past a third of the panel it scrolls away instead.
   it("stops sticking, so the body and the footer can still be scrolled to", async () => {
     await page.viewport(390, 844);
     const long = () => `Remove ${"Someone With A Very Long Name ".repeat(40)}?`;
@@ -312,9 +259,6 @@ describe("a title too long for the panel", () => {
 });
 
 describe("a dialog whose body fits", () => {
-  // The scroll Kobalte's focus-trap `span`s would add is a single pixel, so
-  // the fade is read after a try at scrolling, under reduced motion too, where
-  // that pixel would bring it in whole.
   it.each(["no-preference", "reduce"] as const)(
     "draws no fade and no line, and does not scroll (motion: %s)",
     async (reducedMotion) => {
@@ -346,8 +290,6 @@ describe("a card taller than 85% of a 1440×900 window", () => {
     await page.screenshot({ path: shot("card-1440-middle") });
   });
 
-  // `centred` is the card at every width, so a phone caps it too: today a
-  // centred card taller than the window is cut off there as on a desktop.
   it.each([
     [1440, 900],
     [390, 844],
@@ -364,9 +306,6 @@ describe("a card taller than 85% of a 1440×900 window", () => {
 });
 
 describe("under reduced motion", () => {
-  // The owner's choice on #2391 (2026-11-18): "Ramp, same as normal". The
-  // fade's opacity follows the reader's own scroll over the same 16px, and
-  // nothing about it moves or runs on time.
   it("ramps the fade with the scroll, as with motion on, and moves nothing by itself", async () => {
     await emulateMedia({ reducedMotion: "reduce" });
     await page.viewport(390, 844);
@@ -382,8 +321,6 @@ describe("under reduced motion", () => {
       await scrollTo(panel, top);
       expect(fade(header)).toBe(1);
     }
-    // No movement: the band has no transform, and every run on it follows the
-    // panel's scroll, none the clock.
     expect(getComputedStyle(header, "::after").transform).toBe("none");
     const runs = document
       .getAnimations()
@@ -399,7 +336,6 @@ describe("under reduced motion", () => {
 });
 
 describe("where a browser cannot read a scroll timeline", () => {
-  /** Every style rule in the page whose selector names `className`, with the rules it sits in. */
   function rulesFor(className: string): { rule: CSSStyleRule; within: CSSRule[] }[] {
     const escaped = CSS.escape(className);
     const found: { rule: CSSStyleRule; within: CSSRule[] }[] = [];
@@ -435,7 +371,6 @@ describe("where a browser cannot read a scroll timeline", () => {
         ).toBe(true);
       }
     }
-    // Outside the query the header keeps its hairline.
     expect(header.classList.contains("base:border-ui-hairline")).toBe(true);
   });
 });

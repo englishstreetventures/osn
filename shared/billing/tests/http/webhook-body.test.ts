@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { MAX_EVENT_BYTES, readBoundedText } from "../../src/http/webhook-body";
 
-/** A request whose body arrives in the given chunks, with no declared length. */
 function streamed(chunks: Uint8Array[]): Request {
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
@@ -37,7 +36,6 @@ describe("readBoundedText", () => {
   });
 
   it("bounds on bytes, not UTF-16 code units", async () => {
-    // 40 three-byte characters: 40 code units, 120 bytes.
     const text = "€".repeat(40);
     expect(text.length).toBeLessThan(100);
     expect(await readBoundedText(streamed([utf8(text)]), 100)).toBe(null);

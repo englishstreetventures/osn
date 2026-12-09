@@ -1,19 +1,3 @@
-/**
- * What the billing core asks of its database. Methods return Effects, so an
- * adapter for another database (Postgres) can be added beside the SQLite one.
- *
- * Contract every adapter keeps, and `tests/storage/contract.ts` checks:
- *  - Every write access depends on (a subscription, a paid period, a grant)
- *    commits together with the customer's dirty mark, data first: the access
- *    version goes up and the access boundary comes due now.
- *    On D1 the two commit atomically (one batch); on bun:sqlite they run in
- *    that order, one after the other.
- *  - Compare-and-set methods never overwrite a newer value. Those whose caller
- *    acts on the outcome answer whether they won; the rest (`abandonCheckout`,
- *    `clearCheckout`, `markTrialUsed`, `releaseEvent`, `finishEvent`) return
- *    nothing.
- */
-
 import type { Effect } from "effect";
 
 import type { BillingStorageError } from "../errors";

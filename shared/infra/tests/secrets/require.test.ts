@@ -10,7 +10,6 @@ import {
 } from "../../src/secrets/require";
 import type { Tier } from "../../src/stage";
 
-/** Values that meet the dev tier's rules, for the names it sets one for. */
 const RULE_ABIDING: Readonly<Record<string, string>> = {
   STRIPE_SECRET_KEY: "sk_test_value-of-STRIPE_SECRET_KEY",
   BILLING_STRIPE_SECRET_KEY: "rk_test_value-of-BILLING_STRIPE_SECRET_KEY",
@@ -58,7 +57,6 @@ describe("requireSecrets", () => {
       const names = [...row.secrets, ...row.optional, ...row.forbidden, "DEV_LOGIN_SECRET"];
       const set = Object.fromEntries(names.map((name) => [name, `value-of-${name}`]));
       expect(requireSecrets({ worker, stage: "production", env: set })).toEqual({});
-      // Unset, padded or short values refuse nothing either: none is read.
       const broken = Object.fromEntries(names.map((name) => [name, " short\n"]));
       expect(requireSecrets({ worker, stage: "production", env: broken })).toEqual({});
       expect(requireSecrets({ worker, stage: "production", env: {} })).toEqual({});

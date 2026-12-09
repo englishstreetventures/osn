@@ -1,36 +1,3 @@
-/**
- * The contract's conformance test: does an app's token mapping actually clear
- * the contrast floors the contract promises?
- *
- * ## Why this is not the cire harness moved sideways
- *
- * `cire/host/tests/styles/tokens.test.ts` — the thing this generalises — finds
- * tokens with a regex over **literal** `--name: oklch(…)` declarations inside a
- * block located by exact string match. That works there because cire's ramps
- * *are* literals. A contract mapping never is: it is `--ui-ink: var(--text)`,
- * pointing at a token declared somewhere else in the file, possibly itself
- * pointing at a third. There is no literal to match, so the regex approach
- * finds nothing and silently asserts about an empty set — a test that cannot
- * fail. Hence the `var()` resolver below, which is the substance of this file.
- *
- * ## What it proves, and what it cannot
- *
- * It reads the stylesheet, not the browser. It therefore knows nothing about
- * the cascade beyond the scopes you name, cannot see a colour injected at
- * runtime (cire's per-wedding palette lands on `<html>` from the server), and
- * will not notice an element that sits on a ground the mapping never mentions.
- * It is a **drift guard**: every ratio here passed when the mapping was tuned,
- * and this stops a later nudge to one lightness quietly pushing secondary ink
- * under 4.5:1. Real rendering is the browser tier's job.
- *
- * ## Alpha
- *
- * Half the ink tokens in this monorepo are translucent, and a naive ratio
- * overstates every one of them. A translucent colour has no contrast ratio on
- * its own, so each is composited over the ground it is being measured against
- * first — in sRGB, because that is where a browser does it.
- */
-
 import { contrastOklch, type Oklch, oklchToRgb, parseColor, rgbToOklch } from "@shared/color";
 
 import { colorFallback, contrastPairs, WCAG_TEXT, WCAG_UI } from "./index";
@@ -97,18 +64,8 @@ export interface ConformanceFailure {
   reason: string;
 }
 
-/** Declarations of one block, keyed by custom-property name. */
 type Declarations = Map<string, string>;
 
-/**
- * Pull every custom-property declaration out of the blocks a selector list
- * names, merging them in the order given so a later scope overrides an earlier.
- *
- * Brace counting rather than a regex for the block body: `@media` and `@layer`
- * nest, and a lazy `\{([^}]*)\}` stops at the first inner `}` and silently
- * truncates the scope — which would look like a missing token rather than a
- * parse bug.
- */
 function collect(css: string, selectors: readonly string[]): Declarations {
   const out: Declarations = new Map();
 
@@ -116,8 +73,6 @@ function collect(css: string, selectors: readonly string[]): Declarations {
     let from = 0;
     let found = false;
 
-    // A selector can legitimately appear more than once (`:root` usually does);
-    // every occurrence contributes, in source order.
     for (;;) {
       const at = css.indexOf(selector, from);
       if (at === -1) break;
@@ -125,9 +80,6 @@ function collect(css: string, selectors: readonly string[]): Declarations {
       const open = css.indexOf("{", at + selector.length);
       if (open === -1) break;
 
-      // Only a block whose selector ENDS here, or is followed by a comma or
-      // whitespace before the brace — otherwise `:root` matches the `:root` of
-      // `:root[data-theme="light"]` and merges the light scope into the dark one.
       const between = css.slice(at + selector.length, open).trim();
       if (between !== "" && between !== ",") {
         from = at + selector.length;
@@ -163,16 +115,6 @@ function collect(css: string, selectors: readonly string[]): Declarations {
 
 const VAR = /^var\(\s*(--[\w-]+)\s*(?:,\s*([\s\S]+))?\)$/;
 
-/**
- * Follow a value through however many `var()` hops it takes to reach something
- * a colour parser recognises.
- *
- * A contract mapping is at least two hops (`--ui-ink` → `--text` → a literal)
- * and cire's ramps make it three. `seen` is not paranoia: `--a: var(--b)` with
- * `--b: var(--a)` is a stylesheet someone will eventually write, and without it
- * this recurses until the stack gives out and reports as a crash rather than as
- * the cycle it is.
- */
 function resolve(value: string, decls: Declarations, seen: Set<string> = new Set()): string | null {
   const trimmed = value.trim();
   const match = VAR.exec(trimmed);
@@ -187,12 +129,6 @@ function resolve(value: string, decls: Declarations, seen: Set<string> = new Set
   return fallback === undefined ? null : resolve(fallback, decls, seen);
 }
 
-/**
- * Composite a translucent colour over an opaque ground, in sRGB.
- *
- * sRGB rather than OKLCH because that is what a browser does — alpha
- * compositing happens in the device space, after conversion.
- */
 function over(fg: Oklch, bg: Oklch): Oklch {
   const f = oklchToRgb(fg);
   const b = oklchToRgb(bg);
@@ -219,8 +155,6 @@ export function checkContractConformance(options: ConformanceOptions): Conforman
   for (const scope of scopes) {
     const decls = collect(css, scope.selectors);
 
-    // A token the app left unmapped that falls back to another is drawn in
-    // that one: measure it as that one, under its waiver.
     const drawnAs = (token: string): string =>
       decls.has(token) ? token : (colorFallback(token) ?? token);
 
@@ -276,9 +210,6 @@ export function checkContractConformance(options: ConformanceOptions): Conforman
         continue;
       }
 
-      // A translucent GROUND has nothing to composite over — it is the bottom
-      // of the stack as far as this check can see, so measuring against it
-      // would be measuring against a colour that never actually appears.
       if ((bgColor.a ?? 1) < 1) {
         failures.push({
           scope: scope.name,

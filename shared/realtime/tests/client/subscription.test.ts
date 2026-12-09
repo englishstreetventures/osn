@@ -14,7 +14,6 @@ const base = {
   maxDelayMs: 1_000,
   maxAttempts: 3,
   random: () => 0.5,
-  // Each test gets its own, so one test's fallback never shortens another's.
   get fallbackMemory() {
     return new Map<string, number>();
   },
@@ -60,16 +59,15 @@ describe("createTopicSubscription", () => {
     createTopicSubscription(URL, onSignal, base);
     const first = latest();
     first.serverOpen();
-    vi.advanceTimersByTime(1_000); // ping sent
-    vi.advanceTimersByTime(1_000); // still unanswered: dead
-    // With a code: a code-less close reaches the hub as 1005, which it cannot echo.
+    vi.advanceTimersByTime(1_000);
+    vi.advanceTimersByTime(1_000);
     expect(first.closedWith?.code).toBe(1000);
     expect(events).toEqual([{ reason: "dropped" }]);
 
-    first.serverClose(1006); // the late close of the abandoned socket changes nothing
+    first.serverClose(1006);
     expect(events).toEqual([{ reason: "dropped" }]);
 
-    vi.advanceTimersByTime(50); // 0.5 × min(1000, 100 × 2^0)
+    vi.advanceTimersByTime(50);
     expect(FakeWebSocket.instances).toHaveLength(2);
     latest().serverOpen();
     expect(events).toEqual([{ reason: "dropped" }, { reason: "reconnected" }]);
@@ -88,17 +86,17 @@ describe("createTopicSubscription", () => {
     const onFallback = vi.fn();
     createTopicSubscription(URL, onSignal, { ...base, random: () => 0.999, onFallback });
 
-    latest().serverClose(1006); // attempt 1 never opened
+    latest().serverClose(1006);
     vi.advanceTimersByTime(98);
     expect(FakeWebSocket.instances).toHaveLength(1);
-    vi.advanceTimersByTime(1); // floor(0.999 × 100) = 99
+    vi.advanceTimersByTime(1);
     expect(FakeWebSocket.instances).toHaveLength(2);
 
-    latest().serverClose(1006); // attempt 2
-    vi.advanceTimersByTime(199); // floor(0.999 × 200)
+    latest().serverClose(1006);
+    vi.advanceTimersByTime(199);
     expect(FakeWebSocket.instances).toHaveLength(3);
 
-    latest().serverClose(1006); // attempt 3 = maxAttempts
+    latest().serverClose(1006);
     expect(onFallback.mock.calls).toEqual([["exhausted"]]);
     expect(vi.getTimerCount()).toBe(0);
     vi.advanceTimersByTime(60_000);
@@ -129,9 +127,9 @@ describe("createTopicSubscription", () => {
   it("says refused, not exhausted, when a 1008 cuts short a run of failed attempts", () => {
     const onFallback = vi.fn();
     createTopicSubscription(URL, onSignal, { ...base, random: () => 0.999, onFallback });
-    latest().serverClose(1006); // failure 1: never opened
+    latest().serverClose(1006);
     vi.advanceTimersByTime(99);
-    latest().serverClose(1006); // failure 2 of maxAttempts (3)
+    latest().serverClose(1006);
     vi.advanceTimersByTime(199);
     latest().serverOpen();
     latest().serverClose(1008);
@@ -144,10 +142,10 @@ describe("createTopicSubscription", () => {
     const onFallback = vi.fn();
     createTopicSubscription(URL, onSignal, { ...base, onFallback });
     latest().serverOpen();
-    latest().serverClose(1006); // open socket lost: dropped
+    latest().serverClose(1006);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       vi.advanceTimersByTime(1_000);
-      latest().serverClose(1006); // every reconnect refused
+      latest().serverClose(1006);
     }
     expect(events).toEqual([{ reason: "dropped" }, { reason: "stopped" }]);
     expect(onFallback.mock.calls).toEqual([["exhausted"]]);
@@ -225,17 +223,17 @@ describe("createTopicSubscription", () => {
     createTopicSubscription(URL, onSignal, { ...base, random: () => 0.999, onFallback });
 
     latest().serverOpen();
-    latest().serverClose(1006); // attempt 1: opened, never answered
-    vi.advanceTimersByTime(99); // floor(0.999 × 100)
+    latest().serverClose(1006);
+    vi.advanceTimersByTime(99);
     expect(FakeWebSocket.instances).toHaveLength(2);
 
     latest().serverOpen();
-    latest().serverClose(1006); // attempt 2: opened, never answered
-    vi.advanceTimersByTime(199); // floor(0.999 × 200): backoff grew
+    latest().serverClose(1006);
+    vi.advanceTimersByTime(199);
     expect(FakeWebSocket.instances).toHaveLength(3);
 
     latest().serverOpen();
-    latest().serverClose(1006); // attempt 3 = maxAttempts: opened, never answered
+    latest().serverClose(1006);
     expect(onFallback.mock.calls).toEqual([["exhausted"]]);
     expect(events).toEqual([
       { reason: "dropped" },
@@ -256,39 +254,37 @@ describe("createTopicSubscription", () => {
     createTopicSubscription(URL, onSignal, { ...base, random: () => 0.999, onFallback });
 
     latest().serverOpen();
-    latest().serverClose(1006); // failure 1: opened, never answered
+    latest().serverClose(1006);
     vi.advanceTimersByTime(99);
     expect(FakeWebSocket.instances).toHaveLength(2);
 
     latest().serverOpen();
-    latest().serverClose(1006); // failure 2: opened, never answered
+    latest().serverClose(1006);
     vi.advanceTimersByTime(199);
     expect(FakeWebSocket.instances).toHaveLength(3);
 
-    // This socket answers (a pong), which resets the count, then is lost.
     const answered = latest();
     answered.serverOpen();
     answered.serverSend("pong");
     answered.serverClose(1006);
     expect(onFallback).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(99); // reset: ceiling is baseDelayMs again, not the grown one
+    vi.advanceTimersByTime(99);
     expect(FakeWebSocket.instances).toHaveLength(4);
 
-    // maxAttempts (3) more failed attempts are needed now, not just one more.
     latest().serverOpen();
-    latest().serverClose(1006); // failure 1 post-reset
+    latest().serverClose(1006);
     expect(onFallback).not.toHaveBeenCalled();
     vi.advanceTimersByTime(99);
     expect(FakeWebSocket.instances).toHaveLength(5);
 
     latest().serverOpen();
-    latest().serverClose(1006); // failure 2 post-reset
+    latest().serverClose(1006);
     expect(onFallback).not.toHaveBeenCalled();
     vi.advanceTimersByTime(199);
     expect(FakeWebSocket.instances).toHaveLength(6);
 
     latest().serverOpen();
-    latest().serverClose(1006); // failure 3 post-reset = maxAttempts
+    latest().serverClose(1006);
     expect(onFallback.mock.calls).toEqual([["exhausted"]]);
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -310,7 +306,7 @@ describe("createTopicSubscription in a hidden tab", () => {
     vi.advanceTimersByTime(1);
     expect(socket.closedWith?.code).toBe(1000);
     const pings = socket.sent.length;
-    socket.serverClose(1000); // the paused socket's own close arrives later
+    socket.serverClose(1000);
 
     vi.advanceTimersByTime(60_000);
     expect(socket.sent).toHaveLength(pings);
@@ -395,9 +391,8 @@ describe("createTopicSubscription in a hidden tab", () => {
     visibility.hide();
     vi.advanceTimersByTime(1_000);
     latest().serverSend("pong");
-    vi.advanceTimersByTime(1_000); // paused
+    vi.advanceTimersByTime(1_000);
 
-    // Another topic on the same origin gives up without ever connecting.
     createTopicSubscription("wss://api.example.test/realtime/cire%3Awedding%3Awed_9", onSignal, {
       ...base,
       fallbackMemory,
@@ -409,7 +404,7 @@ describe("createTopicSubscription in a hidden tab", () => {
 
     visibility.show();
     const instances = FakeWebSocket.instances.length;
-    latest().serverClose(1006); // the first attempt after waking fails
+    latest().serverClose(1006);
     expect(onFallback).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1_000);
     expect(FakeWebSocket.instances).toHaveLength(instances + 1);
@@ -445,7 +440,6 @@ describe("createTopicSubscription in a hidden tab", () => {
 describe("createTopicSubscription after a fallback in the same tab", () => {
   const OTHER = "wss://api.example.test/realtime/cire%3Awedding%3Awed_2";
 
-  /** Refuse every attempt (never open) until `onFallback` fires. */
   function exhaust(fallbackMemory: Map<string, number>) {
     const onFallback = vi.fn();
     createTopicSubscription(URL, onSignal, { ...base, fallbackMemory, onFallback });
