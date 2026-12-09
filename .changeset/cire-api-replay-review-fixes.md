@@ -1,0 +1,14 @@
+---
+"@cire/api": patch
+---
+
+The deletion replay after a restore of `cire-db` now:
+
+- sends a live account's stages to D1 as one batch, and a wedding's guarded write with its hold as another, so each subject's writes land together or not at all; one statement deletes every wedding an account's records list, so an account costs at most 29 statements;
+- charges a dry call the reads it sends (`CIRE_REPLAY_DRY_COST`), while still sending an account too big for a live call to the operator;
+- ends a `too_large` account's organiser sessions, one statement, and leaves the rest to the operator;
+- keeps a guest's address the guest gave themselves at or after the restore's end, sending the guest to the operator `refused`, and clears and suppresses an organiser's newer address;
+- takes only the seats and guest account links created before the restore's end;
+- counts the route's refused bearers on `cire.deletion.replay.bearer_refusals` by `result`.
+
+The daily wedding purge logs `wedding purge held after a restore` at error level once a standing hold among the due weddings is more than 7 days old (`REPLAY_HOLD_OVERDUE_S`).

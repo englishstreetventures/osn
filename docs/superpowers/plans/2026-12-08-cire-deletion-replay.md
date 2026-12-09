@@ -36,7 +36,7 @@ Branch: `feat/deletion-records-replay-cire`, from `origin/main`. PR body: `Close
 ## Review Focus
 
 1. **A seat removal that would leave a live wedding ownerless on the restored rows** — not taken, wedding to the operator (comment test 2).
-2. **An account subject that does not fit the call's remaining budget** — not started; the next call starts it whole. One that cannot fit a fresh call goes to the operator `too_large`, nothing applied.
+2. **An account subject that does not fit the call's remaining budget** — not started; the next call starts it whole. One that cannot fit a fresh call goes to the operator `too_large`, nothing applied but the end of its sessions (§Decided, 2026-12-10).
 3. **A `wedding_deleted` then `wedding_restored` for one wedding in the window** — ends restored and unheld; with the restore refused on the rows, ends deleted, held (owner seat left) and on the operator list.
 4. **A released hold** is not placed again by a later call of the same restore (`since`), but is placed by a later restore.
 5. **An unreadable record whose key says `wedding_restored`** — to the operator, holds unchanged.
@@ -190,3 +190,14 @@ stress-plan round 2 (`attacker`, same base): 15 findings, appended to `PLAN-REVI
 13. Cross-family false refusals — fixed: a replayed `wedding_deleted` or `wedding_restored` does **not** re-check the actor's seat or the restore window; the record proves the live call passed them at its time. It applies when the wedding row stands in the state before the record (live for a delete, soft-deleted for a restore), counts `unchanged` when it already stands as the record left it, and goes to the operator `refused` only when the row is gone. If the wiki's rules (`backup-dr.md` §Deletion records outside the databases) demand a re-check, the wiki wins and the builder says so in its report.
 14. Drift from the live rules — fixed: with finding 13 the replay needs no owner or window rule. For `guest_email_removed` it reuses the live opt-out write (`suppressCurrentStatement`, `cire/api/src/services/email-suppression.ts:111`) if the live removal calls it. Every Task 3 kind test runs the live call, restores, replays, and asserts the touched tables' rows equal the live call's rows (timestamps aside), so a change to a live rule fails a replay test.
 15. Statement count and CPU — fixed: the Miniflare entry test wraps its D1 binding in a counting proxy (each `prepare().run/all/first` and each statement inside `batch` counts one) and asserts ≤ 43; the wall-time claim is dropped — CPU is not measurable locally, and the runbook's narrow-window rule stands.
+
+### Branch review (2026-12-10)
+
+The branch's review changed these points; where an item above differs, this list wins.
+
+- A dry call charges each subject the reads it sends (`CIRE_REPLAY_DRY_COST`: a wedding 1, a guest 1, an account 1 a stage), not the live statement count (round 1, item 14). An account too big for a live call still goes to the operator `too_large` on a dry one.
+- One `replayDeleteWeddings` statement deletes every wedding an account's records list, each at its own record's time and by its own record's profiles, so an account costs at most 29 statements.
+- A live account's stages reach D1 as one batch, and a wedding's guarded write with its hold as another; the statement count is unchanged. A failed account batch fails the call with step `account`.
+- The guest step clears an address the restore wrote, and keeps one the guest gave themselves at or after the restore's end (`email_source = 'guest'` and `email_consent_at` at or after the rounded-up end), sending the guest to the operator `refused`; an organiser's newer address is cleared and suppressed.
+- The seat and guest-link removals take only rows created (`created_at`) or linked (`linked_at`) before the restore's end, rounded up to the second.
+- The route counts refused bearers on `cire.deletion.replay.bearer_refusals` by `result`.
