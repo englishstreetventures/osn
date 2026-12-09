@@ -7,8 +7,11 @@ import {
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
   type AnySQLiteColumn,
 } from "drizzle-orm/sqlite-core";
+
+import { PURCHASE_STATUSES, WAITING_STATUSES } from "../products";
 
 export interface BillingSqliteSchemaOptions {
   /** Prepended to every table and index name. Default `billing_`. */
@@ -23,6 +26,24 @@ const ms = (name: string) => integer(name, { mode: "timestamp_ms" });
  */
 export const LIVE_STATUS = (status: AnySQLiteColumn): SQL =>
   sql`${status} NOT IN ('canceled', 'incomplete_expired')`;
+
+const quoted = (values: readonly string[]) => sql.raw(values.map((v) => `'${v}'`).join(", "));
+
+/**
+ * A purchase waiting on its consumer: in a waiting status it has not
+ * acknowledged. Literals, as {@link LIVE_STATUS}, so the re-send claim matches
+ * the partial index.
+ */
+export const PURCHASE_WAITING = (status: AnySQLiteColumn, acknowledged: AnySQLiteColumn): SQL =>
+  sql`${status} IN (${quoted(WAITING_STATUSES)}) AND (${acknowledged} IS NULL OR ${acknowledged} <> ${status})`;
+
+/**
+ * A purchase the cron checks once `next_check_at` passes: an open page past
+ * its expiry, a refund being retried, or a failed refund whose own refund was
+ * still pending at the give-up.
+ */
+export const PURCHASE_DUE = (status: AnySQLiteColumn, nextCheckAt: AnySQLiteColumn): SQL =>
+  sql`(${status} IN ('open', 'refunding') OR (${status} = 'refund_failed' AND ${nextCheckAt} IS NOT NULL))`;
 
 export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = {}) {
   const p = options.prefix ?? "billing_";
@@ -122,7 +143,56 @@ export function createBillingSqliteSchema(options: BillingSqliteSchemaOptions = 
     ],
   );
 
-  return { billingCustomers, billingSubscriptions, billingWebhookEvents, billingGrants };
+  const billingPurchases = sqliteTable(
+    `${p}purchases`,
+    {
+      id: text("id").primaryKey(),
+      consumer: text("consumer").notNull(),
+      reference: text("reference").notNull(),
+      productId: text("product_id").notNull(),
+      currency: text("currency").notNull(),
+      amountTotal: integer("amount_total"),
+      amountTax: integer("amount_tax"),
+      amountRefundedByPerson: integer("amount_refunded_by_person").notNull().default(0),
+      priceId: text("price_id").notNull(),
+      returnHash: text("return_hash").notNull(),
+      automaticTax: integer("automatic_tax", { mode: "boolean" }).notNull(),
+      providerSessionId: text("provider_session_id"),
+      providerPaymentIntentId: text("provider_payment_intent_id"),
+      providerRefundId: text("provider_refund_id"),
+      status: text("status", { enum: PURCHASE_STATUSES }).notNull(),
+      acknowledgedStatus: text("acknowledged_status", { enum: PURCHASE_STATUSES }),
+      expiresAt: ms("expires_at").notNull(),
+      statusChangedAt: ms("status_changed_at").notNull(),
+      lastNotifiedAt: ms("last_notified_at"),
+      nextCheckAt: ms("next_check_at"),
+      refundRequestedAt: ms("refund_requested_at"),
+      refundAttempts: integer("refund_attempts").notNull().default(0),
+      createdAt: ms("created_at").notNull(),
+    },
+    (t) => [
+      uniqueIndex(`${p}purchases_reference_idx`).on(t.consumer, t.reference),
+      uniqueIndex(`${p}purchases_session_idx`).on(t.providerSessionId),
+      uniqueIndex(`${p}purchases_payment_intent_idx`).on(t.providerPaymentIntentId),
+      index(`${p}purchases_waiting_idx`)
+        .on(t.lastNotifiedAt)
+        .where(PURCHASE_WAITING(t.status, t.acknowledgedStatus)),
+      index(`${p}purchases_due_idx`).on(t.nextCheckAt).where(PURCHASE_DUE(t.status, t.nextCheckAt)),
+      check(`${p}purchases_status_check`, sql`${t.status} IN (${quoted(PURCHASE_STATUSES)})`),
+      check(
+        `${p}purchases_acknowledged_status_check`,
+        sql`${t.acknowledgedStatus} IS NULL OR ${t.acknowledgedStatus} IN (${quoted(PURCHASE_STATUSES)})`,
+      ),
+    ],
+  );
+
+  return {
+    billingCustomers,
+    billingSubscriptions,
+    billingWebhookEvents,
+    billingGrants,
+    billingPurchases,
+  };
 }
 
 export type BillingSqliteSchema = ReturnType<typeof createBillingSqliteSchema>;

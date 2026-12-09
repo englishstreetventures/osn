@@ -1,9 +1,18 @@
 import { Effect } from "effect";
 
-import type { BillingStorage, SubscriptionWrite } from "../../src/storage/port";
+import type { PurchaseStatus } from "../../src/products";
+import type {
+  BillingStorage,
+  PurchaseInsert,
+  PurchaseRecord,
+  PurchaseStorage,
+  SubscriptionWrite,
+} from "../../src/storage/port";
 
 export interface ContractHarness {
   readonly storage: BillingStorage;
+  /** Runs one SQL statement as written, past the adapter. */
+  readonly raw: (statement: string) => Promise<void>;
 }
 
 /**
@@ -46,11 +55,332 @@ export const subscriptionWrite = (over: Partial<SubscriptionWrite> = {}): Subscr
   ...over,
 });
 
+export const purchaseInsert = (over: Partial<PurchaseInsert> = {}): PurchaseInsert => ({
+  id: "bpur_1",
+  consumer: "cire",
+  reference: "upg_1",
+  productId: "wedding_gold",
+  currency: "AUD",
+  priceId: "price_gold",
+  returnHash: "0123456789abcdef",
+  automaticTax: true,
+  expiresAt: at(23 * HOUR),
+  now: at(0),
+  ...over,
+});
+
+async function purchaseIn(
+  purchases: PurchaseStorage,
+  id: string,
+  path: readonly PurchaseStatus[],
+  when: number,
+): Promise<PurchaseRecord> {
+  let row = await run(
+    purchases.insertPurchase(
+      purchaseInsert({ id, reference: `ref_${id}`, now: at(when - 60_000) }),
+    ),
+  );
+  await run(purchases.setPurchaseSession({ id, sessionId: `cs_${id}` }));
+  for (const to of path) {
+    const next = await run(
+      purchases.transitionPurchase({ id, from: [row.status], to, now: at(when) }),
+    );
+    if (next === null) throw new Error(`could not move ${id} to ${to}`);
+    row = next;
+  }
+  return row;
+}
+
 export function storageContract(
   name: string,
   setup: () => Promise<ContractHarness>,
   { describe, it, expect }: Runner,
 ) {
+  describe(`PurchaseStorage contract: ${name}`, () => {
+    const fresh = async () => {
+      const harness = await setup();
+      if (harness.storage.purchases === undefined) throw new Error("no purchases table");
+      return { purchases: harness.storage.purchases, raw: harness.raw };
+    };
+    const ids = (rows: readonly PurchaseRecord[]) => rows.map((row) => row.id).toSorted();
+
+    it("agrees on one row when two inserts for one reference race", async () => {
+      const { purchases } = await fresh();
+      const [a, b] = await Promise.all([
+        run(purchases.insertPurchase(purchaseInsert({ id: "bpur_a" }))),
+        run(
+          purchases.insertPurchase(purchaseInsert({ id: "bpur_b", productId: "wedding_crimson" })),
+        ),
+      ]);
+      expect([a.id, a.productId]).toEqual([b.id, b.productId]);
+      expect([a.status, a.nextCheckAt, a.lastNotifiedAt]).toEqual(["open", at(23 * HOUR), null]);
+      expect(
+        (await run(purchases.findPurchase({ consumer: "cire", reference: "upg_1" })))!.id,
+      ).toBe(a.id);
+    });
+
+    it("keeps one reference under two consumers as two purchases", async () => {
+      const { purchases } = await fresh();
+      const cire = await run(purchases.insertPurchase(purchaseInsert({ id: "bpur_c" })));
+      const other = await run(
+        purchases.insertPurchase(purchaseInsert({ id: "bpur_o", consumer: "other" })),
+      );
+      expect([cire.id, other.id]).toEqual(["bpur_c", "bpur_o"]);
+      expect(
+        (await run(purchases.findPurchase({ consumer: "other", reference: "upg_1" })))!.id,
+      ).toBe("bpur_o");
+      expect(
+        await run(purchases.findPurchase({ consumer: "nobody", reference: "upg_1" })),
+      ).toBeNull();
+    });
+
+    it("moves a purchase only from a listed status and its session, writing its paired columns and stamps", async () => {
+      const { purchases } = await fresh();
+      await run(purchases.insertPurchase(purchaseInsert()));
+      await run(purchases.setPurchaseSession({ id: "bpur_1", sessionId: "cs_1" }));
+      const move = (over: Partial<Parameters<PurchaseStorage["transitionPurchase"]>[0]>) =>
+        run(
+          purchases.transitionPurchase({
+            id: "bpur_1",
+            from: ["open"],
+            to: "paid",
+            now: at(HOUR),
+            sessionId: "cs_1",
+            set: {
+              providerPaymentIntentId: "pi_1",
+              amountTotal: 7900,
+              amountTax: 718,
+              amountRefundedByPerson: 100,
+            },
+            ...over,
+          }),
+        );
+      expect(await move({ from: ["paid"] })).toBeNull();
+      expect(await move({ sessionId: "cs_other" })).toBeNull();
+      expect((await run(purchases.findPurchaseById("bpur_1")))!.status).toBe("open");
+
+      const paid = (await move({}))!;
+      expect([
+        paid.status,
+        paid.statusChangedAt,
+        paid.lastNotifiedAt,
+        paid.acknowledgedStatus,
+        paid.providerPaymentIntentId,
+        paid.amountTotal,
+        paid.amountTax,
+        paid.amountRefundedByPerson,
+      ]).toEqual(["paid", at(HOUR), at(HOUR), null, "pi_1", 7900, 718, 100]);
+      expect((await run(purchases.findPurchaseByPaymentIntent("pi_1")))!.id).toBe("bpur_1");
+
+      const refunding = await run(
+        purchases.transitionPurchase({
+          id: "bpur_1",
+          from: ["paid"],
+          to: "refunding",
+          now: at(2 * HOUR),
+          set: {
+            acknowledgedStatus: "paid",
+            refundRequestedAt: at(2 * HOUR),
+            nextCheckAt: at(3 * HOUR),
+          },
+        }),
+      );
+      expect([
+        refunding!.acknowledgedStatus,
+        refunding!.refundRequestedAt,
+        refunding!.nextCheckAt,
+      ]).toEqual(["paid", at(2 * HOUR), at(3 * HOUR)]);
+      const failed = await run(
+        purchases.transitionPurchase({
+          id: "bpur_1",
+          from: ["refunding"],
+          to: "refund_failed",
+          now: at(4 * HOUR),
+          set: { nextCheckAt: null },
+        }),
+      );
+      expect([failed!.acknowledgedStatus, failed!.nextCheckAt]).toEqual([null, null]);
+      await run(purchases.acknowledgePurchase({ id: "bpur_1", status: "refund_failed" }));
+      const refunded = await run(
+        purchases.transitionPurchase({
+          id: "bpur_1",
+          from: ["refunding", "refund_failed"],
+          to: "refunded",
+          now: at(5 * HOUR),
+        }),
+      );
+      expect([refunded!.status, refunded!.acknowledgedStatus]).toEqual(["refunded", null]);
+    });
+
+    it("sets a purchase's session only while it has none or the same one, and only while open", async () => {
+      const { purchases } = await fresh();
+      await run(purchases.insertPurchase(purchaseInsert()));
+      const set = (sessionId: string) =>
+        run(purchases.setPurchaseSession({ id: "bpur_1", sessionId }));
+      expect(await set("cs_1")).toBe(true);
+      expect(await set("cs_1")).toBe(true);
+      expect(await set("cs_2")).toBe(false);
+      expect((await run(purchases.findPurchaseBySession("cs_1")))!.id).toBe("bpur_1");
+      expect(await run(purchases.findPurchaseBySession("cs_2"))).toBeNull();
+
+      await run(purchases.insertPurchase(purchaseInsert({ id: "bpur_2", reference: "upg_2" })));
+      await run(
+        purchases.transitionPurchase({ id: "bpur_2", from: ["open"], to: "expired", now: at(1) }),
+      );
+      expect(await run(purchases.setPurchaseSession({ id: "bpur_2", sessionId: "cs_9" }))).toBe(
+        false,
+      );
+    });
+
+    it("lands an acknowledgement only while the status equals it, once", async () => {
+      const { purchases } = await fresh();
+      await purchaseIn(purchases, "bpur_1", ["paid"], 0);
+      const ack = (status: PurchaseStatus) =>
+        run(purchases.acknowledgePurchase({ id: "bpur_1", status }));
+      expect(await ack("refunded")).toBe(false);
+      expect(await ack("paid")).toBe(true);
+      expect(await ack("paid")).toBe(false);
+      expect((await run(purchases.findPurchaseById("bpur_1")))!.acknowledgedStatus).toBe("paid");
+    });
+
+    it("only ever raises the amount a person refunded", async () => {
+      const { purchases } = await fresh();
+      await purchaseIn(purchases, "bpur_1", ["paid"], 0);
+      const record = (amount: number) =>
+        run(purchases.recordPersonRefund({ id: "bpur_1", amount }));
+      expect([await record(100), await record(50), await record(100), await record(200)]).toEqual([
+        true,
+        false,
+        false,
+        true,
+      ]);
+      expect((await run(purchases.findPurchaseById("bpur_1")))!.amountRefundedByPerson).toBe(200);
+    });
+
+    it("records a refund attempt only while refunding, and never swaps one refund id for another", async () => {
+      const { purchases } = await fresh();
+      await purchaseIn(purchases, "bpur_1", ["paid"], 0);
+      const attempt = (refundId: string | null) =>
+        run(purchases.recordRefundAttempt({ id: "bpur_1", refundId, nextCheckAt: at(2 * HOUR) }));
+      expect(await attempt(null)).toBe(false);
+      await run(
+        purchases.transitionPurchase({ id: "bpur_1", from: ["paid"], to: "refunding", now: at(1) }),
+      );
+      expect([await attempt(null), await attempt("re_1"), await attempt("re_2")]).toEqual([
+        true,
+        true,
+        false,
+      ]);
+      const row = (await run(purchases.findPurchaseById("bpur_1")))!;
+      expect([row.providerRefundId, row.refundAttempts, row.nextCheckAt]).toEqual([
+        "re_1",
+        2,
+        at(2 * HOUR),
+      ]);
+    });
+
+    it("claims the purchases waiting on their consumer, by gap, oldest send first, stamping each", async () => {
+      const { purchases } = await fresh();
+      const m = 60_000;
+      await purchaseIn(purchases, "late_due", ["paid"], -3 * HOUR);
+      await purchaseIn(purchases, "late_not_due", ["paid"], -3 * HOUR + m);
+      await purchaseIn(purchases, "early_due", ["paid"], 150 * m);
+      await purchaseIn(purchases, "early_not_due", ["paid"], 166 * m);
+      await purchaseIn(purchases, "early_edge", ["paid", "refunding", "refunded"], 165 * m);
+      await purchaseIn(purchases, "person", ["paid", "refunded_by_person"], -10 * HOUR);
+      await purchaseIn(purchases, "acked", ["paid", "refunding", "refund_failed"], -10 * HOUR);
+      await run(purchases.acknowledgePurchase({ id: "acked", status: "refund_failed" }));
+      await purchaseIn(purchases, "completed", ["paid", "completed"], -10 * HOUR);
+      await purchaseIn(purchases, "refunding", ["paid", "refunding"], -10 * HOUR);
+      await purchaseIn(purchases, "expired", ["expired"], -10 * HOUR);
+      await purchaseIn(purchases, "open", [], -10 * HOUR);
+      const claim = (limit: number) =>
+        run(
+          purchases.claimPurchasesToResend({
+            now: at(3 * HOUR),
+            limit,
+            earlyWindowMs: 2 * HOUR,
+            earlyGapMs: 15 * m,
+            lateGapMs: 6 * HOUR,
+          }),
+        );
+      const first = await claim(2);
+      expect(ids(first)).toEqual(["late_due", "person"]);
+      expect(first.map((row) => row.lastNotifiedAt)).toEqual([at(3 * HOUR), at(3 * HOUR)]);
+      expect(ids(await claim(10))).toEqual(["early_due", "early_edge"]);
+      expect(await claim(10)).toEqual([]);
+    });
+
+    it("claims due open and refund rows, earliest first, pushing each by its status", async () => {
+      const { purchases } = await fresh();
+      await purchaseIn(purchases, "open", [], 0);
+      const refunding = await purchaseIn(purchases, "refunding", ["paid"], 0);
+      await run(
+        purchases.transitionPurchase({
+          id: refunding.id,
+          from: ["paid"],
+          to: "refunding",
+          now: at(1),
+          set: { nextCheckAt: at(2 * HOUR) },
+        }),
+      );
+      for (const [id, nextCheckAt] of [
+        ["watched", at(HOUR)],
+        ["settled", null],
+      ] as const) {
+        await purchaseIn(purchases, id, ["paid", "refunding"], 0);
+        await run(
+          purchases.transitionPurchase({
+            id,
+            from: ["refunding"],
+            to: "refund_failed",
+            now: at(2),
+            set: { nextCheckAt },
+          }),
+        );
+      }
+      await purchaseIn(purchases, "paid", ["paid"], 0);
+      await purchaseIn(purchases, "expired", ["expired"], 0);
+      const claim = (limit: number) =>
+        run(
+          purchases.claimDuePurchases({
+            now: at(24 * HOUR),
+            limit,
+            openRetryAt: at(25 * HOUR),
+            refundRetryAt: at(26 * HOUR),
+          }),
+        );
+      const first = await claim(1);
+      expect([first[0]!.id, first[0]!.nextCheckAt]).toEqual(["watched", at(26 * HOUR)]);
+      const rest = await claim(10);
+      expect(ids(rest)).toEqual(["open", "refunding"]);
+      expect(rest.map((row) => [row.id, row.nextCheckAt]).toSorted()).toEqual([
+        ["open", at(25 * HOUR)],
+        ["refunding", at(26 * HOUR)],
+      ]);
+      expect(await claim(10)).toEqual([]);
+    });
+
+    it("refuses a status or an acknowledged status outside the eight", async () => {
+      const { raw } = await fresh();
+      const insert = (id: string, status: string, acknowledged: string) =>
+        raw(
+          `INSERT INTO billing_purchases (id, consumer, reference, product_id, currency, price_id, return_hash, automatic_tax, status, acknowledged_status, expires_at, status_changed_at, created_at) VALUES ('${id}', 'cire', '${id}', 'p', 'AUD', 'price', 'h', 1, '${status}', ${acknowledged}, 0, 0, 0)`,
+        );
+      const refused = async (statement: Promise<void>) => {
+        try {
+          await statement;
+          return false;
+        } catch {
+          return true;
+        }
+      };
+      expect(await refused(insert("bpur_ok", "paid", "'paid'"))).toBe(false);
+      expect(await refused(insert("bpur_s", "bogus", "NULL"))).toBe(true);
+      expect(await refused(insert("bpur_a", "paid", "'bogus'"))).toBe(true);
+    });
+  });
+
   describe(`BillingStorage contract: ${name}`, () => {
     const fresh = async () => {
       const harness = await setup();

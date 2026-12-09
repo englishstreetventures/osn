@@ -4,7 +4,7 @@ import type { AnyPlan } from "../plans";
 import { DEFAULT_POLICY, type AccessPolicy } from "../policy";
 import type { AnyProduct } from "../products";
 import type { BillingProvider, TaxOptions } from "../provider/port";
-import type { BillingStorage } from "../storage/port";
+import type { BillingStorage, PurchaseStorage } from "../storage/port";
 import {
   DEFAULT_TUNING,
   type AccessDecision,
@@ -26,6 +26,8 @@ export interface BillingContext {
   readonly productById: ReadonlyMap<string, AnyProduct>;
   /** Set exactly when products are configured. */
   readonly onPurchaseChanges: PurchaseChangesHook | undefined;
+  /** Set exactly when products are configured; never read otherwise. */
+  readonly purchases: PurchaseStorage | undefined;
   readonly featureIds: readonly string[];
   readonly storage: BillingStorage;
   readonly provider: BillingProvider;
@@ -98,6 +100,10 @@ export function createContext(input: {
   if (selling && input.onPurchaseChanges === undefined) {
     throw new Error("products need hooks.onPurchaseChanges, or a purchase change reaches no one");
   }
+  const purchases = selling ? input.storage.purchases : undefined;
+  if (selling && purchases === undefined) {
+    throw new Error("products need a storage with the purchases table");
+  }
   if (selling && tuning.eventLeaseMs <= tuning.webhookBudgetMs) {
     throw new Error("tuning.eventLeaseMs must exceed webhookBudgetMs when products are configured");
   }
@@ -114,6 +120,7 @@ export function createContext(input: {
     products: input.products,
     productById: new Map(input.products.map((product) => [product.id, product])),
     onPurchaseChanges: selling ? input.onPurchaseChanges : undefined,
+    purchases,
     featureIds: [...features],
     storage: input.storage,
     provider: input.provider,

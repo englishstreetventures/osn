@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { createBilling, defineProduct, type AnyProduct, type BillingOptions } from "../../src";
 import { createStripeProvider } from "../../src/stripe";
 import { APP_ORIGIN, createHarness, crimson, gold, PLANS } from "../support/billing";
-import { createTestStorage } from "../support/db";
+import { createStorageWithoutPurchases, createTestStorage } from "../support/db";
 import { createFakeStripe } from "../support/fake-stripe";
 
 async function build(over: Partial<BillingOptions<typeof PLANS, readonly AnyProduct[]>>) {
@@ -93,6 +93,19 @@ describe("createBilling's checks on products", () => {
 
   it("refuses products with no onPurchaseChanges hook", async () => {
     await expect(build({ products: [gold] })).rejects.toThrow(/onPurchaseChanges/);
+  });
+
+  it("refuses products over a storage with no purchases table", async () => {
+    const { storage } = await createStorageWithoutPurchases();
+    await expect(
+      build({ products: [gold], hooks: { onPurchaseChanges }, storage }),
+    ).rejects.toThrow(/purchases table/);
+  });
+
+  it("builds with no products over the four tables a Worker without products migrates", async () => {
+    const { storage } = await createStorageWithoutPurchases();
+    expect(storage.purchases).toBeUndefined();
+    expect(await build({ storage })).toBeDefined();
   });
 
   it.each([

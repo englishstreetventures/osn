@@ -15,3 +15,18 @@ export async function createTestStorage(prefix = "billing_") {
   for (const statement of await billingDdl(schema)) db.run(sql.raw(statement));
   return { db, schema, storage: createSqliteBillingStorage({ db, schema }) };
 }
+
+/** The four tables a consumer that sells no products migrates, as the billing Worker does. */
+export function withoutPurchases() {
+  const { billingCustomers, billingSubscriptions, billingWebhookEvents, billingGrants } =
+    createBillingSqliteSchema();
+  return { billingCustomers, billingSubscriptions, billingWebhookEvents, billingGrants };
+}
+
+/** A billing store over {@link withoutPurchases}: no purchases table exists. */
+export async function createStorageWithoutPurchases() {
+  const db = await createDrizzleClient(":memory:");
+  const schema = withoutPurchases();
+  for (const statement of await billingDdl(schema)) db.run(sql.raw(statement));
+  return { db, schema, storage: createSqliteBillingStorage({ db, schema }) };
+}
