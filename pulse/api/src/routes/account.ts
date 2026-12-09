@@ -80,7 +80,9 @@ export const createAccountRoutes = (
           metricPulseAccountDeletionRequested(result.newlyScheduled ? "ok" : "already_pending");
           metricPulseHostCancelled("ok");
 
-          void runtime.runPromise(sendPendingEnrollmentNotice(accountId)).catch(() => undefined);
+          if (result.asked) {
+            void runtime.runPromise(sendPendingEnrollmentNotice(accountId)).catch(() => undefined);
+          }
 
           set.status = 202;
           return {

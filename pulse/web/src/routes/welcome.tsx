@@ -40,7 +40,7 @@ export function WelcomePage() {
         <OnboardingStepper
           displayName={displayName()}
           profileId={signedIn().osnProfileId}
-          onCompleted={() => handleCompleted(signedIn().osnProfileId)}
+          onCompleted={handleCompleted}
         />
       )}
     </Show>

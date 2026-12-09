@@ -141,13 +141,20 @@ void registerLeaveAppKeyWithOsnApi(makeLoggerLayer(observabilityConfig)).catch((
 
 const SWEEPER_INTERVAL_MS =
   Number(process.env.PULSE_DELETION_SWEEPER_INTERVAL_MS) || 6 * 60 * 60 * 1_000;
+let sweeping = false;
 const runSweep = (): void => {
+  if (sweeping) return;
+  sweeping = true;
   void Effect.runPromise(
     accountErasure.runLeaveSweeps().pipe(Effect.provide(DbLive)) as Effect.Effect<
       unknown,
       never,
       never
     >,
-  ).catch(() => undefined);
+  )
+    .catch(() => undefined)
+    .finally(() => {
+      sweeping = false;
+    });
 };
 setInterval(runSweep, SWEEPER_INTERVAL_MS).unref?.();

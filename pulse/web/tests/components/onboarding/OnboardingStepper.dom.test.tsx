@@ -115,7 +115,7 @@ describe("OnboardingStepper", () => {
       notificationsPerm: "denied",
       locationPerm: "denied",
     });
-    await waitFor(() => expect(onCompleted).toHaveBeenCalled());
+    await waitFor(() => expect(onCompleted).toHaveBeenCalledWith("usr_test"));
   });
 
   it("finish surfaces a toast error and does NOT navigate when completeOnboarding rejects", async () => {

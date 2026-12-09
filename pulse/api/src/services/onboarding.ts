@@ -17,6 +17,7 @@ import {
 import {
   askJoinedOnArrival,
   askJoinedOnOnboarding,
+  mapProfile,
   sendPendingEnrollmentNotice,
 } from "./enrollmentNotices";
 import { getAccountIdForProfile, GraphBridgeError, ProfileNotFoundError } from "./graphBridge";
@@ -90,7 +91,7 @@ const DEFAULT_STATUS: OnboardingStatus = {
  * staleness handling is needed.
  *
  * A miss stores the mapping, which marks the profile as one that uses Pulse,
- * and in the same batch asks osn-api to reopen the account's Pulse enrolment
+ * unless Pulse has erased the account, and in the same batch asks osn-api to reopen the account's Pulse enrolment
  * when its last ask is `left` and this profile has no leave pending
  * (`askJoinedOnArrival`); that ask is sent in the background.
  *
@@ -132,10 +133,7 @@ export const resolveAccountId = (
     const results = yield* Effect.tryPromise({
       try: () =>
         commitBatchResults(db, [
-          db
-            .insert(pulseProfileAccounts)
-            .values({ profileId, accountId, fetchedAt: new Date() })
-            .onConflictDoNothing(),
+          mapProfile(db, profileId, accountId, new Date()),
           askJoinedOnArrival(db, accountId, profileId, Math.floor(Date.now() / 1_000)),
         ]),
       catch: (cause) => new DatabaseError({ cause }),

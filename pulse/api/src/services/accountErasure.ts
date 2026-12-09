@@ -36,7 +36,6 @@ import {
   lte,
   ne,
   not,
-  notExists,
   notInArray,
   or,
   sql,
@@ -50,10 +49,12 @@ import {
   withPulseAccountDeletion,
 } from "../metrics";
 import {
+  accountNotErased,
   anotherProfileUsesPulse,
   askJoinedOnRestore,
   askLeft,
-  bound,
+  ENROLLMENT_NOTICE_SEND_CONCURRENCY,
+  mapProfile,
   runEnrollmentNoticeSweep,
   sendPendingEnrollmentNotice,
 } from "./enrollmentNotices";
@@ -84,6 +85,8 @@ export interface RequestErasureOutput {
   readonly profileId: string;
   readonly scheduledFor: number;
   readonly newlyScheduled: boolean;
+  /** Whether this leave wrote a `left` ask for the route to send. */
+  readonly asked: boolean;
 }
 
 const recordCompletion = (result: DeletionCompletedResult, source: DeletionCompletedSource) =>
@@ -105,7 +108,12 @@ const recordCompletion = (result: DeletionCompletedResult, source: DeletionCompl
  *   - when no other profile of the account uses Pulse (one Pulse maps with
  *     no leave pending), asks osn-api to close the account's Pulse enrolment:
  *     the account's `pulse_enrollment_notices` row becomes an unsettled
- *     `left`, which the route then sends (`sendPendingEnrollmentNotice`)
+ *     `left`, which the route then sends (`sendPendingEnrollmentNotice`) when
+ *     the answer's `asked` is true
+ *
+ * When Pulse has already erased the account, the batch deletes the job it
+ * wrote and asks nothing, and the answer is `newlyScheduled: false` with
+ * `scheduledFor` now: there is nothing left to delete.
  *
  * The 7-day hard-delete sweeper (`runHardDeleteSweep`) is what actually
  * purges RSVPs, close-friends, comms, and `pulse_users` rows. If the
@@ -133,15 +141,16 @@ export const requestErasure = (
         profileId,
         scheduledFor: existing[0].hardDeleteAt,
         newlyScheduled: false,
+        asked: false,
       };
     }
 
     const hardDeleteAt = now + PULSE_LEAVE_GRACE_SECONDS;
     const eventCancelHardDeleteAt = now + EVENT_CANCELLATION_WINDOW_SECONDS;
 
-    const inserted = yield* Effect.tryPromise({
+    const results = yield* Effect.tryPromise({
       try: () =>
-        commitBatch(db, [
+        commitBatchResults(db, [
           db
             .update(events)
             .set({
@@ -165,40 +174,24 @@ export const requestErasure = (
             hardDeleteAt,
             reason,
           }),
-          db
-            .insert(pulseProfileAccounts)
-            .select(
-              db
-                .select({
-                  profileId: pulseDeletionJobs.profileId,
-                  accountId: pulseDeletionJobs.accountId,
-                  fetchedAt: bound(new Date(now * 1_000), pulseProfileAccounts.fetchedAt),
-                })
-                .from(pulseDeletionJobs)
-                .where(
-                  and(
-                    eq(pulseDeletionJobs.profileId, profileId),
-                    notExists(
-                      db
-                        .select({ one: sql`1` })
-                        .from(pulseAccountPurges)
-                        .where(eq(pulseAccountPurges.accountId, accountId)),
-                    ),
-                  ),
-                ),
-            )
-            .onConflictDoNothing(),
+          mapProfile(db, profileId, accountId, new Date(now * 1_000)),
           askLeft(db, profileId, accountId, now),
+          db
+            .delete(pulseDeletionJobs)
+            .where(
+              and(eq(pulseDeletionJobs.profileId, profileId), not(accountNotErased(db, accountId))),
+            )
+            .returning({ profileId: pulseDeletionJobs.profileId }),
         ]).then(
-          () => true,
+          (written) => written,
           (error: unknown) => {
-            if (driverErrorText(error).includes(JOB_PRIMARY_KEY_CONFLICT)) return false;
+            if (driverErrorText(error).includes(JOB_PRIMARY_KEY_CONFLICT)) return null;
             throw error;
           },
         ),
       catch: (cause) => new PulseErasureDbError({ cause }),
     });
-    if (!inserted) {
+    if (results === null) {
       const stored = yield* Effect.tryPromise({
         try: () =>
           db
@@ -214,12 +207,21 @@ export const requestErasure = (
           new PulseErasureDbError({ cause: "pulse_deletion_jobs conflict with no stored job" }),
         );
       }
-      return { profileId, scheduledFor: job.hardDeleteAt, newlyScheduled: false };
+      return { profileId, scheduledFor: job.hardDeleteAt, newlyScheduled: false, asked: false };
+    }
+    const [ask, erased] = results.slice(-2) as [unknown, readonly { profileId: string }[]];
+    if (erased.length > 0) {
+      return { profileId, scheduledFor: now, newlyScheduled: false, asked: false };
     }
 
     yield* recordCompletion("soft", "user");
 
-    return { profileId, scheduledFor: hardDeleteAt, newlyScheduled: true };
+    return {
+      profileId,
+      scheduledFor: hardDeleteAt,
+      newlyScheduled: true,
+      asked: rowsChanged(ask) > 0,
+    };
   }).pipe(withPulseAccountDeletion("soft"));
 
 /**
@@ -345,7 +347,8 @@ export const getDeletionStatus = (
  *
  * Each statement of a job's purge runs only while that job still stands with
  * the `hard_delete_at` read here, so a cancel that commits between the read
- * and the purge keeps the person's data.
+ * and the purge keeps the person's data. Only a job this pass deleted counts
+ * towards `purged` and the completion metric.
  *
  * The account's onboarding row goes only with its last profile in Pulse: no
  * other profile of the account is mapped (`pulse_profile_accounts`) or has a
@@ -354,7 +357,8 @@ export const getDeletionStatus = (
  * The account's `left` enrolment notice goes with its last leave job, settled
  * or not; a `joined` one (another of its profiles came back) stays. When that
  * last job goes while another profile of the account uses Pulse, the `left`
- * notice becomes an unsettled `joined` ask instead, sent in the background. A
+ * notice becomes an unsettled `joined` ask instead; once the pass ends, those
+ * asks are sent in the background, four at a time. A
  * `left` notice deleted before it settled is counted as `abandoned` on
  * `pulse.enrollment.notice.outcome` and logged with no ids.
  *
@@ -385,6 +389,7 @@ export const runHardDeleteSweep = (
     });
 
     let purged = 0;
+    const rejoinedAccounts: string[] = [];
     for (const row of ready) {
       const thisJob = and(
         eq(pulseDeletionJobs.profileId, row.profileId),
@@ -469,26 +474,40 @@ export const runHardDeleteSweep = (
               .delete(pulseEnrollmentNotices)
               .where(leaveAsk)
               .returning({ sentAt: pulseEnrollmentNotices.sentAt }),
-            db.delete(pulseDeletionJobs).where(thisJob),
+            db
+              .delete(pulseDeletionJobs)
+              .where(thisJob)
+              .returning({ profileId: pulseDeletionJobs.profileId }),
           ]),
         catch: (cause) => new PulseErasureDbError({ cause }),
       });
-      yield* recordCompletion("hard", "sweeper");
-      const [rejoined, notice] = results.slice(-3, -1) as [
+      const [rejoined, notice, job] = results.slice(-3) as [
         readonly { state: string }[],
         readonly { sentAt: number | null }[],
+        readonly { profileId: string }[],
       ];
       if (rejoined.length > 0) {
         yield* Effect.logInfo(
           "pulse.account_erasure leave replaced by a join: another profile uses Pulse",
         );
-        yield* Effect.forkDetach(sendPendingEnrollmentNotice(row.accountId));
+        rejoinedAccounts.push(row.accountId);
       }
       if (notice.some((deleted) => deleted.sentAt === null)) {
         yield* Effect.logWarning("pulse.account_erasure leave deleted before it settled");
         metricPulseEnrollmentNotice("left", "abandoned");
       }
-      purged += 1;
+      if (job.length > 0) {
+        yield* recordCompletion("hard", "sweeper");
+        purged += 1;
+      }
+    }
+    if (rejoinedAccounts.length > 0) {
+      yield* Effect.forkDetach(
+        Effect.forEach(rejoinedAccounts, (accountId) => sendPendingEnrollmentNotice(accountId), {
+          concurrency: ENROLLMENT_NOTICE_SEND_CONCURRENCY,
+          discard: true,
+        }),
+      );
     }
     return { purged };
   }).pipe(withPulseAccountDeletion("hard"));
@@ -737,10 +756,12 @@ export interface PurgeAccountResult {
  * guests, out of its series; `delete` deletes it at once with its RSVPs,
  * messages and lineup. Under `deleteEverything` every hosted event is deleted.
  * Finished and cancelled events, the person's series, RSVPs, close friends,
- * messages sent, Pulse profile, onboarding, profile-to-account rows, Pulse
- * leave jobs, the account's enrolment notice and web sessions are deleted. The ledger and the hosted events
- * are read together, then one batch writes, the ledger row last, so a batch
- * that fails leaves nothing marked done.
+ * messages sent, Pulse profile, Pulse leave jobs and web sessions are
+ * deleted, and so are the account's onboarding, enrolment notice and every
+ * profile-to-account row naming the account, a profile osn-api no longer
+ * lists included; with no profile ids, those account rows alone. The ledger
+ * and the hosted events are read together, then one batch writes, the ledger
+ * row last, so a batch that fails leaves nothing marked done.
  *
  * Each write checks the event's state when it runs: an event read as
  * upcoming that a guest's visit has since marked finished is deleted, not
@@ -795,13 +816,22 @@ export const purgeAccount = (
         .values({ accountId, processedAt, profileCount: profileIds.length })
         .onConflictDoNothing({ target: pulseAccountPurges.accountId });
 
-    const notice = db
-      .delete(pulseEnrollmentNotices)
-      .where(eq(pulseEnrollmentNotices.accountId, accountId));
+    const accountRows = [
+      db.delete(pulseAccountOnboarding).where(eq(pulseAccountOnboarding.accountId, accountId)),
+      db
+        .delete(pulseProfileAccounts)
+        .where(
+          or(
+            eq(pulseProfileAccounts.accountId, accountId),
+            inArray(pulseProfileAccounts.profileId, jsonEachIn(profileIds)),
+          ),
+        ),
+      db.delete(pulseEnrollmentNotices).where(eq(pulseEnrollmentNotices.accountId, accountId)),
+    ];
 
     if (profileIds.length === 0) {
       yield* Effect.tryPromise({
-        try: () => commitBatch(db, [notice, ledger(Math.floor(Date.now() / 1_000))]),
+        try: () => commitBatch(db, [...accountRows, ledger(Math.floor(Date.now() / 1_000))]),
         catch: (cause) => new PulseErasureDbError({ cause }),
       });
       return { purged: 0, alreadyProcessed: false, kept: [] };
@@ -864,18 +894,13 @@ export const purgeAccount = (
           db.delete(eventComms).where(inArray(eventComms.sentByProfileId, jsonEachIn(profileIds))),
           db.delete(pulseUsers).where(inArray(pulseUsers.profileId, jsonEachIn(profileIds))),
 
-          db.delete(pulseAccountOnboarding).where(eq(pulseAccountOnboarding.accountId, accountId)),
-          db
-            .delete(pulseProfileAccounts)
-            .where(inArray(pulseProfileAccounts.profileId, jsonEachIn(profileIds))),
-
           db
             .delete(pulseDeletionJobs)
             .where(inArray(pulseDeletionJobs.profileId, jsonEachIn(profileIds))),
           db
             .delete(pulseWebSessions)
             .where(inArray(pulseWebSessions.osnProfileId, jsonEachIn(profileIds))),
-          notice,
+          ...accountRows,
 
           ledger(now),
         ]),

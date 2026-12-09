@@ -133,6 +133,45 @@ describe("OnboardingGate", () => {
     expect(mockFetchStatus).toHaveBeenCalledTimes(1);
   });
 
+  const INCOMPLETE = {
+    completedAt: null,
+    interests: [],
+    notificationsOptIn: false,
+    eventRemindersOptIn: false,
+    notificationsPerm: "prompt",
+    locationPerm: "prompt",
+  };
+
+  const resolvedWhileFetching = (profileId: string) => {
+    let resolved: string | null = null;
+    mockIsSkipped.mockImplementation((id) => id === resolved);
+    const called = Promise.withResolvers<void>();
+    mockFetchStatus.mockImplementation(async () => {
+      resolved = profileId;
+      called.resolve();
+      return INCOMPLETE;
+    });
+    return called.promise;
+  };
+
+  it("redirects to /welcome when the flag holds another profile", async () => {
+    vi.useFakeTimers();
+    const fetched = resolvedWhileFetching("usr_someone_else");
+    renderAt("/");
+    await fetched;
+    await settle(FETCH_SETTLE_MS);
+    expect(lastPathname).toBe("/welcome");
+  });
+
+  it("stays put when the flag is set for the signed-in profile while its status loads", async () => {
+    vi.useFakeTimers();
+    const fetched = resolvedWhileFetching("usr_test");
+    renderAt("/");
+    await fetched;
+    await settle(FETCH_SETTLE_MS);
+    expect(lastPathname).toBe("/");
+  });
+
   it("does not fetch when the session-skip flag is set", async () => {
     vi.useFakeTimers();
     mockIsSkipped.mockReturnValue(true);

@@ -8,15 +8,17 @@ import {
 } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { eq } from "drizzle-orm";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { vi, beforeEach, describe } from "vitest";
 
+import { requestErasure } from "../../src/services/accountErasure";
 import {
   completeOnboarding,
   getOnboardingStatus,
   resolveAccountId,
 } from "../../src/services/onboarding";
-import { createTestLayer } from "../helpers/db";
+import { createTestLayer, createTestLayerWithDb } from "../helpers/db";
+import { holdQueries } from "../helpers/held-query";
 
 vi.mock("../../src/services/graphBridge", () => ({
   GraphBridgeError: class GraphBridgeError {
@@ -161,6 +163,70 @@ describe("resolveAccountId", () => {
       expect(vi.mocked(osnBridge.notifyAppJoined)).not.toHaveBeenCalledWith("acc_self_leaving");
     }).pipe(Effect.provide(createTestLayer())),
   );
+
+  it.effect("a profile Pulse first maps while the account's ask is joined asks nothing", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseEnrollmentNotices)
+          .values({ accountId: "acc_joined", state: "joined", requestedAt: 1_000, sentAt: 1_500 }),
+      );
+      vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_joined"));
+
+      yield* resolveAccountId("usr_second");
+
+      expect(yield* noticeOf("acc_joined")).toEqual({
+        state: "joined",
+        requestedAt: 1_000,
+        sentAt: 1_500,
+      });
+      expect(vi.mocked(osnBridge.notifyAppJoined)).not.toHaveBeenCalled();
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a profile of an account Pulse has erased is not mapped", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseAccountPurges)
+          .values({ accountId: "acc_erased", processedAt: 1_000, profileCount: 1 }),
+      );
+      vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_erased"));
+
+      expect(yield* resolveAccountId("usr_erased")).toBe("acc_erased");
+
+      expect(
+        yield* Effect.promise(() =>
+          db
+            .select()
+            .from(pulseProfileAccounts)
+            .where(eq(pulseProfileAccounts.accountId, "acc_erased")),
+        ),
+      ).toEqual([]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it("a leave that asks left while another profile's first mapping waits ends joined", async () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    vi.mocked(bridge.getAccountIdForProfile).mockReturnValue(Effect.succeed("acc_race"));
+
+    const mapping = h.hold(/^insert into "pulse_profile_accounts"/);
+    const arrival = run(resolveAccountId("usr_arriving"));
+    await mapping.reached;
+    expect(
+      await run(requestErasure({ profileId: "usr_leaving", accountId: "acc_race" })),
+    ).toMatchObject({ asked: true });
+    expect(await run(noticeOf("acc_race"))).toMatchObject({ state: "left" });
+    mapping.release();
+    await arrival;
+
+    expect(await run(noticeOf("acc_race"))).toMatchObject({ state: "joined", sentAt: null });
+  });
 });
 
 describe("getOnboardingStatus", () => {

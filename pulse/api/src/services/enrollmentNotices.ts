@@ -15,6 +15,9 @@ import { Cause, Clock, Data, Effect, Option } from "effect";
 import { notifyAppJoined, notifyAppLeft } from "../lib/osn-bridge";
 import { metricPulseEnrollmentNotice } from "../metrics";
 
+/** How many enrolment asks one pass sends at once. */
+export const ENROLLMENT_NOTICE_SEND_CONCURRENCY = 4;
+
 /** How long after an ask a call must start for its answer to settle the ask. */
 export const ENROLLMENT_NOTICE_SETTLE_SECONDS = 15 * 60;
 
@@ -70,6 +73,27 @@ export const anotherProfileUsesPulse = (db: Handle, accountId: string, profileId
       ),
   );
 
+/** True while Pulse has not erased `accountId` (it has no `pulse_account_purges` row). */
+export const accountNotErased = (db: Handle, accountId: string) =>
+  notExists(
+    db
+      .select({ one: sql`1` })
+      .from(pulseAccountPurges)
+      .where(eq(pulseAccountPurges.accountId, accountId)),
+  );
+
+/**
+ * Stores `profileId`'s `pulse_profile_accounts` row, which marks a profile that
+ * uses Pulse, unless Pulse has erased `accountId`. An existing row stays.
+ */
+export const mapProfile = (db: Handle, profileId: string, accountId: string, fetchedAt: Date) =>
+  db
+    .insert(pulseProfileAccounts)
+    .select(
+      sql`select ${sql.param(profileId, pulseProfileAccounts.profileId)}, ${sql.param(accountId, pulseProfileAccounts.accountId)}, ${sql.param(fetchedAt, pulseProfileAccounts.fetchedAt)} where ${accountNotErased(db, accountId)}`,
+    )
+    .onConflictDoNothing();
+
 const noLeavePending = (db: Handle, profileId: string) =>
   notExists(
     db
@@ -80,9 +104,10 @@ const noLeavePending = (db: Handle, profileId: string) =>
 
 /**
  * Asks osn-api to close the account's Pulse enrolment when `profileId`, whose
- * leave job stands, is the account's last profile that uses Pulse, and writes
- * nothing otherwise. For the leave's batch, after the job's insert, so of two
- * leaves at once the later check sees the earlier job.
+ * leave job stands, is the account's last profile that uses Pulse and Pulse
+ * has not erased the account, and writes nothing otherwise. For the leave's
+ * batch, after the job's insert, so of two leaves at once the later check
+ * sees the earlier job.
  */
 export const askLeft = (db: Handle, profileId: string, accountId: string, now: number) =>
   db
@@ -100,6 +125,7 @@ export const askLeft = (db: Handle, profileId: string, accountId: string, now: n
             eq(pulseDeletionJobs.profileId, profileId),
             eq(pulseDeletionJobs.accountId, accountId),
             not(anotherProfileUsesPulse(db, accountId, profileId)),
+            accountNotErased(db, accountId),
           ),
         ),
     )
@@ -107,9 +133,9 @@ export const askLeft = (db: Handle, profileId: string, accountId: string, now: n
 
 /**
  * Asks osn-api to reopen the account's Pulse enrolment when the account's last
- * ask is `left` and `profileId` has no leave pending: a profile that starts
- * using Pulse while the account's other profiles are leaving. Writes nothing
- * otherwise. For the batch that first writes the profile's
+ * ask is `left`, `profileId` has no leave pending and Pulse has not erased the
+ * account: a profile that starts using Pulse while the account's other
+ * profiles are leaving. Writes nothing otherwise. For the batch that first writes the profile's
  * `pulse_profile_accounts` row, after that write.
  */
 export const askJoinedOnArrival = (db: Handle, accountId: string, profileId: string, now: number) =>
@@ -128,6 +154,7 @@ export const askJoinedOnArrival = (db: Handle, accountId: string, profileId: str
             eq(pulseEnrollmentNotices.accountId, accountId),
             eq(pulseEnrollmentNotices.state, "left"),
             noLeavePending(db, profileId),
+            accountNotErased(db, accountId),
           ),
         ),
     )
@@ -183,12 +210,7 @@ export const askJoinedOnOnboarding = (
           and(
             eq(pulseAccountOnboarding.accountId, accountId),
             noLeavePending(db, profileId),
-            notExists(
-              db
-                .select({ one: sql`1` })
-                .from(pulseAccountPurges)
-                .where(eq(pulseAccountPurges.accountId, accountId)),
-            ),
+            accountNotErased(db, accountId),
           ),
         ),
     )
@@ -352,7 +374,7 @@ export const runEnrollmentNoticeSweep = (
       catch: (cause) => new EnrollmentNoticeDbError({ cause }),
     });
     yield* Effect.forEach(due, (row) => sendPendingEnrollmentNotice(row.accountId), {
-      concurrency: 4,
+      concurrency: ENROLLMENT_NOTICE_SEND_CONCURRENCY,
       discard: true,
     });
     return { tried: due.length };

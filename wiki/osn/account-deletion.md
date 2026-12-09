@@ -12,7 +12,7 @@ related:
   - "[[cire-auth]]"
   - "[[pulse]]"
   - "[[zap]]"
-last-reviewed: 2026-12-09
+last-reviewed: 2026-12-08
 ---
 
 # Account deletion
