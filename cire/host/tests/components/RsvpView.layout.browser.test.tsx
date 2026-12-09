@@ -1,4 +1,5 @@
 import { cleanup, render } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
 
@@ -96,11 +97,13 @@ async function renderList(canEdit = true, compact = false) {
 
 const searchBox = () => document.querySelector<HTMLInputElement>('input[type="search"]')!;
 
-/** Type into the search box the way Solid hears it: one bubbling `input`. */
+/** Type into the search box the way Solid hears it: one bubbling `input`,
+ *  flushed so the list it narrows is drawn when this returns. */
 function search(value: string) {
   const box = searchBox();
   box.value = value;
   box.dispatchEvent(new InputEvent("input", { bubbles: true }));
+  flush();
 }
 
 afterEach(() => {

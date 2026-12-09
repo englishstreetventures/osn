@@ -41,6 +41,7 @@ import {
 import { afterPaint } from "../lib/after-paint";
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { CIRE_MARKETING_URL } from "../lib/osn";
+import { createPanelFocus } from "../lib/popover-open";
 import {
   fetchRsvpChangeRows,
   isRsvpChangeRows,
@@ -427,6 +428,71 @@ const STALE_PAGE_ERRORS = new Set([
  *  wording on a plus-one's reply, the guest's on anyone else's. */
 function attestationFor(target: EditTarget) {
   return target.plusOne ? ORGANISER_PLUS_ONE_DIETARY_ATTESTATION : ORGANISER_DIETARY_ATTESTATION;
+}
+
+/**
+ * What the marks on a guest's meta line mean, for a host who cannot hover —
+ * on a phone, or from the keyboard. The icons themselves stay out of the tab
+ * order, one stop per row being far too many (DESIGN.md §A badge that
+ * explains itself); this one button in the bar opens a key naming each, with
+ * what it says. Its words are the marks' own (`PROVENANCE`, `NEW_TEXT`), so
+ * the key and the hover panels cannot drift apart, and its panel is drawn
+ * only while open, so a screen reader never meets the words twice.
+ *
+ * Not modal, so Kobalte moves the focus neither into the key as it opens nor
+ * back to its button as it closes: `createPanelFocus` does both.
+ */
+function ReplyKey() {
+  const [open, setOpen] = createSignal(false);
+  const focus = createPanelFocus(open);
+  return (
+    <Popover placement="bottom-end" gutter={4} open={open()} onOpenChange={setOpen}>
+      <Popover.Trigger
+        as={KeyButton}
+        ref={focus.trigger}
+        aria-label={KEY_LABEL}
+        data-tip={KEY_LABEL}
+      >
+        <Info aria-hidden="true" strokeWidth={1.75} class="size-4" />
+      </Popover.Trigger>
+      {/* Kobalte's own popover, as the portal's other popovers are, so it
+          takes every floating panel's depth: the raised surface, lit by the
+          inner lip, on the floating shadow (`--elev-2`), at the 10px corner,
+          popping from the trigger's side (`menu-pop`). */}
+      <Popover.Portal>
+        <Popover.Content
+          ref={focus.panel}
+          aria-label={KEY_LABEL}
+          onInteractOutside={focus.onInteractOutside}
+          class="border-border bg-surface-raised text-text menu-pop text-ui-sm z-50 w-72 rounded-md border p-3 shadow-(--elev-2) outline-none"
+        >
+          <ul class="font-body text-text-muted text-ui-sm leading-ui-snug flex flex-col gap-2.5">
+            <li class="flex items-start gap-2">
+              <span class="text-gold-ink text-ui-xs tracking-ui-wider flex w-8 shrink-0 justify-center pt-0.5 font-medium uppercase">
+                New
+              </span>
+              <span>{NEW_TEXT}.</span>
+            </li>
+            <For each={Object.values(PROVENANCE)}>
+              {(p) => (
+                <li class="flex items-start gap-2">
+                  <span class="flex w-8 shrink-0 justify-center pt-0.5">
+                    <p.icon aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
+                  </span>
+                  <span>
+                    <span class="text-text inline-block font-medium first-letter:uppercase">
+                      {p.name}
+                    </span>{" "}
+                    — {sentence(p.text)}
+                  </span>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover>
+  );
 }
 
 /**
@@ -1211,57 +1277,6 @@ export default function RsvpView(props: RsvpViewProps) {
   );
 
   /**
-   * What the marks on a guest's meta line mean, for a host who cannot hover —
-   * on a phone, or from the keyboard. The icons themselves stay out of the tab
-   * order, one stop per row being far too many (DESIGN.md §A badge that
-   * explains itself); this one button in the bar opens a key naming each, with
-   * what it says. Its words are the marks' own (`PROVENANCE`, `NEW_TEXT`), so
-   * the key and the hover panels cannot drift apart, and its panel is drawn
-   * only while open, so a screen reader never meets the words twice.
-   */
-  const replyKey = () => (
-    <Popover placement="bottom-end" gutter={4}>
-      <Popover.Trigger as={KeyButton} aria-label={KEY_LABEL} data-tip={KEY_LABEL}>
-        <Info aria-hidden="true" strokeWidth={1.75} class="size-4" />
-      </Popover.Trigger>
-      {/* Kobalte's own popover, as the portal's other popovers are, so it
-          takes every floating panel's depth: the raised surface, lit by the
-          inner lip, on the floating shadow (`--elev-2`), at the 10px corner,
-          popping from the trigger's side (`menu-pop`). */}
-      <Popover.Portal>
-        <Popover.Content
-          aria-label={KEY_LABEL}
-          class="border-border bg-surface-raised text-text menu-pop text-ui-sm z-50 w-72 rounded-md border p-3 shadow-(--elev-2) outline-none"
-        >
-          <ul class="font-body text-text-muted text-ui-sm leading-ui-snug flex flex-col gap-2.5">
-            <li class="flex items-start gap-2">
-              <span class="text-gold-ink text-ui-xs tracking-ui-wider flex w-8 shrink-0 justify-center pt-0.5 font-medium uppercase">
-                New
-              </span>
-              <span>{NEW_TEXT}.</span>
-            </li>
-            <For each={Object.values(PROVENANCE)}>
-              {(p) => (
-                <li class="flex items-start gap-2">
-                  <span class="flex w-8 shrink-0 justify-center pt-0.5">
-                    <p.icon aria-hidden="true" strokeWidth={1.75} class="size-3.5" />
-                  </span>
-                  <span>
-                    <span class="text-text inline-block font-medium first-letter:uppercase">
-                      {p.name}
-                    </span>{" "}
-                    — {sentence(p.text)}
-                  </span>
-                </li>
-              )}
-            </For>
-          </ul>
-        </Popover.Content>
-      </Popover.Portal>
-    </Popover>
-  );
-
-  /**
    * The whole wedding's RSVP sheet as a CSV, every event: the portal's
    * download button. Owner only, as the API's `weddingOwner()` gate is, and
    * only while some event invites someone: a file with no guests is only its
@@ -1293,7 +1308,7 @@ export default function RsvpView(props: RsvpViewProps) {
         <>
           {searchBox(section)}
           {replyFilter(section)}
-          {replyKey()}
+          <ReplyKey />
         </>
       }
     >
@@ -1316,7 +1331,7 @@ export default function RsvpView(props: RsvpViewProps) {
               {(choice) => <option value={choice.value}>{choice.label}</option>}
             </For>
           </FilterSelect>
-          {replyKey()}
+          <ReplyKey />
           {download()}
         </div>
         {replyFilter(section)}

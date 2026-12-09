@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN } from "@cire/theme";
 import { cleanup, screen, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -1409,6 +1410,13 @@ describe("a long list draws near the screen", () => {
     expectPass("menu: its household's ⋯ is still drawn", trigger.isConnected);
     await userEvent.keyboard("{Escape}");
     await vi.waitFor(() => expect(document.querySelector("[role=menu]")).toBeNull());
+    // Kobalte 2 hands the focus back once the closed panel has painted: wait
+    // for it, and let the check below say where it went if it never comes.
+    await vi
+      .waitFor(() => {
+        if (document.activeElement !== trigger) throw new Error("focus not back yet");
+      })
+      .catch(() => {});
     expectPass(
       "menu: closing gives focus back to its ⋯",
       document.activeElement === trigger,
@@ -2245,6 +2253,8 @@ describe("the editor's cards draw near the screen", () => {
       const end = rect(lastRow()).bottom;
       if (step === "add") addGuest().click();
       else within(host).getByRole("button", { name: "Remove guest" }).click();
+      // Drawn in this task, as the click's own frame paints it.
+      flush();
       const moved: string[] = [];
       for (let i = 0; i < 13; i += 1) {
         const blank = [

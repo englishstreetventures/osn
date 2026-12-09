@@ -54,13 +54,24 @@ export function useViewBar(): ViewBarContextValue | undefined {
   return useContext(ViewBarContext) ?? undefined;
 }
 
-/** Controls a view lends the module's view bar. */
+/**
+ * Controls a view lends the module's view bar.
+ *
+ * In a mount, the controls sit in one wrapper `div` of their own, which every
+ * mount flattens with `[&>div]:contents`: the wrapper keeps the mount's rule
+ * off the view's own top-level elements, and a mount holding a view's portal
+ * is never `:empty`, even while the controls draw nothing.
+ */
 export function ViewBar(props: { slot: ViewBarSlot; children: JSX.Element }) {
   const bar = useViewBar();
   const mount = () => bar?.mount(props.slot);
   return (
     <Show when={mount()} fallback={props.children} keyed>
-      {(el) => <Portal mount={el}>{props.children}</Portal>}
+      {(el) => (
+        <Portal mount={el}>
+          <div>{props.children}</div>
+        </Portal>
+      )}
     </Show>
   );
 }

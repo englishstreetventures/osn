@@ -229,12 +229,23 @@ interface Indexed<T> {
 export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   let boxEl: HTMLElement | undefined;
   const [boxSeen, setBoxSeen] = createSignal(false);
-  const [margin, setMargin] = createSignal(0);
   const [active, setActive] = createSignal<string | null>(null);
   const [printing, setPrinting] = createSignal(false);
   // Bumped when a layout's estimate is fitted, to lay every row out again
-  // with it at once (see `learn`).
+  // with it at once (see `learn`); `fitCount` counts the same, plainly.
   const [fitted, setFitted] = createSignal(0);
+  let fitCount = 0;
+
+  // The box's top in the page, which the library counts rows from. Held
+  // plainly, with a signal bumped beside it for what tracks it: a signal
+  // shows a write only once the update in hand is done, and `reveal` reads
+  // the top it has just measured, in the same turn.
+  let marginPx = 0;
+  const [marginMoved, setMarginMoved] = createSignal(0);
+  const margin = () => {
+    marginMoved();
+    return marginPx;
+  };
 
   // Plain values the library reads while it lays rows out: a signal read
   // there would make every measurement re-run its options.
@@ -270,13 +281,26 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     },
   );
 
-  // A new function whenever the keys change, which is what makes the library
-  // lay every row out again. Sizes cached under keys still in the list stay.
+  // A new function whenever the keys change or a layout's estimate is
+  // fitted, which is what makes the library lay every row out again. Sizes
+  // cached under keys still in the list stay. Made when it is first asked
+  // for, so a `reveal` in the turn a fit lands lays the rows out with the
+  // fit, and the memo, updated after, hands back the same function.
+  let keyFn: { sizeKeys: readonly string[]; fit: number; at: (index: number) => string } | null =
+    null;
+  const keyFunction = (sizeKeys: readonly string[]) => {
+    if (keyFn?.sizeKeys !== sizeKeys || keyFn.fit !== fitCount) {
+      keyFn = { sizeKeys, fit: fitCount, at: (index) => sizeKeys[index]! };
+    }
+    return keyFn.at;
+  };
   const getItemKey = createMemo(() => {
     const { sizeKeys } = indexed();
     fitted();
-    return (index: number) => sizeKeys[index]!;
+    return keyFunction(sizeKeys);
   });
+  /** The key function as of now, the update in hand included. */
+  const itemKeyNow = () => keyFunction(untrack(indexed).sizeKeys);
 
   // The focused row leaves the list (a search hid it): it no longer holds
   // anything drawn. Until this clears it, the range extractor finds no index
@@ -393,7 +417,10 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     if (!boxEl?.isConnected) return;
     // Inside the box's border, where its first row starts.
     const top = boxEl.getBoundingClientRect().top + boxEl.clientTop + window.scrollY;
-    if (Math.abs(top - margin()) > 0.5) setMargin(top);
+    if (Math.abs(top - marginPx) > 0.5) {
+      marginPx = top;
+      setMarginMoved((n) => n + 1);
+    }
   }
 
   const stackFoot = () => (boxEl?.parentElement ? cssPx(o.stack, boxEl.parentElement) : 0);
@@ -438,7 +465,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const els = [...pending].filter((el) => el.isConnected);
     pending.clear();
     if (els.length === 0) return;
-    const keyOf = getItemKey();
+    const keyOf = itemKeyNow();
     for (const el of els) {
       virtualizer.measureElement(el);
       const index = Number(el.getAttribute("data-index") ?? Number.NaN);
@@ -465,7 +492,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   function learn(els: readonly HTMLElement[]) {
     if (fits.has(layoutNow)) return;
     const seen = samples.get(layoutNow) ?? [];
-    const keyOf = getItemKey();
+    const keyOf = itemKeyNow();
     const pinned = new Set(o.pins());
     for (const el of els) {
       const index = Number(el.getAttribute("data-index") ?? Number.NaN);
@@ -480,7 +507,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     const fit = fitRows(seen, o.fitFrom ?? 3);
     if (!fit) return;
     fits.set(layoutNow, fit);
-    setFitted((n) => n + 1);
+    fitCount += 1;
+    setFitted(fitCount);
   }
 
   function row(item: T) {
@@ -504,7 +532,7 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
         if (o.inPlace && sizeKey !== "") regrown.add(sizeKey);
       }
       rowSizeKeys.set(el, sizeKey);
-      if (printing()) unmeasured.add(el);
+      if (untrack(printing)) unmeasured.add(el);
       else queueMeasure(el);
     });
     onCleanup(() => {
@@ -604,8 +632,8 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
     pad = footPx + offset;
     virtualizer.setOptions({
       ...virtualizer.options,
-      scrollMargin: margin(),
-      getItemKey: getItemKey(),
+      scrollMargin: marginPx,
+      getItemKey: itemKeyNow(),
       scrollPaddingStart: pad,
     });
     virtualizer.scrollToIndex(index, { align: "start" });
@@ -746,6 +774,12 @@ export function createWindowList<T>(o: WindowListOptions<T>): WindowList<T> {
   onCleanup(() => moved?.disconnect());
   function box(el: HTMLElement) {
     boxEl = el;
+    // Solid moves a row with `moveBefore` where the parent has it, and
+    // Chromium scrolls a moved row that holds focus into view: a row kept
+    // drawn off screen for its focus would carry the page to it. The box
+    // hides the method, so its rows move with `insertBefore`, and a row
+    // taken out loses focus and gets it back below, without a scroll.
+    Object.defineProperty(el, "moveBefore", { value: undefined, configurable: true });
     // The row holding focus, by key: it and its neighbours stay drawn.
     el.addEventListener("focusin", (event) => {
       for (

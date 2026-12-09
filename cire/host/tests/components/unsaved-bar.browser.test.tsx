@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -170,18 +171,20 @@ const AFTER_END = 6;
 const MOST_FRAMES = 600;
 
 /**
- * Presses `edit` with a synchronous click, so the bar mounts in this task, and
- * reads the bar's drop on each frame from the first one painted with it, until
- * the engine reports no transition running on the bar and `AFTER_END` frames
- * more. Read in `requestAnimationFrame`, so each value is the one that frame
- * paints. The end is the engine's own, not a span of wall time, so a loaded
- * machine that draws fewer frames still reads the whole transition.
+ * Presses `edit` with a synchronous click and flushes, so the bar mounts in
+ * this task, and reads the bar's drop on each frame from the first one painted
+ * with it, until the engine reports no transition running on the bar and
+ * `AFTER_END` frames more. Read in `requestAnimationFrame`, so each value is
+ * the one that frame paints. The end is the engine's own, not a span of wall
+ * time, so a loaded machine that draws fewer frames still reads the whole
+ * transition.
  *
  * `ended` is the first frame read with no transition running. `span` is the
  * longest time, delay included, that a transition on the bar takes, in ms.
  */
 async function editAndWatch(edit: HTMLElement) {
   edit.click();
+  flush();
   const el = findBar();
   const height = el.getBoundingClientRect().height;
   const span = Math.max(
@@ -247,9 +250,11 @@ describe.each(EDITORS)("the unsaved-changes bar in $name", (editor) => {
     editor.mount();
     const edit = await editControl(editor.edit);
     edit.click();
+    flush();
     const shown = findBar();
 
     discard()!.click();
+    flush();
     expect(shown.isConnected).toBe(false);
     await nextFrame();
     expect(discard()).toBeNull();

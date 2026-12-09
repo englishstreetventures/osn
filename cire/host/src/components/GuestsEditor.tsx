@@ -10,7 +10,6 @@ import { Input } from "@shared/ui/ui/input";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Popover, PopoverContent } from "@shared/ui/ui/popover";
-import type { SafeProps } from "@shared/ui/ui/props";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Portal } from "@solidjs/web";
 import {
@@ -25,7 +24,6 @@ import {
   onSettled,
   Show,
   untrack,
-  omit,
 } from "solid-js";
 
 import { afterPaint } from "../lib/after-paint";
@@ -68,6 +66,7 @@ import {
   type OrganiserHouseholdRow,
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
+import { createPanelFocus } from "../lib/popover-open";
 import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
@@ -355,9 +354,13 @@ export default function GuestsEditor(props: {
     setOpenHead(null);
     sideways.clear();
   }
-  // Whether the popover closed because the host went elsewhere — a press or
-  // focus outside — in which case focus stays where they took it.
-  let leftForElsewhere = false;
+  // The popover is not modal, so Kobalte moves the focus neither into it as it
+  // opens nor back to the head as it closes. A close the host made elsewhere —
+  // a press or focus outside — leaves the focus where they took it.
+  const headFocus = createPanelFocus(() => openHead() !== null, {
+    trigger: () => shownHead()?.el,
+    giveBack: () => shownHead()?.el.isConnected ?? false,
+  });
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
   createEffect(
@@ -946,17 +949,12 @@ export default function GuestsEditor(props: {
         placement="bottom"
       >
         <PopoverContent
+          ref={headFocus.panel}
           aria-label={`Event: ${shownHead()?.name ?? ""}`}
           onInteractOutside={(e) => {
             // A second press on the open head closes it through its own click.
             if (openHead()?.el.contains(e.target as Node)) e.preventDefault();
-            else leftForElsewhere = true;
-          }}
-          onCloseAutoFocus={(e) => {
-            e.preventDefault();
-            const head = shownHead()?.el;
-            if (!leftForElsewhere && head?.isConnected) head.focus({ preventScroll: true });
-            leftForElsewhere = false;
+            else headFocus.onInteractOutside();
           }}
         >
           {shownHead()?.name}
@@ -1139,21 +1137,25 @@ function EditorColumns(props: { events: { key: string }[] }) {
 
 /** An event head cut short by its column: a button that opens the whole name
  *  in the editor's one popover. Dotted underline, the portal's mark for "there
- *  is more here". */
-function ClippedHead(
-  props: Omit<SafeProps<"button">, "type" | "onClick"> & {
-    name: string;
-    onHead: (el: HTMLElement, name: string) => void;
-    isOpenHead: (el: HTMLElement | undefined) => boolean;
-  },
-) {
-  const rest = omit(props, "name", "onHead", "isOpenHead");
+ *  is more here".
+ *
+ *  No spread on the button: Solid sets a plain `ref` after a spread, and the
+ *  spread reads `aria-expanded` at once, so the head would ask about no
+ *  element and never be asked again. */
+function ClippedHead(props: {
+  eventHead: string;
+  label: string;
+  name: string;
+  onHead: (el: HTMLElement, name: string) => void;
+  isOpenHead: (el: HTMLElement | undefined) => boolean;
+}) {
   let el: HTMLButtonElement | undefined;
   return (
     <button
       ref={el}
       type="button"
-      {...rest}
+      data-event-head={props.eventHead}
+      aria-label={props.label}
       aria-haspopup="dialog"
       aria-expanded={props.isOpenHead(el) ? "true" : "false"}
       onClick={(e) => props.onHead(e.currentTarget, props.name)}
@@ -1303,8 +1305,8 @@ function FamilyCard(props: {
                         }
                       >
                         <ClippedHead
-                          data-event-head={evt.key}
-                          aria-label={`Event: ${eventName(evt)}`}
+                          eventHead={evt.key}
+                          label={`Event: ${eventName(evt)}`}
                           name={eventName(evt)}
                           onHead={props.onHead}
                           isOpenHead={props.isOpenHead}

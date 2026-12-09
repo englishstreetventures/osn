@@ -1,7 +1,7 @@
 import { Modal } from "@shared/ui/ui/modal";
 import { Popover, PopoverContent, PopoverTrigger } from "@shared/ui/ui/popover";
 import { cleanup, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -103,6 +103,7 @@ describe("a modal", () => {
       ]);
       for (const transition of dialog.getAnimations()) transition.finish();
       setOpen(false);
+      flush();
       expect(running()).toEqual([
         { property: "opacity", easing: "ease-in" },
         { property: "transform", easing: "ease-in" },
