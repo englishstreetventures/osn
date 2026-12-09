@@ -8,7 +8,7 @@ related:
   - "[[osn-and-musubi]]"
   - "[[monorepo-structure]]"
   - "[[compliance/index]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # OSN Wiki
@@ -36,7 +36,7 @@ Applies to every product: architecture, platform systems, observability, deploys
 - [[turnstile]] — Cloudflare Turnstile bot protection (key-optional, fail-closed; shipped inert)
 - [[email]] — transactional mail through `@shared/email`: the Resend, Cloudflare, log and no-op transports, and how one is chosen
 - [[feature-flags]] — GrowthBook flags via `@shared/feature-flags`, key-optional and fail-safe
-- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, and the plan sync to Stripe; the billing Worker ([[billing-api]]) is its consumer
+- [[billing]] — `@shared/billing`: code-defined plans, Stripe subscriptions and their webhook, feature access answered from our database, paid periods, one-off product purchases and their refunds, and the plan and product sync to Stripe; the billing Worker ([[billing-api]]) is its consumer
 - [[i18n]] — translation: the x18n checker's root config, how to run it, and the steps for the first package that adds locale files
 - [[d1-limits]] — D1's 100 bound parameters and 5 compound-select terms, and why `bun:sqlite` never sees either
 - [[d1-read-replication]] — the Sessions API, why every request opens one `first-primary` session, and how to turn replicas on
