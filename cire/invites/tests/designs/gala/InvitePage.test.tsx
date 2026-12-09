@@ -1,3 +1,4 @@
+import { derivePalette } from "@cire/theme";
 import { render, cleanup, fireEvent, waitFor } from "@tools/solid-testing";
 import { createRenderEffect, flush } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
@@ -170,6 +171,37 @@ describe("gala InvitePage", () => {
       />
     ));
     expect(turnstileThemes.at(-1)).toBe("dark");
+  });
+
+  it("paints the palette a browser-side retry brings in to the root", async () => {
+    const retried = {
+      hero: { title: null, subtitle: null, imageUrl: null },
+      story: { eyebrow: null, heading: null, body: null, imageUrl: null },
+      details: { eyebrow: null, heading: null },
+      welcome: { message: null },
+      theme: { headingFont: null, bodyFont: null, palette: { gilt: "#00ff00" } },
+    };
+    vi.stubGlobal(
+      "fetch",
+      noSession(
+        vi.fn(() =>
+          Promise.resolve(
+            new Response(JSON.stringify(retried), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          ),
+        ),
+      ),
+    );
+
+    render(() => <InvitePage apiUrl="https://api.test" slug="cire-wedding" inviteMissing />);
+
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue("--color-gold")).toBe(
+        derivePalette({ gilt: "#00ff00" })["--color-gold"],
+      ),
+    );
   });
 
   it("hands the challenge a theme the browser-side retry brings in later", async () => {

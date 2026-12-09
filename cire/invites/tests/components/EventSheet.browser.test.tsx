@@ -1339,6 +1339,19 @@ describe("EventSheet — swiping between the panels", () => {
     expect(wrapperOf("rsvp").style.transform).toBe("");
   });
 
+  it("stands down from the start when it opens on a pinch-zoomed page", async () => {
+    const viewport = window.visualViewport!;
+    Object.defineProperty(viewport, "scale", { configurable: true, get: () => 2 });
+    try {
+      await openOn("details");
+      expect(getComputedStyle(rail()).touchAction).toBe("auto");
+    } finally {
+      delete (viewport as unknown as { scale?: number }).scale;
+      viewport.dispatchEvent(new Event("resize"));
+      await settle();
+    }
+  });
+
   it("stands down while the guest has pinch-zoomed in, leaving the drag to pan the view", async () => {
     await openOn("details");
     const viewport = window.visualViewport!;

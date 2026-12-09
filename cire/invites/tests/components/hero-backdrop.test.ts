@@ -35,6 +35,25 @@ describe("createHeroBackdrop", () => {
     });
   });
 
+  it("shows a new src the browser already holds, which fires no load event", async () => {
+    await createRoot(async (dispose) => {
+      const [src, setSrc] = createSignal<string | null>("/a");
+      const hb = createHeroBackdrop(src);
+      const img = { complete: false, naturalWidth: 0 };
+      hb.setImgRef(img as HTMLImageElement);
+      await Promise.resolve();
+      hb.onLoad();
+      img.complete = true;
+      img.naturalWidth = 100;
+      setSrc("/b");
+      flush();
+      await Promise.resolve();
+      flush();
+      expect(hb.state()).toBe("loaded");
+      dispose();
+    });
+  });
+
   it("marks loaded on mount when the ref'd image already completed", async () => {
     await createRoot(async (dispose) => {
       const [src] = createSignal<string | null>("/a");

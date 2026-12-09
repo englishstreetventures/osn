@@ -109,6 +109,11 @@ describe("PlusOnePrompt — who is asked", () => {
     expect(container.innerHTML).toBe("");
   });
 
+  it("takes focus from code at its heading, which Tab skips", () => {
+    renderPrompt(household([bo]));
+    expect(screen.getByRole("heading", { name: "Bringing a guest" }).tabIndex).toBe(-1);
+  });
+
   it("asks a guest on their own in the second person", () => {
     renderPrompt(household([bo]));
     expect(screen.getByRole("heading", { name: "Bringing a guest" })).toBeTruthy();

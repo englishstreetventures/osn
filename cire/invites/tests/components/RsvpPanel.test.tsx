@@ -1,7 +1,7 @@
 import { PLUS_ONE_DIETARY_ATTESTATION } from "@cire/dietary";
 import { toast } from "@shared/toast";
 import { render, cleanup, fireEvent, screen, waitFor, within } from "@tools/solid-testing";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 
 import { EventSheet } from "../../src/components/EventSheet";
@@ -1502,6 +1502,67 @@ describe("RsvpPanel", () => {
     expect(screen.queryByText(/Dietary requirements on file/)).toBeNull();
   });
 
+  it("starts a form the deadline reopens from what is on file", () => {
+    const [closed, setClosed] = createSignal(false);
+    render(() => (
+      <RsvpPanel
+        event={event}
+        members={[priya]}
+        existingRsvps={[]}
+        apiUrl="https://api.test"
+        closed={closed()}
+        onClose={() => {}}
+      />
+    ));
+    const attending = () => within(fieldsetFor("Priya")).getByRole("button", { name: "Attending" });
+    fireEvent.click(attending());
+    expect(attending().getAttribute("aria-pressed")).toBe("true");
+
+    setClosed(true);
+    flush();
+    setClosed(false);
+    flush();
+
+    expect(attending().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("moves no focus when it opens on an event already closed", () => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    render(() => (
+      <RsvpPanel
+        event={event}
+        members={[priya]}
+        existingRsvps={[]}
+        apiUrl="https://api.test"
+        closed
+        onClose={() => {}}
+      />
+    ));
+    flush();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("puts focus on Close when the deadline passes with focus nowhere", () => {
+    const [closed, setClosed] = createSignal<boolean | undefined>(undefined);
+    render(() => (
+      <RsvpPanel
+        event={event}
+        members={[priya]}
+        existingRsvps={[]}
+        apiUrl="https://api.test"
+        closed={closed()}
+        onClose={() => {}}
+      />
+    ));
+    flush();
+    (document.activeElement as HTMLElement | null)?.blur();
+
+    setClosed(true);
+    flush();
+
+    expect(document.activeElement?.textContent).toBe("Close");
+  });
+
   it("says “Not decided” only for that member's own maybe on this event", () => {
     render(() => (
       <RsvpPanel
@@ -1845,6 +1906,50 @@ describe("RsvpPanel", () => {
       await vi.advanceTimersByTimeAsync(0);
 
       await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS - requestMs - 1);
+      expect(onClose).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("times the round-trip from the send, however long the page has been open", async () => {
+      vi.useFakeTimers();
+      await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS * 10);
+      let land!: (r: Response) => void;
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(
+          () =>
+            new Promise<Response>((resolve) => {
+              land = resolve;
+            }),
+        ),
+      );
+      const onClose = vi.fn();
+      render(() => (
+        <RsvpPanel event={event} members={[priya]} apiUrl="https://api.test" onClose={onClose} />
+      ));
+      fireEvent.click(within(fieldsetFor("Priya")).getByText("Attending"));
+      fireEvent.click(document.querySelector("button[type='submit']") as HTMLElement);
+      land(
+        new Response(
+          JSON.stringify({
+            rsvps: [
+              {
+                guestId: "guest-priya",
+                eventId: "event-1",
+                status: "attending",
+                dietary: "",
+                dietaryPresets: [],
+                dietaryConsentCurrent: false,
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+
+      await vi.advanceTimersByTimeAsync(SAVED_DWELL_MS - 1);
       expect(onClose).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
       expect(onClose).toHaveBeenCalledTimes(1);
