@@ -42,4 +42,16 @@ export class BillingService extends WorkerEntrypoint<Env> {
   }
 }
 
+/**
+ * `forget` alone, for osn-api: a binding to this entrypoint can erase an
+ * organisation's billing and can read, sell or change nothing. A method added
+ * here is a method osn-api can call.
+ */
+export class BillingErasure extends WorkerEntrypoint<Env> {
+  forget(ref: string) {
+    const deps = serviceDepsFor(this.env);
+    return deps === null ? Promise.resolve(UNAVAILABLE) : service.forget(deps, ref);
+  }
+}
+
 export { default } from "./index";

@@ -564,6 +564,28 @@ export const organisationMembers = sqliteTable(
   ],
 );
 
+/**
+ * An organisation whose billing the billing Worker has still to forget. The
+ * statement that queues a row runs in the same batch as the one that deletes
+ * the organisation — the owner's delete, a decline that leaves no member from
+ * another account, and the hard delete of the owner's account — so an
+ * organisation is gone only with its row queued. `osn/api`'s
+ * `services/organisation-billing.ts` calls the Worker's `forget` for each row
+ * whose organisation no longer exists, and deletes a row only when the Worker
+ * answers `ok: true`. No foreign key: the row outlives the organisation.
+ */
+export const organisationBillingForgets = sqliteTable(
+  "organisation_billing_forgets",
+  {
+    organisationId: text("organisation_id").primaryKey(),
+    /** Unix seconds: when the deletion queued it. */
+    queuedAt: integer("queued_at").notNull(),
+    /** Unix seconds: the last call that did not answer `ok: true`. NULL until one fails. */
+    failedAt: integer("failed_at"),
+  },
+  (t) => [index("organisation_billing_forgets_order_idx").on(t.failedAt, t.queuedAt)],
+);
+
 export type Organisation = typeof organisations.$inferSelect;
 export type NewOrganisation = typeof organisations.$inferInsert;
 export type OrganisationMember = typeof organisationMembers.$inferSelect;

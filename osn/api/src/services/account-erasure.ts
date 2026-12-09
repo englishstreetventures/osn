@@ -74,6 +74,7 @@ import {
   type KeptItem,
 } from "./deletion-apps";
 import { jobPredatesRestoreRecord } from "./deletion-job-shape";
+import { queueBillingForgets } from "./organisation-billing";
 import { OWNERSHIP_DECLINE_WINDOW_SECONDS, successorRow } from "./organisation-succession";
 
 const ACCOUNT_DELETION_GRACE_SECONDS = 7 * 24 * 60 * 60;
@@ -1601,8 +1602,9 @@ export const runHardDeleteSweep = (
  * a member from another account, else to the longest-standing admin from
  * another account, else to the longest-standing member from another account,
  * who is made admin; an organisation with no such member, or with a `delete`
- * choice, is deleted with its memberships. The account's own other profiles
- * are never chosen.
+ * choice, is deleted with its memberships, and its billing forget is queued
+ * in the same batch (`services/organisation-billing.ts`). The account's own
+ * other profiles are never chosen.
  *
  * Neither audit table has a foreign key to `accounts` (each outlives its
  * parent by design), so the surviving rows stay queryable by accountId. The
@@ -1691,6 +1693,7 @@ const hardDeleteWithOutcome = (
         ),
       )
       .returning({ orgId: organisations.id, ownerProfileId: organisations.ownerId });
+    const queueForgets = queueBillingForgets(db, inArray(organisations.ownerId, profiles), nowSec);
     const stillOwned = db
       .select({ id: organisations.id })
       .from(organisations)
@@ -1750,12 +1753,13 @@ const hardDeleteWithOutcome = (
             readOwned,
             promote,
             transfer,
+            queueForgets,
             dropMemberships,
             dropOrganisations,
             ...rest,
             dropAccount,
           ]);
-          const [read, , moved, , gone] = results;
+          const [read, , moved, , , gone] = results;
           const account = results.at(-1) as ReadonlyArray<{ id: string }>;
           return {
             owned: read,
@@ -1767,6 +1771,7 @@ const hardDeleteWithOutcome = (
         const read = await readOwned;
         await promote;
         const moved = await transfer;
+        await queueForgets;
         await dropMemberships;
         const gone = await dropOrganisations;
         await inOrder(rest);

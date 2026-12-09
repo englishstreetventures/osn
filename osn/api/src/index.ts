@@ -30,6 +30,12 @@ import { runExpiredAuthCodeSweep } from "./services/auth/oidc";
 import { rotatedSweepMaxChunks, runRotatedSessionSweep } from "./services/auth/tokens";
 import { deletionAppsConfig, type DeletionAppsConfig } from "./services/deletion-apps";
 import {
+  billingForgetMaxPasses,
+  drainOrganisationBillingQueue,
+  organisationBillingConfig,
+  type OrganisationBillingBinding,
+} from "./services/organisation-billing";
+import {
   runEmailChangeSweep,
   runHandleHoldSweep,
   runSecurityEventSweep,
@@ -45,6 +51,7 @@ export interface Env {
   DB?: D1Database;
   COORDINATION?: CoordinationNamespace;
   DELETION_RECORDS?: R2Bucket;
+  BILLING?: OrganisationBillingBinding;
   RL_AUTH_IP_5_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_10_60?: WorkersRateLimitBinding;
   RL_AUTH_IP_20_60?: WorkersRateLimitBinding;
@@ -73,6 +80,7 @@ export interface Env {
   CIRE_ORGANISER_ORIGIN?: string;
   OSN_DELETION_ABSENT_APPS?: string;
   OSN_DELETION_FANOUT_MAX_JOBS?: string;
+  OSN_BILLING_FORGET_MAX_PASSES?: string;
   CIRE_OIDC_CLIENT_ID?: string;
   TRUSTED_PROXY_COUNT?: string;
   CIRE_INTERNAL_REVOKE_SECRET?: string;
@@ -144,6 +152,7 @@ export async function buildAll(env: Env): Promise<BuiltWorker> {
       ? r2DeletionRecordStore(env.DELETION_RECORDS)
       : missingDeletionRecordStore(),
     deletionRecordBucket: env.DELETION_RECORDS ?? null,
+    billing: env.BILLING ?? null,
   });
 
   const { appRuntime, deletionApps } = built.deps;
@@ -329,6 +338,8 @@ export const handler: OsnWorkerHandler = {
       appUrl: frontendOrigin({ authorizeUiUrl: env.OSN_AUTHORIZE_UI_URL, origin: appOrigins(env) }),
       instanceName: INSTANCE_NAME,
     };
+    const billing = organisationBillingConfig(env, env.BILLING ?? null);
+    const billingPasses = billingForgetMaxPasses(env.OSN_BILLING_FORGET_MAX_PASSES);
     ctx.waitUntil(
       stopped.then((stop) =>
         stop
@@ -337,6 +348,18 @@ export const handler: OsnWorkerHandler = {
               accountErasure.runHardDeleteSweep({ batchSize: maxJobs, notices }).pipe(
                 Effect.catch((err) =>
                   Effect.logError("scheduled hard-delete sweep failed", { reason: String(err) }),
+                ),
+                Effect.andThen(
+                  Effect.gen(function* () {
+                    if (billingPasses === "invalid") {
+                      yield* Effect.logWarning(
+                        "OSN_BILLING_FORGET_MAX_PASSES is not a whole number from 1 to 3; draining one pass",
+                      );
+                    }
+                    return yield* drainOrganisationBillingQueue(billing, {
+                      maxPasses: billingPasses === "invalid" ? 1 : billingPasses,
+                    });
+                  }),
                 ),
                 Effect.provide(hardDeleteLayer),
               ),

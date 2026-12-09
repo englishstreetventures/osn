@@ -7,6 +7,7 @@ import {
   oauthAuthorizationCodes,
   oauthClients,
   oauthConsents,
+  organisationBillingForgets,
   organisationMembers,
   organisations,
   passkeys,
@@ -1393,6 +1394,38 @@ describe("account-erasure: owned organisations at hard delete", () => {
 
       expect(result).toEqual({ deleted: true, transfers: [], orgsDeleted: 1 });
       expect(yield* orgState(orgId)).toEqual({ gone: true, members: 0 });
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("queues the billing forget of each organisation it deletes, and of no other", () =>
+    Effect.gen(function* () {
+      const alice = yield* seedAccountAndProfile();
+      const bob = yield* seedAccountAndProfile("bob@example.com", "bob");
+      const dave = yield* seedAccountAndProfile("dave@example.com", "dave");
+      const eve = yield* seedAccountAndProfile("eve@example.com", "eve");
+      const alone = yield* seedOrganisation(alice.profileId, "alone", []);
+      const answered = yield* seedOrganisation(alice.profileId, "answered", [
+        { profileId: bob.profileId, role: "member", joined: 10 },
+      ]);
+      const passed = yield* seedOrganisation(alice.profileId, "passed", [
+        { profileId: dave.profileId, role: "admin", joined: 10 },
+      ]);
+      const evesOrg = yield* seedOrganisation(eve.profileId, "evecorp", [
+        { profileId: alice.profileId, role: "admin", joined: 5 },
+      ]);
+
+      const result = yield* purge(alice.accountId, { [action(answered)]: { choice: "delete" } });
+
+      expect(result.orgsDeleted).toBe(2);
+      const { db } = yield* Db;
+      const queued = yield* Effect.promise(() =>
+        db
+          .select({ id: organisationBillingForgets.organisationId })
+          .from(organisationBillingForgets),
+      );
+      expect(queued.map((row) => row.id).toSorted()).toEqual([alone, answered].toSorted());
+      expect(yield* orgState(passed)).toMatchObject({ ownerId: dave.profileId });
+      expect(yield* orgState(evesOrg)).toMatchObject({ ownerId: eve.profileId });
     }).pipe(Effect.provide(createTestLayer())),
   );
 

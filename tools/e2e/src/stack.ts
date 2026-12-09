@@ -179,6 +179,7 @@ export function appSpecs(cireArc?: CireArcKey, stripeTestMode?: StripeTestModeSe
         OSN_CHANGE_NOTICES_FILE: CHANGE_NOTICES_FILE,
         DEV_LOGIN_SECRET,
         DEV_LOGIN_RETURN_ORIGINS: ORIGINS.cireHost,
+        BILLING_HTTP_URL: ORIGINS.billing,
         CIRE_API_URL: ORIGINS.cireApi,
         CIRE_INTERNAL_REVOKE_SECRET,
         CIRE_OIDC_CLIENT_ID: CIRE_OIDC.clientId,

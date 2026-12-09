@@ -126,6 +126,7 @@ export const OSN_METRICS = {
   graphBlockOps: "osn.graph.block.operations",
   orgOps: "osn.org.operations",
   orgMemberOps: "osn.org.member.operations",
+  orgBillingForgets: "osn.org.billing.forgets",
   profileSwitchAttempts: "osn.auth.profile_switch.attempts",
   profileCrudOps: "osn.profile.crud.operations",
   profileCrudDuration: "osn.profile.crud.duration",
@@ -1300,6 +1301,19 @@ type DeletionAppCallAttrs = {
  * passed it to another member, or deleted it.
  */
 export type DeletionOrganisationOutcome = "transferred" | "deleted";
+/**
+ * What came of one queued billing forget: the Worker forgot a customer, held
+ * none, answered `unavailable`, refused it otherwise, failed (threw, timed out
+ * or answered outside the contract), or the tier has no binding or issuer.
+ */
+export type OrgBillingForgetOutcome =
+  | "forgotten"
+  | "none_held"
+  | "unavailable"
+  | "refused"
+  | "failed"
+  | "not_configured";
+type OrgBillingForgetAttrs = { outcome: OrgBillingForgetOutcome };
 type DeletionOrganisationAttrs = { outcome: DeletionOrganisationOutcome };
 type AppEnrollmentJoinedAttrs = { app: AppEnrollmentApp };
 type AppEnrollmentLeftAttrs = { app: AppEnrollmentApp; result: Result };
@@ -1385,6 +1399,12 @@ const deletionReplayHolds = createCounter<DeletionReplayHoldAttrs>({
 const accountDeletionOrganisation = createCounter<DeletionOrganisationAttrs>({
   name: OSN_METRICS.accountDeletionOrganisation,
   description: "Organisations an erased account owned, passed on or deleted at its hard delete",
+  unit: "{organisation}",
+});
+
+const orgBillingForgets = createCounter<OrgBillingForgetAttrs>({
+  name: OSN_METRICS.orgBillingForgets,
+  description: "Queued billing forgets of deleted organisations, by outcome",
   unit: "{organisation}",
 });
 
@@ -1476,6 +1496,9 @@ export const metricAccountDeletionOrganisation = (
   outcome: DeletionOrganisationOutcome,
   count: number,
 ): void => accountDeletionOrganisation.add(count, { outcome });
+
+export const metricOrgBillingForgets = (outcome: OrgBillingForgetOutcome, count: number): void =>
+  orgBillingForgets.add(count, { outcome });
 
 export const metricAppEnrollmentJoined = (app: AppEnrollmentApp): void =>
   appEnrollmentJoined.inc({ app });

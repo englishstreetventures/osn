@@ -11,6 +11,7 @@ import { createOrganisationRoutes } from "../../src/routes/organisation";
 import { requestErasure } from "../../src/services/account-erasure";
 import { createAuthService } from "../../src/services/auth";
 import { createOrganisationService } from "../../src/services/organisation";
+import { organisationBillingConfig } from "../../src/services/organisation-billing";
 import { makeTestAuthConfig } from "../helpers/auth-config";
 import { settledHandle } from "../helpers/background";
 import { createTestLayerWithSqlite } from "../helpers/db";
@@ -28,6 +29,16 @@ const runOn = <A, E, R>(layer: Layer.Layer<Db | EmailService>, effect: Effect.Ef
   Effect.runPromise(effect.pipe(Effect.provide(layer)) as Effect.Effect<A, E, never>);
 
 async function seed(limiter: RateLimiterBackend = allow, members = true) {
+  const forgets: string[] = [];
+  const billing = organisationBillingConfig(
+    { OSN_ISSUER_URL: "https://id.musubi.social" },
+    {
+      forget: async (ref) => {
+        forgets.push(ref);
+        return { ok: true, forgotten: true };
+      },
+    },
+  );
   const { layer, email, db } = createTestLayerWithSqlite();
   const auth = createAuthService(config);
   const orgs = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(undefined) });
@@ -54,7 +65,7 @@ async function seed(limiter: RateLimiterBackend = allow, members = true) {
         ),
       )
     ).accessToken;
-  const app = createOrganisationRoutes(config, layer, undefined, limiter);
+  const app = createOrganisationRoutes(config, layer, undefined, limiter, undefined, billing);
   const decline = (handle: string, token: string | null) =>
     settledHandle(
       app,
@@ -104,6 +115,7 @@ async function seed(limiter: RateLimiterBackend = allow, members = true) {
     membership,
     sent,
     db,
+    forgets,
   };
 }
 
@@ -130,6 +142,22 @@ describe("POST /organisations/:handle/decline-ownership", () => {
     expect(await res.json()).toEqual({ outcome: "deleted" });
     expect(await h.ownerOf()).toBeNull();
     expect(h.sent()).toEqual([]);
+  });
+
+  it("forgets the billing of the organisation it deletes, and of no other", async () => {
+    const h = await seed(allow, false);
+    const orgs = createOrganisationService({ heldHandleDigest: makeHeldHandleDigest(undefined) });
+    await runOn(h.layer, orgs.createOrganisation(h.alice.id, "globex", "Globex"));
+    const res = await h.decline("acme", await h.tokenOf(h.alice));
+    expect(await res.json()).toEqual({ outcome: "deleted" });
+    expect(h.forgets).toEqual([`https://id.musubi.social:${h.acme.id}`]);
+  });
+
+  it("forgets no billing when it passes the organisation on", async () => {
+    const h = await seed();
+    const res = await h.decline("acme", await h.tokenOf(h.alice));
+    expect(await res.json()).toEqual({ outcome: "passed" });
+    expect(h.forgets).toEqual([]);
   });
 
   it("refuses a request with no token", async () => {

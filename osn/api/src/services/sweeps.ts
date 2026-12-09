@@ -6,6 +6,11 @@ import { runFanOutRetrySweep, runHardDeleteSweep, type DeletionNotices } from ".
 import { runExpiredAuthCodeSweep } from "./auth/oidc";
 import { runRotatedSessionSweep } from "./auth/tokens";
 import type { DeletionAppsConfig } from "./deletion-apps";
+import {
+  drainOrganisationBilling,
+  NO_ORGANISATION_BILLING,
+  type OrganisationBillingConfig,
+} from "./organisation-billing";
 import { runEmailChangeSweep, runHandleHoldSweep, runSecurityEventSweep } from "./retention";
 
 const isolated = <A, E>(failed: string, sweep: Effect.Effect<A, E, Db>) =>
@@ -16,20 +21,23 @@ const isolated = <A, E>(failed: string, sweep: Effect.Effect<A, E, Db>) =>
 
 /**
  * One pass of every sweep, in order: the deletion fan-out retry, the hard
- * delete, expired OIDC codes, rotated sessions, then the security-event,
- * email-change and handle-hold retention sweeps. A sweep that fails is logged
+ * delete, the billing forget of deleted organisations, expired OIDC codes,
+ * rotated sessions, then the security-event, email-change and handle-hold
+ * retention sweeps. A sweep that fails is logged
  * and the next one still runs, so one broken sweep never stops the hard
  * delete or a retention sweep after it.
  *
  * `deletionApps` says where the fan-out reaches each app; `maxJobs` caps the
  * jobs the fan-out reaches and the accounts the hard delete erases in one pass;
  * `notices` says where the hard delete's emails point, and they go only where
- * the caller's runtime provides the email transport.
+ * the caller's runtime provides the email transport; `billing` says where the
+ * billing forget reaches the billing Worker.
  */
 export const runLocalSweeps = (
   deletionApps: DeletionAppsConfig,
   maxJobs: number,
   notices?: DeletionNotices,
+  billing: OrganisationBillingConfig = NO_ORGANISATION_BILLING,
 ): Effect.Effect<void, never, Db> =>
   Effect.gen(function* () {
     yield* isolated(
@@ -40,6 +48,7 @@ export const runLocalSweeps = (
       "hard-delete sweep failed",
       runHardDeleteSweep({ batchSize: maxJobs, notices }),
     );
+    yield* drainOrganisationBilling(billing);
     yield* isolated("OIDC code sweep failed", runExpiredAuthCodeSweep());
     yield* isolated("rotated-session sweep failed", runRotatedSessionSweep());
     yield* isolated("security-event sweep failed", runSecurityEventSweep());

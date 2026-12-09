@@ -8,6 +8,7 @@
 
 import Base
 import ./account.bend as Account
+import ./billing.bend as Billing
 import ./choices.bend as Choices
 import ./holds.bend as Holds
 import ./succession.bend as Succession
@@ -137,6 +138,17 @@ law passes_when_it_can:
   for ms: +List<Succession.Mem>
   for ans: Succession.Answer
   {Spec.imp(Bool.not(Spec.is_remove(ans)) && Spec.any_other(gone, ms), Bool.not(Spec.is_none(Succession.heir(gone, ms, ans)))) == True{} : Bool}
+
+# Billing
+# -------
+
+# LAW: a deleted organisation holds no billing at the billing Worker, or the
+# forget of it is queued: whichever way the organisation goes, its forget is
+# queued with it, and leaves the queue only when the Worker answers that it
+# holds nothing for it.
+law deleted_organisation_billing_forgotten:
+  for es: List<Billing.Ev>
+  {Spec.billing_forgotten(Billing.run(es, Billing.init())) == True{} : Bool}
 
 # Across services
 # ---------------
