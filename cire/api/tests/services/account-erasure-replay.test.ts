@@ -883,41 +883,44 @@ describe("REPLAY_ERASURE_COST", () => {
     expect(sent).toEqual(Object.fromEntries(Object.keys(costs).map((name) => [name, 1])));
   });
 
-  it("an empty list of weddings, seats or profiles sends nothing and answers nothing done", async () => {
-    const empty = {
-      deleteWeddings: replayDeleteWeddings({
-        deletes: [{ weddingIds: [], profileIds: PROFILES, atMs: AT_MS }],
-        dryRun: false,
-      }),
-      noDeletes: replayDeleteWeddings({ deletes: [], dryRun: false }),
-      removeSeats: replayRemoveSeats({ seats: [], untilMs: UNTIL_MS, dryRun: false }),
-      endSessions: replayEndSessions({ profileIds: [], dryRun: false }),
-      clearDeleters: replayClearDeleters({ profileIds: [], dryRun: false }),
-    };
-    const sent: Record<string, number> = {};
-    for (const [name, effect] of Object.entries(empty)) sent[name] = await statementsOf(effect);
-    const db = makeDb();
-    const answers = {
-      deleteWeddings: await run(db, empty.deleteWeddings),
-      removeSeats: await run(db, empty.removeSeats),
-      endSessions: await run(db, empty.endSessions),
-      clearDeleters: await run(db, empty.clearDeleters),
-    };
+  it.each([false, true])(
+    "an empty list of weddings, seats or profiles sends nothing and answers nothing done (dry run %s)",
+    async (dryRun) => {
+      const empty = {
+        deleteWeddings: replayDeleteWeddings({
+          deletes: [{ weddingIds: [], profileIds: PROFILES, atMs: AT_MS }],
+          dryRun,
+        }),
+        noDeletes: replayDeleteWeddings({ deletes: [], dryRun }),
+        removeSeats: replayRemoveSeats({ seats: [], untilMs: UNTIL_MS, dryRun }),
+        endSessions: replayEndSessions({ profileIds: [], dryRun }),
+        clearDeleters: replayClearDeleters({ profileIds: [], dryRun }),
+      };
+      const sent: Record<string, number> = {};
+      for (const [name, effect] of Object.entries(empty)) sent[name] = await statementsOf(effect);
+      const db = makeDb();
+      const answers = {
+        deleteWeddings: await run(db, empty.deleteWeddings),
+        removeSeats: await run(db, empty.removeSeats),
+        endSessions: await run(db, empty.endSessions),
+        clearDeleters: await run(db, empty.clearDeleters),
+      };
 
-    expect(sent).toEqual({
-      deleteWeddings: 0,
-      noDeletes: 0,
-      removeSeats: 0,
-      endSessions: 0,
-      clearDeleters: 0,
-    });
-    expect(answers).toEqual({
-      deleteWeddings: [],
-      removeSeats: { removed: 0, wouldLeaveNoOwner: [] },
-      endSessions: 0,
-      clearDeleters: 0,
-    });
-  });
+      expect(sent).toEqual({
+        deleteWeddings: 0,
+        noDeletes: 0,
+        removeSeats: 0,
+        endSessions: 0,
+        clearDeleters: 0,
+      });
+      expect(answers).toStrictEqual({
+        deleteWeddings: [],
+        removeSeats: { removed: 0, wouldLeaveNoOwner: [] },
+        endSessions: 0,
+        clearDeleters: 0,
+      });
+    },
+  );
 
   it("the replay's clean-up sends the live clean-up's writes but its seat delete and its session delete", async () => {
     const writes = (statements: ReadonlyArray<{ sql: string }>) =>
