@@ -119,7 +119,7 @@ Musubi has not launched and no account uses more than one profile, so the extra 
 1. Organisation invites, accepts and leaving, before organisations become public profiles.
 2. Profile fields move to the account's person entity, organisations become public profiles, and OSN drops profile switching for people while keeping it for members of public profiles.
 3. The acting token, membership notices, and blocks by profile.
-4. The clients and the shared profile library.
+4. The clients and the shared profile library. Cire's vendor organisation picker links to Musubi's organisations page at `/organisations` (`cire/vendor/src/components/OrgPicker.tsx`).
 5. Follows reported to OSN, suggestions, and the Zap address model.
 
 ## When to revisit
