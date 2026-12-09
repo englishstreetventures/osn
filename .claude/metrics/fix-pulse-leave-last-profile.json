@@ -1,0 +1,170 @@
+{
+  "schema_version": 4,
+  "pr": {
+    "number": null,
+    "branch": "fix/pulse-leave-last-profile",
+    "base_sha": "defeb56723539cc6979a9228d7597a30af5f4406",
+    "head_sha": "684161d02155940df5541946e546e44c512c3f3f",
+    "generated_at": "2026-12-09T02:28:07.311Z",
+    "merged_at": null,
+    "phase": "at-open"
+  },
+  "issue": {
+    "number": 2726,
+    "type": null,
+    "labels": [
+      "product:pulse",
+      "complexity:5"
+    ]
+  },
+  "complexity": {
+    "declared": 5,
+    "method": "confirmed",
+    "issues": 1
+  },
+  "window": {
+    "sessions": 1,
+    "first_ts": "2026-12-09T01:44:01.744Z",
+    "last_ts": "2026-12-09T02:14:59.507Z",
+    "span_seconds": 1858,
+    "active_seconds": 1182,
+    "compactions": 0
+  },
+  "spend": {
+    "usd_equivalent": 13.6807216,
+    "tokens": {
+      "input": 358,
+      "output": 183166,
+      "thinking": 95732,
+      "cache_write_5m": 719850,
+      "cache_write_1h": 0,
+      "cache_read": 16041799
+    },
+    "by_model": {
+      "claude-opus-5-5": {
+        "tokens": {
+          "input": 358,
+          "output": 183166,
+          "thinking": 95732,
+          "cache_write_5m": 719850,
+          "cache_write_1h": 0,
+          "cache_read": 16041799
+        },
+        "usd_equivalent": 13.6807216,
+        "messages": 179
+      }
+    },
+    "by_actor": {
+      "main": {
+        "tokens": {
+          "input": 0,
+          "output": 0,
+          "thinking": 0,
+          "cache_write_5m": 0,
+          "cache_write_1h": 0,
+          "cache_read": 0
+        },
+        "usd_equivalent": 0,
+        "messages": 0
+      },
+      "subagent": {
+        "tokens": {
+          "input": 358,
+          "output": 183166,
+          "thinking": 95732,
+          "cache_write_5m": 719850,
+          "cache_write_1h": 0,
+          "cache_read": 16041799
+        },
+        "usd_equivalent": 13.6807216,
+        "messages": 179
+      }
+    },
+    "effort": {
+      "high": 124,
+      "xhigh": 55
+    },
+    "unpriced_models": []
+  },
+  "diff": {
+    "files": {
+      "generated": 1,
+      "test": 8,
+      "docs": 5,
+      "config": 0,
+      "source": 11
+    },
+    "loc": {
+      "generated": {
+        "added": 7,
+        "deleted": 0
+      },
+      "test": {
+        "added": 662,
+        "deleted": 26
+      },
+      "docs": {
+        "added": 22,
+        "deleted": 16
+      },
+      "config": {
+        "added": 0,
+        "deleted": 0
+      },
+      "source": {
+        "added": 365,
+        "deleted": 106
+      }
+    },
+    "packages": [
+      "pulse/api",
+      "pulse/db",
+      "pulse/web"
+    ],
+    "touches_migration": false,
+    "commits": 2
+  },
+  "interaction": {
+    "user_turns": 0,
+    "corrective_turns": 0,
+    "tokens_before_first_edit": null,
+    "sessions_with_observed_edit": 0,
+    "tool_calls": {
+      "Bash": 178,
+      "Read": 12,
+      "Write": 8,
+      "SubagentHandback": 6,
+      "Skill": 4
+    },
+    "edit_churn": {
+      "files_edited_3plus": 0,
+      "max_edits_one_file": 1
+    },
+    "skills": {
+      "review-design": 1,
+      "review-state": 1,
+      "review-security": 1,
+      "review-performance": 1
+    },
+    "subagents": {},
+    "requests": {
+      "main": 0,
+      "subagent": 179,
+      "with_tools": 179,
+      "with_one_tool": 159,
+      "context_median": 92718,
+      "context_p90": 151543
+    }
+  },
+  "review": {
+    "reports": 1,
+    "findings": 4,
+    "located": 4,
+    "acted_on": 4,
+    "paired": 4,
+    "acted_on_paired": 4,
+    "control_changed": 0,
+    "acted_on_by_test": 2,
+    "acted_on_paired_by_test": 2
+  }
+}

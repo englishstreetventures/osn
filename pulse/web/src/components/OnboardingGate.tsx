@@ -25,7 +25,7 @@ export function OnboardingGate() {
   const fetchKey = () => {
     const profileId = session()?.osnProfileId ?? null;
     if (!profileId) return null;
-    if (isOnboardingResolvedThisSession()) return null;
+    if (isOnboardingResolvedThisSession(profileId)) return null;
     return profileId;
   };
 
@@ -36,7 +36,7 @@ export function OnboardingGate() {
     if (!s) return;
     if (
       s.completedAt === null &&
-      !isOnboardingResolvedThisSession() &&
+      !isOnboardingResolvedThisSession(session()?.osnProfileId) &&
       location.pathname !== "/welcome"
     ) {
       navigate("/welcome", { replace: true });

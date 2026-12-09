@@ -12,7 +12,7 @@ related:
   - "[[dpia/cire-guest-data]]"
   - "[[backup-dr]]"
   - "[[billing-api]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Data Map (Article 30 Records of Processing)
@@ -99,7 +99,7 @@ the compliance checklist.
 | `organisation_members.profileId`, `role` | Membership + permissions | Art. 6(1)(b) | While membership active | `@osn/api` + member-only views | [[identity-model]] |
 | `organisation_billing_forgets` (`organisation_id`, `queued_at`, `failed_at`) | Finishes a deleted organisation's erasure at the billing Worker: osn-api calls its `forget` until it answers `ok: true` | Art. 6(1)(c) — the controller's duty to erase without undue delay (Art. 17), which the queue carries to the billing Worker | From the organisation's deletion until the Worker answers `ok: true` ([[retention]]) | `@osn/api`; the billing Worker receives the customer reference, the issuer origin and the organisation id, over its `BillingErasure` binding | [[account-deletion]], [[billing-api]] |
 
-## Pulse (`@pulse/api` — `events`, `event_rsvps`, `event_series`, `pulse_users`, `pulse_close_friends`, `event_comms`, `venues`, `event_lineup`, `pulse_enrollment_notices`)
+## Pulse (`@pulse/api` — `events`, `event_rsvps`, `event_series`, `pulse_users`, `pulse_close_friends`, `event_comms`, `venues`, `event_lineup`, `pulse_enrollment_notices`, `pulse_account_onboarding`, `pulse_profile_accounts`)
 
 | Field | Purpose | Lawful basis | Retention | Recipients | System page |
 |---|---|---|---|---|---|
@@ -110,8 +110,9 @@ the compliance checklist.
 | `event_rsvps.shareSourceFirst` / `shareSourceLast` (+ `*SeenAt`) | Share attribution — which platform (instagram/facebook/tiktok/x/whatsapp/copy_link/other) the attendee discovered the event through, first- and last-touch | Art. 6(1)(f) — legitimate interest. Balancing note: value is a **platform name only**, never a third-party identifier, cookie, or cross-site token; the attendee is not tracked off-platform; data is visible to the organiser of *this* event only. Organiser self-RSVPs are excluded. | Deleted alongside the parent RSVP row (while event active + 90 d) | Organiser of the event only (via planned attribution analytics) | [[event-access]] |
 | **Indirect special-category** — events that reveal health, sexuality, religion, politics by topic | Same as above | Art. 9(2)(e) — manifestly made public by data subject (the host) — but RSVP'ing reveals it about the attendee, who has *not* manifestly made it public. **Treat with extra care: explicit consent banner on RSVP for events tagged with sensitive categories.** | Same | Same | [[event-access]] |
 | `pulse_close_friends.profileId`, `friendId` | Pulse-scoped close friends list | Art. 6(1)(b) | While both profiles active | `@pulse/api` only | [[pulse-close-friends]] |
-| `pulse_enrollment_notices.account_id`, `state` (joined/left), `requested_at`, `sent_at` | Tells osn-api whether the account uses Pulse, for its record of the apps each account uses (`app_enrollments`), which an OSN account deletion closes and its cancel reopens | Art. 6(1)(b) | A `left` row until the account's last leave job is hard-deleted; a `joined` row while the account uses Pulse; any row at the account's erasure ([[retention]]) | `@pulse/api`; the account id and state go to `@osn/api` over ARC. In the Art. 15 export as `pulse.enrolment`, without the id ([[dsar]]) | [[pulse]] |
-| `pulse_users.interests` (planned) | Personalisation | Art. 6(1)(a) — opt-in via onboarding | While account active; user-resettable | `@pulse/api` only | TODO row |
+| `pulse_enrollment_notices.account_id`, `state` (joined/left), `requested_at`, `sent_at` | Tells osn-api whether the account uses Pulse, for its record of the apps each account uses (`app_enrollments`), which an OSN account deletion closes and its cancel reopens | Art. 6(1)(b) | A `left` row until the account's last leave job is hard-deleted, when it goes, or becomes a `joined` row if another profile of the account uses Pulse; a `joined` row while the account uses Pulse; any row at the account's erasure ([[retention]]) | `@pulse/api`; the account id and state go to `@osn/api` over ARC. In the Art. 15 export as `pulse.enrolment`, without the id ([[dsar]]) | [[pulse]] |
+| `pulse_account_onboarding.account_id`, `completed_at`, `interests`, `notifications_opt_in`, `event_reminders_opt_in`, `notifications_perm`, `location_perm` | Onboarding answers, shared by every profile of the account: personalisation and notification choices | Art. 6(1)(a) — opt-in via onboarding | Until the hard delete of the account's last profile in Pulse, or the account's erasure ([[retention]]) | `@pulse/api` only | [[pulse-onboarding]] |
+| `pulse_profile_accounts.profile_id`, `account_id`, `fetched_at` | Which account a profile belongs to, so account-keyed rows (onboarding, the enrolment notice) can be found, and which profiles of an account use Pulse | Art. 6(1)(b) | Until the profile's leave is hard-deleted, or the account's erasure, which deletes every row naming the account ([[retention]]) | `@pulse/api` only; read from `@osn/api` over ARC | [[pulse-onboarding]] |
 | `event_comms.recipientProfileId`, `kind` (email/sms), `payload` | Host-to-attendee comms log | Art. 6(1)(b) — event service contract | 90 d | `@pulse/api` + comms providers (planned) | TODO row |
 | `venues.instagram_handle`, `website_url`, `address` + lat/lng | Public venue contact/location — identifies a person for sole-trader venues | Art. 6(1)(f) — legit interest in public business listings | While venue listed; removed on org request | `@pulse/api` + public web (anonymous venue pages) | [[venues]] |
 | `event_lineup.artist_name` | Publicly billed performer names (incl. stage names of natural persons) | Art. 6(1)(f) — performance publicly billed by the host | While parent event retained (event + 90 d) | `@pulse/api` + public web via lineup endpoint | [[venues]] |

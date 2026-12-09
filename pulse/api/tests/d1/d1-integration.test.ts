@@ -1,7 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
 import type { D1Database as DrizzleD1 } from "@cloudflare/workers-types";
-import { events, eventSeries, pulseAccountPurges, pulseDeletionJobs } from "@pulse/db/schema";
+import {
+  events,
+  eventSeries,
+  pulseAccountOnboarding,
+  pulseAccountPurges,
+  pulseDeletionJobs,
+  pulseEnrollmentNotices,
+  pulseProfileAccounts,
+} from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { createSchemaSql } from "@pulse/db/testing";
 import { createD1Db, insertManyViaJsonEach } from "@shared/db-utils";
@@ -15,6 +23,7 @@ import {
   previewDeletion,
   purgeAccount,
   requestErasure,
+  runHardDeleteSweep,
 } from "../../src/services/accountErasure";
 import { cancelSeries, createSeries } from "../../src/services/series";
 
@@ -59,6 +68,40 @@ describe("pulse/api account erasure over real D1 (Miniflare)", () => {
 
     const status = await run(getDeletionStatus("usr_p1"));
     expect(status.scheduled).toBe(true);
+  });
+
+  it("only the account's last profile to leave asks left, and the last hard delete takes onboarding", async () => {
+    const account = "acc_d1_two_profiles";
+    await rawDb.insert(pulseProfileAccounts).values([
+      { profileId: "usr_d1_first", accountId: account },
+      { profileId: "usr_d1_last", accountId: account },
+    ]);
+    await rawDb.insert(pulseAccountOnboarding).values({ accountId: account, interests: "[]" });
+    const notice = async () =>
+      (
+        await rawDb
+          .select({ state: pulseEnrollmentNotices.state })
+          .from(pulseEnrollmentNotices)
+          .where(eq(pulseEnrollmentNotices.accountId, account))
+          .all()
+      )[0];
+    const onboarding = () =>
+      rawDb
+        .select({ accountId: pulseAccountOnboarding.accountId })
+        .from(pulseAccountOnboarding)
+        .where(eq(pulseAccountOnboarding.accountId, account))
+        .all();
+
+    await run(requestErasure({ profileId: "usr_d1_first", accountId: account }));
+    expect(await notice()).toBeUndefined();
+    const last = await run(requestErasure({ profileId: "usr_d1_last", accountId: account }));
+    expect(await notice()).toEqual({ state: "left" });
+
+    expect(await run(runHardDeleteSweep({ nowMs: last.scheduledFor * 1_000 }))).toEqual({
+      purged: 2,
+    });
+    expect(await onboarding()).toEqual([]);
+    expect(await notice()).toBeUndefined();
   });
 
   it("cancelErasure clears the job via the async batch path", async () => {

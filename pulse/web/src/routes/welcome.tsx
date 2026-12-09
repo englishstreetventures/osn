@@ -19,8 +19,8 @@ export function WelcomePage() {
   const navigate = useNavigate();
   const displayName = createMemo(() => displayNameOf(session() ?? null));
 
-  const handleCompleted = () => {
-    markOnboardingResolvedThisSession();
+  const handleCompleted = (profileId: string) => {
+    markOnboardingResolvedThisSession(profileId);
     navigate("/", { replace: true });
   };
 
@@ -36,7 +36,13 @@ export function WelcomePage() {
         </div>
       }
     >
-      <OnboardingStepper displayName={displayName()} onCompleted={handleCompleted} />
+      {(signedIn) => (
+        <OnboardingStepper
+          displayName={displayName()}
+          profileId={signedIn().osnProfileId}
+          onCompleted={handleCompleted}
+        />
+      )}
     </Show>
   );
 }

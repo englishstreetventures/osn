@@ -108,15 +108,22 @@ export async function requestNotificationPermission(): Promise<PermOutcome> {
 
 const RESOLVED_KEY = "pulse:onboarding-resolved";
 
-export function markOnboardingResolvedThisSession(): void {
+/**
+ * Records, for this tab, that `profileId` finished or skipped onboarding, so
+ * the first-run gate stops sending it to `/welcome`. Another profile signed in
+ * on the same tab is not covered and fetches its own status.
+ */
+export function markOnboardingResolvedThisSession(profileId: string): void {
   try {
-    sessionStorage.setItem(RESOLVED_KEY, "1");
+    sessionStorage.setItem(RESOLVED_KEY, profileId);
   } catch {}
 }
 
-export function isOnboardingResolvedThisSession(): boolean {
+/** Whether {@link markOnboardingResolvedThisSession} ran for `profileId` in this tab. */
+export function isOnboardingResolvedThisSession(profileId: string | null | undefined): boolean {
+  if (!profileId) return false;
   try {
-    return sessionStorage.getItem(RESOLVED_KEY) === "1";
+    return sessionStorage.getItem(RESOLVED_KEY) === profileId;
   } catch {
     return false;
   }

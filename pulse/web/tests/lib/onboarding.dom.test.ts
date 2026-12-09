@@ -126,10 +126,11 @@ describe("session-skip helpers", () => {
     sessionStorage.clear();
   });
 
-  it("round-trips the skip flag through sessionStorage", () => {
-    expect(isOnboardingResolvedThisSession()).toBe(false);
-    markOnboardingResolvedThisSession();
-    expect(isOnboardingResolvedThisSession()).toBe(true);
+  it("round-trips the skip flag through sessionStorage for the profile that set it alone", () => {
+    expect(isOnboardingResolvedThisSession("usr_first")).toBe(false);
+    markOnboardingResolvedThisSession("usr_first");
+    expect(isOnboardingResolvedThisSession("usr_first")).toBe(true);
+    expect(isOnboardingResolvedThisSession("usr_second")).toBe(false);
   });
 
   it("does not throw when sessionStorage is unavailable", () => {
@@ -146,8 +147,8 @@ describe("session-skip helpers", () => {
       writable: true,
       configurable: true,
     });
-    expect(() => markOnboardingResolvedThisSession()).not.toThrow();
-    expect(isOnboardingResolvedThisSession()).toBe(false);
+    expect(() => markOnboardingResolvedThisSession("usr_first")).not.toThrow();
+    expect(isOnboardingResolvedThisSession("usr_first")).toBe(false);
     Object.defineProperty(globalThis, "sessionStorage", {
       value: orig,
       writable: true,

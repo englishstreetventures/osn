@@ -22,10 +22,20 @@ import { beforeEach, vi } from "vitest";
 vi.mock("../../src/metrics", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/metrics")>()),
   metricPulseEnrollmentNotice: vi.fn(),
+  metricPulseAccountDeletionCompleted: vi.fn(),
+}));
+vi.mock("../../src/lib/osn-bridge", () => ({
+  notifyAppJoined: vi.fn(),
+  notifyAppLeft: vi.fn(),
 }));
 
-import { metricPulseEnrollmentNotice } from "../../src/metrics";
+import { notifyAppJoined, notifyAppLeft } from "../../src/lib/osn-bridge";
+import {
+  metricPulseAccountDeletionCompleted,
+  metricPulseEnrollmentNotice,
+} from "../../src/metrics";
 import * as accountErasure from "../../src/services/accountErasure";
+import { sendPendingEnrollmentNotice } from "../../src/services/enrollmentNotices";
 import { updateEvent } from "../../src/services/events";
 import {
   createCapturingTestLayer,
@@ -41,6 +51,13 @@ const PROFILE_ID = "usr_pulse_test_profile";
 
 beforeEach(() => {
   vi.mocked(metricPulseEnrollmentNotice).mockClear();
+  vi.mocked(metricPulseAccountDeletionCompleted).mockClear();
+  vi.mocked(notifyAppJoined)
+    .mockReset()
+    .mockReturnValue(Effect.succeed({ enrolled: true }));
+  vi.mocked(notifyAppLeft)
+    .mockReset()
+    .mockReturnValue(Effect.succeed({ closed: true }));
 });
 
 const noticeOf = (accountId: string) =>
@@ -261,6 +278,7 @@ describe("pulse account-erasure: two leaves at once", () => {
       profileId: PROFILE_ID,
       scheduledFor: 9_000,
       newlyScheduled: false,
+      asked: false,
     });
   });
 });
@@ -382,13 +400,373 @@ describe("pulse account-erasure: the leave notice when another write lands mid-s
       accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID }),
     );
     purge.release();
-    expect(await sweep).toEqual({ purged: 1 });
+    expect(await sweep).toEqual({ purged: 0 });
 
     const jobs = await db.select().from(pulseDeletionJobs);
     expect(jobs).toEqual([expect.objectContaining({ hardDeleteAt: again.scheduledFor })]);
     expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "left", sentAt: null });
     expect(metricPulseEnrollmentNotice).not.toHaveBeenCalled();
   });
+});
+
+describe("pulse account-erasure: one account, two profiles", () => {
+  const OTHER_ID = "usr_pulse_test_other";
+  const NOW_SEC = 5_000;
+
+  const mapProfiles = (...profileIds: string[]) =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db
+          .insert(pulseProfileAccounts)
+          .values(profileIds.map((profileId) => ({ profileId, accountId: ACCOUNT_ID }))),
+      );
+    });
+
+  const seedOnboarding = () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db.insert(pulseAccountOnboarding).values({ accountId: ACCOUNT_ID, interests: '["music"]' }),
+      );
+    });
+
+  const seedJob = (profileId: string, hardDeleteAt: number) =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* Effect.promise(() =>
+        db.insert(pulseDeletionJobs).values({
+          profileId,
+          accountId: ACCOUNT_ID,
+          softDeletedAt: hardDeleteAt - 7 * 86_400,
+          hardDeleteAt,
+          reason: "user_request",
+        }),
+      );
+    });
+
+  const onboardingRows = () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      return yield* Effect.promise(() =>
+        db
+          .select({ accountId: pulseAccountOnboarding.accountId })
+          .from(pulseAccountOnboarding)
+          .where(eq(pulseAccountOnboarding.accountId, ACCOUNT_ID)),
+      );
+    });
+
+  const mappedProfiles = () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      const rows = yield* Effect.promise(() =>
+        db
+          .select({ profileId: pulseProfileAccounts.profileId })
+          .from(pulseProfileAccounts)
+          .where(eq(pulseProfileAccounts.accountId, ACCOUNT_ID)),
+      );
+      return rows.map((row) => row.profileId).toSorted();
+    });
+
+  const leave = (profileId: string) =>
+    accountErasure.requestErasure({ profileId, accountId: ACCOUNT_ID });
+
+  const joinSent = () => {
+    const called = Promise.withResolvers<void>();
+    vi.mocked(notifyAppJoined).mockImplementation((accountId) => {
+      if (accountId === ACCOUNT_ID) called.resolve();
+      return Effect.succeed({ enrolled: true });
+    });
+    return called.promise;
+  };
+
+  const harness = () => {
+    const { db } = createTestLayerWithDb();
+    const h = holdQueries(db);
+    const run = <A, E>(effect: Effect.Effect<A, E, Db>) =>
+      Effect.runPromise(effect.pipe(Effect.provide(Layer.succeed(Db, { db: h.db }))));
+    return { db, h, run };
+  };
+
+  it.effect(
+    "one profile's leave asks nothing, and its hard delete keeps the account's onboarding",
+    () =>
+      Effect.gen(function* () {
+        yield* mapProfiles(PROFILE_ID, OTHER_ID);
+        yield* seedOnboarding();
+        yield* seedNotice(ACCOUNT_ID, "joined", 1_500);
+
+        const { scheduledFor, asked } = yield* leave(PROFILE_ID);
+        yield* sendPendingEnrollmentNotice(ACCOUNT_ID);
+
+        expect(asked).toBe(false);
+        expect(notifyAppLeft).not.toHaveBeenCalled();
+        expect(notifyAppJoined).not.toHaveBeenCalled();
+        expect(yield* noticeOf(ACCOUNT_ID)).toEqual({
+          state: "joined",
+          requestedAt: 1_000,
+          sentAt: 1_500,
+        });
+
+        expect(
+          yield* accountErasure.runHardDeleteSweep({ nowMs: (scheduledFor + 1) * 1_000 }),
+        ).toEqual({ purged: 1 });
+        expect(yield* onboardingRows()).toEqual([{ accountId: ACCOUNT_ID }]);
+        expect(yield* mappedProfiles()).toEqual([OTHER_ID]);
+        expect(yield* noticeOf(ACCOUNT_ID)).toEqual({
+          state: "joined",
+          requestedAt: 1_000,
+          sentAt: 1_500,
+        });
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "the account's last profile to leave asks left, and the last hard delete takes the onboarding row",
+    () =>
+      Effect.gen(function* () {
+        const { db } = yield* Db;
+        yield* mapProfiles(PROFILE_ID, OTHER_ID);
+        yield* seedOnboarding();
+        yield* seedNotice(ACCOUNT_ID, "joined", 1_500);
+
+        expect((yield* leave(PROFILE_ID)).asked).toBe(false);
+        yield* sendPendingEnrollmentNotice(ACCOUNT_ID);
+        expect(notifyAppLeft).not.toHaveBeenCalled();
+
+        const last = yield* leave(OTHER_ID);
+        expect(last.asked).toBe(true);
+        yield* sendPendingEnrollmentNotice(ACCOUNT_ID);
+        expect(vi.mocked(notifyAppLeft).mock.calls).toEqual([[ACCOUNT_ID]]);
+        expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "left", sentAt: null });
+
+        const firstDue = last.scheduledFor - 3_600;
+        yield* Effect.promise(() =>
+          db
+            .update(pulseDeletionJobs)
+            .set({ hardDeleteAt: firstDue })
+            .where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
+        );
+        expect(yield* accountErasure.runHardDeleteSweep({ nowMs: firstDue * 1_000 })).toEqual({
+          purged: 1,
+        });
+        expect(yield* onboardingRows()).toEqual([{ accountId: ACCOUNT_ID }]);
+        expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "left", sentAt: null });
+
+        expect(
+          yield* accountErasure.runHardDeleteSweep({ nowMs: last.scheduledFor * 1_000 }),
+        ).toEqual({ purged: 1 });
+        expect(yield* onboardingRows()).toEqual([]);
+        expect(yield* noticeOf(ACCOUNT_ID)).toBeUndefined();
+        expect(yield* mappedProfiles()).toEqual([]);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it("of two leaves at once, the one that writes last sees the other's job and asks left", async () => {
+    const { h, run } = harness();
+    await run(mapProfiles(PROFILE_ID, OTHER_ID));
+    await run(seedNotice(ACCOUNT_ID, "joined", 1_500));
+
+    const jobWrite = h.hold(/^insert into "pulse_deletion_jobs"/);
+    const first = run(leave(PROFILE_ID));
+    await jobWrite.reached;
+    await run(leave(OTHER_ID));
+    expect(await run(noticeOf(ACCOUNT_ID))).toEqual({
+      state: "joined",
+      requestedAt: 1_000,
+      sentAt: 1_500,
+    });
+    jobWrite.release();
+    await first;
+
+    const notice = await run(noticeOf(ACCOUNT_ID));
+    expect(notice).toMatchObject({ state: "left", sentAt: null });
+    expect(notice!.requestedAt).toBeGreaterThan(1_000);
+  });
+
+  it.effect(
+    "a restore while the other profile's leave stands asks joined and keeps onboarding",
+    () =>
+      Effect.gen(function* () {
+        yield* mapProfiles(PROFILE_ID, OTHER_ID);
+        yield* seedOnboarding();
+        yield* seedNotice(ACCOUNT_ID, "joined", 1_500);
+        yield* leave(PROFILE_ID);
+        const last = yield* leave(OTHER_ID);
+        expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "left" });
+
+        expect(yield* accountErasure.cancelErasure(PROFILE_ID)).toEqual({
+          cancelled: true,
+          accountId: ACCOUNT_ID,
+        });
+        expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "joined", sentAt: null });
+
+        expect(
+          yield* accountErasure.runHardDeleteSweep({ nowMs: last.scheduledFor * 1_000 }),
+        ).toEqual({ purged: 1 });
+        expect(yield* onboardingRows()).toEqual([{ accountId: ACCOUNT_ID }]);
+        expect(yield* mappedProfiles()).toEqual([PROFILE_ID]);
+        expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "joined", sentAt: null });
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a profile Pulse had not mapped that leaves and restores still keeps onboarding", () =>
+    Effect.gen(function* () {
+      yield* mapProfiles(OTHER_ID);
+      yield* seedOnboarding();
+      yield* seedNotice(ACCOUNT_ID, "joined", 1_500);
+
+      yield* leave(PROFILE_ID);
+      expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "joined", sentAt: 1_500 });
+      const last = yield* leave(OTHER_ID);
+      expect(yield* noticeOf(ACCOUNT_ID)).toMatchObject({ state: "left" });
+      expect(yield* accountErasure.cancelErasure(PROFILE_ID)).toMatchObject({ cancelled: true });
+
+      expect(
+        yield* accountErasure.runHardDeleteSweep({ nowMs: last.scheduledFor * 1_000 }),
+      ).toEqual({ purged: 1 });
+      expect(yield* onboardingRows()).toEqual([{ accountId: ACCOUNT_ID }]);
+      expect(yield* mappedProfiles()).toEqual([PROFILE_ID]);
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "a left ask standing at the last job's hard delete while another profile uses Pulse becomes a join, sent at once",
+    () =>
+      Effect.gen(function* () {
+        yield* mapProfiles(OTHER_ID);
+        yield* seedOnboarding();
+        yield* seedJob(PROFILE_ID, NOW_SEC - 10);
+        yield* seedNotice(ACCOUNT_ID, "left", 1_500);
+        const sent = joinSent();
+
+        expect(yield* accountErasure.runHardDeleteSweep({ nowMs: NOW_SEC * 1_000 })).toEqual({
+          purged: 1,
+        });
+        yield* Effect.promise(() => sent);
+
+        expect(yield* noticeOf(ACCOUNT_ID)).toEqual({
+          state: "joined",
+          requestedAt: NOW_SEC,
+          sentAt: null,
+        });
+        expect(yield* onboardingRows()).toEqual([{ accountId: ACCOUNT_ID }]);
+        expect(metricPulseEnrollmentNotice).not.toHaveBeenCalledWith("left", "abandoned");
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect("a join that replaces a left asked later than the sweep's clock still asks later", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* mapProfiles(OTHER_ID);
+      yield* seedJob(PROFILE_ID, NOW_SEC - 10);
+      yield* seedNotice(ACCOUNT_ID, "left");
+      yield* Effect.promise(() =>
+        db
+          .update(pulseEnrollmentNotices)
+          .set({ requestedAt: NOW_SEC + 100 })
+          .where(eq(pulseEnrollmentNotices.accountId, ACCOUNT_ID)),
+      );
+
+      yield* accountErasure.runHardDeleteSweep({ nowMs: NOW_SEC * 1_000 });
+
+      expect(yield* noticeOf(ACCOUNT_ID)).toEqual({
+        state: "joined",
+        requestedAt: NOW_SEC + 101,
+        sentAt: null,
+      });
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "leave jobs with no mapping still count: onboarding goes with the account's last job",
+    () =>
+      Effect.gen(function* () {
+        yield* seedOnboarding();
+        yield* seedJob(PROFILE_ID, NOW_SEC - 10);
+        yield* seedJob(OTHER_ID, NOW_SEC + 86_400);
+
+        expect(yield* accountErasure.runHardDeleteSweep({ nowMs: NOW_SEC * 1_000 })).toEqual({
+          purged: 1,
+        });
+        expect(yield* onboardingRows()).toEqual([{ accountId: ACCOUNT_ID }]);
+
+        expect(
+          yield* accountErasure.runHardDeleteSweep({ nowMs: (NOW_SEC + 86_400) * 1_000 }),
+        ).toEqual({ purged: 1 });
+        expect(yield* onboardingRows()).toEqual([]);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it("a restore that lands around the other profile's leave ends joined at that leave's hard delete", async () => {
+    const { h, run } = harness();
+    await run(mapProfiles(PROFILE_ID, OTHER_ID));
+    await run(seedOnboarding());
+    await run(seedNotice(ACCOUNT_ID, "joined", 1_500));
+    await run(leave(PROFILE_ID));
+
+    const jobDelete = h.hold(/^delete from "pulse_deletion_jobs"/);
+    const restore = run(accountErasure.cancelErasure(PROFILE_ID));
+    await jobDelete.reached;
+    const last = await run(leave(OTHER_ID));
+    expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "left" });
+    jobDelete.release();
+    expect(await restore).toMatchObject({ cancelled: true });
+
+    expect(
+      await run(accountErasure.runHardDeleteSweep({ nowMs: last.scheduledFor * 1_000 })),
+    ).toEqual({ purged: 1 });
+    expect(await run(noticeOf(ACCOUNT_ID))).toMatchObject({ state: "joined", sentAt: null });
+    expect(await run(onboardingRows())).toEqual([{ accountId: ACCOUNT_ID }]);
+  });
+
+  it.effect("a leave that lands after the account's erasure writes no mapping, job or ask", () =>
+    Effect.gen(function* () {
+      const { db } = yield* Db;
+      yield* accountErasure.purgeAccount(ACCOUNT_ID, [OTHER_ID]);
+
+      expect(yield* leave(PROFILE_ID)).toMatchObject({ newlyScheduled: false, asked: false });
+
+      expect(yield* mappedProfiles()).toEqual([]);
+      expect(yield* noticeOf(ACCOUNT_ID)).toBeUndefined();
+      expect(
+        yield* Effect.promise(() =>
+          db.select().from(pulseDeletionJobs).where(eq(pulseDeletionJobs.profileId, PROFILE_ID)),
+        ),
+      ).toEqual([]);
+      expect(metricPulseAccountDeletionCompleted).not.toHaveBeenCalledWith("soft", "user");
+    }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "the account's erasure deletes its onboarding and every mapping of the account, a profile osn-api no longer lists included",
+    () =>
+      Effect.gen(function* () {
+        yield* mapProfiles(PROFILE_ID, OTHER_ID);
+        yield* seedOnboarding();
+
+        yield* accountErasure.purgeAccount(ACCOUNT_ID, [PROFILE_ID]);
+
+        expect(yield* mappedProfiles()).toEqual([]);
+        expect(yield* onboardingRows()).toEqual([]);
+      }).pipe(Effect.provide(createTestLayer())),
+  );
+
+  it.effect(
+    "an erasure naming no profile still deletes the account's onboarding and mappings",
+    () =>
+      Effect.gen(function* () {
+        yield* mapProfiles(OTHER_ID);
+        yield* seedOnboarding();
+        yield* seedNotice(ACCOUNT_ID, "joined", 1_500);
+
+        yield* accountErasure.purgeAccount(ACCOUNT_ID, []);
+
+        expect(yield* mappedProfiles()).toEqual([]);
+        expect(yield* onboardingRows()).toEqual([]);
+        expect(yield* noticeOf(ACCOUNT_ID)).toBeUndefined();
+      }).pipe(Effect.provide(createTestLayer())),
+  );
 });
 
 describe("pulse account-erasure: purgeAccount (full-account fan-out)", () => {
@@ -1062,7 +1440,8 @@ describe("pulse account-erasure: cancellation + sweepers", () => {
       accountId: ACCOUNT_ID,
     });
     purge.release();
-    await sweep;
+    expect(await sweep).toEqual({ purged: 0 });
+    expect(metricPulseAccountDeletionCompleted).not.toHaveBeenCalledWith("hard", "sweeper");
 
     expect(
       await db.select().from(eventRsvps).where(eq(eventRsvps.profileId, PROFILE_ID)),
@@ -1278,7 +1657,14 @@ describe("pulse account-erasure: one pass over the host's events", () => {
       yield* accountErasure.requestErasure({ profileId: PROFILE_ID, accountId: ACCOUNT_ID });
       const eventWrites = captured.filter((c) => /^update "events"/i.test(c.sql.trimStart()));
       expect(eventWrites).toHaveLength(1);
-      expect(statementKinds(captured)).toEqual(["select", "update", "insert", "insert"]);
+      expect(statementKinds(captured)).toEqual([
+        "select",
+        "update",
+        "insert",
+        "insert",
+        "insert",
+        "delete",
+      ]);
 
       const read = (id: string) =>
         Effect.promise(() => db.select().from(events).where(eq(events.id, id))).pipe(
