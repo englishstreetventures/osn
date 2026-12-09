@@ -1,5 +1,13 @@
 # @shared/billing
 
+## 0.3.0
+
+### Minor Changes
+
+- fc9b8b3: Sell one-off products. `defineProduct` declares a product for one consumer; `createBilling` takes `products` and an `onPurchaseChanges` hook, and gains `forConsumer(consumer)` and `reconcilePurchases`, in the Effect API and through `./promise`. `forConsumer` answers that consumer's `purchase`, `purchaseStatus`, `completePurchase`, `refundPurchase`, `acknowledgePurchase` and `forgetPurchase`, none of which takes a consumer; the consumer is typed to the ones the products name, and a product id to that consumer's products. A purchase is one row per consumer reference on an optional fifth table, `billingPurchases`: a Checkout page in payment mode under one idempotency key, settled by `checkout.session.completed` and `.expired`, `charge.refunded` and `refund.failed`, with one refund per purchase retried by the cron for 13 days. Each consumer is told of its own changes, one hook call per consumer, and told again until it acknowledges them. `forgetPurchase` deletes a purchase's row, refusing one still `open` or `refunding`. `syncPlans` and its script sync products as one-time prices tagged `metadata.product_id`. A consumer with no products sees no change: purchase events are ignored before the claim and the purchase cron touches nothing.
+
+  Return URLs for checkout, the portal and a purchase must be `https:` (plain `http:` only on `localhost` and `127.0.0.1`), and so must every configured return origin; each URL is sent to Stripe as it parsed.
+
 ## 0.2.6
 
 ### Patch Changes
