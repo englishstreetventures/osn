@@ -43,7 +43,8 @@ export function createBilling<
   });
   const catalogue = createCatalogue(ctx);
   const { checkout, portal } = createCheckout(ctx, catalogue);
-  const { purchase, purchaseStatus } = createPurchases(ctx);
+  const { purchase, purchaseStatus, completePurchase, refundPurchase, acknowledgePurchase } =
+    createPurchases(ctx);
 
   const knownFeature = (featureId: string) =>
     ctx.featureIds.includes(featureId)
@@ -125,6 +126,9 @@ export function createBilling<
 
     purchase,
     purchaseStatus,
+    completePurchase,
+    refundPurchase,
+    acknowledgePurchase,
   };
   return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, ProductIdOf<Products>>;
 }

@@ -1,9 +1,11 @@
 import { Duration, Effect } from "effect";
 
 import {
+  AcknowledgementRefused,
   BillingProviderError,
   ProductUnavailable,
   PurchaseNotFound,
+  PurchaseStateRefused,
   PurchaseUnsettled,
   ReferenceRetryChanged,
   ReferenceUsed,
@@ -14,21 +16,24 @@ import {
   metricPurchaseNotify,
   metricPurchaseStarted,
   metricPurchaseTransition,
+  metricRefund,
   type NotifyOutcome,
   type NotifySource,
   type PurchaseOutcome,
   type PurchaseTrigger,
 } from "../metrics";
 import { productIdFor } from "../plans";
-import type { AnyProduct, PurchaseStatus } from "../products";
+import { isWaitingStatus, type AnyProduct, type PurchaseStatus } from "../products";
+import type { ProviderRefund, RefundStatus } from "../provider/port";
 import type { PurchaseColumns, PurchaseRecord, PurchaseStorage } from "../storage/port";
-import { originOf, type BillingContext, type PurchaseChangesHook } from "./context";
+import { after, originOf, type BillingContext, type PurchaseChangesHook } from "./context";
 import type {
   PurchaseError,
   PurchaseInput,
   PurchaseRef,
   PurchaseStarted,
   PurchaseView,
+  RefundAnswer,
 } from "./types";
 
 /** A billing context that sells products: its purchase storage and hook are set. */
@@ -150,6 +155,178 @@ const viewOf = (row: PurchaseRecord, now: Date): PurchaseView => ({
   amountRefundedByPerson: row.amountRefundedByPerson,
   expiresAt: row.expiresAt,
 });
+
+/** What a payment's refunds say about one purchase. */
+export interface RefundReading {
+  /** The refund billing made for this purchase, preferring a succeeded one. */
+  readonly own: ProviderRefund | null;
+  /** Refunds anyone else made, pending or succeeded, in minor units. */
+  readonly personAmount: number;
+}
+
+/** Bounds one provider call, as the webhook bounds each by its remaining budget. */
+export type ProviderBound = <A>(
+  call: Effect.Effect<A, BillingProviderError>,
+) => Effect.Effect<A, BillingProviderError>;
+
+const unbounded: ProviderBound = (call) => call;
+
+const PERSON_COUNTED: ReadonlySet<RefundStatus> = new Set(["pending", "succeeded"]);
+const PERSON_FULL_FROM: ReadonlySet<PurchaseStatus> = new Set([
+  "paid",
+  "refunding",
+  "refund_failed",
+  "completed",
+]);
+
+/** Reads the first page of a payment's refunds; a longer list is logged and counted. */
+export const readRefunds = (
+  ctx: SellingContext,
+  row: PurchaseRecord,
+  paymentIntentId: string,
+  bound: ProviderBound = unbounded,
+): Effect.Effect<RefundReading, BillingProviderError> =>
+  bound(ctx.provider.listRefunds(paymentIntentId)).pipe(
+    Effect.tap((page) =>
+      page.hasMore
+        ? Effect.sync(() => metricRefund("listing_truncated")).pipe(
+            Effect.andThen(
+              Effect.logError("billing: a payment holds more refunds than one page reads").pipe(
+                Effect.annotateLogs({ purchaseId: row.id }),
+              ),
+            ),
+          )
+        : Effect.void,
+    ),
+    Effect.map(({ refunds }) => {
+      const own = refunds.filter((refund) => refund.purchaseId === row.id);
+      return {
+        own: own.find((refund) => refund.status === "succeeded") ?? own[0] ?? null,
+        personAmount: refunds
+          .filter((refund) => refund.purchaseId !== row.id && PERSON_COUNTED.has(refund.status))
+          .reduce((sum, refund) => sum + refund.amount, 0),
+      };
+    }),
+  );
+
+/**
+ * Settles a paid or refunding purchase from what its refunds say: a person's
+ * full refund, then billing's own refund succeeded or failed, then a person's
+ * partial refund (recorded, logged, status unchanged). The moved row, to
+ * notify, or `null` when its status did not change.
+ */
+export const applyRefunds = (
+  ctx: SellingContext,
+  row: PurchaseRecord,
+  reading: RefundReading,
+  trigger: PurchaseTrigger,
+) =>
+  Effect.gen(function* () {
+    const { own, personAmount } = reading;
+    if (
+      row.amountTotal !== null &&
+      personAmount >= row.amountTotal &&
+      PERSON_FULL_FROM.has(row.status)
+    ) {
+      const moved = yield* move(ctx, row, "refunded_by_person", trigger, {
+        set: {
+          amountRefundedByPerson: Math.max(personAmount, row.amountRefundedByPerson),
+          nextCheckAt: null,
+        },
+      });
+      if (moved !== null) metricRefund("person_full");
+      return moved;
+    }
+    if (own !== null && (row.status === "refunding" || row.status === "refund_failed")) {
+      if (own.status === "succeeded") {
+        const moved = yield* move(ctx, row, "refunded", trigger, {
+          set: { providerRefundId: own.id, nextCheckAt: null },
+        });
+        if (moved !== null) metricRefund("succeeded");
+        return moved;
+      }
+      if (row.status === "refunding" && (own.status === "failed" || own.status === "canceled")) {
+        const moved = yield* move(ctx, row, "refund_failed", trigger, {
+          set: { providerRefundId: own.id, nextCheckAt: null },
+        });
+        if (moved !== null) {
+          metricRefund("failed");
+          yield* Effect.logError("billing: a refund failed at Stripe").pipe(
+            Effect.annotateLogs({ purchaseId: row.id }),
+          );
+        }
+        return moved;
+      }
+    }
+    if (
+      personAmount > row.amountRefundedByPerson &&
+      (yield* ctx.purchases.recordPersonRefund({ id: row.id, amount: personAmount }))
+    ) {
+      metricRefund("person_partial");
+      yield* Effect.logError("billing: a person refunded part of a purchase").pipe(
+        Effect.annotateLogs({ purchaseId: row.id }),
+      );
+    }
+    return null;
+  });
+
+/**
+ * Creates billing's one refund for a `refunding` purchase, under its key,
+ * and settles it from Stripe's answer. A failed create is logged and left
+ * for the cron. The moved row, to notify, or `null`.
+ */
+export const createRefundFor = (
+  ctx: SellingContext,
+  row: PurchaseRecord,
+  trigger: PurchaseTrigger,
+  bound: ProviderBound = unbounded,
+) =>
+  Effect.gen(function* () {
+    const nextCheckAt = after(ctx.now(), ctx.tuning.refundRetryMs);
+    const retryLater = (reason: string) =>
+      Effect.gen(function* () {
+        metricRefund("retry");
+        yield* Effect.logWarning("billing: a refund could not be created; it is tried again").pipe(
+          Effect.annotateLogs({ purchaseId: row.id, reason }),
+        );
+        yield* ctx.purchases.recordRefundAttempt({ id: row.id, refundId: null, nextCheckAt });
+        return null;
+      });
+    const intent = row.providerPaymentIntentId;
+    if (intent === null) return yield* retryLater("no_payment_intent");
+    const created = yield* Effect.result(
+      bound(
+        ctx.provider.createRefund({
+          paymentIntentId: intent,
+          purchaseId: row.id,
+          idempotencyKey: `billing-refund-${row.id}`,
+        }),
+      ),
+    );
+    if (created._tag === "Failure") {
+      if (created.failure.code !== "charge_already_refunded") {
+        return yield* retryLater(created.failure.reason);
+      }
+      const reading = yield* Effect.result(readRefunds(ctx, row, intent, bound));
+      if (reading._tag === "Failure") return yield* retryLater(reading.failure.reason);
+      return yield* applyRefunds(ctx, row, reading.success, trigger);
+    }
+    const refund = created.success;
+    if (refund.status === "pending" || refund.status === "requires_action") {
+      metricRefund("pending");
+      yield* ctx.purchases.recordRefundAttempt({ id: row.id, refundId: refund.id, nextCheckAt });
+      return null;
+    }
+    return yield* applyRefunds(ctx, row, { own: refund, personAmount: 0 }, trigger);
+  });
+
+const REFUND_ANSWERS: ReadonlySet<string> = new Set([
+  "refunding",
+  "refunded",
+  "refund_failed",
+  "refunded_by_person",
+]);
+const isRefundAnswer = (status: string): status is RefundAnswer => REFUND_ANSWERS.has(status);
 
 const purchaseOutcome = (error: PurchaseError): PurchaseOutcome => {
   switch (error._tag) {
@@ -375,5 +552,83 @@ export function createPurchases(ctx: BillingContext) {
       return viewOf(row, sell.now());
     }).pipe(Effect.withSpan("billing.purchase_status"));
 
-  return { purchase, purchaseStatus };
+  const rowFor = (input: PurchaseRef) =>
+    Effect.gen(function* () {
+      const row =
+        sell === null
+          ? null
+          : yield* sell.purchases.findPurchase({
+              consumer: input.consumer,
+              reference: input.reference,
+            });
+      if (sell === null || row === null) return yield* Effect.fail(new PurchaseNotFound());
+      return { s: sell, row };
+    });
+
+  const completePurchase = (input: PurchaseRef) =>
+    Effect.gen(function* () {
+      const { s, row } = yield* rowFor(input);
+      const done = { status: "completed" as const };
+      if (row.status === "completed") return done;
+      if (row.status !== "paid") {
+        return yield* Effect.fail(new PurchaseStateRefused({ status: row.status }));
+      }
+      const moved = yield* move(s, row, "completed", "complete", {
+        set: { acknowledgedStatus: "paid" },
+      });
+      if (moved !== null) return done;
+      const fresh = (yield* s.purchases.findPurchaseById(row.id)) ?? row;
+      if (fresh.status === "completed") return done;
+      return yield* Effect.fail(new PurchaseStateRefused({ status: fresh.status }));
+    }).pipe(Effect.withSpan("billing.complete_purchase"));
+
+  const refundPurchase = (input: PurchaseRef) =>
+    Effect.gen(function* () {
+      const { s, row } = yield* rowFor(input);
+      const settledAnswer = (status: PurchaseStatus) =>
+        isRefundAnswer(status) && status !== "refunded_by_person" ? { status } : null;
+      const already = settledAnswer(row.status);
+      if (already !== null) return already;
+      if (row.status !== "paid") {
+        return yield* Effect.fail(new PurchaseStateRefused({ status: row.status }));
+      }
+      const now = s.now();
+      const refunding = yield* move(s, row, "refunding", "refund", {
+        set: {
+          acknowledgedStatus: "paid",
+          refundRequestedAt: now,
+          nextCheckAt: after(now, s.tuning.refundRetryMs),
+        },
+      });
+      if (refunding === null) {
+        const fresh = (yield* s.purchases.findPurchaseById(row.id)) ?? row;
+        const answer = settledAnswer(fresh.status);
+        if (answer !== null) return answer;
+        return yield* Effect.fail(new PurchaseStateRefused({ status: fresh.status }));
+      }
+      const settled = yield* createRefundFor(s, refunding, "refund");
+      if (settled !== null) yield* notify(s, [settled], "transition");
+      const status =
+        settled?.status ?? (yield* s.purchases.findPurchaseById(row.id))?.status ?? "refunding";
+      return { status: isRefundAnswer(status) ? status : ("refunding" as const) };
+    }).pipe(Effect.withSpan("billing.refund_purchase"));
+
+  const acknowledgePurchase = (input: PurchaseRef & { readonly status: PurchaseStatus }) =>
+    Effect.gen(function* () {
+      if (!isWaitingStatus(input.status)) {
+        return yield* Effect.fail(new AcknowledgementRefused({ status: input.status }));
+      }
+      const { s, row } = yield* rowFor(input);
+      const landed = yield* s.purchases.acknowledgePurchase({ id: row.id, status: input.status });
+      const current = landed
+        ? { status: input.status, acknowledgedStatus: input.status }
+        : ((yield* s.purchases.findPurchaseById(row.id)) ?? row);
+      return {
+        status: current.status,
+        acknowledged:
+          current.status === input.status && current.acknowledgedStatus === input.status,
+      };
+    }).pipe(Effect.withSpan("billing.acknowledge_purchase"));
+
+  return { purchase, purchaseStatus, completePurchase, refundPurchase, acknowledgePurchase };
 }

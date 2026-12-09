@@ -3,6 +3,8 @@ import type { Effect } from "effect";
 import type {
   AccessBusy,
   AccessHookError,
+  AcknowledgementRefused,
+  PurchaseStateRefused,
   AlreadySubscribed,
   BillingProviderError,
   BillingStorageError,
@@ -364,6 +366,8 @@ export interface PurchaseView<ProductId extends string = string> {
   readonly expiresAt: Date;
 }
 
+export type RefundAnswer = "refunding" | "refunded" | "refund_failed" | "refunded_by_person";
+
 export type PurchaseError =
   | UnknownProduct
   | ReturnUrlRefused
@@ -440,4 +444,37 @@ export interface Billing<
   purchaseStatus(
     input: PurchaseRef,
   ): Effect.Effect<PurchaseView<ProductId>, PurchaseNotFound | BillingStorageError>;
+  /**
+   * The consumer has delivered what was paid for: `paid` becomes `completed`,
+   * after which it can no longer be refunded through billing. A repeat
+   * changes nothing. Notifies no one.
+   */
+  completePurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<
+    { readonly status: "completed" },
+    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
+  >;
+  /**
+   * Refunds a `paid` purchase in full, once. Answers where the refund stands;
+   * a Stripe failure leaves it `refunding` for the cron, never an error. A
+   * repeat makes no Stripe call.
+   */
+  refundPurchase(
+    input: PurchaseRef,
+  ): Effect.Effect<
+    { readonly status: RefundAnswer },
+    PurchaseNotFound | PurchaseStateRefused | BillingStorageError
+  >;
+  /**
+   * Records that the consumer has acted on a waiting status (`paid`,
+   * `refunded`, `refund_failed`, `refunded_by_person`), which stops its
+   * re-send. `acknowledged` is false when the purchase has moved on.
+   */
+  acknowledgePurchase(
+    input: PurchaseRef & { readonly status: PurchaseStatus },
+  ): Effect.Effect<
+    { readonly status: PurchaseStatus; readonly acknowledged: boolean },
+    PurchaseNotFound | AcknowledgementRefused | BillingStorageError
+  >;
 }

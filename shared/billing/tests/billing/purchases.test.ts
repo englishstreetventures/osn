@@ -1,12 +1,13 @@
-import { Effect } from "effect";
+import { inspect } from "node:util";
+
+import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import type { PurchaseStatus, PurchaseStorage } from "../../src";
+import type { PurchaseStorage } from "../../src";
 import {
   APP_ORIGIN,
   badge,
   crimson,
-  createHarness,
   flip,
   gold,
   HOST_ORIGIN,
@@ -15,40 +16,23 @@ import {
   T0,
   unix,
 } from "../support/billing";
-import { signedEvent, type StripeCall } from "../support/fake-stripe";
+import { signedEvent } from "../support/fake-stripe";
+import {
+  buy,
+  find,
+  isCreate,
+  moveTo,
+  paidPurchase,
+  ref,
+  sellingHarness,
+  sessionOf,
+  STATUS_PATHS,
+  type Harness,
+} from "../support/purchases";
 
-type Harness = Awaited<ReturnType<typeof createHarness>>;
-
-const buy = (
-  over: Partial<{
-    consumer: string;
-    reference: string;
-    productId: "wedding_gold" | "wedding_crimson" | "badge";
-    successUrl: string;
-    cancelUrl: string;
-    replaces: string;
-  }> = {},
-) => ({
-  consumer: "cire",
-  reference: "upg_1",
-  productId: "wedding_gold" as const,
-  successUrl: `${HOST_ORIGIN}/upgrade/done`,
-  cancelUrl: `${HOST_ORIGIN}/upgrade`,
-  ...over,
-});
-
-const isCreate = (call: StripeCall) =>
-  call.method === "POST" && call.path === "/v1/checkout/sessions";
 const creates = (h: Harness) => h.stripe.calls.filter(isCreate);
 const expires = (h: Harness) =>
   h.stripe.callsTo("POST", /^\/v1\/checkout\/sessions\/[^/]+\/expire$/);
-const find = (h: Harness, reference = "upg_1", consumer = "cire") =>
-  run(h.purchases.findPurchase({ consumer, reference }));
-const sessionOf = async (h: Harness, reference = "upg_1") =>
-  h.stripe.sessions.get((await find(h, reference))!.providerSessionId!)!;
-
-const sellingHarness = (options: Parameters<typeof createHarness>[0] = {}) =>
-  createHarness({ purchases: true, ...options });
 
 const deferred = () => {
   let resolve: () => void = () => undefined;
@@ -104,25 +88,6 @@ const editPrice = (h: Harness, id: string, patch: Record<string, unknown>) => {
     h.stripe.prices.find((p) => p.id === id)!,
     patch,
   );
-};
-
-const STATUS_PATHS: Record<string, readonly PurchaseStatus[]> = {
-  paid: ["paid"],
-  completed: ["paid", "completed"],
-  refunding: ["paid", "refunding"],
-  refunded: ["paid", "refunding", "refunded"],
-  refund_failed: ["paid", "refunding", "refund_failed"],
-  refunded_by_person: ["paid", "refunded_by_person"],
-};
-
-const moveTo = async (h: Harness, reference: string, path: readonly PurchaseStatus[]) => {
-  let row = (await find(h, reference))!;
-  for (const to of path) {
-    row = (await run(
-      h.purchases.transitionPurchase({ id: row.id, from: [row.status], to, now: h.now() }),
-    ))!;
-  }
-  return row;
 };
 
 describe("purchase refusals", () => {
@@ -603,5 +568,256 @@ describe("purchaseStatus", () => {
     h.setNow(new Date(started.expiresAt.getTime() - 1));
     const view = await run(h.billing.purchaseStatus({ consumer: "cire", reference: "upg_1" }));
     expect(view.status).toBe("open");
+  });
+});
+
+const refundCreates = (h: Harness) => h.stripe.callsTo("POST", "/v1/refunds");
+
+describe("completePurchase", () => {
+  it("moves a paid purchase to completed, acknowledging paid and telling no one", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    expect(await run(h.billing.completePurchase(ref()))).toEqual({ status: "completed" });
+    const row = (await find(h))!;
+    expect([row.status, row.acknowledgedStatus, h.changes]).toEqual(["completed", "paid", []]);
+  });
+
+  it("changes nothing when called again", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    await run(h.billing.completePurchase(ref()));
+    const completed = (await find(h))!;
+    h.advance(HOUR);
+    expect(await run(h.billing.completePurchase(ref()))).toEqual({ status: "completed" });
+    expect(await find(h)).toEqual(completed);
+  });
+
+  it.each(["open", "expired", "refunding", "refunded", "refunded_by_person"])(
+    "refuses a %s purchase with its status",
+    async (status) => {
+      const h = await sellingHarness();
+      await run(h.billing.purchase(buy()));
+      if (status === "expired") await moveTo(h, "upg_1", ["expired"]);
+      else if (status !== "open") await moveTo(h, "upg_1", STATUS_PATHS[status]!);
+      const error = await flip(h.billing.completePurchase(ref()));
+      expect(error).toMatchObject({ _tag: "PurchaseStateRefused", status });
+      expect((await find(h))!.status).toBe(status);
+    },
+  );
+
+  it("refuses with the fresh status when the purchase moves between its read and its write", async () => {
+    const h = await sellingHarness({
+      wrap: (inner) => {
+        const purchases = inner.purchases!;
+        const racing: PurchaseStorage = {
+          ...purchases,
+          transitionPurchase: (input) =>
+            input.to === "completed"
+              ? purchases
+                  .transitionPurchase({ ...input, to: "refunded_by_person", set: {} })
+                  .pipe(Effect.andThen(purchases.transitionPurchase(input)))
+              : purchases.transitionPurchase(input),
+        };
+        return { ...inner, purchases: racing };
+      },
+    });
+    await paidPurchase(h);
+    const error = await flip(h.billing.completePurchase(ref()));
+    expect(error).toMatchObject({ _tag: "PurchaseStateRefused", status: "refunded_by_person" });
+  });
+});
+
+describe("refundPurchase", () => {
+  it("refunds the whole payment once, under the purchase's key, and tells the consumer", async () => {
+    const h = await sellingHarness();
+    const paid = await paidPurchase(h);
+    expect(await run(h.billing.refundPurchase(ref()))).toEqual({ status: "refunded" });
+    const [call] = refundCreates(h);
+    expect(call!.headers.get("idempotency-key")).toBe(`billing-refund-${paid.id}`);
+    expect(call!.form).toEqual({
+      payment_intent: paid.providerPaymentIntentId,
+      reason: "requested_by_customer",
+      "metadata[billing_purchase]": paid.id,
+    });
+    const row = (await find(h))!;
+    expect([row.status, row.providerRefundId, row.nextCheckAt, row.refundRequestedAt]).toEqual([
+      "refunded",
+      h.stripe.refunds[0]!.id,
+      null,
+      h.now(),
+    ]);
+    expect(h.changes).toEqual([{ consumer: "cire", reference: "upg_1", status: "refunded" }]);
+  });
+
+  it("makes no second Stripe call when asked again", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    await run(h.billing.refundPurchase(ref()));
+    expect(await run(h.billing.refundPurchase(ref()))).toEqual({ status: "refunded" });
+    expect(refundCreates(h)).toHaveLength(1);
+  });
+
+  it("makes one refund for two calls racing", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    const answers = await Promise.all([
+      run(h.billing.refundPurchase(ref())),
+      run(h.billing.refundPurchase(ref())),
+    ]);
+    expect(refundCreates(h)).toHaveLength(1);
+    expect(answers.map((a) => a.status)).toContain("refunded");
+  });
+
+  it("answers refunding and checks again in an hour when the create fails", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    h.stripe.setIntercept((call) =>
+      call.path === "/v1/refunds"
+        ? Response.json({ error: { type: "api_error" } }, { status: 500 })
+        : undefined,
+    );
+    expect(await run(h.billing.refundPurchase(ref()))).toEqual({ status: "refunding" });
+    const row = (await find(h))!;
+    expect([row.status, row.nextCheckAt, row.refundAttempts, h.changes]).toEqual([
+      "refunding",
+      new Date(h.now().getTime() + HOUR),
+      1,
+      [],
+    ]);
+  });
+
+  it("stays refunding while Stripe holds the refund pending", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    h.stripe.refundStatuses.push("pending");
+    expect(await run(h.billing.refundPurchase(ref()))).toEqual({ status: "refunding" });
+    const row = (await find(h))!;
+    expect([row.status, row.providerRefundId, h.changes]).toEqual([
+      "refunding",
+      h.stripe.refunds[0]!.id,
+      [],
+    ]);
+  });
+
+  it("moves to refund_failed and tells the consumer when Stripe fails the refund", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    h.stripe.refundStatuses.push("failed");
+    expect(await run(h.billing.refundPurchase(ref()))).toEqual({ status: "refund_failed" });
+    expect([(await find(h))!.nextCheckAt, h.changes]).toEqual([
+      null,
+      [{ consumer: "cire", reference: "upg_1", status: "refund_failed" }],
+    ]);
+  });
+
+  it.each(["open", "completed", "expired", "refunded_by_person"])(
+    "refuses a %s purchase with its status",
+    async (status) => {
+      const h = await sellingHarness();
+      await run(h.billing.purchase(buy()));
+      if (status === "expired") await moveTo(h, "upg_1", ["expired"]);
+      else if (status !== "open") await moveTo(h, "upg_1", STATUS_PATHS[status]!);
+      const error = await flip(h.billing.refundPurchase(ref()));
+      expect(error).toMatchObject({ _tag: "PurchaseStateRefused", status });
+      expect(refundCreates(h)).toHaveLength(0);
+    },
+  );
+
+  it("records a person's full refund when Stripe says the payment is already refunded", async () => {
+    const h = await sellingHarness();
+    const paid = await paidPurchase(h);
+    h.stripe.personRefund(paid.providerPaymentIntentId!);
+    expect(await run(h.billing.refundPurchase(ref()))).toEqual({ status: "refunded_by_person" });
+    const row = (await find(h))!;
+    expect([row.status, row.amountRefundedByPerson]).toEqual(["refunded_by_person", 7900]);
+    expect(h.changes).toEqual([
+      { consumer: "cire", reference: "upg_1", status: "refunded_by_person" },
+    ]);
+  });
+});
+
+describe("acknowledgePurchase", () => {
+  const resendable = (h: Harness) =>
+    run(
+      h.purchases.claimPurchasesToResend({
+        now: new Date(h.now().getTime() + 24 * HOUR),
+        limit: 10,
+        earlyWindowMs: 2 * HOUR,
+        earlyGapMs: HOUR / 4,
+        lateGapMs: 6 * HOUR,
+      }),
+    );
+
+  it("takes a purchase out of the re-send once its current status is acknowledged", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    await run(h.billing.refundPurchase(ref()));
+    const answer = await run(h.billing.acknowledgePurchase({ ...ref(), status: "refunded" }));
+    expect(answer).toEqual({ status: "refunded", acknowledged: true });
+    expect(await resendable(h)).toEqual([]);
+  });
+
+  it("changes nothing for a stale acknowledgement, leaving the purchase waiting", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    await run(h.billing.refundPurchase(ref()));
+    const answer = await run(h.billing.acknowledgePurchase({ ...ref(), status: "paid" }));
+    expect(answer).toEqual({ status: "refunded", acknowledged: false });
+    expect((await resendable(h)).map((row) => row.status)).toEqual(["refunded"]);
+  });
+
+  it.each(["open", "completed", "expired", "refunding"] as const)(
+    "refuses to acknowledge %s",
+    async (status) => {
+      const h = await sellingHarness();
+      await paidPurchase(h);
+      const error = await flip(h.billing.acknowledgePurchase({ ...ref(), status }));
+      expect(error).toMatchObject({ _tag: "AcknowledgementRefused", status });
+    },
+  );
+
+  it("finds no purchase under an unknown reference", async () => {
+    const h = await sellingHarness();
+    const error = await flip(h.billing.acknowledgePurchase({ ...ref("upg_9"), status: "paid" }));
+    expect(error._tag).toBe("PurchaseNotFound");
+  });
+
+  it("stops re-sending a paid purchase once paid is acknowledged, leaving it paid", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    expect((await resendable(h)).map((row) => row.status)).toEqual(["paid"]);
+    const answer = await run(h.billing.acknowledgePurchase({ ...ref(), status: "paid" }));
+    expect(answer).toEqual({ status: "paid", acknowledged: true });
+    expect([await resendable(h), (await find(h))!.status]).toEqual([[], "paid"]);
+  });
+});
+
+describe("purchase change logs", () => {
+  it("name the purchase id and never its reference, payment intent or URL", async () => {
+    const entries: string[] = [];
+    const capture = Logger.layer([
+      Logger.make(({ message, fiber }) => {
+        entries.push(
+          inspect([message, fiber.getRef(References.CurrentLogAnnotations)], { depth: 8 }),
+        );
+      }),
+    ]);
+    const h = await sellingHarness({
+      hooks: {
+        onAccess: () => Effect.void,
+        onPurchaseChanges: (changes) =>
+          Effect.fail(`queue refused ${changes.map((c) => c.reference).join()}`),
+      },
+    });
+    const paid = await paidPurchase(h);
+    const answer = await Effect.runPromise(
+      h.billing.refundPurchase(ref()).pipe(Effect.provide(capture)),
+    );
+    expect(answer).toEqual({ status: "refunded" });
+    const logged = entries.join("\n");
+    expect(logged).toContain(paid.id);
+    for (const secret of ["upg_1", paid.providerPaymentIntentId!, HOST_ORIGIN, "checkout.stripe"]) {
+      expect(logged).not.toContain(secret);
+    }
   });
 });
