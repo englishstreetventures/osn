@@ -5,8 +5,10 @@
     // tests/scripts/d1-latency-probe.test.ts reads three files outside this
     // package: the probe's workflow, @shared/infra's hosts.ts, whose
     // PRODUCTION_ZONES the probe repeats, and scripts/smoke-check.ts, whose
-    // CI_USER_AGENT the probe sends. Named here, a change to any of them
-    // re-runs the suite rather than replaying a cached green. The Miniflare
+    // CI_USER_AGENT the probe sends. tests/routes/vendor-billing.test.ts reads
+    // the vendor portal's billing fixture, which the portal's store decodes.
+    // Named here, a change to any of them re-runs the suite rather than
+    // replaying a cached green. The Miniflare
     // suite is left out: the `test` script skips it (`--path-ignore-patterns`
     // in package.json), and `test:d1` hashes and runs it.
     //
@@ -36,7 +38,8 @@
         "!laws/**/*.bend",
         "$TURBO_ROOT$/shared/infra/src/hosts.ts",
         "$TURBO_ROOT$/.github/workflows/cire-d1-latency-probe.yml",
-        "$TURBO_ROOT$/scripts/smoke-check.ts"
+        "$TURBO_ROOT$/scripts/smoke-check.ts",
+        "$TURBO_ROOT$/cire/vendor/tests/fixtures/billing-read.json"
       ]
     }
   }
