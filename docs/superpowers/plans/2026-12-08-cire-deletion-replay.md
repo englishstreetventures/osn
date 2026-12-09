@@ -144,6 +144,7 @@ Then `prep-pr`. The PR opens as a draft with `**Do not merge until** the owner h
   - "Hold if still deleted (Recommended)": a wedding is held when it ends soft-deleted after its replay, whether or not a later restore record exists; a refused restore also goes to the operator as `refused`.
 - 2026-12-10, after the branch's review (owner, via AskUserQuestion; [answer](https://github.com/englishstreetventures/osn/issues/2541#issuecomment-7558240607)):
   - "End sessions anyway": an account too big for a fresh call still has its organiser sessions ended, one `replayEndSessions` statement charged to the call that reaches it; everything else of it goes to the operator `too_large`, untouched. This narrows the 2026-12-08 "nothing applied" answer for sessions alone. The test is `an account too big for a fresh call has its sessions ended, goes to the operator too_large, and nothing else changes`.
+  - "Error log after 7 days": the purge's `wedding purge held after a restore` line rises from warning to error once any standing hold among the due weddings was placed more than 7 days before the run (`REPLAY_HOLD_OVERDUE_S`). The lawful basis for keeping a held wedding is Art. 6(1)(f), confirmed (data map and retention updated), and step 12's third choice, keeping the hold, is settled rather than proposed.
 
 ## Plan review outcomes
 
