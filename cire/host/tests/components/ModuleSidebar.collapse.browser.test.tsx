@@ -1,5 +1,6 @@
 import { contrastRatio, WCAG_TEXT_MIN, WCAG_UI_MIN } from "@cire/theme";
 import { cleanup, render, screen, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cdp, commands, page, userEvent } from "vitest/browser";
 
@@ -512,6 +513,10 @@ describe("the collapsed rail at desktop width", () => {
     expect(fades()).toEqual([]);
     await slide(COLLAPSED);
     toggle().click();
+    // A native click is not one of the testing library's events, which draw
+    // their writes before they return: drawn here, as the browser would before
+    // the next frame.
+    flush();
     expect(fades()).toEqual(["rail-label-in"]);
     await expect.poll(() => width(rail())).toBe(EXPANDED);
   });

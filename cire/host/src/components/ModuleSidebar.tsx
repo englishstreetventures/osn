@@ -8,6 +8,7 @@ import {
   createEffect,
   createSignal,
   createUniqueId,
+  flush,
   For,
   lazy,
   Loading,
@@ -22,6 +23,7 @@ import type { Module } from "../lib/dashboard-route";
 import { type LockedExport as LockedExportSpec, lockedExportFor } from "../lib/locked-exports";
 import { isModuleLocked, MODULE_NAV, type ModuleDef, moduleDef } from "../lib/module-nav";
 import { createPointerDwell } from "../lib/pointer-dwell";
+import { createPanelFocus } from "../lib/popover-open";
 import { readRailCollapsed, writeRailCollapsed } from "../lib/rail-preference";
 import { type Tier, TIER_LABEL } from "../lib/tiers";
 import { haptic } from "../lib/touch-feedback";
@@ -298,6 +300,20 @@ function LockedRow(props: {
 
   const controls = () => (card ? [...card.querySelectorAll<HTMLElement>(CARD_CONTROLS)] : []);
 
+  // The card takes the focus on its first control as it opens, unless it
+  // opened as a preview of a resting pointer, and gives it back to the row as
+  // it closes, unless the pointer leaving closed it.
+  const focus = createPanelFocus(open, {
+    trigger: () => row,
+    target: (panel) =>
+      untrack(preview) ? null : (panel.querySelector<HTMLElement>(CARD_CONTROLS) ?? panel),
+    giveBack: () => {
+      const leaving = closingOnLeave;
+      closingOnLeave = false;
+      return !leaving;
+    },
+  });
+
   const onRowKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Tab" || event.shiftKey || !open()) return;
     const first = controls()[0];
@@ -367,22 +383,15 @@ function LockedRow(props: {
           the nav's control list. */}
       <Popover.Portal>
         <Popover.Content
-          ref={card}
+          ref={(el: HTMLDivElement) => {
+            card = el;
+            focus.panel(el);
+          }}
           // The sheet is a modal Dialog, which hides from assistive tech every
           // node added to `<body>` outside it; this marks the card as one to
           // leave visible.
           data-kb-top-layer=""
-          onOpenAutoFocus={(event) => {
-            // Untracked: Kobalte dispatches this inside its focus scope's own
-            // effect, so a tracked read would rerun that effect when the
-            // preview ends — and its cleanup hands focus back to the row.
-            if (untrack(preview)) event.preventDefault();
-          }}
-          onCloseAutoFocus={(event) => {
-            if (!closingOnLeave) return;
-            closingOnLeave = false;
-            event.preventDefault();
-          }}
+          onInteractOutside={focus.onInteractOutside}
           onFocusIn={() => setPreview(false)}
           onPointerEnter={(event: PointerEvent) => {
             if (props.dwell) dwell.enterCard(event);
@@ -550,8 +559,12 @@ export default function ModuleSidebar(props: {
     setUpgrading(mod);
   };
 
+  // The dialog is closed first: while it is open, the page behind it is inert
+  // and takes no focus. Closed from its own Cancel, Escape or a refusal, never
+  // inside a computation.
   const endUpgrade = () => {
     setUpgrading(null);
+    flush();
     upgradeOpener?.focus();
     upgradeOpener = undefined;
   };

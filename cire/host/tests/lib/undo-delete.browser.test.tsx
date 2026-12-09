@@ -1,5 +1,6 @@
 import { EXIT_MS, resetToasts, toast, Toaster, toasts } from "@shared/toast";
-import { cleanup, render, screen, waitFor, within } from "@tools/solid-testing";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 
@@ -23,6 +24,15 @@ vi.mock("../../src/lib/touch-feedback", () => ({
 }));
 
 import { deleteWithUndo, isPendingDelete, UNDO_MS } from "../../src/lib/undo-delete";
+
+/** Fake time moves on in 10ms steps, and what the toasts' clocks wrote in
+ *  each is drawn before the next, as the page's tasks would see it. */
+function advance(ms: number): void {
+  for (let gone = 0; gone < ms; gone += 10) {
+    vi.advanceTimersByTime(Math.min(10, ms - gone));
+    flush();
+  }
+}
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -122,9 +132,9 @@ describe("the undo window", () => {
     vi.useFakeTimers();
     mountToaster();
     const first = deleteRow("Book the venue");
-    vi.advanceTimersByTime(250);
+    advance(250);
     const second = deleteRow("Order the cake");
-    vi.advanceTimersByTime(250);
+    advance(250);
     const third = deleteRow("Send the invitations");
 
     for (const seen of [first, second, third]) expect(seen.hidden).toBe(1);
@@ -148,7 +158,7 @@ describe("the undo window", () => {
     expect(isPendingDelete("row:Order the cake")).toBe(true);
 
     // The third toast's dwell, then its exit.
-    vi.advanceTimersByTime(UNDO_MS + EXIT_MS);
+    advance(UNDO_MS + EXIT_MS);
     expect(third.commits).toHaveLength(1);
 
     for (const seen of [first, second, third]) {
@@ -169,7 +179,7 @@ describe("the undo window", () => {
     await userEvent.hover(toastOf("Book the venue")!);
 
     // Past the dwell and the exit: a toast whose clock ran would have gone.
-    vi.advanceTimersByTime(UNDO_MS + 400);
+    advance(UNDO_MS + 400);
 
     expect(seen.commits).toHaveLength(0);
     expect(toastOf("Book the venue")).toBeDefined();
@@ -188,7 +198,7 @@ describe("the undo window", () => {
     });
     await waitFor(() => expect(document.activeElement).toBe(undo));
 
-    vi.advanceTimersByTime(UNDO_MS + 400);
+    advance(UNDO_MS + 400);
 
     expect(seen.current!.commits).toHaveLength(0);
     expect(toastOf("Book the venue")).toBeDefined();
@@ -220,7 +230,7 @@ describe("the undo window", () => {
     // The first toast's removal and the "Restored" toast's dwell, and nothing
     // else: a dwell restarted by that `focusout` would make three.
     expect(vi.getTimerCount(), "a dwell outlived the dismissed toast").toBe(2);
-    vi.advanceTimersByTime(EXIT_MS);
+    advance(EXIT_MS);
     expect(toastOf("Book the venue")).toBeUndefined();
     resetToasts();
     expect(vi.getTimerCount(), "a timer outlived resetToasts()").toBe(0);
@@ -230,14 +240,14 @@ describe("the undo window", () => {
     // where a dwell restarted by the Undo would have ended it.
     const second = deleteRow("Order the cake");
     expect(toastOf("Order the cake")!.dataset.toastId).toBe(firstId);
-    vi.advanceTimersByTime(UNDO_MS - EXIT_MS + 50);
+    advance(UNDO_MS - EXIT_MS + 50);
     expect(
       toastOf("Order the cake")?.classList.contains("ui-toast--leaving"),
       "the next delete's toast was cut short",
     ).toBe(false);
     expect(second.commits).toHaveLength(0);
 
-    vi.advanceTimersByTime(150 + EXIT_MS);
+    advance(150 + EXIT_MS);
     expect(second.commits.map((c) => c.keepalive)).toEqual([false]);
   });
 
@@ -279,6 +289,7 @@ describe("the undo window", () => {
     expect(said.closest(".ui-toast")!.getAttribute("aria-live")).toBe("polite");
 
     resetToasts();
+    flush();
 
     expect(second.commits).toHaveLength(0);
     expect(first.commits).toHaveLength(1);
@@ -351,14 +362,14 @@ describe("the undo window", () => {
     const first = deleteRow("Book the venue");
     const second = deleteRow("Order the cake");
 
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: false }));
 
     expect(first.commits.map((c) => c.keepalive)).toEqual([true]);
     expect(second.commits.map((c) => c.keepalive)).toEqual([true]);
     expect(toasts()).toHaveLength(0);
 
     resetToasts();
-    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+    fireEvent(window, new PageTransitionEvent("pagehide", { persisted: false }));
 
     expect(first.commits).toHaveLength(1);
     expect(second.commits).toHaveLength(1);

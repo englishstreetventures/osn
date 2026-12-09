@@ -357,6 +357,9 @@ describe("RegistryView — the gift list", () => {
     render(() => <RegistryView weddingId="wed_1" weddingSlug="wed-1" view="list" canEdit={true} />);
     fireEvent.click(await screen.findByRole("button", { name: /remove copper pan/i }));
     await waitFor(() => expect(screen.queryByText("Copper pan")).not.toBeInTheDocument());
+    // The delete waits on its undo toast, which this suite's toast stand-in
+    // never draws; the page going sends every waiting delete at once.
+    fireEvent(window, new Event("pagehide"));
     expect(String(authFetch.mock.calls[0]![0])).toMatch(/\/registry\/items\/a$/);
     expect(authFetch.mock.calls[0]![1].method).toBe("DELETE");
     resolve!(new Response(JSON.stringify({ ok: true }), { status: 200 }));

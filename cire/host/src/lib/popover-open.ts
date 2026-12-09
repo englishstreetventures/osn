@@ -1,4 +1,4 @@
-import { type Accessor, createEffect, createSignal, untrack } from "solid-js";
+import { type Accessor, createEffect, createSignal, onFlush, untrack } from "solid-js";
 
 /**
  * A row's popover opens with the focus on its panel, not on the first thing
@@ -31,9 +31,21 @@ export function focusPanelOnOpen(event: Event): void {
  * press, or the focus moving elsewhere) leaves the focus where it went.
  *
  * Call `panel` from `Popover.Content`'s ref, pass `trigger` as
- * `Popover.Trigger`'s ref, and `onInteractOutside` as the content's.
+ * `Popover.Trigger`'s ref (or name the trigger in `options.trigger`), and
+ * `onInteractOutside` as the content's.
+ *
+ * `options.target` picks what in the panel takes the focus, or `null` for
+ * nothing (the panel itself by default); `options.giveBack` answers whether a
+ * close should hand the focus back to the trigger (yes by default).
  */
-export function createPanelFocus(open: Accessor<boolean>) {
+export function createPanelFocus(
+  open: Accessor<boolean>,
+  options: {
+    trigger?: () => HTMLElement | undefined;
+    target?: (panel: HTMLElement) => HTMLElement | null;
+    giveBack?: () => boolean;
+  } = {},
+) {
   let panel: HTMLElement | undefined;
   let trigger: HTMLElement | undefined;
   let outside = false;
@@ -45,10 +57,14 @@ export function createPanelFocus(open: Accessor<boolean>) {
       if (isOpen) {
         outside = false;
         frame = requestAnimationFrame(() => {
-          if (untrack(open) && panel?.isConnected) panel.focus({ preventScroll: true });
+          if (!untrack(open) || !panel?.isConnected) return;
+          const to = options.target ? options.target(panel) : panel;
+          to?.focus({ preventScroll: true });
         });
-      } else if (!outside) {
-        trigger?.focus({ preventScroll: true });
+      } else if (!outside && (options.giveBack?.() ?? true)) {
+        // Once every write the close made is drawn, so what the trigger's
+        // focus shows (a tooltip, say) reads the page as it now stands.
+        onFlush(() => (options.trigger?.() ?? trigger)?.focus({ preventScroll: true }));
       }
     },
     { defer: true },

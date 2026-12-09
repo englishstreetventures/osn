@@ -314,6 +314,8 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
 
   /** Marks every action still unanswered and moves focus to the first; false when none is. */
   function markMissing(kind: "missing" | "changed"): boolean {
+    // A fresh plan may have just been written: read the actions it leaves.
+    flush();
     const open = missing();
     if (open.length === 0) return false;
     setMarks(new Set(open));

@@ -119,6 +119,9 @@ function undo(entry: Pending): void {
   const handBack = lost || !!toastElement(entry.toastId)?.contains(active);
   setReturning((keys) => new Set(keys).add(entry.row.key));
   entry.row.restore();
+  // Drawn first, so the row's ✕ is back to take the focus. Undo is pressed in
+  // an event, never inside a computation.
+  flushWrites();
   // Before the toast's own dismiss runs: focus that leaves a toast resumes its
   // clock, and the dismiss that follows stops it again.
   if (handBack) crossOf(entry.row.key)?.focus();

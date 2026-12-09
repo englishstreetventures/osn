@@ -1019,6 +1019,9 @@ function EventDrawer(props: {
     props.onPatch({
       dressCodePalette: props.event.dressCodePalette.filter((_, idx) => idx !== i),
     });
+    // Drawn first, so the rows read are the ones left. A press, never inside
+    // a computation.
+    flush();
     const names = palette?.querySelectorAll<HTMLElement>("[data-swatch-name]") ?? [];
     (names[i] ?? names[i - 1] ?? palette?.querySelector<HTMLElement>("[data-swatch-add]"))?.focus();
   };
@@ -1445,6 +1448,8 @@ function RunOfShowField(props: {
     const item = runOfShowItem(items().at(-1)?.time ?? "");
     setFresh(new Set([...fresh(), item.key]));
     patch([...items(), item]);
+    // Drawn first, so the new row is there to focus.
+    flush();
     focusIn("[data-ros-name]", items().length - 1);
   };
   const update = (key: string, change: Partial<Pick<DraftRunOfShowItem, "time" | "label">>) => {
@@ -1458,6 +1463,8 @@ function RunOfShowField(props: {
     const at = items().findIndex((item) => item.key === key);
     left(key);
     patch(items().filter((item) => item.key !== key));
+    // Drawn first, so the grips read are the ones left.
+    flush();
     const grips = root?.querySelectorAll<HTMLElement>("[data-ros-grip]") ?? [];
     (grips[at] ?? grips[at - 1] ?? root?.querySelector<HTMLElement>("[data-ros-add]"))?.focus();
   };
