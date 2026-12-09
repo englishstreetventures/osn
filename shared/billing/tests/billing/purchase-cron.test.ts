@@ -306,6 +306,20 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
     ]);
   });
 
+  it("counts it failed and leaves it open when its page reads back with an unknown status", async () => {
+    const h = await sellingHarness();
+    const row = await started(h);
+    h.stripe.sessions.get(row.providerSessionId!)!.status = null;
+    h.setNow(row.expiresAt);
+    const report = await reconcile(h);
+    expect([report.failed, report.expired, (await find(h))!.status, h.changes]).toEqual([
+      1,
+      0,
+      "open",
+      [],
+    ]);
+  });
+
   it("pushes its next check before the Stripe call, so a failing purchase waits an hour", async () => {
     const h = await sellingHarness();
     const row = await started(h);

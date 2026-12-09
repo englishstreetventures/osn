@@ -3,7 +3,7 @@ import { inspect } from "node:util";
 import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { BILLING_METRICS, type PurchaseStorage } from "../../src";
+import { BILLING_METRICS, DEFAULT_TUNING, type PurchaseStorage } from "../../src";
 import {
   APP_ORIGIN,
   badge,
@@ -233,6 +233,7 @@ describe("purchase refusals", () => {
       await flip(h.cire.purchase(buy({ ...replacing, successUrl: `${APP_ORIGIN}/x` }))),
       await flip(h.cire.purchase(buy({ reference: "upg_2", replaces: "upg_1" }))),
     ];
+    h.advance(DEFAULT_TUNING.catalogueTtlMs);
     editPrice(h, "price_gold", { lookup_key: null });
     refusals.push(await flip(h.cire.purchase(buy(replacing))));
     expect(refusals.map((e) => e._tag)).toEqual([
@@ -305,6 +306,22 @@ describe("purchase", () => {
     expect(again).toEqual({ ...first, reused: true });
     expect(creates(h)).toHaveLength(1);
     expect(h.stripe.callsTo("GET", "/v1/prices")).toHaveLength(1);
+  });
+
+  it("looks each product's price up once while it is cached, and again once the cache lapses", async () => {
+    const h = await sellingHarness();
+    const lookups = () => h.stripe.callsTo("GET", "/v1/prices").length;
+    await run(h.cire.purchase(buy()));
+    await run(h.cire.purchase(buy({ reference: "upg_2" })));
+    expect(lookups()).toBe(1);
+    await run(h.cire.purchase(buy({ reference: "upg_3", productId: "wedding_crimson" })));
+    expect(lookups()).toBe(2);
+    h.advance(DEFAULT_TUNING.catalogueTtlMs - 1);
+    await run(h.cire.purchase(buy({ reference: "upg_4" })));
+    expect(lookups()).toBe(2);
+    h.advance(1);
+    await run(h.cire.purchase(buy({ reference: "upg_5" })));
+    expect(lookups()).toBe(3);
   });
 
   it("opens one page for two calls racing on one reference", async () => {
@@ -426,8 +443,19 @@ describe("purchase", () => {
     Object.assign(await sessionOf(h), { status: "expired", url: null });
     const error = await flip(h.cire.purchase(buy()));
     expect(error._tag).toBe("ReferenceUsed");
-    expect((await find(h))!.status).toBe("expired");
+    const row = (await find(h))!;
+    expect([row.status, row.nextCheckAt]).toEqual(["expired", null]);
     expect([h.stripe.sessions.size, h.changes]).toEqual([1, []]);
+  });
+
+  it("fails, closing nothing, when its stored page reads back with a status Stripe does not document", async () => {
+    const h = await sellingHarness();
+    await run(h.cire.purchase(buy()));
+    Object.assign(await sessionOf(h), { status: null });
+    expect((await flip(h.cire.purchase(buy())))._tag).toBe("BillingProviderError");
+    Object.assign(await sessionOf(h), { status: "paused" });
+    expect((await flip(h.cire.purchase(buy())))._tag).toBe("BillingProviderError");
+    expect((await find(h))!.status).toBe("open");
   });
 
   it("sends Stripe each return URL as it parsed, and a retry that parses the same reuses the key", async () => {
@@ -527,8 +555,10 @@ describe("purchase", () => {
     const calls = h.stripe.calls.length;
     const error = await flip(h.cire.purchase(buy()));
     expect(error._tag).toBe("ReferenceUsed");
-    expect([(await find(h))!.status, h.stripe.calls.length, h.changes]).toEqual([
+    const closed = (await find(h))!;
+    expect([closed.status, closed.nextCheckAt, h.stripe.calls.length, h.changes]).toEqual([
       "expired",
+      null,
       calls,
       [],
     ]);
@@ -543,7 +573,8 @@ describe("purchase replacing another", () => {
     const started = await run(
       h.cire.purchase(buy({ reference: "upg_2", productId: "wedding_crimson", replaces: "upg_1" })),
     );
-    expect([oldSession.status, (await find(h))!.status]).toEqual(["expired", "expired"]);
+    const old = (await find(h))!;
+    expect([oldSession.status, old.status, old.nextCheckAt]).toEqual(["expired", "expired", null]);
     expect(expires(h)[0]!.headers.get("idempotency-key")).toBe(
       `billing-checkout-expire-${String(oldSession.id)}`,
     );
@@ -572,20 +603,28 @@ describe("purchase replacing another", () => {
   });
 
   it.each(Object.keys(STATUS_PATHS))(
-    "refuses with no call but the price lookup when the replaced purchase is %s",
+    "refuses with no Stripe call, even to look the price up, when the replaced purchase is %s",
     async (status) => {
       const h = await sellingHarness();
       await run(h.cire.purchase(buy()));
       await moveTo(h, "upg_1", STATUS_PATHS[status]!);
+      h.advance(DEFAULT_TUNING.catalogueTtlMs);
       const calls = h.stripe.calls.length;
       const error = await flip(h.cire.purchase(buy({ reference: "upg_2", replaces: "upg_1" })));
       expect(error._tag).toBe("PurchaseUnsettled");
-      expect(h.stripe.calls.slice(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
-        "GET /v1/prices",
-      ]);
+      expect(h.stripe.calls.length).toBe(calls);
       expect(await find(h, "upg_2")).toBeNull();
     },
   );
+
+  it("reads the new and the replaced reference in one statement", async () => {
+    const h = await sellingHarness();
+    failFirstCreate(h);
+    await flip(h.cire.purchase(buy()));
+    const statements = recordStatements(h.db);
+    await run(h.cire.purchase(buy({ reference: "upg_2", replaces: "upg_1" })));
+    expect(statements).toHaveLength(4);
+  });
 
   it("proceeds when the replaced reference is unknown", async () => {
     const h = await sellingHarness();
@@ -606,12 +645,32 @@ describe("purchase replacing another", () => {
     expect([await find(h, "upg_2"), (await find(h))!.status]).toEqual([null, "open"]);
   });
 
+  it("fails, opening nothing, when the replaced page will not close and reads back with an unknown status", async () => {
+    const h = await sellingHarness();
+    await run(h.cire.purchase(buy()));
+    Object.assign(await sessionOf(h), { status: null });
+    h.stripe.setIntercept((call) =>
+      call.path.endsWith("/expire")
+        ? Response.json({ error: { type: "api_error" } }, { status: 500 })
+        : undefined,
+    );
+    const error = await flip(h.cire.purchase(buy({ reference: "upg_2", replaces: "upg_1" })));
+    expect(error._tag).toBe("BillingProviderError");
+    expect([await find(h, "upg_2"), (await find(h))!.status]).toEqual([null, "open"]);
+  });
+
   it("closes a replaced purchase that never got a page without calling Stripe", async () => {
     const h = await sellingHarness();
     failFirstCreate(h);
     await flip(h.cire.purchase(buy()));
     await run(h.cire.purchase(buy({ reference: "upg_2", replaces: "upg_1" })));
-    expect([(await find(h))!.status, expires(h).length, h.changes]).toEqual(["expired", 0, []]);
+    const old = (await find(h))!;
+    expect([old.status, old.nextCheckAt, expires(h).length, h.changes]).toEqual([
+      "expired",
+      null,
+      0,
+      [],
+    ]);
   });
 });
 
@@ -771,7 +830,9 @@ describe("refundPurchase", () => {
     const h = await sellingHarness();
     await paidPurchase(h);
     h.stripe.refundStatuses.push("pending");
+    const statements = recordStatements(h.db);
     expect(await run(h.cire.refundPurchase(ref()))).toEqual({ status: "refunding" });
+    expect(statements).toHaveLength(3);
     const row = (await find(h))!;
     expect([row.status, row.providerRefundId, h.changes]).toEqual([
       "refunding",

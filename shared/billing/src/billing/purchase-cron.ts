@@ -110,7 +110,7 @@ const checkRefunding = (ctx: SellingContext, row: PurchaseRecord, intent: string
     }
     if (own !== null) return NONE;
     const created = yield* createRefundFor(ctx, row, "cron");
-    return ["refundRetried", ...(yield* settled(ctx, created))] as const;
+    return ["refundRetried", ...(yield* settled(ctx, created.moved))] as const;
   });
 
 const checkRefundFailed = (ctx: SellingContext, row: PurchaseRecord, intent: string) =>

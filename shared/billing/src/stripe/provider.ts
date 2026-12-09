@@ -125,8 +125,14 @@ function paymentCheckoutForm(input: PaymentCheckoutInput): StripeFormParams {
   };
 }
 
-const sessionStatus = (status: string | null | undefined): ProviderCheckoutSession["status"] =>
-  status === "open" ? "open" : status === "complete" ? "complete" : "expired";
+const SESSION_STATUSES: ReadonlySet<string> = new Set(["open", "complete", "expired"]);
+
+const sessionStatus = (
+  status: string | null | undefined,
+): Effect.Effect<ProviderCheckoutSession["status"], BillingProviderError> =>
+  typeof status === "string" && SESSION_STATUSES.has(status)
+    ? Effect.succeed(status as ProviderCheckoutSession["status"])
+    : Effect.fail(new BillingProviderError({ reason: "unexpected_payload" }));
 
 const REFUND_STATUSES: ReadonlySet<string> = new Set([
   "pending",
@@ -146,12 +152,15 @@ const toProviderRefund = (refund: StripeRefund): ProviderRefund => ({
   purchaseId: str(refund.metadata?.billing_purchase),
 });
 
-const toPaymentSession = (session: typeof StripePaymentSession.Type): ProviderPaymentSession => {
+const toPaymentSession = (
+  session: typeof StripePaymentSession.Type,
+  status: ProviderPaymentSession["status"],
+): ProviderPaymentSession => {
   const intent = session.payment_intent;
   const charge = typeof intent === "object" && intent !== null ? intent.latest_charge : null;
   return {
     id: session.id,
-    status: sessionStatus(session.status),
+    status,
     paymentStatus: str(session.payment_status),
     purchaseId: str(session.metadata?.billing_purchase),
     amountTotal: session.amount_total ?? null,
@@ -337,11 +346,11 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
         "retrieve_checkout_session",
         request("GET", `/v1/checkout/sessions/${encodeURIComponent(id)}`).pipe(
           Effect.flatMap(decodeStripe(StripeCheckoutSession)),
-          Effect.map((session) => ({
-            id: session.id,
-            status: sessionStatus(session.status),
-            url: str(session.url),
-          })),
+          Effect.flatMap((session) =>
+            sessionStatus(session.status).pipe(
+              Effect.map((status) => ({ id: session.id, status, url: str(session.url) })),
+            ),
+          ),
         ),
       ),
 
@@ -383,7 +392,14 @@ export function createStripeProvider(config: StripeProviderConfig): BillingProvi
         "retrieve_checkout_session",
         request("GET", `/v1/checkout/sessions/${encodeURIComponent(id)}`, {
           expand: ["payment_intent.latest_charge"],
-        }).pipe(Effect.flatMap(decodeStripe(StripePaymentSession)), Effect.map(toPaymentSession)),
+        }).pipe(
+          Effect.flatMap(decodeStripe(StripePaymentSession)),
+          Effect.flatMap((session) =>
+            sessionStatus(session.status).pipe(
+              Effect.map((status) => toPaymentSession(session, status)),
+            ),
+          ),
+        ),
       ),
 
     listRefunds: (paymentIntentId) =>

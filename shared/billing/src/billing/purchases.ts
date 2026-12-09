@@ -24,7 +24,7 @@ import {
 } from "../metrics";
 import { productIdFor } from "../plans";
 import { isWaitingStatus, type AnyProduct, type PurchaseStatus } from "../products";
-import type { ProviderRefund, RefundStatus } from "../provider/port";
+import type { ProviderPrice, ProviderRefund, RefundStatus } from "../provider/port";
 import { allowedReturnUrl } from "../return-url";
 import type { PurchaseColumns, PurchaseRecord, PurchaseStorage } from "../storage/port";
 import { after, type BillingContext, type PurchaseChangesHook } from "./context";
@@ -292,10 +292,18 @@ export const applyRefunds = (
     return null;
   });
 
+/** What {@link createRefundFor} did: the moved row, or whether it recorded an attempt instead. */
+export interface RefundCreated {
+  /** The row it moved, to notify, or `null` when its status did not change. */
+  readonly moved: PurchaseRecord | null;
+  /** True when it recorded an attempt on a row still `refunding`. */
+  readonly attemptRecorded: boolean;
+}
+
 /**
  * Creates billing's one refund for a `refunding` purchase, under its key,
  * and settles it from Stripe's answer. A failed create is logged and left
- * for the cron. The moved row, to notify, or `null`.
+ * for the cron.
  */
 export const createRefundFor = (
   ctx: SellingContext,
@@ -305,14 +313,22 @@ export const createRefundFor = (
 ) =>
   Effect.gen(function* () {
     const nextCheckAt = after(ctx.now(), ctx.tuning.refundRetryMs);
+    const settledBy = (moved: PurchaseRecord | null): RefundCreated => ({
+      moved,
+      attemptRecorded: false,
+    });
     const retryLater = (reason: string) =>
       Effect.gen(function* () {
         metricRefund("retry");
         yield* Effect.logWarning("billing: a refund could not be created; it is tried again").pipe(
           Effect.annotateLogs({ purchaseId: row.id, reason }),
         );
-        yield* ctx.purchases.recordRefundAttempt({ id: row.id, refundId: null, nextCheckAt });
-        return null;
+        const attemptRecorded = yield* ctx.purchases.recordRefundAttempt({
+          id: row.id,
+          refundId: null,
+          nextCheckAt,
+        });
+        return { moved: null, attemptRecorded } satisfies RefundCreated;
       });
     const intent = row.providerPaymentIntentId;
     if (intent === null) return yield* retryLater("no_payment_intent");
@@ -331,15 +347,19 @@ export const createRefundFor = (
       }
       const reading = yield* Effect.result(readRefunds(ctx, row, intent, bound));
       if (reading._tag === "Failure") return yield* retryLater(reading.failure.reason);
-      return yield* applyRefunds(ctx, row, reading.success, trigger);
+      return settledBy(yield* applyRefunds(ctx, row, reading.success, trigger));
     }
     const refund = created.success;
     if (refund.status === "pending" || refund.status === "requires_action") {
       metricRefund("pending");
-      yield* ctx.purchases.recordRefundAttempt({ id: row.id, refundId: refund.id, nextCheckAt });
-      return null;
+      const attemptRecorded = yield* ctx.purchases.recordRefundAttempt({
+        id: row.id,
+        refundId: refund.id,
+        nextCheckAt,
+      });
+      return { moved: null, attemptRecorded } satisfies RefundCreated;
     }
-    return yield* applyRefunds(ctx, row, { own: refund, personAmount: 0 }, trigger);
+    return settledBy(yield* applyRefunds(ctx, row, { own: refund, personAmount: 0 }, trigger));
   });
 
 const REFUND_ANSWERS: ReadonlySet<string> = new Set([
@@ -351,6 +371,30 @@ const REFUND_ANSWERS: ReadonlySet<string> = new Set([
 const isRefundAnswer = (status: string): status is RefundAnswer => REFUND_ANSWERS.has(status);
 
 const MONEY_MOVING: ReadonlySet<PurchaseStatus> = new Set(["open", "refunding"]);
+
+const checkPrice = (
+  product: AnyProduct,
+  prices: readonly ProviderPrice[],
+): ProviderPrice | ProductUnavailable["reason"] => {
+  const price = prices.find((p) => p.active && p.lookupKey === product.lookupKey);
+  if (price === undefined) return "missing";
+  if (
+    price.planIdMetadata !== null ||
+    (price.productIdMetadata ?? product.id) !== product.id ||
+    price.productId !== productIdFor(product.id)
+  ) {
+    return "mismatched";
+  }
+  if (price.interval !== null) return "recurring";
+  if (price.taxBehavior !== product.price.taxBehavior) return "tax_behavior";
+  if (
+    price.currency !== product.price.currency &&
+    !(product.price.currency in price.currencyOptions)
+  ) {
+    return "currency";
+  }
+  return price;
+};
 
 const purchaseOutcome = (error: PurchaseError): PurchaseOutcome => {
   switch (error._tag) {
@@ -388,30 +432,28 @@ export function createPurchases(ctx: BillingContext) {
       : Effect.succeed(allowed);
   };
 
+  const priceCache = new Map<
+    string,
+    { readonly at: number; readonly answer: ProviderPrice | ProductUnavailable["reason"] }
+  >();
+
   const priceFor = (s: SellingContext, product: AnyProduct) =>
     Effect.gen(function* () {
-      const unavailable = (reason: ProductUnavailable["reason"]) =>
-        Effect.fail(new ProductUnavailable({ productId: product.id, reason }));
-      const prices = yield* s.provider.listPrices([product.lookupKey]);
-      const price = prices.find((p) => p.active && p.lookupKey === product.lookupKey);
-      if (price === undefined) return yield* unavailable("missing");
-      if (
-        price.planIdMetadata !== null ||
-        (price.productIdMetadata ?? product.id) !== product.id ||
-        price.productId !== productIdFor(product.id)
-      ) {
-        return yield* unavailable("mismatched");
+      const nowMs = s.now().getTime();
+      const cached = priceCache.get(product.id);
+      let answer: ProviderPrice | ProductUnavailable["reason"];
+      if (cached !== undefined && nowMs - cached.at < s.tuning.catalogueTtlMs) {
+        answer = cached.answer;
+      } else {
+        answer = checkPrice(product, yield* s.provider.listPrices([product.lookupKey]));
+        priceCache.set(product.id, { at: nowMs, answer });
       }
-      if (price.interval !== null) return yield* unavailable("recurring");
-      if (price.taxBehavior !== product.price.taxBehavior)
-        return yield* unavailable("tax_behavior");
-      if (
-        price.currency !== product.price.currency &&
-        !(product.price.currency in price.currencyOptions)
-      ) {
-        return yield* unavailable("currency");
+      if (typeof answer === "string") {
+        return yield* Effect.fail(
+          new ProductUnavailable({ productId: product.id, reason: answer }),
+        );
       }
-      return price;
+      return answer;
     });
 
   const answerExisting = (
@@ -439,7 +481,10 @@ export function createPurchases(ctx: BillingContext) {
         if (row.returnHash !== hash) return yield* Effect.fail(new ReferenceRetryChanged());
         if (row.expiresAt.getTime() - now >= NO_SESSION_FLOOR_MS) return "create" as const;
       }
-      const closed = yield* move(s, row, "expired", "purchase", { sessionId });
+      const closed = yield* move(s, row, "expired", "purchase", {
+        sessionId,
+        set: { nextCheckAt: null },
+      });
       if (closed === null && rereads > 0) {
         const fresh = yield* s.purchases.findPurchaseById(row.id);
         if (fresh !== null) return yield* answerExisting(s, fresh, hash, rereads - 1);
@@ -447,9 +492,9 @@ export function createPurchases(ctx: BillingContext) {
       return yield* Effect.fail(new ReferenceUsed());
     });
 
-  const closeReplaced = (s: SellingContext, consumer: string, reference: string) =>
+  const closeReplaced = (s: SellingContext, replaced: PurchaseRecord) =>
     Effect.gen(function* () {
-      let old = yield* s.purchases.findPurchase({ consumer, reference });
+      let old: PurchaseRecord | null = replaced;
       for (let attempt = 0; old !== null && attempt < 2; attempt += 1) {
         if (old.status === "expired") return;
         if (old.status !== "open") return yield* Effect.fail(new PurchaseUnsettled());
@@ -462,7 +507,11 @@ export function createPurchases(ctx: BillingContext) {
             if (session.status === "open") return yield* Effect.fail(expired.failure);
           }
         }
-        if ((yield* move(s, old, "expired", "replace", { sessionId })) !== null) return;
+        const moved = yield* move(s, old, "expired", "replace", {
+          sessionId,
+          set: { nextCheckAt: null },
+        });
+        if (moved !== null) return;
         old = yield* s.purchases.findPurchaseById(old.id);
       }
       if (old !== null && old.status !== "expired") {
@@ -535,13 +584,25 @@ export function createPurchases(ctx: BillingContext) {
         const hash = yield* returnHashOf(urls.successUrl, urls.cancelUrl);
         const ref = keyOf(input);
 
-        let row = yield* sell.purchases.findPurchase(ref);
+        let row: PurchaseRecord | null;
+        let replaced: PurchaseRecord | null = null;
+        if (input.replaces === undefined) {
+          row = yield* sell.purchases.findPurchase(ref);
+        } else {
+          const found = yield* sell.purchases.findPurchases({
+            consumer,
+            references: [input.reference, input.replaces],
+          });
+          row = found.find((r) => r.reference === input.reference) ?? null;
+          replaced = found.find((r) => r.reference === input.replaces) ?? null;
+        }
         let ours = false;
         if (row === null) {
-          const price = yield* priceFor(sell, product);
-          if (input.replaces !== undefined) {
-            yield* closeReplaced(sell, consumer, input.replaces);
+          if (replaced !== null && replaced.status !== "open" && replaced.status !== "expired") {
+            return yield* Effect.fail(new PurchaseUnsettled());
           }
+          const price = yield* priceFor(sell, product);
+          if (replaced !== null) yield* closeReplaced(sell, replaced);
           const id = newPurchaseId();
           const now = sell.now();
           row = yield* sell.purchases.insertPurchase({
@@ -628,10 +689,13 @@ export function createPurchases(ctx: BillingContext) {
           if (answer !== null) return answer;
           return yield* Effect.fail(new PurchaseStateRefused({ status: fresh.status }));
         }
-        const settled = yield* createRefundFor(s, refunding, "refund");
-        if (settled !== null) yield* notify(s, [settled], "transition");
+        const { moved, attemptRecorded } = yield* createRefundFor(s, refunding, "refund");
+        if (moved !== null) yield* notify(s, [moved], "transition");
         const status =
-          settled?.status ?? (yield* s.purchases.findPurchaseById(row.id))?.status ?? "refunding";
+          moved?.status ??
+          (attemptRecorded
+            ? "refunding"
+            : ((yield* s.purchases.findPurchaseById(row.id))?.status ?? "refunding"));
         return { status: isRefundAnswer(status) ? status : ("refunding" as const) };
       }).pipe(Effect.withSpan("billing.refund_purchase"));
 
