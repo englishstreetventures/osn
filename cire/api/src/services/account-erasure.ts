@@ -19,7 +19,7 @@ import {
   weddingUpgradePurchases,
 } from "@cire/db";
 import { jsonEachIn, rowsChanged } from "@shared/db-utils";
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -1070,11 +1070,88 @@ const countIn = <K extends string>(rows: ReadonlyArray<Record<K, number>>, key: 
 
 const restoredBeforeS = (untilMs: number): number => Math.ceil(untilMs / 1_000);
 
+/**
+ * One replay stage's statements, not yet sent, and how its answer reads from
+ * what they return, in order: for a caller that sends several stages in one
+ * batch. A stage with nothing to do has no statements, and its answer is what
+ * doing nothing answers.
+ */
+export interface ReplayStage<A> {
+  readonly statements: ReadonlyArray<BatchItem<"sqlite">>;
+  readonly answer: (results: ReadonlyArray<unknown>) => A;
+}
+
+const sendStage = <A>(
+  stage: ReplayErasureStage,
+  db: Db,
+  built: ReplayStage<A>,
+): Effect.Effect<A, ReplayErasureError> =>
+  replayQuery(stage, () => commitBatchResults(db, [...built.statements])).pipe(
+    Effect.map(built.answer),
+  );
+
+const NOTHING_CHANGED: ReplayStage<number> = { statements: [], answer: () => 0 };
+
+const writeStage = (write: BatchItem<"sqlite">): ReplayStage<number> => ({
+  statements: [write],
+  answer: ([result]) => rowsChanged(result),
+});
+
+const countStage = (db: Db, table: SQLiteTable, where: SQL): ReplayStage<number> => ({
+  statements: [db.select({ n: count() }).from(table).where(where)],
+  answer: ([rows]) => countIn(rows as ReadonlyArray<{ n: number }>, "n"),
+});
+
 /** The weddings one record lists as deleted, with its time and its profiles. */
 export interface ReplayDelete {
   readonly weddingIds: ReadonlyArray<string>;
   readonly profileIds: ReadonlyArray<string>;
   readonly atMs: number;
+}
+
+function listedDeletes(deletes: ReadonlyArray<ReplayDelete>) {
+  const byWedding = new Map<string, { weddingId: string; at: number; profileIds: string[] }>();
+  for (const { weddingIds, profileIds, atMs } of deletes) {
+    for (const weddingId of weddingIds) {
+      if (byWedding.has(weddingId)) continue;
+      byWedding.set(weddingId, {
+        weddingId,
+        at: Math.floor(atMs / 1_000),
+        profileIds: [...profileIds],
+      });
+    }
+  }
+  return byWedding;
+}
+
+const listedLive = (weddingIds: ReadonlyArray<string>): SQL =>
+  allOf(inArray(weddings.id, jsonEachIn(weddingIds)), isNull(weddings.deletedAt));
+
+/**
+ * {@link replayDeleteWeddings}'s write, unsent: one statement, none when no
+ * record lists a wedding. Answers the ids it changed.
+ */
+export function replayDeleteWeddingsStage(
+  db: Db,
+  deletes: ReadonlyArray<ReplayDelete>,
+): ReplayStage<ReadonlyArray<string>> {
+  const byWedding = listedDeletes(deletes);
+  if (byWedding.size === 0) return { statements: [], answer: () => [] };
+  const listed = JSON.stringify([...byWedding.values()]);
+  const own = sql`json_extract(listed.value, '$.weddingId') = ${outerColumn(weddings.id)}`;
+  return {
+    statements: [
+      db
+        .update(weddings)
+        .set({
+          deletedAt: sql`(SELECT json_extract(listed.value, '$.at') FROM json_each(${listed}) listed WHERE ${own})`,
+          deletedByOsnProfileId: sql`(SELECT ${weddingHosts.osnProfileId} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddings.id)} AND ${weddingHosts.role} = 'owner' AND ${weddingHosts.osnProfileId} IN (SELECT profile.value FROM json_each(${listed}) listed, json_each(json_extract(listed.value, '$.profileIds')) profile WHERE ${own}) ORDER BY ${weddingHosts.createdAt}, ${weddingHosts.id} LIMIT 1)`,
+        })
+        .where(listedLive([...byWedding.keys()]))
+        .returning({ id: weddings.id }),
+    ],
+    answer: ([rows]) => (rows as ReadonlyArray<{ id: string }>).map((row) => row.id),
+  };
 }
 
 /**
@@ -1093,45 +1170,90 @@ export function replayDeleteWeddings(input: {
   readonly dryRun: boolean;
 }): Effect.Effect<ReadonlyArray<string>, ReplayErasureError, DbService> {
   return Effect.gen(function* () {
-    const byWedding = new Map<string, { weddingId: string; at: number; profileIds: string[] }>();
-    for (const { weddingIds, profileIds, atMs } of input.deletes) {
-      for (const weddingId of weddingIds) {
-        if (byWedding.has(weddingId)) continue;
-        byWedding.set(weddingId, {
-          weddingId,
-          at: Math.floor(atMs / 1_000),
-          profileIds: [...profileIds],
-        });
-      }
-    }
-    if (byWedding.size === 0) return [];
     const db = yield* DbService;
-    const listed = JSON.stringify([...byWedding.values()]);
-    const own = sql`json_extract(listed.value, '$.weddingId') = ${outerColumn(weddings.id)}`;
-    const listedLive = allOf(
-      inArray(weddings.id, jsonEachIn([...byWedding.keys()])),
-      isNull(weddings.deletedAt),
-    );
-    const rows = yield* replayQuery("deleteWeddings", () =>
-      input.dryRun
-        ? db.select({ id: weddings.id }).from(weddings).where(listedLive).all()
-        : db
-            .update(weddings)
-            .set({
-              deletedAt: sql`(SELECT json_extract(listed.value, '$.at') FROM json_each(${listed}) listed WHERE ${own})`,
-              deletedByOsnProfileId: sql`(SELECT ${weddingHosts.osnProfileId} FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(weddings.id)} AND ${weddingHosts.role} = 'owner' AND ${weddingHosts.osnProfileId} IN (SELECT profile.value FROM json_each(${listed}) listed, json_each(json_extract(listed.value, '$.profileIds')) profile WHERE ${own}) ORDER BY ${weddingHosts.createdAt}, ${weddingHosts.id} LIMIT 1)`,
-            })
-            .where(listedLive)
-            .returning({ id: weddings.id })
-            .all(),
-    );
+    const ids = [...listedDeletes(input.deletes).keys()];
+    const rows: ReadonlyArray<string> = !input.dryRun
+      ? yield* sendStage("deleteWeddings", db, replayDeleteWeddingsStage(db, input.deletes))
+      : ids.length === 0
+        ? []
+        : (yield* replayQuery("deleteWeddings", () =>
+            db.select({ id: weddings.id }).from(weddings).where(listedLive(ids)).all(),
+          )).map((row) => row.id);
     yield* Effect.annotateCurrentSpan({ weddings: rows.length });
-    return rows.map((row) => row.id);
+    return rows;
   }).pipe(
     Effect.withSpan("cire.deletion_replay.delete_weddings", {
       attributes: { dry_run: input.dryRun },
     }),
   );
+}
+
+/** What a replayed seat removal did: seats taken, and the weddings the no-owner rule kept seats on. */
+export interface ReplaySeatAnswer {
+  readonly removed: number;
+  readonly wouldLeaveNoOwner: ReadonlyArray<string>;
+}
+
+const seatAnswer = (
+  removed: number,
+  kept: ReadonlyArray<{ weddingId: string }>,
+): ReplaySeatAnswer => ({
+  removed,
+  wouldLeaveNoOwner: [...new Set(kept.map((row) => row.weddingId))].toSorted(),
+});
+
+function seatPredicates(seats: ReadonlyArray<ReplaySeat>, untilMs: number) {
+  const listed = JSON.stringify(
+    seats.map(({ weddingId, profileId }) => ({ weddingId, profileId })),
+  );
+  const listedPairs = sql`(SELECT json_extract(value, '$.weddingId'), json_extract(value, '$.profileId') FROM json_each(${listed}))`;
+  const isListed = (wedding: SQL, profile: SQL) => sql`(${wedding}, ${profile}) IN ${listedPairs}`;
+  const restoredS = restoredBeforeS(untilMs);
+  const seatListed = allOf(
+    isListed(outerColumn(weddingHosts.weddingId), outerColumn(weddingHosts.osnProfileId)),
+    sql`${outerColumn(weddingHosts.createdAt)} < ${restoredS}`,
+  );
+  const seatMayGo = sql`(${weddingHosts.role} <> 'owner' OR NOT EXISTS (SELECT 1 FROM ${weddings} seat_wedding WHERE seat_wedding.id = ${outerColumn(weddingHosts.weddingId)} AND seat_wedding.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM ${weddingHosts} other_owner WHERE other_owner.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND other_owner.role = 'owner' AND ((other_owner.wedding_id, other_owner.osn_profile_id) NOT IN ${listedPairs} OR other_owner.created_at >= ${restoredS})))`;
+  return { isListed, seatListed, seatMayGo };
+}
+
+/**
+ * {@link replayRemoveSeats}'s writes, unsent: the guarded delete, the notice
+ * rows of the listed seats now gone, and the read of the listed seats still
+ * standing; none for no seats.
+ */
+export function replayRemoveSeatsStage(
+  db: Db,
+  seats: ReadonlyArray<ReplaySeat>,
+  untilMs: number,
+): ReplayStage<ReplaySeatAnswer> {
+  if (seats.length === 0) return { statements: [], answer: () => seatAnswer(0, []) };
+  const { isListed, seatListed, seatMayGo } = seatPredicates(seats, untilMs);
+  return {
+    statements: [
+      db
+        .delete(weddingHosts)
+        .where(allOf(seatListed, seatMayGo))
+        .returning({ weddingId: weddingHosts.weddingId }),
+      db
+        .delete(hostRsvpNotices)
+        .where(
+          allOf(
+            isListed(
+              outerColumn(hostRsvpNotices.weddingId),
+              outerColumn(hostRsvpNotices.osnProfileId),
+            ),
+            sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)})`,
+          ),
+        ),
+      db.select({ weddingId: weddingHosts.weddingId }).from(weddingHosts).where(seatListed),
+    ],
+    answer: ([removed, , kept]) =>
+      seatAnswer(
+        (removed as ReadonlyArray<unknown>).length,
+        kept as ReadonlyArray<{ weddingId: string }>,
+      ),
+  };
 }
 
 /**
@@ -1144,74 +1266,38 @@ export function replayDeleteWeddings(input: {
  * the operator; seats below owner there still go. A seat already gone is
  * neither taken nor named.
  *
- * One batch: the guarded delete, the notice rows of the listed seats now
- * gone, and a read of the listed seats still standing, which after the
- * guarded delete are the seats the guard kept. A delete's `RETURNING` lists
- * only the rows it deleted, so the read is what tells a kept seat from one
- * already gone. A dry run reads the listed seats and the guard's answer for
- * each, and writes nothing.
+ * One batch ({@link replayRemoveSeatsStage}): the guarded delete, the notice
+ * rows of the listed seats now gone, and a read of the listed seats still
+ * standing, which after the guarded delete are the seats the guard kept. A
+ * delete's `RETURNING` lists only the rows it deleted, so the read is what
+ * tells a kept seat from one already gone. A dry run reads the listed seats
+ * and the guard's answer for each, and writes nothing.
  */
 export function replayRemoveSeats(input: {
   readonly seats: ReadonlyArray<ReplaySeat>;
   readonly untilMs: number;
   readonly dryRun: boolean;
-}): Effect.Effect<
-  { readonly removed: number; readonly wouldLeaveNoOwner: ReadonlyArray<string> },
-  ReplayErasureError,
-  DbService
-> {
+}): Effect.Effect<ReplaySeatAnswer, ReplayErasureError, DbService> {
   return Effect.gen(function* () {
-    if (input.seats.length === 0) return { removed: 0, wouldLeaveNoOwner: [] };
     const db = yield* DbService;
-    const listed = JSON.stringify(
-      input.seats.map(({ weddingId, profileId }) => ({ weddingId, profileId })),
-    );
-    const listedPairs = sql`(SELECT json_extract(value, '$.weddingId'), json_extract(value, '$.profileId') FROM json_each(${listed}))`;
-    const isListed = (wedding: SQL, profile: SQL) =>
-      sql`(${wedding}, ${profile}) IN ${listedPairs}`;
-    const restoredS = restoredBeforeS(input.untilMs);
-    const seatListed = allOf(
-      isListed(outerColumn(weddingHosts.weddingId), outerColumn(weddingHosts.osnProfileId)),
-      sql`${outerColumn(weddingHosts.createdAt)} < ${restoredS}`,
-    );
-    const seatMayGo = sql`(${weddingHosts.role} <> 'owner' OR NOT EXISTS (SELECT 1 FROM ${weddings} seat_wedding WHERE seat_wedding.id = ${outerColumn(weddingHosts.weddingId)} AND seat_wedding.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM ${weddingHosts} other_owner WHERE other_owner.wedding_id = ${outerColumn(weddingHosts.weddingId)} AND other_owner.role = 'owner' AND ((other_owner.wedding_id, other_owner.osn_profile_id) NOT IN ${listedPairs} OR other_owner.created_at >= ${restoredS})))`;
-
-    if (input.dryRun) {
-      const rows = yield* replayQuery("removeSeats", () =>
-        db
-          .select({ weddingId: weddingHosts.weddingId, mayGo: sql<number>`${seatMayGo}` })
-          .from(weddingHosts)
-          .where(seatListed)
-          .all(),
+    if (!input.dryRun) {
+      return yield* sendStage(
+        "removeSeats",
+        db,
+        replayRemoveSeatsStage(db, input.seats, input.untilMs),
       );
-      const kept = rows.filter((row) => Number(row.mayGo) !== 1);
-      return seatAnswer(rows.length - kept.length, kept);
     }
-
-    const [removed, , kept] = yield* replayQuery("removeSeats", () =>
-      commitBatchResults(db, [
-        db
-          .delete(weddingHosts)
-          .where(allOf(seatListed, seatMayGo))
-          .returning({ weddingId: weddingHosts.weddingId }),
-        db
-          .delete(hostRsvpNotices)
-          .where(
-            allOf(
-              isListed(
-                outerColumn(hostRsvpNotices.weddingId),
-                outerColumn(hostRsvpNotices.osnProfileId),
-              ),
-              sql`NOT EXISTS (SELECT 1 FROM ${weddingHosts} WHERE ${weddingHosts.weddingId} = ${outerColumn(hostRsvpNotices.weddingId)} AND ${weddingHosts.osnProfileId} = ${outerColumn(hostRsvpNotices.osnProfileId)})`,
-            ),
-          ),
-        db.select({ weddingId: weddingHosts.weddingId }).from(weddingHosts).where(seatListed),
-      ]),
+    if (input.seats.length === 0) return seatAnswer(0, []);
+    const { seatListed, seatMayGo } = seatPredicates(input.seats, input.untilMs);
+    const rows = yield* replayQuery("removeSeats", () =>
+      db
+        .select({ weddingId: weddingHosts.weddingId, mayGo: sql<number>`${seatMayGo}` })
+        .from(weddingHosts)
+        .where(seatListed)
+        .all(),
     );
-    return seatAnswer(
-      (removed as ReadonlyArray<unknown>).length,
-      kept as ReadonlyArray<{ weddingId: string }>,
-    );
+    const kept = rows.filter((row) => Number(row.mayGo) !== 1);
+    return seatAnswer(rows.length - kept.length, kept);
   }).pipe(
     Effect.tap(({ removed, wouldLeaveNoOwner }) =>
       Effect.annotateCurrentSpan({ removed, wouldLeaveNoOwner: wouldLeaveNoOwner.length }),
@@ -1220,10 +1306,28 @@ export function replayRemoveSeats(input: {
   );
 }
 
-const seatAnswer = (removed: number, kept: ReadonlyArray<{ weddingId: string }>) => ({
-  removed,
-  wouldLeaveNoOwner: [...new Set(kept.map((row) => row.weddingId))].toSorted(),
-});
+interface ReplayCleanUpInput {
+  readonly accountId: string;
+  readonly profileIds: ReadonlyArray<string>;
+  readonly scope: "account" | "all_but_payout" | "host";
+}
+
+/**
+ * {@link replayCleanUp}'s writes, unsent. Answers how many rows they changed,
+ * a row two of them change counted twice.
+ */
+export function replayCleanUpStage(
+  db: Db,
+  input: ReplayCleanUpInput,
+): ReplayStage<{ readonly changed: number }> {
+  const { notices, rest } = cleanUpSteps(db, input, true);
+  return {
+    statements: [notices, ...rest].map((step) => step.write),
+    answer: (results) => ({
+      changed: results.reduce<number>((sum, result) => sum + rowsChanged(result), 0),
+    }),
+  };
+}
 
 /**
  * The rest of the account's clean-up, as the live call's ran it
@@ -1242,34 +1346,22 @@ const seatAnswer = (removed: number, kept: ReadonlyArray<{ weddingId: string }>)
  * counted twice; a dry run answers how many they would change on the rows as
  * they stand, in one read, and writes nothing.
  */
-export function replayCleanUp(input: {
-  readonly accountId: string;
-  readonly profileIds: ReadonlyArray<string>;
-  readonly scope: "account" | "all_but_payout" | "host";
-  readonly dryRun: boolean;
-}): Effect.Effect<{ readonly changed: number }, ReplayErasureError, DbService> {
+export function replayCleanUp(
+  input: ReplayCleanUpInput & { readonly dryRun: boolean },
+): Effect.Effect<{ readonly changed: number }, ReplayErasureError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
+    if (!input.dryRun) return yield* sendStage("cleanUp", db, replayCleanUpStage(db, input));
     const { notices, rest } = cleanUpSteps(db, input, true);
-    const steps = [notices, ...rest];
-    if (input.dryRun) {
-      const rows = yield* replayQuery("cleanUp", () =>
-        db.all<{ changed: number }>(
-          sql`SELECT ${sql.join(
-            steps.map((step) => countOf(step.table, step.countWhere ?? step.where)),
-            sql` + `,
-          )} AS changed`,
-        ),
-      );
-      return { changed: countIn(rows, "changed") };
-    }
-    const results = yield* replayQuery("cleanUp", () =>
-      commitBatchResults(
-        db,
-        steps.map((step) => step.write),
+    const rows = yield* replayQuery("cleanUp", () =>
+      db.all<{ changed: number }>(
+        sql`SELECT ${sql.join(
+          [notices, ...rest].map((step) => countOf(step.table, step.countWhere ?? step.where)),
+          sql` + `,
+        )} AS changed`,
       ),
     );
-    return { changed: results.reduce<number>((sum, result) => sum + rowsChanged(result), 0) };
+    return { changed: countIn(rows, "changed") };
   }).pipe(
     Effect.tap(({ changed }) => Effect.annotateCurrentSpan({ changed })),
     Effect.withSpan("cire.deletion_replay.clean_up", {
@@ -1277,6 +1369,58 @@ export function replayCleanUp(input: {
     }),
   );
 }
+
+const sessionsOf = (profileIds: ReadonlyArray<string>): SQL =>
+  inProfiles(organiserSessions.osnProfileId, profileIds);
+
+const deletersAmong = (profileIds: ReadonlyArray<string>): SQL =>
+  inProfiles(weddings.deletedByOsnProfileId, profileIds);
+
+/** {@link replayEndSessions}'s write, unsent; none for no profiles. */
+export function replayEndSessionsStage(
+  db: Db,
+  profileIds: ReadonlyArray<string>,
+): ReplayStage<number> {
+  return profileIds.length === 0
+    ? NOTHING_CHANGED
+    : writeStage(db.delete(organiserSessions).where(sessionsOf(profileIds)));
+}
+
+/** {@link replayClearDeleters}'s write, unsent; none for no profiles. */
+export function replayClearDeletersStage(
+  db: Db,
+  profileIds: ReadonlyArray<string>,
+): ReplayStage<number> {
+  return profileIds.length === 0
+    ? NOTHING_CHANGED
+    : writeStage(
+        db.update(weddings).set({ deletedByOsnProfileId: null }).where(deletersAmong(profileIds)),
+      );
+}
+
+/**
+ * The read of how many wedding deleters name one of `profileIds`: what
+ * {@link replayClearDeleters} would clear. One statement; none for no profiles.
+ */
+export function replayDeletersNamingStage(
+  db: Db,
+  profileIds: ReadonlyArray<string>,
+): ReplayStage<number> {
+  return profileIds.length === 0
+    ? NOTHING_CHANGED
+    : countStage(db, weddings, deletersAmong(profileIds));
+}
+
+const byProfile = (
+  stage: "endSessions" | "clearDeleters",
+  build: (db: Db) => ReplayStage<number>,
+): Effect.Effect<number, ReplayErasureError, DbService> =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const changed = yield* sendStage(stage, db, build(db));
+    yield* Effect.annotateCurrentSpan({ changed });
+    return changed;
+  });
 
 /**
  * Ends the organiser sessions of `profileIds` (they key by profile). Answers
@@ -1286,12 +1430,12 @@ export function replayEndSessions(input: {
   readonly profileIds: ReadonlyArray<string>;
   readonly dryRun: boolean;
 }): Effect.Effect<number, ReplayErasureError, DbService> {
-  return replayByProfile(
-    "endSessions",
-    input,
-    organiserSessions,
-    organiserSessions.osnProfileId,
-    (db, where) => db.delete(organiserSessions).where(where),
+  return byProfile("endSessions", (db) =>
+    !input.dryRun
+      ? replayEndSessionsStage(db, input.profileIds)
+      : input.profileIds.length === 0
+        ? NOTHING_CHANGED
+        : countStage(db, organiserSessions, sessionsOf(input.profileIds)),
   ).pipe(
     Effect.withSpan("cire.deletion_replay.end_sessions", { attributes: { dry_run: input.dryRun } }),
   );
@@ -1307,12 +1451,10 @@ export function replayClearDeleters(input: {
   readonly profileIds: ReadonlyArray<string>;
   readonly dryRun: boolean;
 }): Effect.Effect<number, ReplayErasureError, DbService> {
-  return replayByProfile(
-    "clearDeleters",
-    input,
-    weddings,
-    weddings.deletedByOsnProfileId,
-    (db, where) => db.update(weddings).set({ deletedByOsnProfileId: null }).where(where),
+  return byProfile("clearDeleters", (db) =>
+    input.dryRun
+      ? replayDeletersNamingStage(db, input.profileIds)
+      : replayClearDeletersStage(db, input.profileIds),
   ).pipe(
     Effect.withSpan("cire.deletion_replay.clear_deleters", {
       attributes: { dry_run: input.dryRun },
@@ -1320,27 +1462,37 @@ export function replayClearDeleters(input: {
   );
 }
 
-function replayByProfile(
-  stage: "endSessions" | "clearDeleters",
-  input: { readonly profileIds: ReadonlyArray<string>; readonly dryRun: boolean },
-  table: SQLiteTable,
-  column: AnySQLiteColumn,
-  write: (db: Db, where: SQL) => BatchItem<"sqlite">,
-): Effect.Effect<number, ReplayErasureError, DbService> {
-  return Effect.gen(function* () {
-    if (input.profileIds.length === 0) return 0;
-    const db = yield* DbService;
-    const where = inProfiles(column, input.profileIds);
-    const changed = input.dryRun
-      ? yield* replayQuery(stage, () =>
-          db.all<{ n: number }>(sql`SELECT ${countOf(table, where)} AS n`),
-        ).pipe(Effect.map((rows) => countIn(rows, "n")))
-      : yield* replayQuery(stage, () => commitBatchResults(db, [write(db, where)])).pipe(
-          Effect.map(([result]) => rowsChanged(result)),
-        );
-    yield* Effect.annotateCurrentSpan({ changed });
-    return changed;
-  });
+interface ReplayLinksInput {
+  readonly accountId: string;
+  readonly profileIds: ReadonlyArray<string>;
+  readonly untilMs: number;
+}
+
+const restoredLinks = (input: ReplayLinksInput): SQL =>
+  allOf(
+    accountLinksWhere(input.accountId, input.profileIds),
+    sql`${guestAccountLinks.linkedAt} < ${restoredBeforeS(input.untilMs)}`,
+  );
+
+/** What a replayed guest link removal did, counts only. */
+export interface ReplayLinksAnswer {
+  readonly removedLinks: number;
+  readonly clearedReplies: number;
+}
+
+/** {@link replayRemoveGuestLinks}'s writes, unsent: the mark, then the links. */
+export function replayRemoveGuestLinksStage(
+  db: Db,
+  input: ReplayLinksInput,
+): ReplayStage<ReplayLinksAnswer> {
+  const links = restoredLinks(input);
+  return {
+    statements: [clearViaLinkFor(db, links), db.delete(guestAccountLinks).where(links)],
+    answer: ([cleared, deleted]) => ({
+      removedLinks: rowsChanged(deleted),
+      clearedReplies: rowsChanged(cleared),
+    }),
+  };
 }
 
 /**
@@ -1353,31 +1505,15 @@ function replayByProfile(
  * removal sends it (`accountLinkService.removeForAccount`). Answers what it
  * removed, or a dry run what it would, in one read.
  */
-export function replayRemoveGuestLinks(input: {
-  readonly accountId: string;
-  readonly profileIds: ReadonlyArray<string>;
-  readonly untilMs: number;
-  readonly dryRun: boolean;
-}): Effect.Effect<
-  { readonly removedLinks: number; readonly clearedReplies: number },
-  ReplayErasureError,
-  DbService
-> {
+export function replayRemoveGuestLinks(
+  input: ReplayLinksInput & { readonly dryRun: boolean },
+): Effect.Effect<ReplayLinksAnswer, ReplayErasureError, DbService> {
   return Effect.gen(function* () {
     const db = yield* DbService;
-    const links = allOf(
-      accountLinksWhere(input.accountId, input.profileIds),
-      sql`${guestAccountLinks.linkedAt} < ${restoredBeforeS(input.untilMs)}`,
-    );
     if (!input.dryRun) {
-      const [cleared, deleted] = yield* replayQuery("removeGuestLinks", () =>
-        commitBatchResults(db, [
-          clearViaLinkFor(db, links),
-          db.delete(guestAccountLinks).where(links),
-        ]),
-      );
-      return { removedLinks: rowsChanged(deleted), clearedReplies: rowsChanged(cleared) };
+      return yield* sendStage("removeGuestLinks", db, replayRemoveGuestLinksStage(db, input));
     }
+    const links = restoredLinks(input);
     const rows = yield* replayQuery("removeGuestLinks", () =>
       db.all<{ removedLinks: number; clearedReplies: number }>(
         sql`SELECT ${countOf(guestAccountLinks, links)} AS removedLinks, ${countOf(rsvps, viaLinkRepliesWhere(db, links))} AS clearedReplies`,

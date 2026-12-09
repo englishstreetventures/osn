@@ -1,5 +1,5 @@
 import { guests, weddingHosts, weddings } from "@cire/db";
-import { jsonEachIn } from "@shared/db-utils";
+import { jsonEachIn, rowsChanged } from "@shared/db-utils";
 import type { DeletionRecord } from "@shared/db-utils/deletion-records";
 import {
   type DeletionRecordBucket,
@@ -21,26 +21,34 @@ import {
   runReplayCall,
 } from "@shared/db-utils/replay-engine";
 import { and, eq, inArray, isNotNull, isNull, lt, ne, or } from "drizzle-orm";
-import { Data, Effect } from "effect";
+import type { BatchItem } from "drizzle-orm/batch";
+import { Clock, Data, Effect } from "effect";
 
-import { commitBatchResults, DbService } from "../db";
+import { commitBatchResults, type Db, DbService } from "../db";
 import { RESTORE_WINDOW_S } from "../db/live-wedding";
 import { metricDeletionReplayHolds, metricDeletionReplayRecord } from "../metrics";
 import {
   REPLAY_ERASURE_COST,
   replayCleanUp,
+  replayCleanUpStage,
   replayClearDeleters,
+  replayClearDeletersStage,
   replayDeleteWeddings,
+  replayDeleteWeddingsStage,
+  replayDeletersNamingStage,
   replayEndSessions,
+  replayEndSessionsStage,
   type ReplayDelete,
   type ReplayErasureError,
   replayRemoveGuestLinks,
+  replayRemoveGuestLinksStage,
   replayRemoveSeats,
+  replayRemoveSeatsStage,
   type ReplaySeat,
+  type ReplayStage,
 } from "./account-erasure";
 import {
-  holdWedding,
-  holdWeddings,
+  holdWeddingsStatement,
   placeWeddingHolds,
   readWeddingHolds,
   releaseWeddingHolds,
@@ -152,7 +160,7 @@ export class SweepsNotStopped extends Data.TaggedError("SweepsNotStopped")<{}> {
  * text can quote the ids the statement was bound with.
  */
 export class CireReplayDbError extends Data.TaggedError("CireReplayDbError")<{
-  readonly step: "wedding" | "guest" | "seats_left";
+  readonly step: "account" | "wedding" | "guest" | "seats_left";
 }> {}
 
 export interface CireReplayInput extends ReplayCallInput {
@@ -388,33 +396,161 @@ function planAccount(records: ReadonlyArray<ReadRecord<AccountRecord>>): Account
   };
 }
 
+const seatsLeftQuery = (
+  db: Db,
+  weddingIds: ReadonlyArray<string>,
+  profileIds: ReadonlyArray<string>,
+) =>
+  db
+    .selectDistinct({ weddingId: weddingHosts.weddingId })
+    .from(weddingHosts)
+    .where(
+      and(
+        inArray(weddingHosts.weddingId, jsonEachIn(weddingIds)),
+        inArray(weddingHosts.osnProfileId, jsonEachIn(profileIds)),
+      ),
+    );
+
+const seatsLeftIn = (rows: unknown): Set<string> =>
+  new Set((rows as ReadonlyArray<{ weddingId: string }>).map((row) => row.weddingId));
+
 const seatsLeftOn = (weddingIds: ReadonlyArray<string>, profileIds: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const db = yield* DbService;
     const rows = yield* Effect.tryPromise({
-      try: () =>
-        Promise.resolve(
-          db
-            .selectDistinct({ weddingId: weddingHosts.weddingId })
-            .from(weddingHosts)
-            .where(
-              and(
-                inArray(weddingHosts.weddingId, jsonEachIn(weddingIds)),
-                inArray(weddingHosts.osnProfileId, jsonEachIn(profileIds)),
-              ),
-            )
-            .all(),
-        ),
+      try: () => Promise.resolve(seatsLeftQuery(db, weddingIds, profileIds).all()),
       catch: () => new CireReplayDbError({ step: "seats_left" }),
     });
-    return new Set(rows.map((row) => row.weddingId));
+    return seatsLeftIn(rows);
+  });
+
+interface AccountRun {
+  readonly changed: number;
+  readonly wouldLeaveNoOwner: ReadonlyArray<string>;
+  readonly left: ReadonlySet<string>;
+  readonly deletersKept: number;
+}
+
+const NO_STAGE: ReplayStage<number> = { statements: [], answer: () => 0 };
+
+const dryAccount = (accountId: string, plan: AccountPlan, untilMs: number) =>
+  Effect.gen(function* () {
+    const dryRun = true;
+    let changed = (yield* replayDeleteWeddings({ deletes: plan.deletes, dryRun })).length;
+    const seats = yield* replayRemoveSeats({ seats: plan.seats, untilMs, dryRun });
+    changed += seats.removed;
+    const left =
+      plan.settledLater.length === 0
+        ? new Set<string>()
+        : yield* seatsLeftOn(
+            plan.settledLater.map((c) => c.weddingId),
+            plan.erasureProfiles,
+          );
+    if (plan.cleanUp !== null) {
+      const { scope, profileIds } = plan.cleanUp;
+      changed += (yield* replayCleanUp({ accountId, profileIds, scope, dryRun })).changed;
+    }
+    changed += yield* replayEndSessions({ profileIds: plan.sessionProfiles, dryRun });
+    let deletersKept = 0;
+    if (plan.finishedProfiles.length > 0) {
+      changed += yield* replayClearDeleters({ profileIds: plan.finishedProfiles, dryRun });
+    } else if (plan.cleanUp !== null) {
+      deletersKept = yield* replayClearDeleters({ profileIds: plan.cleanUp.profileIds, dryRun });
+    }
+    if (plan.linkProfiles !== null) {
+      const links = yield* replayRemoveGuestLinks({
+        accountId,
+        profileIds: plan.linkProfiles,
+        untilMs,
+        dryRun,
+      });
+      changed += links.removedLinks + links.clearedReplies;
+    }
+    return { changed, wouldLeaveNoOwner: seats.wouldLeaveNoOwner, left, deletersKept };
+  });
+
+const liveAccount = (accountId: string, plan: AccountPlan, step: SubjectStep) =>
+  Effect.gen(function* () {
+    const db = yield* DbService;
+    const placedAt = new Date(yield* Clock.currentTimeMillis);
+    const statements: Array<BatchItem<"sqlite">> = [];
+    const add = <A>(stage: ReplayStage<A>) => {
+      const from = statements.length;
+      statements.push(...stage.statements);
+      const to = statements.length;
+      return (results: ReadonlyArray<unknown>): A => stage.answer(results.slice(from, to));
+    };
+    const deleted = add(replayDeleteWeddingsStage(db, plan.deletes));
+    const seats = add(replayRemoveSeatsStage(db, plan.seats, step.untilMs));
+    const left = add<ReadonlySet<string>>(
+      plan.settledLater.length === 0
+        ? { statements: [], answer: () => new Set<string>() }
+        : {
+            statements: [
+              seatsLeftQuery(
+                db,
+                plan.settledLater.map((c) => c.weddingId),
+                plan.erasureProfiles,
+              ),
+            ],
+            answer: ([rows]) => seatsLeftIn(rows),
+          },
+    );
+    const held = add(
+      plan.deleted.length === 0
+        ? NO_STAGE
+        : {
+            statements: [holdWeddingsStatement(db, plan.deleted, step.sinceMs, placedAt)],
+            answer: ([result]) => rowsChanged(result),
+          },
+    );
+    const cleanUp = add(
+      plan.cleanUp === null
+        ? { statements: [], answer: () => ({ changed: 0 }) }
+        : replayCleanUpStage(db, { accountId, ...plan.cleanUp }),
+    );
+    const sessions = add(replayEndSessionsStage(db, plan.sessionProfiles));
+    const cleared = add(replayClearDeletersStage(db, plan.finishedProfiles));
+    const deletersKept = add(
+      plan.finishedProfiles.length === 0 && plan.cleanUp !== null
+        ? replayDeletersNamingStage(db, plan.cleanUp.profileIds)
+        : NO_STAGE,
+    );
+    const links = add(
+      plan.linkProfiles === null
+        ? { statements: [], answer: () => ({ removedLinks: 0, clearedReplies: 0 }) }
+        : replayRemoveGuestLinksStage(db, {
+            accountId,
+            profileIds: plan.linkProfiles,
+            untilMs: step.untilMs,
+          }),
+    );
+    const results = yield* Effect.tryPromise({
+      try: () => commitBatchResults(db, statements),
+      catch: () => new CireReplayDbError({ step: "account" }),
+    });
+    yield* countPlaced(held(results));
+    const removed = seats(results);
+    const linked = links(results);
+    return {
+      changed:
+        deleted(results).length +
+        removed.removed +
+        cleanUp(results).changed +
+        sessions(results) +
+        cleared(results) +
+        linked.removedLinks +
+        linked.clearedReplies,
+      wouldLeaveNoOwner: removed.wouldLeaveNoOwner,
+      left: left(results),
+      deletersKept: deletersKept(results),
+    } satisfies AccountRun;
   });
 
 const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) =>
   Effect.gen(function* () {
     const accountId = idOf(subject.id);
     const plan = planAccount(subject.records);
-    const { dryRun } = step;
     yield* Effect.annotateCurrentSpan({ cost: plan.cost });
     if (plan.cost > step.budget) {
       for (const { key, record } of subject.records) {
@@ -424,53 +560,22 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
     }
     if (plan.cost > step.budgetLeft) return { spent: 0, stoppedAt: subject.records[0]!.key };
 
-    let changed = (yield* replayDeleteWeddings({ deletes: plan.deletes, dryRun })).length;
-    const seats = yield* replayRemoveSeats({ seats: plan.seats, untilMs: step.untilMs, dryRun });
-    changed += seats.removed;
-    const left =
-      plan.settledLater.length === 0
-        ? new Set<string>()
-        : yield* seatsLeftOn(
-            plan.settledLater.map((c) => c.weddingId),
-            plan.erasureProfiles,
-          );
-    if (!dryRun) yield* holdWeddings(plan.deleted, step.sinceMs).pipe(Effect.tap(countPlaced));
-    if (plan.cleanUp !== null) {
-      const { scope, profileIds } = plan.cleanUp;
-      changed += (yield* replayCleanUp({ accountId, profileIds, scope, dryRun })).changed;
-    }
-    changed += yield* replayEndSessions({ profileIds: plan.sessionProfiles, dryRun });
-    const accountEntries: OperatorEntry[] = [];
-    if (plan.finishedProfiles.length > 0) {
-      changed += yield* replayClearDeleters({ profileIds: plan.finishedProfiles, dryRun });
-    } else if (plan.cleanUp !== null) {
-      const { key, kind, profileIds } = plan.cleanUp;
-      if ((yield* replayClearDeleters({ profileIds, dryRun: true })) > 0) {
-        accountEntries.push({ key, kind, reason: "deleter_kept", subject: accountId });
-      }
-    }
-    if (plan.linkProfiles !== null) {
-      const links = yield* replayRemoveGuestLinks({
-        accountId,
-        profileIds: plan.linkProfiles,
-        untilMs: step.untilMs,
-        dryRun,
-      });
-      changed += links.removedLinks + links.clearedReplies;
-    }
+    const ran: AccountRun = step.dryRun
+      ? yield* dryAccount(accountId, plan, step.untilMs)
+      : yield* liveAccount(accountId, plan, step);
 
     for (const { key, record } of subject.records) {
       const reason = plan.needsOperator.get(key);
       step.record(
         reason === undefined
-          ? applied(key, record.kind, changed > 0)
+          ? applied(key, record.kind, ran.changed > 0)
           : operatorCase(key, record.kind, "needs_operator", reason),
       );
     }
     const toOperator = (c: WeddingCase, reason: CireReplayReason) =>
       step.toOperator({ key: c.key, kind: c.kind, reason, subject: c.weddingId });
     for (const c of plan.unsettled) toOperator(c, "unsettled_wedding");
-    const noOwner = new Set(seats.wouldLeaveNoOwner);
+    const noOwner = new Set(ran.wouldLeaveNoOwner);
     for (const [weddingId, listing] of plan.seatRecords) {
       if (!noOwner.has(weddingId)) continue;
       for (const { key, record } of listing) {
@@ -478,9 +583,12 @@ const applyAccount = (subject: ReplaySubject<AccountRecord>, step: SubjectStep) 
       }
     }
     for (const c of plan.settledLater) {
-      if (left.has(c.weddingId)) toOperator(c, "seat_after_later_delete");
+      if (ran.left.has(c.weddingId)) toOperator(c, "seat_after_later_delete");
     }
-    for (const entry of accountEntries) step.toOperator(entry);
+    if (plan.cleanUp !== null && ran.deletersKept > 0) {
+      const { key, kind } = plan.cleanUp;
+      step.toOperator({ key, kind, reason: "deleter_kept", subject: accountId });
+    }
     return { spent: plan.cost, stoppedAt: null };
   }).pipe(
     Effect.withSpan("cire.deletion_replay.account", {
@@ -559,25 +667,31 @@ const applyWedding = (subject: ReplaySubject<WeddingRecord>, step: SubjectStep) 
     const changed = step.dryRun || end.deletedAtS !== start.deletedAtS;
     let raced = false;
     if (!step.dryRun) {
-      if (changed) {
-        const written = yield* weddingQuery(() =>
-          db
-            .update(weddings)
-            .set({ deletedAt: atSeconds(end.deletedAtS), deletedByOsnProfileId: end.deletedBy })
-            .where(
-              and(
-                eq(weddings.id, weddingId),
-                start.deletedAtS === null
-                  ? isNull(weddings.deletedAt)
-                  : eq(weddings.deletedAt, new Date(start.deletedAtS * 1_000)),
-              ),
-            )
-            .returning({ id: weddings.id })
-            .all(),
-        );
-        raced = written.length === 0;
-      }
-      yield* holdWedding(weddingId, step.sinceMs).pipe(Effect.tap(countPlaced));
+      const placedAt = new Date(yield* Clock.currentTimeMillis);
+      const update = changed
+        ? [
+            db
+              .update(weddings)
+              .set({ deletedAt: atSeconds(end.deletedAtS), deletedByOsnProfileId: end.deletedBy })
+              .where(
+                and(
+                  eq(weddings.id, weddingId),
+                  start.deletedAtS === null
+                    ? isNull(weddings.deletedAt)
+                    : eq(weddings.deletedAt, new Date(start.deletedAtS * 1_000)),
+                ),
+              )
+              .returning({ id: weddings.id }),
+          ]
+        : [];
+      const results = yield* weddingQuery(() =>
+        commitBatchResults(db, [
+          ...update,
+          holdWeddingsStatement(db, [weddingId], step.sinceMs, placedAt),
+        ]),
+      );
+      raced = changed && (results[0] as ReadonlyArray<unknown>).length === 0;
+      yield* countPlaced(rowsChanged(results.at(-1)));
     }
 
     subject.records.forEach(({ key, record }, index) => {

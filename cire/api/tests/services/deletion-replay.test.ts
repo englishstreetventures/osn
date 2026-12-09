@@ -1798,6 +1798,45 @@ describe("a run", () => {
     expect(EVERY_KIND_COST).toBeLessThanOrEqual(CIRE_REPLAY_STATEMENT_BUDGET);
   });
 
+  it("a live account's stages reach the database as one batch, and a wedding's write and hold as another", async () => {
+    const db = makeDb();
+    seedAccount(db);
+    wedding(db, "w_del");
+    seat(db, "w_del", Q, "owner");
+    const live = makeDb();
+    seedAccount(live);
+    const records = [
+      await liveErase(live, "account_erased", at(30)),
+      linksRemoved(at(35)),
+      deleted("w_del", Q, at(40)),
+    ];
+    const { bucket } = await bucketWith(records);
+    const batches: number[] = [];
+    Object.defineProperty(db, "batch", {
+      configurable: true,
+      value: async (statements: ReadonlyArray<PromiseLike<unknown>>) => {
+        batches.push(statements.length);
+        const results: unknown[] = [];
+        for (const statement of statements) results.push(await statement);
+        return results;
+      },
+    });
+
+    const result = await replay(db, bucket);
+    expect(result.done).toBe(true);
+    expect(tally(result.counts)).toEqual({
+      account_erased: { applied: 1 },
+      guest_links_removed: { applied: 1 },
+      wedding_deleted: { applied: 1 },
+    });
+    expect(batches).toEqual([
+      ERASED_ONCE_COST + REPLAY_ERASURE_COST.removeGuestLinks,
+      CIRE_REPLAY_COST.wedding - 1,
+    ]);
+    expect(weddingRow(db, "w_del")?.deletedAt).toEqual(seconds(at(40)));
+    expect(holdsOf(db).map((h) => h.weddingId)).toEqual(["w_del"]);
+  });
+
   it("a dry call spends no more statements than its subjects are charged and the one hook count", async () => {
     const db = makeDb();
     const records = await everyKind(db);
@@ -2107,8 +2146,6 @@ describe("what leaves the process", () => {
       "cire.deletion_replay.wedding",
       "cire.deletion_replay.guest",
       "cire.deletion_replay.release",
-      "cire.deletion_replay.hold_wedding",
-      "cire.deletion_replay.hold_weddings",
     ]) {
       expect(names).toContain(name);
     }
@@ -2147,7 +2184,16 @@ describe("what leaves the process", () => {
         records: [emailRemoved("w_fail", "gst_fail", at(10))],
       },
       {
+        step: "account",
+        pattern: /^select distinct "wedding_id" from "wedding_hosts"/,
+        records: [
+          erasure("account_erased", at(10), outcome({ unsettledWeddings: ["w_fail"] })),
+          erasure("account_erased", at(20), outcome({ deletedWeddings: ["w_fail"] })),
+        ],
+      },
+      {
         step: "seats_left",
+        dryRun: true,
         pattern: /^select distinct "wedding_id" from "wedding_hosts"/,
         records: [
           erasure("account_erased", at(10), outcome({ unsettledWeddings: ["w_fail"] })),
@@ -2155,7 +2201,7 @@ describe("what leaves the process", () => {
         ],
       },
     ];
-    for (const { step, pattern, records } of cases) {
+    for (const { step, pattern, records, dryRun } of cases) {
       const db = makeDb();
       await seedGuest(db, "w_fail", "gst_fail", "fail@example.test", "guest");
       seat(db, "w_fail", P, "owner");
@@ -2163,7 +2209,10 @@ describe("what leaves the process", () => {
       beforeStatement(db, pattern, () => {
         throw new Error("D1_ERROR: w_fail gst_fail acc_erased usr_erased");
       });
-      const error = await run(db, Effect.flip(replayCireRecords(replayInput(bucket))));
+      const error = await run(
+        db,
+        Effect.flip(replayCireRecords(replayInput(bucket, { dryRun: dryRun ?? false }))),
+      );
 
       expect(error).toBeInstanceOf(CireReplayDbError);
       expect(error).toMatchObject({ _tag: "CireReplayDbError", step });
