@@ -178,6 +178,12 @@ overwrite the system rather than serve it. `brandkit`, `image-to-code` and the
 `stitch-design-taste` writes a `DESIGN.md` for Google Stitch, not for this
 repository.
 
+**Reference designs from Mobbin.** The owner's Mobbin saves are saved
+*apps* (Cloudflare, Higgsfield, Airbnb, Linear, Wise), not screens or
+collections, so the Mobbin MCP's `list_collections` reports none. When the
+owner says "my saved ones first", search those apps by name with
+`search_screens` or `search_flows` ("Wise sign-in").
+
 **A skill that is not installed is not a blocker.** A remote session usually has
 none of them. Say which one you would have used, then follow the design system
 and the wiki pages above, which hold everything a skill would be checked against.
