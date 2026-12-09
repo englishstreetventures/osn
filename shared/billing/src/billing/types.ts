@@ -10,9 +10,15 @@ import type {
   CurrencyNotOffered,
   NoBillingCustomer,
   PlanUnavailable,
+  ProductUnavailable,
+  PurchaseNotFound,
+  PurchaseUnsettled,
+  ReferenceRetryChanged,
+  ReferenceUsed,
   ReturnUrlRefused,
   UnknownFeature,
   UnknownPlan,
+  UnknownProduct,
 } from "../errors";
 import type { WebhookOutcome } from "../metrics";
 import type { AnyPlan, FeatureIdOf, PlanIdOf } from "../plans";
@@ -315,6 +321,59 @@ export type PortalError =
   | BillingStorageError
   | BillingProviderError;
 
+export interface PurchaseInput<ProductId extends string> {
+  /** The product's `consumer`; another consumer's purchases are invisible to the call. */
+  readonly consumer: string;
+  /** The consumer's own id for this purchase, unique per consumer. Never reused once spent. */
+  readonly reference: string;
+  readonly productId: ProductId;
+  /** On one of the product's `returnOrigins`. */
+  readonly successUrl: string;
+  readonly cancelUrl: string;
+  /**
+   * An earlier reference whose page this purchase replaces: its open page is
+   * closed first, and a paid one refuses the call with `PurchaseUnsettled`.
+   */
+  readonly replaces?: string;
+}
+
+export interface PurchaseRef {
+  readonly consumer: string;
+  readonly reference: string;
+}
+
+export interface PurchaseStarted {
+  /** The Checkout page; the same page for every call on one reference while it is open. */
+  readonly url: string;
+  readonly reused: boolean;
+  /** When the page closes. */
+  readonly expiresAt: Date;
+}
+
+export interface PurchaseView<ProductId extends string = string> {
+  readonly reference: string;
+  readonly productId: ProductId;
+  /** `expired` for an open purchase whose page has closed, before any write says so. */
+  readonly status: PurchaseStatus;
+  readonly acknowledgedStatus: PurchaseStatus | null;
+  readonly currency: string;
+  /** Minor units, tax included; `null` until paid. */
+  readonly amountTotal: number | null;
+  readonly amountTax: number | null;
+  readonly amountRefundedByPerson: number;
+  readonly expiresAt: Date;
+}
+
+export type PurchaseError =
+  | UnknownProduct
+  | ReturnUrlRefused
+  | ProductUnavailable
+  | ReferenceUsed
+  | ReferenceRetryChanged
+  | PurchaseUnsettled
+  | BillingStorageError
+  | BillingProviderError;
+
 export type ApplyError = AccessBusy | AccessHookError | BillingStorageError;
 
 export type ForgetError = ApplyError | BillingProviderError;
@@ -371,4 +430,14 @@ export interface Billing<
    * failure leaves every row, so calling again finishes the erasure.
    */
   forgetCustomer(input: { readonly customerRef: string }): Effect.Effect<boolean, ForgetError>;
+  /**
+   * Opens, or answers again, the Checkout page for one purchase. One page per
+   * reference: a retry answers the open page, and a reference whose page
+   * closed is spent.
+   */
+  purchase(input: PurchaseInput<ProductId>): Effect.Effect<PurchaseStarted, PurchaseError>;
+  /** Database only. */
+  purchaseStatus(
+    input: PurchaseRef,
+  ): Effect.Effect<PurchaseView<ProductId>, PurchaseNotFound | BillingStorageError>;
 }

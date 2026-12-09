@@ -149,8 +149,8 @@ export interface PurchaseTransition {
   readonly from: readonly PurchaseStatus[];
   readonly to: PurchaseStatus;
   readonly now: Date;
-  /** When given, the purchase moves only while this is its stored session. */
-  readonly sessionId?: string;
+  /** When given, the purchase moves only while this is its stored session; `null`, only while it has none. */
+  readonly sessionId?: string | null;
   readonly set?: PurchaseColumns;
 }
 

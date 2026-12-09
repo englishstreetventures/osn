@@ -157,7 +157,12 @@ export function storageContract(
         );
       expect(await move({ from: ["paid"] })).toBeNull();
       expect(await move({ sessionId: "cs_other" })).toBeNull();
+      expect(await move({ sessionId: null, to: "expired", set: {} })).toBeNull();
       expect((await run(purchases.findPurchaseById("bpur_1")))!.status).toBe("open");
+      await run(purchases.insertPurchase(purchaseInsert({ id: "bpur_2", reference: "upg_2" })));
+      expect((await move({ id: "bpur_2", sessionId: null, to: "expired", set: {} }))!.status).toBe(
+        "expired",
+      );
 
       const paid = (await move({}))!;
       expect([

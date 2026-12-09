@@ -122,7 +122,11 @@ function createPurchaseStorage(
             and(
               eq(t.id, input.id),
               inArray(t.status, jsonEachIn(input.from)),
-              input.sessionId === undefined ? undefined : eq(t.providerSessionId, input.sessionId),
+              input.sessionId === undefined
+                ? undefined
+                : input.sessionId === null
+                  ? isNull(t.providerSessionId)
+                  : eq(t.providerSessionId, input.sessionId),
             ),
           )
           .returning()

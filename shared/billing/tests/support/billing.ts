@@ -6,12 +6,14 @@ import {
   definePlan,
   defineProduct,
   type AccessDecision,
+  type AnyProduct,
   type BillingOptions,
   type BillingStorage,
+  type PurchaseChange,
 } from "../../src";
 import { createStripeProvider } from "../../src/stripe";
 import { createTestStorage } from "./db";
-import { createFakeStripe, priceJson, WEBHOOK_SECRET } from "./fake-stripe";
+import { createFakeStripe, priceJson, productPriceJson, WEBHOOK_SECRET } from "./fake-stripe";
 
 export const workspace = defineFeature({ id: "workspace" });
 export const reports = defineFeature({ id: "reports" });
@@ -95,16 +97,38 @@ export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
 export const unix = (date: Date) => Math.floor(date.getTime() / 1000);
 
+/** The one-time prices `syncPlans` would create for {@link PRODUCTS}. */
+export const PRODUCT_PRICES = {
+  wedding_gold: "price_gold",
+  wedding_crimson: "price_crimson",
+  badge: "price_badge",
+} as const;
+
 type HarnessOptions = Partial<
   Pick<BillingOptions<typeof PLANS>, "tax" | "policy" | "tuning" | "hooks">
 > & {
   /** Stands in front of the billing instance's storage, to count or race its calls. */
   readonly wrap?: (storage: BillingStorage) => BillingStorage;
+  /** Sells {@link PRODUCTS}, with their prices at the fake Stripe; changes go to `changes`. */
+  readonly purchases?: boolean;
 };
 
 export async function createHarness(options: HarnessOptions = {}) {
   const { storage, db, schema } = await createTestStorage();
   const stripe = createFakeStripe();
+  if (options.purchases) {
+    for (const product of PRODUCTS) {
+      stripe.prices.push(
+        productPriceJson({
+          id: PRODUCT_PRICES[product.id],
+          productId: product.id,
+          lookupKey: product.lookupKey,
+          unitAmount: product.price.amount,
+        }),
+      );
+    }
+  }
+  const changes: PurchaseChange[] = [];
   stripe.prices.push(
     priceJson({
       id: "price_monthly",
@@ -130,28 +154,39 @@ export async function createHarness(options: HarnessOptions = {}) {
     fetchImpl: stripe.fetchImpl,
     timeoutMs: 1_000,
   });
-  const billing = createBilling({
-    plans: PLANS,
-    storage: options.wrap ? options.wrap(storage) : storage,
-    provider,
-    now: () => clock,
-    returnOrigins: [APP_ORIGIN],
-    hooks: options.hooks ?? {
-      onAccess: (decision) => Effect.sync(() => void decisions.push(decision)),
-    },
-    tuning: {
-      backoffMs: 2,
-      accessBudgetMs: 2_000,
-      checkoutPollMs: 2,
-      checkoutWaitMs: 2_000,
-      customerRetryMs: 2,
-      ...options.tuning,
-    },
-    ...(options.tax ? { tax: options.tax } : {}),
-    ...(options.policy ? { policy: options.policy } : {}),
-  });
+  const hooks: BillingOptions<typeof PLANS>["hooks"] = {
+    onAccess: (decision) => Effect.sync(() => void decisions.push(decision)),
+    ...(options.purchases
+      ? { onPurchaseChanges: (batch) => Effect.sync(() => void changes.push(...batch)) }
+      : {}),
+    ...options.hooks,
+  };
+  const build = (products: readonly AnyProduct[] = options.purchases ? PRODUCTS : []) =>
+    createBilling<typeof PLANS, typeof PRODUCTS>({
+      plans: PLANS,
+      products: products as typeof PRODUCTS,
+      storage: options.wrap ? options.wrap(storage) : storage,
+      provider,
+      now: () => clock,
+      returnOrigins: [APP_ORIGIN],
+      hooks,
+      tuning: {
+        backoffMs: 2,
+        accessBudgetMs: 2_000,
+        checkoutPollMs: 2,
+        checkoutWaitMs: 2_000,
+        customerRetryMs: 2,
+        ...options.tuning,
+      },
+      ...(options.tax ? { tax: options.tax } : {}),
+      ...(options.policy ? { policy: options.policy } : {}),
+    });
+  const billing = build();
   return {
     billing,
+    rebuild: build,
+    changes,
+    purchases: storage.purchases!,
     stripe,
     storage,
     db,

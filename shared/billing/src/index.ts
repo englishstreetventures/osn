@@ -25,7 +25,12 @@ export {
   type PaidPeriodStatus,
   type PortalError,
   type PurchaseChange,
+  type PurchaseError,
   type PurchaseHookContext,
+  type PurchaseInput,
+  type PurchaseRef,
+  type PurchaseStarted,
+  type PurchaseView,
   type ReapplyReport,
   type ReconcileReport,
   type SubscriptionStatus,
@@ -60,5 +65,5 @@ export {
   type WaitingStatus,
 } from "./products";
 export type { BillingProvider, ProviderEvent, TaxOptions } from "./provider/port";
-export type { BillingStorage } from "./storage/port";
+export type { BillingStorage, PurchaseRecord, PurchaseStorage } from "./storage/port";
 export { BILLING_METRICS } from "./metrics";

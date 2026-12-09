@@ -208,7 +208,7 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
   const calls: StripeCall[] = [];
   let seq = 0;
   let intercept: Intercept = () => undefined;
-  let latency: (call: StripeCall) => number = () => 0;
+  let hold: (call: StripeCall) => Promise<unknown> | undefined = () => undefined;
 
   const params = (call: StripeCall) =>
     JSON.stringify(Object.entries(call.form).toSorted(([a], [b]) => a.localeCompare(b)));
@@ -468,8 +468,7 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
     if (scoped !== null && inFlight.has(scoped)) return error(409, "idempotency_key_in_use");
     if (scoped !== null) inFlight.add(scoped);
     try {
-      const hold = latency(call);
-      if (hold > 0) await new Promise((resolve) => setTimeout(resolve, hold));
+      await hold(call);
       const scripted = await intercept(call);
       return scripted ?? route(call);
     } finally {
@@ -502,11 +501,12 @@ export function createFakeStripe(options: { portalPageSize?: number } = {}) {
     paymentIntents,
     refunds,
     refundStatuses,
+    answer: route,
     setIntercept(fn: Intercept) {
       intercept = fn;
     },
-    setLatency(fn: (call: StripeCall) => number) {
-      latency = fn;
+    setHold(fn: (call: StripeCall) => Promise<unknown> | undefined) {
+      hold = fn;
     },
     pay(sessionId: string, input: { amountTax?: number } = {}) {
       const session = sessionOf(sessionId);

@@ -9,6 +9,7 @@ import { applyAccess, decideStatus, forgetCustomer, readState } from "./access";
 import { createCatalogue, createCheckout } from "./checkout";
 import { createContext, type BillingContext } from "./context";
 import { reapplyAll, reconcile, sweepAccess } from "./cron";
+import { createPurchases } from "./purchases";
 import type { Billing, BillingOptions } from "./types";
 import { handleWebhook } from "./webhook";
 
@@ -42,13 +43,14 @@ export function createBilling<
   });
   const catalogue = createCatalogue(ctx);
   const { checkout, portal } = createCheckout(ctx, catalogue);
+  const { purchase, purchaseStatus } = createPurchases(ctx);
 
   const knownFeature = (featureId: string) =>
     ctx.featureIds.includes(featureId)
       ? Effect.void
       : Effect.fail(new UnknownFeature({ featureId }));
 
-  const billing: Billing<string, string> = {
+  const billing: Billing<string, string, string> = {
     checkout,
     portal,
     catalogue,
@@ -120,6 +122,9 @@ export function createBilling<
         .pipe(Effect.withSpan("billing.prune_webhook_events")),
 
     forgetCustomer: (input) => forgetCustomer(ctx, input.customerRef),
+
+    purchase,
+    purchaseStatus,
   };
   return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, ProductIdOf<Products>>;
 }
