@@ -181,7 +181,10 @@ describe("runReplayCall", () => {
     const result = await Effect.runPromise(runReplayCall(twoWeddings, live(bucket)));
 
     expect(result.operatorList).toBe(2);
-    expect((await storedList(bucket))?.map((e) => e.subject).sort()).toEqual(["wed_a", "wed_b"]);
+    expect((await storedList(bucket))?.map((e) => e.subject).toSorted()).toEqual([
+      "wed_a",
+      "wed_b",
+    ]);
   });
 
   it("lists the same key, kind and subject once when two calls of a run send it", async () => {
