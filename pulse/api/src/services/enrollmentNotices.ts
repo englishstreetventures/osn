@@ -1,29 +1,3 @@
-/**
- * What Pulse tells osn-api about an account's Pulse enrolment, from the
- * account's one row in `pulse_enrollment_notices`.
- *
- * An ask overwrites the row: onboarding and a restore ask `joined`, a leave
- * asks `left`. Each ask is written in the batch of the change it reports, and
- * sent at once in the background by {@link sendPendingEnrollmentNotice}.
- *
- * osn-api records whichever call reaches it last and takes no ask time, so
- * Pulse alone must make the last call to land carry the current state. A call
- * Pulse stops waiting for can still land: the bridge aborts the request on
- * timeout, but one osn-api has already received runs on. So an ask counts as
- * settled (`sent_at`) only when osn-api answers a call that started at least
- * {@link ENROLLMENT_NOTICE_SETTLE_SECONDS} after the ask was written. Every
- * call for an older ask read that ask before this one replaced it, started at
- * once, and was aborted {@link ENROLLMENT_NOTICE_TIMEOUT_SECONDS} later; so a
- * settling call lands after all of them, unless osn-api takes about fourteen
- * minutes or more to finish a request it has received. The sweep
- * ({@link runEnrollmentNoticeSweep}) makes those calls; the immediate send
- * delivers the state but does not settle it.
- *
- * Only the Bun host runs the sweep, every six hours by default and not at
- * boot; the Worker runs none. A host restarted more often than that never
- * settles an ask, and its leaves reach the hard delete unsettled and count as
- * `abandoned` though osn-api may have them.
- */
 import {
   pulseAccountOnboarding,
   pulseAccountPurges,
@@ -60,10 +34,6 @@ type Handle = DbService["db"];
 export const bound = <T>(value: T, column: AnySQLiteColumn) =>
   sql<T>`${sql.param(value, column)}`.as(column.name);
 
-/**
- * Every ask overwrites the account's row: the new state, an ask time greater
- * than the last (so two asks in one second differ), and not yet settled.
- */
 const overwrite = {
   target: pulseEnrollmentNotices.accountId,
   set: {
@@ -146,17 +116,14 @@ interface Ask {
   readonly sentAt: number | null;
 }
 
-/** What a 2xx answer delivered. */
 interface Delivered {
   readonly state: EnrollmentState;
-  /** Unix seconds, when osn-api answered. */
   readonly answeredAt: number;
   readonly settled: boolean;
 }
 
 const nowSeconds = Effect.map(Clock.currentTimeMillis, (ms) => Math.floor(ms / 1_000));
 
-/** The account's ask, or undefined when it has none or it cannot be read (logged). */
 const readAsk = (accountId: string): Effect.Effect<Ask | undefined, never, Db> =>
   Effect.gen(function* () {
     const { db } = yield* Db;
@@ -180,12 +147,6 @@ const readAsk = (accountId: string): Effect.Effect<Ask | undefined, never, Db> =
     ),
   );
 
-/**
- * Settles `ask` if it is still the account's ask, still unsettled, and was
- * written at least {@link ENROLLMENT_NOTICE_SETTLE_SECONDS} before `callStart`.
- * The WHERE holds every condition, so no caller can settle a young ask.
- * Answers whether it did; a failed write is logged and answers false.
- */
 const settle = (
   accountId: string,
   ask: Ask,
@@ -219,13 +180,6 @@ const settle = (
     ),
   );
 
-/**
- * Reads the account's ask and, when it is unsettled and `accept` takes it,
- * calls osn-api for it at once, bounded by
- * {@link ENROLLMENT_NOTICE_TIMEOUT_SECONDS}. Each call is counted by state and
- * outcome; a failed one is logged with its state, never an id. Answers what a
- * 2xx delivered, or undefined.
- */
 const sendAsk = (
   accountId: string,
   accept: (ask: Ask) => boolean,
@@ -251,7 +205,6 @@ const sendAsk = (
     if (answer !== "ok") return undefined;
 
     const answeredAt = yield* nowSeconds;
-    // Only a call old enough to settle tries to; `settle` checks again in its WHERE.
     const settled =
       ask.requestedAt <= callStart - ENROLLMENT_NOTICE_SETTLE_SECONDS
         ? yield* settle(accountId, ask, callStart, answeredAt)

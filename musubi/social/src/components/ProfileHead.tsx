@@ -56,7 +56,6 @@ export function ProfileHead(props: {
   const editing = () => props.profile !== null && editingId() === props.profile.id;
   const handle = () => props.profile?.handle ?? props.handle;
 
-  // Another profile in use: the field was for the one before it.
   createEffect(
     on(
       () => props.profile?.id,
@@ -151,9 +150,6 @@ export function ProfileHead(props: {
           </>
         }
       >
-        {/* Below `md`: the field, its line, the handle, then Save and Cancel.
-            From `md`: the field with Save and Cancel beside it, the line and
-            the handle under the field. */}
         <form
           class="flex min-w-0 flex-1 flex-col gap-2 pt-1 md:flex-row md:flex-wrap md:items-center md:gap-x-3"
           onSubmit={(e) => void save(e)}

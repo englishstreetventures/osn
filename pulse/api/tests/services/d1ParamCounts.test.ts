@@ -1,31 +1,3 @@
-/**
- * Guards against binding one SQL parameter per array element, or per column
- * per row. D1 caps a query at 100 bound parameters
- * (developers.cloudflare.com/d1/platform/limits/); bun:sqlite enforces no
- * such cap, so these tests cannot watch a query past 100 params throw. What
- * they prove, on every test run: the real service functions — not a
- * reconstruction of their queries — bind a fixed number of parameters
- * however many ids or rows they get, at sizes well past each site's cap.
- *
- * The capture mechanism is drizzle's own `logger` hook, which fires with
- * the exact SQL text and bound-parameter array the driver is about to
- * run — the same thing `.toSQL()` would give a query-builder chain, but
- * reachable here because these sites build their statements inside a
- * service function rather than handing back a chain a test can call
- * `.toSQL()` on directly. If any of these sites binds per element — a plain
- * `inArray(col, ids)` or `.values(rows)` — the captured parameter count
- * grows from O(1) to O(n) and the relevant assertion below fails.
- *
- * Six sites:
- *   1. series.ts        materializeInstances  — INSERT, 31 cols/row
- *   2. accountErasure.ts purgeAccount         — 4 hostedEventIds DELETEs
- *   3. closeFriends.ts  getCloseFriendsOfBatch
- *      pulseUsers.ts    getAttendanceVisibilityBatch
- *   4. rsvps.ts         inviteGuests          — SELECT + INSERT, 6 cols/row
- *   5. discovery.ts     discoverEvents(friendsOnly) — connectionIds bound twice
- *   6. events.ts        applyTransitions (via listTodayEvents)
- */
-
 import { events, eventSeries, type EventSeries } from "@pulse/db/schema";
 import { Db } from "@pulse/db/service";
 import { Effect } from "effect";
@@ -41,12 +13,7 @@ import { inviteGuests } from "../../src/services/rsvps";
 import { materializeInstances, parseRRule } from "../../src/services/series";
 import { type Captured, createCapturingTestLayer, seedEvent } from "../helpers/db";
 
-/** The one statement in `captured` whose SQL contains every one of `needles`. */
 function findStatement(captured: Captured[], ...needles: string[]): Captured {
-  // Case-insensitive: drizzle's own builder emits lowercase keywords, while a
-  // statement assembled through `sql` carries whatever case it was written in
-  // — `insertManyViaJsonEach` writes `INSERT INTO`. A case-sensitive match
-  // finds nothing there and fails for the wrong reason.
   const matches = captured.filter((c) =>
     needles.every((n) => c.sql.toLowerCase().includes(n.toLowerCase())),
   );
@@ -56,10 +23,6 @@ function findStatement(captured: Captured[], ...needles: string[]): Captured {
   ).toHaveLength(1);
   return matches[0]!;
 }
-
-// ---------------------------------------------------------------------------
-// 1. series.ts materializeInstances
-// ---------------------------------------------------------------------------
 
 describe("series.ts materializeInstances", () => {
   it("inserts 200 instances (31 cols/row, 6200 params if bound per column) with 1 bound param", async () => {
@@ -95,9 +58,6 @@ describe("series.ts materializeInstances", () => {
       createdAt: now,
       updatedAt: now,
     };
-    // `events.series_id` is a foreign key onto `event_series`, so the series
-    // row has to exist before its instances can be inserted — the in-memory
-    // object above is the service's input, not a database row.
     await Effect.runPromise(
       Effect.gen(function* () {
         const { db } = yield* Db;
@@ -116,10 +76,6 @@ describe("series.ts materializeInstances", () => {
     expect(insertStmt.params).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 2. accountErasure.ts purgeAccount (GDPR erasure)
-// ---------------------------------------------------------------------------
 
 describe("accountErasure.ts purgeAccount", () => {
   it("purges an account with 150 hosted events (past the 100-parameter cap) via fixed-param deletes", async () => {
@@ -152,10 +108,6 @@ describe("accountErasure.ts purgeAccount", () => {
     );
     expect(remaining).toHaveLength(0);
 
-    // Keyed on the event-id column: the profile-id deletes on the same tables
-    // also use json_each. Each binds the ids to delete and the ids to keep as
-    // one JSON parameter each, and the status that turns a kept event into
-    // one to delete: three, whatever the event count.
     for (const [table, column] of [
       ['"event_rsvps"', '"event_rsvps"."event_id"'],
       ['"event_comms"', '"event_comms"."event_id"'],
@@ -169,8 +121,6 @@ describe("accountErasure.ts purgeAccount", () => {
 
   it("binds the erased profile ids once per statement, however many profiles the account has", async () => {
     const { layer, captured } = createCapturingTestLayer();
-    // The route allows 50 profiles, and the close-friends delete names the
-    // list twice, so one parameter per id would spend D1's whole budget of 100.
     const profileIds = Array.from({ length: 50 }, (_, i) => `usr_erase_${i}`);
     await Effect.runPromise(
       seedEvent({
@@ -187,17 +137,11 @@ describe("accountErasure.ts purgeAccount", () => {
     expect(result).toMatchObject({ purged: 50, alreadyProcessed: false });
 
     expect(captured.length).toBeGreaterThan(0);
-    // The kept-event update binds its six columns, the id list and the two
-    // statuses it skips, the ledger insert three; nothing grows with the list.
     expect(captured.filter((c) => c.params.length > 9).map((c) => c.sql)).toEqual([]);
     const closeFriends = findStatement(captured, 'delete from "pulse_close_friends"');
     expect(closeFriends.params).toHaveLength(2);
   });
 });
-
-// ---------------------------------------------------------------------------
-// accountExport.ts collectExport (data-subject export)
-// ---------------------------------------------------------------------------
 
 describe("accountExport.ts collectExport", () => {
   it("exports 150 profiles with 1 bound param per read", async () => {
@@ -223,11 +167,6 @@ describe("accountExport.ts collectExport", () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// 3. closeFriends.ts getCloseFriendsOfBatch + pulseUsers.ts
-//    getAttendanceVisibilityBatch
-// ---------------------------------------------------------------------------
-
 describe("closeFriends.ts getCloseFriendsOfBatch", () => {
   it("looks up 150 attendees (past the 100-parameter cap) with 1 bound id-list param", async () => {
     const { layer, captured } = createCapturingTestLayer();
@@ -239,7 +178,7 @@ describe("closeFriends.ts getCloseFriendsOfBatch", () => {
     expect(result).toEqual(new Set());
 
     const stmt = findStatement(captured, 'from "pulse_close_friends"', "json_each");
-    expect(stmt.params).toHaveLength(2); // friendId = ? , profileId IN json_each(?)
+    expect(stmt.params).toHaveLength(2);
   });
 });
 
@@ -251,16 +190,12 @@ describe("pulseUsers.ts getAttendanceVisibilityBatch", () => {
     const result = await Effect.runPromise(
       getAttendanceVisibilityBatch(attendeeIds).pipe(Effect.provide(layer)),
     );
-    expect(result.size).toBe(150); // every id defaults even with no rows
+    expect(result.size).toBe(150);
 
     const stmt = findStatement(captured, 'from "pulse_users"', "json_each");
     expect(stmt.params).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 4. rsvps.ts inviteGuests (both the SELECT and the INSERT)
-// ---------------------------------------------------------------------------
 
 describe("rsvps.ts inviteGuests", () => {
   it("invites 150 guests (a per-column insert passes the cap at ~17 rows) with 1 bound param each on the SELECT and the INSERT", async () => {
@@ -281,16 +216,12 @@ describe("rsvps.ts inviteGuests", () => {
     expect(result.invited).toBe(150);
 
     const selectStmt = findStatement(captured, 'from "event_rsvps"', "json_each", "select");
-    expect(selectStmt.params).toHaveLength(2); // event_id = ?, profile_id IN json_each(?)
+    expect(selectStmt.params).toHaveLength(2);
 
     const insertStmt = findStatement(captured, 'insert into "event_rsvps"', "json_each");
     expect(insertStmt.params).toHaveLength(1);
   });
 });
-
-// ---------------------------------------------------------------------------
-// 5. discovery.ts discoverEvents(friendsOnly)
-// ---------------------------------------------------------------------------
 
 describe("discovery.ts discoverEvents friendsOnly", () => {
   it("filters by 150 connections (per-id binds pass the cap at ~50), the set bound twice at 1 param each", async () => {
@@ -306,15 +237,8 @@ describe("discovery.ts discoverEvents friendsOnly", () => {
     expect(result.events).toEqual([]);
 
     const stmt = findStatement(captured, 'from "events"', "json_each");
-    // The connection set appears twice in the friendsPredicate (inArray +
-    // the EXISTS subquery) — 2 occurrences, 1 bound param each, never 2×n.
     const jsonEachOccurrences = (stmt.sql.match(/json_each/g) ?? []).length;
     expect(jsonEachOccurrences).toBe(2);
-    // The property is invariance, not a magic ceiling: a threshold has to be
-    // guessed, and a guess proves nothing either way. Run the same query with
-    // ten times the connections and require the bound parameter count to be
-    // identical — that is what "does not bind per element" means, and it
-    // fails as soon as a json_each becomes a list again.
     const wide = createCapturingTestLayer();
     await Effect.runPromise(
       discoverEvents({ friendsOnly: true }, "usr_viewer", {
@@ -324,21 +248,13 @@ describe("discovery.ts discoverEvents friendsOnly", () => {
     );
     const wideStmt = findStatement(wide.captured, 'from "events"', "json_each");
     expect(wideStmt.params.length).toBe(stmt.params.length);
-    // And it is bounded well under D1's cap of 100 rather than merely equal.
     expect(stmt.params.length).toBeLessThan(20);
   });
 });
 
-// ---------------------------------------------------------------------------
-// 6. events.ts applyTransitions
-// ---------------------------------------------------------------------------
-
 describe("events.ts applyTransitions", () => {
   it("transitions 150 events sharing one (upcoming → ongoing) group (past the 100-parameter cap) with 1 bound id-list param", async () => {
     const { layer, captured } = createCapturingTestLayer();
-    // Started 1 minute ago, no endTime → deriveStatus returns "ongoing"
-    // (well under MAYBE_FINISHED_AFTER_HOURS), so every row transitions
-    // upcoming → ongoing in a single group.
     const rows = await Effect.runPromise(
       Effect.forEach(
         Array.from({ length: 150 }, (_, i) => i),
@@ -358,9 +274,6 @@ describe("events.ts applyTransitions", () => {
     expect(transitioned.every((e) => e.status === "ongoing")).toBe(true);
 
     const stmt = findStatement(captured, 'update "events"', "json_each");
-    // status = ?, updated_at = ?, id IN json_each(?) — 3 total; the
-    // terminal-status guard is a literal and binds nothing. Never
-    // ids.length + 2 (which would be 152 for this test's 150 rows).
     expect(stmt.params).toHaveLength(3);
   });
 });

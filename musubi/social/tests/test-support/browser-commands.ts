@@ -58,18 +58,6 @@ declare module "vitest/browser" {
   }
 }
 
-/**
- * A PNG, as base64, of what the page paints over an element's box `pad` CSS
- * pixels out on every side, drawn at `scale` device pixels per CSS pixel — 1
- * for most desktop screens, 2 for a phone's or a Retina one. Sub-pixel layout
- * is snapped to device pixels when it paints, so a claim that one painted
- * thing is centred in another holds only at the ratios it was measured at.
- *
- * Through the DevTools protocol, not `page.screenshot`: Playwright puts the
- * context's own ratio back before it shoots, and a device pixel ratio is the
- * browser context's, fixed when it opens. The ratio is set back to 1 after.
- */
-// A twin of `paintedBox` in `shared/ui/tests/test-support/browser-commands.ts`.
 export const paintedBox = defineBrowserCommand<[{ selector: string; scale: 1 | 2; pad?: number }]>(
   async (ctx, { selector, scale, pad = 4 }): Promise<{ png: string; scale: number }> => {
     const session = await ctx.page.context().newCDPSession(ctx.page);
@@ -84,7 +72,6 @@ export const paintedBox = defineBrowserCommand<[{ selector: string; scale: 1 | 2
     try {
       await metrics(scale);
       const frame = await ctx.frame();
-      // Two frames, so layout and paint have both run at the new ratio.
       await frame.evaluate(
         () =>
           new Promise<void>((resolve) =>

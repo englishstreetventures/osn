@@ -903,7 +903,7 @@ its three motions that are not a colour or opacity change.
   inside the card, the field's 40px buttons below `md` and the refusal's line
   8px under the field (from `md`, under the row it shares with Save and
   Cancel) at 320, 390 and 1440px, and shoots the field and the
-  saved name in both schemes; `tests/components/ProfileHead.test.tsx` the
+  saved name in both schemes; `tests/components/ProfileHead.dom.test.tsx` the
   refusals, the field's focus and selection, the busy Save, Cancel and
   Escape, and the hold during a switch; `musubi-passkey` the change on the
   real stack.
@@ -966,7 +966,7 @@ its three motions that are not a colour or opacity change.
   the button; a removal's under the "Members" heading, above the roster. A
   write that answers once the page shows another organisation says nothing
   there, and its sheet closes.
-  `tests/pages/OrgDetailPage.roles.test.tsx` holds each standing and the
+  `tests/pages/OrgDetailPage.roles.dom.test.tsx` holds each standing and the
   close on a move, `tests/pages/OrgDetailPage.decline.browser.test.tsx` the
   sheet at 320px and 768px, and `musubi-org-detail` the owner removing an
   admin through the sheet (Cancel first, removing nobody), deleting the

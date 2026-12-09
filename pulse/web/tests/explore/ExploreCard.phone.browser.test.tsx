@@ -1,29 +1,3 @@
-/**
- * Does a non-featured event card show its text whole on a phone?
- *
- * The explore page lays every card out in real Chromium with the app's own
- * stylesheet, at 320 and 390px, with five events: one live, one featured and
- * three more, so four cards are non-featured. One of them is built to break
- * each wrap rule: a venue that is one unbroken word and a status long enough
- * to push the footer onto two lines. For every non-featured card, the time,
- * title, venue, host and footer sit inside the card with nothing cut off: no
- * line wider than its box, no text past the card's edge, and the card not wider
- * than it draws. Then each rule `pulse/DESIGN.md` §Event Cards lists for the
- * wrapped body: the time on one line, the clock, pin and avatar on their line's
- * first line, each separator dot on the line of the word before it, the
- * footer's status flush right on whichever line it lands, and the title at
- * most two lines, ending in an ellipsis when it is longer. A narrowed line
- * checks the dot's tie: it must move down with its word, never start a line.
- *
- * The arrangement is the one §Event Cards records: below 768px a 112px media
- * column beside the body, with the live tag reading "Live" inside it; from
- * 768px up a 180px column, with the tag reading "Happening now".
- *
- * The clock is pinned, so every label and date stamp is the same on every run.
- * Every width is shot in light and dark into the gitignored
- * `e2e-artifacts/pulse-web/explore-card/`.
- */
-
 import { render } from "@solidjs/testing-library";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -69,26 +43,17 @@ vi.mock("../../src/lib/venues", async () => {
 
 const { ExplorePage } = await import("../../src/routes/index");
 
-/** From the test file to the checkout root's gitignored `e2e-artifacts/`. */
 const SHOTS = "../../../../e2e-artifacts/pulse-web/explore-card";
 const PHONES = [
   { width: 320, height: 568 },
   { width: 390, height: 844 },
 ] as const;
 const DESKTOP = { width: 1440, height: 900 } as const;
-/** The media column below `md`, `grid-cols-[112px_1fr]`. */
 const PHONE_MEDIA = 112;
-/** The media column from `md` up, `md:grid-cols-[180px_1fr]`. */
 const DESKTOP_MEDIA = 180;
-/** Sub-pixel slack for a rect compared with another. */
 const EPSILON = 0.5;
-/**
- * Saturday 14 November 2026, noon, local time. Four days later is a
- * Wednesday, the longest weekday name, so the widest day label shows.
- */
 const NOW = new Date(2026, 10, 14, 12, 0);
 
-/** Five events: live, featured, and three more. Only the featured one stacks. */
 function events(): EventItem[] {
   const at = (days: number, hours: number, minutes: number) =>
     new Date(2026, 10, 14 + days, hours, minutes).toISOString();
@@ -121,7 +86,6 @@ function events(): EventItem[] {
       location: "Williamsburg",
       createdByName: "Sana Patel",
     }),
-    // Over a week out, so its day label ("Sun, Nov 22") has words to break between.
     makeEvent({
       id: "evt_run",
       title: "Sunday Run Club",
@@ -165,14 +129,12 @@ function cardParts(id: string): CardParts {
   return { card, media, body, time, title, place, host, footer };
 }
 
-/** Every rect the text inside `node` draws, one per line box. */
 function textRects(node: Node): DOMRect[] {
   const range = document.createRange();
   range.selectNodeContents(node);
   return Array.from(range.getClientRects()).filter((r) => r.width > 0);
 }
 
-/** The first `text` in `el`, as a range. */
 function textRange(el: HTMLElement, text: string): Range {
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -186,7 +148,6 @@ function textRange(el: HTMLElement, text: string): Range {
   throw new Error(`no "${text}" in ${el.textContent}`);
 }
 
-/** The last line box of the text in `el` before `end`. */
 function lastLineBefore(el: HTMLElement, end: Range | Node): DOMRect {
   const range = document.createRange();
   range.setStart(el, 0);
@@ -197,14 +158,12 @@ function lastLineBefore(el: HTMLElement, end: Range | Node): DOMRect {
   return last;
 }
 
-/** Two boxes on one line: each one's vertical centre inside the other. */
 function sameLine(a: DOMRect, b: DOMRect): boolean {
   const ca = (a.top + a.bottom) / 2;
   const cb = (b.top + b.bottom) / 2;
   return ca > b.top && ca < b.bottom && cb > a.top && cb < a.bottom;
 }
 
-/** The time line's dot and the venue line's dot, each with the text before it. */
 function dots(id: string) {
   const { time, place } = cardParts(id);
   const timeText = time.lastElementChild as HTMLElement;
@@ -220,7 +179,6 @@ function dots(id: string) {
   };
 }
 
-/** A line's leading mark (icon box or avatar) and its text's first line box. */
 function leadAndFirstLine(line: HTMLElement) {
   const [lead, text] = Array.from(line.children) as HTMLElement[];
   const first = textRects(text)[0];
@@ -228,7 +186,6 @@ function leadAndFirstLine(line: HTMLElement) {
   return { lead: lead.getBoundingClientRect(), first };
 }
 
-/** The media column sits beside the body, top-aligned, at `width`. */
 function expectBeside(id: string, width: number) {
   const { media, body } = cardParts(id);
   const m = media.getBoundingClientRect();
@@ -238,7 +195,6 @@ function expectBeside(id: string, width: number) {
   expect(b.left, `${id} body starts after the media`).toBeGreaterThanOrEqual(m.right - EPSILON);
 }
 
-/** The live card's status tag: its rendered label, and whether it fits the media. */
 function liveTag() {
   const { media } = cardParts("evt_live");
   const tag = Array.from(media.querySelectorAll<HTMLElement>("div")).find((d) =>
@@ -259,7 +215,6 @@ async function mount(size: { width: number; height: number }) {
   return view;
 }
 
-/** Two frames: `page.viewport()` resolves before the resized frame is drawn. */
 const settle = () =>
   new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
 
@@ -271,12 +226,8 @@ async function shoot(name: string) {
 }
 
 beforeAll(() => {
-  // Only `Date` is faked: timers and animation frames stay real, so the
-  // page's resource and `findByText` still run.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(NOW);
-  // A theme switch starts colour transitions; a shot taken mid-fade shows
-  // neither theme.
   const stop = document.createElement("style");
   stop.textContent = "*, *::before, *::after { transition: none !important; }";
   document.head.append(stop);
@@ -296,7 +247,6 @@ describe("a non-featured event card on a phone", () => {
   for (const size of PHONES) {
     it(`shows its time, title, venue, host and footer whole at ${size.width}px`, async () => {
       await mount(size);
-      // Shot first, so a failing run still leaves the picture of what failed.
       for (const theme of ["light", "dark"] as const) {
         document.documentElement.classList.toggle("dark", theme === "dark");
         await shoot(`${size.width}-${theme}`);
@@ -328,38 +278,32 @@ describe("a non-featured event card on a phone", () => {
           }
         }
 
-        // The time keeps its AM or PM on one line.
         const walker = document.createTreeWalker(time, NodeFilter.SHOW_TEXT);
         let clock: Node | null = walker.nextNode();
         while (clock && !/\d:\d\d [AP]M/.test(clock.textContent ?? "")) clock = walker.nextNode();
         expect(clock, `${id} has no time`).not.toBeNull();
         expect(textRects(clock!), `${id} time splits`).toHaveLength(1);
 
-        // The clock and pin sit centred on their text's first line.
         for (const line of [time, place]) {
           const { lead, first } = leadAndFirstLine(line);
           const offset = (lead.top + lead.bottom) / 2 - (first.top + first.bottom) / 2;
           expect(Math.abs(offset), `${id} icon off its first line`).toBeLessThan(1);
         }
-        // The avatar starts level with the host's first line, not centred on two.
         const avatar = leadAndFirstLine(host);
         expect(avatar.lead.top, `${id} avatar below its first line`).toBeLessThanOrEqual(
           avatar.first.top + EPSILON,
         );
 
-        // Each separator dot sits on the line of the word before it.
         const d = dots(id);
         expect(sameLine(d.time.dot, d.time.before), `${id} time dot`).toBe(true);
         expect(sameLine(d.venue.dot, d.venue.before), `${id} venue dot`).toBe(true);
 
-        // The status sits flush right on whichever footer line it lands.
         const status = footer.lastElementChild!.getBoundingClientRect();
         const f = footer.getBoundingClientRect();
         expect(Math.abs(status.right - f.right), `${id} status off the right`).toBeLessThan(
           EPSILON,
         );
 
-        // The title stops at two lines.
         const leading = parseFloat(getComputedStyle(title).lineHeight);
         expect(title.clientHeight, `${id} title over two lines`).toBeLessThanOrEqual(
           2 * leading + EPSILON,
@@ -378,12 +322,10 @@ describe("a non-featured event card on a phone", () => {
   it("cuts a long title at two lines and wraps a long footer at 320px", async () => {
     await mount(PHONES[0]);
 
-    // The live card's title runs to three lines at 320px, so the clamp shows.
     const { title } = cardParts("evt_live");
     expect(getComputedStyle(title).webkitLineClamp).toBe("2");
     expect(title.scrollHeight).toBeGreaterThan(title.clientHeight);
 
-    // "Maybe finished" does not fit beside the category, so it drops a line.
     const [category, status] = Array.from(cardParts("evt_long").footer.children);
     expect(status.getBoundingClientRect().top).toBeGreaterThanOrEqual(
       category.getBoundingClientRect().bottom - EPSILON,
@@ -393,8 +335,6 @@ describe("a non-featured event card on a phone", () => {
   it("moves a dot down with the word before it when the line is just too short", async () => {
     await mount(PHONES[0]);
 
-    // Narrow each line's text to 2px past the word before its dot, so the dot
-    // no longer fits beside it: the line has to break before that word.
     const run = dots("evt_run");
     const day = textRange(run.timeText, "22").getBoundingClientRect();
     run.timeText.style.width = `${day.right - run.timeText.getBoundingClientRect().left + 2}px`;

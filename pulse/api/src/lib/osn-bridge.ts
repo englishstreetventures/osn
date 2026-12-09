@@ -4,23 +4,6 @@ import { Data, Effect } from "effect";
 import { osnFetch } from "./osn-api-url";
 import { arcAuthHeader } from "./outbound-arc";
 
-/**
- * Pulse → OSN bridge for the leave-Pulse flow.
- *
- *   1. `verifyStepUp(token, purpose, profileId)` — calls the ARC-gated
- *      `/internal/step-up/verify` endpoint to confirm a user-supplied
- *      step-up token is valid, matches the expected purpose and is of the
- *      account owning the caller's profile. Pulse
- *      doesn't verify step-up signatures locally — osn-api remains the
- *      single source of truth (centralised jti consumption + AMR policy).
- *
- *   2. `notifyAppLeft(accountId)` / `notifyAppJoined(accountId)` — call
- *      `/internal/app-enrollment/leave` or `/join`, so osn-api closes the
- *      account's Pulse enrolment (`app_enrollments.left_at`) or opens one.
- *      `services/enrollmentNotices.ts` is their only caller. An interrupted
- *      call (a timeout) aborts its request.
- */
-
 class OsnBridgeError extends Data.TaggedError("OsnBridgeError")<{
   readonly cause: unknown;
 }> {}
@@ -75,8 +58,6 @@ export const notifyAppLeft = (
   accountId: string,
 ): Effect.Effect<{ closed: boolean }, OsnBridgeError> =>
   Effect.tryPromise({
-    // Declaring `signal` is what makes Effect create one: it is aborted when
-    // the call is interrupted, so a timed-out request stops.
     try: async (signal) => {
       const res = await osnFetch("/internal/app-enrollment/leave", {
         method: "POST",

@@ -9,10 +9,6 @@ interface Step1WelcomeProps {
 }
 
 export function Step1Welcome(props: Step1WelcomeProps) {
-  // Welcome is institutional ("Welcome to Pulse") with a softer
-  // personalised accent in the body. If we have no usable name we drop
-  // the personalised line entirely rather than print a literal "Hi there"
-  // — the institutional headline already carries the moment.
   return (
     <StepShell
       stepIndex={0}

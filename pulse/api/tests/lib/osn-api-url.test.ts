@@ -7,7 +7,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-// The service secret and ARC tokens cross in the clear only to this machine.
 describe("a plain-http origin", () => {
   it.each(["http://osn.plain.test", "http://10.0.0.5:4000", "http://localhost.osn.test:4000"])(
     "is refused in local development too, before any request leaves: %s",
@@ -34,8 +33,6 @@ describe("a plain-http origin", () => {
   );
 });
 
-// A request to osn-api carries an ARC token or the service secret, so it goes
-// to the configured origin alone, whatever the caller's init says.
 it("does not follow a redirect even when the caller's init asks it to", async () => {
   vi.stubEnv("OSN_API_URL", "https://osn.deployed.test");
   const spy = vi

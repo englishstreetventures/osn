@@ -22,28 +22,10 @@ class WebSessionWriteError extends Data.TaggedError("WebSessionWriteError")<{
   reason: string;
 }> {}
 
-/**
- * Seven days, matching cire's organiser session.
- *
- * Renewal costs the user nothing: while their OSN session is alive — thirty
- * days — the OIDC redirect round-trips without a prompt, so a lapsed Pulse
- * session is an invisible flicker, not a passkey ceremony. Short window, free
- * renewal.
- */
 const DEFAULT_TTL_SECONDS = 7 * 24 * 60 * 60;
 
-/**
- * How long the row's profile columns are shown before OSN is asked again: an
- * access token's life, so a bearer caller and a cookie caller see a rename
- * within the same window.
- */
 const PROFILE_FRESH_MS = 5 * 60 * 1000;
 
-/**
- * How long a profile refresh waits for OSN. Past it the stored columns stand
- * and the lookup is aborted. Chosen, not measured: well above a healthy
- * service-to-service call, well below a stalled page.
- */
 const PROFILE_LOOKUP_WAIT = "1 second";
 
 /**
@@ -65,10 +47,6 @@ export interface ValidatedWebSession extends WebIdentity {
   expiresAt: Date;
 }
 
-/**
- * Run a profile-refresh UPDATE. A failure is logged and swallowed: the answer
- * stands, and the checkpoint not moving means the next request tries again.
- */
 function writeProfile<T>(write: () => PromiseLike<T>): Effect.Effect<void> {
   return Effect.tryPromise({
     try: () => write(),
@@ -138,8 +116,6 @@ export const webSessionService = {
       const rows = yield* Effect.tryPromise({
         try: () =>
           db.select().from(pulseWebSessions).where(eq(pulseWebSessions.token, tokenHash)).limit(1),
-        // A failed read is indistinguishable from no row to the caller: both
-        // mean "not signed in". Nothing here is worth a 500.
         catch: () => new WebSessionInvalid({ reason: "missing" }),
       });
       const row = rows[0];

@@ -1,23 +1,3 @@
-/**
- * Share-source attribution for events.
- *
- * The closed enum below is the canonical list of platforms an event
- * organiser will see in their attribution analytics. New platforms (e.g.
- * Zap, future OSN-native shares) extend this union — adding a value is a
- * one-line change here plus the matching constant in the frontend mirror
- * at `pulse/web/src/lib/shareSource.ts`.
- *
- * Three layers consume this:
- *   1. The Effect Schema literal (`ShareSourceSchema`) — service-layer
- *      validation in `services/rsvps.ts`.
- *   2. The TypeBox literal builder (`shareSourceTypeBoxUnion`) — HTTP
- *      boundary in `routes/events.ts`. TypeBox-only at the boundary,
- *      Effect Schema-only in services, per `[[schema-layers]]`.
- *   3. The metric attribute union (`ShareSourceAttr`) — bounded
- *      cardinality input to the share / exposure / attribution counters
- *      in `metrics.ts`.
- */
-
 import { Schema } from "effect";
 import { t } from "elysia";
 

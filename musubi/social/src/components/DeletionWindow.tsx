@@ -75,16 +75,11 @@ export default function DeletionWindow(props: DeletionWindowProps) {
   const [status, setStatus] = createSignal<Status>({ state: "loading" });
   const [keeping, setKeeping] = createSignal(false);
   const [keepError, setKeepError] = createSignal<string | null>(null);
-  /** The restore was refused because the window has closed. */
   const [closed, setClosed] = createSignal(false);
-  /** The account is back, but the session did not renew: a reload brings the app. */
   const [kept, setKept] = createSignal(false);
   const [leaving, setLeaving] = createSignal(false);
-  /** Why Back did not leave, for `BackError`; null while it has not failed. */
   const [backError, setBackError] = createSignal<unknown>(null);
 
-  // On `/authorize` nothing else watches this session: once it is gone (Sign
-  // out, a refused status read, or the runtime ending it) the page takes over.
   let handedBack = false;
   const signedOut = () => {
     if (handedBack || !props.onSignedOut) return;
@@ -100,7 +95,6 @@ export default function DeletionWindow(props: DeletionWindowProps) {
     await logout();
     signedOut();
   };
-  /** The page carries on from a kept account; its session renewed first, when it could be. */
   const carryOn = async (): Promise<boolean> => {
     if (!props.onKept) return false;
     await renewSession().catch(() => undefined);
@@ -113,7 +107,6 @@ export default function DeletionWindow(props: DeletionWindowProps) {
     setBackError(null);
     setLeaving(true);
     try {
-      // Resolves as the page leaves: the screen stays busy until it has gone.
       await props.app.back();
     } catch (err) {
       setBackError(err);
@@ -129,10 +122,6 @@ export default function DeletionWindow(props: DeletionWindowProps) {
         setStatus({ state: "ready", scheduledFor: answer.scheduledFor });
         return;
       }
-      // Nothing pending any more (kept from another device): renew to an
-      // ordinary session, which brings the app back. Still here after that,
-      // the session did not turn ordinary: the account is back all the same,
-      // and a reload brings the app. On `/authorize` the page carries on.
       if (await carryOn()) return;
       await renewSession();
       setKept(true);
@@ -158,8 +147,6 @@ export default function DeletionWindow(props: DeletionWindowProps) {
     setKeeping(true);
     try {
       const { cancelled } = await accountClient.cancelAccountDeletion({ stepUpToken: token });
-      // `cancelled: false` is also the answer when another device kept the
-      // account first: a fresh read tells the two apart.
       if (!cancelled && (await accountClient.getAccountDeletionStatus()).scheduled) {
         setClosed(true);
         return;
@@ -175,7 +162,6 @@ export default function DeletionWindow(props: DeletionWindowProps) {
   }
 
   const busy = () => keeping() || data.downloading() || leaving();
-  /** On `/authorize` the app's name above the card is the page's `h1`. */
   const level = () => (props.app ? 2 : 1);
   const scheduledFor = () => {
     const current = status();
@@ -242,12 +228,8 @@ export default function DeletionWindow(props: DeletionWindowProps) {
                 </Match>
                 <Match when={scheduledFor()}>
                   {(at) => {
-                    // The day, not a clock time: the erasure starts at the
-                    // instant and can finish hours after it.
                     const day = () => localDay(at());
                     return (
-                      // Two lines' room at every width, so a date of one line
-                      // leaves the card as tall as its placeholder.
                       <p class="text-foreground text-body min-h-9">
                         We delete it on or shortly after{" "}
                         <time datetime={day().date}>{day().words}</time>.
@@ -263,21 +245,14 @@ export default function DeletionWindow(props: DeletionWindowProps) {
                   </Notice>
                 </Match>
               </Switch>
-              {/* "That day" names the date, so it follows the date or its
-                  placeholder, never the failed read. There the window's
-                  length stands in: keeping is refused from its end, though
-                  the erasure can come later. */}
               <p class="text-muted-foreground text-body">
                 {status().state === "failed"
                   ? "You can keep it for 7 days after you asked. Your profiles and handles come back as they were."
                   : BEFORE_THAT_DAY}
               </p>
-              {/* Last, just above the buttons it explains: Keep carries the
-                  sign-in on, Back to the app leaves it. */}
               <Show when={props.app}>{(app) => <AppLine name={app().name} />}</Show>
             </div>
 
-            {/* One line above the buttons: each press takes the other's away. */}
             <Show when={keepError() ?? data.failure()}>
               {(line) => (
                 <Notice tone="danger" size="inline" alert>
@@ -345,10 +320,6 @@ export default function DeletionWindow(props: DeletionWindowProps) {
   );
 }
 
-/**
- * The screen's own column, product name over one card; or, on `/authorize`,
- * the card alone, inside that page's column under the app's card.
- */
 function Frame(props: { app: DeletionWindowApp | undefined; children: JSX.Element }) {
   return (
     <Show when={props.app} fallback={<WindowColumn>{props.children}</WindowColumn>}>
@@ -359,7 +330,6 @@ function Frame(props: { app: DeletionWindowApp | undefined; children: JSX.Elemen
   );
 }
 
-/** The copy map's sentence after the lead, only when it adds something: a wait, or the connection. */
 function loadDetail(status: Status): string {
   if (status.state !== "failed") return "";
   const code = statusOf(status.error);

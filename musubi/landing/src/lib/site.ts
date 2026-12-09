@@ -1,7 +1,3 @@
-// Single source of truth for the marketing site's external targets and copy.
-// Centralised so a domain cutover or any link swap is a one-line edit, not a
-// hunt through markup.
-
 /**
  * Musubi identity / social app — target of every primary "Get started" CTA.
  * Build-time override via PUBLIC_APP_URL; the default is the local social dev

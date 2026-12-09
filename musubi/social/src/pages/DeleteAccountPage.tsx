@@ -52,7 +52,6 @@ import { getTokenClaims } from "../lib/utils";
 
 type Step = 1 | 2 | 3;
 
-/** What step 2 says above the list after the server sent the person back to it. */
 type StepNotice = "stale" | "open_actions" | "refused" | "conflict";
 
 const STEP_NOTICE = {
@@ -61,17 +60,10 @@ const STEP_NOTICE = {
   conflict: "Your answers couldn't be used. Check them and try again.",
 } as const satisfies Record<Exclude<StepNotice, "stale">, string>;
 
-/** Why the last press of "Delete my account" did not go through. */
 type Problem = { kind: "line"; text: string } | { kind: "session" };
 
 const HANDLE_MISMATCH = "The handle you typed doesn't match. Check it and try again.";
 
-/**
- * The "Delete everything" card's height in spacing steps, unticked: 104.5px
- * from `md`, and 124px on a 360–430px phone, where its words take a line
- * more (143.5px at 320px, a line more again). Step 2's placeholder stands in
- * it; `tests/components/LoadingShapes.browser.test.tsx` holds both.
- */
 const DELETE_EVERYTHING_HEIGHT = { desktop: 26.125, phone: 31 } as const;
 
 /**
@@ -108,7 +100,6 @@ export function DeleteAccountPage() {
   const [deleting, setDeleting] = createSignal(false);
   const stepUp = createStepUp();
 
-  /** The active profile's handle: what step 3 asks to be typed. */
   const handle = createMemo(
     () =>
       getTokenClaims(session()?.accessToken ?? null).handle ??
@@ -116,8 +107,6 @@ export function DeleteAccountPage() {
       null,
   );
 
-  // The step on screen draws its heading into this; a new step takes focus
-  // there, so a screen reader hears where it now is.
   let heading: HTMLHeadingElement | undefined;
   let list: HTMLDivElement | undefined;
   let handleField: HTMLInputElement | undefined;
@@ -127,7 +116,6 @@ export function DeleteAccountPage() {
     (focus?.() ?? heading)?.focus();
   }
 
-  /** The first control of the first action marked, in the order shown. */
   const firstMarked = () =>
     list?.querySelector<HTMLElement>(
       "[data-marked] input:not([disabled]), [data-marked] select:not([disabled])",
@@ -176,7 +164,6 @@ export function DeleteAccountPage() {
   function setDeleteEverything(on: boolean) {
     batch(() => {
       setEverything(on);
-      // The answers stay, for turning it off again; they are not sent while it is on.
       if (on) setMarks({});
     });
   }
@@ -199,12 +186,6 @@ export function DeleteAccountPage() {
     goTo(3, () => handleField);
   }
 
-  /**
-   * The deletion is asked for: turn the session pending now, which puts the
-   * window screen in place of the shell — and of this page — before anything
-   * else can send a request. A renewal that fails leaves the page pending
-   * (`renewSession`): the window screen's own requests renew it.
-   */
   function enterWindow() {
     void renewSession({ pending: true }).catch(() => undefined);
   }
@@ -240,7 +221,6 @@ export function DeleteAccountPage() {
               choices: choicesToSend(preview()?.open_actions ?? [], answers()),
             },
       );
-      // Scheduled, by this press or an earlier one (`already_pending`).
       enterWindow();
     } catch (err) {
       setDeleting(false);
@@ -248,7 +228,6 @@ export function DeleteAccountPage() {
     }
   }
 
-  /** Puts a refusal where the person can act on it. */
   function land(err: unknown, again: boolean) {
     if (err instanceof AccountDeletionRefusedError) {
       const current = preview() ?? { open_actions: [], could_not_check: [] };
@@ -304,7 +283,6 @@ export function DeleteAccountPage() {
       setHandleError(describeAuthError(err));
       handleField?.focus();
     } else if (code === "step_up_required" && !again) {
-      // The token was not taken: ask for a fresh one, once.
       void commit(true);
     } else if (code === "session_stale") {
       setProblem({ kind: "session" });
@@ -374,7 +352,6 @@ export function DeleteAccountPage() {
                 </Card>
               </section>
               <StepActions>
-                {/* A way back to Settings, so a link: it opens in a new tab on request. */}
                 <A
                   href="/settings#account"
                   class={clsx(buttonVariants({ variant: "secondary", size: "sm" }), "max-md:h-10")}
@@ -390,8 +367,6 @@ export function DeleteAccountPage() {
 
           <Match when={step() === 2}>
             <div class="flex flex-col gap-4">
-              {/* The heading and its subtitle, the step's lines, then its
-                  cards, 12px apart, as on steps 1 and 3. */}
               <div class="flex flex-col gap-3">
                 <div class="flex flex-col gap-1">
                   <StepHeading ref={(el) => (heading = el)}>What needs an answer</StepHeading>
@@ -456,8 +431,6 @@ export function DeleteAccountPage() {
                       </Show>
                     }
                   >
-                    {/* "Delete everything", then each app's section, 24px
-                        apart, as step 1's sections are. */}
                     <div ref={list} class="flex flex-col gap-6">
                       <DeleteEverything on={everything()} onChange={setDeleteEverything} />
                       <For each={groups()}>
@@ -508,8 +481,6 @@ export function DeleteAccountPage() {
             >
               <div class="flex flex-col gap-3">
                 <StepHeading ref={(el) => (heading = el)}>Confirm</StepHeading>
-                {/* Why the last press did not go through: a line about the
-                    whole step, under its heading. */}
                 <Show when={problem()} keyed>
                   {(current) => (
                     <Notice tone="danger" size="inline" alert>
@@ -591,16 +562,13 @@ export function DeleteAccountPage() {
   );
 }
 
-/** The copy map's sentence after a failed lead, only when it adds something: a wait, or the connection. */
 function loadDetail(err: unknown): string {
   const status = statusOf(err);
   return status === 429 || status === 0 ? ` ${describeAuthError(err)}` : "";
 }
 
-/** A step's heading. Focus moves to it as the step opens. */
 function StepHeading(props: { ref: (el: HTMLHeadingElement) => void; children: JSX.Element }) {
   return (
-    // Focus is put here, never reached by Tab, so it draws no focus mark.
     <h2
       ref={props.ref}
       tabIndex={-1}
@@ -611,12 +579,10 @@ function StepHeading(props: { ref: (el: HTMLHeadingElement) => void; children: J
   );
 }
 
-/** A step's buttons, at its end: Cancel or Back first, then the step's one action. */
 function StepActions(props: { children: JSX.Element }) {
   return <div class="flex flex-wrap items-center justify-end gap-2">{props.children}</div>;
 }
 
-/** One app's open actions, under its name. */
 function AppSection(props: { name: string; children: JSX.Element }) {
   const id = createUniqueId();
   return (
@@ -629,11 +595,6 @@ function AppSection(props: { name: string; children: JSX.Element }) {
   );
 }
 
-/**
- * "Delete everything": ticked, no answer is sent, and every app deletes what it
- * can. A box rather than a switch: like each answer below it, it is collected
- * here and sent only when the account is deleted on step 3.
- */
 function DeleteEverything(props: { on: boolean; onChange: (on: boolean) => void }) {
   return (
     <Card padding="md">
@@ -655,17 +616,10 @@ function DeleteEverything(props: { on: boolean; onChange: (on: boolean) => void 
   );
 }
 
-/** The end of a failed load's line (DESIGN.md §Links). */
 function TryAgain(props: { onClick: () => void }) {
   return <NoticeAction onClick={props.onClick}>Try again</NoticeAction>;
 }
 
-/**
- * Step 2 while the apps are asked, in the loaded list's shape: the "Delete
- * everything" card, then 24px to an app's section, its name over two actions'
- * cards 12px apart. The first card's height is the loaded one's; an action's
- * depends on what the app says, so its two blocks are a guess.
- */
 function PreviewLoading() {
   return (
     <div aria-busy="true" class="flex flex-col gap-6">

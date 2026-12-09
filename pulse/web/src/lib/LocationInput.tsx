@@ -34,7 +34,6 @@ export function LocationInput(props: {
         setOpen(json.features.length > 0);
       } catch (err) {
         if (!(err instanceof Error && err.name === "AbortError")) {
-          // ignore non-abort fetch errors silently
         }
       }
     }, 300);
@@ -46,9 +45,8 @@ export function LocationInput(props: {
 
   function select(feature: PhotonFeature) {
     const label = composeLabel(feature.properties);
-    setInputValue(label); // update display only — does not re-trigger search
+    setInputValue(label);
     props.onValue(label);
-    // GeoJSON order: [longitude, latitude] — swap for callers
     props.onCoords?.(feature.geometry.coordinates[1], feature.geometry.coordinates[0]);
     setSuggestions([]);
     setOpen(false);
@@ -57,7 +55,7 @@ export function LocationInput(props: {
   function handleInput(e: InputEvent & { currentTarget: HTMLInputElement }) {
     const v = e.currentTarget.value;
     setInputValue(v);
-    setSearchQuery(v); // triggers the fetch effect
+    setSearchQuery(v);
     props.onValue(v);
   }
 

@@ -3,8 +3,6 @@ import type { RateLimiterBackend } from "@shared/rate-limit";
 import { Effect } from "effect";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-// A create asks OSN for the creator's name; OSN knows nobody here, so no test
-// reaches the network.
 vi.mock("../../src/services/graphBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/services/graphBridge")>()),
   getProfileDisplays: () => Effect.succeed(new Map()),

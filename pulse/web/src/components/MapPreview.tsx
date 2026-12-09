@@ -24,13 +24,11 @@ export function MapPreview(props: {
 
   onMount(async () => {
     if (!mapEl || props.latitude == null || props.longitude == null) return;
-    // Dynamic imports — Vite emits Leaflet + its CSS into their own
-    // chunk that's only fetched the first time this onMount runs.
     const [{ default: L }] = await Promise.all([
       import("leaflet"),
       import("leaflet/dist/leaflet.css"),
     ]);
-    if (!mapEl) return; // component unmounted while we awaited
+    if (!mapEl) return;
     map = L.map(mapEl, {
       center: [props.latitude, props.longitude],
       zoom: 15,
@@ -52,9 +50,6 @@ export function MapPreview(props: {
 
   async function findDirections() {
     if (props.latitude == null || props.longitude == null) return;
-    // Use an `apple.com/maps` URL — on iOS it hands off to Apple Maps,
-    // and on other platforms it redirects to the web viewer. Safer than
-    // `maps://` which can silently fail on non-Apple web targets.
     const url = `https://maps.apple.com/?daddr=${encodeURIComponent(
       `${props.latitude},${props.longitude}`,
     )}`;

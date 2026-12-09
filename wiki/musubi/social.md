@@ -17,7 +17,7 @@ related:
   - "[[passkey-primary]]"
   - "[[rate-limiting]]"
   - "[[account-deletion]]"
-last-reviewed: 2026-12-05
+last-reviewed: 2026-12-09
 ---
 
 # Social
@@ -35,6 +35,8 @@ last-reviewed: 2026-12-05
 
 The app ships as a web build only.
 
+`src/lib/theme.ts` picks the theme: dark unless the person or the OS asks for light. `index.html` holds a copy of `resolveTheme` that runs before first paint and sets `.dark`, so the page does not flash; change the two together. The CSP hashes that script ([[#Response headers]]).
+
 ## Pages
 
 | Route | Component | Purpose |
@@ -51,6 +53,9 @@ The app ships as a web build only.
 
 `BARE_ROUTES` in `src/App.tsx` is the allow-list that strips the sidebar. Add
 a route there only when leaving the flow would be a security problem.
+The check drops a trailing slash from the path before it looks it up. Without that, `/authorize/` would draw inside the full shell, with the sidebar beside the consent and an `AuthProvider` mount that rotates the refresh session.
+
+`SettingsPage` reads its tab from the router's location, not from `window.location` and `hashchange`: neither `pushState` nor `replaceState` fires `hashchange`. It moves between tabs by the full path (`/settings#security`), since the router resolves a bare fragment against its base, not the current route. Cire's organiser portal links to `/settings#security`, because passkeys are bound to this origin's RP ID.
 
 The app has two shells split at the `md` (768 px) breakpoint: the 240 px
 left rail on desktop, and a bottom-tab-bar + top-bar shell on mobile
@@ -352,7 +357,9 @@ halves: a build-only plugin marks the barrel `moduleSideEffects: false` (its bod
 is nothing but `export *` lines), and `manualChunks` puts each method file in its
 own named chunk. A production build then emits `webauthn-authentication` and
 `webauthn-registration` separately, and neither is in the entry bundle's eager
-set.
+set. The barrel plugin sits in Vite's `plugins`, not in
+`build.rollupOptions.plugins`: it must answer `resolveId` before Vite's own
+`vite:resolve`, and a plugin in the Rollup options runs too late.
 
 ## Response headers
 

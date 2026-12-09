@@ -1,12 +1,3 @@
-/**
- * Lightweight REST wrappers for the Pulse close-friends surface.
- *
- * Mirrors the pattern in `./rsvps.ts` — raw fetch against `VITE_API_URL`,
- * no Eden treaty client (the type chain breaks across PRs). Every route
- * here needs a signed-in caller, so all of them go through `authFetch`
- * and the session cookie it carries.
- */
-
 import { authFetch, isExpired, PULSE_API_URL } from "./auth";
 
 const BASE_URL = PULSE_API_URL;

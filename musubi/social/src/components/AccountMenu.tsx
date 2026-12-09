@@ -53,8 +53,6 @@ export function AccountMenu(props: {
   const all = () => profiles() ?? [];
   const capReached = useProfileCapReached();
 
-  // Set by "Add a profile", read as the menu closes: the close hook runs for
-  // every way out, and only this one opens the sheet.
   let addOnClose = false;
 
   function choose(id: string) {
@@ -80,8 +78,6 @@ export function AccountMenu(props: {
         onCloseAutoFocus={() => {
           if (!addOnClose) return;
           addOnClose = false;
-          // Kobalte gives the trigger focus once this returns; the sheet opens
-          // after it, so the trigger is what it gives focus back to.
           setTimeout(() => void openCreateProfile(), 0);
         }}
       >
@@ -90,14 +86,10 @@ export function AccountMenu(props: {
         </DropdownMenuGroup>
         <Show when={all().length > 1}>
           <DropdownMenuSeparator />
-          {/* Controlled by the active profile, never `undefined`: an
-              uncontrolled group would check the chosen row before its switch
-              has landed. */}
           <DropdownMenuRadioGroup value={activeProfileId() ?? ""} onChange={choose}>
             <For each={all()}>
               {(profile) => (
                 <DropdownMenuRadioItem value={profile.id} disabled={switching()} closeOnSelect>
-                  {/* The gap is the wrapper's: the avatar's class is its size alone. */}
                   <span class="mr-2.5 inline-flex shrink-0">
                     <ProfileAvatar profile={profile} class="size-5" letters={1} decorative />
                   </span>
@@ -123,8 +115,6 @@ export function AccountMenu(props: {
                 addOnClose = true;
               }}
             >
-              {/* A 20px box, as the profile rows' avatars, so the words line
-                  up with their names. */}
               <span class="text-subtle mr-2.5 inline-flex size-5 shrink-0 items-center justify-center">
                 <PlusIcon />
               </span>
@@ -132,8 +122,6 @@ export function AccountMenu(props: {
             </DropdownMenuItem>
           }
         >
-          {/* In the add row's place, a row that cannot be chosen says why
-              there is no add (DESIGN.md §Layout, The account menu). */}
           <DropdownMenuItem disabled>{profileCapLine(capReached()!)}</DropdownMenuItem>
         </Show>
         <DropdownMenuSeparator />
@@ -143,7 +131,6 @@ export function AccountMenu(props: {
   );
 }
 
-/** A plus, 14px, in the resting icon's ink (DESIGN.md §Icons). */
 function PlusIcon() {
   return (
     <svg

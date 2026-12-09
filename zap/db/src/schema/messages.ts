@@ -23,14 +23,11 @@ import { chats } from "./chats";
 export const messages = sqliteTable(
   "messages",
   {
-    id: text("id").primaryKey(), // "msg_" prefix
+    id: text("id").primaryKey(),
     chatId: text("chat_id")
       .notNull()
       .references(() => chats.id),
-    senderProfileId: text("sender_profile_id").notNull(), // references osn-db users (cross-DB, no FK)
-    // c2c (E2E) messages carry ciphertext+nonce; c2b (server-visible) messages
-    // carry `body`. Exactly one path is populated per message — enforced in the
-    // service layer by chat class. All three are nullable at the DB level.
+    senderProfileId: text("sender_profile_id").notNull(),
     ciphertext: text("ciphertext"),
     nonce: text("nonce"),
     body: text("body"),
@@ -41,11 +38,6 @@ export const messages = sqliteTable(
   },
   (t) => [
     index("messages_chat_idx").on(t.chatId),
-    // (chat_id, created_at, id), not (chat_id, created_at). Both list paths
-    // page with a composite `(createdAt, id)` keyset and order by both columns
-    // — created_at has second resolution and is not unique, so a `createdAt`
-    // tiebreak is what keeps pages disjoint. Without `id` in the index the
-    // planner can satisfy the filter but not the ordering, and sorts.
     index("messages_chat_created_idx").on(t.chatId, t.createdAt, t.id),
     index("messages_sender_idx").on(t.senderProfileId),
   ],

@@ -6,13 +6,6 @@ import { page, userEvent } from "vitest/browser";
 import "../../src/App.css";
 import { AccountMenu } from "../../src/components/AccountMenu";
 
-/**
- * The account menu's profile rows with the names that are hardest to draw, in
- * a real browser: two initials in the row's 20px circle, and a name with no
- * space in it in a row of the 240px panel at 390px. Shots go to
- * `__screenshots__/` beside this file.
- */
-
 const SHOTS = "__screenshots__/AccountMenu.browser.test.tsx";
 
 type Face = { id: string; handle: string; displayName: string | null; avatarUrl: null };
@@ -56,10 +49,6 @@ async function openMenu(profiles: Face[]) {
       </div>
     </AuthContext.Provider>
   ));
-  // Kobalte sets `aria-hidden` on `<body>` while a menu is open and as an open
-  // one unmounts, and clears it in a later timer-then-frame callback, so the
-  // menu the last test left open can still be hiding `<body>` when this one
-  // renders: the trigger is waited for, not read at once.
   await userEvent.click(await screen.findByRole("button", { name: "Account menu" }));
   await waitFor(() => expect(screen.getAllByRole("menuitemradio")).toHaveLength(profiles.length));
   await document.fonts.ready;
@@ -76,9 +65,6 @@ afterEach(() => {
 });
 
 describe("the account menu's profile rows", () => {
-  // Two characters at the smallest type step (12px) overflow a 20px circle:
-  // "MW" is 22.4px wide and "WW" 23.6px, and "山田" and two joined emoji
-  // wrap onto two 18px lines. The menu's circle takes the first one alone.
   it("fit the initials inside the 20px circle, on one line", async () => {
     const names = ["MW", "WW", "山田", "👩‍🚀👨‍🚀"];
     await openMenu(names.map((name, i) => face(`usr_${i}`, `p${i}`, name)));

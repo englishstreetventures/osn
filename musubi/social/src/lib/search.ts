@@ -3,23 +3,10 @@ import { createEffect, createMemo, createResource, createSignal, onCleanup } fro
 
 import { recommendationClient } from "./api";
 
-/** Keystroke settle time before a request goes out. */
 const SEARCH_DEBOUNCE_MS = 250;
 
-/**
- * Mirrors `MIN_SEARCH_QUERY_LENGTH` on the server. Kept client-side too so a
- * query the server would answer with empty lists anyway never costs a round
- * trip.
- *
- * One character, not two: the server answers a single character from the
- * caller's own connections and organisations — sets the caller can already
- * list, so no length gate on them buys any enumeration resistance — and only
- * reaches the global index from two. Raising the floor here would suppress that
- * first-keystroke answer entirely.
- */
 const MIN_QUERY_LENGTH = 1;
 
-/** Normalises the way the server does, so the two agree on "too short". */
 function normaliseQuery(raw: string): string {
   return raw.trim().replace(/^@+/, "");
 }
@@ -72,15 +59,9 @@ export function createSearchController(
     onCleanup(() => clearTimeout(timer));
   });
 
-  // Abort the previous request whenever a newer one starts: without this a slow
-  // early keystroke can land after a fast later one. Solid already discards the
-  // stale *result*; aborting also stops the wasted request.
   let inFlight: AbortController | null = null;
   onCleanup(() => inFlight?.abort());
 
-  // The source is the query *string*, not an object: an object literal is
-  // never `===` to the last one, so every re-run would refire an identical
-  // search.
   const [results] = createResource(
     () => {
       const q = normaliseQuery(debounced());
@@ -98,11 +79,6 @@ export function createSearchController(
     },
   );
 
-  // `latest` keeps the previous page on screen while the next one loads, so the
-  // list doesn't blank out between keystrokes — but it *rethrows* when the
-  // resource is in its error state, so the error has to be checked first. That
-  // read is also what marks the rejection handled; without it a failed search
-  // escapes to `window.onunhandledrejection`.
   const current = (): SearchResults => {
     if (results.error !== undefined) return EMPTY;
     return results.latest ?? EMPTY;
@@ -110,9 +86,6 @@ export function createSearchController(
   const people = () => current().people;
   const organisations = () => current().organisations;
 
-  // A memo, not a plain function: `<For>` reconciles by item reference, so
-  // rebuilding the wrapper objects on every read would tear down and recreate
-  // every row on each keystroke instead of reusing the unchanged ones.
   const flat = createMemo((): SearchRow[] => [
     ...people().map((person): SearchRow => ({ kind: "person", person })),
     ...organisations().map((organisation): SearchRow => ({ kind: "organisation", organisation })),
@@ -126,10 +99,6 @@ export function createSearchController(
     organisations,
     flat,
     loading: () => results.loading,
-    // Reading `results.error` is what stops a rejected request from escaping to
-    // `window.onunhandledrejection` and leaving the surface on its spinner
-    // forever — the expected failure here is a 429, since search is budgeted at
-    // 60/min and the client throws on any non-2xx.
     failed: () => results.error !== undefined,
     tooShort: () => normaliseQuery(query()).length < MIN_QUERY_LENGTH,
     connectionStatus: (handle, fallback) => overrides()[handle] ?? fallback,

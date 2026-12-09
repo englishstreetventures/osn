@@ -5,30 +5,9 @@ import { page } from "vitest/browser";
 
 import "../../src/App.css";
 
-/**
- * The window screen as a pending session sees it: `Layout` with a session
- * whose deletion is pending, Musubi's stylesheet, a real Chromium. Only the
- * session and the account client are stand-ins.
- *
- * Holds that it is drawn as a bare route's card is (DESIGN.md §Layout,
- * §Empty states and failed loads): the product name above one card, centred
- * in the column; its buttons as wide as the card, 44px tall below `md` and
- * 40px from it; nothing of the shell (no rail, no top bar, no tab bar); and
- * nothing scrolls sideways on a 320px phone. And that nothing moves as it
- * loads: the frame `App.tsx` draws while the screen's chunk loads is as tall
- * as the screen while its date loads, and the date's block as tall as the
- * longest date of the year once it lands.
- *
- * Screenshots go to `__screenshots__/` beside this file (gitignored): the
- * screen, its frame, the frame after a failed chunk, the date that did not
- * load and the too-late state, in light and dark at 390px and 1280px.
- */
-
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   cancel: vi.fn(),
-  // The real step-up sheet for the walk's case; a stand-in that hands over a
-  // token at once for the rest.
   realSheet: false,
 }));
 
@@ -63,7 +42,6 @@ vi.mock("@osn/client/solid", async () => {
   };
 });
 vi.mock("../../src/lib/authClients", () => ({
-  // The sheet's passkey waits; no authenticator on the account.
   stepUpClient: { passkeyBegin: () => new Promise(() => {}) },
   totpClient: { status: () => Promise.resolve({ enrolled: false }) },
   accountClient: {
@@ -88,13 +66,8 @@ import { DeletionWindowFrame } from "../../src/components/DeletionWindowFrame";
 import type { StepUpSheetProps } from "../../src/components/StepUpSheet";
 import { expectCallerSheet, watchBrowserDialogs } from "../test-support/step-up-walk";
 
-/** 23 November 2026, 09:00 UTC. */
 const SCHEDULED_FOR = 1_795_424_400;
 
-/**
- * Wednesday 30 September 2026, 12:00 in the reader's zone: the year's longest
- * day in en-US, "Wednesday, September 30, 2026".
- */
 const LONGEST = new Date(2026, 8, 30, 12, 0).getTime() / 1_000;
 
 const SHOTS = "__screenshots__/DeletionWindow.browser.test.tsx";
@@ -127,7 +100,6 @@ async function painted() {
   await document.fonts.ready;
 }
 
-/** The app at `/`, for a pending session: the window screen, once its date is in. */
 async function open(
   viewport: Viewport,
   wait: () => unknown = () => document.querySelector("time"),
@@ -144,14 +116,12 @@ async function open(
   await painted();
 }
 
-/** The frame alone, as `App.tsx` draws it while the screen's chunk loads or after it failed. */
 async function openFrame(viewport: Viewport, failed: boolean) {
   await atViewport(viewport);
   render(() => <DeletionWindowFrame failed={failed} />);
   await painted();
 }
 
-/** The one block a reader sees inside `region`: a block hidden at this width takes no box. */
 function shownBlock(region: Element): HTMLElement {
   const blocks = [...region.querySelectorAll<HTMLElement>('[aria-hidden="true"]')].filter(
     (block) => block.getClientRects().length > 0,

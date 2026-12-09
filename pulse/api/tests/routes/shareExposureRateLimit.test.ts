@@ -7,14 +7,6 @@ import { createEventsRoutes } from "../../src/routes/events";
 import { createTestLayer, seedEvent } from "../helpers/db";
 import { TEST_VERIFICATION } from "../helpers/verification";
 
-/**
- * Per-IP rate limiting on the unauthenticated share / exposure pings,
- * using the hardened `getClientIp` trust policy. These tests pin
- * `trustedProxyCount: 1` so the keying IP is taken from `x-forwarded-for`
- * (under `app.handle(...)` there is no socket peer). Fail-closed on a
- * blocking/throwing backend AND on an unresolved IP.
- */
-
 const allow: RateLimiterBackend = { check: () => true };
 const block: RateLimiterBackend = { check: () => false };
 const throws: RateLimiterBackend = {
@@ -36,8 +28,6 @@ beforeAll(async () => {
 
 const makeToken = (profileId: string) => signer.sign(profileId);
 
-// POST helper that injects a resolvable client IP (or omits it to exercise
-// the fail-closed unresolved-IP path).
 const post = (
   app: { handle: (r: Request) => Promise<Response> },
   path: string,
@@ -56,8 +46,6 @@ const post = (
     }),
   );
 
-// Build an events app with a chosen share + exposure limiter and the
-// proxied (resolvable-IP) trust policy.
 const buildApp = (
   layer: ReturnType<typeof createTestLayer>,
   share: RateLimiterBackend,
@@ -110,8 +98,6 @@ describe("per-IP share / exposure rate limiting", () => {
   });
 
   it("share: 429 (fail-closed) when the client IP is unresolved", async () => {
-    // No x-forwarded-for under trustedProxyCount:1 → UNRESOLVED_IP → deny,
-    // even though the limiter would allow. Guards the fail-closed-on-unresolved-IP invariant.
     const app = buildApp(layer, allow, allow);
     const res = await post(app, `/events/${eventId}/share`, { source: "whatsapp" });
     expect(res.status).toBe(429);
@@ -163,8 +149,6 @@ describe("per-IP share / exposure rate limiting", () => {
   });
 
   it("exposure: rate limit is checked before the organiser self-view short-circuit", async () => {
-    // A blocking limiter must 429 even the organiser's own ping — the cap is
-    // an anti-abuse backstop, not a per-identity exemption.
     const app = buildApp(layer, allow, block);
     const res = await post(
       app,

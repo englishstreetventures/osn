@@ -24,12 +24,6 @@ export type IconName =
   | "search"
   | "zap";
 
-/**
- * The lookup the component indexes. Open-keyed on purpose: `name` is a plain
- * string at the call site, and an unrecognised one renders nothing rather than
- * failing. The `satisfies` below is what still forces the table to carry every
- * {@link IconName}.
- */
 interface IconGlyphs {
   readonly [name: string]: (() => JSX.Element) | undefined;
 }

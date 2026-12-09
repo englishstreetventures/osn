@@ -1,16 +1,3 @@
-/**
- * pulse's share sheet, the one `Dialog` sheet pulse draws, moving under
- * pulse's own stylesheet at a phone width: it rises from its own height below
- * the bottom edge at full opacity with nothing scaled, its scrim starting
- * clear, and settles on the bottom edge; under reduced motion it starts clear
- * in place instead, and fades in with its scrim. `@shared/ui`'s
- * `overlay-motion.browser.test.tsx` holds the rest of the slide and the fade
- * against its test palette; this holds that pulse's stylesheet, which maps
- * none of the motion tokens and has no reduced-motion rule of its own, leaves
- * both intact. Not in `token-contract.browser.test.tsx`,
- * which turns every transition off for its colour reads.
- */
-
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { afterEach, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
@@ -25,7 +12,6 @@ afterEach(async () => {
 });
 
 interface Frame {
-  /** How far below its resting place the panel sits: its bottom edge less the window's. */
   shift: number;
   height: number;
   transform: string;
@@ -33,7 +19,6 @@ interface Frame {
   scrim: number;
 }
 
-/** The scrim, which Kobalte draws just before the panel. */
 function scrimOf(panel: Element): HTMLElement {
   const scrim = panel.previousElementSibling;
   if (!(scrim instanceof HTMLElement)) throw new Error("no scrim before the sheet");
@@ -52,11 +37,6 @@ function read(panel: HTMLElement): Frame {
   };
 }
 
-/**
- * Open the share sheet at 390px and hold its first frame: every run on the
- * panel and its scrim paused at 0 the moment the sheet's run starts on the
- * panel, before a frame of it is drawn.
- */
 async function openHeld(): Promise<{ frame: Frame; runs: Animation[]; panel: HTMLElement }> {
   await page.viewport(390, 844);
   render(() => <ShareEventButton eventId="evt_1" eventTitle="Picnic" />);

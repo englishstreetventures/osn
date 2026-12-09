@@ -56,11 +56,7 @@ export const venues = sqliteTable(
   },
   (t) => [
     index("venues_kind_idx").on(t.kind),
-    // Reuse the events bbox pattern — same JS-haversine prefilter when we
-    // surface "venues near me".
     index("venues_lat_lng_idx").on(t.latitude, t.longitude),
-    // Lookup target for `/venues/:orgHandle/:venueHandle`. Also enforces
-    // uniqueness of (org_handle, handle).
     uniqueIndex("venues_org_handle_idx").on(t.orgHandle, t.handle),
   ],
 );

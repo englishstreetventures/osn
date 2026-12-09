@@ -5,15 +5,6 @@ import { commands, page } from "vitest/browser";
 
 import "../src/App.css";
 
-/**
- * The phone shell's chunk fails to load. The top bar's frame stays, with the
- * failed-load line inside its 48px row, and the page below it neither moves
- * nor goes blank. At 320px the line wraps to two lines and must still sit
- * inside the bar, above its hairline.
- *
- * Its own file because a page keeps a failed module for the rest of the file.
- */
-
 vi.mock("@osn/client/solid", async () => {
   const actual = await vi.importActual<typeof import("@osn/client/solid")>("@osn/client/solid");
   const resource = <T,>(value: T) =>
@@ -60,7 +51,6 @@ vi.mock("../src/lib/authClients", () => ({
 
 import { Layout } from "../src/App";
 
-/** Relative to this file: the repository's `e2e-artifacts/`. */
 const SHOTS = "../../../e2e-artifacts/musubi-shell";
 
 beforeAll(async () => {

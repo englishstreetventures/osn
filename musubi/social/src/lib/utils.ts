@@ -4,11 +4,6 @@ export interface AvatarSubject {
   handle: string;
 }
 
-/**
- * Splits text into what a reader counts as characters, so a joined emoji or a
- * letter with a combining mark stays whole. Firefox before 125 has no
- * `Intl.Segmenter`; there it splits by code point.
- */
 const graphemes: (text: string) => string[] =
   typeof Intl.Segmenter === "function"
     ? (() => {
@@ -39,11 +34,6 @@ export function safeAvatarUrl(url: string | null | undefined): string | null {
   return url.startsWith("https://") || url.startsWith("http://") ? url : null;
 }
 
-/**
- * The claims this app reads out of an access token. Each stays `unknown`
- * because the token is decoded here without verifying its signature — the
- * `typeof` checks in `getTokenClaims` are what turn a claim into a value.
- */
 interface AccessTokenPayload {
   sub?: unknown;
   email?: unknown;

@@ -1,33 +1,12 @@
 /**
- * CORS allowlist derivation for pulse-api.
- *
- * Centralised (mirrors `osn/api/src/lib/cors-config.ts`) so the dev fallback
- * and the non-local fail-closed invariant can be unit-tested without booting
- * the whole app.
- *
- * Pulse is a bearer-token API — every mutating route verifies an access JWT,
- * so there is no cookie-CSRF surface and no Origin guard. CORS still matters:
- * a permissive `Access-Control-Allow-Origin: *` lets any site read responses
- * from a victim's browser session, so we pin the allowlist to the known app
- * origin(s) instead of the open wildcard the bare `cors()` plugin emits.
- */
-
-/**
  * Frontend dev port for the Pulse app (`@pulse/web`). Used as the CORS
  * fallback when `PULSE_CORS_ORIGIN` is unset in a non-secure (local) env so
  * `bun run dev:pulse` works out of the box.
  */
-export const LOCAL_DEV_CORS_ORIGINS = [
-  "http://localhost:1420", // @pulse/web
-] as const;
+export const LOCAL_DEV_CORS_ORIGINS = ["http://localhost:1420"] as const;
 
 type CorsEnv = Readonly<Record<string, string | undefined>>;
 
-/**
- * Strip a trailing slash + lowercase so an operator typo (`HTTPS://Foo.com/`)
- * still matches the browser-supplied Origin header (`https://foo.com`).
- * Origins have no path component, so lowercasing the whole string is safe.
- */
 function normaliseOrigin(raw: string): string {
   const trimmed = raw.trim();
   const withoutSlash = trimmed.endsWith("/") ? trimmed.slice(0, -1) : trimmed;

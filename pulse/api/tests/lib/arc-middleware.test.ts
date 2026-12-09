@@ -3,12 +3,6 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { PERMITTED_OSN_SCOPES, requireOsnArc } from "../../src/lib/arc-middleware";
 import { HOLDS, osnArc } from "../helpers/osn-arc";
 
-/**
- * Pulse lets osn-api use four scopes and nothing else, whatever osn-api's key
- * signs: a token for any other scope is refused before Pulse fetches a key.
- * Every route's own refusals are in `tests/routes/internal.test.ts`.
- */
-
 let arc: Awaited<ReturnType<typeof osnArc>>;
 beforeEach(async () => {
   arc = await osnArc();

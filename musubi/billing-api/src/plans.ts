@@ -1,17 +1,3 @@
-/**
- * The vendor subscription: two plans, one feature, priced in AUD and INR.
- *
- * `price.amounts` and `price.taxBehavior` are read only by `syncPlans`
- * (`bun run --cwd shared/billing sync-plans -- --plans ../../musubi/billing-api/src/plans.ts`),
- * which writes them to Stripe. At run time Stripe is the source of truth for
- * amounts, and checkout names a price by its lookup key. A changed amount
- * takes a new versioned lookup key. A plan id names the Stripe product
- * `billing_<id>`, so neither id ever changes once synced.
- *
- * No `taxCode`: Stripe Tax uses the account's preset until
- * englishstreetventures/osn#1177 settles the code.
- */
-
 import { defineFeature, definePlan } from "@shared/billing";
 
 /** What a vendor subscription grants, in every product that gates on it. */

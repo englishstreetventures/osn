@@ -39,12 +39,7 @@ export function pulseDeclaration(input: {
       ),
       stage,
       directory: LANDING_DIST,
-      // A built `_redirects` would apply; the site ships none.
       redirectsFile: true,
-      // `/api/*` reaches the entry module, which answers `/api/geo` and hands
-      // every other path to the assets. No Wrangler config to match, so it
-      // takes Alchemy's defaults: no compatibility flags, and the module
-      // registry Alchemy gives a bundled Worker.
       entry: {
         main: "../landing/worker/index.ts",
         compatibility: { date: "2026-08-31", flags: [] },
@@ -52,17 +47,12 @@ export function pulseDeclaration(input: {
       },
       domain: hosts.pulseLanding,
       workersDev: false,
-      // Off until per-pull-request previews (englishstreetventures/osn#1578):
-      // each version's preview URL is a public workers.dev host that no
-      // Access application covers.
+      // DEFER: preview URLs stay off, as no Access app covers them, until englishstreetventures/osn#1578 lands.
       previewUrls: false,
       htmlHandling: "auto-trailing-slash",
-      // pulse/landing builds no 404.html (its pages are index, privacy and
-      // terms), so an unknown path is a plain 404.
       notFoundHandling: "none",
       issues: true,
     },
-    // The build bakes in its own origin (SITE, the page's canonical link).
     prebuilt: [
       { site: "@pulse/landing", directory: LANDING_DIST, origins: [origin(hosts.pulseLanding)] },
     ],

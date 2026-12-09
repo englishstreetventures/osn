@@ -12,16 +12,6 @@ import {
   type OnboardingStatus,
 } from "../services/onboarding";
 
-// ---------------------------------------------------------------------------
-// Rate limiter — per-IP, scoped to the write endpoint
-// ---------------------------------------------------------------------------
-
-/**
- * Per-IP cap on `POST /me/onboarding/complete`. Onboarding is a one-time
- * flow per account; the limit only matters under abuse (mass-create
- * accounts and write completion spam). Tight enough to make abuse
- * uneconomic, loose enough that a user retrying after a blip is fine.
- */
 const COMPLETE_RATE_LIMIT_MAX = 10;
 const COMPLETE_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
 
@@ -32,15 +22,6 @@ export function createDefaultOnboardingCompleteRateLimiter(): RateLimiterBackend
   });
 }
 
-/**
- * Per-IP cap on `GET /me/onboarding`. Each call traverses JWT verification
- * and (on first call per profile) makes an ARC fetch + DB write to populate
- * the `pulse_profile_accounts` mapping cache. Generous enough that
- * legitimate boot-time fetches and React StrictMode double-invocation
- * aren't affected, but tight enough to deflect a malformed-token flood
- * paying the JWKS verify cost. Mirrors the discipline applied on POST and
- * matches `[[wiki/shared/rate-limiting]]`.
- */
 const STATUS_RATE_LIMIT_MAX = 60;
 const STATUS_RATE_LIMIT_WINDOW_MS = 60 * 1000;
 
@@ -51,14 +32,6 @@ export function createDefaultOnboardingStatusRateLimiter(): RateLimiterBackend {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Wire shape
-// ---------------------------------------------------------------------------
-
-// Must be a static union of literals (not built from a runtime array) so
-// Eden treaty narrows the array-element type on the client. Mirrors the
-// `priceCurrencySchema` pattern in routes/events.ts. Keep in sync with
-// `INTEREST_CATEGORIES` in services/onboarding.ts.
 const interestLiteral = t.Union([
   t.Literal("music"),
   t.Literal("food"),
@@ -97,10 +70,6 @@ const toWire = (status: OnboardingStatus): OnboardingStatusWire => ({
   locationPerm: status.locationPerm,
 });
 
-// ---------------------------------------------------------------------------
-// Routes
-// ---------------------------------------------------------------------------
-
 /**
  * Pulse first-run onboarding routes.
  *
@@ -120,17 +89,12 @@ export const createOnboardingRoutes = (
   completeRateLimiter: RateLimiterBackend = createDefaultOnboardingCompleteRateLimiter(),
   statusRateLimiter: RateLimiterBackend = createDefaultOnboardingStatusRateLimiter(),
 ) => {
-  // Layer graph built once per factory (convention: see osn/api/src/lib/route-runtime.ts) — not per request.
   const runtime = ManagedRuntime.make(dbLayer);
   const resolveCaller = makeCallerResolver({ runtime, verification, testKey: _testKey });
   return new Elysia({ prefix: "/me/onboarding" })
     .get(
       "/",
       async ({ headers, set }) => {
-        // Per-IP throttle. The GET path runs JWT verification and may
-        // populate the profile→account cache via ARC; without throttling a
-        // malformed-token flood pays the JWKS verify cost on every request.
-        // Fail-closed mirrors the discovery posture in `routes/events.ts`.
         const ip = getClientIp(headers);
         let allowed: boolean;
         try {
@@ -147,9 +111,6 @@ export const createOnboardingRoutes = (
           set.status = 401;
           return { message: "Unauthorized" } as const;
         }
-        // Read-only and called once per session boot — short private cache
-        // absorbs duplicate calls during navigation without staleness that
-        // matters in practice (mirrors close-friends list).
         set.headers["cache-control"] = "private, max-age=30";
         const result = await runtime.runPromise(
           getOnboardingStatus(claims.profileId).pipe(
@@ -189,15 +150,11 @@ export const createOnboardingRoutes = (
     .post(
       "/complete",
       async ({ body, headers, set }) => {
-        // Per-IP throttle: onboarding is one-time-per-account, so any IP
-        // hammering this endpoint is abusive.
         const ip = getClientIp(headers);
         let allowed: boolean;
         try {
           allowed = await completeRateLimiter.check(ip);
         } catch {
-          // Fail-closed — the rate limiter being unhealthy is no excuse
-          // to drop throttling on a write endpoint (matches discovery).
           allowed = false;
         }
         if (!allowed) {

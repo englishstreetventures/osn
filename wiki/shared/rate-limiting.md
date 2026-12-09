@@ -22,7 +22,7 @@ packages:
   - "@cire/api"
   - "@shared/rate-limit"
   - "@shared/coordination"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 # Rate Limiting
 
@@ -246,7 +246,8 @@ A consuming service migrates off the deprecated default by:
 1. Deciding its edge topology and passing the matching option to `getClientIp`: `{ trustCloudflare: true }` behind Cloudflare, or `{ trustedProxyCount: N }` behind N trusted proxies (wire `socketIp` from the runtime's socket peer for direct/Bun deployments).
 2. Treating `isUnresolvedIp(ip) === true` as **deny**, not as a bucket key.
 
-- **Pulse** (`pulse/api/src/routes/{events,onboarding,venues}.ts`) and **Zap** (`zap/api/src/routes/chats.ts`) call `getClientIp(headers)` with no options today and run on Bun behind whatever proxy the deployment fronts them with — they adopt `{ trustedProxyCount: N }` (+ `socketIp`) when their own hardening workstreams land.
+- **Pulse**'s onboarding and venue routes (`pulse/api/src/routes/{onboarding,venues}.ts`) call `getClientIp(headers)` with no options today and run behind whatever proxy the deployment fronts them with; they adopt `{ trustedProxyCount: N }` (+ `socketIp`) when their own hardening lands. Its events and auth routes already pass their trust options.
+- **Zap** (`zap/api/src/routes/chats.ts`) keys on `cf-connecting-ip` alone (`{ trustCloudflare: true }`). A missing or malformed header resolves to the unresolved value and answers 429, rather than sharing one bucket any caller could spoof their way into.
 - **Cire** runs on Cloudflare Workers and has its own `cire/api/src/lib/client-ip.ts` (CF-aware already); when it consolidates onto `@shared/rate-limit` it passes `{ trustCloudflare: true }`.
 
 ## Known Limitations

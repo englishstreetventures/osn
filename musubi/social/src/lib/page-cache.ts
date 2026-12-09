@@ -11,27 +11,6 @@ import {
   type Setter,
 } from "solid-js";
 
-// The one cache for Musubi's page reads.
-//
-// A page shown again draws the rows it last had at once and reads them again
-// behind them, so moving between pages never brings back a placeholder for
-// something already seen. A first visit draws as many placeholders as rows
-// that page last landed, one when nothing is known, and, on a page whose rows
-// differ in height, each as the kind of row it last landed as.
-//
-// Scope. Every entry belongs to the session `AuthProvider` holds: one session
-// object stands for one account and one active profile, and signing in,
-// switching profile, a profile reset, signing out and the session ending each
-// replace it or take it away. When the session object changes, every entry,
-// row count and row kind is cleared and every read still out is dropped, so no
-// account or profile ever reads another's rows. Keys carry the scope as well,
-// so no key is shared across sessions even before the clear runs.
-//
-// Values sit in plain signals, never in a resource, so reading one never
-// raises a `Suspense` boundary and a cached page paints with the navigation.
-// The queries themselves are in `page-data.ts`, which loads on demand; this
-// module holds no client.
-
 type Status = "idle" | "pending" | "ready" | "refreshing" | "errored";
 
 interface Entry<T> {
@@ -45,24 +24,17 @@ interface Entry<T> {
   readonly setStatus: Setter<Status>;
   readonly error: Accessor<unknown>;
   readonly setError: Setter<unknown>;
-  /** The last read sent; only its answer may land. */
   seq: number;
-  /** Settles (never rejects) when the last read sent answers. */
   inFlight: Promise<void> | null;
-  /** Mounted pages reading this entry. */
   readers: number;
 }
 
-/** What the module needs of each query, by name. */
 interface QueryStore {
-  /** Forgets every entry (a scope change). */
   forgetAll(): void;
-  /** `invalidate()` with no arguments. */
   invalidateAll(): void;
 }
 
 let scope: string | null = null;
-/** Counts scope changes; a read or a mutation taken under an older one lands nowhere. */
 let generation = 0;
 let scopeEnded = gate();
 const [version, setVersion] = createSignal(0);
@@ -166,7 +138,6 @@ const landed = <T>(entry: Entry<T>) => {
   return status === "ready" || status === "refreshing";
 };
 
-/** Drops the entry's read and blanks it, so a reader still holding it shows nothing. */
 function forget<T>(entry: Entry<T>): void {
   entry.seq += 1;
   entry.inFlight = null;
@@ -175,13 +146,6 @@ function forget<T>(entry: Entry<T>): void {
   entry.setStatus("idle");
 }
 
-/**
- * `next`, with every object or list in it that equals one in `prev` (by its
- * JSON) taken from `prev` instead. A list read again that answers the same
- * rows keeps the same row objects, so `<For>` keeps their elements: no avatar
- * reloads, and focus stays on a row's button. Answers are parsed JSON, so
- * JSON equality is equality, and the round trip loses nothing.
- */
 function keepSame<T>(prev: T | undefined, next: T): T {
   if (prev === undefined) return next;
   const held = new Map<string, object>();
@@ -197,7 +161,6 @@ function keepSame<T>(prev: T | undefined, next: T): T {
   ) as T;
 }
 
-/** Writes an answer into the entry and counts its rows, and their kinds, for the next first load. */
 function land<T>(entry: Entry<T>, answer: T): void {
   const value = keepSame(untrack(entry.value), answer);
   batch(() => {
@@ -233,14 +196,12 @@ function send<T>(entry: Entry<T>, refreshing = false): Promise<void> {
       (value) => (current() ? land(entry, value) : undefined),
       (err: unknown) => {
         if (!current()) return;
-        // The session went; the scope change that follows clears this entry.
         if (isAuthExpiredError(err)) {
           batch(() => {
             if (entry.status() === "refreshing") entry.setStatus("ready");
           });
           return;
         }
-        // No rows left behind a failure: the caller may have lost access.
         batch(() => {
           entry.setValue(undefined);
           entry.setError(err);
@@ -255,7 +216,6 @@ function send<T>(entry: Entry<T>, refreshing = false): Promise<void> {
   return settled;
 }
 
-/** Waits until no read of `entry` is out, or the scope it was taken under has ended. */
 async function quiet<T>(entry: Entry<T>, under: number, ended: Promise<void>): Promise<void> {
   if (!entry.inFlight || under !== generation) return;
   await Promise.race([entry.inFlight, ended]);
@@ -381,7 +341,6 @@ export function pageQuery<A extends unknown[], T>(
     return entry;
   }
 
-  /** Out of date: read again now if a page shows it, else drop any read out. */
   function stale(entry: Entry<T>): void {
     if (entry.readers > 0) {
       void send(entry);
@@ -412,8 +371,6 @@ export function pageQuery<A extends unknown[], T>(
       const a = args();
       return a === undefined ? undefined : entryFor(a);
     });
-    // A show: the entry resolving, never a change of its state, so a failed
-    // read is not sent again by itself.
     createComputed(() => {
       const shown = entry();
       if (!shown) return;

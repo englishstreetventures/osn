@@ -5,17 +5,6 @@ import { commands, page } from "vitest/browser";
 
 import "../src/App.css";
 
-/**
- * The desktop rail's chunk fails to load — offline, or a stale chunk name
- * after a deploy. The frame that held the rail's place stays, says the app
- * could not finish loading, and the page beside it still renders: the
- * rejection is handled, so nothing blanks the app.
- *
- * The rail's module request is failed at the network, so the dynamic import
- * rejects the way a missing chunk does. Its own file because a page keeps a
- * failed module for good, and the other shell tests need the rail to load.
- */
-
 vi.mock("@osn/client/solid", async () => {
   const actual = await vi.importActual<typeof import("@osn/client/solid")>("@osn/client/solid");
   const resource = <T,>(value: T) =>

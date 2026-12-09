@@ -96,6 +96,8 @@ On a cold desktop load of `/discover` with the rail's chunk held back 400ms, the
 
 **A view that may sit under someone else's `Suspense` reads its resource's `state` first.** A component that calls `resource()` while the read is out, inside a render-phase tracking scope (a `Show`'s `when`, a memo, JSX; not a `createEffect`), raises the nearest `Suspense` above it, which may be the host page's: Musubi's Settings wraps its lazy Security section in one, so a list read in `@osn/auth-ui`'s `PasskeysView` swapped the whole tab for Settings' fallback, and the view's own placeholder never showed. `resource.latest` is no way out before the first read lands: until then it is the same read (solid-js 1.9, `dist/solid.js`, the `latest` getter). So such a view reads `resource.state` (and `.loading`, `.error`, which never suspend) and touches the value only once a read has landed, through `.latest`: `state === "ready" || state === "refreshing" ? resource.latest : undefined` keeps a landed list on screen through a refetch, `state === "ready"` hides it. That also never throws a failed read. `@osn/auth-ui`'s settings panels read this way (`osn/auth-ui/DESIGN.md` §6); Musubi's page reads hold their rows in signals, which never suspend ([[#Page data: one cache, keyed by the session]]).
 
+**A resource keeps its last value when its source goes falsy.** Turning the source off stops the next fetch but does not take back the answer already in hand. `musubi/social`'s `RecoveryCodesPrompt` checks `dismissed()` where it renders as well as in the source, or a dismissed prompt would stay drawn.
+
 **Group dialogs that load together into one dynamic import.** In `@musubi/social`, two `lazy()` dialogs imported from two modules made the bundler split the entry chunk in two and keep client code it otherwise drops. With the shell frames and the dialogs' provider added, the entry closure grew 2.0 KB gzipped that way, and 1.0 KB with both dialogs behind one module (`ShellDialogSet.tsx`).
 
 *Measured 2026-11-09 — `vite build` of `@musubi/social` with and without the split, gzip -9 of every chunk the entry imports statically.*
@@ -548,6 +550,10 @@ route Tab and the list's keys from the panel into the list, or a non-modal
 panel that closes on Tab has no way in. The unit tier parses no stylesheet,
 so only the browser tier sees the ring
 (`cire/host`'s `ChecklistView.popovers.browser.test.tsx`).
+
+### A controlled Kobalte `Dialog` calls no `onOpenChange` when its `open` prop flips
+
+When the host flips a controlled `Dialog`'s `open` prop itself, Kobalte calls no `onOpenChange`, so any state that callback would reset stays set. `musubi/social`'s `AuthDialogs` resets its open flag on every session that arrives, whatever its source; without that, the sign-in dialog opens again after a sign-out. Kobalte runs `onCloseAutoFocus` after the exit motion, so that is where a dialog that links to a second one opens it. The same dialogs put focus on the dialog, not its first control: the sign-in view's first control is a text field, which would raise a phone's keyboard over the sheet as it opens.
 
 ### A listbox option that cannot take focus loses its click to the field's blur
 

@@ -1,15 +1,5 @@
-/**
- * The copy glyph where a control draws it, read from the rendered page:
- * every control that copies to the clipboard leads its words with the same
- * glyph (`@shared/ui`'s `CopyGlyph`, or lucide's `copy` in the cire host
- * portal). The same file sits in the test support of
- * `musubi/social`, `cire/host`, `cire/ui` and `pulse/web`: a test helper is
- * not a package's export.
- */
-
 import { expect } from "vitest";
 
-/** The box the browser lays `words` out in, inside `root`. */
 function wordsBox(root: Element, words: string): DOMRect {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

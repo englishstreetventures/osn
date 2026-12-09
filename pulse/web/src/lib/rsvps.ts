@@ -1,17 +1,3 @@
-/**
- * Lightweight REST wrappers for the RSVP / comms / settings endpoints.
- *
- * We don't use the Eden treaty client for these because the Eden types
- * don't stay stable when routes are added to the chain in the order we
- * happen to have them (Elysia's type inference chains left-to-right, so
- * extending the chain in a separate PR keeps breaking). Raw `fetch` against
- * `VITE_API_URL` keeps the surface area small.
- *
- * None of these take a credential. The browser holds exactly one — the
- * HttpOnly Pulse session cookie — and it rides along on every call here
- * because both `authFetch` and `publicFetch` set `credentials: "include"`.
- */
-
 import { authFetch, expiredMessage, PULSE_API_URL, publicFetch } from "./auth";
 import type { ShareSource } from "./shareSource";
 
@@ -71,7 +57,6 @@ export async function fetchRsvpCounts(eventId: string): Promise<RsvpCounts> {
   return body.counts ?? { going: 0, maybe: 0, not_going: 0, invited: 0 };
 }
 
-/** Request body for `POST /events/:id/rsvps`. `shareSource` is omitted when unknown. */
 interface RsvpUpsertBody {
   status: "going" | "maybe" | "not_going";
   shareSource?: ShareSource;
@@ -124,9 +109,7 @@ export async function recordShareInvoked(eventId: string, source: ShareSource): 
       headers: JSON_HEADERS,
       body: JSON.stringify({ source }),
     });
-  } catch {
-    // Telemetry best-effort.
-  }
+  } catch {}
 }
 
 export async function recordShareExposure(eventId: string, source: ShareSource): Promise<void> {
@@ -137,9 +120,7 @@ export async function recordShareExposure(eventId: string, source: ShareSource):
       headers: JSON_HEADERS,
       body: JSON.stringify({ source }),
     });
-  } catch {
-    // Telemetry best-effort.
-  }
+  } catch {}
 }
 
 export async function updateMySettings(data: {

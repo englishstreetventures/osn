@@ -998,6 +998,8 @@ applySchema(sqlite);
 
 Adding a column is then a one-file change in `src/schema/`. The emitter carries column-level `.unique()` (via `col.isUnique`), partial-index `WHERE` clauses, and foreign-key `ON DELETE`/`ON UPDATE` actions — all three were silently dropped before 2026-08, so tests ran on a shape production D1 rejects. The emitted array is memoised and frozen: the schema is a static module import, so reflecting it per test database was pure recomputation.
 
+Each `applySchema` also runs `PRAGMA foreign_keys = ON`. SQLite leaves foreign keys off by default and D1 enforces them, so without it a test database accepts writes production refuses. The three emitters (`@osn/db/testing`, `@pulse/db/testing`, `@zap/db/testing`) change together.
+
 `osn/db/tests/ddl-lockstep.test.ts` diffs a normalised structural snapshot of the emitted schema against the full `osn/db/drizzle/*.sql` migration chain. It compares columns, types, defaults, nullability, indexes (**including column order within an index** — SQLite serves only a leading prefix), partial predicates, foreign keys and their referential actions, and the CHECK constraints, triggers and views of both surfaces as normalised SQL. It fails when a migration lands without a schema change, when a schema change lands without a migration, when the emitter loses a constraint, or when the migrations directory holds anything wrangler would not apply (a folder, a `meta/` journal) — the chain is replayed through `scripts/migration-files.ts`, in wrangler's order. `pulse/db` and `zap/db` have the same test; `cire/api/tests/db/ddl-lockstep.test.ts` covers cire's three-way mirror.
 
 `@shared/billing` owns no migrations — its consumer generates them — so its tests take their DDL from drizzle-kit's own generator (`generateMigration` from `drizzle-kit/payload/sqlite`, in `shared/billing/tests/support/ddl.ts`): the statements `drizzle-kit generate` would write for the consumer.
@@ -1161,6 +1163,8 @@ How the fast tier avoids these files differs by runner, and the difference is wo
 | `cire/api` | bare `bun test` | **No.** The `test` script passes `--path-ignore-patterns='tests/db/d1-integration.test.ts'`, which bun applies only to the files it discovers: `test:d1` names the file, so it still runs it, and a mutation run reaches it whenever `STRYKER_TESTS` lists it. Other files in the fast tier still boot workerd: see [[#Miniflare in cire's fast tier]]. `tests/db/migrate-wrapper.test.ts`, which runs real wrangler, skips unless `CIRE_D1_TIER=1`, which only `test:d1` sets. |
 
 See [[realtime]] for what `hub.test.ts` covers.
+
+A config that names `exclude` replaces Vitest's default list, so `osn/api`, `pulse/api` and `zap/api` spread `configDefaults.exclude` into theirs. A bare array drops `**/node_modules/**` and `**/.git/**`.
 
 ```bash
 bun run test:d1            # every D1/Miniflare package, serially

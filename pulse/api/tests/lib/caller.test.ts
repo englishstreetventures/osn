@@ -11,11 +11,8 @@ import { makeCallerResolver, type ResolveCaller } from "../../src/lib/caller";
 import { webSessionService, type WebIdentity } from "../../src/services/webSession";
 import { createTestLayer } from "../helpers/db";
 
-// The JWKS URL is never fetched: every verify path here is given `testKey`.
 const VERIFICATION = {
   jwksUrl: "http://localhost:4000/.well-known/jwks.json",
-  // Matches what `makeAccessTokenSigner` stamps by default, so a
-  // token minted here is one these routes accept.
   issuer: LOCAL_TEST_ISSUER,
 };
 
@@ -37,8 +34,6 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  // Fresh in-memory DB per test — a leaked session row would make the
-  // "bearer does not fall back" test pass for the wrong reason.
   runtime = ManagedRuntime.make(createTestLayer());
   resolveCaller = makeCallerResolver({
     runtime,
@@ -63,8 +58,6 @@ describe("makeCallerResolver", () => {
   it("resolves a session cookie to the profile id, not the pairwise sub", async () => {
     const cookie = await mintCookieSession();
     const claims = await resolveCaller({ cookie });
-    // `osnSub` is pairwise and meaningless to the OSN graph; everything
-    // downstream keys on the profile.
     expect(claims?.profileId).toBe("usr_alice");
     expect(claims?.profileId).not.toBe(identity.osnSub);
     expect(claims?.email).toBe("alice@example.com");
@@ -92,8 +85,6 @@ describe("makeCallerResolver", () => {
   });
 
   it("lets a bearer token decide the request outright — no cookie fallback", async () => {
-    // A present-but-invalid Authorization header is a rejection, not an
-    // invitation to answer as whoever the cookie names.
     const cookie = await mintCookieSession();
     const expired = await signer.sign("usr_bob", { expiresIn: "-120s" });
 
@@ -101,7 +92,6 @@ describe("makeCallerResolver", () => {
     expect(await resolveCaller({ authorization: "Bearer garbage", cookie })).toBeNull();
     expect(await resolveCaller({ authorization: "Basic abc", cookie })).toBeNull();
 
-    // The cookie alone still works — the null above is the header's doing.
     expect((await resolveCaller({ cookie }))?.profileId).toBe("usr_alice");
   });
 
