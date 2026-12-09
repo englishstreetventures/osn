@@ -458,8 +458,44 @@ describe("EnquiriesView", () => {
     expect(await screen.findByText("Hello!")).toBeInTheDocument();
   });
 
-  // Reading a resource whose last load failed throws. The reply has already
-  // gone through by then, so a throw would report a sent message as unsent.
+  it("shows the thread loading while it is read again after a reply", async () => {
+    const EnquiriesView = await importComponent();
+    setCachedEnquiries("wed_1", [makeItem()]);
+    const sent = makeMessage({ id: "msg_new", senderProfileId: "p_me", body: "Still free?" });
+    let threadReads = 0;
+    let releaseReread: (res: Response) => void = () => {};
+    authFetch.mockImplementation((_url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        return Promise.resolve(new Response(JSON.stringify({ message: sent }), { status: 201 }));
+      }
+      threadReads += 1;
+      return threadReads === 1
+        ? Promise.resolve(
+            new Response(JSON.stringify({ error: "vendor_chat_unavailable" }), { status: 503 }),
+          )
+        : new Promise<Response>((resolve) => (releaseReread = resolve));
+    });
+
+    render(() => <EnquiriesView weddingId="wed_1" currency="AUD" canEdit={true} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Blue Roses/ }));
+    await screen.findByText(/Messaging is temporarily unavailable/);
+    expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument();
+    const draft = await screen.findByPlaceholderText(/write a reply/i);
+    fireEvent.input(draft, { target: { value: "Still free?" } });
+    fireEvent.click(screen.getByRole("button", { name: /^send$/i }));
+
+    // The re-read is out: the thread says it is loading, not the old failure.
+    await waitFor(() => expect(threadReads).toBe(2));
+    expect(await screen.findByText(/loading messages/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Messaging is temporarily unavailable/)).not.toBeInTheDocument();
+
+    releaseReread(new Response(JSON.stringify({ messages: [sent] }), { status: 200 }));
+    expect(await screen.findByText("Still free?")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText(/loading messages/i)).not.toBeInTheDocument());
+  });
+
+  // The reply has already gone through when the failed thread is read again,
+  // so a throw would report a sent message as unsent.
   it("takes a reply in a thread whose messages failed to load, and reads the thread again", async () => {
     const EnquiriesView = await importComponent();
     setCachedEnquiries("wed_1", [makeItem()]);

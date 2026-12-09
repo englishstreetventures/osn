@@ -4,8 +4,9 @@
 // goes through here, so the checklist, the budget and the gift list behave the
 // same. Frontend code: no Effect.
 import { toast, toasts } from "@shared/toast";
-import { batch, createEffect, createRoot, createSignal } from "solid-js";
+import { createEffect, createRoot, flush as flushWrites, runWithOwner } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { haptic } from "./touch-feedback";
 
 /**
@@ -55,7 +56,7 @@ interface Pending {
 
 const pending = new Map<string, Pending>();
 
-const [returning, setReturning] = createSignal<ReadonlySet<string>>(new Set());
+const [returning, setReturning] = createSharedSignal<ReadonlySet<string>>(new Set());
 
 /**
  * The row is waiting on its toast: hidden, and not yet deleted on the server.
@@ -116,10 +117,8 @@ function undo(entry: Pending): void {
   const active = document.activeElement;
   const lost = !active || active === document.body;
   const handBack = lost || !!toastElement(entry.toastId)?.contains(active);
-  batch(() => {
-    setReturning((keys) => new Set(keys).add(entry.row.key));
-    entry.row.restore();
-  });
+  setReturning((keys) => new Set(keys).add(entry.row.key));
+  entry.row.restore();
   // Before the toast's own dismiss runs: focus that leaves a toast resumes its
   // clock, and the dismiss that follows stops it again.
   if (handBack) crossOf(entry.row.key)?.focus();
@@ -174,11 +173,19 @@ export function deleteWithUndo(row: UndoableDelete, click?: MouseEvent): void {
   pending.set(row.key, entry);
   // The toast's life is its time in the queue: it leaves once its clock runs
   // out (or anything dismisses it) and its exit has run. Watched from a root
-  // of its own, so the view that raised it can unmount meanwhile.
-  createRoot((dispose) => {
-    entry.stop = dispose;
-    createEffect(() => {
-      if (!toasts().some((t) => t.id === entry.toastId)) settle(entry, false);
-    });
-  });
+  // of its own, owned by nothing, so the view that raised it can unmount
+  // meanwhile. The queue holds the new toast once its write is drawn, so that
+  // is done first: a ✕ is pressed in an event, never inside a computation.
+  flushWrites();
+  runWithOwner(null, () =>
+    createRoot((dispose) => {
+      entry.stop = dispose;
+      createEffect(
+        () => toasts().some((t) => t.id === entry.toastId),
+        (up) => {
+          if (!up) settle(entry, false);
+        },
+      );
+    }),
+  );
 }

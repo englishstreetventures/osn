@@ -12,8 +12,8 @@ import {
   lazy,
   Loading,
   omit,
-  on,
   onCleanup,
+  onSettled,
   Show,
   untrack,
 } from "solid-js";
@@ -292,7 +292,9 @@ function LockedRow(props: {
     armLeave: () => open() && preview(),
   });
 
-  createEffect(on(open, (isOpen) => props.onCardChange?.(isOpen)));
+  createEffect(open, (isOpen) => {
+    props.onCardChange?.(isOpen);
+  });
 
   const controls = () => (card ? [...card.querySelectorAll<HTMLElement>(CARD_CONTROLS)] : []);
 
@@ -491,9 +493,9 @@ export default function ModuleSidebar(props: {
   const [probed, setProbed] = createSignal(typeof ResizeObserver === "undefined");
   // Tells what lives outside the shell — a view's save bar, the toasts — that
   // the bar holds the foot of the screen (`--foot-h` in `global.css`).
-  createEffect(() => {
+  createEffect(narrow, (isNarrow) => {
     if (typeof document === "undefined") return;
-    document.documentElement.toggleAttribute("data-tab-bar", narrow());
+    document.documentElement.toggleAttribute("data-tab-bar", isNarrow);
   });
   onCleanup(() => {
     if (typeof document !== "undefined") document.documentElement.removeAttribute("data-tab-bar");
@@ -603,8 +605,10 @@ export default function ModuleSidebar(props: {
    * exactly the signal we want — and it reads the real container width rather
    * than duplicating the `@2xl` threshold in JS.
    */
-  const watchNarrowSurface = (el: HTMLElement) => {
-    if (typeof ResizeObserver === "undefined") return;
+  let narrowProbe: HTMLElement | undefined;
+  onSettled(() => {
+    const el = narrowProbe;
+    if (!el || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       const box = entry?.contentRect;
       if (!box) return;
@@ -614,8 +618,8 @@ export default function ModuleSidebar(props: {
       if (!shown) setSheetOpen(false);
     });
     observer.observe(el);
-    onCleanup(() => observer.disconnect());
-  };
+    return () => observer.disconnect();
+  });
 
   return (
     <>
@@ -795,7 +799,7 @@ export default function ModuleSidebar(props: {
           screen. The shell pads its own foot by the bar, so the last row of
           a view is never under it. */}
       <span
-        ref={watchNarrowSurface}
+        ref={narrowProbe}
         aria-hidden="true"
         class="pointer-events-none invisible absolute size-px @2xl/shell:hidden"
       />

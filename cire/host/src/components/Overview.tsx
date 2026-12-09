@@ -4,16 +4,7 @@ import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { useAuth } from "@shared/rp-auth/solid";
 import { Meter } from "@shared/ui/ui/meter";
 import { Stat } from "@shared/ui/ui/stat";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  Show,
-  untrack,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -269,16 +260,14 @@ export default function Overview(props: {
   // (`rereadTasks`). Never while the module is locked, where the read would be
   // refused and nothing shows it.
   createEffect(
-    on(
-      useTasksChanged(),
-      () => {
-        if (checklistLocked()) return;
-        rereadTasks(props.weddingId, loadTasks).catch((err: unknown) => {
-          if (isAuthExpired(err)) redirectToLogin();
-        });
-      },
-      { defer: true },
-    ),
+    useTasksChanged(),
+    () => {
+      if (checklistLocked()) return;
+      rereadTasks(props.weddingId, loadTasks).catch((err: unknown) => {
+        if (isAuthExpired(err)) redirectToLogin();
+      });
+    },
+    { defer: true },
   );
 
   const settings = settingsAccessor(props.weddingId);

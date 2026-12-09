@@ -41,7 +41,7 @@ vi.mock("../../src/components/UpgradeDialog", () => ({
 const { haptic } = vi.hoisted(() => ({ haptic: vi.fn() }));
 vi.mock("../../src/lib/touch-feedback", () => ({ haptic }));
 
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 
 import HostsPanel from "../../src/components/HostsPanel";
 import {
@@ -2286,7 +2286,12 @@ describe("HostsPanel — the open wedding's members-changed signal", () => {
         <HostsPanel weddingId="wed_a" callerRole="viewer" />
       </MembersChangedContext>
     ));
-    return () => setChanged((n) => n + 1);
+    // One socket message per call, each drawn before the next, as two
+    // messages arrive in two tasks.
+    return () => {
+      setChanged((n) => n + 1);
+      flush();
+    };
   }
 
   it("reads again on the next opening after a signal's read is refused", async () => {

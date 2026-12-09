@@ -37,7 +37,16 @@ import {
 } from "@shared/sortable";
 import { toast } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
-import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../../lib/api";
 import { haptic } from "../../lib/touch-feedback";
@@ -117,17 +126,24 @@ export default function FaqEditor(props: FaqEditorProps) {
   /** The order the server last acknowledged — what a failed save rolls back
    *  to. Taken from the first list the builder hands over. */
   let savedOrder: string[] | null = null;
-  createEffect(() => {
-    const list = props.entries;
-    if (savedOrder === null && list !== undefined) savedOrder = list.map((e) => e.id);
-  });
+  createEffect(
+    () => props.entries,
+    (list) => {
+      if (savedOrder === null && list !== undefined) savedOrder = list.map((e) => e.id);
+    },
+  );
   let orderTimer: ReturnType<typeof setTimeout> | undefined;
   let orderInFlight = false;
   /** A move landed while a save was in flight; save again when it returns. */
   let orderStale = false;
   const [orderPending, setOrderPending] = createSignal(false);
 
-  createEffect(() => props.onPendingChange(formDirty() || orderPending()));
+  createEffect(
+    () => formDirty() || orderPending(),
+    (pending) => {
+      props.onPendingChange(pending);
+    },
+  );
 
   const sendOrder = (orderedIds: string[]) =>
     authFetch(apiUrl(`${base()}/order`), {
@@ -216,18 +232,21 @@ export default function FaqEditor(props: FaqEditorProps) {
   // opens, and afterwards the control a keyboard user would reach for next.
   let root: HTMLDivElement | undefined;
 
-  /** Focus the first match under the editor. Runs after the render the caller's
-   *  state change caused, which Solid has already applied. */
-  const focusIn = (selector: string) => root?.querySelector<HTMLElement>(selector)?.focus();
+  /** Focus the first match under the editor, once the caller's state change
+   *  has drawn: writes show on a flush, run here so the control is there. */
+  const focusIn = (selector: string) => {
+    flush();
+    root?.querySelector<HTMLElement>(selector)?.focus();
+  };
 
   /** The row's Edit button, or "Add a question" when that row is gone or the
-   *  editor has no row to offer. */
+   *  editor has no row to offer, once the change has drawn. */
   const focusAfterRow = (id: string | null) => {
+    flush();
     const edit = id
       ? root?.querySelector<HTMLElement>(`[data-faq-edit="${CSS.escape(id)}"]`)
       : null;
-    if (edit) edit.focus();
-    else focusIn("[data-faq-add]");
+    (edit ?? root?.querySelector<HTMLElement>("[data-faq-add]"))?.focus();
   };
 
   // ── Add, edit, delete ──────────────────────────────────────────────────────
@@ -367,7 +386,7 @@ export default function FaqEditor(props: FaqEditorProps) {
         label="Question"
         placeholder="Is there parking at the venue?"
         value={question()}
-        maxlength={FAQ_CAPS.question}
+        maxLength={FAQ_CAPS.question}
         onInput={setQuestion}
       />
       <TextAreaField
@@ -375,7 +394,7 @@ export default function FaqEditor(props: FaqEditorProps) {
         rows={4}
         placeholder="Yes — the venue has free parking for about sixty cars."
         value={answer()}
-        maxlength={FAQ_CAPS.answer}
+        maxLength={FAQ_CAPS.answer}
         onInput={setAnswer}
       />
       <div class="flex flex-wrap items-center gap-3">

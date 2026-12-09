@@ -3,8 +3,9 @@
 // refetch, and so the Overview vendor-count widget + the Vendors view share ONE
 // fetch. Effect is deliberately NOT imported (frontend code). Timestamps are
 // ms-epoch numbers.
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One vendor row as the organiser API returns it (timestamps are ms-epoch numbers). */
@@ -36,7 +37,7 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [vendors, setVendors] = createSignal<VendorRow[] | null>(null);
+    const [vendors, setVendors] = createSharedSignal<VendorRow[] | null>(null);
     entry = { vendors, setVendors };
     cache.set(weddingId, entry);
   }

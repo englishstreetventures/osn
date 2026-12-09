@@ -2,7 +2,7 @@
 import { derivePalette, PALETTE_PRESETS, typographyVar } from "@cire/theme";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
 import "@testing-library/jest-dom/vitest";
-import { createSignal, ErrorBoundary } from "solid-js";
+import { createSignal, Errored, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -97,7 +97,12 @@ import {
 
 /** The Invite view the builder shows, as the module shell's route would set
  *  it. Every test starts on Template, the module's first view. */
-const [view, setView] = createSignal<InviteView>("template");
+const [view, setViewSignal] = createSignal<InviteView>("template");
+/** Moves the view as the route would, drawn at once as after an event. */
+const setView = (next: InviteView) => {
+  setViewSignal(next);
+  flush();
+};
 beforeEach(() => setView("template"));
 
 /** The props every render here shares: an owner's builder for one wedding, on
@@ -111,7 +116,7 @@ const WEDDING = {
   get view() {
     return view();
   },
-  onView: (next: InviteView) => setView(next),
+  onView: (next: InviteView) => setViewSignal(next),
 };
 
 function json(body: unknown, status = 200) {
@@ -1566,9 +1571,9 @@ describe("InviteBuilder UX guards", () => {
     authFetchMock.mockResolvedValueOnce(json({ error: "unauthorised" }, 401));
     // The read throws once it has sent the organiser away; nothing is drawn.
     render(() => (
-      <ErrorBoundary fallback={null}>
+      <Errored fallback={null}>
         <InviteBuilder {...WEDDING} />
-      </ErrorBoundary>
+      </Errored>
     ));
     await waitFor(() => expect(redirectSpy).toHaveBeenCalled());
     expect(inviteAccessor("wed_1")()).toBeNull();

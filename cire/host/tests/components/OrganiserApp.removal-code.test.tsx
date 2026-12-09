@@ -19,7 +19,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
     logout: async () => {},
     session: () => null,
   };
-  const AuthContext = createContext<typeof signedOut>();
+  const AuthContext = createContext<typeof signedOut | null>(null);
   return {
     AuthContext,
     AuthProvider: (props: { children: unknown }) => props.children,

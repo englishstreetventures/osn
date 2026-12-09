@@ -19,7 +19,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
+import { createMemo, createSignal, flush, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -293,6 +293,9 @@ export default function BudgetView(props: BudgetViewProps) {
    *  stays put. */
   const closePerHead = (itemId: string) => {
     setPerHeadOpen(null);
+    // Drawn now, so the panel and its focused control are gone when focus is
+    // read.
+    flush();
     if (document.activeElement !== document.body) return;
     root.querySelector<HTMLElement>(`[data-per-head-toggle="${CSS.escape(itemId)}"]`)?.focus();
   };
@@ -717,7 +720,6 @@ export default function BudgetView(props: BudgetViewProps) {
             {(category) => {
               const categoryItems = createMemo(
                 () => itemsByCategory().get(category.key) ?? NO_ITEMS,
-                NO_ITEMS,
                 { equals: sameRows },
               );
               const count = createMemo(() => categoryItems().length);
@@ -758,7 +760,7 @@ export default function BudgetView(props: BudgetViewProps) {
                               // it; `sameButOrder` keeps the old object when only the stored
                               // order changed, and the keyed `Show` rebuilds the row when
                               // anything else did, as an edit always has.
-                              const row = createMemo(() => itemById().get(id), undefined, {
+                              const row = createMemo(() => itemById().get(id), {
                                 equals: sameButOrder,
                               });
                               return (

@@ -10,7 +10,16 @@ import { Field, Fieldset } from "@shared/ui/ui/field";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import { createEffect, createSignal, For, on, onCleanup, onSettled, Show, untrack } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  flush,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -245,8 +254,11 @@ export default function HostsPanel(props: HostsPanelProps) {
       ? `${ROLE_COPY.helper.label} (needs Gold)`
       : ROLE_COPY[role].label;
   const isMe = (host: HostRow) => host.osnProfileId === activeProfileId();
-  const [hosts, setHosts] = createSignal<HostRow[]>([]);
-  const [loading, setLoading] = createSignal(true);
+  // A fresh read from an earlier opening (`hosts-store.ts`) draws the panel at
+  // once and sends nothing; the socket still prompts a read when seats change.
+  const opened = untrack(() => freshHostsPanel(props.weddingId));
+  const [hosts, setHosts] = createSignal<HostRow[]>(opened ? ownersFirst(opened.rows) : []);
+  const [loading, setLoading] = createSignal(!opened);
   const [error, setError] = createSignal<string | null>(null);
   const [handle, setHandle] = createSignal("");
   const [adding, setAdding] = createSignal(false);
@@ -279,14 +291,16 @@ export default function HostsPanel(props: HostsPanelProps) {
   const [pendingScope, setPendingScope] = createSignal<HostRow | null>(null);
   const shownScope = heldWhileClosing(pendingScope);
   // True row count from the API; compared against what we rendered.
-  const [total, setTotal] = createSignal(0);
+  const [total, setTotal] = createSignal(opened?.total ?? 0);
   const truncated = () => total() > hosts().length;
   const hasCohosts = () => hosts().some((h) => h.role !== "owner");
 
   // The people count against the plan's limit, as the API last reported it —
   // on the list and on every add, role change and removal. `null` from an API
   // that sends none, which leaves the panel as it was before limits.
-  const [peopleLimit, setPeopleLimit] = createSignal<PeopleLimit | null>(null);
+  const [peopleLimit, setPeopleLimit] = createSignal<PeopleLimit | null>(
+    opened?.peopleLimit ?? null,
+  );
   const keepPeopleLimit = (next: PeopleLimit | null) => {
     if (next) setPeopleLimit(next);
   };
@@ -314,8 +328,11 @@ export default function HostsPanel(props: HostsPanelProps) {
   let limitNotice: HTMLDivElement | undefined;
   const [limitJustReached, setLimitJustReached] = createSignal(false);
   const noticeIfFormGone = (hadForm: boolean) => {
+    // The add's answer is written: read the form as it now stands.
+    flush();
     if (!hadForm || showsAddForm()) return;
     setLimitJustReached(true);
+    flush();
     limitNotice?.focus();
   };
   // The tier the purchase dialog sells while it is open. Mounted afresh per
@@ -608,15 +625,6 @@ export default function HostsPanel(props: HostsPanelProps) {
     }
   }
 
-  // A fresh read from an earlier opening (`hosts-store.ts`) draws the panel at
-  // once and sends nothing; the socket still prompts a read when seats change.
-  const opened = untrack(() => freshHostsPanel(props.weddingId));
-  if (opened) {
-    setHosts(ownersFirst(opened.rows));
-    setTotal(opened.total);
-    keepPeopleLimit(opened.peopleLimit);
-    setLoading(false);
-  }
   onSettled(() => {
     if (!opened) void loadHosts(true);
   });
@@ -624,7 +632,13 @@ export default function HostsPanel(props: HostsPanelProps) {
   // The open wedding's socket says its seats may have changed, from someone
   // else's tab or this one's own write: read them again, once no write of this
   // panel's is out (`beginWrite`).
-  createEffect(on(useMembersChanged(), () => void loadHosts(false), { defer: true }));
+  createEffect(
+    useMembersChanged(),
+    () => {
+      void loadHosts(false);
+    },
+    { defer: true },
+  );
 
   function add(e: Event) {
     e.preventDefault();
@@ -1086,6 +1100,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                     autocomplete="off"
                     autocapitalize="none"
                     spellcheck="false"
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the input is the combobox: ARIA 1.2 puts the role on it
                     role="combobox"
                     aria-expanded={open() ? "true" : "false"}
                     aria-controls={LISTBOX_ID}
@@ -1113,6 +1128,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                       </Show>
                       <ul
                         id={LISTBOX_ID}
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
                         role="listbox"
                         aria-label={
                           browsingConnections() ? "Your OSN connections" : "Matching OSN profiles"
@@ -1123,6 +1139,7 @@ export default function HostsPanel(props: HostsPanelProps) {
                           {(s, i) => (
                             <li
                               id={optionId(i())}
+                              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
                               role="option"
                               aria-selected={activeIdx() === i() ? "true" : "false"}
                               // onMouseDown (not click) so the input's onBlur doesn't

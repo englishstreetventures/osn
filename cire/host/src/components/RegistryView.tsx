@@ -20,7 +20,16 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { createMemo, createSignal, createUniqueId, For, onSettled, Show, untrack } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { FIELD_BAR_CLASS } from "../lib/form-field";
@@ -906,6 +915,8 @@ export default function RegistryView(props: RegistryViewProps) {
   // also tells a screen-reader user what changed.
   let giftList: HTMLUListElement | undefined;
   const refocus = (gift: GiftLogEntry, control: "note" | "thanked") => {
+    // The write is drawn first, so the rebuilt row is there to focus.
+    flush();
     const key = `${gift.kind}:${gift.id}`;
     const buttons = giftList?.querySelectorAll<HTMLElement>(`[data-gift-control="${control}"]`);
     for (const el of buttons ?? []) {
@@ -1252,7 +1263,7 @@ export default function RegistryView(props: RegistryViewProps) {
                     // only the stored order changed, and the keyed `Show`
                     // rebuilds the row when anything else did, as an edit
                     // always has.
-                    const row = createMemo(() => itemById().get(id), undefined, {
+                    const row = createMemo(() => itemById().get(id), {
                       equals: sameRow,
                     });
                     return (
@@ -1756,7 +1767,7 @@ export default function RegistryView(props: RegistryViewProps) {
                         <Button
                           variant="link"
                           type="button"
-                          aria-pressed={gift.thankedAt != null}
+                          aria-pressed={gift.thankedAt != null ? "true" : "false"}
                           aria-label={`Mark thanked: ${giftFrom(gift)}`}
                           data-gift={`${gift.kind}:${gift.id}`}
                           data-gift-control="thanked"

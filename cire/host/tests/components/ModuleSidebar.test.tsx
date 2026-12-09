@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { buttonClass } from "@cire/ui/button";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ModuleSidebar from "../../src/components/ModuleSidebar";
@@ -704,6 +704,7 @@ describe("ModuleSidebar", () => {
       expect(lockedRow().getAttribute("aria-label")).toContain("locked");
 
       setTier("gold");
+      flush();
       const row = within(rail()).getByRole("button", { name: /Registry/ });
       expect(row.getAttribute("aria-label")).toBeNull();
       expect(row.getAttribute("title")).toBe("Your gift list and what has arrived");

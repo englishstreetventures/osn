@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1137,6 +1138,8 @@ describe("the popover from the keyboard", () => {
     const { dialog, listbox } = await openPopover("Book venue");
     await waitFor(() => expect(document.activeElement).toBe(dialog));
     fireEvent.keyDown(dialog, { key: "Tab" });
+    // Let go of Tab, as a hand does: Kobalte's Escape is Escape alone.
+    fireEvent.keyUp(listbox, { key: "Tab" });
     expect(document.activeElement).toBe(listbox);
 
     fireEvent.keyDown(listbox, key);
@@ -1256,6 +1259,7 @@ describe("people picked while a write is out", () => {
     // Nothing of the pick is left over the list: a read that finds Jo put on
     // by someone else shows Jo.
     setCachedTasks("wed_1", [row({ id: "a", title: "Book venue", assigneeHostIds: ["whost_jo"] })]);
+    flush();
     expect(ticked(listbox)).toEqual(["@jo"]);
   });
 

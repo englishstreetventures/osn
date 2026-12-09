@@ -23,22 +23,19 @@ import { Tooltip } from "@shared/ui/ui/tooltip";
 import type { JSX } from "@solidjs/web";
 import {
   type Accessor,
-  batch,
-  createComputed,
   createEffect,
   createMemo,
   createSignal,
   createUniqueId,
   For,
   mapArray,
-  on,
   onCleanup,
   onSettled,
   Show,
   untrack,
   createStore,
   reconcile,
-  unwrap,
+  snapshot,
 } from "solid-js";
 
 import { afterPaint } from "../lib/after-paint";
@@ -126,6 +123,15 @@ interface RsvpViewProps {
 const TABLE_MIN_REM = { editor: 45, viewer: 37 } as const;
 
 type RsvpViewEvent = RsvpEvent;
+
+/** One event's replies as the view draws them: every row, the rows the search
+ *  and filter leave, and whether any holds a change the host has not seen. */
+interface RsvpSection {
+  event: RsvpViewEvent;
+  rows: () => RsvpRow[];
+  visible: () => RsvpRow[];
+  hasNew: () => boolean;
+}
 
 /**
  * What the replies draw hollow from while they load (`SkeletonOutline`): an
@@ -471,7 +477,13 @@ export default function RsvpView(props: RsvpViewProps) {
   // Back/Forward. Written here on a click as well as reported up, so the view
   // also works where nothing writes an address.
   const [chosen, setChosen] = createSignal(untrack(() => props.event));
-  createEffect(on(() => props.event, setChosen, { defer: true }));
+  createEffect(
+    () => props.event,
+    (event) => {
+      setChosen(event);
+    },
+    { defer: true },
+  );
 
   // The open editor form (one at a time), plus its transient field state.
   const [edit, setEdit] = createSignal<EditTarget | null>(null);
@@ -484,11 +496,10 @@ export default function RsvpView(props: RsvpViewProps) {
   // Whether the editor's error line refuses the consent box: the box is named
   // by the line and marked wrong until the line next changes.
   const [consentRefused, setConsentRefused] = createSignal(false);
-  const setFormError = (text: string | null, consent = false) =>
-    batch(() => {
-      setFormErrorText(text);
-      setConsentRefused(consent);
-    });
+  const setFormError = (text: string | null, consent = false) => {
+    setFormErrorText(text);
+    setConsentRefused(consent);
+  };
   /** Replies this view has recorded, so a read that a save dropped is known. */
   let saves = 0;
 
@@ -548,10 +559,10 @@ export default function RsvpView(props: RsvpViewProps) {
       const read = peekCachedRsvps(props.weddingId);
       if (!loaded && !retried && !gone && saves !== savesBefore) return await load(true, forSave);
       if (!loaded || !read) return false;
-      batch(() => {
-        setState("events", reconcile(structuredClone(read.events), { key: "id" }));
-        if (!forSave) setReadsDone((n) => n + 1);
+      setState((s) => {
+        reconcile(structuredClone(read.events), "id")(s.events);
       });
+      if (!forSave) setReadsDone((n) => n + 1);
       return feed;
     } catch (err) {
       if (isAuthExpired(err)) {
@@ -559,7 +570,9 @@ export default function RsvpView(props: RsvpViewProps) {
         return false;
       }
       // Rows drawn from the cache stop being shown once a read is refused.
-      setState("events", []);
+      setState((s) => {
+        s.events = [];
+      });
       setError(refused ? ACCESS_LOST : "Could not load RSVPs. Is the API running?");
       return false;
     } finally {
@@ -573,9 +586,9 @@ export default function RsvpView(props: RsvpViewProps) {
   // organiser, and the next read starts clean. A visit that finds the RSVPs
   // fresh in the cache, as the table last read them, draws no badges: what
   // they held was marked seen then.
-  const [isNewRow, setIsNewRow] = createSignal<(guestId: string, eventId: string) => boolean>(
-    () => false,
-  );
+  const [newRows, setNewRows] = createSignal<{
+    isNew: (guestId: string, eventId: string) => boolean;
+  }>({ isNew: () => false });
 
   // The narrow layout, from the width the module panel has (or, drawn alone,
   // from the `compact` prop). One variant is drawn, never both.
@@ -616,7 +629,9 @@ export default function RsvpView(props: RsvpViewProps) {
       if (res.status === 403 || res.status === 404) {
         // This seat may no longer see the replies: they stop being shown.
         refuseRsvps(props.weddingId);
-        setState("events", []);
+        setState((s) => {
+          s.events = [];
+        });
         setError(ACCESS_LOST);
         return;
       }
@@ -633,7 +648,7 @@ export default function RsvpView(props: RsvpViewProps) {
     void first.finally(ready);
     void first.then(async (feed) => {
       if (!feed) return false;
-      setIsNewRow(() => newRowCheck(feed.rows));
+      setNewRows({ isNew: newRowCheck(feed.rows) });
       if (feed.markSeq === 0) return false;
       const saved = await markRsvpChangesSeen(authFetch, props.weddingId, feed.markSeq);
       // The Overview's card counts what this organiser has not seen: nothing,
@@ -686,7 +701,7 @@ export default function RsvpView(props: RsvpViewProps) {
         // Every row, whatever the filter: the mark says the event holds a
         // change the host has not seen, which a search does not undo.
         const hasNew = createMemo(() => {
-          const isNew = isNewRow();
+          const { isNew } = newRows();
           return rows().some((row) => isNew(row.guestId, event.id));
         });
         return { event, rows, visible, hasNew };
@@ -708,7 +723,7 @@ export default function RsvpView(props: RsvpViewProps) {
     rows: () => SAMPLE_REPLIES,
     visible: () => SAMPLE_REPLIES,
     hasNew: () => false,
-  } satisfies NonNullable<ReturnType<typeof selected>>;
+  } satisfies RsvpSection;
 
   const counts = createMemo(() => statusCounts(selected()?.rows() ?? []));
   const shownCount = () => selected()?.visible().length ?? 0;
@@ -726,23 +741,21 @@ export default function RsvpView(props: RsvpViewProps) {
   ) => {
     // One change: an editor open on another guest closes with the fields it
     // showed, never redrawn first with these, so the list sees one move.
-    batch(() => {
-      setFormError(null);
-      setFormStatus(existing?.status ?? "attending");
-      setFormDietary(existing?.dietary ?? "");
-      setFormPresets(existing?.dietaryPresets ?? []);
-      // Never ticked on opening: a box that opens ticked is no attestation,
-      // and a save that leaves the dietary answer alone needs none.
-      setFormConsent(false);
-      setEdit({
-        eventId,
-        guestId: guest.guestId,
-        guestName: `${guest.firstName} ${guest.lastName}`,
-        status: existing?.status ?? "attending",
-        dietary: existing?.dietary ?? "",
-        dietaryPresets: existing?.dietaryPresets ?? [],
-        plusOne: guest.plusOneOf !== null,
-      });
+    setFormError(null);
+    setFormStatus(existing?.status ?? "attending");
+    setFormDietary(existing?.dietary ?? "");
+    setFormPresets(existing?.dietaryPresets ?? []);
+    // Never ticked on opening: a box that opens ticked is no attestation,
+    // and a save that leaves the dietary answer alone needs none.
+    setFormConsent(false);
+    setEdit({
+      eventId,
+      guestId: guest.guestId,
+      guestName: `${guest.firstName} ${guest.lastName}`,
+      status: existing?.status ?? "attending",
+      dietary: existing?.dietary ?? "",
+      dietaryPresets: existing?.dietaryPresets ?? [],
+      plusOne: guest.plusOneOf !== null,
     });
   };
 
@@ -794,10 +807,8 @@ export default function RsvpView(props: RsvpViewProps) {
       selected()
         ?.visible()
         .findIndex((row) => row.guestId === target.guestId) ?? -1;
-    batch(() => {
-      setReturnTo(key);
-      closeEditor();
-    });
+    setReturnTo(key);
+    closeEditor();
     try {
       await settle?.();
       if (claim.signal.aborted || position < 0) return;
@@ -855,25 +866,32 @@ export default function RsvpView(props: RsvpViewProps) {
   // an RSVP the host can't see. Close it instead. A switch of event does not
   // close it: the form belongs to its own event, is not drawn while another
   // one shows, and comes back with what was typed when the host returns.
-  createEffect(() => {
-    const target = edit();
-    if (!target) return;
-    const rows = sections()
-      .find((section) => section.event.id === target.eventId)
-      ?.visible();
-    if (!rows?.some((row) => row.guestId === target.guestId)) closeEditor();
-  });
+  createEffect(
+    () => {
+      const target = edit();
+      if (!target) return false;
+      const rows = sections()
+        .find((section) => section.event.id === target.eventId)
+        ?.visible();
+      return !rows?.some((row) => row.guestId === target.guestId);
+    },
+    (hidden) => {
+      if (hidden) closeEditor();
+    },
+  );
 
   // The count a screen reader hears, held back until the typing stops. Read
   // live, a status region interrupts on every keystroke and says a number the
   // host is already halfway past; the printed line beside it stays immediate,
   // because a sighted host reading a stale number is the worse failure.
   const [announcement, setAnnouncement] = createSignal("");
-  createEffect(() => {
-    const message = filtering() ? showing() : "";
-    const timer = setTimeout(() => setAnnouncement(message), 450);
-    onCleanup(() => clearTimeout(timer));
-  });
+  createEffect(
+    () => (filtering() ? showing() : ""),
+    (message) => {
+      const timer = setTimeout(() => setAnnouncement(message), 450);
+      return () => clearTimeout(timer);
+    },
+  );
 
   /** The status line: how much of the event on screen the search and filter
    *  leave, naming the event, since that is all they act on. */
@@ -895,24 +913,22 @@ export default function RsvpView(props: RsvpViewProps) {
   // as the host types.
   let results: HTMLDivElement | undefined;
   createEffect(
-    on(
-      [query, filter, sort, () => selected()?.event.id],
-      () => {
-        // The replies drawn near the screen move the page through their list,
-        // which draws the rows where it lands and keeps the first one there
-        // as it measures them (another event's rows are new to it); their
-        // first row, not the table's top, comes to the foot of the stack,
-        // head row and all.
-        const box = replies?.box();
-        if (replies && box?.isConnected) {
-          const move = scrollDelta(box.getBoundingClientRect().top + box.clientTop, replies.foot());
-          if (move !== 0) replies.list.reveal(0);
-          return;
-        }
-        if (results?.isConnected) scrollToResults(results, chromeFoot(results));
-      },
-      { defer: true },
-    ),
+    () => [query(), filter(), sort(), selected()?.event.id],
+    () => {
+      // The replies drawn near the screen move the page through their list,
+      // which draws the rows where it lands and keeps the first one there
+      // as it measures them (another event's rows are new to it); their
+      // first row, not the table's top, comes to the foot of the stack,
+      // head row and all.
+      const box = replies?.box();
+      if (replies && box?.isConnected) {
+        const move = scrollDelta(box.getBoundingClientRect().top + box.clientTop, replies.foot());
+        if (move !== 0) replies.list.reveal(0);
+        return;
+      }
+      if (results?.isConnected) scrollToResults(results, chromeFoot(results));
+    },
+    { defer: true },
   );
 
   /** The sort a column head is showing, as `aria-sort` spells it. */
@@ -1043,12 +1059,14 @@ export default function RsvpView(props: RsvpViewProps) {
         const event = at >= 0 ? state.events[at] : undefined;
         const next = event && isSavedReply(body?.rsvp) ? applySavedReply(event, body.rsvp) : null;
         if (next) {
-          setState("events", at, reconcile(next, { key: "guestId" }));
+          setState((s) => {
+            reconcile(next, "guestId")(s.events[at]!);
+          });
           // The Overview's tallies and the next visit read the reply from here:
           // a copy of the one event it changed, never the store's own objects.
           const kept = peekCachedRsvps(props.weddingId);
           if (kept) {
-            const saved = structuredClone(unwrap(state.events[at]!));
+            const saved = structuredClone(snapshot(state.events[at]!));
             setCachedRsvpEvents(
               props.weddingId,
               kept.events.map((cachedEvent) => (cachedEvent.id === saved.id ? saved : cachedEvent)),
@@ -1159,7 +1177,7 @@ export default function RsvpView(props: RsvpViewProps) {
    * phone the marks stand for their words, which stay each choice's name and
    * tip, and the strip takes a row of its own under the search and the sort.
    */
-  const replyFilter = (section: () => NonNullable<ReturnType<typeof selected>>) => (
+  const replyFilter = (section: () => RsvpSection) => (
     <SegmentedTabs
       items={replyItems}
       value={filter()}
@@ -1172,7 +1190,7 @@ export default function RsvpView(props: RsvpViewProps) {
     />
   );
 
-  const searchBox = (section: () => NonNullable<ReturnType<typeof selected>>) => (
+  const searchBox = (section: () => RsvpSection) => (
     <Field
       label={`Search ${section().event.name} guests`}
       labelHidden
@@ -1268,7 +1286,7 @@ export default function RsvpView(props: RsvpViewProps) {
     </Show>
   );
 
-  const controls = (section: () => NonNullable<ReturnType<typeof selected>>) => (
+  const controls = (section: () => RsvpSection) => (
     <Show
       when={compact()}
       fallback={
@@ -1327,7 +1345,7 @@ export default function RsvpView(props: RsvpViewProps) {
    * piece stays whole; the line is cut short at its end, never wrapped.
    */
   const metaLine = (row: RsvpRow, eventId: string) => {
-    const isNew = () => isNewRow()(row.guestId, eventId);
+    const isNew = () => newRows().isNew(row.guestId, eventId);
     const provenance =
       row.consentSource === "organiser_attested"
         ? PROVENANCE.hostEntered
@@ -1499,6 +1517,7 @@ export default function RsvpView(props: RsvpViewProps) {
                 <Show when={filtering()}>
                   <p class="font-body text-text-muted text-ui-sm">{showing()}</p>
                 </Show>
+                {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
                 <p role="status" class="sr-only">
                   {announcement()}
                 </p>
@@ -1600,10 +1619,7 @@ export default function RsvpView(props: RsvpViewProps) {
    * guest across the stack's foot where it was; those four move the page
    * themselves, to the list's first row.
    */
-  function WindowedReplies(p: {
-    section: () => NonNullable<ReturnType<typeof selected>>;
-    layout: "table" | "blocks";
-  }) {
+  function WindowedReplies(p: { section: () => RsvpSection; layout: "table" | "blocks" }) {
     const table = p.layout === "table";
     // Read once: a panel that changes width without crossing the line keeps
     // these keys, and its rows are measured again where they are drawn.
@@ -1684,53 +1700,57 @@ export default function RsvpView(props: RsvpViewProps) {
     // The guest across the stack's foot, held where it was through any change
     // that is not one of the four that move the page themselves. Read before
     // the rows redraw, from the rows still where the reader saw them; put
-    // back after, once the rows have.
+    // back after, once the rows have. The guest is read in the effect's
+    // first half, before the DOM is written for the change; the second half
+    // runs after.
     let criteria = "";
     let hold: { key: string; top: number } | null = null;
-    createComputed(
-      on(items, (_now, before) => {
-        const now = `${query()}\n${filter()}\n${JSON.stringify(sort())}\n${p.section().event.id}`;
-        const moving = now !== criteria;
-        criteria = now;
-        // A change made while one is still to be put back (a read that drops
-        // a guest, then the editor on them closing) keeps the first place.
-        if (hold || moving || !before || !boxEl?.isConnected) return;
-        const line = foot();
-        if (boxEl.getBoundingClientRect().top >= line) return;
-        for (const child of boxEl.children) {
-          const key = child.getAttribute("data-row-key");
-          if (key === null || key.endsWith("/editor")) continue;
-          const { top, bottom } = child.getBoundingClientRect();
-          if (bottom > line + 0.5) {
-            hold = { key, top };
-            return;
-          }
+    const holdPlace = (before: readonly ReplyItem[] | undefined) => {
+      const now = `${query()}\n${filter()}\n${JSON.stringify(sort())}\n${p.section().event.id}`;
+      const moving = now !== criteria;
+      criteria = now;
+      // A change made while one is still to be put back (a read that drops
+      // a guest, then the editor on them closing) keeps the first place.
+      if (hold || moving || !before || !boxEl?.isConnected) return;
+      const line = foot();
+      if (boxEl.getBoundingClientRect().top >= line) return;
+      for (const child of boxEl.children) {
+        const key = child.getAttribute("data-row-key");
+        if (key === null || key.endsWith("/editor")) continue;
+        const { top, bottom } = child.getBoundingClientRect();
+        if (bottom > line + 0.5) {
+          hold = { key, top };
+          return;
         }
-      }),
-    );
+      }
+    };
     createEffect(
-      on(
-        items,
-        () => {
-          const held = hold;
-          hold = null;
-          if (!held || !boxEl) return;
-          const el = boxEl.querySelector(`[data-row-key="${CSS.escape(held.key)}"]`);
-          if (!el) return;
-          const moved = el.getBoundingClientRect().top - held.top;
-          if (Math.abs(moved) > 0.5) list.scrollBy(moved);
-        },
-        { defer: true },
-      ),
+      (before: readonly ReplyItem[] | undefined) => {
+        const now = items();
+        untrack(() => holdPlace(before));
+        return now;
+      },
+      () => {
+        const held = hold;
+        hold = null;
+        if (!held || !boxEl) return;
+        const el = boxEl.querySelector(`[data-row-key="${CSS.escape(held.key)}"]`);
+        if (!el) return;
+        const moved = el.getBoundingClientRect().top - held.top;
+        if (Math.abs(moved) > 0.5) list.scrollBy(moved);
+      },
     );
 
     // The table's row count for a screen reader: the head row, every guest,
     // and the editor's row while it is open. `Table` takes no attributes for
     // its `<table>`, so it is set on it here.
     if (table) {
-      createEffect(() => {
-        boxEl?.closest("table")?.setAttribute("aria-rowcount", String(items().length + 1));
-      });
+      createEffect(
+        () => String(items().length + 1),
+        (count) => {
+          boxEl?.closest("table")?.setAttribute("aria-rowcount", count);
+        },
+      );
       onCleanup(() => boxEl?.closest("table")?.removeAttribute("aria-rowcount"));
     }
 
@@ -1855,10 +1875,7 @@ export default function RsvpView(props: RsvpViewProps) {
    * leaves focus under it. `body` draws the rows; without it, every row is
    * drawn in flow, as the outline drawn while the replies load is.
    */
-  function renderTable(
-    section: () => NonNullable<ReturnType<typeof selected>>,
-    body?: () => JSX.Element,
-  ) {
+  function renderTable(section: () => RsvpSection, body?: () => JSX.Element) {
     return (
       <Table
         scroll="page"
@@ -1949,7 +1966,7 @@ export default function RsvpView(props: RsvpViewProps) {
    * drawn: this is the outline drawn while the replies load, and
    * `WindowedReplies` draws the loaded list.
    */
-  function renderBlocks(section: () => NonNullable<ReturnType<typeof selected>>) {
+  function renderBlocks(section: () => RsvpSection) {
     return (
       <ul aria-label={`Replies for ${section().event.name}`} class={BLOCK_FRAME}>
         <For each={section().visible()}>{(row) => guestBlock(section().event.id, row)}</For>

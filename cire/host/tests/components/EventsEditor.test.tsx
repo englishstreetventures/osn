@@ -72,9 +72,34 @@ function json(body: unknown, status = 200) {
 /** The change head each editor reads before it loads its rows. */
 const HEAD = "rev_head";
 
-/** What an unrouted request gets: the change head for `/changes/head`, else `{}`. */
+/** A preview that changes nothing, in the shape the API answers with. */
+const EMPTY_PREVIEW = {
+  changeId: "chg_fallback",
+  baseRevision: HEAD,
+  warnings: [],
+  plan: {
+    eventCreates: [],
+    eventUpdates: [],
+    eventRemoves: [],
+    familyCreates: [],
+    familyUpdates: [],
+    familyRemoves: [],
+    guestCreates: [],
+    guestUpdates: [],
+    guestRemoves: [],
+    eventLinkCreates: [],
+    eventLinkRemoves: [],
+    warnings: [],
+  },
+};
+
+/** What an unrouted request gets: the change head for `/changes/head`, an
+ *  empty preview for `/changes/preview`, else `{}`. */
 function fallback(url: unknown) {
-  return String(url).endsWith("/changes/head") ? json({ revision: HEAD }) : json({});
+  const u = String(url);
+  if (u.endsWith("/changes/head")) return json({ revision: HEAD });
+  if (u.endsWith("/changes/preview")) return json(EMPTY_PREVIEW);
+  return json({});
 }
 
 const EVENTS = [
@@ -542,15 +567,15 @@ describe("EventsEditor", () => {
             plan: {
               eventCreates: [],
               eventUpdates: [],
-              eventRemovals: [],
+              eventRemoves: [],
               familyCreates: [],
               familyUpdates: [],
-              familyRemovals: [],
+              familyRemoves: [],
               guestCreates: [],
               guestUpdates: [],
-              guestRemovals: [],
-              attendanceCreates: [],
-              attendanceRemovals: [],
+              guestRemoves: [],
+              eventLinkCreates: [],
+              eventLinkRemoves: [],
             },
           }),
         );

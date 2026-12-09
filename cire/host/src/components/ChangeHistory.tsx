@@ -185,7 +185,13 @@ export default function ChangeHistory(props: { weddingId: string }) {
   const [revertingId, setRevertingId] = createSignal<string | null>(null);
   const [loaded, setLoaded] = createSignal(false);
 
+  // Held plainly beside `loading`: a toggle read in the same task as the one
+  // that started the read sees it at once, where a signal shows it on the
+  // next flush.
+  let reading = false;
+
   async function loadList() {
+    reading = true;
     setLoading(true);
     setError(null);
     try {
@@ -201,13 +207,14 @@ export default function ChangeHistory(props: { weddingId: string }) {
       if (isAuthExpired(err)) return redirectToLogin();
       setError(err instanceof Error ? err.message : "Could not load change history.");
     } finally {
+      reading = false;
       setLoading(false);
     }
   }
 
   function onToggle(open: boolean) {
     // Lazy-load the first time the disclosure is opened.
-    if (open && !loaded() && !loading()) {
+    if (open && !loaded() && !reading) {
       void loadList();
     }
   }

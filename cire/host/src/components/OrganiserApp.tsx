@@ -9,11 +9,10 @@ import { toast, Toaster } from "@shared/toast";
 import { Notice } from "@shared/ui/ui/notice";
 import {
   createEffect,
-  createResource,
+  createMemo,
   createSignal,
   lazy,
   Loading as LoadingBoundary,
-  on,
   onCleanup,
   onSettled,
   type ParentProps,
@@ -146,8 +145,8 @@ const withKnownRole = (wedding: WeddingSummary): WeddingSummary => ({
 function RequireAuth(props: ParentProps) {
   const { session } = useAuth();
 
-  createEffect(() => {
-    if (session() === null) redirectToLogin();
+  createEffect(session, (now) => {
+    if (now === null) redirectToLogin();
   });
 
   return (
@@ -285,11 +284,11 @@ function WeddingCacheScope(props: ParentProps<{ weddingId: string; tier?: Tier }
   // A tier bought, refunded or lowered changes what the invite builder is
   // offered, which the cached invite says.
   createEffect(
-    on(
-      () => props.tier,
-      () => invalidateInvite(weddingId),
-      { defer: true },
-    ),
+    () => props.tier,
+    () => {
+      invalidateInvite(weddingId);
+    },
+    { defer: true },
   );
   return <>{props.children}</>;
 }
@@ -491,8 +490,11 @@ function Dashboard(props: {
     if (!res.ok) return null;
     const body = (await res.json()) as { weddings: WeddingSummary[] };
     if (stillWanted() && appliedSeq <= since) {
-      setWeddings(body.weddings.map(withKnownRole));
+      // Returned as written: the signal shows it on the next flush.
+      const list = body.weddings.map(withKnownRole);
+      setWeddings(list);
       setDeletedWeddings(deletedWeddingsOf(body));
+      return list;
     }
     return untrack(weddings) ?? [];
   }
@@ -606,11 +608,10 @@ function Dashboard(props: {
     const warm = () => void import("./CommandPalette");
     if (typeof requestIdleCallback === "function") {
       const id = requestIdleCallback(warm, { timeout: 4000 });
-      onCleanup(() => cancelIdleCallback(id));
-    } else {
-      const id = setTimeout(warm, 2000);
-      onCleanup(() => clearTimeout(id));
+      return () => cancelIdleCallback(id);
     }
+    const id = setTimeout(warm, 2000);
+    return () => clearTimeout(id);
   });
 
   // Write the hash with replaceState by default (tab switches) so they don't
@@ -663,7 +664,13 @@ function Dashboard(props: {
   // A module already loaded is served from its cache with no request, so a
   // tab in use can move between modules without the API being asked
   // anything. Every move is a moment to ask.
-  createEffect(on(route, recheckIfDue, { defer: true }));
+  createEffect(
+    route,
+    () => {
+      recheckIfDue();
+    },
+    { defer: true },
+  );
 
   function selectView(next: "weddings" | "security" | "remove-data") {
     if (next === "weddings") setRoute(LIST_ROUTE, "push");
@@ -733,27 +740,31 @@ function Dashboard(props: {
     setRoute({ ...r, rsvpEvent }, "replace");
   }
 
-  const [loaded] = createResource<WeddingsState>(async () => {
-    try {
-      const res = await authFetch(apiUrl("/api/organiser/weddings"));
-      if (res.status === 401) {
-        redirectToLogin();
-        return { kind: "ready", weddings: [] };
+  // Read outside any `<Loading>`: `undefined` until it answers.
+  const loaded = createMemo<WeddingsState | undefined>(
+    async () => {
+      try {
+        const res = await authFetch(apiUrl("/api/organiser/weddings"));
+        if (res.status === 401) {
+          redirectToLogin();
+          return { kind: "ready", weddings: [] };
+        }
+        if (!res.ok) return { kind: "error", message: `Could not load weddings (${res.status}).` };
+        const body = (await res.json()) as { weddings: WeddingSummary[] };
+        const loadedWeddings = body.weddings.map(withKnownRole);
+        setWeddings(loadedWeddings);
+        setDeletedWeddings(deletedWeddingsOf(body));
+        return { kind: "ready", weddings: loadedWeddings };
+      } catch (err) {
+        if (isAuthExpired(err)) {
+          redirectToLogin();
+          return { kind: "ready", weddings: [] };
+        }
+        return { kind: "error", message: "Could not load weddings. Is the API running?" };
       }
-      if (!res.ok) return { kind: "error", message: `Could not load weddings (${res.status}).` };
-      const body = (await res.json()) as { weddings: WeddingSummary[] };
-      const loadedWeddings = body.weddings.map(withKnownRole);
-      setWeddings(loadedWeddings);
-      setDeletedWeddings(deletedWeddingsOf(body));
-      return { kind: "ready", weddings: loadedWeddings };
-    } catch (err) {
-      if (isAuthExpired(err)) {
-        redirectToLogin();
-        return { kind: "ready", weddings: [] };
-      }
-      return { kind: "error", message: "Could not load weddings. Is the API running?" };
-    }
-  });
+    },
+    { loadingValue: undefined },
+  );
 
   const loadError = () => {
     const state = loaded();
@@ -849,17 +860,24 @@ function Dashboard(props: {
   // Graceful fallback: once the list is loaded, if the route names a wedding
   // that isn't in it, drop back to the list (replace — a dead link shouldn't
   // leave a Back-able entry).
-  createEffect(() => {
-    const r = route();
-    if (r.view !== "weddings" || r.weddingId === null) return;
-    const list = weddings();
-    if (!list) return; // still loading — don't judge yet
-    if (!list.some((w) => w.id === r.weddingId)) setRoute(LIST_ROUTE, "replace");
-  });
+  createEffect(
+    () => {
+      const r = route();
+      if (r.view !== "weddings" || r.weddingId === null) return false;
+      const list = weddings();
+      if (!list) return false; // still loading — don't judge yet
+      return !list.some((w) => w.id === r.weddingId);
+    },
+    (gone) => {
+      if (gone) setRoute(LIST_ROUTE, "replace");
+    },
+  );
 
   /** A Settings save renamed the selected wedding (or moved its slug) — patch
    *  the local list so the header, list, and invite-message copy stay current. */
   function handleWeddingUpdated(weddingId: string, patch: { displayName: string; slug: string }) {
+    // A new object for the renamed wedding, so every reader of the list sees it change.
+    // oxlint-disable-next-line oxc/no-map-spread
     setWeddings((prev) => (prev ?? []).map((w) => (w.id === weddingId ? { ...w, ...patch } : w)));
   }
 
@@ -981,20 +999,13 @@ function Dashboard(props: {
 
     let cancelled = false;
     let pollTimer: ReturnType<typeof setTimeout> | undefined;
-    onCleanup(() => {
-      cancelled = true;
-      // Clearing it, not just flagging it: the flag is only read after the
-      // await, so an uncleared timer holds the dashboard's last sleep open for
-      // up to its full backoff after teardown.
-      if (pollTimer !== undefined) clearTimeout(pollTimer);
-    });
 
     void (async () => {
       /* Sequential by design, and every `await` below is inside this loop on
          purpose: it is a poll with backoff, so running the attempts together
          would defeat both the backoff and the early exit the moment the
-         purchase settles. `cancelled` is assigned in the `onCleanup` closure
-         above, which the unmodified-loop-condition rule cannot follow. */
+         purchase settles. `cancelled` is assigned in the cleanup this
+         returns, which the unmodified-loop-condition rule cannot follow. */
       // oxlint-disable no-await-in-loop, no-unmodified-loop-condition
       for (let attempt = 0; attempt < POLL_ATTEMPTS && !cancelled; attempt += 1) {
         let state: Awaited<ReturnType<typeof fetchPurchase>> = null;
@@ -1081,6 +1092,13 @@ function Dashboard(props: {
         toast.info("Your payment is still being confirmed. This page will show it once it is.");
       }
     })();
+    return () => {
+      cancelled = true;
+      // Clearing it, not just flagging it: the flag is only read after the
+      // await, so an uncleared timer holds the dashboard's last sleep open for
+      // up to its full backoff after teardown.
+      if (pollTimer !== undefined) clearTimeout(pollTimer);
+    };
   });
 
   function handleCreated(wedding: WeddingSummary) {

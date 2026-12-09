@@ -8,7 +8,7 @@ import { useAuth } from "@shared/rp-auth/solid";
 import { Field } from "@shared/ui/ui/field";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
-import { createEffect, createSignal, Show, For, on, onSettled } from "solid-js";
+import { createEffect, createSignal, Show, For, onSettled } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { isChangeInProgress, isHeadMoved } from "../lib/change-revision";
@@ -215,7 +215,9 @@ export default function ImportPanel(props: {
   // The organiser's tick on the address attestation, for the preview on
   // screen; a new preview starts unticked.
   const [attested, setAttested] = createSignal(false);
-  createEffect(on(preview, () => setAttested(false)));
+  createEffect(preview, () => {
+    setAttested(false);
+  });
   const needsAttestation = () => (preview()?.emailAttestations ?? 0) > 0;
 
   async function handlePreview(e: Event) {

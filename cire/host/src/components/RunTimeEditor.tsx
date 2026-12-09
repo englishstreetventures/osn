@@ -2,12 +2,13 @@ import Button from "@cire/ui/button";
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import { Popover } from "@kobalte/core/popover";
 import { useAuth } from "@shared/rp-auth/solid";
+import { createExitHold } from "@shared/ui/ui/exit-hold";
 import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Select } from "@shared/ui/ui/select";
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { redirectToLogin } from "../lib/api";
 import { splitIso } from "../lib/event-datetime";
@@ -162,6 +163,8 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   let trigger: HTMLButtonElement | undefined;
 
   const [open, setOpen] = createSignal(false);
+  // The panel stays drawn while its droplet exit runs (`exit-hold.ts`).
+  const exit = createExitHold(open);
   const openedBy = createOpenedBy();
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
@@ -217,15 +220,13 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
   // The events can land after the popover opened on an empty list: the
   // defaults they decide follow them, unless the organiser has set their own.
   createEffect(
-    on(
-      () => props.events,
-      () => {
-        if (!open()) return;
-        if (!zoneTouched) setZone(defaultZone());
-        if (!dateTouched && !date()) setDate(defaultDate());
-      },
-      { defer: true },
-    ),
+    () => props.events,
+    () => {
+      if (!open()) return;
+      if (!zoneTouched) setZone(defaultZone());
+      if (!dateTouched && !date()) setDate(defaultDate());
+    },
+    { defer: true },
   );
 
   const pickEvent = (next: string) => {
@@ -315,6 +316,7 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
         }
         setOpen(next);
       }}
+      forceMount={exit.mounted()}
       placement="bottom-end"
       gutter={6}
       modal
@@ -344,6 +346,10 @@ export default function RunTimeEditor(props: RunTimeEditorProps) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content
+          ref={(el: HTMLElement) => {
+            exit.parts.clear();
+            exit.parts.add(el);
+          }}
           onOpenAutoFocus={focusPanelOnOpen}
           data-instant={openedBy.instant() ? "" : undefined}
           class="droplet-popover border-border bg-surface-raised z-50 flex w-80 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"

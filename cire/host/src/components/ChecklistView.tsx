@@ -18,16 +18,7 @@ import { Field } from "@shared/ui/ui/field";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { Select } from "@shared/ui/ui/select";
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  on,
-  onSettled,
-  Show,
-  untrack,
-} from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, untrack } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import { TIMEFRAME_BUCKETS, type TimeframeBucket } from "../lib/checklist-buckets";
@@ -194,8 +185,8 @@ export default function ChecklistView(props: ChecklistViewProps) {
   };
 
   const anyAssigned = createMemo(() => (tasks() ?? []).some((t) => t.assigneeHostIds.length > 0));
-  createEffect(() => {
-    if (anyAssigned()) void untrack(ensureSeats);
+  createEffect(anyAssigned, (assigned) => {
+    if (assigned) void ensureSeats();
   });
 
   /** Open a task's popover with the seats it offers. The first opening of a
@@ -286,22 +277,22 @@ export default function ChecklistView(props: ChecklistViewProps) {
   // undoes what the organiser just did, and the one after their write always
   // goes, whichever reached the tab first, the write's answer or its signal.
   createEffect(
-    on(useTasksChanged(), () => void refreshed(rereadTasks(props.weddingId, load)), {
-      defer: true,
-    }),
+    useTasksChanged(),
+    () => {
+      void refreshed(rereadTasks(props.weddingId, load));
+    },
+    { defer: true },
   );
   // Someone's seat changed. The holder stacks name seats, so a view that has
   // read them reads them again; one that never needed them asks for nothing.
   createEffect(
-    on(
-      useMembersChanged(),
-      () => {
-        if (!untrack(anyAssigned) && !seatsReadThisVisit) return;
-        invalidateHosts(props.weddingId);
-        void ensureSeats();
-      },
-      { defer: true },
-    ),
+    useMembersChanged(),
+    () => {
+      if (!anyAssigned() && !seatsReadThisVisit) return;
+      invalidateHosts(props.weddingId);
+      void ensureSeats();
+    },
+    { defer: true },
   );
 
   // Each bucket's tasks in order. A map of fresh arrays holding the SAME task
@@ -577,13 +568,9 @@ export default function ChecklistView(props: ChecklistViewProps) {
             and its live region, so it has to outlive every write to the tasks. */}
         <For each={TIMEFRAME_BUCKETS}>
           {(bucket) => {
-            const bucketTasks = createMemo(
-              () => tasksByBucket().get(bucket.key) ?? NO_TASKS,
-              NO_TASKS,
-              {
-                equals: sameRows,
-              },
-            );
+            const bucketTasks = createMemo(() => tasksByBucket().get(bucket.key) ?? NO_TASKS, {
+              equals: sameRows,
+            });
             const count = createMemo(() => bucketTasks().length);
             const ids = createMemo(() => bucketTasks().map((t) => t.id));
             const taskById = createMemo(() => new Map(bucketTasks().map((t) => [t.id, t])));
@@ -618,7 +605,7 @@ export default function ChecklistView(props: ChecklistViewProps) {
                             // edit always has. The holders and the time are read live
                             // (`live()`), so a change of who holds the task, or of when it
                             // runs, keeps the row — and its popover open, and its focus.
-                            const row = createMemo(() => taskById().get(id), undefined, {
+                            const row = createMemo(() => taskById().get(id), {
                               equals: (a, b) => sameButOrder(a, b, LIVE_FIELDS),
                             });
                             const live = () => taskById().get(id);
@@ -634,7 +621,6 @@ export default function ChecklistView(props: ChecklistViewProps) {
                                   const holding = createMemo(
                                     () =>
                                       holderWrites.shown(task.id, (live() ?? task).assigneeHostIds),
-                                    [],
                                     { equals: sameRows },
                                   );
                                   const holders = createMemo(() => holdersOf(holding()));

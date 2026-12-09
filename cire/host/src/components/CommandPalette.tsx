@@ -200,28 +200,38 @@ export default function CommandPalette(props: {
   // Every open starts from an empty query at the top of the list. A palette
   // that reopens holding the last search is a palette you have to clear before
   // you can use it.
-  createEffect(() => {
-    if (props.open) {
-      setQuery("");
-      setActive(0);
-    }
-  });
+  createEffect(
+    () => props.open,
+    (open) => {
+      if (open) {
+        setQuery("");
+        setActive(0);
+      }
+    },
+  );
 
   // Keep the highlight in range as the result set shrinks under the query.
   // Gated on `open` so a theme change or a refreshed wedding list doesn't run it
   // against a palette nobody is looking at.
-  createEffect(() => {
-    if (!props.open) return;
-    const count = results().length;
-    if (active() >= count) setActive(Math.max(0, count - 1));
-  });
+  createEffect(
+    () => {
+      if (!props.open) return null;
+      const count = results().length;
+      return active() >= count ? Math.max(0, count - 1) : null;
+    },
+    (inRange) => {
+      if (inRange !== null) setActive(inRange);
+    },
+  );
 
   // Follow the highlight with the scroll, so arrowing past the fold works.
-  createEffect(() => {
-    const index = active();
-    if (!props.open || !listRef) return;
-    listRef.querySelector(`#${OPTION_ID(index)}`)?.scrollIntoView({ block: "nearest" });
-  });
+  createEffect(
+    () => (props.open ? active() : null),
+    (index) => {
+      if (index === null || !listRef) return;
+      listRef.querySelector(`#${OPTION_ID(index)}`)?.scrollIntoView({ block: "nearest" });
+    },
+  );
 
   return (
     <Dialog
@@ -268,6 +278,7 @@ export default function CommandPalette(props: {
             <ul
               ref={listRef}
               id="cmdk-list"
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
               role="listbox"
               aria-label="Commands"
               class="flex max-h-[min(22rem,52vh)] min-h-0 flex-col overflow-y-auto p-1.5"
@@ -287,6 +298,7 @@ export default function CommandPalette(props: {
                     </Show>
                     <li
                       id={OPTION_ID(index())}
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role, jsx-a11y/no-noninteractive-element-to-interactive-role -- a `<select>` cannot draw these rows; this is the ARIA listbox pattern
                       role="option"
                       aria-selected={active() === index() ? "true" : "false"}
                       onPointerMove={() => setActive(index())}

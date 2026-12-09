@@ -479,9 +479,12 @@ describe("RunTimeEditor", () => {
 
   it("closes on Cancel and sends nothing", async () => {
     editor();
-    fireEvent.click(trigger());
+    // Held from before it opens: the open popover is modal, and hides the
+    // rest of the page, its trigger with it, from a role query.
+    const button = trigger();
+    fireEvent.click(button);
     fireEvent.input(await screen.findByLabelText("Time"), { target: { value: "12:00" } });
-    expect(trigger().getAttribute("aria-expanded")).toBe("true");
+    expect(button.getAttribute("aria-expanded")).toBe("true");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(trigger().getAttribute("aria-expanded")).toBe("false"));
     expect(authFetchMock).not.toHaveBeenCalled();

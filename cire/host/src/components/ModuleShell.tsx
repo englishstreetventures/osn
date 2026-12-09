@@ -2,13 +2,12 @@ import { createAutoSize } from "@cire/ui/lib/auto-size";
 import SegmentedTabs from "@cire/ui/segmented-tabs";
 import {
   type Component,
-  createComputed,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   lazy,
   Loading,
-  on,
   onCleanup,
   onSettled,
   Show,
@@ -416,8 +415,9 @@ export default function ModuleShell(props: ModuleShellProps) {
    * view, and a refused move (the builder's unsaved-changes prompt) is not
    * asked about twice.
    *
-   * The parent writes the route synchronously, so straight after the call the
-   * view is either the target or — refused — unchanged. Only a move that
+   * The parent writes the route at once, and it is drawn before the view is
+   * read, so the view is either the target or — refused — unchanged. A link is
+   * pressed in an event, never inside a computation. Only a move that
    * landed takes focus to the new view's heading; the link that was clicked
    * has just unmounted with the view it sat in. Focus moves without the
    * browser's own scroll, which would put the heading under the top bar; the
@@ -427,6 +427,7 @@ export default function ModuleShell(props: ModuleShellProps) {
   function openPlace(to: PlaceRoute) {
     if (to.module !== module()) props.onModule(to.module, to.sub);
     else if (to.sub !== active()) props.onSub(to.sub);
+    flush();
     if (module() === to.module && active() === to.sub && heading) {
       heading.focus({ preventScroll: true });
       const move = scrollDelta(heading.getBoundingClientRect().top, sentinel?.offsetHeight ?? 0);
@@ -511,13 +512,26 @@ export default function ModuleShell(props: ModuleShellProps) {
     return width !== null && width < ICON_TABS_BELOW_PX;
   };
 
-  const [endMount, setEndMount] = createSignal<HTMLElement>();
-  const [row2Mount, setRow2Mount] = createSignal<HTMLElement>();
+  const [endMount, setEndMount] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  });
+  const [row2Mount, setRow2Mount] = createSignal<HTMLElement | undefined>(undefined, {
+    ownedWrite: true,
+  });
 
   // A sub-tab or module change keeps the new panel at least a screen tall
   // until its view says its data is in, so the page cannot clamp while it
-  // loads. A view that holds nothing lets go on the next frame.
-  const [holding, setHolding] = createSignal(false);
+  // loads. A view that holds nothing lets go on the next frame. Each change
+  // of module or sub-tab sets it, in the same pass that renders the new view;
+  // a view lets go from wherever it is, its cleanup included.
+  const [holding, setHolding] = createSignal<boolean>(
+    (held) => {
+      module();
+      active();
+      return held !== undefined;
+    },
+    { ownedWrite: true },
+  );
   let holds = 0;
   function hold(): () => void {
     holds += 1;
@@ -536,7 +550,7 @@ export default function ModuleShell(props: ModuleShellProps) {
 
   // A view that draws its own way between views in the tabs' place (the
   // invite builder on a phone) hides them while it is mounted.
-  const [replacements, setReplacements] = createSignal(0);
+  const [replacements, setReplacements] = createSignal(0, { ownedWrite: true });
   function replaceTabs(): () => void {
     setReplacements((n) => n + 1);
     let released = false;
@@ -557,39 +571,33 @@ export default function ModuleShell(props: ModuleShellProps) {
   // On a change of view, the page moves once, at once, so the new panel's top
   // sits at the foot of the stuck chrome — but only when the chrome is stuck:
   // a host who has not scrolled sees nothing move. Whether it was stuck is read
-  // before the DOM changes (a computation runs ahead of the render), and the
-  // move after it, with the panel already held open.
+  // in the effect's compute, before the DOM changes, and the move in its apply,
+  // after it, with the panel already held open (`holding`).
   //
   // The first change of view also arms the arriving view's fade (`view-arrive`,
   // `global.css`): what the shell paints first never fades, and every view that
   // mounts after a change does.
-  let wasStuck = false;
-  const [swapped, setSwapped] = createSignal(false);
-  createComputed(
-    on(
-      [module, active],
-      () => {
-        wasStuck = isStuck();
-        setHolding(true);
-        setSwapped(true);
-      },
-      { defer: true },
-    ),
-  );
+  const swapped = createMemo<boolean>((was) => {
+    module();
+    active();
+    return was !== undefined;
+  });
   createEffect(
-    on(
-      [module, active],
-      () => {
-        if (wasStuck && frameEl) {
-          const move = frameEl.getBoundingClientRect().top - stackFoot();
-          if (move !== 0) window.scrollBy({ top: move, behavior: "instant" });
-        }
-        requestAnimationFrame(() => {
-          if (holds === 0) setHolding(false);
-        });
-      },
-      { defer: true },
-    ),
+    () => {
+      module();
+      active();
+      return isStuck();
+    },
+    (wasStuck) => {
+      if (wasStuck && frameEl) {
+        const move = frameEl.getBoundingClientRect().top - stackFoot();
+        if (move !== 0) window.scrollBy({ top: move, behavior: "instant" });
+      }
+      requestAnimationFrame(() => {
+        if (holds === 0) setHolding(false);
+      });
+    },
+    { defer: true },
   );
 
   /**

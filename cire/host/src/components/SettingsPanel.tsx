@@ -135,7 +135,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
   // Two read-only levels: the owner-only profile fields, and the RSVP-by date
   // an editor co-host may move as well. A viewer has neither, so the form
   // renders exactly as it always did for them.
-  const readonly = () => !props.canManage;
+  const readOnly = () => !props.canManage;
   const rsvpReadOnly = () => !props.canManage && !props.canEditRsvpDeadline;
   // The deadline is the last field to go read-only, so anyone who can still
   // edit it has something to save.
@@ -417,7 +417,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 label="Wedding date"
                 value={weddingDate() || null}
                 onChange={(v) => setWeddingDate(v ?? "")}
-                readonly={readOnly()}
+                readOnly={readOnly()}
                 disabled={saving()}
               />
               <Show when={!readOnly()}>
@@ -435,7 +435,7 @@ export default function SettingsPanel(props: SettingsPanelProps) {
                 label="RSVP by"
                 value={rsvpDeadline() || null}
                 onChange={changeRsvpDeadline}
-                readonly={rsvpReadOnly()}
+                readOnly={rsvpReadOnly()}
                 disabled={saving()}
               />
               <Show

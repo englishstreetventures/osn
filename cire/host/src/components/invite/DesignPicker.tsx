@@ -109,9 +109,10 @@ export default function DesignPicker(props: {
                     card that holds it beside its preview link. */}
                 <button
                   type="button"
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a card that shows its choice; a native radio cannot hold it
                   role="radio"
                   ref={(el) => radioRefs.set(design.id, el)}
-                  aria-checked={checked()}
+                  aria-checked={checked() ? "true" : "false"}
                   aria-disabled={isLocked() || props.saving ? "true" : undefined}
                   tabindex={activeDesignIdOrDefault() === design.id ? 0 : -1}
                   onClick={() => {

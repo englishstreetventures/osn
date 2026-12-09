@@ -24,7 +24,13 @@
 // "Effect is backend + DB only — never import it in cire/invites or cire/host").
 // Plain Solid primitives + a structural clone, matching events-/guests-store.
 import { normaliseGuestEmail, parseGuestEmail } from "@cire/guest-email";
-import { batch, createMemo, createSignal, createStore, produce, reconcile, unwrap } from "solid-js";
+import {
+  createMemo,
+  createSignal,
+  createStore,
+  reconcile,
+  snapshot as storeSnapshot,
+} from "solid-js";
 
 import { isDateOnly } from "./event-datetime";
 import {
@@ -1040,35 +1046,49 @@ interface GuestEventDraft {
   toWire: (scope?: "events" | "guests" | "both") => DesiredStateWire;
 }
 
-/** A deep structural clone via `unwrap` — snapshots the store for undo/baseline
- *  without leaking Solid proxies. */
+/** A deep structural clone of the store's plain value — snapshots it for
+ *  undo/baseline without leaking Solid proxies. */
 function snapshot(draft: DraftState): DraftState {
-  return structuredClone(unwrap(draft)) as DraftState;
+  return structuredClone(storeSnapshot(draft)) as DraftState;
 }
+
+/** Server rows a draft is built from as it is made (see {@link GuestEventDraft.load}). */
+export interface DraftSeed {
+  events: EventRow[];
+  guests: OrganiserGuestRow[];
+  households: OrganiserHouseholdRow[];
+  revision: string;
+}
+
+/** Serialise a draft to a stable string for cheap dirty comparison. */
+const fingerprint = (d: DraftState) => JSON.stringify(toDesiredState(d));
 
 /**
  * Create the guest+event draft controller. One instance per mounted editor; the
- * caller feeds it server rows via {@link GuestEventDraft.load}. All state is
- * local — no fetches here.
+ * caller feeds it server rows via {@link GuestEventDraft.load}, or as it makes
+ * it: a draft seeded from rows already held starts loaded, with nothing
+ * written while its editor is set up. All state is local — no fetches here.
  */
-export function createGuestEventDraft(): GuestEventDraft {
-  const [draft, setDraft] = createStore<DraftState>({ events: [], families: [] });
-  const [loaded, setLoaded] = createSignal(false);
-  const [baseRevision, setBaseRevision] = createSignal<string | null>(null);
-  const [eventDetails, setEventDetails] = createSignal(true);
-  const [baseline, setBaseline] = createSignal<string>("");
+export function createGuestEventDraft(seed?: DraftSeed | null): GuestEventDraft {
+  const first: DraftState = seed
+    ? buildDraft(seed.events, seed.guests, seed.households)
+    : { events: [], families: [] };
+  const [draft, setDraft] = createStore<DraftState>(structuredClone(first));
+  const [loaded, setLoaded] = createSignal(seed != null);
+  const [baseRevision, setBaseRevision] = createSignal<string | null>(seed?.revision ?? null);
+  const [eventDetails, setEventDetails] = createSignal(
+    seed ? readsEventDetails(seed.events) : true,
+  );
+  const [baseline, setBaseline] = createSignal<string>(seed ? fingerprint(first) : "");
   // The loaded state itself, kept alongside its fingerprint so "discard" can
   // restore it directly. The undo stack can NOT stand in for it: it is bounded,
   // so a long editing session (every keystroke is a checkpoint) evicts the
   // oldest snapshots and its first entry stops being the baseline.
-  const [baselineDraft, setBaselineDraft] = createSignal<DraftState>({ events: [], families: [] });
+  const [baselineDraft, setBaselineDraft] = createSignal<DraftState>(first);
   // Undo stack of pre-mutation snapshots (bounded — deep editing sessions don't
   // need unbounded history, and the whole draft is small).
   const [undoStack, setUndoStack] = createSignal<DraftState[]>([]);
   const UNDO_LIMIT = 100;
-
-  /** Serialise the draft to a stable string for cheap dirty comparison. */
-  const fingerprint = (d: DraftState) => JSON.stringify(toDesiredState(d));
 
   const dirty = createMemo(() => loaded() && fingerprint(draft) !== baseline());
   const fieldErrors = createMemo(() => (loaded() ? validateDraft(draft, baselineDraft()) : []));
@@ -1093,7 +1113,7 @@ export function createGuestEventDraft(): GuestEventDraft {
   ) {
     const built = buildDraft(events, guests, households);
     setEventDetails(readsEventDetails(events));
-    setDraft(reconcile(built, { key: "key" }));
+    setDraft(reconcile(built, "key"));
     setBaseline(fingerprint(built));
     setBaselineDraft(structuredClone(built));
     setUndoStack([]);
@@ -1111,8 +1131,8 @@ export function createGuestEventDraft(): GuestEventDraft {
     setEventDetails(readsEventDetails(events));
     // `replayDraft` copies what it takes from the live draft and from `fresh`,
     // so neither needs a copy of its own here.
-    const { draft: replayed, notes } = replayDraft(baselineDraft(), unwrap(draft), fresh);
-    setDraft(reconcile(replayed, { key: "key" }));
+    const { draft: replayed, notes } = replayDraft(baselineDraft(), storeSnapshot(draft), fresh);
+    setDraft(reconcile(replayed, "key"));
     setBaseline(fingerprint(fresh));
     setBaselineDraft(fresh);
     setUndoStack([]);
@@ -1126,7 +1146,7 @@ export function createGuestEventDraft(): GuestEventDraft {
     // `loaded` first: every memo reading the draft is gated on it, so nothing
     // recomputes against a half-cleared store.
     setLoaded(false);
-    setDraft(reconcile(empty, { key: "key" }));
+    setDraft(reconcile(empty, "key"));
     setBaseline("");
     setBaselineDraft(structuredClone(empty));
     setUndoStack([]);
@@ -1138,53 +1158,38 @@ export function createGuestEventDraft(): GuestEventDraft {
     return draft.events.findIndex((e) => e.key === key);
   }
 
-  /** Rewrite every event's `sortOrder` to its current array index — called after
-   *  an add/reorder so the plan writes a stable, gap-free schedule order. */
-  function renumberEvents() {
-    setDraft(
-      "events",
-      produce((events) => {
-        events.forEach((e, i) => {
-          e.sortOrder = i;
-        });
-      }),
-    );
-  }
-
   function addEvent(): string {
     checkpoint();
     const key = nextKey();
-    setDraft(
-      produce((d) => {
-        d.events.push({
-          key,
-          id: null,
-          name: "",
-          startAt: "",
-          endAt: "",
-          // Seeded with the organiser's OWN zone rather than blank. A wedding is
-          // overwhelmingly in the zone the person planning it is sitting in, and
-          // the alternative — an empty required field on every new event — made
-          // the zone something to be re-typed by hand each time (which is how a
-          // "+10:00 in November" Sydney event happens). Still fully editable in
-          // the drawer's dropdown.
-          timezone: browserTimeZone(),
-          description: "",
-          venueName: null,
-          address: null,
-          runOfShow: [],
-          gettingThere: null,
-          childrenPolicy: null,
-          plusOnePolicy: null,
-          guestPolicyNote: null,
-          dressCodeDescription: null,
-          dressCodePalette: [],
-          pinterestUrl: null,
-          mapsUrl: null,
-          sortOrder: d.events.length,
-        });
-      }),
-    );
+    setDraft((d) => {
+      d.events.push({
+        key,
+        id: null,
+        name: "",
+        startAt: "",
+        endAt: "",
+        // Seeded with the organiser's OWN zone rather than blank. A wedding is
+        // overwhelmingly in the zone the person planning it is sitting in, and
+        // the alternative — an empty required field on every new event — made
+        // the zone something to be re-typed by hand each time (which is how a
+        // "+10:00 in November" Sydney event happens). Still fully editable in
+        // the drawer's dropdown.
+        timezone: browserTimeZone(),
+        description: "",
+        venueName: null,
+        address: null,
+        runOfShow: [],
+        gettingThere: null,
+        childrenPolicy: null,
+        plusOnePolicy: null,
+        guestPolicyNote: null,
+        dressCodeDescription: null,
+        dressCodePalette: [],
+        pinterestUrl: null,
+        mapsUrl: null,
+        sortOrder: d.events.length,
+      });
+    });
     return key;
   }
 
@@ -1195,10 +1200,11 @@ export function createGuestEventDraft(): GuestEventDraft {
     const { runOfShow, ...rest } = patch;
     // A run of show is merged by item key, so an item that is only edited
     // keeps its identity: `<For>` keeps its row, and the input being typed in
-    // keeps the focus. One batch, so the draft's memos recompute once.
-    batch(() => {
-      setDraft("events", ei, rest);
-      if (runOfShow) setDraft("events", ei, "runOfShow", reconcile(runOfShow, { key: "key" }));
+    // keeps the focus. One write, so the draft's memos recompute once.
+    setDraft((d) => {
+      const event = d.events[ei]!;
+      Object.assign(event, rest);
+      if (runOfShow) reconcile(runOfShow, "key")(event.runOfShow);
     });
   }
 
@@ -1206,41 +1212,38 @@ export function createGuestEventDraft(): GuestEventDraft {
     const ei = eventIndex(key);
     if (ei === -1) return;
     checkpoint();
-    setDraft("events", (events) => events.filter((e) => e.key !== key));
     // A removed event's key may still be referenced by a guest's attendance;
     // strip those dangling keys so the serialiser doesn't resolve them to a name.
-    setDraft(
-      "families",
-      produce((families) => {
-        for (const fam of families) {
-          for (const g of fam.guests) {
-            g.eventKeys = g.eventKeys.filter((k) => k !== key);
-          }
+    // The rest renumber in the same write.
+    setDraft((d) => {
+      d.events.splice(ei, 1);
+      for (const fam of d.families) {
+        for (const g of fam.guests) {
+          if (g.eventKeys.includes(key)) g.eventKeys = g.eventKeys.filter((k) => k !== key);
         }
-      }),
-    );
-    renumberEvents();
+      }
+      d.events.forEach((e, i) => {
+        e.sortOrder = i;
+      });
+    });
   }
 
   function reorderEvents(from: number, to: number) {
     const count = draft.events.length;
     if (from === to || from < 0 || from >= count || to < 0 || to >= count) return;
     checkpoint();
-    // Splice AND renumber in one `produce`, not a move followed by a separate
+    // Splice AND renumber in one write, not a move followed by a separate
     // `renumberEvents()`. Solid memos are eager, so two store writes recompute
     // `dirty`/`errors`/`warnings` twice — and all three walk every household and
     // guest, so on a large wedding that doubling is most of the cost of a
     // reorder. No intermediate state is observable either way.
-    setDraft(
-      "events",
-      produce((events) => {
-        const [moved] = events.splice(from, 1);
-        events.splice(to, 0, moved!);
-        events.forEach((e, i) => {
-          e.sortOrder = i;
-        });
-      }),
-    );
+    setDraft((d) => {
+      const [moved] = d.events.splice(from, 1);
+      d.events.splice(to, 0, moved!);
+      d.events.forEach((e, i) => {
+        e.sortOrder = i;
+      });
+    });
   }
 
   function familyIndex(key: string) {
@@ -1257,11 +1260,9 @@ export function createGuestEventDraft(): GuestEventDraft {
   function addFamily(): string {
     checkpoint();
     const key = nextKey();
-    setDraft(
-      produce((d) => {
-        d.families.push({ key, id: null, publicId: null, familyName: "", guests: [] });
-      }),
-    );
+    setDraft((d) => {
+      d.families.push({ key, id: null, publicId: null, familyName: "", guests: [] });
+    });
     return key;
   }
 
@@ -1269,14 +1270,18 @@ export function createGuestEventDraft(): GuestEventDraft {
     const fi = familyIndex(key);
     if (fi === -1) return;
     checkpoint();
-    setDraft("families", fi, "familyName", name);
+    setDraft((d) => {
+      d.families[fi]!.familyName = name;
+    });
   }
 
   function removeFamily(key: string) {
     const fi = familyIndex(key);
     if (fi === -1) return;
     checkpoint();
-    setDraft("families", (fams) => fams.filter((f) => f.key !== key));
+    setDraft((d) => {
+      d.families.splice(fi, 1);
+    });
   }
 
   function addGuest(familyKey: string): string {
@@ -1284,24 +1289,19 @@ export function createGuestEventDraft(): GuestEventDraft {
     if (fi === -1) return "";
     checkpoint();
     const key = nextKey();
-    setDraft(
-      "families",
-      fi,
-      "guests",
-      produce((gs) => {
-        gs.push({
-          key,
-          id: null,
-          firstName: "",
-          lastName: "",
-          nickname: null,
-          email: "",
-          emailLoaded: "",
-          emailSource: null,
-          eventKeys: [],
-        });
-      }),
-    );
+    setDraft((d) => {
+      d.families[fi]!.guests.push({
+        key,
+        id: null,
+        firstName: "",
+        lastName: "",
+        nickname: null,
+        email: "",
+        emailLoaded: "",
+        emailSource: null,
+        eventKeys: [],
+      });
+    });
     return key;
   }
 
@@ -1312,23 +1312,31 @@ export function createGuestEventDraft(): GuestEventDraft {
     const loc = findGuest(guestKey);
     if (!loc) return;
     checkpoint();
-    setDraft("families", loc.fi, "guests", loc.gi, patch);
+    setDraft((d) => {
+      Object.assign(d.families[loc.fi]!.guests[loc.gi]!, patch);
+    });
   }
 
   function removeGuest(guestKey: string) {
     const loc = findGuest(guestKey);
     if (!loc) return;
     checkpoint();
-    setDraft("families", loc.fi, "guests", (gs) => gs.filter((g) => g.key !== guestKey));
+    setDraft((d) => {
+      d.families[loc.fi]!.guests.splice(loc.gi, 1);
+    });
   }
 
   function toggleAttendance(guestKey: string, eventKey: string) {
     const loc = findGuest(guestKey);
     if (!loc) return;
     checkpoint();
-    setDraft("families", loc.fi, "guests", loc.gi, "eventKeys", (keys) =>
-      keys.includes(eventKey) ? keys.filter((k) => k !== eventKey) : [...keys, eventKey],
-    );
+    setDraft((d) => {
+      const guest = d.families[loc.fi]!.guests[loc.gi]!;
+      const keys = guest.eventKeys;
+      guest.eventKeys = keys.includes(eventKey)
+        ? keys.filter((k) => k !== eventKey)
+        : [...keys, eventKey];
+    });
   }
 
   function undo() {
@@ -1336,7 +1344,7 @@ export function createGuestEventDraft(): GuestEventDraft {
     if (stack.length === 0) return;
     const prev = stack[stack.length - 1]!;
     setUndoStack(stack.slice(0, -1));
-    setDraft(reconcile(prev, { key: "key" }));
+    setDraft(reconcile(prev, "key"));
   }
 
   function discard() {
@@ -1345,7 +1353,7 @@ export function createGuestEventDraft(): GuestEventDraft {
     // capped at UNDO_LIMIT, and every keystroke checkpoints, so in any session
     // long enough to overflow it `stack[0]` is a mid-edit state — discarding to
     // it left edits behind and still reported the draft clean.
-    setDraft(reconcile(structuredClone(baselineDraft()), { key: "key" }));
+    setDraft(reconcile(structuredClone(baselineDraft()), "key"));
     setUndoStack([]);
   }
 

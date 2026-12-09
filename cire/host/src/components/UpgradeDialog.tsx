@@ -99,25 +99,28 @@ export default function UpgradeDialog(props: UpgradeDialogProps) {
   // Priced on open rather than on mount: every locked nav row renders one of
   // these, and pricing them all up front would spend a request per row on a
   // dialog nobody opened.
-  createEffect(() => {
-    if (!props.open || catalogue() !== null || attempted) return;
-    attempted = true;
-    setLoading(true);
-    setFailed(false);
-    void fetchCatalogue(authFetch, props.weddingId)
-      .then((found) => setCatalogue(props.weddingId, found))
-      .catch((err: unknown) => {
-        if (err instanceof UpgradeApiError && err.status === 401) {
-          redirectToLogin();
-          return;
-        }
-        // One attempt per open. Reopening the dialog is the retry, which is
-        // both what an organiser would do anyway and the only retry that
-        // cannot become a loop.
-        setFailed(true);
-      })
-      .finally(() => setLoading(false));
-  });
+  createEffect(
+    () => props.open && catalogue() === null,
+    (wanted) => {
+      if (!wanted || attempted) return;
+      attempted = true;
+      setLoading(true);
+      setFailed(false);
+      void fetchCatalogue(authFetch, props.weddingId)
+        .then((found) => setCatalogue(props.weddingId, found))
+        .catch((err: unknown) => {
+          if (err instanceof UpgradeApiError && err.status === 401) {
+            redirectToLogin();
+            return;
+          }
+          // One attempt per open. Reopening the dialog is the retry, which is
+          // both what an organiser would do anyway and the only retry that
+          // cannot become a loop.
+          setFailed(true);
+        })
+        .finally(() => setLoading(false));
+    },
+  );
 
   const dismiss = () => {
     haptic("dismiss");

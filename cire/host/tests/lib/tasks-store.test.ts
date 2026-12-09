@@ -1,4 +1,4 @@
-import { createEffect, createRoot } from "solid-js";
+import { createEffect, createRoot, flush } from "solid-js";
 import { describe, expect, it, beforeEach } from "vitest";
 
 import {
@@ -89,11 +89,15 @@ describe("tasks-store", () => {
   it("a tracking computation reading only openTaskCount re-runs once the cold load resolves", async () => {
     const seen: (number | null)[] = [];
     const dispose = createRoot((d) => {
-      createEffect(() => {
-        seen.push(openTaskCount("wed_1"));
-      });
+      createEffect(
+        () => openTaskCount("wed_1"),
+        (count) => {
+          seen.push(count);
+        },
+      );
       return d;
     });
+    flush();
     await ensureTasksLoaded("wed_1", async () => [
       row({ id: "a", status: "open" }),
       row({ id: "b", status: "done" }),
@@ -113,11 +117,15 @@ describe("tasks-store", () => {
   it("a tracking computation reading only taskCounts re-runs once the cold load resolves", async () => {
     const seen: ({ open: number; done: number; total: number } | null)[] = [];
     const dispose = createRoot((d) => {
-      createEffect(() => {
-        seen.push(taskCounts("wed_1"));
-      });
+      createEffect(
+        () => taskCounts("wed_1"),
+        (counts) => {
+          seen.push(counts);
+        },
+      );
       return d;
     });
+    flush();
     await ensureTasksLoaded("wed_1", async () => [
       row({ id: "a", status: "open" }),
       row({ id: "b", status: "done" }),
@@ -643,10 +651,17 @@ describe("tasks-store", () => {
     it("keeps the seat a task read names, for any view of the wedding, and hands back the rows", () => {
       const seen: (string | null)[] = [];
       const dispose = createRoot((d) => {
-        createEffect(() => seen.push(viewerHostIdOf("wed_1")));
+        createEffect(
+          () => viewerHostIdOf("wed_1"),
+          (seat) => {
+            seen.push(seat);
+          },
+        );
         return d;
       });
+      flush();
       const rows = readTaskList("wed_1", { tasks: [row({ id: "a" })], viewerHostId: "whost_me" });
+      flush();
       expect(rows.map((t) => t.id)).toEqual(["a"]);
       expect(seen).toEqual([null, "whost_me"]);
       dispose();

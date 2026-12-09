@@ -9,7 +9,7 @@ import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
 import { Textarea } from "@shared/ui/ui/textarea";
-import { batch, createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, flush, For, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -329,14 +329,14 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
    * question is closed only once there is nothing left to wait for.
    */
   function closeQuestion(): void {
-    batch(() => {
-      setConnecting(false);
-      setOffered(null);
-      setChosen("");
-    });
-    // An account connected meanwhile may be one whose row has no button at
-    // all — the couple's own, or another owner's — so the old ref can point at
+    setConnecting(false);
+    setOffered(null);
+    setChosen("");
+    // Drawn first: the panel's button comes back with the question gone. An
+    // account connected meanwhile may be one whose row has no button at all —
+    // the couple's own, or another owner's — so the old ref can point at
     // nothing in the page.
+    flush();
     if (connectButtonEl?.isConnected) connectButtonEl.focus();
     else statusEl?.focus();
   }
@@ -451,16 +451,14 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
    * everything else, and the couple's own edits survive to be saved again.
    */
   function seed(s: RegistrySettings, keep: ReadonlySet<keyof FormFields> = new Set()): void {
-    batch(() => {
-      if (!keep.has("published")) setPublished(s.published);
-      if (!keep.has("headline")) setHeadline(s.headline ?? "");
-      if (!keep.has("message")) setMessage(s.message ?? "");
-      if (!keep.has("shippingAddress")) setShippingAddress(s.shippingAddress ?? "");
-      if (!keep.has("shippingVisibleFrom")) setShippingVisibleFrom(s.shippingVisibleFrom ?? "");
-      if (!keep.has("cashGiftsEnabled")) setCashGifts(s.cashGiftsEnabled);
-      setBase(s);
-      setSeeded(true);
-    });
+    if (!keep.has("published")) setPublished(s.published);
+    if (!keep.has("headline")) setHeadline(s.headline ?? "");
+    if (!keep.has("message")) setMessage(s.message ?? "");
+    if (!keep.has("shippingAddress")) setShippingAddress(s.shippingAddress ?? "");
+    if (!keep.has("shippingVisibleFrom")) setShippingVisibleFrom(s.shippingVisibleFrom ?? "");
+    if (!keep.has("cashGiftsEnabled")) setCashGifts(s.cashGiftsEnabled);
+    setBase(s);
+    setSeeded(true);
   }
 
   /** What the form holds now, in the shape the server stores. */
@@ -499,10 +497,8 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
 
   /** A save: the server row is now the truth, so the form takes it too. */
   function patchSettings(next: RegistrySettings): void {
-    batch(() => {
-      patchCache(next);
-      seed(next);
-    });
+    patchCache(next);
+    seed(next);
   }
 
   onSettled(() => {
@@ -599,10 +595,8 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
         haptic("reject");
         const current = refusal.settings;
         const typed = new Set(changedFields());
-        batch(() => {
-          patchCache(current);
-          seed(current, typed);
-        });
+        patchCache(current);
+        seed(current, typed);
         toast.error(
           "Someone else saved these settings while you had them open, so yours weren’t saved. Their changes are showing now — check yours and save again.",
         );
@@ -694,12 +688,11 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
       }
       const accounts = reusableAccounts(await res.json().catch(() => null));
       if (accounts.length > 0 || connectsExisting()) {
-        batch(() => {
-          setChosen("");
-          setOffered(accounts);
-        });
+        setChosen("");
+        setOffered(accounts);
         // The button that was pressed is gone; the question takes its focus,
-        // and a screen reader reads it out.
+        // once drawn, and a screen reader reads it out.
+        flush();
         questionEl?.focus();
         asked = true;
       }
@@ -726,10 +719,8 @@ export default function RegistrySettingsView(props: RegistrySettingsViewProps) {
 
   /** Drop one offered account, after the API refused it. */
   function dropOffered(fromWeddingId: string): void {
-    batch(() => {
-      setOffered((list) => list?.filter((a) => a.fromWeddingId !== fromWeddingId) ?? null);
-      setChosen("");
-    });
+    setOffered((list) => list?.filter((a) => a.fromWeddingId !== fromWeddingId) ?? null);
+    setChosen("");
   }
 
   /** Give this wedding the account the owner connected on `fromWeddingId`. */

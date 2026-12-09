@@ -63,13 +63,14 @@ export function DeviceToggle(props: {
       variant="glass"
       size="sm"
       type="button"
-      aria-pressed={props.value === device}
+      aria-pressed={props.value === device ? "true" : "false"}
       onClick={() => props.onChange(device)}
     >
       {label}
     </Button>
   );
   return (
+    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set
     <span class="flex gap-1.5" role="group" aria-label="Preview device">
       {option("desktop", "Desktop")}
       {option("phone", "Phone")}
@@ -156,7 +157,7 @@ export function HeroSample(props: {
       >
         {(style) => (
           <div
-            aria-hidden
+            aria-hidden="true"
             class="absolute inset-0"
             style={{
               ...style(),
@@ -365,6 +366,7 @@ export function SectionSample(props: {
           >
             {(style) => (
               <div
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a drawn picture with a name; an `<img>` would need a file
                 role="img"
                 aria-label="Closing section artwork"
                 class="mx-auto block w-full shrink-0"

@@ -138,13 +138,17 @@ export default function ColorPicker(props: {
   // Re-seed when the parent value changes externally (theme load, "Use default",
   // a sibling reset). Compare hex so an internal commit that already matches
   // doesn't thrash the working colour while the popover is open.
-  createEffect(() => {
-    const incoming = toHex(resolveColor(props.value, props.fallback));
-    if (incoming !== toHex(color())) {
+  createEffect(
+    () => {
+      const incoming = toHex(resolveColor(props.value, props.fallback));
+      return incoming !== toHex(color()) ? incoming : null;
+    },
+    (incoming) => {
+      if (incoming === null) return;
       setColor(resolveColor(props.value, props.fallback).toFormat("hsb"));
       setHexText(incoming);
-    }
-  });
+    },
+  );
 
   /** Commit a visual pick (area / hue slider): sync hex text + emit hex upstream. */
   const commitColor = (next: Color) => {
@@ -279,7 +283,7 @@ export default function ColorPicker(props: {
                   value={hexText()}
                   onInput={(e) => onHexInput(e.currentTarget)}
                   onBlur={onHexBlur}
-                  aria-invalid={discarded() ? true : undefined}
+                  aria-invalid={discarded() ? "true" : undefined}
                   aria-describedby={discarded() ? hexNoteId : undefined}
                   autocomplete="off"
                   autocorrect="off"
@@ -289,6 +293,7 @@ export default function ColorPicker(props: {
                 />
                 <Show when={discarded()}>
                   {(kept) => (
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result
                     <span id={hexNoteId} role="status" class="font-body text-text-muted text-ui-xs">
                       Needs 6 digits — kept {kept()}
                     </span>

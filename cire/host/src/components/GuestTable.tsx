@@ -1,4 +1,5 @@
 import Button from "@cire/ui/button";
+import { createSelected } from "@cire/ui/lib/selected";
 import Skeleton from "@cire/ui/skeleton";
 import SkeletonOutline from "@cire/ui/skeleton-outline";
 import { tokeniseQuery, tokensPrefixName } from "@shared/db-utils/search";
@@ -20,10 +21,8 @@ import { Switch } from "@shared/ui/ui/switch";
 import { Table, Td, Th } from "@shared/ui/ui/table";
 import type { JSX } from "@solidjs/web";
 import {
-  createComputed,
   createEffect,
-  on,
-  createSelector,
+  createProjection,
   createSignal,
   createUniqueId,
   onCleanup,
@@ -32,8 +31,6 @@ import {
   For,
   createMemo,
   untrack,
-  createStore,
-  reconcile,
 } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
@@ -407,8 +404,9 @@ export default function GuestTable(props: GuestTableProps) {
   // the DOM inside it. Rebuilding would remount every row on any change to the
   // cached rows — a plus-one switch the organiser just pressed would leave the
   // page, and focus with it.
-  const [families, setFamilies] = createStore<FamilyGroup[]>([]);
-  createComputed(() => setFamilies(reconcile(groupIntoFamilies(guests()), { key: "key" })));
+  const families = createProjection<FamilyGroup[]>(() => groupIntoFamilies(guests()), [], {
+    key: "key",
+  });
 
   // Whether the API serving this list knows about plus-ones (see
   // `supportsPlusOnes`), and so whether the column shows at all.
@@ -427,7 +425,7 @@ export default function GuestTable(props: GuestTableProps) {
   // Which controls show the write as theirs. A selector, so a write re-renders
   // only the switches it covers rather than every row in the roster; the lock
   // itself is the check in `exclusively` and `requestPermission`.
-  const isBusy = createSelector(plusOneBusy);
+  const isBusy = createSelected(plusOneBusy);
   const [pendingRemoval, setPendingRemoval] = createSignal<PendingRemoval | null>(null);
   // What the dialog renders while it fades out: its body names people.
   const shownRemoval = heldWhileClosing(pendingRemoval);
@@ -849,8 +847,8 @@ export default function GuestTable(props: GuestTableProps) {
   // Hold the module panel open until the list is in, so a sub-tab change made
   // deep in another list does not clamp the page meanwhile.
   const ready = holdUntilReady();
-  createEffect(() => {
-    if (!loading()) ready();
+  createEffect(loading, (isLoading) => {
+    if (!isLoading) ready();
   });
 
   // A search redraws the list once the debounce settles. If the host had
@@ -861,17 +859,15 @@ export default function GuestTable(props: GuestTableProps) {
   let results: HTMLDivElement | undefined;
   let scrollList: ((delta: number) => void) | undefined;
   createEffect(
-    on(
-      search,
-      () => {
-        if (!results?.isConnected) return;
-        const move = scrollDelta(results.getBoundingClientRect().top, chromeFoot(results));
-        if (move === 0) return;
-        if (scrollList) scrollList(move);
-        else window.scrollBy({ top: move, behavior: "instant" });
-      },
-      { defer: true },
-    ),
+    search,
+    () => {
+      if (!results?.isConnected) return;
+      const move = scrollDelta(results.getBoundingClientRect().top, chromeFoot(results));
+      if (move === 0) return;
+      if (scrollList) scrollList(move);
+      else window.scrollBy({ top: move, behavior: "instant" });
+    },
+    { defer: true },
   );
 
   // The narrow layout's Deactivate asks in a dialog: a menu closes as soon as
@@ -1109,19 +1105,20 @@ export default function GuestTable(props: GuestTableProps) {
     const id = menuFamilyId();
     return id === null ? undefined : families.find((f) => f.familyId === id);
   };
-  const isMenuFor = createSelector(() => (menuOpen() ? menuFamilyId() : null));
+  const isMenuFor = createSelected(() => (menuOpen() ? menuFamilyId() : null));
   let householdMenu: DropdownMenuHandleValue | undefined;
   const actionsButton = (familyId: string) =>
     document.querySelector<HTMLElement>(`[data-actions-for="${CSS.escape(familyId)}"]`);
   createEffect(
-    on([visibleFamilies, menuOpen], () => {
+    () => [visibleFamilies(), menuOpen()],
+    () => {
       const id = menuFamilyId();
       if (!menuOpen() || id === null) return;
       // After the list has redrawn for this change.
       queueMicrotask(() => {
         if (menuFamilyId() === id && !actionsButton(id)) householdMenu?.close();
       });
-    }),
+    },
   );
 
   /** Open the menu for `family` — once the last one has finished leaving, so
@@ -1149,7 +1146,7 @@ export default function GuestTable(props: GuestTableProps) {
         class="shrink-0"
         aria-label={`Actions for ${family.familyName}`}
         aria-haspopup="menu"
-        aria-expanded={isMenuFor(family.familyId)}
+        aria-expanded={isMenuFor(family.familyId) ? "true" : "false"}
         data-actions-for={family.familyId}
         onClick={() => open(true)}
         onKeyDown={(e: KeyboardEvent) => {
@@ -1673,7 +1670,7 @@ export default function GuestTable(props: GuestTableProps) {
         label={labelHidden ? `${fullName(member)} may bring a plus-one` : "+1"}
         labelHidden={labelHidden}
         aria-label={labelHidden ? undefined : `${fullName(member)} may bring a plus-one`}
-        readonly={!canEdit()}
+        readOnly={!canEdit()}
         busy={isBusy(`guest:${member.guestId}`) || isBusy(busyKey(householdScope))}
         onChange={(allowed) =>
           requestPermission({ kind: "guest", guestId: member.guestId }, allowed)

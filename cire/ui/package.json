@@ -25,6 +25,7 @@
     "./lib/auto-size": "./src/lib/auto-size.ts",
     "./lib/glass": "./src/lib/glass.ts",
     "./lib/haptics": "./src/lib/haptics.ts",
+    "./lib/selected": "./src/lib/selected.ts",
     "./lib/theme": "./src/lib/theme.ts",
     "./lib/theme-boot": "./src/lib/theme-boot.ts",
     "./loading": "./src/loading.tsx",

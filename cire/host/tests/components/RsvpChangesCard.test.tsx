@@ -21,17 +21,17 @@ vi.mock("../../src/lib/api", async () => {
 });
 
 import RsvpChangesCard from "../../src/components/RsvpChangesCard";
-import { createRsvpChangesResource } from "../../src/lib/rsvp-changes";
+import { createRsvpChanges } from "../../src/lib/rsvp-changes";
 import { authFetchMock, resetOrganiserMocks } from "../test-support/mocks";
 
-/** The card as the Overview mounts it: fed by the resource the page starts. */
+/** The card as the Overview mounts it: fed by a read the page starts. */
 function Harness(props: { onNavigate: (module: "guests", sub: string) => void }) {
-  const [changes, { mutate }] = createRsvpChangesResource(authFetchMock, () => "wed_a");
+  const [changes, setChanges] = createRsvpChanges(authFetchMock, () => "wed_a");
   return (
     <RsvpChangesCard
       weddingId="wed_a"
       changes={changes}
-      setChanges={mutate}
+      setChanges={setChanges}
       onNavigate={props.onNavigate}
     />
   );

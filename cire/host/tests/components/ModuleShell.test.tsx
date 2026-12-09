@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import type { JSX } from "@solidjs/web";
 import { cleanup, fireEvent, render, screen, within } from "@tools/solid-testing";
-import { batch, createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { isModule, isSubOf, type Module } from "../../src/lib/dashboard-route";
@@ -118,7 +118,11 @@ let builderMounts = 0;
 // as the real one does once the builder's read is in: a builder chunk already
 // loaded mounts in the same render, so the builder mounting is no gate.
 let builderReplacesTabs = false;
-const [pillMounted, setPillMounted] = createSignal(false);
+const [pillMounted, setPillShown] = createSignal(false);
+const setPillMounted = (mounted: boolean) => {
+  setPillShown(mounted);
+  flush();
+};
 vi.mock("../../src/components/InviteBuilder", async () => {
   const { useViewBar } = await import("../../src/components/ViewBar");
   return {
@@ -135,13 +139,13 @@ vi.mock("../../src/components/InviteBuilder", async () => {
         // Two replacements, the first released twice: only the second, held
         // until the builder goes, keeps the strip hidden.
         const bar = useViewBar();
-        createEffect(() => {
-          if (!pillMounted()) return;
+        createEffect(pillMounted, (mounted) => {
+          if (!mounted) return;
           const first = bar?.replaceTabs();
           const second = bar?.replaceTabs();
           first?.();
           first?.();
-          onCleanup(() => second?.());
+          return () => second?.();
         });
       }
       return (
@@ -346,21 +350,19 @@ function renderShell(opts: {
     if (opts.refuseModule) return;
     // Mirror OrganiserApp: a module switch lands on the sub asked for when the
     // module has it, else on the module default, in one write of the route.
-    // Batched, so the shell never renders the new module with the old sub.
-    batch(() => {
-      setModule(m);
-      setSub(
-        next !== undefined && isSubOf(m, next)
-          ? next
-          : m === "guests" || m === "registry"
-            ? "list"
-            : m === "invite"
-              ? "template"
-              : m === "settings"
-                ? "wedding"
-                : "index",
-      );
-    });
+    // Both land in one flush, so the shell never renders the new module with the old sub.
+    setModule(m);
+    setSub(
+      next !== undefined && isSubOf(m, next)
+        ? next
+        : m === "guests" || m === "registry"
+          ? "list"
+          : m === "invite"
+            ? "template"
+            : m === "settings"
+              ? "wedding"
+              : "index",
+    );
   });
   const onSub = vi.fn((s: string) => setSub(s));
   const utils = render(() => (
@@ -386,7 +388,20 @@ function renderShell(opts: {
       onRsvpEvent={opts.onRsvpEvent}
     />
   ));
-  return { ...utils, onModule, onSub, setModule, setSub };
+  // A test's own move of the route is drawn at once, as a click's would be.
+  return {
+    ...utils,
+    onModule,
+    onSub,
+    setModule: (m: Module) => {
+      setModule(m);
+      flush();
+    },
+    setSub: (s: string) => {
+      setSub(s);
+      flush();
+    },
+  };
 }
 
 describe("ModuleShell", () => {
@@ -1028,6 +1043,7 @@ describe("ModuleShell", () => {
       ));
       expect(screen.queryByTestId("budget")).toBeNull();
       setTier("gold");
+      flush();
       expect(screen.getByTestId("budget")).toBeTruthy();
     });
   });

@@ -29,6 +29,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   onCleanup,
   onSettled,
@@ -73,7 +74,7 @@ import {
 } from "../lib/guest-event-draft";
 import { guestListChanged } from "../lib/guest-list-changed";
 import { invalidateGuests } from "../lib/guests-store";
-import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../lib/save-bar";
+import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { scheduleChanged } from "../lib/schedule-changed";
 import { describeTimeZone, timeZoneGroups, zoneOffset } from "../lib/timezones";
 import { haptic } from "../lib/touch-feedback";
@@ -135,7 +136,12 @@ const UNNAMED_EVENT = "Untitled event";
  */
 export default function EventsEditor(props: { weddingId: string }) {
   const { authFetch } = useAuth();
-  const store = createGuestEventDraft();
+  const store = createGuestEventDraft(
+    untrack(() => {
+      const rows = cachedRows();
+      return rows && { ...rows, guests: [], households: [] };
+    }),
+  );
   /** The box that holds the rows. The unsaved-changes bar writes its height
    *  here, so a control focused behind the bar scrolls clear of it. */
   let rowsBox!: HTMLDivElement;
@@ -261,8 +267,8 @@ export default function EventsEditor(props: { weddingId: string }) {
   // until the events land, and edits made meanwhile go back on top of the new
   // events as "Reload and keep my edits" puts them; an open drawer stays on its
   // event, which the new events give a new key.
-  const cached = untrack(cachedRows);
-  if (cached) store.load(cached.events, [], [], cached.revision);
+  // The draft was seeded from them as it was made.
+  const cached = untrack(store.loaded);
   let gone = false;
   onCleanup(() => {
     gone = true;
@@ -292,6 +298,8 @@ export default function EventsEditor(props: { weddingId: string }) {
         setReplayNotes(store.rebase(rows.events, [], [], rows.revision));
         if (openKey !== null) {
           // A saved event takes a new key; one added in this draft keeps its own.
+          // The rebased events are read once they show.
+          flush();
           const now = store.draft.events.find((e) =>
             openId ? e.id === openId : e.key === openKey,
           );
@@ -315,10 +323,10 @@ export default function EventsEditor(props: { weddingId: string }) {
   }
 
   onSettled(() => {
+    // Same two-layer guard as the guests editor + invite builder: SPA navigation
+    // asks before switching away, the browser asks on close/reload.
+    const unregister = registerUnsavedGuard(() => store.dirty());
     void (async () => {
-      // Same two-layer guard as the guests editor + invite builder: SPA navigation
-      // asks before switching away, the browser asks on close/reload.
-      onCleanup(registerUnsavedGuard(() => store.dirty()));
       if (cached) {
         afterPaint(() => void checkHead());
         return;
@@ -330,6 +338,7 @@ export default function EventsEditor(props: { weddingId: string }) {
         setLoadError("Could not load the schedule. Is the API running?");
       }
     })();
+    return unregister;
   });
 
   // The second layer the comment above promises, and it is not decoration here:
@@ -338,11 +347,11 @@ export default function EventsEditor(props: { weddingId: string }) {
   // editor's guard exists to prevent. Registered ONLY while dirty — a
   // permanently-attached listener makes the page bfcache-ineligible in
   // Firefox/Safari even with a clean draft.
-  createEffect(() => {
-    if (!store.dirty()) return;
+  createEffect(store.dirty, (dirty) => {
+    if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
-    onCleanup(() => window.removeEventListener("beforeunload", onBeforeUnload));
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   });
 
   /** Field errors indexed by the offending event's draft key, for the drawer:
@@ -664,89 +673,95 @@ export default function EventsEditor(props: { weddingId: string }) {
 
       {/* Sticky unsaved-changes bar (§8) — only while dirty. */}
       <Show when={store.loaded() && store.dirty()}>
-        {/* Portalled for the same containment reason as the preview modal above —
-            a `fixed` bar inside a `container-type` box pins to that box, not the
-            viewport, so it would ride inside the panel instead of the window. */}
-        <Portal>
-          <div
-            ref={(bar) => trackSaveBarHeight(bar, rowsBox)}
-            class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
-          >
-            <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
-              <span class="font-body text-text-muted text-ui-sm">
-                <Show when={hasErrors()} fallback="You have unsaved changes.">
-                  <span class="text-error">
-                    Fix {store.errors().length} {store.errors().length === 1 ? "error" : "errors"}{" "}
-                    before saving.
+        {(_shown) => {
+          const saveBar = saveBarHeight(() => rowsBox);
+          // Portalled for the same containment reason as the preview modal
+          // above — a `fixed` bar inside a `container-type` box pins to that
+          // box, not the viewport, so it would ride inside the panel instead
+          // of the window.
+          return (
+            <Portal>
+              <div
+                ref={saveBar}
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+              >
+                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                  <span class="font-body text-text-muted text-ui-sm">
+                    <Show when={hasErrors()} fallback="You have unsaved changes.">
+                      <span class="text-error">
+                        Fix {store.errors().length}{" "}
+                        {store.errors().length === 1 ? "error" : "errors"} before saving.
+                      </span>
+                    </Show>
                   </span>
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      onClick={() => {
+                        store.undo();
+                        reorder.clearAnnouncement();
+                      }}
+                      disabled={!store.canUndo() || busy()}
+                    >
+                      Undo
+                    </Button>
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      onClick={() => {
+                        store.discard();
+                        reorder.clearAnnouncement();
+                        setEditingKey(null);
+                        setReplayNotes([]);
+                      }}
+                      disabled={busy()}
+                    >
+                      Discard changes
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleSave()}
+                      disabled={busy() || hasErrors()}
+                    >
+                      {busy() ? "Working…" : "Save changes"}
+                    </Button>
+                  </div>
+                </div>
+                <Show when={store.warnings().length > 0 && !hasErrors()}>
+                  <div class="page-frame pb-3">
+                    <Notice tone="warn" size="inline">
+                      {store.warnings().join(" ")}
+                    </Notice>
+                  </div>
                 </Show>
-              </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  onClick={() => {
-                    store.undo();
-                    reorder.clearAnnouncement();
-                  }}
-                  disabled={!store.canUndo() || busy()}
-                >
-                  Undo
-                </Button>
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    store.discard();
-                    reorder.clearAnnouncement();
-                    setEditingKey(null);
-                    setReplayNotes([]);
-                  }}
-                  disabled={busy()}
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void handleSave()}
-                  disabled={busy() || hasErrors()}
-                >
-                  {busy() ? "Working…" : "Save changes"}
-                </Button>
-              </div>
-            </div>
-            <Show when={store.warnings().length > 0 && !hasErrors()}>
-              <div class="page-frame pb-3">
-                <Notice tone="warn" size="inline">
-                  {store.warnings().join(" ")}
-                </Notice>
-              </div>
-            </Show>
-            {/* The bar's own error, boxed as the guest editor's is, rather than
+                {/* The bar's own error, boxed as the guest editor's is, rather than
                 a full-bleed strip that reads as part of the chrome. Announced:
                 a refused apply closes the preview, and focus returning to Save
                 says nothing about why. */}
-            <Show when={saveError()}>
-              <div class="page-frame pb-3">
-                <Notice tone="danger" alert>
-                  <p>{saveError()}</p>
-                  <Show when={stale()}>
-                    <Button
-                      class="mt-3"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void handleKeepEdits()}
-                      disabled={busy()}
-                    >
-                      Reload and keep my edits
-                    </Button>
-                  </Show>
-                </Notice>
+                <Show when={saveError()}>
+                  <div class="page-frame pb-3">
+                    <Notice tone="danger" alert>
+                      <p>{saveError()}</p>
+                      <Show when={stale()}>
+                        <Button
+                          class="mt-3"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleKeepEdits()}
+                          disabled={busy()}
+                        >
+                          Reload and keep my edits
+                        </Button>
+                      </Show>
+                    </Notice>
+                  </div>
+                </Show>
               </div>
-            </Show>
-          </div>
-        </Portal>
+            </Portal>
+          );
+        }}
       </Show>
     </div>
   );

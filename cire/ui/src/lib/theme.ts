@@ -166,7 +166,15 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
 
   const [preference, setPreferenceSignal] = createSignal<ThemePreference>(readThemePreference());
   const [system, setSystem] = createSignal<Theme>(systemTheme());
-  const [hapticsOn, setHapticsSignal] = createSignal<boolean>(readHapticsPreference());
+  // Held plainly as well as in the signal: the switch that turns haptics on
+  // fires one at once to show it, and a signal shows a write only after the
+  // next flush.
+  let hapticsNow = readHapticsPreference();
+  const [hapticsOn, setHapticsSignal] = createSignal<boolean>(hapticsNow);
+  const hapticsEnabled = () => {
+    hapticsOn();
+    return hapticsNow;
+  };
 
   function theme(): Theme {
     const chosen = preference();
@@ -178,7 +186,7 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
     readHapticsPreference,
     themePreference: preference,
     theme,
-    hapticsEnabled: hapticsOn,
+    hapticsEnabled,
     setThemePreference(next, options) {
       try {
         if (next === "system") localStorage.removeItem(keys.themeKey);
@@ -197,6 +205,7 @@ export function createPreferences(keys: PreferenceKeys): Preferences {
       else update();
     },
     setHapticsEnabled(next) {
+      hapticsNow = next;
       setHapticsSignal(next);
       try {
         localStorage.setItem(keys.hapticsKey, next ? "on" : "off");

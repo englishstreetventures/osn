@@ -1,24 +1,69 @@
-import { createSignal } from "solid-js";
+import { type Accessor, createEffect, createSignal, untrack } from "solid-js";
 
 /**
- * A checklist row's popover opens with the focus on its panel, not on the
- * first thing inside it. Left to itself Kobalte focuses the first field or the
- * list, and Chromium draws the focus ring on that even after a mouse click,
- * so the organiser sees a ring on a field they never touched. The panel is
- * the `role="dialog"` element, `tabindex="-1"` with no outline of its own: a
+ * A row's popover opens with the focus on its panel, not on the first thing
+ * inside it. Left to itself Kobalte focuses the first field or the list, and
+ * Chromium draws the focus ring on that even after a mouse click, so the
+ * organiser sees a ring on a field they never touched. The panel is the
+ * `role="dialog"` element, `tabindex="-1"` with no outline of its own: a
  * screen reader hears the popover's name, and Tab or an arrow moves into it.
  *
  * Without scrolling: Kobalte mounts the panel at the page's top left and puts
  * it beside its trigger a frame later, and a scrolling focus would carry the
  * page up to that corner.
  *
- * Pass it as `Popover.Content`'s `onOpenAutoFocus`.
+ * Pass it as a modal `Popover.Content`'s `onOpenAutoFocus`: Kobalte fires that
+ * for a modal popover alone (`createPanelFocus` is the one that is not).
  */
 export function focusPanelOnOpen(event: Event): void {
   const panel = event.currentTarget;
   if (!(panel instanceof HTMLElement)) return;
   event.preventDefault();
   panel.focus({ preventScroll: true });
+}
+
+/**
+ * `focusPanelOnOpen` for a popover that is not modal, for which Kobalte moves
+ * the focus neither in as it opens nor back to its trigger as it closes. The
+ * panel takes the focus a frame after it opens, once Kobalte has put it beside
+ * its trigger, without scrolling. A close from inside the panel (Escape, Tab)
+ * gives the focus back to the trigger; one the organiser made outside it (a
+ * press, or the focus moving elsewhere) leaves the focus where it went.
+ *
+ * Call `panel` from `Popover.Content`'s ref, pass `trigger` as
+ * `Popover.Trigger`'s ref, and `onInteractOutside` as the content's.
+ */
+export function createPanelFocus(open: Accessor<boolean>) {
+  let panel: HTMLElement | undefined;
+  let trigger: HTMLElement | undefined;
+  let outside = false;
+  let frame = 0;
+  createEffect(
+    open,
+    (isOpen) => {
+      cancelAnimationFrame(frame);
+      if (isOpen) {
+        outside = false;
+        frame = requestAnimationFrame(() => {
+          if (untrack(open) && panel?.isConnected) panel.focus({ preventScroll: true });
+        });
+      } else if (!outside) {
+        trigger?.focus({ preventScroll: true });
+      }
+    },
+    { defer: true },
+  );
+  return {
+    panel: (el: HTMLElement) => {
+      panel = el;
+    },
+    trigger: (el: HTMLElement) => {
+      trigger = el;
+    },
+    onInteractOutside: () => {
+      outside = true;
+    },
+  };
 }
 
 /**

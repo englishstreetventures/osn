@@ -1,5 +1,5 @@
 import { cleanup, screen, within } from "@tools/solid-testing";
-import { createResource } from "solid-js";
+import { createMemo } from "solid-js";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 
@@ -17,9 +17,9 @@ import "../../src/styles/global.css";
  *   view in from below 1 to 1 and never back down, while the view bar stays the
  *   thing painted at its own centre and the view's head row stays at or below
  *   the bar's foot;
- * - a module change to a view with no `Suspense` (Guests to Budget) fades the
+ * - a module change to a view with no `Loading` (Guests to Budget) fades the
  *   new view in the same way;
- * - a view taking over from its `Suspense` fallback fades in too;
+ * - a view taking over from its `Loading` fallback fades in too;
  * - the run sheet, whose own root swaps its loading row for the day, shows the
  *   day at once: only the view the change mounted fades;
  * - under reduced motion the new view's first frame is already at 1;
@@ -87,7 +87,7 @@ vi.mock("@cire/invite-designs", () => ({
   DEFAULT_DESIGN_ID: "classic",
 }));
 // The Seating view suspends on a read made as it mounts, held until a test
-// lets it land, so the module's `Suspense` fallback is on screen first. The
+// lets it land, so the module's `Loading` fallback is on screen first. The
 // hold is the view's read rather than its chunk: `ModuleShell`'s `lazy()`
 // keeps the chunk for the page's life, so a second run of the test in the same
 // page would find it loaded and see no fallback, while a read is made afresh
@@ -96,7 +96,7 @@ vi.mock("@cire/invite-designs", () => ({
 // view: the fade belongs to the shell, not to what the view draws.
 vi.mock("../../src/components/SeatingView", () => ({
   default: () => {
-    const [landed] = createResource(seatingGate.next);
+    const landed = createMemo(() => seatingGate.next());
     const view = document.createElement("div");
     view.dataset.testid = "seating-view";
     view.textContent = "Seating";
@@ -389,7 +389,7 @@ describe("a view arriving in the module panel", () => {
     );
   });
 
-  it("fades the new view in on a module change to a view with no Suspense", async () => {
+  it("fades the new view in on a module change to a view with no Loading", async () => {
     await page.viewport(1280, 800);
     const shell = render({ module: "guests", sub: "list" });
     await loaded("list");
@@ -409,7 +409,7 @@ describe("a view arriving in the module panel", () => {
     expectPass("module: never falls back on the way", rising(seen));
   });
 
-  it("fades a view in as it takes over from its Suspense fallback", async () => {
+  it("fades a view in as it takes over from its Loading fallback", async () => {
     await page.viewport(1280, 800);
     const shell = render({ module: "guests", sub: "list" });
     await loaded("list");

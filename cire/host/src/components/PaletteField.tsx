@@ -15,7 +15,7 @@ import {
 import Button from "@cire/ui/button";
 import { GLASS_WORD } from "@cire/ui/lib/glass";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, For, Index, Show } from "solid-js";
+import { createMemo, For, Show } from "solid-js";
 
 import ColorPicker from "./ColorPicker";
 
@@ -102,7 +102,7 @@ export default function PaletteField(props: {
   // fresh results from it, so without a comparator every frame would notify
   // even when the numbers are byte-identical — which is the common case, since
   // dragging one seed leaves the other pairs' ratios untouched.
-  const warnings = createMemo(() => paletteContrastWarnings(tokens()), undefined, {
+  const warnings = createMemo(() => paletteContrastWarnings(tokens()), {
     equals: (a, b) =>
       a.length === b.length && a.every((w, i) => w.id === b[i]!.id && w.ratio === b[i]!.ratio),
   });
@@ -117,6 +117,7 @@ export default function PaletteField(props: {
     <div class="flex flex-col gap-5">
       <div class="flex flex-col gap-2">
         <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">Scheme</span>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set */}
         <div class="flex flex-wrap gap-2" role="group" aria-label="Colour scheme">
           <For each={PALETTE_PRESET_KEYS}>
             {(key) => {
@@ -126,7 +127,7 @@ export default function PaletteField(props: {
                 <Button
                   variant="glass"
                   type="button"
-                  aria-pressed={selected()}
+                  aria-pressed={selected() ? "true" : "false"}
                   aria-label={PRESET_LABELS[key]}
                   onClick={() => choosePreset(key)}
                   class="flex items-center"
@@ -264,6 +265,7 @@ export default function PaletteField(props: {
           this reports what was changed rather than asking the organiser to fix
           it themselves. */}
       <Show when={adjusted().length > 0}>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
         <div role="status">
           <Notice size="sm" tone="accent">
             Adjusted to stay readable:{" "}
@@ -289,21 +291,22 @@ export default function PaletteField(props: {
           on a contrast boundary. Mounted once, it announces on change and the
           flip costs only its children. The notice inside is a warning, not an
           error: nothing is blocked. */}
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
       <div role="status">
         <Show when={warnings().length > 0}>
           <Notice size="sm" tone="warn">
             <div class="flex flex-col gap-1">
               <span>Some colours are hard to read</span>
-              {/* `Index`, not `For`. `For` reconciles by item REFERENCE, and
+              {/* An unkeyed `For` (`keyed={false}`). A keyed one reconciles by item REFERENCE, and
               `paletteContrastWarnings` allocates fresh objects from a token map
               whose identity changes every pointermove frame of a colour drag —
               so no row would ever match and all of them would be torn down and
               rebuilt per frame, for text that is usually byte-identical. The
               list is a fixed set of positions drawn from a four-entry table
               while the CONTENTS move continuously, which is exactly what
-              `Index` is for: rows survive and only the ratio text is patched. */}
+              an unkeyed `For` is for: rows survive and only the ratio text is patched. */}
               <ul class="flex flex-col gap-0.5">
-                <Index each={warnings()}>
+                <For each={warnings()} keyed={false}>
                   {(warning) => (
                     <li>
                       {warning().message}{" "}
@@ -319,7 +322,7 @@ export default function PaletteField(props: {
                       </span>
                     </li>
                   )}
-                </Index>
+                </For>
               </ul>
               <span>
                 Guests can still read the rest of the invite — try moving your card colour closer to

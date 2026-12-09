@@ -1,4 +1,5 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
+import { createSelected } from "@cire/ui/lib/selected";
 import Skeleton from "@cire/ui/skeleton";
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
@@ -14,14 +15,13 @@ import { Table, Td, Th } from "@shared/ui/ui/table";
 import { Portal } from "@solidjs/web";
 import {
   type Accessor,
-  createComputed,
   createEffect,
   createMemo,
-  createSelector,
   createSignal,
   createUniqueId,
   For,
   onCleanup,
+  onFlush,
   onSettled,
   Show,
   untrack,
@@ -68,7 +68,7 @@ import {
   type OrganiserHouseholdRow,
 } from "../lib/households-store";
 import { capacityMessage, type ImportErrorBody } from "../lib/import-errors";
-import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../lib/save-bar";
+import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../lib/save-bar";
 import { haptic } from "../lib/touch-feedback";
 import { registerUnsavedGuard } from "../lib/unsaved-guard";
 import { createWindowList } from "../lib/window-list";
@@ -176,7 +176,7 @@ export default function GuestsEditor(props: {
   compact?: boolean;
 }) {
   const { authFetch } = useAuth();
-  const store = createGuestEventDraft();
+  const store = createGuestEventDraft(untrack(cachedRows));
   /** The box that holds the rows. The unsaved-changes bar writes its height
    *  here, so a control focused behind the bar scrolls clear of it. */
   let rowsBox!: HTMLDivElement;
@@ -185,9 +185,6 @@ export default function GuestsEditor(props: {
     () => props.compact ?? false,
   );
   const ready = holdUntilReady();
-  createEffect(() => {
-    if (store.loaded() || loadError()) ready();
-  });
 
   // ── Taking focus to a card ──────────────────────────────────────────────
   // The cards are drawn near the screen, so the one Add household or "Fix N
@@ -227,30 +224,38 @@ export default function GuestsEditor(props: {
     if (card?.isConnected) want.pick(card)?.focus();
   }
 
-  createEffect(() => {
-    const want = pendingFocus();
+  createEffect(pendingFocus, (want) => {
     if (!want) return;
     const drop = () => setPendingFocus(null);
     const kinds = ["wheel", "touchmove", "pointerdown", "keydown"] as const;
     for (const kind of kinds) {
       window.addEventListener(kind, drop, { capture: true, passive: true });
     }
-    onCleanup(() => {
+    return () => {
       for (const kind of kinds) window.removeEventListener(kind, drop, { capture: true });
       want.stop.abort();
-    });
+    };
   });
-  createComputed(() => {
-    const want = pendingFocus();
-    if (want && !store.draft.families.some((f) => cardKey(f) === want.key)) {
-      setPendingFocus(null);
-    }
-  });
+  // A wait whose card has left the draft ends.
+  createEffect(
+    () => {
+      const want = pendingFocus();
+      return want !== null && !store.draft.families.some((f) => cardKey(f) === want.key);
+    },
+    (gone) => {
+      if (gone) setPendingFocus(null);
+    },
+  );
 
   /** Add a household at the end of the list, and hand focus to its name. */
   function addHousehold() {
     const key = store.addFamily();
-    focusCard(key, (card) => card.querySelector<HTMLElement>("input[aria-label='Household name']"));
+    // Once the new household is drawn: the write shows on the next flush.
+    onFlush(() =>
+      focusCard(key, (card) =>
+        card.querySelector<HTMLElement>("input[aria-label='Household name']"),
+      ),
+    );
   }
 
   // Each card's head strip follows its table's sideways scroll. One listener
@@ -323,9 +328,20 @@ export default function GuestsEditor(props: {
     key: string;
   } | null>(null);
   const shownHead = heldWhileClosing(openHead);
-  const isOpenHead = createSelector<HTMLElement | undefined, HTMLElement | undefined>(
-    () => openHead()?.el,
-  );
+  // Each head button's key for `createSelected`, so a toggle re-runs only the
+  // two buttons whose answer flips.
+  const headKeys = new WeakMap<HTMLElement, number>();
+  let headCount = 0;
+  const headKey = (el: HTMLElement) => {
+    let key = headKeys.get(el);
+    if (key === undefined) headKeys.set(el, (key = ++headCount));
+    return key;
+  };
+  const openHeadKey = createSelected(() => {
+    const el = openHead()?.el;
+    return el ? headKey(el) : null;
+  });
+  const isOpenHead = (el: HTMLElement | undefined) => el !== undefined && openHeadKey(headKey(el));
   function toggleHead(el: HTMLElement, name: string) {
     const key = el.closest<HTMLElement>("[data-family-key]")?.dataset.familyKey ?? "";
     setOpenHead((now) => (now?.el === el ? null : { el, name, key }));
@@ -344,6 +360,12 @@ export default function GuestsEditor(props: {
   let leftForElsewhere = false;
 
   const [loadError, setLoadError] = createSignal<string | null>(null);
+  createEffect(
+    () => store.loaded() || loadError() !== null,
+    (done) => {
+      if (done) ready();
+    },
+  );
   const [saveError, setSaveError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
   // Set when a save is refused because someone else's change landed after
@@ -476,8 +498,8 @@ export default function GuestsEditor(props: {
   // until the rows land, and edits made meanwhile go back on top of the new
   // rows as "Reload and keep my edits" puts them; the rows are drawn again, so
   // a field being typed in loses focus.
-  const cached = untrack(cachedRows);
-  if (cached) store.load(cached.events, cached.guests, cached.households, cached.revision);
+  // The draft was seeded from them as it was made.
+  const cached = untrack(store.loaded);
   let gone = false;
   onCleanup(() => {
     gone = true;
@@ -520,13 +542,13 @@ export default function GuestsEditor(props: {
   }
 
   onSettled(() => {
+    // A dirty draft is guarded twice: the dashboard's SPA navigation asks before
+    // switching module/tab (unsaved-guard), and the browser asks on tab close /
+    // reload. Without this, every unsaved edit — including a deletion — was
+    // dropped silently by a stray sidebar click, which reads exactly like "the
+    // guest I deleted came back".
+    const unregister = registerUnsavedGuard(() => store.dirty());
     void (async () => {
-      // A dirty draft is guarded twice: the dashboard's SPA navigation asks before
-      // switching module/tab (unsaved-guard), and the browser asks on tab close /
-      // reload. Without this, every unsaved edit — including a deletion — was
-      // dropped silently by a stray sidebar click, which reads exactly like "the
-      // guest I deleted came back".
-      onCleanup(registerUnsavedGuard(() => store.dirty()));
       if (cached) {
         afterPaint(() => void checkHead());
         return;
@@ -538,16 +560,17 @@ export default function GuestsEditor(props: {
         setLoadError("Could not load the guest list. Is the API running?");
       }
     })();
+    return unregister;
   });
 
   // The beforeunload listener exists ONLY while dirty — a persistently
   // registered one makes the page ineligible for the back/forward cache in
   // Firefox/Safari even with a clean draft (same rule as the invite builder).
-  createEffect(() => {
-    if (!store.dirty()) return;
+  createEffect(store.dirty, (dirty) => {
+    if (!dirty) return;
     const onBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
     window.addEventListener("beforeunload", onBeforeUnload);
-    onCleanup(() => window.removeEventListener("beforeunload", onBeforeUnload));
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   });
 
   // The draft's event list drives the attendance-matrix columns.
@@ -986,104 +1009,110 @@ export default function GuestsEditor(props: {
 
       {/* Sticky unsaved-changes bar (§8) — only while dirty. */}
       <Show when={store.loaded() && store.dirty()}>
-        {/* Portalled for the same containment reason as the preview modal above —
-            a `fixed` bar inside a `container-type` box pins to that box, not the
-            viewport, so it would ride inside the panel instead of the window. */}
-        <Portal>
-          <div
-            ref={(bar) => trackSaveBarHeight(bar, rowsBox)}
-            class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
-          >
-            <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
-              <span class="font-body text-text-muted text-ui-sm">
-                {/* With an error on a card, "Fix N errors" is the way to it: a
+        {(_shown) => {
+          const saveBar = saveBarHeight(() => rowsBox);
+          // Portalled for the same containment reason as the preview modal
+          // above — a `fixed` bar inside a `container-type` box pins to that
+          // box, not the viewport, so it would ride inside the panel instead
+          // of the window.
+          return (
+            <Portal>
+              <div
+                ref={saveBar}
+                class="border-border bg-surface/95 bar-rise fixed inset-x-0 bottom-(--foot-h) z-40 border-t backdrop-blur"
+              >
+                <div class="page-frame flex flex-wrap items-center justify-between gap-3 py-3">
+                  <span class="font-body text-text-muted text-ui-sm">
+                    {/* With an error on a card, "Fix N errors" is the way to it: a
                     button in the line's own ink that takes focus to the first,
                     wherever it is in the list — the page draws only the cards
                     near the screen, so find in page cannot. */}
-                <Show when={hasErrors()} fallback="You have unsaved changes.">
-                  <span class="text-error">
-                    <Show
-                      when={errorsOnCards()}
-                      fallback={
-                        <>
-                          Fix {store.errors().length}{" "}
-                          {store.errors().length === 1 ? "error" : "errors"} before saving.
-                        </>
-                      }
-                    >
-                      <button
-                        type="button"
-                        class={proseLinkClass({ tone: "danger" })}
-                        onClick={fixFirstError}
-                      >
-                        Fix {store.errors().length}{" "}
-                        {store.errors().length === 1 ? "error" : "errors"}
-                      </button>{" "}
-                      before saving.
+                    <Show when={hasErrors()} fallback="You have unsaved changes.">
+                      <span class="text-error">
+                        <Show
+                          when={errorsOnCards()}
+                          fallback={
+                            <>
+                              Fix {store.errors().length}{" "}
+                              {store.errors().length === 1 ? "error" : "errors"} before saving.
+                            </>
+                          }
+                        >
+                          <button
+                            type="button"
+                            class={proseLinkClass({ tone: "danger" })}
+                            onClick={fixFirstError}
+                          >
+                            Fix {store.errors().length}{" "}
+                            {store.errors().length === 1 ? "error" : "errors"}
+                          </button>{" "}
+                          before saving.
+                        </Show>
+                      </span>
                     </Show>
                   </span>
-                </Show>
-              </span>
-              <div class="flex flex-wrap items-center gap-2">
-                <Button
-                  variant="quiet"
-                  size="sm"
-                  onClick={() => {
-                    haptic("step");
-                    store.undo();
-                  }}
-                  disabled={!store.canUndo() || busy()}
-                >
-                  Undo
-                </Button>
-                {/* Danger, where the card's "Delete household" is quiet: this
+                  <div class="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      onClick={() => {
+                        haptic("step");
+                        store.undo();
+                      }}
+                      disabled={!store.canUndo() || busy()}
+                    >
+                      Undo
+                    </Button>
+                    {/* Danger, where the card's "Delete household" is quiet: this
                     one throws away every unsaved edit at once and there is no
                     preview between the click and the loss. */}
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() => {
-                    haptic("dismiss");
-                    store.discard();
-                    setReplayNotes([]);
-                  }}
-                  disabled={busy()}
-                >
-                  Discard changes
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => void handleSave()}
-                  disabled={busy() || hasErrors()}
-                >
-                  {busy() ? "Working…" : "Save changes"}
-                </Button>
-              </div>
-            </div>
-            {/* The bar's own error, in its own box rather than a full-bleed
-                strip: the strip shared the bar's background and read as part of
-                the chrome instead of as something that just failed. */}
-            <Show when={saveError()}>
-              <div class="page-frame pb-3">
-                <Notice tone="danger" alert>
-                  <p>{saveError()}</p>
-                  <Show when={stale()}>
                     <Button
-                      class="mt-3"
-                      variant="outline"
+                      variant="danger"
                       size="sm"
-                      onClick={() => void handleKeepEdits()}
+                      onClick={() => {
+                        haptic("dismiss");
+                        store.discard();
+                        setReplayNotes([]);
+                      }}
                       disabled={busy()}
                     >
-                      Reload and keep my edits
+                      Discard changes
                     </Button>
-                  </Show>
-                </Notice>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleSave()}
+                      disabled={busy() || hasErrors()}
+                    >
+                      {busy() ? "Working…" : "Save changes"}
+                    </Button>
+                  </div>
+                </div>
+                {/* The bar's own error, in its own box rather than a full-bleed
+                strip: the strip shared the bar's background and read as part of
+                the chrome instead of as something that just failed. */}
+                <Show when={saveError()}>
+                  <div class="page-frame pb-3">
+                    <Notice tone="danger" alert>
+                      <p>{saveError()}</p>
+                      <Show when={stale()}>
+                        <Button
+                          class="mt-3"
+                          variant="outline"
+                          size="sm"
+                          onClick={() => void handleKeepEdits()}
+                          disabled={busy()}
+                        >
+                          Reload and keep my edits
+                        </Button>
+                      </Show>
+                    </Notice>
+                  </div>
+                </Show>
               </div>
-            </Show>
-          </div>
-        </Portal>
+            </Portal>
+          );
+        }}
       </Show>
     </div>
   );
@@ -1226,7 +1255,7 @@ function FamilyCard(props: {
             value={props.family.familyName}
             aria-label="Household name"
             placeholder="Household name"
-            aria-invalid={famErrors().length > 0}
+            aria-invalid={famErrors().length > 0 ? "true" : "false"}
             onInput={(e) => props.store.renameFamily(props.family.key, e.currentTarget.value)}
             class="min-w-0 flex-1"
           />
@@ -1393,7 +1422,7 @@ function GuestEmailCell(props: {
             autocomplete="off"
             value={props.guest.email ?? ""}
             aria-label="Email"
-            aria-invalid={props.invalid}
+            aria-invalid={props.invalid ? "true" : "false"}
             aria-describedby={props.describedBy}
             placeholder="—"
             onInput={(e) =>
@@ -1460,7 +1489,7 @@ function GuestRow(props: {
             size="form-compact"
             value={props.guest.firstName}
             aria-label="First name"
-            aria-invalid={props.errors.length > 0}
+            aria-invalid={props.errors.length > 0 ? "true" : "false"}
             onInput={(e) =>
               props.store.updateGuest(props.guest.key, { firstName: e.currentTarget.value })
             }

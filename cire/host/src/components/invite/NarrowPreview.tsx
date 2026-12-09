@@ -31,16 +31,7 @@
 
 import type { DistortionWaveHandle } from "@cire/waves/distortion";
 import { Portal, type JSX } from "@solidjs/web";
-import {
-  batch,
-  createEffect,
-  createSignal,
-  on,
-  onCleanup,
-  onSettled,
-  untrack,
-  type Accessor,
-} from "solid-js";
+import { type Accessor, createEffect, createSignal, onFlush, onSettled, untrack } from "solid-js";
 
 import { chromeFoot, scrollToResults } from "../../lib/scroll-to-results";
 import PreviewPane, { type PreviewPaneProps } from "./PreviewPane";
@@ -151,18 +142,21 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
 
   // Distortion wraps the form column whenever the preview can open, so its
   // first picture is taken at idle, before the press, as upstream does.
-  createEffect(() => {
-    if (options.kind !== "distortion" || !options.previewable()) return;
-    loadDistortion().then(
-      (mod) => setDistortion(() => mod),
-      () => setDistortion(null),
-    );
-  });
+  createEffect(
+    () => options.kind === "distortion" && options.previewable(),
+    (warm) => {
+      if (!warm) return;
+      loadDistortion().then(
+        (mod) => setDistortion(() => mod),
+        () => setDistortion(null),
+      );
+    },
+  );
 
   // While the frame is up, it follows the bar: the page can still move under
   // a wheel over the bar, and the window can change size.
-  createEffect(() => {
-    if (!mounted()) return;
+  createEffect(mounted, (up) => {
+    if (!up) return;
     let frame = 0;
     const follow = () => {
       cancelAnimationFrame(frame);
@@ -170,11 +164,11 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
     };
     window.addEventListener("resize", follow, { passive: true });
     window.addEventListener("scroll", follow, { passive: true });
-    onCleanup(() => {
+    return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", follow);
       window.removeEventListener("scroll", follow);
-    });
+    };
   });
 
   const focusButton = () => {
@@ -188,18 +182,22 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
     handle?.reset();
     scrolled = null;
     viaDistortion = false;
-    batch(() => {
-      setWanted(false);
-      setRevealed(false);
-      setMounted(false);
-      setLabelBack(false);
-      setAway(false);
-    });
+    setWanted(false);
+    setRevealed(false);
+    setMounted(false);
+    setLabelBack(false);
+    setAway(false);
   }
 
-  createEffect(on(options.place, () => untrack(closeAtOnce), { defer: true }));
-  createEffect(() => {
-    if (!options.previewable()) untrack(closeAtOnce);
+  createEffect(
+    options.place,
+    () => {
+      closeAtOnce();
+    },
+    { defer: true },
+  );
+  createEffect(options.previewable, (previewable) => {
+    if (!previewable) closeAtOnce();
   });
 
   async function open() {
@@ -219,13 +217,11 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
     // Distortion's page with no Distortion module opens the frame with no wave.
     const mod = options.kind === "gilded" ? await loadGilded().catch(() => null) : null;
     if (!wanted()) return;
-    batch(() => {
-      setAway(true);
-      setBox(frameBox(button(), builder));
-      setGilded(() => mod);
-      setMounted(true);
-      setRevealed(true);
-    });
+    setAway(true);
+    setBox(frameBox(button(), builder));
+    setGilded(() => mod);
+    setMounted(true);
+    setRevealed(true);
   }
 
   function close() {
@@ -267,7 +263,8 @@ export function createNarrowPreview(options: NarrowPreviewOptions): NarrowPrevie
         return;
       }
       setAway(false);
-      focusButton();
+      // Once the builder is no longer inert: the write shows on the flush.
+      onFlush(focusButton);
     },
     onGildedFinish(shown) {
       if (!shown) setMounted(false);
@@ -314,35 +311,45 @@ export function PreviewView(props: PreviewPaneProps) {
 export function PreviewFrame(props: { preview: NarrowPreview; children: JSX.Element }) {
   let frame!: HTMLElement;
   const p = props.preview;
+  // The wave on the frame once it is in the document: `null` without the
+  // Gilded module, where the frame shows and hides at once.
+  const [wave, setWave] = createSignal<InstanceType<GildedModule["GildedWave"]> | null>();
   onSettled(() => {
     p.setRegion(frame);
     // Escape anywhere inside the frame goes back, as the modal's did.
     frame.addEventListener("keydown", p.onKeyDown);
     const Wave = untrack(p.gilded)?.GildedWave;
     if (!Wave) {
-      createEffect(() => {
-        const shown = p.revealed();
-        frame.hidden = !shown;
-        untrack(() => {
-          p.onGildedHandover(shown);
-          p.onGildedFinish(shown);
-        });
-      });
+      setWave(null);
       return;
     }
-    const wave = new Wave(frame);
-    onCleanup(() => wave.destroy());
+    const made = new Wave(frame);
     // The first call places the frame, closed; the effect's first run opens it.
-    wave.update({ revealed: false });
-    createEffect(() =>
-      wave.update({
-        revealed: p.revealed(),
-        source: p.button() ?? null,
+    made.update({ revealed: false });
+    setWave(made);
+    return () => made.destroy();
+  });
+  createEffect(
+    () => {
+      const now = wave();
+      return { now, revealed: p.revealed(), source: now ? (p.button() ?? null) : null };
+    },
+    ({ now, revealed, source }) => {
+      if (now === undefined) return;
+      if (now === null) {
+        frame.hidden = !revealed;
+        p.onGildedHandover(revealed);
+        p.onGildedFinish(revealed);
+        return;
+      }
+      now.update({
+        revealed,
+        source,
         onHandover: p.onGildedHandover,
         onFinish: p.onGildedFinish,
-      }),
-    );
-  });
+      });
+    },
+  );
   return (
     <Portal>
       <section

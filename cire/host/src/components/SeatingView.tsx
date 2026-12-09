@@ -32,9 +32,8 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
-  on,
-  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -141,10 +140,12 @@ export default function SeatingView(props: SeatingViewProps) {
   );
 
   // The first event, once the list is in, unless one is already chosen.
-  createEffect(() => {
-    const first = sortedEvents()[0];
-    if (eventId() === null && first) setEventId(first.id);
-  });
+  createEffect(
+    () => (eventId() === null ? sortedEvents()[0]?.id : undefined),
+    (first) => {
+      if (first) setEventId(first);
+    },
+  );
 
   /** Bumped on each load, so a slow answer for an event or plan no longer on
    *  screen is dropped rather than painted over the current one. */
@@ -163,12 +164,10 @@ export default function SeatingView(props: SeatingViewProps) {
       if (generation === loadGeneration) setLoadFailed(true);
     }
   };
-  createEffect(
-    on(eventId, (id) => {
-      setChart(null);
-      if (id) void load(id);
-    }),
-  );
+  createEffect(eventId, (id) => {
+    setChart(null);
+    if (id) void load(id);
+  });
 
   /** The plan on screen, and the event's plan in use. */
   const shownPlan = createMemo(() => {
@@ -185,11 +184,10 @@ export default function SeatingView(props: SeatingViewProps) {
    *  through `sameButOrder`, so a re-order moves a card or a row rather than
    *  rebuilding it (and a rename form left open stays open); any other change
    *  to a table rebuilds it, as an edit always has. */
-  const tableIds = createMemo(() => tables().map((t) => t.id), undefined, {
+  const tableIds = createMemo(() => tables().map((t) => t.id), {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   });
-  const tableRow = (id: string) =>
-    createMemo(() => tableById().get(id), undefined, { equals: sameButOrder });
+  const tableRow = (id: string) => createMemo(() => tableById().get(id), { equals: sameButOrder });
   const guestsAt = createMemo(() => {
     const byTable = new Map<string, SeatingGuest[]>();
     for (const guest of chart()?.guests ?? []) {
@@ -575,9 +573,13 @@ export default function SeatingView(props: SeatingViewProps) {
       if (!chart()) return;
       document.documentElement.setAttribute("data-print-sheet", "");
       setPrinting(true);
+      // Drawn now: `window.print()` fires this and lays the page out before
+      // the next flush would run.
+      flush();
     };
     const after = () => {
       setPrinting(false);
+      flush();
       document.documentElement.removeAttribute("data-print-sheet");
     };
     window.addEventListener("beforeprint", before);
@@ -679,12 +681,15 @@ export default function SeatingView(props: SeatingViewProps) {
                         <FilterSelect
                           {...field}
                           ref={planPicker}
+                          // With no plan open, the first shows, as a select
+                          // shows it by default.
+                          value={current().planId ?? current().plans[0]?.id ?? ""}
                           onChange={(e) => openPlan(e.currentTarget.value)}
                           class="min-w-56"
                         >
                           <For each={current().plans}>
                             {(plan) => (
-                              <option value={plan.id} selected={plan.id === current().planId}>
+                              <option value={plan.id}>
                                 {plan.selected ? `${plan.name} (in use)` : plan.name}
                               </option>
                             )}
@@ -950,13 +955,16 @@ export default function SeatingView(props: SeatingViewProps) {
               </DragDropProvider>
 
               <Show when={printing()}>
-                <Portal ref={markPrintSheet}>
-                  <PrintSheet
-                    chart={current()}
-                    planName={shownPlan()?.name ?? null}
-                    tables={tables()}
-                    guestsAt={guestsAt()}
-                  />
+                {/* The one child of <body> that prints. */}
+                <Portal>
+                  <div data-print-sheet="">
+                    <PrintSheet
+                      chart={current()}
+                      planName={shownPlan()?.name ?? null}
+                      tables={tables()}
+                      guestsAt={guestsAt()}
+                    />
+                  </div>
                 </Portal>
               </Show>
             </>
@@ -1318,14 +1326,6 @@ function GuestMenu(props: {
       }}
     </Show>
   );
-}
-
-/** Marks the print sheet's portal as the one child of <body> that prints.
- *  A named function rather than an arrow written in the `ref`: Solid compiles a
- *  component's `ref` expression as written, and one wrapped in a condition (as
- *  the mutation tester wraps every arrow) is never called. */
-function markPrintSheet(el: HTMLDivElement) {
-  el.setAttribute("data-print-sheet", "");
 }
 
 /** What the page prints while the chart is on screen: every table of the

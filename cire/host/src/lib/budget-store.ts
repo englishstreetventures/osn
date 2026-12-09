@@ -5,8 +5,9 @@
 // RSVPs, so the Budget view refetches it each time it opens
 // (`revalidateBudget`). Effect is deliberately NOT imported (frontend code).
 // Money is minor units.
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** Guests at a per-head line's events. */
@@ -80,7 +81,7 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [snapshot, setSnapshot] = createSignal<BudgetSnapshot | null>(null);
+    const [snapshot, setSnapshot] = createSharedSignal<BudgetSnapshot | null>(null);
     entry = { snapshot, setSnapshot };
     cache.set(weddingId, entry);
   }
@@ -175,7 +176,7 @@ export function upcomingPayments(weddingId: string): PaymentRow[] {
   if (snap == null) return [];
   return snap.payments
     .filter((p) => p.paidAt == null)
-    .sort((a, b) => {
+    .toSorted((a, b) => {
       if (a.dueAt == null) return b.dueAt == null ? 0 : 1;
       if (b.dueAt == null) return -1;
       return a.dueAt < b.dueAt ? -1 : a.dueAt > b.dueAt ? 1 : 0;

@@ -28,7 +28,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
       expiresAt: "2099-01-01T00:00:00Z",
     }),
   };
-  const AuthContext = createContext<typeof base>();
+  const AuthContext = createContext<typeof base | null>(null);
   return {
     AuthContext,
     AuthProvider: (props: { children: unknown }) => props.children,

@@ -232,9 +232,9 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     if (sel) {
       sel.aspectRatio = presetAspectRatio(preset(), props.slot);
       sel.addEventListener("change", onSelectionChange);
-      onCleanup(() => sel.removeEventListener("change", onSelectionChange));
     }
-    if (!img) return;
+    const unlistenSelection = () => sel?.removeEventListener("change", onSelectionChange);
+    if (!img) return unlistenSelection;
 
     /** Recompute {@link imageBounds} from the matrix the image carries now. */
     const refreshImageBounds = () => {
@@ -268,11 +268,12 @@ export default function ImageCropModal(props: ImageCropModalProps) {
     img.$image.addEventListener("load", openSelection, { once: true });
     img.addEventListener("transform", onImageTransform);
     window.addEventListener("resize", refreshImageBounds);
-    onCleanup(() => {
+    return () => {
+      unlistenSelection();
       window.removeEventListener("resize", refreshImageBounds);
       img.removeEventListener("transform", onImageTransform);
       img.$image.removeEventListener("load", openSelection);
-    });
+    };
   });
 
   /**
@@ -415,6 +416,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
             the crop box. */}
       <div class="flex flex-col gap-1.5">
         <span class="font-body text-text-muted text-ui-xs tracking-ui-wider uppercase">Shape</span>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set */}
         <div role="group" aria-label="Crop aspect ratio" class="flex flex-wrap gap-1.5">
           <For each={ASPECT_PRESETS}>
             {(p) => (
@@ -422,7 +424,7 @@ export default function ImageCropModal(props: ImageCropModalProps) {
                 variant="glass"
                 size="sm"
                 type="button"
-                aria-pressed={preset() === p.id}
+                aria-pressed={preset() === p.id ? "true" : "false"}
                 disabled={busy()}
                 onClick={() => choosePreset(p.id)}
               >

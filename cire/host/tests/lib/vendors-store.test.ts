@@ -1,4 +1,4 @@
-import { createEffect, createRoot } from "solid-js";
+import { createEffect, createRoot, flush } from "solid-js";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -75,11 +75,15 @@ describe("vendors-store", () => {
   it("a tracking computation reading only vendorCount re-runs once the cold load resolves", async () => {
     const seen: (number | null)[] = [];
     const dispose = createRoot((d) => {
-      createEffect(() => {
-        seen.push(vendorCount("wed_1"));
-      });
+      createEffect(
+        () => vendorCount("wed_1"),
+        (count) => {
+          seen.push(count);
+        },
+      );
       return d;
     });
+    flush();
     await ensureVendorsLoaded("wed_1", async () => [
       vendor({ id: "a" }),
       vendor({ id: "b" }),

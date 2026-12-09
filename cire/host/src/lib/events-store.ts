@@ -18,10 +18,11 @@
 // Effect is deliberately NOT imported here — this is frontend code (see the cire
 // CLAUDE.md: "Effect is backend + DB only — never import it in cire/invites or
 // cire/host"). Plain Solid primitives only.
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
 import type { ChildrenPolicy, PlusOnePolicy } from "./event-guest-details";
 import type { ImageCrop } from "./image-crop";
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 export interface DressSwatch {
@@ -76,7 +77,7 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [events, setEvents] = createSignal<EventRow[] | null>(null);
+    const [events, setEvents] = createSharedSignal<EventRow[] | null>(null);
     entry = { events, setEvents };
     cache.set(weddingId, entry);
   }

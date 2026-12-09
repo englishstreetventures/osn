@@ -7,7 +7,7 @@ import { Field } from "@shared/ui/ui/field";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
-import { createMemo, createSignal, For, onCleanup, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, flush, For, onCleanup, onSettled, Show } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -150,8 +150,12 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     }
   };
 
+  // The read is built from the filters: one just written is drawn first, so
+  // the read carries it. Called from an event or the search timer, never inside
+  // a computation.
   const resetAndFetch = () => {
     setOffset(0);
+    flush();
     void fetchPage(0, false);
   };
 
@@ -182,6 +186,7 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
     // since we're clearing all at once
     clearTimeout(debounceTimer);
     setOffset(0);
+    flush();
     void fetchPage(0, false);
   };
 
@@ -342,7 +347,11 @@ export default function DirectoryBrowseView(props: DirectoryBrowseViewProps) {
 
       {/* Empty state */}
       <Show when={!loading() && listings().length === 0 && !error()}>
-        <p role="status" class="text-text-muted text-ui-sm italic">
+        <p
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an `<output>` is inline and names a result of a form; this is a block line said once
+          role="status"
+          class="text-text-muted text-ui-sm italic"
+        >
           No vendors match your filters.
         </p>
       </Show>

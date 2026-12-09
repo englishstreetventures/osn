@@ -7,7 +7,6 @@ import {
   createSignal,
   createUniqueId,
   For,
-  on,
   Show,
   createStore,
   reconcile,
@@ -112,7 +111,7 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
       const rows = householdsAccessor(props.weddingId)();
       if (!loaded || !rows) throw new Error("households unavailable");
       // A copy: the store changes the objects it is given.
-      setHouseholds(reconcile(structuredClone(rows.filter(canReceive)), { key: "familyId" }));
+      setHouseholds(reconcile(structuredClone(rows.filter(canReceive)), "familyId"));
       setStatus("ready");
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
@@ -121,13 +120,11 @@ export default function InviteMessageCopy(props: InviteMessageCopyProps) {
   }
   // A new codes revision means the codes were re-minted: read them again.
   createEffect(
-    on(
-      () => props.codesRevision,
-      (_revision, before) => {
-        if (before !== undefined) invalidateHouseholds(props.weddingId);
-        void loadHouseholds();
-      },
-    ),
+    () => props.codesRevision,
+    (_revision, before) => {
+      if (before !== undefined) invalidateHouseholds(props.weddingId);
+      void loadHouseholds();
+    },
   );
 
   const pickerNote = () =>

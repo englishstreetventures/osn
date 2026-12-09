@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -116,7 +116,13 @@ function mount(answer: Response | Error = json(HOUSEHOLDS), setup: Setup = {}) {
       draftLine={draftLine()}
     />
   ));
-  return { setDraftLine };
+  return {
+    /** Types into the message line, drawn at once as after an event. */
+    setDraftLine: (line: string) => {
+      setDraftLine(line);
+      flush();
+    },
+  };
 }
 
 const picker = () => screen.getByLabelText("Household") as HTMLSelectElement;

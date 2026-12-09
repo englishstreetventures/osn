@@ -1,6 +1,6 @@
 import { useAuth } from "@shared/rp-auth/solid";
 import { toast } from "@shared/toast";
-import { createResource, createSignal, onSettled, Show } from "solid-js";
+import { createEffect, createSignal, onSettled, Show } from "solid-js";
 
 import { isAuthExpired, redirectToLogin } from "../lib/api";
 import {
@@ -74,20 +74,38 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     return enquiries().find((e) => e.id === id) ?? null;
   };
 
-  // Fetch messages whenever the selected enquiry id changes. The resolved value
-  // carries the id it belongs to, because reading a resource while it re-fetches
-  // yields the PREVIOUS value — and since switching threads no longer unmounts
-  // anything (see the keyed `Show` below), that value would render enquiry A's
-  // messages under enquiry B's name and quote for the length of a round-trip.
-  // An expired session goes to sign-in, as the inbox's own reads do; any other
-  // failure stays on the resource and shows in the thread.
-  const [messages, { mutate, refetch }] = createResource(selectedId, async (id) => {
+  // Fetch messages whenever the selected enquiry id changes. Each read is
+  // started from an effect and written when it lands, so choosing a thread
+  // shows it at once, loading, rather than holding the choice until its
+  // messages arrive. The value carries the id it belongs to, because the last
+  // read stays on screen while the next one is out — and since switching
+  // threads no longer unmounts anything (see the keyed `Show` below), it would
+  // render enquiry A's messages under enquiry B's name and quote for the length
+  // of a round-trip. An expired session goes to sign-in, as the inbox's own
+  // reads do; any other failure is kept, as a value, and shows in the thread.
+  type Thread =
+    | { enquiryId: string; items: EnquiryMessage[] }
+    | { enquiryId: string; error: unknown };
+  const [messages, setMessages] = createSignal<Thread | null>(null);
+  const [messagesLoading, setMessagesLoading] = createSignal(false);
+  // Only the newest read writes: one for a thread since left lands as nothing.
+  let readSeq = 0;
+  const readThread = async (id: string) => {
+    const mine = ++readSeq;
+    setMessagesLoading(true);
+    let next: Thread;
     try {
-      return { enquiryId: id, items: await fetchMessages(authFetch, props.weddingId, id) };
-    } catch (err) {
-      if (isAuthExpired(err)) redirectToLogin();
-      throw err;
+      next = { enquiryId: id, items: await fetchMessages(authFetch, props.weddingId, id) };
+    } catch (error) {
+      if (isAuthExpired(error)) redirectToLogin();
+      next = { enquiryId: id, error };
     }
+    if (mine !== readSeq) return;
+    setMessages(next);
+    setMessagesLoading(false);
+  };
+  createEffect(selectedId, (id) => {
+    if (id) void readThread(id);
   });
 
   /** Messages, but only ever the named enquiry's. A load in flight for a newly
@@ -97,17 +115,16 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
    *  id explicitly so the mounted thread is pinned to the enquiry it was created
    *  for rather than to whatever is selected now. */
   const messagesFor = (enquiryId: string): EnquiryMessage[] => {
-    // Reading a resource whose last load failed throws, and nothing above the
-    // thread catches it, so the panel would hang on its loading line. The
-    // failure shows through `messagesError` instead.
-    if (messagesError()) return [];
     const loaded = messages();
-    return loaded && loaded.enquiryId === enquiryId ? loaded.items : [];
+    return loaded && "items" in loaded && loaded.enquiryId === enquiryId ? loaded.items : [];
   };
 
   /** The last read's failure, once no read is on its way: a failure kept from
    *  the previous enquiry is not shown under the next one while it loads. */
-  const messagesError = () => (messages.loading ? undefined : messages.error);
+  const messagesError = () => {
+    const loaded = messages();
+    return !messagesLoading() && loaded && "error" in loaded ? loaded.error : undefined;
+  };
 
   const handleSend = async (message: string) => {
     const id = selectedId();
@@ -136,11 +153,11 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
     // to add it to, and its load may have been sent before the reply, so it
     // is read again. A thread the organiser has left is not: opening it again
     // reads it fresh.
-    const loaded = messagesError() ? undefined : messages();
-    if (loaded && loaded.enquiryId === id && !messages.loading) {
-      mutate({ enquiryId: id, items: [sent, ...loaded.items] });
+    const loaded = messages();
+    if (loaded && "items" in loaded && loaded.enquiryId === id && !messagesLoading()) {
+      setMessages({ enquiryId: id, items: [sent, ...loaded.items] });
     } else if (selectedId() === id) {
-      await refetch();
+      await readThread(id);
     }
   };
 
@@ -213,7 +230,7 @@ export default function EnquiriesView(props: EnquiriesViewProps) {
             <EnquiryThread
               enquiry={selectedEnquiry()!}
               messages={messagesFor(enquiryId)}
-              loading={messages.loading}
+              loading={messagesLoading()}
               error={messagesError() ? enquiryErrorMessage(messagesError()) : null}
               ownProfileId={activeProfileId() ?? ""}
               currency={props.currency}

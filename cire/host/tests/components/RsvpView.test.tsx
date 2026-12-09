@@ -4,7 +4,7 @@ import {
   ORGANISER_PLUS_ONE_DIETARY_ATTESTATION,
 } from "@cire/dietary";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -305,6 +305,7 @@ describe("RsvpView", () => {
     await waitFor(() => expect(tab("Ceremony").getAttribute("aria-selected")).toBe("true"));
 
     setEvent("evt_2");
+    flush();
     expect(tab("Reception").getAttribute("aria-selected")).toBe("true");
     expect(within(panel()).queryByText("Bo Jones")).toBeNull();
     expect(within(panel()).getByText("Ada Sharma")).toBeTruthy();

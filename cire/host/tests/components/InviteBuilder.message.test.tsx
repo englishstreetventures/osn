@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -89,7 +89,11 @@ const householdReads = () =>
 
 /** The builder on an Invite view, which the test can move like the route. */
 function renderOn(start: InviteView, extra: { canEdit?: boolean; links?: boolean } = {}) {
-  const [view, setView] = createSignal<InviteView>(start);
+  const [view, setViewSignal] = createSignal<InviteView>(start);
+  const setView = (next: InviteView) => {
+    setViewSignal(next);
+    flush();
+  };
   render(() => (
     <InviteBuilder
       weddingId="wed_1"
@@ -98,7 +102,7 @@ function renderOn(start: InviteView, extra: { canEdit?: boolean; links?: boolean
       canEdit={extra.canEdit ?? true}
       entitlements={[]}
       view={view()}
-      onView={setView}
+      onView={setViewSignal}
       inviteMessageLinks={
         extra.links === false ? undefined : <p data-testid="invite-message-links" />
       }

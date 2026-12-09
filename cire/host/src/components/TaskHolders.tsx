@@ -1,12 +1,13 @@
 import { eyebrowClass } from "@cire/ui/eyebrow";
 import PersonAvatar from "@cire/ui/person-avatar";
 import { Popover } from "@kobalte/core/popover";
+import { createExitHold } from "@shared/ui/ui/exit-hold";
 import { Notice } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import { createEffect, createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 
 import { type HostSeat, type SeatFace, seatName } from "../lib/hosts-store";
-import { createOpenedBy, focusPanelOnOpen } from "../lib/popover-open";
+import { createOpenedBy, createPanelFocus } from "../lib/popover-open";
 import { ROLE_COPY } from "../lib/wedding-roles";
 
 /** One holder of a task, in stack order. `seat` is absent while the wedding's
@@ -161,7 +162,10 @@ export default function TaskHolders(props: TaskHoldersProps) {
 /** The + trigger and its popover, for an owner or editor. */
 function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) => JSX.Element }) {
   const [open, setOpen] = createSignal(false);
+  // The panel stays drawn while its droplet exit runs (`exit-hold.ts`).
+  const exit = createExitHold(open);
   const openedBy = createOpenedBy();
+  const focus = createPanelFocus(open);
   /** The people list's answer to a key pressed on the panel itself. */
   let fromPanel: ((e: KeyboardEvent) => void) | undefined;
 
@@ -172,10 +176,12 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         setOpen(next);
         if (next) props.onOpen();
       }}
+      forceMount={exit.mounted()}
       placement="bottom-end"
       gutter={6}
     >
       <Popover.Trigger
+        ref={focus.trigger}
         {...openedBy.triggerProps}
         aria-label={`Assign people to ${props.title}`}
         class="group flex items-center -space-x-2 rounded-full outline-offset-2"
@@ -202,7 +208,12 @@ function AssignPopover(props: TaskHoldersProps & { stack: (beforePlus: boolean) 
         {/* It opens with the focus on the panel, so nobody is highlighted and
             no ring shows until the pointer or a key moves there. */}
         <Popover.Content
-          onOpenAutoFocus={focusPanelOnOpen}
+          ref={(el: HTMLElement) => {
+            exit.parts.clear();
+            exit.parts.add(el);
+            focus.panel(el);
+          }}
+          onInteractOutside={focus.onInteractOutside}
           data-instant={openedBy.instant() ? "" : undefined}
           class="droplet-popover border-border bg-surface-raised z-50 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-md border shadow-(--elev-2) outline-none"
           onKeyDown={(e: KeyboardEvent) => {
@@ -322,10 +333,15 @@ function PeopleList(
   };
 
   // Keep the highlight in range as the search narrows the list.
-  createEffect(() => {
-    const count = results().length;
-    if (active() >= count) setActive(count - 1);
-  });
+  createEffect(
+    () => {
+      const count = results().length;
+      return active() >= count ? count - 1 : null;
+    },
+    (inRange) => {
+      if (inRange !== null) setActive(inRange);
+    },
+  );
 
   /** Where the keys go inside the popover: the search when there is one. */
   const keyTarget = () => (searchable() ? searchRef : listRef);
@@ -355,8 +371,8 @@ function PeopleList(
   // page's top left and is put beside its trigger a frame later, so on a
   // scrolled page it would carry the page up to that corner. Offsets, not
   // boxes: they are the list's own layout, untouched by the panel's spring.
-  createEffect(() => {
-    const option = listRef?.querySelector<HTMLElement>(`[id="${optionId(active())}"]`);
+  createEffect(active, (index) => {
+    const option = listRef?.querySelector<HTMLElement>(`[id="${optionId(index)}"]`);
     if (!listRef || !option) return;
     const top = option.offsetTop;
     const bottom = top + option.offsetHeight;
@@ -370,8 +386,8 @@ function PeopleList(
   // bring a search, the focus moves into it: Tab closes the popover, so from
   // the list there would be no way to reach it. On the panel it stays, and
   // the next key goes in.
-  createEffect(() => {
-    if (searchable() && listRef && document.activeElement === listRef) {
+  createEffect(searchable, (canSearch) => {
+    if (canSearch && listRef && document.activeElement === listRef) {
       searchRef?.focus({ preventScroll: true });
     }
   });

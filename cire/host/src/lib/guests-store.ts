@@ -1,7 +1,7 @@
 // A `weddingId`-keyed cache for the organiser's guest list — the sibling of
-// `events-store.ts`, and the second half of the P-I3 fetch-lift.
+// `events-store.ts`, which keeps the events the same way.
 //
-// Why this exists (P-I3, root Performance Backlog): the module shell renders each
+// Why this exists: the module shell renders each
 // panel behind a `<Show>`, so navigating Guests ↔ Schedule unmounts and remounts
 // `GuestTable` — a naive `onSettled` fetch re-fires
 // `GET /api/organiser/weddings/:weddingId/guests` on every return to Guests.
@@ -14,8 +14,9 @@
 // Effect is deliberately NOT imported here — this is frontend code (cire CLAUDE.md:
 // "Effect is backend + DB only — never import it in cire/invites or cire/host").
 // Plain Solid primitives only, matching `events-store.ts`.
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
+import { createSharedSignal } from "./shared-signal";
 import { isWeddingClosed } from "./wedding-scope";
 
 /** One guest row as the organiser API returns it (repeats per family member —
@@ -64,7 +65,7 @@ const cache = new Map<string, CacheEntry>();
 function entryFor(weddingId: string): CacheEntry {
   let entry = cache.get(weddingId);
   if (!entry) {
-    const [guests, setGuests] = createSignal<OrganiserGuestRow[] | null>(null);
+    const [guests, setGuests] = createSharedSignal<OrganiserGuestRow[] | null>(null);
     entry = { guests, setGuests };
     cache.set(weddingId, entry);
   }

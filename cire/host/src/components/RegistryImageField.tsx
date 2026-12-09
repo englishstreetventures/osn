@@ -116,11 +116,13 @@ export default function RegistryImageField(props: {
   const [url, setUrl] = createSignal("");
   const [preview, setPreview] = createSignal<Preview | null>(null);
   const [chosen, setChosen] = createSignal<string | null>(null);
-  const [thumb, setThumb] = createSignal<string | null>(null);
+  // Both are emptied by the field's cleanup, which revokes their object URLs.
+  const [thumb, setThumb] = createSignal<string | null>(null, { ownedWrite: true });
   /** Candidate URL → its thumbnail's object URL, or `null` once it failed.
    *  Absent means still loading. */
   const [candidateThumbs, setCandidateThumbs] = createSignal<ReadonlyMap<string, string | null>>(
     new Map(),
+    { ownedWrite: true },
   );
   /** Bumped on every reset, so a thumbnail that lands after its preview was
    *  replaced is revoked rather than shown. */
@@ -136,37 +138,40 @@ export default function RegistryImageField(props: {
 
   // ── The saved thumbnail ───────────────────────────────────────────────────
   // Read through `authFetch`, because the serve route is gated and private.
-  createEffect(() => {
-    const key = props.imageKey;
-    let live = true;
-    onCleanup(() => {
-      live = false;
-    });
-    if (!key || typeof URL.createObjectURL !== "function") {
-      swapThumb(null);
-      return;
-    }
-    const name = key.slice(key.lastIndexOf("/") + 1);
-    void (async () => {
-      try {
-        // `thumb` (320px), not the default `card` (800px): this paints into an
-        // 80px box, so the card variant would spend several times the bytes and
-        // the decode on detail no one can see.
-        const res = await authFetch(
-          apiUrl(`${base()}/image/${encodeURIComponent(name)}?variant=thumb`),
-        );
-        if (!res.ok) throw new Error(`image ${res.status}`);
-        const blob = await res.blob();
-        if (!live) return;
-        swapThumb(URL.createObjectURL(blob));
-      } catch {
-        // A thumbnail that won't load is not worth an alert next to a form the
-        // organiser is filling in: the item still has its picture, and the save
-        // that produced the key already succeeded. The alt text carries it.
-        if (live) swapThumb(null);
+  createEffect(
+    () => props.imageKey,
+    (key) => {
+      let live = true;
+      const stop = () => {
+        live = false;
+      };
+      if (!key || typeof URL.createObjectURL !== "function") {
+        swapThumb(null);
+        return stop;
       }
-    })();
-  });
+      const name = key.slice(key.lastIndexOf("/") + 1);
+      void (async () => {
+        try {
+          // `thumb` (320px), not the default `card` (800px): this paints into an
+          // 80px box, so the card variant would spend several times the bytes and
+          // the decode on detail no one can see.
+          const res = await authFetch(
+            apiUrl(`${base()}/image/${encodeURIComponent(name)}?variant=thumb`),
+          );
+          if (!res.ok) throw new Error(`image ${res.status}`);
+          const blob = await res.blob();
+          if (!live) return;
+          swapThumb(URL.createObjectURL(blob));
+        } catch {
+          // A thumbnail that won't load is not worth an alert next to a form the
+          // organiser is filling in: the item still has its picture, and the save
+          // that produced the key already succeeded. The alt text carries it.
+          if (live) swapThumb(null);
+        }
+      })();
+      return stop;
+    },
+  );
 
   /** One object URL alive at a time — the old one is revoked as it is replaced,
    *  and the last one when the field unmounts. */
@@ -370,10 +375,9 @@ export default function RegistryImageField(props: {
   // follows focus. Roving tabindex, so Tab leaves the group rather than walking
   // through six pictures.
   let refs: HTMLButtonElement[] = [];
-  createEffect(() => {
-    // Rebuild the ref list whenever the candidate set changes, so a stale
-    // element from a previous page is never focused.
-    candidates();
+  // Rebuild the ref list whenever the candidate set changes, so a stale
+  // element from a previous page is never focused.
+  createEffect(candidates, () => {
     refs = [];
   });
   const onKey = (e: KeyboardEvent, index: number) => {
@@ -438,7 +442,7 @@ export default function RegistryImageField(props: {
         <Button
           variant={mode() === "upload" ? "primary" : "outline"}
           size="sm"
-          aria-pressed={mode() === "upload"}
+          aria-pressed={mode() === "upload" ? "true" : "false"}
           disabled={props.disabled}
           onClick={() => {
             setError(null);
@@ -451,7 +455,7 @@ export default function RegistryImageField(props: {
         <Button
           variant={mode() === "link" ? "primary" : "outline"}
           size="sm"
-          aria-pressed={mode() === "link"}
+          aria-pressed={mode() === "link" ? "true" : "false"}
           disabled={props.disabled}
           onClick={() => {
             setError(null);
@@ -504,6 +508,7 @@ export default function RegistryImageField(props: {
           {/* Fetching a shop page takes seconds. Say so, and say it in a live
               region — a field that simply sits there reads as broken. */}
           <Show when={busy() === "preview"}>
+            {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
             <p class="text-text-muted text-ui-sm" role="status">
               Looking for pictures on that page…
             </p>
@@ -535,8 +540,9 @@ export default function RegistryImageField(props: {
                         refs[i()] = el;
                       }}
                       type="button"
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a card that shows its choice; a native radio cannot hold it
                       role="radio"
-                      aria-checked={chosen() === candidate}
+                      aria-checked={chosen() === candidate ? "true" : "false"}
                       aria-label={candidateLabel(preview(), i(), candidates().length)}
                       tabindex={chosen() === candidate || (chosen() === null && i() === 0) ? 0 : -1}
                       disabled={props.disabled || busy() !== null}
@@ -594,6 +600,7 @@ export default function RegistryImageField(props: {
       </Show>
 
       <Show when={busy() === "save" && mode() !== "link"}>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
         <p class="text-text-muted text-ui-sm" role="status">
           Saving that picture…
         </p>

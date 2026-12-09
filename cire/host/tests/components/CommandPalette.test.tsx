@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import CommandPalette from "../../src/components/CommandPalette";
@@ -52,7 +52,12 @@ function mount(opts: { open?: boolean; wedding?: WeddingSummary | null } = {}) {
       {...spies}
     />
   ));
-  return { ...utils, ...spies, onOpenChange, open, setOpen };
+  // The test's own open and close are drawn at once, as a click's would be.
+  const openNow = (next: boolean) => {
+    setOpen(next);
+    flush();
+  };
+  return { ...utils, ...spies, onOpenChange, open, setOpen: openNow };
 }
 
 const input = () => screen.getByRole("combobox", { name: /search commands/i }) as HTMLInputElement;
@@ -81,6 +86,7 @@ describe("CommandPalette", () => {
     expect(toLight.querySelector("svg")!.classList.contains("lucide-sun")).toBe(true);
 
     setThemePreference("light");
+    flush();
     const toDark = screen.getByRole("option", { name: /switch to dark theme/i });
     expect(toDark.querySelector("svg")!.classList.contains("lucide-moon")).toBe(true);
   });

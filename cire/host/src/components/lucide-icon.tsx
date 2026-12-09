@@ -2,8 +2,10 @@ import { dynamic, type JSX } from "@solidjs/web";
 import type { IconNode } from "lucide";
 import { omit } from "solid-js";
 
-/** What an icon takes: any `<svg>` attribute, plus lucide's three shorthands. */
-export type IconProps = JSX.SvgSVGAttributes<SVGSVGElement> & {
+/** What an icon takes: any `<svg>` attribute, plus lucide's three shorthands.
+ *  `class` is a string, merged after lucide's own classes. */
+export type IconProps = Omit<JSX.SvgSVGAttributes<SVGSVGElement>, "class"> & {
+  class?: string;
   /** Width and height, in pixels or any length; 24 when unset. */
   size?: number | string;
   /** The stroke colour; `currentColor` when unset. */

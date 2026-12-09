@@ -13,7 +13,6 @@ import {
   createUniqueId,
   For,
   Match,
-  on,
   onCleanup,
   onSettled,
   Show,
@@ -165,14 +164,14 @@ export default function RunSheetView(props: RunSheetViewProps) {
   });
   // Someone changed the tasks or the seats: read again. The cache waits out
   // this tab's own task writes and coalesces a burst into two reads.
+  const tasksChanged = useTasksChanged();
+  const membersChanged = useMembersChanged();
   createEffect(
-    on(
-      [useTasksChanged(), useMembersChanged()],
-      () => {
-        if (offered()) void settle(rereadRunSheet(props.weddingId, fetcher));
-      },
-      { defer: true },
-    ),
+    () => [tasksChanged(), membersChanged()],
+    () => {
+      if (offered()) void settle(rereadRunSheet(props.weddingId, fetcher));
+    },
+    { defer: true },
   );
 
   return (
@@ -218,13 +217,15 @@ function Sheet(props: { sheet: RunSheet; canEdit: boolean; onOpenChecklist?: () 
   // The clock the flags are read against. Not deduplicated: a timer that
   // fires within the millisecond it was set must still re-arm the next one.
   const [now, setNow] = createSignal(Date.now(), { equals: false });
-  createEffect(() => {
-    const next = nextComingUpChange(props.sheet.items, now());
-    if (next === null) return;
-    const wait = Math.min(Math.max(next - Date.now(), 0), LONGEST_WAIT_MS);
-    const timer = setTimeout(() => setNow(Date.now()), wait);
-    onCleanup(() => clearTimeout(timer));
-  });
+  createEffect(
+    () => nextComingUpChange(props.sheet.items, now()),
+    (next) => {
+      if (next === null) return;
+      const wait = Math.min(Math.max(next - Date.now(), 0), LONGEST_WAIT_MS);
+      const timer = setTimeout(() => setNow(Date.now()), wait);
+      return () => clearTimeout(timer);
+    },
+  );
   // A background tab's timers are slowed or stopped, and a laptop that slept
   // ran none: a tab that comes back looks at the clock again.
   const onVisible = () => {

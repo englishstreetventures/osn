@@ -18,10 +18,11 @@
 //
 // Effect is deliberately NOT imported (frontend code).
 import type { AuthFetch } from "@shared/rp-auth";
-import { type Accessor, createSignal, type Setter } from "solid-js";
+import { type Accessor, type Setter } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "./api";
 import { downloadBlob } from "./download";
+import { createSharedSignal } from "./shared-signal";
 
 /** Why a download saved nothing. */
 export type ArchiveFailure =
@@ -153,7 +154,7 @@ const entries = new Map<string, Entry>();
 function entryFor(weddingId: string): Entry {
   let entry = entries.get(weddingId);
   if (!entry) {
-    const [state, setState] = createSignal<ArchiveState>({ phase: "idle" });
+    const [state, setState] = createSharedSignal<ArchiveState>({ phase: "idle" });
     entry = { state, setState };
     entries.set(weddingId, entry);
   }

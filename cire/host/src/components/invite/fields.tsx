@@ -313,7 +313,7 @@ export function SectionCard(props: {
       </legend>
       <Show when={props.visibility !== undefined || props.onReset}>
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <Show when={props.visibility} fallback={<span aria-hidden />}>
+          <Show when={props.visibility} fallback={<span aria-hidden="true" />}>
             {(visibility) => (
               <Checkbox
                 box="native"

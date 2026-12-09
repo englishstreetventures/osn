@@ -64,11 +64,12 @@ import type { JSX } from "@solidjs/web";
 import {
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   For,
   onCleanup,
+  onFlush,
   onSettled,
+  refresh,
   Show,
   untrack,
   createStore,
@@ -80,7 +81,7 @@ import type { ImageCrop } from "../../lib/image-crop";
 import { faqState, footerState, heroState, storyState } from "../../lib/invite-emptiness";
 import { patchInviteFaqs, refuseInvite, setFreshInvite } from "../../lib/invite-store";
 import { CIRE_WEB_URL } from "../../lib/osn";
-import { CLEAR_OF_SAVE_BAR, trackSaveBarHeight } from "../../lib/save-bar";
+import { CLEAR_OF_SAVE_BAR, saveBarHeight } from "../../lib/save-bar";
 import { haptic } from "../../lib/touch-feedback";
 import { registerUnsavedGuard } from "../../lib/unsaved-guard";
 import { ChevronDown } from "../icons";
@@ -255,8 +256,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   // opens, or a co-host's save within the minute would go back. Every body it
   // holds still goes into the cache (`invite-store.ts`) for the guest list and
   // Getting started.
-  const [data, { mutate, refetch }] = createResource<InviteCustomisation | undefined>(
-    async (_source, info) => {
+  // A writable async signal read outside any `<Loading>`: `undefined` until
+  // the first read answers. A write route's answer is written in place.
+  const [data, setData] = createSignal<InviteCustomisation | undefined>(
+    async (shown) => {
       const res = await authFetch(apiUrl(faqsLoaded ? base() : `${base()}?include=faqs`));
       if (res.status === 401) {
         redirectToLogin();
@@ -265,9 +268,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       if (!res.ok) {
         // Nobody draws the cached invite after a refused read.
         refuseInvite(props.weddingId);
-        if (info.value) {
+        if (shown) {
           setError("Could not reload the invite. Try again.");
-          return info.value;
+          return shown;
         }
         setLoadFailed(true);
         return undefined;
@@ -277,6 +280,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       keep(body);
       return body;
     },
+    { loadingValue: undefined },
   );
   function adopt(body: InviteCustomisation): InviteCustomisation {
     if (!faqsLoaded) {
@@ -294,7 +298,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   }
   /** Show a write's answer and keep it for the views that read the cache. */
   function commit(body: InviteCustomisation) {
-    mutate(body);
+    setData(body);
     keep(body);
   }
 
@@ -323,16 +327,18 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   // Seed the draft once, when the resource first resolves (an effect, not a
   // render-path side effect). Later mutations from image/design saves refresh
   // `data` but never clobber the organiser's in-progress buffers.
-  createEffect(() => {
-    const d = data();
-    if (!d || seeded()) return;
-    const next = draftFromCustomisation(d);
-    setDraft(next);
-    setSavedText(JSON.stringify(textPayload(next)));
-    setSavedTheme(JSON.stringify(themePayload(next)));
-    setSavedVisibility(JSON.stringify(visibilityPayload(next)));
-    setSeeded(true);
-  });
+  createEffect(
+    () => (seeded() ? undefined : data()),
+    (d) => {
+      if (!d) return;
+      const next = draftFromCustomisation(d);
+      setDraft(() => next);
+      setSavedText(JSON.stringify(textPayload(next)));
+      setSavedTheme(JSON.stringify(themePayload(next)));
+      setSavedVisibility(JSON.stringify(visibilityPayload(next)));
+      setSeeded(true);
+    },
+  );
 
   // Live dirty state per half. Each half is compared against the last
   // server-acknowledged snapshot — a copy-only save must not bump the theme
@@ -365,15 +371,18 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   // The beforeunload listener exists ONLY while dirty — a persistently
   // registered one makes the page ineligible for the back/forward cache in
   // Firefox/Safari even with a clean form.
-  createEffect(() => {
-    if (!isDirty() && !faqPending()) return;
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    onCleanup(() => window.removeEventListener("beforeunload", onBeforeUnload));
-  });
+  createEffect(
+    () => isDirty() || faqPending(),
+    (unsaved) => {
+      if (!unsaved) return;
+      const onBeforeUnload = (e: BeforeUnloadEvent) => {
+        e.preventDefault();
+        e.returnValue = "";
+      };
+      window.addEventListener("beforeunload", onBeforeUnload);
+      return () => window.removeEventListener("beforeunload", onBeforeUnload);
+    },
+  );
 
   // The live scheme as a CSS-variable map, derived by the SAME function the
   // guest site uses (`derivePalette` in `@cire/theme`). There is no
@@ -428,7 +437,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   const showInlinePreviews = () => previewLayer() !== "wide";
   const showPreviewPane = () => previewLayer() !== "narrow";
 
-  const watchBuilderWidth = (el: HTMLElement) => {
+  const watchBuilderWidth = (el: HTMLElement): (() => void) | undefined => {
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(([entry]) => {
       const width = entry?.contentRect.width ?? 0;
@@ -438,8 +447,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       setPreviewLayer(width >= WIDE_BUILDER_REM * rootFontPx() ? "wide" : "narrow");
     });
     observer.observe(el);
-    onCleanup(() => observer.disconnect());
+    return () => observer.disconnect();
   };
+  /** The builder's own box, which `watchBuilderWidth` measures once it is drawn. */
+  let builderEl: HTMLElement | undefined;
+  onSettled(() => (builderEl ? watchBuilderWidth(builderEl) : undefined));
 
   // Which of Content's sections is showing — one at a time, guest scroll
   // order, the first by default. Kept across a trip to another view.
@@ -448,7 +460,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   // copy action reads the household list, so it mounts on the first visit
   // rather than with the builder, then stays: the household an organiser
   // picked survives a trip to another view.
-  const messageOpened = createMemo<boolean>((opened) => opened || props.view === "codes", false);
+  const messageOpened = createMemo<boolean>((opened = false) => opened || props.view === "codes");
 
   /** The section on screen: Content's chosen one, none on another view. */
   const shownSection = () => (props.view === "content" ? activeSection() : undefined);
@@ -724,7 +736,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
   }
 
   async function uploadImage(slot: ImageSlot, file: File) {
-    setSlotErrors(slot, null);
+    setSlotErrors((errors) => {
+      errors[slot] = null;
+    });
     try {
       const res = await authFetch(apiUrl(`${base()}/image/${slot}`), {
         method: "POST",
@@ -734,11 +748,15 @@ export default function InviteBuilder(props: InviteBuilderProps) {
         const body = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error ?? `Upload failed (${res.status})`);
       }
-      await refetch();
+      // Read in a flush of its own, so the slot's cleared error is not held
+      // until the read lands.
+      await new Promise<void>((done) => onFlush(() => void refresh(data).finally(done)));
       toast.success(`${SLOT_LABELS[slot]} image updated`);
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      setSlotErrors(slot, err instanceof Error ? err.message : "Upload failed.");
+      setSlotErrors((errors) => {
+        errors[slot] = err instanceof Error ? err.message : "Upload failed.";
+      });
     }
   }
 
@@ -753,7 +771,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     ) {
       return;
     }
-    setSlotErrors(slot, null);
+    setSlotErrors((errors) => {
+      errors[slot] = null;
+    });
     try {
       const res = await authFetch(apiUrl(`${base()}/image/${slot}`), { method: "DELETE" });
       if (!res.ok) {
@@ -764,7 +784,9 @@ export default function InviteBuilder(props: InviteBuilderProps) {
       toast.success("Image removed");
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
-      setSlotErrors(slot, err instanceof Error ? err.message : "Remove failed.");
+      setSlotErrors((errors) => {
+        errors[slot] = err instanceof Error ? err.message : "Remove failed.";
+      });
     }
   }
 
@@ -795,41 +817,63 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
   // Per-section resets — draft-only changes (nothing saved), so no confirm.
   const resetLook = () =>
-    setDraft({
-      headingFont: "default",
-      bodyFont: "default",
-      headingSize: "default",
-      headingWeight: "default",
-      headingStyle: "default",
-      bodyWeight: "default",
-      bodyStyle: "default",
-      palette: { preset: null, seeds: {} },
+    setDraft((state) => {
+      Object.assign(state, {
+        headingFont: "default",
+        bodyFont: "default",
+        headingSize: "default",
+        headingWeight: "default",
+        headingStyle: "default",
+        bodyWeight: "default",
+        bodyStyle: "default",
+        palette: { preset: null, seeds: {} },
+      });
     });
   // Resetting a switchable section also switches it back on — the default a
   // section starts with.
   const resetHero = () => {
-    setDraft({
-      heroTitle: "",
-      heroSubtitle: "",
-      heroBlur: HERO_BLUR_DEFAULT,
-      titleBackdropOpacity: 0,
-      titleBackdropBlur: 0,
+    setDraft((state) => {
+      Object.assign(state, {
+        heroTitle: "",
+        heroSubtitle: "",
+        heroBlur: HERO_BLUR_DEFAULT,
+        titleBackdropOpacity: 0,
+        titleBackdropBlur: 0,
+      });
     });
-    setDraft("tones", "hero", null);
-    setDraft("visibility", "hero", true);
+    setDraft((state) => {
+      state.tones.hero = null;
+    });
+    setDraft((state) => {
+      state.visibility.hero = true;
+    });
   };
   const resetStory = () => {
-    setDraft({ storyEyebrow: "", storyHeading: "", storyBody: "" });
-    setDraft("tones", "story", null);
-    setDraft("visibility", "story", true);
+    setDraft((state) => {
+      Object.assign(state, { storyEyebrow: "", storyHeading: "", storyBody: "" });
+    });
+    setDraft((state) => {
+      state.tones.story = null;
+    });
+    setDraft((state) => {
+      state.visibility.story = true;
+    });
   };
   const resetWelcome = () => {
-    setDraft({ welcomeMessage: "" });
-    setDraft("tones", "welcome", null);
+    setDraft((state) => {
+      state.welcomeMessage = "";
+    });
+    setDraft((state) => {
+      state.tones.welcome = null;
+    });
   };
   const resetEvents = () => {
-    setDraft({ detailsEyebrow: "", detailsHeading: "" });
-    setDraft("tones", "details", null);
+    setDraft((state) => {
+      Object.assign(state, { detailsEyebrow: "", detailsHeading: "" });
+    });
+    setDraft((state) => {
+      state.tones.details = null;
+    });
   };
 
   // Props for the composed preview's `hero`/`story`/`welcome`/`events`/
@@ -1003,7 +1047,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
     // Inert while the narrow preview covers it (`preview.away`).
     <section
       ref={(el) => {
-        watchBuilderWidth(el);
+        builderEl = el;
         preview.setBuilder(el);
       }}
       inert={preview.away()}
@@ -1047,6 +1091,8 @@ export default function InviteBuilder(props: InviteBuilderProps) {
           const eventsSlot = createMemo(() => eventsPreviewProps());
           const faqSlot = createMemo(() => faqPreviewProps());
           const closingSlot = createMemo(() => closingPreviewProps(d));
+          // The save bar's height, on the form whose fields scroll clear of it.
+          const saveBar = saveBarHeight((bar) => bar.closest("form")!);
 
           const formColumn = (
             <div
@@ -1089,18 +1135,30 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                     label="Heading font"
                     options={FONT_OPTIONS}
                     value={draft.headingFont}
-                    onChange={(v) => setDraft("headingFont", v)}
+                    onChange={(v) =>
+                      setDraft((state) => {
+                        state.headingFont = v;
+                      })
+                    }
                   />
                   <ChoiceField
                     label="Body font"
                     options={FONT_OPTIONS}
                     value={draft.bodyFont}
-                    onChange={(v) => setDraft("bodyFont", v)}
+                    onChange={(v) =>
+                      setDraft((state) => {
+                        state.bodyFont = v;
+                      })
+                    }
                   />
                 </div>
                 <PaletteField
                   value={draft.palette}
-                  onChange={(next) => setDraft("palette", next)}
+                  onChange={(next) =>
+                    setDraft((state) => {
+                      state.palette = next;
+                    })
+                  }
                   tokens={previewTokens()}
                   adjustments={seedAdjustments()}
                 />
@@ -1120,31 +1178,51 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       label="Heading size"
                       options={HEADING_SIZE_OPTIONS}
                       value={draft.headingSize}
-                      onChange={(v) => setDraft("headingSize", v)}
+                      onChange={(v) =>
+                        setDraft((state) => {
+                          state.headingSize = v;
+                        })
+                      }
                     />
                     <ChoiceField
                       label="Heading weight"
                       options={FONT_WEIGHT_OPTIONS}
                       value={draft.headingWeight}
-                      onChange={(v) => setDraft("headingWeight", v)}
+                      onChange={(v) =>
+                        setDraft((state) => {
+                          state.headingWeight = v;
+                        })
+                      }
                     />
                     <ChoiceField
                       label="Heading style"
                       options={FONT_STYLE_OPTIONS}
                       value={draft.headingStyle}
-                      onChange={(v) => setDraft("headingStyle", v)}
+                      onChange={(v) =>
+                        setDraft((state) => {
+                          state.headingStyle = v;
+                        })
+                      }
                     />
                     <ChoiceField
                       label="Body weight"
                       options={FONT_WEIGHT_OPTIONS}
                       value={draft.bodyWeight}
-                      onChange={(v) => setDraft("bodyWeight", v)}
+                      onChange={(v) =>
+                        setDraft((state) => {
+                          state.bodyWeight = v;
+                        })
+                      }
                     />
                     <ChoiceField
                       label="Body style"
                       options={FONT_STYLE_OPTIONS}
                       value={draft.bodyStyle}
-                      onChange={(v) => setDraft("bodyStyle", v)}
+                      onChange={(v) =>
+                        setDraft((state) => {
+                          state.bodyStyle = v;
+                        })
+                      }
                     />
                   </div>
                 </Disclosure>
@@ -1158,7 +1236,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 visibility={{
                   state: heroSectionState(),
                   visible: draft.visibility.hero,
-                  onChange: (v) => setDraft("visibility", "hero", v),
+                  onChange: (v) =>
+                    setDraft((state) => {
+                      state.visibility.hero = v;
+                    }),
                   emptyHint: "a title, a subtitle or an image",
                   offNote:
                     "Switched off. Guests won't see the hero section; everything in it is kept for when you switch it back on. Your couple title still names the invite in the browser tab and the page footer, and the photo still heads your gift list.",
@@ -1203,21 +1284,33 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Couple title"
                   placeholder={DEFAULTS.heroTitle}
                   value={draft.heroTitle}
-                  maxlength={COPY_CAPS.heroTitle}
-                  onInput={(v) => setDraft("heroTitle", v)}
+                  maxLength={COPY_CAPS.heroTitle}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.heroTitle = v;
+                    })
+                  }
                 />
                 <TextField
                   label="Subtitle"
                   placeholder={DEFAULTS.heroSubtitle}
                   value={draft.heroSubtitle}
-                  maxlength={COPY_CAPS.heroSubtitle}
-                  onInput={(v) => setDraft("heroSubtitle", v)}
+                  maxLength={COPY_CAPS.heroSubtitle}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.heroSubtitle = v;
+                    })
+                  }
                 />
                 <ToneField
                   value={draft.tones.hero}
                   tokens={previewTokens()}
                   hint="Used behind the title panel and wherever the photo doesn't reach."
-                  onChange={(v) => setDraft("tones", "hero", v)}
+                  onChange={(v) =>
+                    setDraft((state) => {
+                      state.tones.hero = v;
+                    })
+                  }
                 />
                 <Disclosure
                   nested
@@ -1239,7 +1332,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       max={HERO_BLUR_MAX}
                       value={draft.heroBlur}
                       valueText={(v) => (v === 0 ? "0 — sharp photo" : `${v} — softer backdrop`)}
-                      onInput={(v) => setDraft("heroBlur", v)}
+                      onInput={(v) =>
+                        setDraft((state) => {
+                          state.heroBlur = v;
+                        })
+                      }
                     />
                     <SliderField
                       label="Title backdrop opacity"
@@ -1248,7 +1345,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       max={BACKDROP_OPACITY_MAX}
                       value={draft.titleBackdropOpacity}
                       valueText={(v) => (v === 0 ? "0 — no panel" : `${v} percent opaque`)}
-                      onInput={(v) => setDraft("titleBackdropOpacity", v)}
+                      onInput={(v) =>
+                        setDraft((state) => {
+                          state.titleBackdropOpacity = v;
+                        })
+                      }
                     />
                     <SliderField
                       label="Title backdrop blur"
@@ -1257,7 +1358,11 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       max={BACKDROP_BLUR_MAX}
                       value={draft.titleBackdropBlur}
                       valueText={(v) => (v === 0 ? "0 — no frosting" : `${v} pixels of frost`)}
-                      onInput={(v) => setDraft("titleBackdropBlur", v)}
+                      onInput={(v) =>
+                        setDraft((state) => {
+                          state.titleBackdropBlur = v;
+                        })
+                      }
                     />
                   </div>
                 </Disclosure>
@@ -1271,7 +1376,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 visibility={{
                   state: storySectionState(),
                   visible: draft.visibility.story,
-                  onChange: (v) => setDraft("visibility", "story", v),
+                  onChange: (v) =>
+                    setDraft((state) => {
+                      state.visibility.story = v;
+                    }),
                   emptyHint: "a heading, the story or a photo",
                 }}
                 onReset={resetStory}
@@ -1291,28 +1399,44 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Eyebrow"
                   placeholder={DEFAULTS.storyEyebrow}
                   value={draft.storyEyebrow}
-                  maxlength={COPY_CAPS.storyEyebrow}
-                  onInput={(v) => setDraft("storyEyebrow", v)}
+                  maxLength={COPY_CAPS.storyEyebrow}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.storyEyebrow = v;
+                    })
+                  }
                 />
                 <TextField
                   label="Heading"
                   placeholder={DEFAULTS.storyHeading}
                   value={draft.storyHeading}
-                  maxlength={COPY_CAPS.storyHeading}
-                  onInput={(v) => setDraft("storyHeading", v)}
+                  maxLength={COPY_CAPS.storyHeading}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.storyHeading = v;
+                    })
+                  }
                 />
                 <TextAreaField
                   label="Story"
                   rows={6}
                   placeholder={DEFAULTS.storyBody}
                   value={draft.storyBody}
-                  maxlength={COPY_CAPS.storyBody}
-                  onInput={(v) => setDraft("storyBody", v)}
+                  maxLength={COPY_CAPS.storyBody}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.storyBody = v;
+                    })
+                  }
                 />
                 <ToneField
                   value={draft.tones.story}
                   tokens={previewTokens()}
-                  onChange={(v) => setDraft("tones", "story", v)}
+                  onChange={(v) =>
+                    setDraft((state) => {
+                      state.tones.story = v;
+                    })
+                  }
                 />
                 <Show when={showInlinePreviews() && shownSection() === "invite-story"}>
                   <SectionPreview
@@ -1340,13 +1464,21 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Welcome greeting"
                   placeholder={DEFAULTS.welcomeMessage}
                   value={draft.welcomeMessage}
-                  maxlength={COPY_CAPS.welcomeMessage}
-                  onInput={(v) => setDraft("welcomeMessage", v)}
+                  maxLength={COPY_CAPS.welcomeMessage}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.welcomeMessage = v;
+                    })
+                  }
                 />
                 <ToneField
                   value={draft.tones.welcome}
                   tokens={previewTokens()}
-                  onChange={(v) => setDraft("tones", "welcome", v)}
+                  onChange={(v) =>
+                    setDraft((state) => {
+                      state.tones.welcome = v;
+                    })
+                  }
                 />
                 <Show when={showInlinePreviews() && shownSection() === "invite-welcome"}>
                   <SectionPreview
@@ -1375,20 +1507,32 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   label="Events eyebrow"
                   placeholder={DEFAULTS.detailsEyebrow}
                   value={draft.detailsEyebrow}
-                  maxlength={COPY_CAPS.detailsEyebrow}
-                  onInput={(v) => setDraft("detailsEyebrow", v)}
+                  maxLength={COPY_CAPS.detailsEyebrow}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.detailsEyebrow = v;
+                    })
+                  }
                 />
                 <TextField
                   label="Events heading"
                   placeholder={DEFAULTS.detailsHeading}
                   value={draft.detailsHeading}
-                  maxlength={COPY_CAPS.detailsHeading}
-                  onInput={(v) => setDraft("detailsHeading", v)}
+                  maxLength={COPY_CAPS.detailsHeading}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.detailsHeading = v;
+                    })
+                  }
                 />
                 <ToneField
                   value={draft.tones.details}
                   tokens={previewTokens()}
-                  onChange={(v) => setDraft("tones", "details", v)}
+                  onChange={(v) =>
+                    setDraft((state) => {
+                      state.tones.details = v;
+                    })
+                  }
                 />
                 <Show when={showInlinePreviews() && shownSection() === "invite-events"}>
                   <SectionPreview
@@ -1412,7 +1556,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 visibility={{
                   state: faqSectionState(),
                   visible: draft.visibility.faq,
-                  onChange: (v) => setDraft("visibility", "faq", v),
+                  onChange: (v) =>
+                    setDraft((state) => {
+                      state.visibility.faq = v;
+                    }),
                   emptyHint: "a question and its answer",
                   offNote:
                     "Switched off. Guests won't see your questions; they are all kept for when you switch it back on.",
@@ -1452,7 +1599,10 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                 visibility={{
                   state: footerSectionState(),
                   visible: draft.visibility.footer,
-                  onChange: (v) => setDraft("visibility", "footer", v),
+                  onChange: (v) =>
+                    setDraft((state) => {
+                      state.visibility.footer = v;
+                    }),
                   emptyHint: "a closing image or a closing note",
                 }}
                 hidden={props.view !== "content" || activeSection() !== "invite-closing"}
@@ -1475,8 +1625,12 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   rows={3}
                   placeholder="Looking forward to celebrating with you"
                   value={draft.footerMessage}
-                  maxlength={COPY_CAPS.footerMessage}
-                  onInput={(v) => setDraft("footerMessage", v)}
+                  maxLength={COPY_CAPS.footerMessage}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.footerMessage = v;
+                    })
+                  }
                 />
                 {/* No colour picker of its own — the closing section reuses the
         Code Entry & Welcome surface, so the couple's two direct
@@ -1514,9 +1668,13 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                   rows={4}
                   placeholder="You're invited to our wedding! View your invitation and RSVP below."
                   value={draft.inviteMessage}
-                  maxlength={COPY_CAPS.inviteMessage}
+                  maxLength={COPY_CAPS.inviteMessage}
                   hint="The wedding link and the household's invitation code are appended automatically — don't include them here."
-                  onInput={(v) => setDraft("inviteMessage", v)}
+                  onInput={(v) =>
+                    setDraft((state) => {
+                      state.inviteMessage = v;
+                    })
+                  }
                 />
                 <Show when={messageOpened()}>
                   <InviteMessageCopy
@@ -1709,7 +1867,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
 
               {/* ── Save bar — sticky so it's reachable from any section ── */}
               <div
-                ref={(bar) => trackSaveBarHeight(bar, bar.closest("form")!)}
+                ref={saveBar}
                 class="border-border bg-bg/90 rounded-b-ui-lg sticky bottom-0 z-10 -mx-6 -mb-6 flex flex-col gap-3 border-t px-6 py-4 backdrop-blur"
               >
                 <Show when={error()}>
@@ -1735,6 +1893,7 @@ export default function InviteBuilder(props: InviteBuilderProps) {
                       <span class="font-body text-text-muted text-ui-sm">All changes saved</span>
                     }
                   >
+                    {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: that element is form-associated, and this is a notice, not a form's result */}
                     <span role="status" class="font-body text-gold-ink text-ui-sm">
                       Unsaved changes
                     </span>
@@ -1793,6 +1952,7 @@ function ToneField(props: {
       <span class="font-body text-text-muted text-ui-sm">Section background</span>
       <div
         class="flex flex-wrap gap-2"
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<fieldset>`: its border and padding would change the layout; this only names the buttons as a set
         role="group"
         aria-label="Section background"
         style={props.tokens}
@@ -1802,7 +1962,7 @@ function ToneField(props: {
             <Button
               variant="choice"
               type="button"
-              aria-pressed={current() === tone}
+              aria-pressed={current() === tone ? "true" : "false"}
               onClick={() => props.onChange(tone === "ground" ? null : tone)}
               style={{ "background-color": surfaceFor[tone], color: "var(--color-text)" }}
             >

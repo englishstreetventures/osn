@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -199,6 +200,7 @@ describe("budget — reorder", () => {
         row.id === "e" ? { ...row, name: "Midnight snacks" } : row,
       ),
     });
+    flush();
 
     expect(order("catering")).toEqual(["Caterer", "Cake", "Midnight snacks"]);
     const after = [...screen.getByTestId("budget-catering").querySelectorAll(":scope > li")];

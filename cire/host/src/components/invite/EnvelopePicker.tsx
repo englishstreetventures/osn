@@ -124,9 +124,10 @@ export default function EnvelopePicker(props: {
               <div class={pickerCardClass(checked())}>
                 <button
                   type="button"
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a card that shows its choice; a native radio cannot hold it
                   role="radio"
                   ref={(el) => (radioRefs[index()] = el)}
-                  aria-checked={checked()}
+                  aria-checked={checked() ? "true" : "false"}
                   aria-disabled={isLocked() || props.saving ? "true" : undefined}
                   tabindex={tabbableIndex() === index() ? 0 : -1}
                   onClick={() => {

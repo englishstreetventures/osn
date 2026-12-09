@@ -39,7 +39,7 @@ vi.mock("@shared/rp-auth/solid", async () => {
       expiresAt: "2099-01-01T00:00:00Z",
     }),
   };
-  const AuthContext = createContext<typeof base>();
+  const AuthContext = createContext<typeof base | null>(null);
   return {
     AuthContext,
     AuthProvider: (props: { children: unknown }) => props.children,
@@ -895,7 +895,7 @@ describe("OrganiserApp Dashboard", () => {
     await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
 
     history.replaceState(null, "", "#/w/wed_a/guests/rsvps/evt_3");
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
     expect(screen.getByTestId("module-shell").getAttribute("data-rsvp-event")).toBe("evt_3");
   });
 
@@ -1092,7 +1092,7 @@ describe("OrganiserApp Dashboard", () => {
 
     // Simulate the browser navigating the hash (Back/Forward, or a manual edit).
     window.location.hash = "#/w/wed_a/invite";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
 
     await waitFor(() => expect(screen.getByTestId("module-shell")).toBeTruthy());
     expect(screen.getByTestId("module-shell").getAttribute("data-module")).toBe("invite");
@@ -1409,7 +1409,7 @@ describe("OrganiserApp Dashboard", () => {
     // Browser Back/Forward or an edited URL: the route moves without any
     // in-app handler running.
     window.location.hash = "#/w/wed_b";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
 
     await waitFor(() => expect(shell().textContent).toContain("wed_b"));
     // Another wedding is another dashboard, not the old one re-pointed.
@@ -1428,7 +1428,7 @@ describe("OrganiserApp Dashboard", () => {
 
     // Opening a wedding again opens its caches again.
     window.location.hash = "#/w/wed_a";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
     await waitFor(() => expect(shell().textContent).toContain("wed_a"));
     setCachedVendors("wed_a", [vendorRow("wed_a")]);
     expect(peekCachedVendors("wed_a")).toHaveLength(1);
@@ -2108,7 +2108,7 @@ describe("OrganiserApp Dashboard", () => {
     setCachedVendors("wed_a", [vendorRow("wed_a")]);
 
     window.location.hash = "#/security";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    fireEvent(window, new HashChangeEvent("hashchange"));
 
     await waitFor(() => expect(screen.getByTestId("security-panel")).toBeTruthy());
     expect(peekCachedVendors("wed_a")).toBeNull();

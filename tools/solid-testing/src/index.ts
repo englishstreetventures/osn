@@ -22,6 +22,23 @@ import { createComponent, flush, type Component } from "solid-js";
 
 export { isInaccessible, screen, waitFor, within } from "@testing-library/dom";
 
+// happy-dom's `textContent` setter writes no text for a falsy value, so `0`
+// leaves the element empty where a browser writes "0". Solid 2 draws a lone
+// number child that way, and its next write then finds no text node to
+// change. Under happy-dom the value goes in as the string the DOM makes of it.
+if (typeof navigator !== "undefined" && navigator.userAgent.includes("HappyDOM")) {
+  const text = Object.getOwnPropertyDescriptor(Element.prototype, "textContent");
+  if (text?.set && text.get) {
+    const write = text.set;
+    Object.defineProperty(Element.prototype, "textContent", {
+      ...text,
+      set(this: Element, value: unknown) {
+        write.call(this, value == null ? value : String(value));
+      },
+    });
+  }
+}
+
 function flushed<Args extends unknown[], R>(fire: (...args: Args) => R): (...args: Args) => R {
   return (...args) => {
     const dispatched = fire(...args);

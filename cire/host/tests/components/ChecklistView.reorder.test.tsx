@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -194,6 +195,7 @@ describe("checklist — reorder", () => {
       "wed_1",
       TASKS.map((t) => (t.id === "e" ? { ...t, title: "Order the wedding cake" } : t)),
     );
+    flush();
 
     expect(screen.getByRole("checkbox", { name: "Book the band" })).toBe(band);
     expect(screen.getByRole("checkbox", { name: "Order the wedding cake" })).not.toBe(cake);

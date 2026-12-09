@@ -24,7 +24,7 @@ describe("field-shaped triggers", () => {
     render(() => (
       <div class="bg-bg text-text flex items-end gap-3 p-4">
         <DatePicker label="Date" value="2099-06-20" onChange={() => {}} />
-        <DatePicker label="Fixed date" value="2099-06-20" onChange={() => {}} readonly />
+        <DatePicker label="Fixed date" value="2099-06-20" onChange={() => {}} readOnly />
         <Input size="form" aria-label="Time" type="time" />
       </div>
     ));
@@ -45,7 +45,7 @@ describe("field-shaped triggers", () => {
     render(() => (
       <div class="bg-bg text-text flex items-end gap-3 p-4">
         <DatePicker label="Date" value="2099-06-20" onChange={() => {}} />
-        <DatePicker label="Fixed date" value="2099-06-20" onChange={() => {}} readonly />
+        <DatePicker label="Fixed date" value="2099-06-20" onChange={() => {}} readOnly />
         <Input size="form" aria-label="Time" type="time" />
       </div>
     ));
@@ -80,7 +80,7 @@ describe("field-shaped triggers", () => {
   it("shows an unset read-only date as a placeholder in the secondary ink", () => {
     render(() => (
       <div class="bg-bg text-text p-4">
-        <DatePicker label="Fixed date" value={null} onChange={() => {}} readonly />
+        <DatePicker label="Fixed date" value={null} onChange={() => {}} readOnly />
       </div>
     ));
     const fixed = screen.getByRole("textbox", { name: "Fixed date" });

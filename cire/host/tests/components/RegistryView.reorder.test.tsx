@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import "@testing-library/jest-dom/vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -262,6 +263,7 @@ describe("gift list — keyboard", () => {
       "wed_1",
       snapshot([ITEMS[0]!, ITEMS[1]!, { ...ITEMS[2]!, title: "Stovetop kettle" }]),
     );
+    flush();
 
     expect(renderedOrder()).toEqual(["Copper pan", "Wine fridge", "Stovetop kettle"]);
     expect(rows()[0]).toBe(pan);

@@ -47,11 +47,11 @@ export interface ViewBarContextValue {
   replaceTabs: () => () => void;
 }
 
-export const ViewBarContext = createContext<ViewBarContextValue>();
+export const ViewBarContext = createContext<ViewBarContextValue | null>(null);
 
 /** The shell's bar, or `undefined` for a view drawn alone. */
 export function useViewBar(): ViewBarContextValue | undefined {
-  return useContext(ViewBarContext);
+  return useContext(ViewBarContext) ?? undefined;
 }
 
 /** Controls a view lends the module's view bar. */
@@ -94,12 +94,12 @@ interface CompactLayout {
 export function createCompact(minRem: () => number, alone: () => boolean): CompactLayout {
   const bar = useViewBar();
   if (!bar) return { compact: alone, known: () => true };
-  const compact = createMemo<boolean>((was) => {
+  const compact = createMemo<boolean>((was = false) => {
     const width = bar.panelWidth();
     if (width === null) return was;
     const min = minRem() * REM_PX;
     return was ? width < min + REM_PX : width < min;
-  }, false);
+  });
   return { compact, known: () => bar.panelWidth() !== null };
 }
 

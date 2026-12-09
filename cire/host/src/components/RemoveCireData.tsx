@@ -8,10 +8,10 @@ import { EmptyState } from "@shared/ui/ui/empty-state";
 import { Notice, type NoticeTone } from "@shared/ui/ui/notice";
 import type { JSX } from "@solidjs/web";
 import {
-  batch,
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   Match,
   onCleanup,
@@ -287,24 +287,20 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   }
 
   function answer(actionId: string, yes: boolean) {
-    batch(() => {
-      setAnswered((current) => {
-        const next = new Set(current);
-        if (yes) next.add(actionId);
-        else next.delete(actionId);
-        return next;
-      });
-      clearMark(actionId);
+    setAnswered((current) => {
+      const next = new Set(current);
+      if (yes) next.add(actionId);
+      else next.delete(actionId);
+      return next;
     });
+    clearMark(actionId);
     keep();
   }
 
   function answerEverything(yes: boolean) {
-    batch(() => {
-      setEverything(yes);
-      if (yes) setMarks(new Set<string>());
-      if (yes && line()?.kind === "missing") setLine(null);
-    });
+    setEverything(yes);
+    if (yes) setMarks(new Set<string>());
+    if (yes && line()?.kind === "missing") setLine(null);
     keep();
   }
 
@@ -320,18 +316,16 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
   function markMissing(kind: "missing" | "changed"): boolean {
     const open = missing();
     if (open.length === 0) return false;
-    batch(() => {
-      setMarks(new Set(open));
-      setLine(
-        kind === "missing"
-          ? { kind, tone: "danger", text: "Answer for each wedding marked above." }
-          : {
-              kind,
-              tone: "warn",
-              text: "Your weddings changed since you looked. Answer for each wedding marked above.",
-            },
-      );
-    });
+    setMarks(new Set(open));
+    setLine(
+      kind === "missing"
+        ? { kind, tone: "danger", text: "Answer for each wedding marked above." }
+        : {
+            kind,
+            tone: "warn",
+            text: "Your weddings changed since you looked. Answer for each wedding marked above.",
+          },
+    );
     queueMicrotask(() =>
       root?.querySelector<HTMLInputElement>("[data-removal-marked] input:not([disabled])")?.focus(),
     );
@@ -351,22 +345,23 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     const answers = restore ? new Set(restore.answered.filter((id) => open.has(id))) : answered();
     const before = everything();
     const all = offered && (restore ? restore.deleteEverything : before);
-    batch(() => {
-      setPlan(next);
-      setAnswered(answers);
-      setEverything(all);
-      setMarks((current) => new Set([...current].filter((id) => open.has(id))));
-    });
+    setPlan(next);
+    setAnswered(answers);
+    setEverything(all);
+    setMarks((current) => new Set([...current].filter((id) => open.has(id))));
     if (restore || all !== before) {
       keepAnswers({ answered: [...answers], deleteEverything: all });
     }
   }
 
-  /** The code no longer confirms anything: forget it, and keep the answers. */
+  /** The code no longer confirms anything: forget it, and keep the answers.
+   *  Drawn at once, so a read sent next goes without it. Called after an
+   *  answer comes back, never inside a computation. */
   function dropCode() {
     forgetRemoval();
     keep();
     setCode(null);
+    flush();
   }
 
   /**
@@ -383,17 +378,15 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
         withGuest ? loadGuestPlan(authFetch, asked ?? undefined) : null,
       ]);
       if (disposed) return;
-      batch(() => {
-        if (nextGuest !== null) setGuest(nextGuest);
-        if (asked !== null && !next.confirmed) {
-          dropCode();
-          if (line() === null) {
-            setLine({ kind: "expired", tone: "warn", text: ACTION_FAILURE.confirmation_required });
-          }
+      if (nextGuest !== null) setGuest(nextGuest);
+      if (asked !== null && !next.confirmed) {
+        dropCode();
+        if (line() === null) {
+          setLine({ kind: "expired", tone: "warn", text: ACTION_FAILURE.confirmation_required });
         }
-        show(next, restore);
-        setPhase({ kind: "ready" });
-      });
+      }
+      show(next, restore);
+      setPhase({ kind: "ready" });
     } catch (err) {
       if (isAuthExpired(err)) return redirectToLogin();
       if (!disposed) setPhase({ kind: "failed", reason: failureOf(err) });
@@ -435,10 +428,8 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     setPhase({ kind: "leaving" });
     const failed = await leaveForMusubi();
     if (failed === null) return;
-    batch(() => {
-      setPhase({ kind: "ready" });
-      setLine({ kind: "failure", tone: "danger", text: ACTION_FAILURE[failed] });
-    });
+    setPhase({ kind: "ready" });
+    setLine({ kind: "failure", tone: "danger", text: ACTION_FAILURE[failed] });
   }
 
   /** The guest part's step one: the same confirmation, with no host answer asked for. */
@@ -448,10 +439,8 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
     setGuestPhase("leaving");
     const failed = await leaveForMusubi();
     if (failed === null) return;
-    batch(() => {
-      setGuestPhase("ready");
-      setGuestLine({ kind: "failure", tone: "danger", text: ACTION_FAILURE[failed] });
-    });
+    setGuestPhase("ready");
+    setGuestLine({ kind: "failure", tone: "danger", text: ACTION_FAILURE[failed] });
   }
 
   /**
@@ -473,24 +462,20 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
       haptic("reject");
       const reason = failureOf(err);
       const expired = reason === "confirmation_required";
-      batch(() => {
-        setGuestPhase("ready");
-        setGuestLine({
-          kind: expired ? "expired" : "failure",
-          tone: expired ? "warn" : "danger",
-          text: ACTION_FAILURE[reason],
-        });
-        if (expired) dropCode();
+      setGuestPhase("ready");
+      setGuestLine({
+        kind: expired ? "expired" : "failure",
+        tone: expired ? "warn" : "danger",
+        text: ACTION_FAILURE[reason],
       });
+      if (expired) dropCode();
       if (expired) void load(keptAnswers());
       return;
     }
     if (disposed) return;
     haptic("commit");
-    batch(() => {
-      setGuestPhase("done");
-      dropCode();
-    });
+    setGuestPhase("done");
+    dropCode();
     queueMicrotask(() => guestHeading?.focus());
     void load(keptAnswers(), false);
   }
@@ -585,19 +570,17 @@ export default function RemoveCireData(props: RemoveCireDataProps) {
       // Answers missing on the rows as they stand now: the fresh list.
       const fresh = outcome;
       haptic("reject");
-      batch(() => {
-        show(
-          {
-            weddings: fresh.weddings,
-            more: fresh.more,
-            openActions: fresh.openActions,
-            confirmed: true,
-          },
-          null,
-        );
-        setPhase({ kind: "ready" });
-        markMissing("changed");
-      });
+      show(
+        {
+          weddings: fresh.weddings,
+          more: fresh.more,
+          openActions: fresh.openActions,
+          confirmed: true,
+        },
+        null,
+      );
+      setPhase({ kind: "ready" });
+      markMissing("changed");
       return;
     }
     // oxlint-enable no-await-in-loop

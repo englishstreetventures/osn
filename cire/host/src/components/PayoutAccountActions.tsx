@@ -5,7 +5,7 @@ import { toast } from "@shared/toast";
 import { heldWhileClosing, Modal } from "@shared/ui/ui/modal";
 import { Notice } from "@shared/ui/ui/notice";
 import { RadioGroup, RadioGroupItem } from "@shared/ui/ui/radio-group";
-import { batch, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
+import { createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 
 import { apiUrl, isAuthExpired, redirectToLogin, weddingPath } from "../lib/api";
 import {
@@ -165,10 +165,8 @@ export default function PayoutAccountActions(props: PayoutAccountActionsProps) {
   function ask(which: Asking): void {
     if (working() || props.busy) return;
     askedAt = props.generation;
-    batch(() => {
-      setChosen("");
-      setAsking(which);
-    });
+    setChosen("");
+    setAsking(which);
     if (which !== "disconnect") ensureSeats();
   }
 

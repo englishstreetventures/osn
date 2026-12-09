@@ -108,16 +108,19 @@ export default function DatePicker(props: {
 
   // When the panel opens, land the cursor + roving focus on the selected day
   // (or today), then move DOM focus onto that cell so arrow keys work at once.
-  createEffect(() => {
-    if (!open()) return;
-    const anchor = selected() ?? startOfDay(new Date());
-    setCursor(anchor);
-    setFocusedIso(toIso(anchor));
-    queueMicrotask(() => {
-      const cell = gridRef?.querySelector<HTMLButtonElement>('[data-focused="true"]');
-      cell?.focus();
-    });
-  });
+  createEffect(
+    () => (open() ? { chosen: selected() } : null),
+    (opened) => {
+      if (!opened) return;
+      const anchor = opened.chosen ?? startOfDay(new Date());
+      setCursor(anchor);
+      setFocusedIso(toIso(anchor));
+      queueMicrotask(() => {
+        const cell = gridRef?.querySelector<HTMLButtonElement>('[data-focused="true"]');
+        cell?.focus();
+      });
+    },
+  );
 
   const monthLabel = () =>
     new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric" }).format(cursor());
@@ -296,10 +299,12 @@ export default function DatePicker(props: {
               ref={gridRef}
               onKeyDown={onGridKeyDown}
             >
+              {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>` */}
               <div role="row" class="grid grid-cols-7 gap-1">
                 <For each={WEEKDAYS}>
                   {(wd) => (
                     <span
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                       role="columnheader"
                       class="font-body text-text-muted text-ui-xs tracking-ui-wider flex h-6 items-center justify-center uppercase"
                     >
@@ -312,6 +317,7 @@ export default function DatePicker(props: {
               {/* ── Day cells (6 weeks × 7) ─────────────────────────────── */}
               <For each={Array.from({ length: 6 }, (_, w) => w)}>
                 {(week) => (
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                   <div role="row" class="grid grid-cols-7 gap-1">
                     <For each={monthGrid(cursor()).slice(week * 7, week * 7 + 7)}>
                       {(day) => {
@@ -328,6 +334,7 @@ export default function DatePicker(props: {
                         return (
                           <button
                             type="button"
+                            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the APG date-picker grid: CSS-grid rows of day buttons, not a `<table>`
                             role="gridcell"
                             data-focused={isFocused() ? "true" : undefined}
                             aria-label={formatLong(day)}
