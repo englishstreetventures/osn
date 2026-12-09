@@ -281,6 +281,11 @@ const everyRow = (db: TestDb) =>
       .map(({ name }) => [name, db.all(sql.raw(`SELECT * FROM "${name}" ORDER BY rowid`))]),
   );
 
+const bystanderRows = (db: TestDb) =>
+  Object.values(everyRow(db))
+    .flat()
+    .filter((row) => JSON.stringify(row).includes("bystander"));
+
 const holdKeys = (db: TestDb) =>
   db
     .select({ weddingId: weddingReplayHolds.weddingId, key: weddingReplayHolds.key })
@@ -637,8 +642,10 @@ describe("POST /internal/deletion-records/replay — refusals, in order", () => 
 });
 
 describe("POST /internal/deletion-records/replay — answers", () => {
-  it("replays a live call's records and answers counts, flags and no cursor", async () => {
+  it("replays a live call's records and answers counts, flags and no cursor, leaving the bystander's rows", async () => {
     const h = await setup();
+    const bystander = bystanderRows(h.db);
+    expect(bystander.length).toBeGreaterThanOrEqual(3);
     expect(await call(h, replayBody())).toEqual({
       status: 200,
       body: {
@@ -664,6 +671,7 @@ describe("POST /internal/deletion-records/replay — answers", () => {
     expect(deletedAtOf(h.db, W_LIVE)).not.toBeNull();
     expect(deletedAtOf(h.db, W_SOLE)).not.toBeNull();
     expect(holdKeys(h.db).map((row) => row.weddingId)).toEqual([W_LIVE, W_STOOD]);
+    expect(bystanderRows(h.db)).toEqual(bystander);
     const again = await call(h, replayBody());
     expect(again.body).toMatchObject({
       ok: true,

@@ -1994,10 +1994,13 @@ describe("a run", () => {
     expect(bystanderRows(db)).toEqual(bystander);
   });
 
-  it("an operator entry's subject is the stripped id", async () => {
+  it("an operator entry's subject is the stripped id, and the bystander's rows stay", async () => {
     const db = makeDb();
     wedding(db, "w_only");
     seat(db, "w_only", P, "owner");
+    signedIn(db, P);
+    seedBystander(db);
+    const bystander = bystanderRows(db);
     const { bucket } = await bucketWith([
       deleted("w_missing", P, at(10)),
       erasure("cire_data_erased", at(20)),
@@ -2017,6 +2020,10 @@ describe("a run", () => {
       ["would_leave_no_owner", "w_only"],
     ]);
     for (const entry of entries) expect(entry.subject).not.toContain(":");
+    expect(
+      db.select().from(organiserSessions).where(eq(organiserSessions.osnProfileId, P)).all(),
+    ).toEqual([]);
+    expect(bystanderRows(db)).toEqual(bystander);
   });
 
   it("an unreadable wedding_restored goes to the operator and holds nothing more", async () => {
