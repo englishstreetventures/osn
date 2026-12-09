@@ -1,5 +1,5 @@
 import { render, cleanup, fireEvent } from "@tools/solid-testing";
-import { batch, createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import { EventCard } from "../../src/components/EventCard";
@@ -230,6 +230,7 @@ describe("EventCard", () => {
     expect(container.querySelector('[role="img"]')).toBeNull();
 
     setEvent({ ...event(), imageUrl: `${withImage.imageUrl}-2` });
+    flush();
     expect(container.querySelector('[role="img"]')).not.toBeNull();
     const probe = container.querySelector("img[data-image-probe]") as HTMLImageElement;
     expect(probe.getAttribute("src")).toBe(`https://api.test${withImage.imageUrl}-2&variant=card`);
@@ -324,6 +325,7 @@ describe("EventCard", () => {
       getByRole("button", { name: "Respond" }).focus();
 
       setClosed(true);
+      flush();
 
       expect(document.activeElement).toBe(getByRole("button", { name: "Event details" }));
     });
@@ -346,11 +348,13 @@ describe("EventCard", () => {
         dialogStandIn.focus();
 
         setClosed(true);
+        flush();
         expect(document.activeElement).toBe(dialogStandIn);
 
         dialogStandIn.remove();
         expect(document.activeElement).toBe(document.body);
         setCovered(false);
+        flush();
 
         expect(document.activeElement).toBe(getByRole("button", { name: "Event details" }));
       } finally {
@@ -522,6 +526,7 @@ describe("EventCard", () => {
       expect(button.querySelector("svg")).toBeNull();
 
       setCovered(false);
+      flush();
       expect(fill.className).toContain("scale-x-100");
       expect(button.querySelector("svg")).toBeTruthy();
     });
@@ -542,6 +547,7 @@ describe("EventCard", () => {
       ) as HTMLElement;
       expect(fill.className).toContain("scale-x-100");
       setCovered(true);
+      flush();
       expect(fill.className).toContain("scale-x-100");
     });
 
@@ -561,6 +567,7 @@ describe("EventCard", () => {
       expect(fill.className).toContain("scale-x-0");
 
       setJustResponded(true);
+      flush();
 
       expect(button.getAttribute("data-rsvp-confirmed")).toBe("true");
       expect(fill.className).toContain("scale-x-100");
@@ -585,6 +592,7 @@ describe("EventCard", () => {
         expect(button.textContent).toBe("Respond");
 
         setJustResponded(true);
+        flush();
         expect(fill.className).toContain("scale-x-100");
         expect(button.textContent).toBe("RSVP given");
 
@@ -651,10 +659,9 @@ describe("EventCard", () => {
         ));
         const button = respondButton(container);
 
-        batch(() => {
-          setResponded(true);
-          setJustResponded(true);
-        });
+        setResponded(true);
+        setJustResponded(true);
+        flush();
 
         const fill = button.querySelector("span[aria-hidden='true']") as HTMLElement;
         expect(fill.className).toContain("scale-x-100");

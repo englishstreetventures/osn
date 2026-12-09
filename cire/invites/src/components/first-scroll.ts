@@ -1,4 +1,4 @@
-import { createSignal, onCleanup, onSettled, type Accessor } from "solid-js";
+import { createSignal, onSettled, type Accessor } from "solid-js";
 
 /**
  * Whether the guest has scrolled the page yet: false until the first scroll
@@ -23,8 +23,10 @@ export function createFirstScroll(): Accessor<boolean> {
   };
 
   onSettled(() => {
-    onScroll();
-    if (scrolled()) return;
+    if (window.scrollY > 0) {
+      setScrolled(true);
+      return;
+    }
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   });

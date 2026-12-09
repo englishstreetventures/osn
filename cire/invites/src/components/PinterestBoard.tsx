@@ -102,7 +102,7 @@ function isEmbedTransformed(
  */
 export function PinterestBoard(props: PinterestBoardProps) {
   const embeddable = () => isEmbeddablePinterestBoardUrl(props.url);
-  const [status, setStatus] = createSignal<EmbedStatus>("idle");
+  const [status, setStatus] = createSignal<EmbedStatus>("idle", { ownedWrite: true });
 
   let wrapper: HTMLDivElement | undefined;
   let shownAt = Number.NEGATIVE_INFINITY;
@@ -312,6 +312,7 @@ function PinterestEmbed(props: PinterestEmbedProps) {
       <Show when={props.status() === "loading"}>
         <div
           class="font-body text-text-muted text-ui-xs mt-2 flex items-center justify-center gap-2 text-center"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<output>`: this is a loading notice, not the result of a calculation.
           role="status"
           aria-live="polite"
         >

@@ -1,20 +1,22 @@
-import { createRoot, createSignal } from "solid-js";
+import { createRoot, createSignal, flush } from "solid-js";
 import { describe, expect, it } from "vitest";
 
 import { createHeroBackdrop } from "../../src/components/hero-backdrop";
 
 describe("createHeroBackdrop", () => {
   it("starts pending and transitions on load/error", () => {
-    createRoot((dispose) => {
+    const { hb, dispose } = createRoot((disposeRoot) => {
       const [src] = createSignal<string | null>("/img?variant=hero-bg");
-      const hb = createHeroBackdrop(src);
-      expect(hb.state()).toBe("pending");
-      hb.onLoad();
-      expect(hb.state()).toBe("loaded");
-      hb.onError();
-      expect(hb.state()).toBe("error");
-      dispose();
+      return { hb: createHeroBackdrop(src), dispose: disposeRoot };
     });
+    expect(hb.state()).toBe("pending");
+    hb.onLoad();
+    flush();
+    expect(hb.state()).toBe("loaded");
+    hb.onError();
+    flush();
+    expect(hb.state()).toBe("error");
+    dispose();
   });
 
   it("re-arms to pending only when the src actually changes", async () => {

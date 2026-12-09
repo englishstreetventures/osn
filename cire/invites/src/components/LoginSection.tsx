@@ -9,6 +9,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   lazy,
   Loading,
@@ -221,9 +222,12 @@ export function LoginSection(props: LoginSectionProps) {
     },
   });
 
-  createEffect(() => {
-    if (claim.loading()) warmHouseholdControls(true);
-  });
+  createEffect(
+    () => claim.loading(),
+    (loading) => {
+      if (loading) warmHouseholdControls(true);
+    },
+  );
   onSettled(() => {
     if (hasClaimedHint()) warmHouseholdControls(hasPlusOneHint());
   });
@@ -291,7 +295,6 @@ export function LoginSection(props: LoginSectionProps) {
       if (previous?.publicId === result.publicId) return previous;
       return { publicId: result.publicId, returning: result.householdReplied === true };
     },
-    null,
   );
   const returning = () => props.result?.preview !== true && openedAsReturning()?.returning === true;
   const repliesOwed = () => {
@@ -303,7 +306,9 @@ export function LoginSection(props: LoginSectionProps) {
       inviteProgress(result.members, result.rsvps) === "partial"
     );
   };
-  createEffect(() => setReturningHousehold(returning()));
+  createEffect(returning, (value) => {
+    setReturningHousehold(value);
+  });
   onCleanup(() => setReturningHousehold(false));
 
   const invited = () => invitedMembers(members());
@@ -355,6 +360,7 @@ export function LoginSection(props: LoginSectionProps) {
     claim.reset();
     turnstile?.reset();
     props.onSignOut?.();
+    flush();
     codeInputRef?.focus();
   }
 

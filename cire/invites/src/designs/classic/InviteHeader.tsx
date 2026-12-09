@@ -85,7 +85,9 @@ export default function InviteHeader(props: InviteHeaderProps) {
   const heroVars = () => sectionVars(theme(), "hero");
   const storyVars = () => sectionVars(theme(), "story");
 
-  createEffect(() => applyPaletteToRoot(theme()));
+  createEffect(theme, (value) => {
+    applyPaletteToRoot(value);
+  });
 
   const showHero = () => {
     const h = hero();
@@ -167,7 +169,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       src={src()}
                       shown={heroBackdrop.state() === "loaded"}
                       breakpoint="hidden md:block"
-                      crossorigin={props.imageCrossOrigin}
+                      crossOrigin={props.imageCrossOrigin}
                     />
                   )}
                 </Show>
@@ -178,7 +180,7 @@ export default function InviteHeader(props: InviteHeaderProps) {
                       src={src()}
                       shown={heroBackdrop.state() === "loaded"}
                       breakpoint="md:hidden"
-                      crossorigin={props.imageCrossOrigin}
+                      crossOrigin={props.imageCrossOrigin}
                     />
                   )}
                 </Show>

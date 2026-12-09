@@ -1,5 +1,5 @@
 import { render, cleanup } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { describe, it, expect, afterEach, vi } from "vitest";
 
 import {
@@ -163,6 +163,7 @@ describe("TurnstileWidget theme", () => {
     const { queryByRole } = render(() => <TurnstileWidget onToken={() => {}} theme={theme()} />);
     await settle();
     last()["error-callback"]?.();
+    flush();
     expect(queryByRole("alert")).not.toBeNull();
 
     setTheme("light");

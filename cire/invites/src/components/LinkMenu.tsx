@@ -1,6 +1,6 @@
 import { buttonClass } from "@cire/ui/button";
 import { MENU_TOUCH } from "@shared/ui/ui/menu-touch-classes";
-import { createSignal, createUniqueId, Index, onCleanup, Show } from "solid-js";
+import { createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
 
 import { Z_CLASS } from "../lib/z-index";
 import { moveFocus, pressedByPointer } from "./quiet-focus";
@@ -241,7 +241,7 @@ export function LinkMenu(props: LinkMenuProps) {
         type="button"
         class={props.class ? `${TRIGGER_CLASS} ${props.class}` : TRIGGER_CLASS}
         aria-haspopup="menu"
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         aria-controls={popoverId}
         onClick={toggle}
         onKeyDown={onTriggerKeyDown}
@@ -272,7 +272,7 @@ export function LinkMenu(props: LinkMenuProps) {
             "transform-origin": position().origin,
           }}
         >
-          <Index each={props.items}>
+          <For each={props.items} keyed={false}>
             {(item) => (
               <a
                 role="menuitem"
@@ -287,7 +287,7 @@ export function LinkMenu(props: LinkMenuProps) {
                 {item().label}
               </a>
             )}
-          </Index>
+          </For>
         </div>
       </Show>
     </>

@@ -1,7 +1,7 @@
 import Button, { proseLinkClass } from "@cire/ui/button";
 import { Input } from "@shared/ui/ui/input";
 import { Notice } from "@shared/ui/ui/notice";
-import { createMemo, createSignal, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, flush, For, onCleanup, Show } from "solid-js";
 
 import { invitedMembers } from "./plus-one";
 import {
@@ -262,6 +262,7 @@ function PlusOneRow(props: PlusOneRowProps) {
     } else if (cleared) {
       setNotice(cleared.trim());
     }
+    flush();
     focusNamed();
   }
 
@@ -273,12 +274,14 @@ function PlusOneRow(props: PlusOneRowProps) {
     setError(null);
     setNotice(null);
     setMode("edit");
+    flush();
     firstInput?.focus();
   }
 
   function cancelEdit() {
     setError(null);
     setMode("view");
+    flush();
     focusNamed();
   }
 
@@ -286,11 +289,13 @@ function PlusOneRow(props: PlusOneRowProps) {
     setError(null);
     setNotice(null);
     setMode("confirm");
+    flush();
     keepButton?.focus();
   }
 
   function keep() {
     setMode("view");
+    flush();
     removeButton?.focus();
   }
 
@@ -310,6 +315,7 @@ function PlusOneRow(props: PlusOneRowProps) {
     setLast("");
     setMode("view");
     setNotice(message);
+    flush();
     firstInput?.focus();
   }
 

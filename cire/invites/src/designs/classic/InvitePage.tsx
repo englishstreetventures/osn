@@ -1,14 +1,13 @@
 import Eyebrow from "@cire/ui/eyebrow";
 import { Toaster } from "@shared/toast";
 import {
-  batch,
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   lazy,
   Loading,
-  onCleanup,
   onSettled,
   Show,
 } from "solid-js";
@@ -111,12 +110,11 @@ export default function InvitePage(props: InvitePageProps) {
     apiUrl: props.apiUrl,
     slug: props.slug,
     result: claimResult,
-    onRestored: (result) =>
-      batch(() => {
-        setRestoredSession(true);
-        setRevealed(true);
-        setClaimResult(result);
-      }),
+    onRestored: (result) => {
+      setRestoredSession(true);
+      setRevealed(true);
+      setClaimResult(result);
+    },
   });
 
   const siteUrl = () =>
@@ -142,7 +140,12 @@ export default function InvitePage(props: InvitePageProps) {
   const welcomeVars = createMemo(() => sectionVars(liveInvite().theme, "welcome"));
   const welcomeScheme = createMemo(() => sectionScheme(liveInvite().theme, "welcome"));
 
-  createEffect(() => applyPaletteToRoot(liveInvite().theme));
+  createEffect(
+    () => liveInvite().theme,
+    (theme) => {
+      applyPaletteToRoot(theme);
+    },
+  );
 
   const detailsEyebrow = () => liveInvite().details?.eyebrow ?? DEFAULT_DETAILS_EYEBROW;
   const detailsHeading = () => liveInvite().details?.heading ?? DEFAULT_DETAILS_HEADING;
@@ -183,7 +186,10 @@ export default function InvitePage(props: InvitePageProps) {
       if (welcomeRef && eventsSectionRef) {
         const { unlockRevealSequence } = await import("./UnlockReveal.motion");
         await unlockRevealSequence(welcomeRef, eventsSectionRef, {
-          onFormHidden: () => setRevealed(true),
+          onFormHidden: () => {
+            setRevealed(true);
+            flush();
+          },
           waitForEvents: () =>
             awaitEventCards(
               () => cardsReady,
@@ -206,11 +212,9 @@ export default function InvitePage(props: InvitePageProps) {
   }
 
   function handleSignOut() {
-    batch(() => {
-      setRevealed(false);
-      setRestoredSession(false);
-      setClaimResult(null);
-    });
+    setRevealed(false);
+    setRestoredSession(false);
+    setClaimResult(null);
   }
 
   return (

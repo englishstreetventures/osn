@@ -1,17 +1,12 @@
-import { renderToStringAsync, type JSX } from "@solidjs/web";
-import { Loading } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import ClassicInvitePage from "../../src/designs/classic/InvitePage";
 import GalaInvitePage from "../../src/designs/gala/InvitePage";
+import { renderIsland } from "../test-support/astro-island";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-function serverRender(island: () => JSX.Element): Promise<string> {
-  return renderToStringAsync(() => <Loading>{island()}</Loading>);
-}
 
 const packs = [
   ["classic", ClassicInvitePage],
@@ -23,15 +18,13 @@ describe.each(packs)("%s InvitePage, rendered on the server", (_pack, InvitePage
     const fetchMock = vi.fn(() => Promise.resolve(Response.json({})));
     vi.stubGlobal("fetch", fetchMock);
 
-    const html = await serverRender(() => (
-      <InvitePage
-        apiUrl="https://api.test"
-        slug="anita-and-ben"
-        theme={{ headingFont: null, bodyFont: null, tones: { welcome: "card" } }}
-        details={null}
-        welcomeMessage={null}
-      />
-    ));
+    const html = await renderIsland(InvitePage, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      theme: { headingFont: null, bodyFont: null, tones: { welcome: "card" } },
+      details: null,
+      welcomeMessage: null,
+    });
 
     expect(html).toContain("Enter your code");
     expect(html).toContain("--invite-section-bg:var(--color-surface)");
@@ -42,9 +35,11 @@ describe.each(packs)("%s InvitePage, rendered on the server", (_pack, InvitePage
     const fetchMock = vi.fn(() => Promise.resolve(Response.json({})));
     vi.stubGlobal("fetch", fetchMock);
 
-    const html = await serverRender(() => (
-      <InvitePage apiUrl="https://api.test" slug="anita-and-ben" inviteMissing />
-    ));
+    const html = await renderIsland(InvitePage, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      inviteMissing: true,
+    });
 
     expect(html).toContain("Enter your code");
     expect(fetchMock).not.toHaveBeenCalled();

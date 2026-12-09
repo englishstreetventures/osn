@@ -1,7 +1,7 @@
 import { CONSENT_CATEGORIES, type ConsentCategory } from "@cire/ui/consent-categories";
 import { vendorById } from "@cire/ui/consent-vendors";
-import { createSignal } from "solid-js";
 
+import { createSharedSignal } from "../shared-signal";
 import { readConsentFromDocument, writeConsentToDocumentAndVerify } from "./cookie";
 import {
   allGrants,
@@ -14,9 +14,9 @@ import {
   preDecisionGrants,
 } from "./record";
 
-const [record, setRecord] = createSignal<ConsentRecord | null>(null);
-const [hydrated, setHydrated] = createSignal(false);
-const [preferencesOpen, setPreferencesOpen] = createSignal(false);
+const [record, setRecord] = createSharedSignal<ConsentRecord | null>(null);
+const [hydrated, setHydrated] = createSharedSignal(false);
+const [preferencesOpen, setPreferencesOpen] = createSharedSignal(false);
 
 const LEGACY_PINTEREST_KEY = "cire:pinterest-consent";
 
@@ -229,7 +229,7 @@ export function withdrawCategory(category: ConsentCategory): void {
   saveConsent({ ...currentGrants(), [category]: false });
 }
 
-const [dialogHostId, setDialogHostId] = createSignal<number | null>(null);
+const [dialogHostId, setDialogHostId] = createSharedSignal<number | null>(null);
 let nextDialogHostId = 0;
 
 /** What {@link claimConsentDialogHost} hands back to the claiming component. */
@@ -243,9 +243,12 @@ interface ConsentDialogHostClaim {
 /**
  * Claim the right to render the preferences dialog. Returns an accessor that is
  * true only for the owning caller. Callers must invoke the returned `release`
- * on cleanup.
+ * on cleanup. In the Worker nothing is claimed and nothing owns it: the dialog
+ * is never open in a server render, and a module-scope claim would outlive the
+ * request.
  */
 export function claimConsentDialogHost(): ConsentDialogHostClaim {
+  if (typeof window === "undefined") return { owns: () => false, release: () => {} };
   const id = ++nextDialogHostId;
   if (dialogHostId() === null) setDialogHostId(id);
 

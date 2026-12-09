@@ -134,10 +134,15 @@ export function GiftMoneyPanel(props: GiftMoneyPanelProps) {
   const [preset, setPreset] = createSignal<number | null>(GIFT_AMOUNT_PRESETS_MINOR[0]);
   const [fundId, setFundId] = createSignal<string | null>(null);
   const funds = createMemo(() => props.funds ?? []);
-  createEffect(() => {
-    const chosen = fundId();
-    if (chosen !== null && !funds().some((fund) => fund.id === chosen)) setFundId(null);
-  });
+  createEffect(
+    () => {
+      const chosen = fundId();
+      return chosen !== null && !funds().some((fund) => fund.id === chosen);
+    },
+    (gone) => {
+      if (gone) setFundId(null);
+    },
+  );
   const [customText, setCustomText] = createSignal("");
   const [displayName, setDisplayName] = createSignal("");
   const [message, setMessage] = createSignal("");

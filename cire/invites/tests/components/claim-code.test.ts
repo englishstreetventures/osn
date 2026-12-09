@@ -1,4 +1,4 @@
-import { createRoot } from "solid-js";
+import { createRoot, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createClaimCode } from "../../src/components/claim-code";
@@ -37,6 +37,7 @@ function mount(options: Parameters<typeof createClaimCode>[0]) {
     dispose = d;
     claim = createClaimCode(options);
   });
+  flush();
   return { claim, dispose };
 }
 
@@ -60,6 +61,7 @@ describe("createClaimCode", () => {
 
     const { claim, dispose } = mount({ apiUrl: "http://x", result: () => null, onClaimed });
     claim.setCode("  okafor-lily-ab12cd  ");
+    flush();
     claim.handleSubmit(submitEvent());
 
     await claimed;
@@ -84,6 +86,7 @@ describe("createClaimCode", () => {
 
     const { claim, dispose } = mount({ apiUrl: "http://x", result: () => null, onClaimed });
     claim.setCode("BADCODE");
+    flush();
     claim.handleSubmit(submitEvent());
 
     await vi.waitFor(() =>
@@ -103,6 +106,7 @@ describe("createClaimCode", () => {
 
     const { claim, dispose } = mount({ apiUrl: "http://x", result: () => null, onClaimed });
     claim.setCode("SOMECODE");
+    flush();
     claim.handleSubmit(submitEvent());
 
     await vi.waitFor(() =>
@@ -120,6 +124,7 @@ describe("createClaimCode", () => {
 
     const { claim, dispose } = mount({ apiUrl: "http://x", result: () => null, onClaimed });
     claim.setCode("   ");
+    flush();
     claim.handleSubmit(submitEvent());
 
     expect(fetchMock).not.toHaveBeenCalled();

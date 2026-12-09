@@ -1,6 +1,6 @@
 import { CONSENT_VENDORS } from "@cire/ui/consent-vendors";
 import { cleanup, fireEvent, render } from "@tools/solid-testing";
-import { onCleanup } from "solid-js";
+import { flush, onCleanup } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConsentGate } from "../../../src/components/consent/ConsentGate";
@@ -254,6 +254,7 @@ describe("ConsentGate", () => {
     expect(getByTestId("gated")).toBeTruthy();
 
     saveConsent({ ...defaultGrants(), pinterest: false });
+    flush();
 
     expect(disposed).toHaveBeenCalledTimes(1);
     expect(queryByTestId("gated")).toBeNull();

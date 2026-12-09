@@ -1,5 +1,7 @@
 import { createSignal, onSettled, type Accessor } from "solid-js";
 
+import { createSharedSignal } from "../lib/shared-signal";
+
 /** The hero's built-in title for a hero the organiser gave no title. */
 export const HERO_FALLBACK_TITLE = "You're Invited";
 
@@ -9,7 +11,7 @@ export const WELCOME_BACK = "Welcome back to your invite";
 /** Shown to that household while it still owes replies and may still give them. */
 export const REPLIES_OWED = "You still have replies to give";
 
-const [returning, setReturning] = createSignal(false);
+const [returning, setReturning] = createSharedSignal(false);
 
 export const returningHousehold: Accessor<boolean> = returning;
 

@@ -1,4 +1,4 @@
-import { createMemo, createSignal, onCleanup, onSettled, type Accessor } from "solid-js";
+import { createMemo, createSignal, onSettled, type Accessor } from "solid-js";
 
 import type { InviteTheme } from "./invite-theme";
 
@@ -55,12 +55,12 @@ interface InviteRetryOptions<Body, T> {
  * Three properties the islands depend on:
  *
  * - **Never on the server.** `onSettled` does not run in Solid's server build, so
- *   the Worker never makes this request and the HTML never waits on it. A
- *   `createResource` would: without `ssrLoadFrom: "initial"` Solid's server
- *   build calls its fetcher during the render and Astro's renderer awaits it.
- * - **Never suspends.** Astro hydrates every island inside a `Suspense`, and a
- *   resource refetched there would swap the island for the empty fallback while
- *   in flight. A signal filled from `onSettled` has no loading state to suspend on.
+ *   the Worker never makes this request and the HTML never waits on it. An
+ *   async memo would: Solid's server build runs it during the render, and
+ *   Astro's renderer waits for every pending read before it sends the island.
+ * - **Never suspends.** An async memo read again would hold the island's
+ *   nearest `<Loading>` while in flight. A signal filled from `onSettled` has
+ *   nothing pending to hold it.
  * - **A failure writes nothing.** A non-OK response, a thrown fetch or an
  *   unparseable body leaves the value as it was, so its identity holds and no
  *   effect or memo downstream re-runs for data that did not change.
@@ -72,7 +72,6 @@ export function createInviteRetry<Body, T>(options: InviteRetryOptions<Body, T>)
     const slug = options.slug();
     if (!slug) return;
     const controller = new AbortController();
-    onCleanup(() => controller.abort());
     void (async () => {
       try {
         const res = await fetch(`${options.apiUrl()}/api/invite/${encodeURIComponent(slug)}`, {
@@ -85,6 +84,7 @@ export function createInviteRetry<Body, T>(options: InviteRetryOptions<Body, T>)
         setFetched({ value });
       } catch {}
     })();
+    return () => controller.abort();
   });
 
   return createMemo(() => {

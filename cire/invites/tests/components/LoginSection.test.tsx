@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CLAIM_SESSION_EVENT } from "../../src/components/claim-session";
@@ -449,6 +449,7 @@ describe("LoginSection returning household", () => {
     expect(container.textContent).toContain("You still have replies to give");
 
     setClaim(household([chidi, ada], allReplies));
+    flush();
 
     expect(greeting(container)?.textContent).toBe("Welcome back to your invite, the Okafor Family");
     expect(container.textContent).not.toContain("You still have replies to give");
@@ -464,13 +465,17 @@ describe("LoginSection returning household", () => {
     expect(returningHousehold()).toBe(true);
 
     setClaim(null);
+    flush();
     expect(returningHousehold()).toBe(false);
 
     setClaim(household([chidi, ada], []));
+    flush();
     expect(greeting(container)?.textContent).toBe("Welcome, the Okafor Family");
 
     setClaim(null);
+    flush();
     setClaim(household([chidi, ada], someReplies));
+    flush();
     expect(greeting(container)?.textContent).toBe("Welcome back to your invite, the Okafor Family");
     expect(returningHousehold()).toBe(true);
   });
@@ -515,10 +520,12 @@ describe("LoginSection form/welcome swap", () => {
     expect(panels(container).welcome.style.display).toBe("none");
 
     setRevealed(true);
+    flush();
     expect(panels(container).form.style.display).toBe("none");
     expect(panels(container).welcome.style.display).toBe("");
 
     setRevealed(false);
+    flush();
     expect(panels(container).form.style.display).toBe("");
     expect(panels(container).welcome.style.display).toBe("none");
   });
@@ -670,6 +677,7 @@ describe("LoginSection sign-out control", () => {
     const submit = getByText("Open invitation") as HTMLButtonElement;
     expect(submit.disabled).toBe(true);
     turnstile.onToken?.("fresh-token");
+    flush();
     expect(submit.disabled).toBe(false);
   });
 });
@@ -1073,9 +1081,11 @@ describe("LoginSection plus-one prompt", () => {
     await findByTestId("plus-one-prompt-stub");
 
     setCurrent(result([member("Chidi")]));
+    flush();
     expect(queryByTestId("plus-one-prompt-stub")).not.toBeNull();
 
     setCurrent({ ...result([member("Ada")], "Adeyemi"), publicId: "ADEYEMI-OAK-AB12" });
+    flush();
     expect(queryByTestId("plus-one-prompt-stub")).toBeNull();
   });
 

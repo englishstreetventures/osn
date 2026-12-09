@@ -30,18 +30,13 @@ export function createHeroBackdrop(src: Accessor<string | null>): HeroBackdrop {
     if (el?.complete) setState(el.naturalWidth > 0 ? "loaded" : "error");
   });
 
-  let prevSrc: string | null | undefined;
-  createEffect(() => {
-    const current = src();
-    if (prevSrc === undefined) {
-      prevSrc = current;
-      return;
-    }
-    if (current !== prevSrc) {
-      prevSrc = current;
-      setState("pending");
-      queueMicrotask(revealIfAlreadyLoaded);
-    }
+  let shownSrc: string | null | undefined;
+  createEffect(src, (current) => {
+    const before = shownSrc;
+    shownSrc = current;
+    if (before === undefined || current === before) return;
+    setState("pending");
+    queueMicrotask(revealIfAlreadyLoaded);
   });
 
   return {

@@ -3,6 +3,7 @@ import { resetToasts } from "@shared/toast";
 import { cleanup, fireEvent, render, waitFor, within } from "@tools/solid-testing";
 
 import "../../src/styles/global.css";
+import { flush } from "solid-js";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { page, userEvent } from "vitest/browser";
 
@@ -101,10 +102,12 @@ function fieldsetFor(name: string): HTMLElement {
 function answer(name: string) {
   const buttons = [...fieldsetFor(name).querySelectorAll("button")];
   (buttons.find((b) => b.textContent === "Attending") as HTMLButtonElement).click();
+  flush();
 }
 
 function save() {
   (document.querySelector('dialog button[type="submit"]') as HTMLButtonElement).click();
+  flush();
 }
 
 function toastFor(message: string) {

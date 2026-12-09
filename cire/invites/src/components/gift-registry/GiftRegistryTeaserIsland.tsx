@@ -1,4 +1,4 @@
-import { type Component, createSignal, lazy, Loading, onCleanup, onSettled, Show } from "solid-js";
+import { type Component, createSignal, lazy, Loading, onSettled, Show } from "solid-js";
 
 import { fetchGiftRegistry, type GiftRegistry } from "../../lib/gift-registry-read";
 import { CLAIM_SESSION_EVENT, hasClaimedHint } from "../claim-session";

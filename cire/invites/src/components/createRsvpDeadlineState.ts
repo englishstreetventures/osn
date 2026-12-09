@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal } from "solid-js";
 
 import { rsvpDeadlineState, RSVP_SOON_WINDOW_DAYS, type RsvpDeadlineState } from "./rsvp-deadline";
 import type { RsvpDeadline } from "./types";
@@ -23,23 +23,28 @@ export function createRsvpDeadlineState(
 ): () => RsvpDeadlineState | null {
   const [now, setNow] = createSignal(new Date());
 
-  createEffect(() => {
-    const current = deadline();
-    const at = now();
-    if (!current) return;
-    const closesAt = Date.parse(current.closesAt);
-    if (Number.isNaN(closesAt)) return;
+  createEffect(
+    (): { delay: number } | null => {
+      const current = deadline();
+      const at = now();
+      if (!current) return null;
+      const closesAt = Date.parse(current.closesAt);
+      if (Number.isNaN(closesAt)) return null;
 
-    const nowMs = at.getTime();
-    const soonAt = closesAt - SOON_WINDOW_MS;
-    const next = nowMs < soonAt ? soonAt : closesAt;
+      const nowMs = at.getTime();
+      const soonAt = closesAt - SOON_WINDOW_MS;
+      const next = nowMs < soonAt ? soonAt : closesAt;
 
-    const delay = next - nowMs;
-    if (delay <= 0 || delay > MAX_TIMEOUT_MS) return;
-
-    const timer = setTimeout(() => setNow(new Date()), delay + 1000);
-    onCleanup(() => clearTimeout(timer));
-  });
+      const delay = next - nowMs;
+      if (delay <= 0 || delay > MAX_TIMEOUT_MS) return null;
+      return { delay };
+    },
+    (wait) => {
+      if (!wait) return;
+      const timer = setTimeout(() => setNow(new Date()), wait.delay + 1000);
+      return () => clearTimeout(timer);
+    },
+  );
 
   return () => rsvpDeadlineState(deadline(), now());
 }

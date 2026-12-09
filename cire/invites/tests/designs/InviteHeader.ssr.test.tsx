@@ -1,6 +1,4 @@
 import { DESIGNS } from "@cire/invite-designs";
-import { renderToStringAsync, type JSX } from "@solidjs/web";
-import { Loading } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -10,6 +8,7 @@ import {
 import ClassicInviteHeader from "../../src/designs/classic/InviteHeader";
 import GalaInviteHeader from "../../src/designs/gala/InviteHeader";
 import type { InviteCustomisation } from "../../src/designs/types";
+import { renderIsland } from "../test-support/astro-island";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -21,10 +20,6 @@ const initial: InviteCustomisation = {
   heroDisplay: { blur: 28, titleBackdrop: { opacity: 0, blur: 0 } },
   theme: { headingFont: null, bodyFont: null, palette: null, tones: null },
 };
-
-function serverRender(island: () => JSX.Element): Promise<string> {
-  return renderToStringAsync(() => <Loading>{island()}</Loading>);
-}
 
 function openingTagOf(html: string, text: string): string {
   const at = html.indexOf(`>${text}<`);
@@ -46,9 +41,11 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
     const fetchMock = vi.fn(() => Promise.resolve(Response.json(initial)));
     vi.stubGlobal("fetch", fetchMock);
 
-    const html = await serverRender(() => (
-      <InviteHeader apiUrl="https://api.test" slug="anita-and-ben" initial={initial} />
-    ));
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial,
+    });
 
     expect(html).toContain("Anita &amp; Ben");
     expect(fetchMock).not.toHaveBeenCalled();
@@ -58,9 +55,11 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
     const fetchMock = vi.fn(() => Promise.resolve(Response.json(initial)));
     vi.stubGlobal("fetch", fetchMock);
 
-    const html = await serverRender(() => (
-      <InviteHeader apiUrl="https://api.test" slug="anita-and-ben" initial={null} />
-    ));
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial: null,
+    });
 
     expect(html).not.toContain("Anita &amp; Ben");
     expect(fetchMock).not.toHaveBeenCalled();
@@ -69,9 +68,11 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
   it("puts the scroll cue in the HTML, shown, before any script runs", async () => {
     vi.stubGlobal("fetch", vi.fn());
 
-    const html = await serverRender(() => (
-      <InviteHeader apiUrl="https://api.test" slug="anita-and-ben" initial={initial} />
-    ));
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial,
+    });
 
     expect(html).toContain('data-scroll-cue="shown"');
     expect(html).toContain("animate-scroll-cue");
@@ -85,13 +86,11 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
     vi.stubGlobal("fetch", vi.fn());
 
     try {
-      const html = await serverRender(() => (
-        <InviteHeader
-          apiUrl="https://api.test"
-          slug="anita-and-ben"
-          initial={{ ...initial, hero: { title: null, subtitle: "Lisbon", imageUrl: null } }}
-        />
-      ));
+      const html = await renderIsland(InviteHeader, {
+        apiUrl: "https://api.test",
+        slug: "anita-and-ben",
+        initial: { ...initial, hero: { title: null, subtitle: "Lisbon", imageUrl: null } },
+      });
 
       const firstVisit = openingTagOf(html, "You're Invited");
       const welcome = openingTagOf(html, "Welcome back to your invite");
@@ -109,13 +108,11 @@ describe.each(packs)("%s InviteHeader, rendered on the server", (_pack, InviteHe
   it("renders no scroll cue when the hero is switched off", async () => {
     vi.stubGlobal("fetch", vi.fn());
 
-    const html = await serverRender(() => (
-      <InviteHeader
-        apiUrl="https://api.test"
-        slug="anita-and-ben"
-        initial={{ ...initial, visibility: { hero: false } }}
-      />
-    ));
+    const html = await renderIsland(InviteHeader, {
+      apiUrl: "https://api.test",
+      slug: "anita-and-ben",
+      initial: { ...initial, visibility: { hero: false } },
+    });
 
     expect(html).not.toContain("data-scroll-cue");
   });

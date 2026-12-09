@@ -1,15 +1,6 @@
 import Button from "@cire/ui/button";
 import { bandSlope, readsLinearEasing, settleCurve } from "@shared/ui/lib/spring";
-import {
-  batch,
-  createEffect,
-  createSignal,
-  createUniqueId,
-  on,
-  onCleanup,
-  Show,
-  omit,
-} from "solid-js";
+import { createEffect, createSignal, createUniqueId, flush, onCleanup, Show, omit } from "solid-js";
 
 import { motionScale } from "../lib/motion-scale";
 import { AnimatedModal } from "./AnimatedModal";
@@ -282,7 +273,8 @@ export function EventSheet(props: EventSheetProps) {
   const [busy, setBusy] = createSignal(false);
   const [gesture, setGesture] = createSignal<{ target: EventPanel } | null>(null);
   const [quiet, setQuiet] = createSignal<ReadonlySet<EventPanel>>(new Set());
-  const [zoomed, setZoomed] = createSignal(false);
+  const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
+  const [zoomed, setZoomed] = createSignal((viewport?.scale ?? 1) > 1);
 
   const titleIds = {
     details: createUniqueId(),
@@ -298,11 +290,8 @@ export function EventSheet(props: EventSheetProps) {
   const rsvpReachable = () => rsvp.closed !== true || props.replied === true;
   const leavable = () => (active() === "details" ? rsvpReachable() : !busy());
 
-  let wasReachable = rsvpReachable();
-  createEffect(() => {
-    const reachable = rsvpReachable();
-    const withdrawn = wasReachable && !reachable;
-    wasReachable = reachable;
+  createEffect(rsvpReachable, (reachable, wasReachable) => {
+    const withdrawn = wasReachable === true && !reachable;
     if (!withdrawn || active() !== "details") return;
     const focused = document.activeElement;
     if (!focused || focused === document.body) titles.details.focus();
@@ -318,14 +307,13 @@ export function EventSheet(props: EventSheetProps) {
     const token = ++switchToken;
     const leaving = active();
 
-    batch(() => {
-      setShown((panels) => new Set(panels).add(next));
-      setSwitched(true);
-      setGesture(null);
-      setQuiet((panels) => without(panels, leaving));
-      if (!arrived) setEntering(next);
-      setActive(next);
-    });
+    setShown((panels) => new Set(panels).add(next));
+    setSwitched(true);
+    setGesture(null);
+    setQuiet((panels) => without(panels, leaving));
+    if (!arrived) setEntering(next);
+    setActive(next);
+    flush();
 
     if (scroller) scroller.scrollTop = 0;
     moveFocus(titles[next], quietly, { preventScroll: true });
@@ -337,10 +325,8 @@ export function EventSheet(props: EventSheetProps) {
     }
   }
 
-  const viewport = typeof window === "undefined" ? undefined : window.visualViewport;
   if (viewport) {
     const readZoom = () => setZoomed(viewport.scale > 1);
-    readZoom();
     viewport.addEventListener("resize", readZoom);
     onCleanup(() => viewport.removeEventListener("resize", readZoom));
   }
@@ -387,6 +373,10 @@ export function EventSheet(props: EventSheetProps) {
     disposed = true;
     clearTimeout(swallowTimer);
     rail?.removeEventListener("click", swallowClick, true);
+    rail?.removeEventListener("pointerdown", onPointerDown);
+    rail?.removeEventListener("pointermove", onPointerMove);
+    rail?.removeEventListener("pointerup", onPointerEnd);
+    rail?.removeEventListener("pointercancel", onPointerEnd);
   });
 
   const incomingSide = (target: EventPanel) => (target === "rsvp" ? 1 : -1);
@@ -400,9 +390,11 @@ export function EventSheet(props: EventSheetProps) {
   }
 
   createEffect(
-    on(active, (panel) => setBadgeProgress(restOf(panel), false), {
-      defer: true,
-    }),
+    active,
+    (panel) => {
+      setBadgeProgress(restOf(panel), false);
+    },
+    { defer: true },
   );
 
   function painter(width: number): Paint | null {
@@ -514,10 +506,8 @@ export function EventSheet(props: EventSheetProps) {
       if (commit && !rail?.closest("[data-closing]")) {
         show(target, true);
       } else {
-        batch(() => {
-          setGesture(null);
-          setQuiet((panels) => without(panels, target));
-        });
+        setGesture(null);
+        setQuiet((panels) => without(panels, target));
       }
       setBadgeProgress(restOf(active()), false);
     });
@@ -527,11 +517,10 @@ export function EventSheet(props: EventSheetProps) {
     const target = otherPanel(active());
     const top = scroller?.scrollTop ?? 0;
     const tall = scroller && rail ? scroller.clientHeight - rail.offsetTop : 0;
-    batch(() => {
-      setShown((panels) => new Set(panels).add(target));
-      setQuiet((panels) => new Set(panels).add(target));
-      setGesture({ target });
-    });
+    setShown((panels) => new Set(panels).add(target));
+    setQuiet((panels) => new Set(panels).add(target));
+    setGesture({ target });
+    flush();
     window.getSelection()?.removeAllRanges();
     state.state = "dragging";
     setPhase("dragging");
@@ -674,6 +663,11 @@ export function EventSheet(props: EventSheetProps) {
   function holdRail(el: HTMLDivElement) {
     rail = el;
     el.addEventListener("click", swallowClick, true);
+    // WARNING: bound here, not as onPointerDown props: Solid delegates those to document, where every pointer move on the page would run its dispatcher.
+    el.addEventListener("pointerdown", onPointerDown);
+    el.addEventListener("pointermove", onPointerMove);
+    el.addEventListener("pointerup", onPointerEnd);
+    el.addEventListener("pointercancel", onPointerEnd);
   }
 
   function holdBadge(el: HTMLButtonElement) {
@@ -765,10 +759,6 @@ export function EventSheet(props: EventSheetProps) {
             "select-none": gesture() !== null || moving(),
           },
         ]}
-        on:pointerdown={onPointerDown}
-        on:pointermove={onPointerMove}
-        on:pointerup={onPointerEnd}
-        on:pointercancel={onPointerEnd}
       >
         <Show when={shown().has("details")}>
           <div

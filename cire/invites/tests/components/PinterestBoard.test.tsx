@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, waitFor } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PinterestBoard } from "../../src/components/PinterestBoard";
@@ -441,6 +442,7 @@ describe("PinterestBoard", () => {
     const removeSpy = vi.spyOn(script, "remove");
 
     saveConsent({ ...defaultGrants(), pinterest: false });
+    flush();
 
     expect(container.querySelector("a[data-pin-do]")).toBeNull();
     expect(removeSpy).toHaveBeenCalled();
@@ -535,6 +537,7 @@ describe("PinterestBoard", () => {
       expect(fallbackLink(container)).toBeUndefined();
 
       saveConsent({ ...defaultGrants(), pinterest: false });
+      flush();
 
       expect(fallbackLink(container)).toBeDefined();
     });

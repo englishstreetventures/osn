@@ -110,9 +110,7 @@ export function ConsentBanner(props: ConsentBannerProps) {
 
 function BannerPanel() {
   let panel!: HTMLElement;
-  onSettled(() => {
-    keepScrollPaddingFor(panel);
-  });
+  onSettled(() => keepScrollPaddingFor(panel));
 
   return (
     <section
@@ -128,17 +126,17 @@ function BannerPanel() {
   );
 }
 
-function keepScrollPaddingFor(el: HTMLElement): void {
-  if (typeof ResizeObserver === "undefined") return;
+function keepScrollPaddingFor(el: HTMLElement): (() => void) | undefined {
+  if (typeof ResizeObserver === "undefined") return undefined;
   const root = document.documentElement;
   const observer = new ResizeObserver(() => {
     root.style.scrollPaddingBottom = `${Math.ceil(el.getBoundingClientRect().height)}px`;
   });
   observer.observe(el);
-  onCleanup(() => {
+  return () => {
     observer.disconnect();
     root.style.removeProperty("scroll-padding-bottom");
-  });
+  };
 }
 
 function PromptDialog(props: { onClosedUnanswered: () => void }) {

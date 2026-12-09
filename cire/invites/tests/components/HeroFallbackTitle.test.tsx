@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from "@tools/solid-testing";
+import { flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { HeroFallbackTitle } from "../../src/components/HeroFallbackTitle";
@@ -48,6 +49,7 @@ describe("HeroFallbackTitle", () => {
     render(() => <HeroFallbackTitle align="center" class="" />);
 
     setReturningHousehold(true);
+    flush();
     let { firstVisit, welcome } = slots();
     expect(screen.getByText(WELCOME_BACK, READABLE)).toBe(welcome);
     expect(screen.queryByText(HERO_FALLBACK_TITLE, READABLE)).toBeNull();
@@ -55,6 +57,7 @@ describe("HeroFallbackTitle", () => {
     expect(firstVisit.className.split(/\s+/)).toContain("invisible");
 
     setReturningHousehold(false);
+    flush();
     ({ firstVisit, welcome } = slots());
     expect(screen.getByText(HERO_FALLBACK_TITLE, READABLE)).toBe(firstVisit);
     expect(screen.queryByText(WELCOME_BACK, READABLE)).toBeNull();

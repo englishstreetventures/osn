@@ -9,7 +9,6 @@ import {
   lazy,
   Loading,
   Match,
-  onCleanup,
   onSettled,
   Show,
   Switch,

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { cleanup, fireEvent, render } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -150,6 +150,7 @@ describe("InviteClosing", () => {
       expect((closing(container) as HTMLElement).querySelector("img")).toBeNull();
 
       setImageUrl(`${IMG}2`);
+      flush();
       const img = (closing(container) as HTMLElement).querySelector("img") as HTMLImageElement;
       expect(img.getAttribute("src")).toBe(`${API}${IMG}2&variant=card`);
     });

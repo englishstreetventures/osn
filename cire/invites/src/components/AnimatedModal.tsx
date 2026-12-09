@@ -1,7 +1,7 @@
 import Button from "@cire/ui/button";
 import { Modal } from "@shared/ui/ui/modal";
 import type { JSX } from "@solidjs/web";
-import { createSignal, onCleanup, onSettled, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 
 import { filterThemeVars } from "./invite-theme";
 

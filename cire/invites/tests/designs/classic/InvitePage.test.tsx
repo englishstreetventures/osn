@@ -1,6 +1,6 @@
 import { derivePalette, PALETTE_PRESETS } from "@cire/theme";
 import { render, cleanup, fireEvent, waitFor } from "@tools/solid-testing";
-import { createRenderEffect } from "solid-js";
+import { createRenderEffect, flush } from "solid-js";
 import { describe, it, expect, vi, afterEach, beforeAll, beforeEach } from "vitest";
 
 import { noteClaimed } from "../../../src/components/claim-session";
@@ -28,7 +28,12 @@ const turnstileThemes: (string | undefined)[] = [];
 vi.mock("../../../src/components/TurnstileWidget", () => ({
   turnstileEnabled: () => false,
   TurnstileWidget: (props: { theme?: string }) => {
-    createRenderEffect(() => turnstileThemes.push(props.theme));
+    createRenderEffect(
+      () => props.theme,
+      (theme) => {
+        turnstileThemes.push(theme);
+      },
+    );
     return null;
   },
 }));
@@ -1612,6 +1617,7 @@ describe("InvitePage", () => {
         const confirmAndClose = () => {
           (capturedProps.value!.onConfirmed as () => void)();
           (capturedProps.value!.onClose as () => void)();
+          flush();
         };
         confirmAndClose();
         expect(container.querySelector("[data-testid='rsvp-sheet-stub']")).toBeNull();

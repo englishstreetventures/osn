@@ -1,8 +1,7 @@
-import { renderToStringAsync } from "@solidjs/web";
-import { Loading } from "solid-js";
 import { expect, it } from "vitest";
 
 import { createFirstScroll } from "../../src/components/first-scroll";
+import { renderIsland } from "../test-support/astro-island";
 
 function Probe() {
   const scrolled = createFirstScroll();
@@ -11,10 +10,6 @@ function Probe() {
 
 it("reads as unscrolled on the server, and touches no window to render or dispose", async () => {
   expect(typeof window).toBe("undefined");
-  const html = await renderToStringAsync(() => (
-    <Loading>
-      <Probe />
-    </Loading>
-  ));
+  const html = await renderIsland(Probe, {});
   expect(html).toContain('data-scrolled="false"');
 }, 1000);

@@ -1,4 +1,4 @@
-import { batch, createEffect, createSignal, onCleanup, on, Show } from "solid-js";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
 
 import { BackgroundProbe } from "./BackgroundProbe";
 import { cropAspectRatio, cropBackgroundStyle } from "./image-crop";
@@ -123,9 +123,12 @@ export function EventCard(props: EventCardProps) {
   const [confirmed, setConfirmed] = createSignal((props.responded ?? false) && !props.covered);
   const [drawing, setDrawing] = createSignal(false);
 
-  createEffect(() => {
-    if (props.responded && !props.covered) setConfirmed(true);
-  });
+  createEffect(
+    () => props.responded === true && !props.covered,
+    (owed) => {
+      if (owed) setConfirmed(true);
+    },
+  );
 
   let endTimer: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => {
@@ -134,10 +137,8 @@ export function EventCard(props: EventCardProps) {
 
   function playCelebration() {
     if (endTimer !== undefined) clearTimeout(endTimer);
-    batch(() => {
-      setConfirmed(true);
-      setDrawing(true);
-    });
+    setConfirmed(true);
+    setDrawing(true);
     endTimer = setTimeout(() => {
       endTimer = undefined;
       setDrawing(false);
@@ -146,12 +147,10 @@ export function EventCard(props: EventCardProps) {
   }
 
   createEffect(
-    on(
-      () => props.justResponded,
-      (justResponded, previously) => {
-        if (justResponded && previously !== undefined && !previously) playCelebration();
-      },
-    ),
+    () => props.justResponded,
+    (justResponded, previously) => {
+      if (justResponded && previously !== undefined && !previously) playCelebration();
+    },
   );
 
   const answered = () => props.replied === true || props.responded === true || confirmed();
@@ -164,18 +163,14 @@ export function EventCard(props: EventCardProps) {
     const focused = document.activeElement;
     if (!focused || focused === document.body) details.focus();
   }
+  createEffect(rsvpShown, (shown, wasShown) => {
+    if (wasShown && !shown) rescueFocus();
+  });
   createEffect(
-    on(rsvpShown, (shown, wasShown) => {
-      if (wasShown && !shown) rescueFocus();
-    }),
-  );
-  createEffect(
-    on(
-      () => props.covered === true,
-      (isCovered, wasCovered) => {
-        if (wasCovered && !isCovered) rescueFocus();
-      },
-    ),
+    () => props.covered === true,
+    (isCovered, wasCovered) => {
+      if (wasCovered && !isCovered) rescueFocus();
+    },
   );
 
   return (
@@ -275,6 +270,7 @@ export function EventCard(props: EventCardProps) {
               >
                 {(style) => (
                   <div
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- not `<img>`: the crop is a background image's size and position, which an img element cannot draw.
                     role="img"
                     aria-label={`${props.event.name} event`}
                     class={[

@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@tools/solid-testing";
-import { createSignal } from "solid-js";
+import { createSignal, flush } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -310,6 +310,7 @@ describe("the claim form", () => {
     expect(container.querySelector("form")).toBeTruthy();
 
     setGift({ ...ITEM, quantityWanted: 2, quantityClaimed: 2 });
+    flush();
 
     expect(container.querySelector("form")).toBeNull();
     expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();

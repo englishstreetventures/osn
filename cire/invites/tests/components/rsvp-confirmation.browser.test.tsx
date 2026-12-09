@@ -1,5 +1,5 @@
 import { cleanup, render } from "@tools/solid-testing";
-import { createSignal, Show } from "solid-js";
+import { createSignal, flush, Show } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import "../../src/styles/global.css";
@@ -116,10 +116,12 @@ const SETTLED = { timeout: SAVED_DWELL_MS + SWEEP_DURATION_MS + 3000, interval: 
 function answer(name: string) {
   const buttons = [...fieldsetFor(name).querySelectorAll("button")];
   (buttons.find((b) => b.textContent === "Attending") as HTMLButtonElement).click();
+  flush();
 }
 
 function save() {
   (document.querySelector("button[type='submit']") as HTMLButtonElement).click();
+  flush();
 }
 
 function okFetchReturning(...rows: RsvpSummary[]) {
