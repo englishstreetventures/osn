@@ -11,26 +11,12 @@ import { organiserSessionService } from "./organiser-session";
 import type { ValidatedOrganiserSession } from "./organiser-session";
 import type { OsnAccountResolver, OsnProfileDisplayResolver } from "./osn-bridge";
 
-/**
- * How long a restore or an RSVP waits for the ARC call that decides whether
- * this browser's sign-in is the account a member is linked to. Past it the
- * answer is `mismatch`, which shows no account and claims no link: the
- * invite is never held up by osn-api. Chosen, not measured: well above a
- * healthy service-to-service call, well below a stalled page.
- */
 const MEMBER_MATCH_RESOLVE_WAIT = "1 second";
 
-/** The requested guest does not belong to the session's family (or is unknown). */
 class GuestNotInFamily extends Data.TaggedError("GuestNotInFamily")<{
   reason: "unknown_guest";
 }> {}
 
-/**
- * The guest is a plus-one. Their row was typed in by the member who brought
- * them, not by anyone holding the household's code, so no account may be
- * bound to it: the link would record someone else's seat as the signed-in
- * account's own.
- */
 class PlusOneSeatNotLinkable extends Data.TaggedError("PlusOneSeatNotLinkable") {}
 
 /**
@@ -107,12 +93,6 @@ interface MemberMatch {
   linkedAccountId: string | null;
 }
 
-/**
- * `raw` when it is an `https:` URL on one of `origins` (musubi's own hosts),
- * else null. The picture is fetched by whoever opens the invite, so a host the
- * profile chose would learn their IP address; the guest site's CSP is
- * report-only, so this check is the control.
- */
 function allowedAvatar(raw: string | null, origins: readonly string[]): string | null {
   if (!raw) return null;
   try {
@@ -123,7 +103,6 @@ function allowedAvatar(raw: string | null, origins: readonly string[]): string |
   }
 }
 
-/** The live organiser session behind `token`, or null. Never fails. */
 function liveSignIn(
   token: string | null,
 ): Effect.Effect<ValidatedOrganiserSession | null, never, DbService> {
@@ -199,8 +178,6 @@ export interface RemovedLinks {
  */
 export function conflictReason(message: string): AccountLinkConflict["reason"] | null {
   if (!message.includes("UNIQUE constraint failed")) return null;
-  // Either the `guest_id` UNIQUE or the `(family_id, osn_account_id)` UNIQUE —
-  // both collapse to the same opaque reason (membership-oracle defence).
   if (
     message.includes("guest_account_links.osn_account_id") ||
     message.includes("guest_account_links.guest_id")
@@ -232,11 +209,6 @@ export const accountLinkService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
 
-      // Guest must exist AND belong to the session's family, and that family
-      // must be a guest household: the organiser's host-preview family is not a
-      // guest seat, so it is never linkable, even by a request crafted around
-      // the box the preview never shows. The join yields the wedding id for the
-      // tenant-scope column in the same query.
       const [scope] = yield* dbQuery(() =>
         db
           .select({ weddingId: families.weddingId, plusOneOf: guests.plusOneOfGuestId })
@@ -276,8 +248,6 @@ export const accountLinkService = {
           ),
         catch: (e) => {
           const reason = conflictReason(driverErrorText(e));
-          // The logged reason is the statement alone: the database's own text
-          // can quote a bound value (D1 names the value it could not bind).
           return reason
             ? new AccountLinkConflict({ reason })
             : new AccountLinkWriteError({ op: "insert", reason: String(e) });
@@ -402,10 +372,7 @@ export const accountLinkService = {
             db.delete(guestAccountLinks).where(links),
           ]),
         catch: (e) => new AccountLinkWriteError({ op: "delete", reason: String(e) }),
-      }).pipe(
-        // No reason: the batch's text can quote the ids it was bound with.
-        Effect.tapError(() => Effect.logError("account link removal failed")),
-      );
+      }).pipe(Effect.tapError(() => Effect.logError("account link removal failed")));
       return { removedLinks: rowsChanged(deleted), clearedReplies: rowsChanged(cleared) };
     }).pipe(Effect.withSpan("cire.accountLink.removeForAccount"));
   },
@@ -508,9 +475,6 @@ export function linkStateFor(
     const memberId = member?.guestId ?? null;
     if (memberId === null) return state;
     const link = links.find((l) => l.guestId === memberId) ?? null;
-    // The profile refresh runs beside the match, each bounded at one second,
-    // so the box's account is OSN's current one and the invite waits at most
-    // that second and the refresh's one write.
     const [result, shown] = yield* Effect.all(
       [
         compareSignIn(link, session, member?.resolveAccountId),
@@ -533,13 +497,6 @@ export function linkStateFor(
   });
 }
 
-/**
- * Compare a member's link with a live sign-in. A match is the same profile, or
- * failing that a profile that resolves over ARC to the link's account — one
- * call, bounded by {@link MEMBER_MATCH_RESOLVE_WAIT}, which also aborts its
- * fetch. With no resolver, a
- * failed call or a timeout the answer is `mismatch`.
- */
 function compareSignIn(
   link: { osnProfileId: string; osnAccountId: string } | null,
   session: ValidatedOrganiserSession | null,
@@ -550,8 +507,6 @@ function compareSignIn(
   if (session.osnProfileId === link.osnProfileId) return Effect.succeed("match");
   if (!resolveAccountId) return Effect.succeed("mismatch");
   const profileId = session.osnProfileId;
-  // The signal aborts when the wait below interrupts this call, so a stalled
-  // osn-api does not hold the request's connection open past it.
   return Effect.tryPromise((signal) => resolveAccountId(profileId, { signal })).pipe(
     Effect.map((resolution): AccountLinkMatchResult =>
       resolution.ok && resolution.accountId === link.osnAccountId ? "match" : "mismatch",

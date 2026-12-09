@@ -18,7 +18,7 @@ related:
   - "[[infrastructure-as-code]]"
   - "[[zap]]"
   - "[[arc-token-debugging]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Production Deploy Runbook — osn + cire
@@ -2280,6 +2280,15 @@ scopes on the service (`service_accounts`), not on the key, and a registration h
 exactly the scopes its last call listed. On dev the musubi stack seeds this
 registration with all five, so nobody runs this there
 ([[infrastructure-as-code#Seeds and the ARC registration]]).
+
+`osn-bridge.ts` is the only cire-api file that calls osn-api server to server.
+It mints ARC tokens from `@shared/crypto/jwk`, never the `@shared/crypto` barrel,
+which pulls in `bun:sqlite` and does not bundle for Workers. A malformed
+`CIRE_API_ARC_PRIVATE_KEY` turns off the features that need it, as an absent one
+does, and never throws: a throw there fails every authed request. The organiser
+address lookup sends at most 100 ids a request, osn-api's cap (it answers 422
+above it), with only a few requests in flight at once, so a large retention run
+does not flood the API that serves sign-ins.
 
 #### Changing the scopes
 

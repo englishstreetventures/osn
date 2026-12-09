@@ -41,10 +41,6 @@ function makeLayer(): {
   return { db, r2, layer };
 }
 
-/**
- * Mirror the /apply route: import an upload, then (as apply does) capture the
- * before-image, apply the plan, record the before-keys on the row, and prune.
- */
 async function applyWithCheckpoint(
   db: ReturnType<typeof createDb>,
   r2: ReturnType<typeof createR2Stub>,
@@ -88,11 +84,8 @@ async function applyWithCheckpoint(
 describe("captureBeforeImage", () => {
   it("stores the current state at full fidelity under the before/ prefix", async () => {
     const { db, r2, layer } = makeLayer();
-    // Seed one family so the snapshot is non-trivial.
     await applyWithCheckpoint(db, r2, layer, "imp-1", EVENTS, GUESTS, 1_000);
 
-    // A second apply captures the state left by the first — its before-image
-    // must contain the family's live claim code (full fidelity).
     const [fam] = db
       .select({ publicId: families.publicId })
       .from(families)
@@ -102,8 +95,6 @@ describe("captureBeforeImage", () => {
 
     const beforeGuests = r2._store.get("imports/imp-2/before/guests.csv")!;
     expect(beforeGuests).toBeDefined();
-    // Full fidelity plus provenance: Family Code + Guest ID + the two source
-    // columns and the address's consent record present, live code included.
     expect(
       beforeGuests
         .split("\r\n")[0]!
@@ -118,7 +109,7 @@ describe("captureBeforeImage", () => {
     const [row] = db.select().from(imports).where(eq(imports.id, "imp-1")).all();
     expect(row!.beforeEventsR2Key).toBe("imports/imp-1/before/events.csv");
     expect(row!.beforeGuestsR2Key).toBe("imports/imp-1/before/guests.csv");
-    expect(row!.kind).toBe("import"); // default backfill for the import path
+    expect(row!.kind).toBe("import");
   });
 });
 
@@ -126,7 +117,6 @@ describe("pruneBeforeImages", () => {
   it(`keeps exactly the ${BEFORE_IMAGE_RETENTION} most-recent before-images and reaps the rest`, async () => {
     const { db, r2, layer } = makeLayer();
 
-    // 13 applied changes → 3 should be pruned (10 kept).
     const total = BEFORE_IMAGE_RETENTION + 3;
     for (let i = 1; i <= total; i++) {
       // eslint-disable-next-line no-await-in-loop -- sequential apply is the scenario
@@ -135,24 +125,19 @@ describe("pruneBeforeImages", () => {
 
     const rows = db.select().from(imports).where(eq(imports.weddingId, BOOTSTRAP_WEDDING_ID)).all();
     const withImage = rows.filter((r) => r.beforeEventsR2Key !== null);
-    // Exactly 10 rows keep a before-image.
     expect(withImage).toHaveLength(BEFORE_IMAGE_RETENTION);
-    // ALL history rows survive (only R2 images age out).
     expect(rows).toHaveLength(total);
 
-    // The 3 oldest lost their before-image (row survives, keys NULLed).
     const oldest = rows.toSorted((a, b) => a.uploadedAt - b.uploadedAt).slice(0, 3);
     for (const r of oldest) {
       expect(r.beforeEventsR2Key).toBeNull();
       expect(r.beforeGuestsR2Key).toBeNull();
     }
 
-    // Their R2 objects were reaped.
     for (let i = 1; i <= 3; i++) {
       expect(r2._store.get(`imports/imp-${i}/before/events.csv`)).toBeUndefined();
       expect(r2._store.get(`imports/imp-${i}/before/guests.csv`)).toBeUndefined();
     }
-    // A kept one is still present.
     expect(r2._store.get(`imports/imp-${total}/before/events.csv`)).toBeDefined();
   });
 
@@ -163,21 +148,17 @@ describe("pruneBeforeImages", () => {
       // eslint-disable-next-line no-await-in-loop
       await applyWithCheckpoint(db, r2, layer, `imp-${i}`, EVENTS, GUESTS, i * 1_000);
     }
-    // Force a prune with no bucket — should still NULL the stale row's keys.
     await Effect.runPromise(
       pruneBeforeImages(BOOTSTRAP_WEDDING_ID, undefined).pipe(Effect.provide(layer)),
     );
     const [oldest] = db.select().from(imports).where(eq(imports.id, "imp-1")).all();
     expect(oldest!.beforeEventsR2Key).toBeNull();
-    expect(db.select().from(guests).all().length).toBeGreaterThan(0); // data untouched
+    expect(db.select().from(guests).all().length).toBeGreaterThan(0);
   });
 });
 
 describe("pruneBeforeImages — a long backlog of stale before-images", () => {
   it("binds the stale import ids as one parameter, however many there are", async () => {
-    // Pruning runs after every apply, so the stale set is normally one row; a
-    // backlog (prunes that failed, or rows from before pruning existed) is
-    // what grows it, and D1 refuses a statement over 100 parameters.
     const { db, layer } = makeLayer();
     const total = BEFORE_IMAGE_RETENTION + 120;
     for (let i = 1; i <= total; i++) {
@@ -210,7 +191,6 @@ describe("pruneBeforeImages — a long backlog of stale before-images", () => {
     expect(kept).toHaveLength(BEFORE_IMAGE_RETENTION);
     const writes = statements.filter((s) => s.sql.startsWith('update "imports"'));
     expect(writes).toHaveLength(1);
-    // The two NULLed keys, and the id list.
     expect(boundParameterCount(writes[0]!.sql)).toBe(3);
   });
 });

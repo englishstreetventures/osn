@@ -5,14 +5,6 @@ import { join } from "node:path";
 
 import { DDL } from "../../src/db/setup";
 
-// `rsvp_changes.seq` is the cursor the portal feed and the daily digest keep.
-// It must be AUTOINCREMENT: a plain INTEGER PRIMARY KEY hands the newest
-// deleted number out again, and a reused seq sits at or below a cursor that
-// already passed it, so the new change reads as seen. The lockstep test reads
-// `PRAGMA table_info`, which cannot see AUTOINCREMENT, so this pins it on both
-// surfaces the database is built from: the baseline migration a fresh D1 runs,
-// and the test DDL mirror.
-
 const MIGRATION = join(import.meta.dir, "..", "..", "..", "db", "migrations", "0001_initial.sql");
 
 function createStatementFor(sqlText: string, table: string): string {

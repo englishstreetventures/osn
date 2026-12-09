@@ -160,8 +160,6 @@ export function recordStatements(db: TestDb): RecordedStatement[] {
     configurable: true,
     value: (sql: string) => {
       const statement = prepare(sql);
-      // An entry per run, not per `query` call: drizzle's raw `db.all(sql)`
-      // asks the client for its statement twice and runs it once.
       for (const read of ["values", "all"] as const) {
         const original = statement[read].bind(statement);
         Object.defineProperty(statement, read, {

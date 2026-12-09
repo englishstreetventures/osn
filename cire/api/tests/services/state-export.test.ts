@@ -25,7 +25,6 @@ import { insertWedding } from "../test-helpers/wedding";
 
 const withDb = effWith(TestDbLayer);
 
-/** Split a CSV document into lines (CRLF, per RFC 4180). */
 const lines = (csv: string) => csv.split("\r\n");
 
 describe("stateExportService.eventsCsv", () => {
@@ -34,8 +33,6 @@ describe("stateExportService.eventsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const csv = yield* stateExportService.eventsCsv(BOOTSTRAP_WEDDING_ID);
-        // Byte-for-byte lockstep with the organiser template + parser — a
-        // rename in lib/sheet-headers.ts must fail here.
         expect(lines(csv)[0]).toBe(
           "Event Name,Start,Timezone,End,Location,Address,Description,Dress Code Description,Dress Code Palette,Pinterest URL,Maps URL,Run of Show,Getting There,Children,Plus-Ones,Guest Policy Note",
         );
@@ -67,12 +64,6 @@ describe("stateExportService.eventsCsv", () => {
     withDb(
       Effect.gen(function* () {
         const csv = yield* stateExportService.eventsCsv(BOOTSTRAP_WEDDING_ID);
-        // This sheet is meant to be edited and uploaded back, so it must speak
-        // the same language the template and the events editor do: a date, a
-        // time, and a Timezone column that says which clock they're on. The
-        // offset the stored timestamp carries is derived from that zone
-        // (`lib/event-time.ts`) and is put back on re-import — the round-trip
-        // fixpoint below is what proves nothing is lost by dropping it here.
         expect(csv).toMatch(/,\d{4}-\d{2}-\d{2}T\d{2}:\d{2},/);
         expect(csv).not.toMatch(/T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})/);
 
@@ -84,8 +75,6 @@ describe("stateExportService.eventsCsv", () => {
             .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID))
             .all(),
         );
-        // …and the stored values really do carry one, so this is a strip rather
-        // than a vacuous assertion about data that never had an offset.
         expect(stored.some((e) => /[+-]\d{2}:\d{2}$/.test(e.startAt))).toBe(true);
       }),
     ),
@@ -104,7 +93,6 @@ describe("stateExportService.guestsCsv", () => {
             "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Nickname,",
           ),
         ).toBe(true);
-        // Standard fidelity: neutral grouping keys, NO claim codes, no UUIDs.
         expect(lines(csv)[1]!.startsWith("fam-001,")).toBe(true);
         const db = yield* DbService;
         const codes = yield* dbQuery(() =>
@@ -177,12 +165,6 @@ describe("stateExportService.guestsCsv", () => {
   );
 });
 
-/**
- * The checkpoint writes the guests sheet at `snapshot` fidelity: `full`, plus one
- * row per household that has no guests. A guest-shaped sheet cannot otherwise
- * describe such a household, and a revert that cannot see it removes it — claim
- * code and all.
- */
 describe("stateExportService.guestsCsv — snapshot fidelity", () => {
   const seedGuestless = Effect.gen(function* () {
     const db = yield* DbService;
@@ -197,7 +179,6 @@ describe("stateExportService.guestsCsv — snapshot fidelity", () => {
         updatedAt: now,
       })
       .run();
-    // A guest-less host family must stay out, as host families always do.
     db.insert(families)
       .values({
         id: "fam_host",
@@ -218,8 +199,6 @@ describe("stateExportService.guestsCsv — snapshot fidelity", () => {
         yield* seedGuestless;
         const snapshot = yield* stateExportService.guestsCsv(BOOTSTRAP_WEDDING_ID, "snapshot");
         const header = lines(snapshot)[0]!;
-        // The full-fidelity header, then the two provenance columns and the
-        // consent record behind each address.
         expect(header).toBe(
           `${lines(yield* stateExportService.guestsCsv(BOOTSTRAP_WEDDING_ID, "full"))[0]},Family Source,Guest Source,Guest Email Record`,
         );
@@ -250,9 +229,6 @@ describe("stateExportService.guestsCsv — snapshot fidelity", () => {
     ),
   );
 
-  // A row wider than its header would shift every column a reader looks up
-  // by position after it; a record cell for a guest with no address would be
-  // a record of nothing.
   it(
     "writes every guest row as wide as its header, with no consent record for a guest with no address",
     withDb(
@@ -291,7 +267,6 @@ describe("stateExportService.guestsCsv — snapshot fidelity", () => {
           );
         }
         expect(snapshot).toBe(expected);
-        // Every seeded event carries an offset, so the snapshot does too.
         expect(stored.every((e) => snapshot.includes(e.startAt))).toBe(true);
       }),
     ),
@@ -364,10 +339,6 @@ describe("round trip: export → parse → diff is a fixpoint", () => {
   const assertFixpoint = (fidelity: "import" | "full") =>
     withDb(
       Effect.gen(function* () {
-        // One event carries a venue name, a run of show, getting-there notes
-        // and a guest policy, so the fixpoint covers a set one and an unset
-        // one; the seed gives every event a description. The marker after a
-        // `;` and the dash lines are what the download's guard quotes.
         const db = yield* DbService;
         yield* dbQuery(() =>
           db
@@ -409,14 +380,9 @@ describe("round trip: export → parse → diff is a fixpoint", () => {
         const eventsCsv = yield* stateExportService.eventsCsv(BOOTSTRAP_WEDDING_ID, fidelity);
         const guestsCsv = yield* stateExportService.guestsCsv(BOOTSTRAP_WEDDING_ID, fidelity);
 
-        // The exported sheets must parse with the REAL import parser…
         const parsedEvents = yield* parseEventsCsv(eventsCsv);
         const parsedFamilies = yield* parseGuestsCsv(guestsCsv, parsedEvents);
 
-        // …and reconciling them against the DB they came from must change
-        // nothing: no creates, no removes, no guest/link deltas. (The diff
-        // unconditionally emits an idempotent eventUpdate per matched event —
-        // assert the values are identical instead of the list being empty.)
         const plan = yield* diffAgainstDb(
           parsedEvents,
           parsedFamilies as ParsedFamily[],
@@ -451,15 +417,12 @@ describe("round trip: export → parse → diff is a fixpoint", () => {
           expect(eu.event.childrenPolicy).toBe(row!.childrenPolicy);
           expect(eu.event.plusOnePolicy).toBe(row!.plusOnePolicy);
           expect(eu.event.guestPolicyNote).toBe(row!.guestPolicyNote);
-          // Every run of show comes back as stored, so none is written again.
           expect(eu.event).not.toHaveProperty("runOfShow");
         }
       }),
     );
 
   it("holds at import fidelity", assertFixpoint("import"));
-  // fidelity=full adds the ID/code columns — the parser must accept-and-ignore
-  // them (they are fixed columns, never mistaken for event columns).
   it("holds at full fidelity", assertFixpoint("full"));
 });
 
@@ -469,9 +432,6 @@ describe("round trip: hostile + sparse inputs", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        // Event names colliding with the reserved fidelity headers. The
-        // guests parser must keep their attendance columns (only the LAST
-        // occurrence — the exporter-appended fidelity column — is ignored).
         db.insert(events)
           .values({
             id: "evt_guest_id",
@@ -492,15 +452,12 @@ describe("round trip: hostile + sparse inputs", () => {
             slug: "family-code",
             name: "Family Code",
             description: "",
-            // Open-ended "" endAt sentinel + null address/URLs/palette.
             startAt: "2026-12-02T10:00:00+11:00",
             endAt: "",
             timezone: "Australia/Sydney",
             sortOrder: 91,
           })
           .run();
-        // Invite an existing guest to both colliding events — collision
-        // handling must preserve both links.
         const [someGuest] = yield* dbQuery(() =>
           db
             .select({ id: guests.id })
@@ -511,7 +468,6 @@ describe("round trip: hostile + sparse inputs", () => {
         );
         db.insert(guestEvents).values({ guestId: someGuest!.id, eventId: "evt_guest_id" }).run();
         db.insert(guestEvents).values({ guestId: someGuest!.id, eventId: "evt_family_code" }).run();
-        // A non-null nickname must round-trip too.
         db.update(guests).set({ nickname: "Nicky" }).where(eq(guests.id, someGuest!.id)).run();
 
         for (const fidelity of ["import", "full"] as const) {
@@ -533,7 +489,6 @@ describe("round trip: hostile + sparse inputs", () => {
           expect(plan.guestRemoves).toHaveLength(0);
           expect(plan.eventLinkCreates).toHaveLength(0);
           expect(plan.eventLinkRemoves).toHaveLength(0);
-          // The "" end sentinel survived the round trip.
           const sparse = plan.eventUpdates.find((eu) => eu.id === "evt_family_code")!;
           expect(sparse.event.endAt).toBe("");
           expect(sparse.event.address).toBeNull();
@@ -556,8 +511,6 @@ describe("defensive normalisation", () => {
             .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID))
             .all(),
         );
-        // Hostile values a future writer could store — the
-        // import parser could never have produced these.
         db.update(events)
           .set({
             dressCodePalette: JSON.stringify([{ name: "Blue|Gold: dusk", color: "#123456" }]),
@@ -572,8 +525,6 @@ describe("defensive normalisation", () => {
           db.select().from(events).where(eq(events.id, anyEvent!.id)).all(),
         ))[0]!;
         const reParsed = parsed.find((e) => e.name === row.name)!;
-        // Still ONE swatch (delimiters stripped, not split into extra swatches)
-        // with the colour intact, and the unsafe URL exported as blank.
         expect(reParsed.dressCodePalette).toHaveLength(1);
         expect(reParsed.dressCodePalette[0]!.color).toBe("#123456");
         expect(reParsed.pinterestUrl).toBeNull();
@@ -602,13 +553,9 @@ describe("empty wedding", () => {
         const guestsCsv = yield* stateExportService.guestsCsv("wed_empty");
         expect(lines(eventsCsv)).toHaveLength(1);
         expect(lines(guestsCsv)).toHaveLength(1);
-        // With zero events there are no attendance columns — just the fixed
-        // guest columns, the nickname and the address.
         expect(lines(guestsCsv)[0]).toBe(
           "Family ID,Family Name,Guest First Name,Guest Last Name,Guest Nickname,Guest Email",
         );
-        // Both empty sheets still parse (the parser rejects zero ROWS, not
-        // zero data rows).
         const parsedEvents = yield* parseEventsCsv(eventsCsv);
         expect(parsedEvents).toHaveLength(0);
         const parsedFamilies = yield* parseGuestsCsv(guestsCsv, parsedEvents);
@@ -618,12 +565,6 @@ describe("empty wedding", () => {
   );
 });
 
-/**
- * A plus-one belongs to the household, not to the organiser's sheet, so the
- * round-trip export leaves them out — and the round trip still changes
- * nothing, plus-one included: the diff neither re-creates them as an organiser
- * guest nor removes them for being absent.
- */
 describe("round trip with a plus-one named", () => {
   for (const fidelity of ["import", "full", "snapshot"] as const) {
     it(`is still a fixpoint at ${fidelity} fidelity, and the sheet omits the plus-one`, async () => {
@@ -661,11 +602,6 @@ describe("round trip with a plus-one named", () => {
   }
 });
 
-/**
- * Every download guards a value that starts a `;`, tab or line-break segment
- * with `= + - @`, header cells included, and the upload takes exactly that
- * guard back off — so a value the guard changes still comes back as stored.
- */
 describe("round trip: values the formula guard changes", () => {
   it(
     "come back as stored at both fidelities, event header included",
@@ -708,7 +644,6 @@ describe("round trip: values the formula guard changes", () => {
         for (const fidelity of ["import", "full"] as const) {
           const eventsCsv = yield* stateExportService.eventsCsv(BOOTSTRAP_WEDDING_ID, fidelity);
           const guestsCsv = yield* stateExportService.guestsCsv(BOOTSTRAP_WEDDING_ID, fidelity);
-          // The download is guarded, header row included.
           expect(lines(guestsCsv)[0]).toContain(",'+1 Drinks");
           expect(guestsCsv).toContain(",'=Emptyhouse,");
           expect(eventsCsv).toContain("\n'- no white\n'- no denim");
@@ -729,8 +664,6 @@ describe("round trip: values the formula guard changes", () => {
           expect(plan.guestRemoves).toHaveLength(0);
           expect(plan.eventLinkCreates).toHaveLength(0);
           expect(plan.eventLinkRemoves).toHaveLength(0);
-          // The diff emits an update for every matched event, so compare the
-          // values it would write with the stored row.
           const update = plan.eventUpdates.find((eu) => eu.id === event!.id)!;
           expect(update.event.name).toBe("+1 Drinks");
           expect(update.event.address).toBe("-12 Smith Street");
@@ -742,9 +675,6 @@ describe("round trip: values the formula guard changes", () => {
     ),
   );
 
-  // The guard adds a `'` to every line of a dash list, so the download of a
-  // description at the cap is longer than the cap. The cap is on the value,
-  // which is what comes back once the guard is off.
   it(
     "re-imports a description at the cap written as a dash list",
     withDb(

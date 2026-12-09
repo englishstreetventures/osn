@@ -1,9 +1,3 @@
-/**
- * What every agreement test in this folder shares: turning JavaScript values
- * into a compiled Bend model's values and back, and a fixed-seed generator.
- * Each law set's model is loaded by its own file beside this one, so a test
- * reads only the model it checks.
- */
 /** A Bend list as a compiled model passes it: `Con` and `Nil` cells. */
 export type List<T> = { $: "Nil" } | { $: "Con"; head: T; tail: List<T> };
 

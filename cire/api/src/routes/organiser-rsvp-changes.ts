@@ -12,8 +12,6 @@ import { runCire } from "../observability";
 import { MarkRsvpChangesSeenBody, RsvpDigestBody } from "../schemas/rsvp-changes";
 import { rsvpChangeService } from "../services/rsvp-changes";
 
-// Sentinel parse hook — same idiom as the other organiser write routes: the
-// handler parses by hand so a malformed payload degrades to the schema's 400.
 const manualParse = { parse: () => ({}) };
 
 const internalError = (set: { status?: number | string }) =>

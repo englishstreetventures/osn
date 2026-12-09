@@ -30,16 +30,12 @@ import { jsonBody } from "../test-helpers";
 import { counterValue } from "../test-helpers/metrics-harness";
 import { seedPlusOne } from "../test-helpers/plus-one";
 
-// Seeded families (cire/db/seed/data/guests.ts):
-//   TESTONE-IVY-AA11 Testfamily → Ada
-//   TESTTWO-OAK-BB22 Sampleton  → Bo, Cleo, Dot
 const TESTFAMILY = "TESTONE-IVY-AA11";
 const SAMPLETON = "TESTTWO-OAK-BB22";
 const SLUG = "cire-wedding";
 const IP = "203.0.113.7";
 const ORIGIN = "http://localhost:4321";
 
-/** Any profile resolves to its own account, so only a same-profile sign-in matches. */
 const ownAccount: OsnAccountResolver = async (profileId) => ({
   ok: true,
   accountId: `acc_${profileId}`,
@@ -69,7 +65,6 @@ function buildApp(
   return { db, app };
 }
 
-/** The seeded wedding excluded from the member step, beside one that is not seeded. */
 const EXCLUDED = new Set(["wed_not_seeded", BOOTSTRAP_WEDDING_ID]);
 
 type App = ReturnType<typeof createApp>;
@@ -129,7 +124,6 @@ function call(app: App, method: string, path: string, cookie: string | null, bod
 const restore = (app: App, cookie: string) =>
   call(app, "GET", `/api/claim/session?slug=${SLUG}`, cookie);
 
-/** A live `cire_org_session` for `profileId`, as the OIDC callback mints it. */
 async function signIn(
   db: TestDb,
   profileId: string,
@@ -173,8 +167,6 @@ function linkRow(db: TestDb, guest: string, profileId: string) {
 }
 
 describe("claim payload", () => {
-  // The member step is on for every guest household; the flag decides only
-  // the link box, even where the deployment could complete a link.
   it.each([
     ["on", true],
     ["off", false],
@@ -188,7 +180,6 @@ describe("claim payload", () => {
       expect(body.accountLink.enabled).toBe(flagOn);
       const one = await claim(app, TESTFAMILY);
       expect((one.body as { member: unknown }).member).toEqual({ guestId: guestId(db, "Ada") });
-      // The session starts with that member.
       const rows = db.select({ member: sessions.memberGuestId }).from(sessions).all();
       expect(rows.map((r) => r.member)).toContain(guestId(db, "Ada"));
     },
@@ -255,7 +246,6 @@ describe("POST / DELETE /api/claim/member", () => {
     const plusOne = await call(app, "POST", "/api/claim/member", cookie, { guestId: sam });
     expect(plusOne.status).toBe(403);
     expect(await jsonBody(plusOne)).toEqual({ error: "plus_one_seat" });
-    // Neither refusal recorded a member.
     expect(db.select({ member: sessions.memberGuestId }).from(sessions).get()?.member).toBeNull();
 
     const none = await call(app, "POST", "/api/claim/member", null, { guestId: guestId(db, "Bo") });
@@ -342,8 +332,6 @@ describe("POST /api/claim/member when the write does not land", () => {
   it("answers 401 when the session is gone by the time of the write", async () => {
     const { db, app } = buildApp();
     const { cookie } = await claim(app, SAMPLETON);
-    // The write finds no session row, as when it ends between its check and
-    // the write; the guest passes every other check.
     db.run(
       sql`CREATE TRIGGER skip_session_update BEFORE UPDATE ON sessions BEGIN SELECT RAISE(IGNORE); END`,
     );
@@ -407,7 +395,6 @@ describe("return visit: the account the box may show", () => {
       guestId: guestId(db, "Bo"),
     });
     expect(((await jsonBody(chosen)) as { accountLink: Link }).accountLink.account).toEqual(alice);
-    // A restore whose session has no member chooses Ada after the link read.
     const one = await claim(app, TESTFAMILY);
     db.update(sessions)
       .set({ memberGuestId: null })
@@ -442,7 +429,6 @@ describe("return visit: the account the box may show", () => {
         .set({ profileCheckedAt: new Date(Date.now() - 6 * 60_000) })
         .run();
 
-    // The answer to a member choice.
     const several = await claim(app, SAMPLETON);
     age();
     const chosen = await call(app, "POST", "/api/claim/member", `${several.cookie}; ${org}`, {
@@ -451,10 +437,8 @@ describe("return visit: the account the box may show", () => {
     expect(((await jsonBody(chosen)) as { accountLink: Link }).accountLink.account).toEqual(
       renamed,
     );
-    // A restore whose session already chose a member.
     age();
     expect((await linkState(app, `${several.cookie}; ${org}`)).account).toEqual(renamed);
-    // A restore that chooses a household of one's member after the link read.
     const one = await claim(app, TESTFAMILY);
     db.update(sessions)
       .set({ memberGuestId: null })
@@ -654,7 +638,6 @@ describe("POST /api/rsvp and the member step", () => {
     await call(app, "POST", "/api/claim/member", cookie, { guestId: bo });
     linkRow(db, bo, "usr_bob");
     const org = await signIn(db, "usr_alice");
-    // A restore caches usr_alice → acc_usr_bob.
     await restore(app, `${cookie}; ${org}`);
     known = false;
     const res = await call(
@@ -669,8 +652,6 @@ describe("POST /api/rsvp and the member step", () => {
   });
 
   it("lets no link vouch for a reply with the flag off, though it stamps the sender", async () => {
-    // A link made while the flag was on stays in the table; with the box off
-    // the household can neither see nor manage it, so it claims nothing.
     const { db, app } = buildApp(false);
     const { cookie } = await claim(app, SAMPLETON);
     const bo = guestId(db, "Bo");
@@ -710,7 +691,6 @@ describe("POST /api/rsvp and the member step", () => {
         .pipe(Effect.provideService(DbService, db)),
     );
     expect(db.select().from(rsvps).get()?.submittedByGuestId).toBeNull();
-    // A member's later write stamps the row again.
     await call(app, "POST", "/api/rsvp", cookie, reply(bo, eventId));
     expect(db.select().from(rsvps).get()?.submittedByGuestId).toBe(bo);
     await Effect.runPromise(
@@ -812,7 +792,6 @@ describe("a wedding excluded from the member step", () => {
     const { db, app } = buildApp(false, ownAccount, EXCLUDED);
     const { cookie } = await claim(app, SAMPLETON);
     const bo = guestId(db, "Bo");
-    // The choice a flag-on visit left on the session.
     db.update(sessions).set({ memberGuestId: bo }).run();
     const res = await call(app, "POST", "/api/rsvp", cookie, reply(bo, firstEventOf(db, bo)));
     expect(res.status).toBe(200);
@@ -894,8 +873,6 @@ describe("the member a reply is recorded under", () => {
     const { cookie } = await claim(app, SAMPLETON);
     const bo = guestId(db, "Bo");
     const cleo = guestId(db, "Cleo");
-    // A page naming a member when the session holds none still meets the
-    // household's member step.
     const unchosen = await call(
       app,
       "POST",
@@ -904,7 +881,6 @@ describe("the member a reply is recorded under", () => {
       reply(bo, firstEventOf(db, bo), cleo),
     );
     expect(await jsonBody(unchosen)).toEqual({ error: "member_required" });
-    // The page showed Cleo; another tab has since said Bo.
     await call(app, "POST", "/api/claim/member", cookie, { guestId: bo });
     const before = await counterValue(CIRE_METRICS.rsvpBlocked, { reason: "member_changed" });
     const refused = await call(

@@ -1,16 +1,5 @@
-// Canonical dev/test seed events — the SINGLE source of truth for the sample
-// wedding's events. Consumed two ways, both derived from THIS module (no more
-// hand-mirroring):
-//   - cire/api/src/db/setup.ts#seedDb reads it for the in-memory test seed.
-//   - cire/db/seed/generate.ts derives seed/dev-seed.sql from it (the local-D1
-//     seed); cire/db/tests/seed/seed.test.ts fails CI if the committed SQL drifts.
-// Keep the VALUES byte-identical to what the SQL emits — existing tests assert
-// against these exact ids/fields.
-
 export type DressCodeSwatch = { readonly name: string; readonly color: string };
 
-// Normalised crop rectangle in SOURCE FRACTIONS (0..1), matching
-// `events.event_image_crop` / the invite image schema.
 export type SeedCrop = {
   readonly x: number;
   readonly y: number;
@@ -32,19 +21,10 @@ export type SeedEvent = {
   readonly pinterestUrl: string;
   readonly mapsUrl: string;
   readonly sortOrder: number;
-  // R2 object KEY (not a URL) for this event's image, in the same
-  // `assets/<weddingId>/<slot>-<uuid>` namespace the upload endpoint mints
-  // (cire/api/src/services/invite-assets.ts#assetKey). Pinned rather than random
-  // so the bytes can be uploaded once per dev bucket and survive every DB reset.
-  // The bytes must actually exist in the tier's bucket — a key with no object
-  // renders a broken image, not a text-only card. Upload them with
-  // `bun run --cwd cire/db assets:seed:dev` (see seed/assets/).
   readonly eventImageKey: string;
   readonly eventImageCrop: SeedCrop;
 };
 
-// Keyed by slug so tests can reach a specific event (`events.catholic.id`,
-// `events["kitchen-tea"].id`). Insertion order is the seed order.
 export const events = {
   catholic: {
     id: "9f7a2c14-1b3d-4e5f-8a01-000000000001",

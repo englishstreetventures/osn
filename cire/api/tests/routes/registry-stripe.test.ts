@@ -33,27 +33,9 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * Connecting a couple's bank account.
- *
- * What is load-bearing here:
- *   - it is OWNER-only. Adding a gift is ordinary help; naming the account the
- *     money lands in is not, and an editor must not be able to;
- *   - once an account is connected, only the owner who connected it may open
- *     its onboarding links: the account carries their identity and their bank.
- *     Every other owner may still read its status;
- *   - it never mints a second connected account for a wedding that has one —
- *     the failure that needs a human at Stripe to unpick;
- *   - it never turns cash gifts ON. Connecting an account and offering guests a
- *     contribute button are two decisions, and the second is the couple's;
- *   - Stripe being unreachable is a 502, not a 500 and not a broken account;
- *   - with no Stripe configured the routes do not exist at all.
- */
-
 const OWNER = "usr_dev_bootstrap_owner";
 const EDITOR = "usr_editor";
 const STRANGER = "usr_stranger";
-/** The wedding's other owner, seated in every app this file builds. */
 const SECOND = "usr_second_owner";
 
 let auth: OsnTestAuth;
@@ -69,14 +51,12 @@ const ACCOUNT: StripeAccount = {
   defaultCurrency: null,
 };
 
-/** A Stripe that records what it was asked, and can be told to refuse. */
 function stripeStub(
   overrides: {
     account?: StripeAccount;
     failCreate?: boolean;
     failLink?: boolean;
     failRetrieve?: boolean;
-    /** Runs while `createAccount` is in flight: another request's write. */
     duringCreate?: () => void;
   } = {},
 ) {
@@ -97,9 +77,6 @@ function stripeStub(
         ? Effect.fail(new StripeError({ reason: "unreachable" }))
         : Effect.succeed({ url: "https://connect.stripe.test/setup/x", expiresAt: 1_800_000_000 });
     },
-    // Upgrade purchases do not touch these route groups; a double that
-    // silently succeeded here would let a test pass against a call it never
-    // meant to make.
     createPlatformCheckoutSession: () => Effect.fail(new StripeError({ reason: "not used here" })),
     retrievePlatformCheckoutSession: () =>
       Effect.fail(new StripeError({ reason: "not used here" })),
@@ -113,10 +90,6 @@ function stripeStub(
         ? Effect.fail(new StripeError({ reason: "unreachable" }))
         : Effect.succeed({ ...(overrides.account ?? ACCOUNT), id: accountId });
     },
-    // These two belong to the guest contribute path, which this route file
-    // never reaches. Present because `StripeClient` is one interface, and
-    // failing loudly is better than a silent stub that could be mistaken for
-    // a tested path.
     createCheckoutSession() {
       calls.push("createCheckoutSession");
       return Effect.die(new Error("createCheckoutSession is not part of the onboarding routes"));
@@ -139,9 +112,7 @@ function buildApp({
   tier?: Tier;
   stripe?: StripeClient | null;
   limiter?: ReturnType<typeof createRateLimiter>;
-  /** The Connect webhook's signing secret: with it, the site takes money gifts. */
   stripeWebhookSecret?: string | null;
-  /** Anything else the app takes, such as the owner-notice transport. */
   options?: Partial<AppOptions>;
 } = {}) {
   const db = createDb(":memory:");
@@ -172,9 +143,6 @@ function buildApp({
     osnTestKey: auth.key,
     organiserOrigin: "https://host.test",
     stripe: stripe === undefined ? stripeStub().client : stripe,
-    // A FRESH limiter per app: the module-level default is shared process-wide,
-    // so without this the eleventh call in this file would 429 whichever test
-    // happened to run last.
     registryStripeLimiter: limiter ?? createRateLimiter({ maxRequests: 1000, windowMs: 60_000 }),
     stripeWebhookSecret,
     ...options,
@@ -213,8 +181,6 @@ describe("who may connect an account", () => {
     expect((await req(app, `${base}/session`)).status).toBe(401);
   });
 
-  // The refresh answers the account's capabilities and why guests cannot give,
-  // so its own gate is pinned for each way in, not only through `/session`.
   it("asks for a live credential on the refresh, by bearer token or session cookie", async () => {
     const { app, db } = buildApp();
     const token = await seedOrganiserSession(db, OWNER);
@@ -237,8 +203,6 @@ describe("who may connect an account", () => {
   });
 
   it("does not exist at all when Stripe is not configured", async () => {
-    // A deployment with no Stripe account has no payment surface, rather than
-    // one that 500s — the portal probes and hides the panel.
     const { app } = buildApp({ stripe: null });
     expect((await req(app, `${base}/session`, OWNER)).status).toBe(404);
     expect((await req(app, `${base}/refresh`, OWNER)).status).toBe(404);
@@ -276,7 +240,6 @@ describe("an account the couple connected through Stripe meanwhile", () => {
 describe("only the owner who connected the account may open its links", () => {
   type Built = ReturnType<typeof buildApp>;
 
-  /** The bootstrap wedding's settings row, as stored. */
   const row = (db: Built["db"]) =>
     db
       .select()
@@ -284,7 +247,6 @@ describe("only the owner who connected the account may open its links", () => {
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .get();
 
-  /** A row holding an account, connected by `connector` (null: nobody recorded). */
   function connectedBy(db: Built["db"], connector: string | null, accountId = "acct_first") {
     const now = new Date();
     db.insert(registrySettings)
@@ -313,11 +275,9 @@ describe("only the owner who connected the account may open its links", () => {
 
     expect(res?.status).toBe(403);
     expect(await jsonBody(res!)).toEqual({ error: "stripe_connector_only" });
-    // No link minted, no account created: the account is in someone else's name.
     expect(stripe.calls).toEqual([]);
     expect(row(db)?.stripeAccountId).toBe("acct_first");
     expect(row(db)?.stripeConnectedByOsnProfileId).toBe(OWNER);
-    // The refusal is logged by wedding and reason, never by person.
     expect(logs).toContain("stripe onboarding refused");
     expect(logs).toContain(BOOTSTRAP_WEDDING_ID);
     expect(logs).toContain("not_connector");
@@ -362,9 +322,6 @@ describe("only the owner who connected the account may open its links", () => {
   });
 
   it("refuses an owner whose connect lost to another owner's, with no link", async () => {
-    // The second owner read a row with no account; while their create was in
-    // flight the first owner's request attached the same account (Stripe's
-    // idempotency key is per wedding). The attach keeps the first owner's.
     const box: { db?: Built["db"] } = {};
     const stripe = stripeStub({ duringCreate: () => connectedBy(box.db!, OWNER, "acct_new") });
     const built = buildApp({ stripe: stripe.client });
@@ -380,15 +337,11 @@ describe("only the owner who connected the account may open its links", () => {
     expect(stripe.calls.filter((c) => c.startsWith("createAccountLink:"))).toEqual([]);
     expect(row(built.db)?.stripeAccountId).toBe("acct_new");
     expect(row(built.db)?.stripeConnectedByOsnProfileId).toBe(OWNER);
-    // Stripe answered with the account that is stored: nothing is orphaned,
-    // so nothing sends an operator to look for one.
     expect(logs).not.toContain("stripe account created but not stored");
     expect(logs).toContain("connected_meanwhile");
   });
 
   it("logs the account a losing connect minted, so it is not lost without a trace", async () => {
-    // Past Stripe's idempotency window the losing create mints a second
-    // account. Nothing stores it, so the log line is the only record of it.
     const box: { db?: Built["db"] } = {};
     const stripe = stripeStub({
       account: { ...ACCOUNT, id: "acct_orphan" },
@@ -415,9 +368,6 @@ describe("only the owner who connected the account may open its links", () => {
   ] as const)(
     "records nothing for an owner who %s while Stripe makes the account",
     async (_label, change) => {
-      // The gate read the seat before the Stripe round trip; the write reads
-      // it again, so the account is not stored under someone who may no
-      // longer act for the wedding, and no link into it is handed out.
       const box: { db?: Built["db"] } = {};
       const stripe = stripeStub({
         account: { ...ACCOUNT, id: "acct_unstored" },
@@ -451,8 +401,6 @@ describe("only the owner who connected the account may open its links", () => {
       expect(await jsonBody(res!)).toEqual({ error: "forbidden" });
       expect(row(built.db)).toBeUndefined();
       expect(stripe.calls).toEqual([`createAccount:${BOOTSTRAP_WEDDING_ID}:AU`]);
-      // The account exists at Stripe with nothing storing it: its id is the
-      // one record for the manual fix.
       expect(logs).toContain("stripe account created but not stored");
       expect(logs).toContain("acct_unstored");
     },
@@ -471,7 +419,6 @@ describe("only the owner who connected the account may open its links", () => {
     expect(row(db)?.stripeAccountId).toBeNull();
     expect(row(db)?.stripeConnectedByOsnProfileId).toBeNull();
 
-    // So the next account is whoever connects it.
     expect((await req(app, `${base}/session`, SECOND)).status).toBe(200);
     expect(row(db)?.stripeConnectedByOsnProfileId).toBe(SECOND);
   });
@@ -510,7 +457,6 @@ describe("only the owner who connected the account may open its links", () => {
       detailsSubmitted: true,
       defaultCurrency: "AUD",
     };
-    // Held by the editor, and held by nobody on record: both absent.
     for (const connector of [EDITOR, null]) {
       const { app, db } = buildApp({ stripe: stripeStub({ account: live }).client });
       connectedBy(db, connector);
@@ -519,7 +465,6 @@ describe("only the owner who connected the account may open its links", () => {
       };
       expect(answer.payoutHolderAbsent).toBe(true);
     }
-    // And when the write kept a later state, the answer read again says the same.
     const kept = buildApp({ stripe: stripeStub({ account: live }).client });
     connectedBy(kept.db, EDITOR);
     kept.db
@@ -541,7 +486,6 @@ describe("only the owner who connected the account may open its links", () => {
       detailsSubmitted: true,
       defaultCurrency: "AUD",
     };
-    // A deployment that takes money, so no earlier reason hides this one.
     const { app, db } = buildApp({
       stripe: stripeStub({ account: live }).client,
       stripeWebhookSecret: "whsec_test_connect",
@@ -574,8 +518,6 @@ describe("create-or-resume", () => {
     const stripe = stripeStub();
     const { app } = buildApp({ stripe: stripe.client });
     await req(app, `${base}/session`, OWNER);
-    // Both URLs: `refresh_url` is where Stripe sends them when the link has
-    // expired, and it must land on the button that mints a fresh one.
     expect(stripe.links[0]?.returnUrl).toBe(
       `https://host.test/#/w/${BOOTSTRAP_WEDDING_ID}/registry/settings`,
     );
@@ -598,7 +540,6 @@ describe("create-or-resume", () => {
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .get();
     expect(row?.stripeAccountId).toBe("acct_new");
-    // Connecting an account is not consent to show guests a contribute button.
     expect(row?.cashGiftsEnabled).toBe(false);
     expect(row?.published).toBe(false);
   });
@@ -649,13 +590,6 @@ describe("create-or-resume", () => {
   });
 });
 
-/**
- * Stripe replays the first answer to an idempotency key for at least 24 hours.
- * The create key carries how many times the wedding's account has been
- * cleared, so a Connect press after a clear never gets the cleared account
- * back, and the attach stores nothing when a clear happened while its own
- * request was at Stripe.
- */
 describe("an account cleared before or during a connect", () => {
   type Built = ReturnType<typeof buildApp>;
 
@@ -666,10 +600,6 @@ describe("an account cleared before or during a connect", () => {
       .where(eq(registrySettings.weddingId, BOOTSTRAP_WEDDING_ID))
       .get();
 
-  /**
-   * The real client over a Stripe that replays the first answer to a key, as
-   * Stripe does, and mints a new account for a key it has not seen.
-   */
   function replayingStripe() {
     const createKeys: string[] = [];
     const byKey = new Map<string, string>();
@@ -722,10 +652,6 @@ describe("an account cleared before or during a connect", () => {
   });
 
   it("stores nothing when another owner's account was connected and cleared while Stripe made this one", async () => {
-    // This owner read generation 0. Meanwhile another owner connected
-    // acct_cleared under the same key and it was cleared; Stripe replays it
-    // to this request. Storing it would make this owner the holder of an
-    // account carrying someone else's identity and bank.
     const box: { db?: ReturnType<typeof buildApp>["db"] } = {};
     const stripe = stripeStub({
       account: { ...ACCOUNT, id: "acct_cleared" },
@@ -761,8 +687,6 @@ describe("an account cleared before or during a connect", () => {
     expect(row(built.db)?.stripeAccountId).toBeNull();
     expect(row(built.db)?.stripeConnectedByOsnProfileId).toBeNull();
     expect(stripe.calls).toEqual([`createAccount:${BOOTSTRAP_WEDDING_ID}:AU`]);
-    // The account exists at Stripe with nothing storing it: its id is the
-    // one record for the manual fix.
     expect(logs).toContain("stripe account created but not stored");
     expect(logs).toContain("acct_cleared");
     expect(logs).toContain("stripe onboarding refused");
@@ -770,9 +694,6 @@ describe("an account cleared before or during a connect", () => {
   });
 
   it("tells an owner removed meanwhile nothing about the account changing", async () => {
-    // Both happened while Stripe made the account: this owner was demoted,
-    // and another owner's account was connected and cleared. The refusal is
-    // the one the gate would now give, with nothing about the wedding's account.
     const box: { db?: ReturnType<typeof buildApp>["db"] } = {};
     const stripe = stripeStub({
       account: { ...ACCOUNT, id: "acct_cleared" },
@@ -812,8 +733,6 @@ describe("when Stripe will not play", () => {
   it("answers 502 when the account cannot be created", async () => {
     const { app } = buildApp({ stripe: stripeStub({ failCreate: true }).client });
     const res = await req(app, `${base}/session`, OWNER);
-    // Not a 500: nothing here is broken, and the portal can offer the button
-    // again rather than reporting a broken account.
     expect(res.status).toBe(502);
     expect(await jsonBody(res)).toEqual({ error: "stripe_unavailable" });
   });
@@ -824,8 +743,6 @@ describe("when Stripe will not play", () => {
 
     expect((await req(app, `${base}/session`, OWNER)).status).toBe(502);
 
-    // The account exists at Stripe by then, so it must exist here too — losing
-    // it would mint a second one on the couple's next attempt.
     const row = await db
       .select()
       .from(registrySettings)
@@ -851,7 +768,6 @@ describe("refreshing what Stripe says", () => {
     });
     expect(stripe.calls).toEqual([]);
 
-    // On a site that takes money, the reason is the missing account.
     const paying = buildApp({ stripe: stripe.client, stripeWebhookSecret: "whsec_test_connect" });
     const answer = (await jsonBody(await req(paying.app, `${base}/refresh`, OWNER))) as {
       moneyGiftsBlockedBy: unknown;
@@ -879,7 +795,6 @@ describe("refreshing what Stripe says", () => {
       connected: true,
       chargesEnabled: true,
       payoutsEnabled: true,
-      // No webhook secret on this app, so the site takes no money gift.
       moneyGiftsBlockedBy: "payments_unavailable",
       payoutHolderAbsent: false,
     });
@@ -892,8 +807,6 @@ describe("refreshing what Stripe says", () => {
     expect(row?.stripePayoutsEnabled).toBe(true);
   });
 
-  // The portal shows this answer as what guests are offered, so it is the row as
-  // the guest gate will read it after the write — never the live read alone.
   describe("why guests cannot give money", () => {
     const live = (defaultCurrency: string | null): StripeAccount => ({
       id: "acct_new",
@@ -903,11 +816,6 @@ describe("refreshing what Stripe says", () => {
       defaultCurrency,
     });
 
-    /**
-     * A paying site whose couple connected an account and turned money gifts
-     * on, with the row still saying onboarding is unfinished — so an answer
-     * taken from the row before the refresh says `stripe_not_ready`.
-     */
     async function connectedWithMoneyOn(account: StripeAccount) {
       const built = buildApp({
         stripe: stripeStub({ account }).client,
@@ -932,7 +840,6 @@ describe("refreshing what Stripe says", () => {
       const settingsStatements = statements
         .map((st) => st.sql)
         .filter((sql) => sql.includes('"registry_settings"'));
-      // One read to find the account, one write that answers the row.
       expect(settingsStatements).toHaveLength(2);
       expect(settingsStatements[1]).toMatch(/^update "registry_settings"/);
     });
@@ -946,10 +853,6 @@ describe("refreshing what Stripe says", () => {
     });
 
     it("answers the stored row when it holds a later state than the live read", async () => {
-      // Stripe said "cannot charge" at a time later than this read: the write
-      // keeps it, so the guest gate reads "cannot charge", and so must the answer.
-      // Stored payouts differ from stored charges and from the live read, so
-      // only an answer taken from the stored payouts column matches.
       const { app, db } = await connectedWithMoneyOn({ ...live("AUD"), payoutsEnabled: false });
       db.update(registrySettings)
         .set({
@@ -985,7 +888,6 @@ describe("refreshing what Stripe says", () => {
         stripe: stripeStub({ account: live("AUD") }).client,
         stripeWebhookSecret: "whsec_test_connect",
       });
-      // Written before this wedding's row, so the write returns it first.
       const now = new Date();
       insertWedding(db, { id: "wed_other", slug: "other-wedding", displayName: "Other" });
       db.insert(registrySettings)
@@ -1004,14 +906,12 @@ describe("refreshing what Stripe says", () => {
       const body = (await jsonBody(await req(app, `${base}/refresh`, OWNER))) as {
         moneyGiftsBlockedBy: unknown;
       };
-      // The other wedding has money gifts off; this one has them on.
       expect(body.moneyGiftsBlockedBy).toBeNull();
     });
   });
 
   it("answers 502 when Stripe cannot be reached", async () => {
     const failing = buildApp({ stripe: stripeStub({ failRetrieve: true }).client });
-    // Give the app an account to refresh.
     await req(failing.app, `${base}/session`, OWNER);
     const res = await req(failing.app, `${base}/refresh`, OWNER);
     expect(res.status).toBe(502);
@@ -1020,8 +920,6 @@ describe("refreshing what Stripe says", () => {
 
 describe("the outbound-call budget", () => {
   it("throttles onboarding, because every press spends a Stripe call", async () => {
-    // Owner-auth caps the blast radius to one wedding; it does not cap the
-    // RATE, and the quota being spent is the platform's.
     const { app } = buildApp({ limiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }) });
     expect((await req(app, `${base}/session`, OWNER)).status).toBe(200);
     expect((await req(app, `${base}/session`, OWNER)).status).toBe(429);
@@ -1030,7 +928,6 @@ describe("the outbound-call budget", () => {
   it("throttles after the gates, so a stranger cannot spend the couple's budget", async () => {
     const { app } = buildApp({ limiter: createRateLimiter({ maxRequests: 1, windowMs: 60_000 }) });
     expect((await req(app, `${base}/session`, STRANGER)).status).toBe(403);
-    // The owner's first call still lands: the stranger never reached the limiter.
     expect((await req(app, `${base}/session`, OWNER)).status).toBe(200);
   });
 });
@@ -1053,39 +950,23 @@ describe("cash gifts stay the couple's decision", () => {
       },
     );
 
-    // Connected, but not yet able to charge: offering guests a contribute
-    // button now is a refund and a support case.
     expect(res.status).toBe(409);
     const body = (await jsonBody(res)) as {
       error: string;
       settings: { cashGiftsEnabled: boolean; stripeChargesEnabled: boolean };
     };
     expect(body.error).toBe("stripe_not_ready");
-    // With the row as it stands, so the portal shows it without asking again.
     expect(body.settings.cashGiftsEnabled).toBe(false);
     expect(body.settings.stripeChargesEnabled).toBe(false);
   });
 });
 
-/**
- * Giving a wedding the account its owner already connected on another wedding.
- *
- * The account carries the identity and bank of whoever ran its onboarding, so
- * the route takes no account id at all: the caller names a wedding, and the
- * account comes off that wedding's row, only when cire's own record says the
- * caller connected it there and still owns that wedding. Every other source is
- * the same 404, so the route says nothing about weddings the caller cannot see.
- * And the account goes only where every owner already sits beside it: whoever
- * could remove the connector here could already do it on the source wedding.
- */
 describe("using an account connected on another wedding", () => {
   type Built = ReturnType<typeof buildApp>;
   const SOURCE = "wed_source";
   const SHARED = "acct_shared";
-  /** When Stripe last described the shared account, as the source row holds it. */
   const STAMP = new Date(1_700_000_000_000);
 
-  /** Another wedding whose account `connector` connected; both owners seated. */
   function sourceWedding(
     db: Built["db"],
     over: {
@@ -1149,7 +1030,6 @@ describe("using an account connected on another wedding", () => {
     return appRequest(app, `${base}/accounts`, { method: "GET", headers });
   }
 
-  /** The bootstrap wedding holding an account already, connected by `connector`. */
   function targetConnected(db: Built["db"], connector: string, accountId = "acct_first") {
     const now = new Date();
     db.insert(registrySettings)
@@ -1179,8 +1059,6 @@ describe("using an account connected on another wedding", () => {
       expect(body.settings.stripeConnected).toBe(true);
       expect(body.settings.stripeChargesEnabled).toBe(true);
       expect(body.settings.stripeConnectedByOsnProfileId).toBe(OWNER);
-      // What guests are offered is judged here as everywhere: this site takes
-      // no money gift (no webhook secret), so that is the reason.
       expect(body.settings.moneyGiftsBlockedBy).toBe("payments_unavailable");
       expect(JSON.stringify(body)).not.toContain(SHARED);
 
@@ -1190,10 +1068,7 @@ describe("using an account connected on another wedding", () => {
       expect(row?.stripeChargesEnabled).toBe(true);
       expect(row?.stripePayoutsEnabled).toBe(true);
       expect(row?.stripeDefaultCurrency).toBe("AUD");
-      // The same observation of the account as the source holds, so a later
-      // `account.updated` is judged alike on both rows.
       expect(row?.stripeAccountUpdatedAt?.getTime()).toBe(STAMP.getTime());
-      // Connecting is not consent to show guests a contribute button.
       expect(row?.cashGiftsEnabled).toBe(false);
       expect(row?.published).toBe(false);
       expect(settingsOf(db, SOURCE)).toEqual(before);
@@ -1230,7 +1105,6 @@ describe("using an account connected on another wedding", () => {
       expect(row?.message).toBe("No boxed gifts, please");
       expect(row?.cashGiftsEnabled).toBe(true);
       expect(row?.shippingAddress).toBe("1 Harbour St");
-      // The record of where earlier gifts settled is kept.
       expect(row?.stripeDeauthorizedAccountId).toBe("acct_revoked");
       expect(row?.stripeDeauthorizedAt?.getTime()).toBe(revoked.getTime());
     });
@@ -1297,7 +1171,6 @@ describe("using an account connected on another wedding", () => {
       const res = await reuse(app, { fromWeddingId });
       expect(res.status).toBe(404);
       expect(await jsonBody(res)).toEqual(NOT_FOUND);
-      // Nothing written, nothing asked of Stripe, the source untouched.
       expect(target(db)).toBeUndefined();
       expect(settingsOf(db, fromWeddingId)).toEqual(before);
       expect(stripe.calls).toEqual([]);
@@ -1387,7 +1260,6 @@ describe("using an account connected on another wedding", () => {
         settings: Record<string, unknown>;
       };
       expect(body.error).toBe("stripe_already_connected");
-      // The row as it stands, so a stale page can show it.
       expect(body.settings.stripeConnected).toBe(true);
       expect(body.settings.stripeConnectedByOsnProfileId).toBe(SECOND);
       expect(target(db)?.stripeAccountId).toBe("acct_first");
@@ -1409,8 +1281,6 @@ describe("using an account connected on another wedding", () => {
     });
 
     it.each([
-      // The wedding's second owner is not an owner of the source: once the
-      // account were here, they could remove its connector and keep it.
       [
         "sit beside an owner who is not on its own wedding",
         { owners: [OWNER] },
@@ -1440,7 +1310,6 @@ describe("using an account connected on another wedding", () => {
           settings?: Record<string, unknown>;
         };
         expect(body.error).toBe(error);
-        // The page that asked is out of date, so it is handed the row as it is.
         expect(body.settings?.weddingId).toBe(BOOTSTRAP_WEDDING_ID);
         expect(body.settings?.stripeConnected).toBe(false);
         expect(target(db)).toBeUndefined();
@@ -1464,15 +1333,12 @@ describe("using an account connected on another wedding", () => {
         expect(res.status, JSON.stringify(body)).toBe(400);
         expect(await jsonBody(res)).toEqual({ error: "Missing or invalid fields" });
       }
-      // Sixty-four characters is a wedding id the route will look for.
       const longest = await reuse(app, { fromWeddingId: "w".repeat(64) });
       expect(longest.status).toBe(404);
       expect(target(db)).toBeUndefined();
     });
 
     it("refuses a target the caller stopped owning, or that went away, after the gate", async () => {
-      // The route's gate read the seat in its own query; the write checks it
-      // again, so a demotion or a delete in between attaches nothing.
       for (const change of ["demoted", "deleted"] as const) {
         const { db } = buildApp();
         sourceWedding(db);
@@ -1481,7 +1347,6 @@ describe("using an account connected on another wedding", () => {
             .set({ role: "editor" })
             .where(eq(weddingHosts.osnProfileId, OWNER))
             .run();
-          // The source seat must stay an owner's for this to test the target.
           db.update(weddingHosts)
             .set({ role: "owner" })
             .where(eq(weddingHosts.weddingId, SOURCE))
@@ -1507,9 +1372,6 @@ describe("using an account connected on another wedding", () => {
     });
 
     it("tells a caller who lost this wedding nothing about it, whatever else fails", async () => {
-      // Two rules fail at once: the caller was demoted here after the gate,
-      // and the target already has an account (or the source's owners
-      // differ). Either 409 would hand them this wedding's settings.
       for (const second of ["already_connected", "owners_differ"] as const) {
         const { db } = buildApp();
         sourceWedding(db, second === "owners_differ" ? { owners: [OWNER] } : {});
@@ -1541,8 +1403,6 @@ describe("using an account connected on another wedding", () => {
     });
 
     it("judges what guests are offered against the wedding's own currency", async () => {
-      // A New Zealand wedding taking an account that settles in NZD, on a site
-      // that takes money gifts: the answer says only that money is off.
       const { app, db } = buildApp({ stripeWebhookSecret: "whsec_test" });
       db.update(weddings)
         .set({ currency: "NZD" })
@@ -1576,13 +1436,7 @@ describe("using an account connected on another wedding", () => {
     });
 
     it("keeps a reused account in step with its source when a create loses the race", async () => {
-      // The second owner pressed Connect; while their create was at Stripe,
-      // the first owner gave the wedding the shared account. The create's
-      // attach keeps it — and keeps the source's view of it, so an
-      // `account.updated` Stripe sent in between still reaches both rows.
       const box: { db?: Built["db"] } = {};
-      // The row as the reuse leaves it: the source's account, connector and
-      // view of the account. (The stub's hook runs synchronously.)
       const reused = () => {
         const now = new Date();
         box
@@ -1725,24 +1579,20 @@ describe("using an account connected on another wedding", () => {
 
     it("lists each account the caller connected on a wedding they own, once, and nothing else", async () => {
       const { app, db } = buildApp();
-      // One account on two weddings: offered once, under both names.
       sourceWedding(db, { id: "wed_ceremony", displayName: "Ceremony" });
       sourceWedding(db, { id: "wed_beach", displayName: "Beach" });
-      // Ready to use, but this wedding's second owner is not an owner there.
       sourceWedding(db, {
         id: "wed_solo",
         displayName: "Solo",
         owners: [OWNER],
         accountId: "acct_solo",
       });
-      // Pays out in another currency.
       sourceWedding(db, {
         id: "wed_abroad",
         displayName: "Abroad",
         accountId: "acct_usd",
         currency: "USD",
       });
-      // Not yet onboarded: no currency yet.
       sourceWedding(db, {
         id: "wed_new",
         displayName: "New",
@@ -1750,8 +1600,6 @@ describe("using an account connected on another wedding", () => {
         currency: null,
         chargesEnabled: false,
       });
-      // Never offered: another owner's, nobody's, a wedding the caller left,
-      // and a deleted one.
       sourceWedding(db, { id: "wed_partner", connector: SECOND, accountId: "acct_partner" });
       sourceWedding(db, { id: "wed_nobody", connector: null, accountId: "acct_nobody" });
       sourceWedding(db, { id: "wed_left", owners: [SECOND], accountId: "acct_left" });
@@ -1792,7 +1640,6 @@ describe("using an account connected on another wedding", () => {
           blockedBy: "stripe_owners_differ",
         },
       ]);
-      // No account id and no currency reach the browser.
       expect(raw).not.toContain("acct_");
       expect(raw).not.toContain("AUD");
       expect(raw).not.toContain("USD");
@@ -1800,8 +1647,6 @@ describe("using an account connected on another wedding", () => {
 
     it("names a wedding the account can be taken from, when the first by name cannot", async () => {
       const { app, db } = buildApp();
-      // One account on two weddings: "Aardvark" (where this wedding's second
-      // owner is not an owner) sorts first, "Zebra" (where they are) last.
       sourceWedding(db, { id: "wed_aardvark", displayName: "Aardvark", owners: [OWNER] });
       sourceWedding(db, { id: "wed_zebra", displayName: "Zebra" });
 
@@ -1850,14 +1695,6 @@ describe("using an account connected on another wedding", () => {
   });
 });
 
-/**
- * Retiring the wedding's account: the wedding stops naming it, and nothing at
- * Stripe changes. The holder hands money gifts to another owner or
- * disconnects; another owner replaces it, whether or not its holder still
- * holds an owner seat. A retire is a state change on the money path, so every
- * rule sits in the write, and the record of the account is written in the same
- * batch as the clear.
- */
 describe("retiring the wedding's account", () => {
   type Built = ReturnType<typeof buildApp>;
   const retirePath = `${base}/retire`;
@@ -1873,7 +1710,6 @@ describe("retiring the wedding's account", () => {
     });
   }
 
-  /** The bootstrap wedding's account, held by `holder` (null: nobody recorded). */
   function holding(
     db: Built["db"],
     holder: string | null,
@@ -1965,7 +1801,6 @@ describe("retiring the wedding's account", () => {
           stripeAccountType: null,
           stripeChargesEnabled: false,
           payoutHolderAbsent: false,
-          // The switch is the couple's intent, and a retire leaves it.
           cashGiftsEnabled: true,
           moneyGiftsBlockedBy: "stripe_not_ready",
         });
@@ -1981,7 +1816,6 @@ describe("retiring the wedding's account", () => {
           stripeDefaultCurrency: null,
           stripeAccountUpdatedAt: null,
           cashGiftsEnabled: true,
-          // A retire is not a deauthorization, and records none.
           stripeDeauthorizedAt: null,
           stripeDeauthorizedAccountId: null,
         });
@@ -2003,7 +1837,6 @@ describe("retiring the wedding's account", () => {
         expect(logs).toContain("stripe account retired");
         expect(logs).toContain(`by: ${by}`);
         expect(logs).toContain(`handed: ${handed}`);
-        // No profile id and no account id: the record row holds the account.
         for (const secret of ["acct_old", OWNER, SECOND, EDITOR]) {
           expect(logs).not.toContain(secret);
         }
@@ -2042,7 +1875,6 @@ describe("retiring the wedding's account", () => {
 
       expect(row(db, "wed_other")?.stripeAccountId).toBe("acct_shared");
       expect(row(db, "wed_other")?.stripeConnectedByOsnProfileId).toBe(OWNER);
-      // And what Stripe says about the account still reaches it.
       const later = Math.floor(Date.now() / 1000) + 60;
       const matched = await Effect.runPromise(
         registryService
@@ -2121,10 +1953,6 @@ describe("retiring the wedding's account", () => {
     });
 
     it("lets only the holder hand money gifts over: anyone else's hand-over is a stale page", async () => {
-      // The row's holder became another owner with the account and its
-      // generation unchanged. The page that offered the hand-over is out of
-      // date: it is told so, with the settings, not that the owner it named
-      // cannot take money gifts.
       const { app, db } = buildApp();
       holding(db, OWNER);
       db.update(registrySettings)
@@ -2223,9 +2051,6 @@ describe("retiring the wedding's account", () => {
     });
 
     it("says the account changed before it judges whom the holder named", async () => {
-      // A page holding an account another owner has since retired, naming an
-      // editor: the page is out of date, and that is what it is told, with
-      // the settings to catch up from.
       const { app, db } = buildApp();
       holding(db, OWNER);
       db.update(registrySettings)
@@ -2242,9 +2067,6 @@ describe("retiring the wedding's account", () => {
     });
 
     it("retires nothing for a page showing an account since replaced", async () => {
-      // The page read the settings at one generation; another owner then
-      // cleared the account and connected their own. The retire names the
-      // generation the page showed, so the newer account stays.
       const { app, db } = buildApp();
       holding(db, OWNER);
       const registryPath = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/registry`;
@@ -2254,8 +2076,6 @@ describe("retiring the wedding's account", () => {
             headers: { Authorization: `Bearer ${await auth.sign(profileId)}` },
           }),
         )) as { settings: { stripeAccountGeneration: number | null } };
-      // An owner is shown the generation; an editor, who is told nothing
-      // about whose account it is, is not.
       expect((await read(EDITOR)).settings.stripeAccountGeneration).toBeNull();
       const generation = (await read(OWNER)).settings.stripeAccountGeneration ?? -1;
       expect(generation).toBe(0);
@@ -2326,9 +2146,6 @@ describe("retiring the wedding's account", () => {
     it("retires nothing when another account was connected after the route read the row", async () => {
       const { app, db } = buildApp();
       holding(db, OWNER);
-      // Between the read and the batch: the account is cleared and another
-      // connected, as two owners replacing at once, or a deauthorization and
-      // a reconnect, would leave it.
       beforeStatement(db, /^insert into "registry_retired_accounts"/, () => {
         db.update(registrySettings)
           .set({ stripeAccountId: null })
@@ -2352,8 +2169,6 @@ describe("retiring the wedding's account", () => {
     });
 
     it("records the standing the write saw, not the one the route read", async () => {
-      // The holder's record is cleared between the read and the batch, as an
-      // account erasure clears it: the retire is of an absent holder's account.
       const mail = makeLogEmailLive();
       const { app, db } = buildApp({
         options: {
@@ -2378,7 +2193,6 @@ describe("retiring the wedding's account", () => {
       expect(res?.status).toBe(200);
       expect(retired(db)[0]?.reason).toBe("holder_absent");
       expect(logs).toContain("by: absent_holder");
-      // Every owner reads the absent-holder words; no one is told it was theirs.
       const sent = mail.recorded();
       expect(sent.length).toBeGreaterThan(0);
       expect(
@@ -2405,7 +2219,6 @@ describe("retiring the wedding's account", () => {
           emailLayer: mail.layer,
         },
       });
-      // The second owner was seated long enough ago to be mailed.
       built.db
         .update(weddingHosts)
         .set({ createdAt: longAgo })
@@ -2423,7 +2236,6 @@ describe("retiring the wedding's account", () => {
       expect(sent.map((m) => m.to).toSorted()).toEqual(
         [`${OWNER}@example.test`, `${SECOND}@example.test`].toSorted(),
       );
-      // The owner money gifts were handed to is spoken to.
       const named = sent.find((m) => m.to === `${SECOND}@example.test`);
       expect(named?.text).toContain("and asked you to connect the next one.");
     });

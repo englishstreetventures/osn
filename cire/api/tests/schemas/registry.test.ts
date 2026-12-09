@@ -23,8 +23,6 @@ describe("UpdateRegistrySettingsBody", () => {
   });
 
   it("refuses an `expected` that is not an object of settings fields", () => {
-    // Each of these would otherwise reach the SQL comparison and come back as a
-    // conflict or a 500 rather than as the caller's own mistake.
     for (const body of [
       { expected: "x" },
       { published: true, expected: { published: "yes" } },

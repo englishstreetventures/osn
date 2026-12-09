@@ -55,16 +55,11 @@ type MemberWeddings = {
   deleted: DeletedWeddingSummary[];
 };
 
-/** Raised when a new wedding row cannot be persisted (slug collisions are
- *  retried internally; this surfaces only after exhausting the retries or on a
- *  driver error). */
 class WeddingCreateError extends Data.TaggedError("WeddingCreateError")<{
   readonly reason: string;
   readonly cause?: unknown;
 }> {}
 
-/** New wedding id: `wed_<uuid-hex>`. Matches the codebase's `crypto.randomUUID`
- *  id convention (no ulid dependency); `wed_bootstrap` stays reserved. */
 function mintWeddingId(): string {
   return `wed_${crypto.randomUUID().replace(/-/g, "")}`;
 }
@@ -118,9 +113,6 @@ export const weddingsService = {
             ),
           )
           .orderBy(asc(weddingHosts.createdAt))
-          // Defensive ceiling: an organiser holds a handful of seats, so this
-          // never truncates real data — it just bounds the worst-case payload
-          // if a single profile ever accumulates pathologically many.
           .limit(200)
           .all(),
       );
@@ -139,8 +131,6 @@ export const weddingsService = {
             entitlements: [],
             guestCap: capForTier(tier),
           };
-          // Told only to the seats that can fix it; a viewer cannot set a date
-          // and a helper is not shown the events.
           if (w.boundState !== null && policyFor(role).capabilities.includes("editor")) {
             summary.guestDataBound = {
               state: w.boundState,
@@ -189,19 +179,12 @@ export const weddingsService = {
       const base = slugifyDisplayName(trimmed);
       const now = new Date();
 
-      // Try a few slugs before giving up — the suffix is 6 hex chars (24 bits),
-      // so a collision under one owner's handful of weddings is astronomically
-      // unlikely, but the retry keeps the unique-index violation from surfacing
-      // as a 500 in the rare case.
       const MAX_ATTEMPTS = 5;
       for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
         const id = mintWeddingId();
         const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6);
         const slug = `${base}-${suffix}`;
 
-        // The one-argument form, not `{ try }` — that object overload also
-        // requires a `catch`, and the failure is handled by the `catchAll`
-        // below rather than at the boundary.
         const result = yield* Effect.tryPromise(() =>
           commitBatch(db, [
             db.insert(weddings).values({
@@ -229,17 +212,12 @@ export const weddingsService = {
               slug,
               displayName: trimmed,
               role: "owner" as const,
-              // Every wedding starts on the free tier: the column's DEFAULT.
               tier: "ivory" as const,
               entitlements: [] as string[],
               guestCap: capForTier("ivory"),
             },
           })),
-          Effect.catch((cause) =>
-            // A UNIQUE violation on slug/id is retryable; surface anything else
-            // on the final attempt as a WeddingCreateError.
-            Effect.succeed({ ok: false as const, cause }),
-          ),
+          Effect.catch((cause) => Effect.succeed({ ok: false as const, cause })),
         );
 
         if (result.ok) return result.summary;
@@ -248,8 +226,6 @@ export const weddingsService = {
           return yield* new WeddingCreateError({ reason: "insert", cause: result.cause });
         }
       }
-      // Unreachable — the loop either returns a summary or fails on the last
-      // attempt. Kept to satisfy the type checker.
       return yield* new WeddingCreateError({ reason: "exhausted" });
     }).pipe(
       Effect.tap(() => Effect.sync(() => metricWeddingCreated("ok"))),

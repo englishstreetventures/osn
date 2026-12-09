@@ -3,21 +3,6 @@ import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// Data-preservation + cascade proof for migration 0052 (the guest_events +
-// rsvps rebuild that upgrades both event_id FKs from NO ACTION to CASCADE).
-// Structural lockstep is covered by ddl-lockstep.test.ts; this replays the
-// chain around 0052 with seeded rows and asserts:
-//   1. every guest_events / rsvps row survives the copy with columns intact,
-//   2. deleting an EVENT now cascades into both children (pre-0052 it threw
-//      FOREIGN KEY constraint failed),
-//   3. deleting a WEDDING cascades cleanly through BOTH branches (events and
-//      families) — the landmine the migration exists to remove,
-//   4. no __new_* / __keep_* scratch tables survive.
-
-// Reads cire/db/migrations-archive/, NOT cire/db/migrations/. The live
-// directory holds a baseline that already contains this migration; the archive
-// holds the chain as it ran. Replaying history is the whole point here, so this
-// test follows the archive.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const migrationFiles = (): string[] =>
@@ -38,7 +23,6 @@ function apply0052(db: Database): void {
   db.exec(readFileSync(join(MIGRATIONS_DIR, MIG_0052), "utf8"));
 }
 
-/** Seed a wedding with one family, one guest, two events, links + rsvps. */
 function seedWorld(db: Database): void {
   db.exec(
     "INSERT INTO weddings (id, slug, display_name, owner_osn_profile_id, created_at, updated_at)" +

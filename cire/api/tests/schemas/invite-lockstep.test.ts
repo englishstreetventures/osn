@@ -4,20 +4,6 @@ import { PALETTE_SEED_KEYS } from "@cire/theme";
 
 import { InviteThemeBody, THEME_SECTIONS } from "../../src/schemas/invite";
 
-/**
- * Mechanical lockstep between the shared colour vocabulary in `@cire/theme` and
- * the wire body the organiser PUTs.
- *
- * The names are spelled out by hand in four places — this schema, the service's
- * `InviteTheme`, the guest site's `invite-theme.ts`, and the builder's own
- * interface. A renamed or added seed compiles fine on every side and silently
- * drops in transit: the guest ignores the unknown key and renders the default
- * preset, which looks like "the organiser didn't set anything" rather than a
- * bug. Every side shares `derivePalette`, so no side mirrors the palette maths,
- * but each still spells the names, and this test holds them together.
- *
- * Same spirit as `db/ddl-lockstep.test.ts`: fail in CI, not in a preview deploy.
- */
 describe("InviteThemeBody ↔ @cire/theme lockstep", () => {
   const fields = Object.keys(InviteThemeBody.fields);
 

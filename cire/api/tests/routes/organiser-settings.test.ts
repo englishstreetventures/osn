@@ -36,7 +36,6 @@ function buildApp() {
       weddingId: BOOTSTRAP_WEDDING_ID,
       osnProfileId: CO_HOST,
       addedByOsnProfileId: OWNER,
-      // Legacy pre-0031 value — normalised to editor by the gates.
       role: "host",
       createdAt: now,
     })
@@ -97,7 +96,6 @@ async function req(
 
 const SETTINGS_PATH = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/settings`;
 
-/** First seeded event of the bootstrap wedding — the target for location tests. */
 function firstEventId(db: TestDb): string {
   const row = db
     .select({ id: events.id })
@@ -163,13 +161,10 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     const body = (await res.json()) as { error: string; fields: string[] };
     expect(body.error).toBe("owner_only_fields");
     expect(body.fields).toEqual(["displayName"]);
-    // Refused whole, not partially applied.
     expect(getWedding(db).displayName).toBe("Cire Wedding");
   });
 
   it("names every owner-only field a co-host reached for", async () => {
-    // The portal sends the deadline alone, so a body like this is a stale tab
-    // or a hand-crafted call — worth an error that says exactly what was wrong.
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, {
       displayName: "Renamed",
@@ -179,15 +174,10 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     expect(res.status).toBe(403);
     const body = (await res.json()) as { fields: string[] };
     expect(body.fields.toSorted()).toEqual(["displayName", "guestCountEstimate"]);
-    // The permitted half of a rejected patch is not applied either.
     expect(getWedding(db).rsvpDeadline).toBeNull();
   });
 
   it("refuses a co-host CLEARING an owner-only field", async () => {
-    // Clearing is the destructive half of a write, and it is the case a
-    // plausible refactor breaks: a truthiness check in the allow-list would
-    // still pass every other test here while letting a co-host wipe the
-    // wedding date, guest estimate and budget.
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, { weddingDate: "2027-03-20" });
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingDate: null });
@@ -225,17 +215,10 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it("writes only the columns the patch names, so a co-host can't clobber owner fields", async () => {
-    // A save that reads the row and writes all seven columns back would let a
-    // co-host's deadline patch rewrite displayName/currency/budget with
-    // whatever it read a moment earlier, reverting an owner's concurrent edit
-    // to fields the gate exists to protect. Simulated here by moving an
-    // owner-only column BETWEEN the co-host's read and their write.
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, { displayName: "Aisha & Ben" });
 
-    // The owner renames while the co-host's tab still shows the old name...
     await req(app, "PUT", SETTINGS_PATH, OWNER, { displayName: "Aisha & Benjamin" });
-    // ...and the co-host saves the deadline.
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, {
       rsvpDeadline: "2027-02-20",
       rsvpDeadlineTimezone: "Australia/Sydney",
@@ -244,14 +227,10 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 
     const row = getWedding(db);
     expect(row.rsvpDeadline).toBe("2027-02-20");
-    // The rename survives — the co-host's UPDATE never named displayName.
     expect(row.displayName).toBe("Aisha & Benjamin");
   });
 
   describe("a deadline may not be set in the past", () => {
-    // A backdated deadline locks the invite for every guest the moment it
-    // lands, and a guest turned away is told only that RSVPs closed — never
-    // that the date moved. Refused for EVERY caller, owner included.
     it("400s a backdated deadline from the owner", async () => {
       const { app, db } = buildApp();
       const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
@@ -271,9 +250,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     });
 
     it("accepts TODAY — the deadline closes at the END of its day", async () => {
-      // The organiser who wants to stop taking replies needs this, and it is
-      // the boundary the rule must not eat. Computed in the stored zone so the
-      // test doesn't drift with the runner's own clock.
       const { app, db } = buildApp();
       const today = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Australia/Sydney",
@@ -290,8 +266,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     });
 
     it("leaves an already-past deadline alone when the patch doesn't name it", async () => {
-      // A wedding whose deadline lapsed naturally must stay editable — the rule
-      // is about the write, not about the row's current state.
       const { app, db } = buildApp();
       db.update(weddings)
         .set({ rsvpDeadline: "1999-01-01", rsvpDeadlineTimezone: "Australia/Sydney" })
@@ -303,9 +277,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
     });
 
     it("lets a save re-send an unchanged lapsed deadline", async () => {
-      // The owner's form re-sends the whole profile on every save, so judging
-      // the VALUE rather than the change would lock a wedding whose date has
-      // passed out of its own Settings panel entirely.
       const { app, db } = buildApp();
       db.update(weddings)
         .set({ rsvpDeadline: "1999-01-01", rsvpDeadlineTimezone: "Australia/Sydney" })
@@ -335,8 +306,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it("records who made the write", async () => {
-    // Two principal classes can now move a guest-facing control, so an owner
-    // who finds RSVPs closed must be able to establish who did it.
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, { guestCountEstimate: 80 });
     expect(getWedding(db).updatedByOsnProfileId).toBe(OWNER);
@@ -346,8 +315,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it("400s a co-host's malformed deadline before the privilege check", async () => {
-    // Shape first: a co-host with a typo is told the date is wrong, not that
-    // they lack permission for a field they're allowed to write.
     const { app } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { rsvpDeadline: "2027-02-31" });
     expect(res.status).toBe(400);
@@ -413,9 +380,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it("never writes the slug — a slug in the body is ignored", async () => {
-    // Renaming would free the old slug for another organiser to claim while
-    // printed invite links still point at it; the schema strips the field, so
-    // even a hand-crafted body can't move it.
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
       slug: "squatted-slug",
@@ -448,12 +412,8 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
       { displayName: "   " },
       { rsvpDeadline: "01/09/2027" },
       { rsvpDeadline: "2027-02-31" },
-      // A zone the runtime can't resolve would silently degrade the deadline to
-      // UTC at read time — reject it at the boundary instead.
       { rsvpDeadlineTimezone: "Mars/Olympus_Mons" },
       { rsvpDeadlineTimezone: "GMT+11" },
-      // Fixed-offset zones construct fine in `Intl` but never apply DST, so a
-      // deadline stored as one drifts across a transition.
       { rsvpDeadlineTimezone: "+05:30" },
       { rsvpDeadlineTimezone: "-14:00" },
     ]) {
@@ -463,8 +423,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it("clearing the deadline date also clears its zone", async () => {
-    // The two columns are one fact — a zone left behind would re-show next to
-    // an empty date in the portal and read as a deadline that isn't there.
     const { app, db } = buildApp();
     await req(app, "PUT", SETTINGS_PATH, OWNER, {
       rsvpDeadline: "2027-02-20",
@@ -481,8 +439,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it("canonicalises the stored zone rather than storing it verbatim", async () => {
-    // One zone must have one spelling in the column, or equal deadlines don't
-    // compare equal and the value stops matching its documented type.
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
       rsvpDeadline: "2027-02-20",
@@ -496,10 +452,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
   });
 
   it("refuses to store a zone against a wedding with no deadline date", async () => {
-    // The other direction of the same invariant: not "clearing the date drops
-    // the zone" but "a zone can never be the only half stored". A hand-crafted
-    // body takes this path, and it is the branch that would strand an orphan
-    // zone if the pairing guard ever moved inside the date-provided check.
     const { app, db } = buildApp();
     const res = await req(app, "PUT", SETTINGS_PATH, OWNER, {
       rsvpDeadlineTimezone: "Australia/Sydney",
@@ -534,12 +486,6 @@ describe("PUT /api/organiser/weddings/:weddingId/settings", () => {
 });
 
 describe("the wedding's currency while money gifts are on", () => {
-  /**
-   * Guests are charged in the wedding's currency, and money gifts can only be
-   * on while the couple's Stripe account settles in that same currency. A
-   * currency change would break that behind the couple's back, so the API
-   * refuses it with a code the portal can explain.
-   */
   function cashGiftsOn(db: TestDb, settles: string | null) {
     const now = new Date();
     db.insert(registrySettings)
@@ -567,7 +513,6 @@ describe("the wedding's currency while money gifts are on", () => {
   });
 
   it("refuses the same through an organiser session cookie, and 401s a dead one", async () => {
-    // The portal saves with the organiser session cookie, not a bearer token.
     const { app, db } = buildApp();
     cashGiftsOn(db, "AUD");
     const token = await seedOrganiserSession(db, OWNER);
@@ -604,8 +549,6 @@ describe("event location config is not accepted", () => {
   it("404s the removed per-event location write route", async () => {
     const { app, db } = buildApp();
     const res = await req(app, "PUT", `${EVENTS_PATH}/${firstEventId(db)}/location`, OWNER, POINT);
-    // No such route now — Elysia has no handler for the path, so a 404 (not a
-    // 200/400/403 from a live handler) proves the surface is gone.
     expect(res.status).toBe(404);
   });
 
@@ -616,8 +559,6 @@ describe("event location config is not accepted", () => {
   });
 
   it("the organiser events read carries no location fields", async () => {
-    // The payload the portal seeds its event list from must not expose the
-    // retired planning columns — an event's place is its free-text `address`.
     const { app } = buildApp();
     const res = await req(app, "GET", EVENTS_PATH, OWNER);
     expect(res.status).toBe(200);
@@ -627,7 +568,6 @@ describe("event location config is not accepted", () => {
       expect(row).not.toHaveProperty("locationLat");
       expect(row).not.toHaveProperty("locationLng");
       expect(row).not.toHaveProperty("pricingRegion");
-      // The real location source is still there.
       expect(row).toHaveProperty("address");
     }
   });
@@ -659,7 +599,6 @@ describe("a date move tells open checklists", () => {
     return { app, db, publishes };
   }
 
-  /** Put one seeded task on the checklist, so a date move re-dates it. */
   async function seedStarterTask(app: App) {
     const key = CHECKLIST_TEMPLATES.starter[0]!.key;
     const applied = await req(
@@ -677,7 +616,6 @@ describe("a date move tells open checklists", () => {
 
   it("publishes tasks-changed when the save re-dates a seeded task, and only then", async () => {
     const { app, publishes } = buildWithHub();
-    // No seeded task yet: a date move re-dates nothing, so nobody is told.
     expect((await save(app, { weddingDate: "2099-06-20" })).status).toBe(200);
     expect(publishes).toStrictEqual([]);
 
@@ -686,7 +624,6 @@ describe("a date move tells open checklists", () => {
 
     expect((await save(app, { weddingDate: "2099-07-20" })).status).toBe(200);
     expect(publishes).toStrictEqual([redated]);
-    // The same date again, and a save that carries no date, re-date nothing.
     expect((await save(app, { weddingDate: "2099-07-20" })).status).toBe(200);
     expect((await save(app, { displayName: "Renamed" })).status).toBe(200);
     expect(publishes).toStrictEqual([redated]);
@@ -698,20 +635,16 @@ describe("a date move tells open checklists", () => {
     expect((await save(app, { weddingDate: "2099-07-20" })).status).toBe(200);
     publishes.length = 0;
 
-    // A co-host may not move the date.
     const editor = await req(app, "PUT", SETTINGS_PATH, CO_HOST, { weddingDate: "2099-08-20" });
     expect(editor.status).toBe(403);
     expect(((await editor.json()) as { error: string }).error).toBe("owner_only_fields");
-    // A date that is not one.
     expect((await save(app, { weddingDate: "not a date" })).status).toBe(400);
-    // A save the database fails.
     const failure = failStatements(db, (text) => text.startsWith('update "weddings"'));
     expect((await save(app, { weddingDate: "2099-09-20" })).status).toBe(500);
     expect(failure.failed()).toBeGreaterThan(0);
     failure.restore();
     expect(publishes).toStrictEqual([]);
 
-    // The owner's next move goes through and is told once.
     expect((await save(app, { weddingDate: "2099-10-20" })).status).toBe(200);
     expect(publishes).toStrictEqual([redated]);
   });

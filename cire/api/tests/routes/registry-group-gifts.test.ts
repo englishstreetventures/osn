@@ -29,22 +29,6 @@ import { counterValue } from "../test-helpers/metrics-harness";
 import { makeOsnTestAuth, type OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * Group gifts: one item several households give money towards.
- *
- * A group gift is a cash fund with `allow_partial` set, so it rides the money
- * path a fund does and is never reserved. The target is SOFT, by the owner's
- * choice: nothing caps it, and money that passes it is the couple's. Each
- * test below is one way that can go wrong:
- *
- *   - concurrent checkouts past the target, both kept;
- *   - a gift after the target, which the guest is never told about;
- *   - refunds and disputes taking money out of what the couple see raised;
- *   - the host preview household, which never gives or reserves;
- *   - a guest reading any figure — target, total, count — or any donor;
- *   - the couple's own checks on what a group gift may carry.
- */
-
 const SLUG = "cire-wedding";
 const OWNER = "usr_dev_bootstrap_owner";
 const ACCOUNT = "acct_couple";
@@ -117,7 +101,6 @@ function buildApp() {
       published: true,
       cashGiftsEnabled: true,
       stripeAccountId: ACCOUNT,
-      // Connected by the wedding's owner, who holds their owner seat.
       stripeConnectedByOsnProfileId: DEV_OWNER_PROFILE_ID,
       stripeChargesEnabled: true,
       stripePayoutsEnabled: true,
@@ -209,7 +192,6 @@ async function hmacHex(payload: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** One signed Stripe delivery on the couple's connected account. */
 async function deliver(app: App, type: string, object: Record<string, unknown>) {
   const at = Math.floor(Date.now() / 1000);
   const payload = JSON.stringify({
@@ -241,7 +223,6 @@ function rowOfSession(db: Db, sessionId: string) {
   return row!;
 }
 
-/** Stripe says the money for this session moved. */
 async function settle(app: App, db: Db, sessionId: string) {
   const row = rowOfSession(db, sessionId);
   expect(
@@ -255,7 +236,6 @@ async function settle(app: App, db: Db, sessionId: string) {
   ).toEqual({ received: true, outcome: "settled" });
 }
 
-/** A guest's gift towards an item, as far as a payment page; its session id. */
 async function startGift(app: App, publicId: string, itemId: string, amountMinor: number) {
   const res = await contribute(app, await guestCookie(app, publicId), { amountMinor, itemId });
   expect(res.status).toBe(200);
@@ -275,7 +255,6 @@ async function giveAndSettle(
   return sessionId;
 }
 
-/** A gift row written straight to the table, for what no route writes. */
 function insertGift(
   db: Db,
   over: Partial<typeof registryContributions.$inferInsert> & { id: string; itemId: string },
@@ -309,8 +288,6 @@ describe("the target is soft", () => {
       guestCookie(app, HOUSEHOLDS[1]!),
     ]);
 
-    // Nothing reserves part of the target, so neither checkout waits on or
-    // refuses the other.
     const [first, second] = await Promise.all([
       contribute(app, a, { amountMinor: 8_000, itemId: gift.id }),
       contribute(app, b, { amountMinor: 7_000, itemId: gift.id }),
@@ -346,8 +323,6 @@ describe("the target is soft", () => {
     await settle(app, db, late);
     const after = await (await guestRead(app, reader)).text();
 
-    // The guest list is the same bytes at nothing raised, at the target and
-    // past it: any difference would tell a guest how much has come in.
     expect(reached).toBe(before);
     expect(after).toBe(before);
     expect(await raisedOf(app, gift.id)).toEqual({
@@ -364,7 +339,6 @@ describe("what counts as raised", () => {
     const gift = await addGroupGift(app, "Espresso machine", 20_000);
     const refunded = await giveAndSettle(app, db, HOUSEHOLDS[0]!, gift.id, 10_000);
     const disputed = await giveAndSettle(app, db, HOUSEHOLDS[1]!, gift.id, 6_000);
-    // Never paid, and paid for nothing: neither is money.
     await startGift(app, HOUSEHOLDS[2]!, gift.id, 4_000);
     const expired = await startGift(app, HOUSEHOLDS[3]!, gift.id, 3_000);
     await deliver(app, "checkout.session.expired", {
@@ -428,8 +402,6 @@ describe("what counts as raised", () => {
     const { app, db } = buildApp();
     const gift = await addGroupGift(app, "Espresso machine", 20_000);
     insertGift(db, { id: "rct_aud", itemId: gift.id, amountMinor: 2_000 });
-    // Charged in USD with an AUD figure on the row: the wedding total counts
-    // it by the AUD pair, and so does the group gift.
     insertGift(db, {
       id: "rct_converted",
       itemId: gift.id,
@@ -438,9 +410,7 @@ describe("what counts as raised", () => {
       primaryAmountMinor: 1_500,
       primaryCurrency: "AUD",
     });
-    // Given before the couple changed currency: counted, never added.
     insertGift(db, { id: "rct_usd", itemId: gift.id, amountMinor: 9_000, currency: "USD" });
-    // A row of another wedding naming this item is not this item's money.
     insertGift(db, {
       id: "rct_foreign",
       itemId: gift.id,
@@ -455,7 +425,6 @@ describe("what counts as raised", () => {
       giftCount: 2,
       otherCurrencyCount: 1,
     });
-    // The same rows make the wedding's own total.
     expect(snap.contributionsPrimaryMinor).toBe(3_500);
     expect(snap.contributionsOtherCurrencyCount).toBe(1);
   });
@@ -465,8 +434,6 @@ describe("what counts as raised", () => {
     const gift = await addGroupGift(app, "Espresso machine", 20_000);
     insertGift(db, { id: "rct_1", itemId: gift.id, amountMinor: 4_000 });
     insertGift(db, { id: "rct_usd", itemId: gift.id, amountMinor: 500, currency: "USD" });
-    // Charged in USD with an AUD figure on the row: counted by the AUD pair,
-    // as the snapshot counts it.
     insertGift(db, {
       id: "rct_converted",
       itemId: gift.id,
@@ -475,8 +442,6 @@ describe("what counts as raised", () => {
       primaryAmountMinor: 1_500,
       primaryCurrency: "AUD",
     });
-    // Another wedding's row naming this item is not this item's money here
-    // either, nor is a gift that never settled.
     insertGift(db, {
       id: "rct_foreign",
       itemId: gift.id,
@@ -572,10 +537,8 @@ describe("what a guest sees of a group gift", () => {
     const raw = await (await guestRead(app, reader)).text();
     const body = JSON.parse(raw) as PublicRegistryDto;
 
-    // Given to, never reserved: not on the shelves.
     expect(body.items.some((i) => i.id === gift.id)).toBe(false);
     const entry = body.funds.find((f) => f.id === gift.id);
-    // Exhaustive key set: a target, total or count added later fails here.
     expect(Object.keys(entry ?? {}).toSorted()).toEqual(
       ["description", "groupGift", "id", "imageCrop", "imageName", "sortOrder", "title"].toSorted(),
     );
@@ -584,7 +547,6 @@ describe("what a guest sees of a group gift", () => {
     for (const secret of ["123456", "98765", "Auntie Ros", "For the mornings", "Testfamily"]) {
       expect(raw).not.toContain(secret);
     }
-    // The giver's own household read says nothing about money either.
     const mine = await (
       await guestRead(app, await guestCookie(app, HOUSEHOLDS[0]!), "/mine")
     ).text();
@@ -636,7 +598,6 @@ describe("the couple's record of it", () => {
 
     expect((await organiser(app, "DELETE", `/items/${gift.id}`)).status).toBe(200);
 
-    // Counted as a group gift, not as the plain fund it is stored as.
     expect(await removes()).toBe(before + 1);
 
     const [row] = db.select().from(registryContributions).all();
@@ -709,7 +670,6 @@ describe("what a group gift may carry", () => {
     expect(await jsonBody(cleared)).toEqual({ error: "invalid_item_fields" });
     expect(priced.status).toBe(400);
     expect(flipped.status).toBe(200);
-    // The one edit that wrote is counted, as a group gift.
     expect(await updates()).toBe(before + 1);
     const row = db.select().from(registryItems).where(eq(registryItems.id, gift.id)).get();
     expect([row?.title, row?.allowPartial, row?.targetMinor, row?.priceMinor]).toEqual([

@@ -68,9 +68,6 @@ export const tableExportService = {
     return Effect.gen(function* () {
       const db = yield* EffectDbService;
 
-      // The two reads are independently wedding-scoped — collapse them to one
-      // D1 round-trip (matches the parallel shape in state-export.ts and
-      // rsvp-export.ts).
       const [eventRows, guestRows] = yield* Effect.all(
         [
           db
@@ -84,8 +81,6 @@ export const tableExportService = {
             .where(eq(events.weddingId, weddingId))
             .all()
             .pipe(Effect.orDie),
-          // Guests + family + event memberships (left join → a guest with no
-          // invites still appears). Host families excluded.
           db
             .select({
               guestId: guests.id,
@@ -145,10 +140,6 @@ export const tableExportService = {
         if (row.eventId !== null) acc.invited.add(row.eventId);
       }
 
-      // Stable sort by family code keeps a family's members together and in
-      // their seeded sort_order (byGuest preserves insertion order); then each
-      // plus-one moves to sit after the guest who brought them, in the same
-      // family.
       const sorted = withPlusOnesAfterInviters(
         Array.from(byGuest.values()).toSorted((a, b) =>
           a.publicId < b.publicId ? -1 : a.publicId > b.publicId ? 1 : 0,
@@ -200,9 +191,6 @@ export const tableExportService = {
     return Effect.gen(function* () {
       const db = yield* EffectDbService;
 
-      // The two reads are independently wedding-scoped — collapse them to one
-      // D1 round-trip (matches the parallel shape in state-export.ts and
-      // rsvp-export.ts).
       const [eventRows, invitedByEvent] = yield* Effect.all(
         [
           db
@@ -262,8 +250,6 @@ export const tableExportService = {
         return [
           e.name,
           e.slug,
-          // Local time, with the derived offset stripped — the Timezone column
-          // next to it is what says which clock this is (`lib/event-time.ts`).
           formatWallTime(e.startAt),
           formatWallTime(e.endAt),
           e.timezone,
@@ -274,7 +260,6 @@ export const tableExportService = {
           (palette ?? []).map((s) => `${s.name} (${s.color})`).join("; "),
           safeHttpUrl(e.pinterestUrl) ?? "",
           safeHttpUrl(e.mapsUrl) ?? "",
-          // In the organiser's order, as the re-importable download writes it.
           runOfShowCell(runOfShowFrom(e.runOfShow)),
           e.gettingThere ?? "",
           e.childrenPolicy ? CHILDREN_POLICY_LABEL[e.childrenPolicy] : "",

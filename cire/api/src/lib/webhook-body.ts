@@ -1,24 +1,4 @@
 /**
- * Reading a webhook body safely, before anything has authenticated it.
- *
- * Shared by both Stripe endpoints — the Connect one that hears about gifts on a
- * couple's connected account, and the platform one that hears about upgrade
- * purchases where cire is the merchant. Each verifies its own deliveries with
- * its own signing secret, but the problem below is identical for both, and it
- * has to be solved before either signature can be checked: the signature is
- * over the body, so the body must be in hand first.
- *
- * {@link readBoundedText} also bounds the two public, unauthenticated telemetry
- * routes — the CSP report collector and the realtime fallback beacon — whose
- * bodies anyone can send, of any size, with no declared length.
- *
- * NOT `readCappedBytes` (`services/link-preview.ts`), which is deliberately a
- * different thing despite the similar shape: it bounds a `Response` we chose to
- * fetch and returns bytes, where this bounds an inbound `Request` an attacker
- * chose to send and returns a streaming-decoded string.
- */
-
-/**
  * The most a webhook event can be, in bytes.
  *
  * The endpoints are public, unauthenticated and unlimited — the signature IS
@@ -59,18 +39,9 @@ export async function readBoundedText(request: Request, max: number): Promise<st
   const decoder = new TextDecoder();
   let bytes = 0;
   let text = "";
-  // Async iteration, not a reader loop: each chunk has to be counted before the
-  // next is pulled, so there is nothing here to run concurrently. Leaving the
-  // loop early — `return null` on the bound, or a throw — runs the iterator's
-  // `return()`, and that cancels the stream, which is what tells the runtime to
-  // stop pulling the rest of the upload.
   for await (const chunk of body) {
     bytes += chunk.byteLength;
     if (bytes > max) return null;
-    // `stream: true` so a multi-byte character split across two chunks is
-    // decoded as one character rather than two replacement ones — the
-    // signature is over the exact text, so a mangled decode is a 400 for a
-    // body Stripe signed correctly.
     text += decoder.decode(chunk, { stream: true });
   }
   return text + decoder.decode();

@@ -1,12 +1,3 @@
-/**
- * Vendor CRM service (platform Phase 1) — wedding-scoped vendor tracking.
- * Organiser-private: every write scopes by `wedding_id` so a cross-tenant id
- * fails `VendorNotInWedding` rather than touching a row.
- *
- * TENANCY: the route gate proves the caller may touch `weddingId`. Every write
- * here ADDITIONALLY scopes by `wedding_id`, so an editor of wedding A can never
- * mutate wedding B's vendor even with a leaked id.
- */
 import { vendors, type VendorStatus } from "@cire/db";
 import { and, asc, desc, eq } from "drizzle-orm";
 import { Data, Effect } from "effect";
@@ -111,9 +102,6 @@ export const vendorsService = {
     return Effect.gen(function* () {
       const db = yield* DbService;
       const status = input.status ?? "researching";
-      // Append to end of (wedding, status) group. Only the top row is read:
-      // `vendors_wedding_status_idx (wedding_id, status, sort_order)` serves
-      // the ORDER BY, so the group's size never crosses the wire.
       const [top] = yield* dbQuery(() =>
         db
           .select({ sortOrder: vendors.sortOrder })
@@ -165,9 +153,6 @@ export const vendorsService = {
       if (patch.notes !== undefined) set.notes = patch.notes;
       if (patch.quotedMinor !== undefined) set.quotedMinor = patch.quotedMinor;
 
-      // Single round trip (as hosts.setRole): RETURNING reports whether a
-      // (vendor, wedding) row existed — zero rows maps to VendorNotInWedding
-      // with no separate existence SELECT.
       const [updated] = yield* dbQuery(() =>
         db
           .update(vendors)
@@ -184,7 +169,6 @@ export const vendorsService = {
   remove(weddingId: string, vendorId: string): Effect.Effect<void, VendorNotInWedding, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Single round trip: DELETE .. RETURNING reports whether a row existed.
       const [removed] = yield* dbQuery(() =>
         db
           .delete(vendors)
@@ -203,13 +187,6 @@ export const vendorsService = {
   ): Effect.Effect<void, never, DbService> {
     return Effect.gen(function* () {
       const db = yield* DbService;
-      // Each id gets its array index as sort_order, scoped to (wedding, status)
-      // so a foreign or wrong-status id is a no-op UPDATE rather than a write.
-      // commitGroupedBatches, not db.transaction(): D1 has no BEGIN/COMMIT —
-      // batch() is its only atomic primitive — and the body allows up to 500
-      // ids, so the write set must chunk under the 50-statement batch cap.
-      // Singleton groups: each row's UPDATE is independent (a re-sent reorder
-      // converges), so chunking loses nothing.
       yield* dbQuery(() =>
         commitGroupedBatches(
           db,

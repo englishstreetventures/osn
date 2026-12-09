@@ -34,14 +34,10 @@ import { makeOsnTestAuth } from "../test-helpers/osn-token";
 import type { OsnTestAuth } from "../test-helpers/osn-token";
 import { insertWedding } from "../test-helpers/wedding";
 
-// Owner of the seeded sample wedding (DEV_OWNER_PROFILE_ID).
 const BOOTSTRAP_OWNER = "usr_dev_bootstrap_owner";
 const OTHER_WEDDING_ID = "wed_other";
 const OTHER_OWNER = "usr_bob";
 
-// Directory listings seeded per app: one CLAIMED (chat provisions eagerly), one
-// UNCLAIMED (first message buffers), plus a listing owned by the OTHER wedding's
-// enquiry for the cross-tenant test.
 const DV_CLAIMED = "dv_claimed";
 const DV_UNCLAIMED = "dv_unclaimed";
 const DV_OTHER = "dv_other";
@@ -53,10 +49,6 @@ beforeAll(async () => {
   auth = await makeOsnTestAuth();
 });
 
-/**
- * An in-memory fake ZapChatClient: provisions sequential chat ids, records sent
- * messages, and lists them back. Enough to exercise open/reply/getMessages.
- */
 function makeFakeZap() {
   let chatSeq = 0;
   let msgSeq = 0;
@@ -136,7 +128,6 @@ function seedOtherWedding(db: Db) {
     .run();
 }
 
-/** Seed the three directory listings used across the enquiry tests. */
 function seedListings(db: Db) {
   const now = new Date();
   db.insert(directoryVendors)
@@ -203,13 +194,10 @@ function seedListings(db: Db) {
 }
 
 interface BuildOpts {
-  /** Further app options: the vendor gate's binding, flag and address lookup. */
   app?: Partial<AppOptions>;
   zap?: ZapChatClient | null;
   enquiryLimiter?: ReturnType<typeof createRateLimiter>;
   enquiryReachLimiter?: ReturnType<typeof createRateLimiter>;
-  /** The bootstrap wedding's tier. Every enquiry route needs Crimson; only the
-   *  tests of the tier gate itself ask for less. */
   tier?: Tier;
 }
 
@@ -247,7 +235,6 @@ async function req(
 
 const enquiriesPath = `/api/organiser/weddings/${BOOTSTRAP_WEDDING_ID}/enquiries`;
 
-/** Open a claimed-vendor enquiry and return its id (helper for reply/budget tests). */
 async function openClaimed(app: ReturnType<typeof buildApp>["app"]) {
   const res = await req(app, enquiriesPath, {
     method: "POST",
@@ -271,12 +258,9 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
 
   it("lists only this wedding's enquiries (cross-tenant hidden)", async () => {
     const { app, db } = buildApp();
-    // Open one enquiry in the bootstrap wedding.
     const opened = await openClaimed(app);
     expect(opened.status).toBe(201);
 
-    // Plant a foreign enquiry directly under the OTHER wedding — it must NOT
-    // appear in the bootstrap owner's list.
     const now = new Date();
     db.insert(directoryVendors)
       .values({
@@ -288,7 +272,6 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
         updatedAt: now,
       })
       .run();
-    // Vendor CRM row for the foreign enquiry (FK target).
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
        VALUES ('ven_foreign', '${OTHER_WEDDING_ID}', 'dv_foreign', 'Foreign', 'florals', 'researching', 0, ${now.getTime()}, ${now.getTime()})`,
@@ -336,7 +319,6 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
     const seen: string[] = [];
     let url = `${enquiriesPath}?limit=2`;
     for (let pages = 1; ; pages++) {
-      // Sequential by nature: each page's cursor comes from the one before.
       // eslint-disable-next-line no-await-in-loop
       const res = await req(app, url, { profileId: BOOTSTRAP_OWNER });
       expect(res.status).toBe(200);
@@ -376,10 +358,6 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries", () => {
   });
 });
 
-/**
- * `count` enquiries in the bootstrap wedding, one a second apart, each against
- * its own listing. Returns their ids oldest first.
- */
 function seedInboxRows(db: Db, count: number): string[] {
   const ids: string[] = [];
   for (let n = 0; n < count; n++) {
@@ -447,7 +425,6 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries", () => {
     expect(first.id).toMatch(/^enq_/);
 
     const second = await openClaimed(app);
-    // Idempotent — same enquiry id, no second thread.
     expect(second.id).toBe(first.id);
   });
 
@@ -477,9 +454,6 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries", () => {
 });
 
 describe("enquiry-new email links (host/path correctness)", () => {
-  // The default createApp origins apply here (buildApp injects no override):
-  //   organiserOrigin = https://host.cireweddings.com  (thread deep-link)
-  //   vendorPortalOrigin = https://vendor.cireweddings.com (claim CTA)
   const ORGANISER_ORIGIN = "https://host.cireweddings.com";
   const VENDOR_PORTAL_ORIGIN = "https://vendor.cireweddings.com";
 
@@ -496,20 +470,15 @@ describe("enquiry-new email links (host/path correctness)", () => {
     });
     expect(res.status).toBe(201);
 
-    // The enquiry-new email to the unclaimed listing carries the claim CTA.
     const sent = email.recorded().find((e) => e.to === "unclaimed@vendor.test");
     expect(sent).toBeDefined();
     expect(sent!.template).toBe("enquiry-new");
 
-    // CTA lives on the vendor portal origin and uses the canonical token flow —
-    // consumable by POST /api/vendor/claims/:token/consume. Assert the exact
-    // consumable shape and reject the old dead-link shape.
     const claimRe = new RegExp(
       `${VENDOR_PORTAL_ORIGIN.replace(/[.]/g, "\\.")}/claim/\\?token=[A-Za-z0-9_-]+`,
     );
     expect(sent!.text).toMatch(claimRe);
     expect(sent!.html).toMatch(claimRe);
-    // NOT the guest invite origin, and NOT the hand-rolled ?listing= URL.
     expect(sent!.text).not.toContain("?listing=");
     expect(sent!.text).not.toContain("/vendor/claim?listing=");
     expect(sent!.text).not.toContain("localhost:4321");
@@ -534,7 +503,6 @@ describe("enquiry-new email links (host/path correctness)", () => {
     expect(res.status).toBe(201);
     const sent = email.recorded().find((e) => e.to === "unclaimed@vendor.test");
     expect(sent).toBeDefined();
-    // No claim link in either form: `token=` appears in these emails only there.
     expect(sent!.text).not.toContain("token=");
     expect(sent!.html).not.toContain("token=");
     expect(
@@ -558,8 +526,6 @@ describe("enquiry-new email links (host/path correctness)", () => {
     expect(sent).toBeDefined();
     expect(sent!.template).toBe("enquiry-new");
 
-    // The thread deep-link is an ORGANISER surface → host.cireweddings.com,
-    // never the guest invite origin.
     const threadRe = new RegExp(
       `${ORGANISER_ORIGIN.replace(/[.]/g, "\\.")}/vendors/enquiries/${opened.id}`,
     );
@@ -585,11 +551,9 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
         vendorBillingEnforced: true,
         ...(lookup ? { organiserEmailLookup: lookup } : {}),
       },
-      // Its own budget: the default limiter is shared by every case in the file.
       enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     });
 
-  /** Open an enquiry to the claimed listing; `shown` is what the composer says it showed, `absent` says nothing. */
   const open = (app: ReturnType<typeof buildApp>["app"], shown: boolean | "absent" = true) =>
     req(app, enquiriesPath, {
       method: "POST",
@@ -672,7 +636,6 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     expect(email.recorded().map((sent) => [sent.to, sent.replyTo])).toEqual([
       ["claimed@vendor.test", COUPLE_EMAIL],
     ]);
-    // Sent: nothing is owed.
     expect(
       db
         .select()
@@ -682,13 +645,11 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     ).toEqual([null]);
   });
 
-  // The statement that records the email as sent, guarded on this request's claim.
   const SENT_CLEAR = /^update "vendor_enquiries" set .*"emailed_at" = COALESCE/i;
 
   it("answers what the row holds when another writer moved it while its email was in flight", async () => {
     const { app, db } = gated(withAddress);
     beforeStatement(db, SENT_CLEAR, () => {
-      // A re-open, once the claim ran out, made it a thread.
       db.update(vendorEnquiries).set({ routing: "thread", emailDueAt: null }).run();
     });
     const res = await open(app);
@@ -725,11 +686,9 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
           send: () => Effect.fail(new EmailError({ reason: "api_unreachable" })),
         }),
       },
-      // Its own budget: the default limiter is shared by every case in the file.
       enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     });
     expect((await open(app)).status).toBe(201);
-    // The sweep's give-up, after the last refused try.
     db.update(vendorEnquiries).set({ emailDueAt: null, emailFailedAt: new Date() }).run();
     const list = await req(app, enquiriesPath, { profileId: BOOTSTRAP_OWNER });
     expect(list.status).toBe(200);
@@ -751,12 +710,10 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
           organiserEmailLookup: withAddress,
           enquiryEmailLayer: Layer.succeed(EmailService, { send }),
         },
-        // Its own budget: the default limiter is shared by every case in the file.
         enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
       });
       const res = await open(app);
       expect(res.status).toBe(201);
-      // Not sent yet: the couple's thread says it is still going out.
       expect((await res.json()) as unknown).toMatchObject({
         enquiry: { routing: "email", emailed: false },
       });
@@ -770,7 +727,6 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries to a vendor without 
     const billing = fakeBillingBinding(vendorProAnswer(false));
     const { app } = buildApp({
       app: { billingBinding: billing.binding, organiserEmailLookup: withAddress },
-      // Its own budget: the default limiter is shared by every case in the file.
       enquiryLimiter: createRateLimiter({ maxRequests: 100, windowMs: 60_000 }),
     });
     const res = await open(app);
@@ -819,7 +775,6 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/messages (reply)
 
   it("returns 409 awaiting_vendor on an unprovisioned (unclaimed) enquiry", async () => {
     const { app } = buildApp();
-    // Open against the UNCLAIMED listing — buffers, no zapChatId.
     const opened = await req(app, enquiriesPath, {
       method: "POST",
       profileId: BOOTSTRAP_OWNER,
@@ -900,7 +855,6 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
 
   it("returns 404 for another wedding's enquiry (cross-tenant)", async () => {
     const { app, db } = buildApp();
-    // Plant an enquiry under the OTHER wedding.
     const now = new Date();
     db.run(
       `INSERT INTO vendors (id, wedding_id, directory_vendor_id, name, category, status, sort_order, created_at, updated_at)
@@ -923,7 +877,6 @@ describe("GET /api/organiser/weddings/:weddingId/enquiries/:id/messages", () => 
       })
       .run();
 
-    // The bootstrap owner asks for it through THEIR wedding's route → 404.
     const res = await req(app, `${enquiriesPath}/enq_x/messages`, { profileId: BOOTSTRAP_OWNER });
     expect(res.status).toBe(404);
   });
@@ -933,7 +886,6 @@ describe("POST /api/organiser/weddings/:weddingId/enquiries/:id/add-to-budget", 
   it("creates a budget item from the quote → 201", async () => {
     const { app, db } = buildApp();
     const opened = await openClaimed(app);
-    // Attach a quote to the enquiry so add-to-budget has an amount to carry.
     db.update(vendorEnquiries)
       .set({ quotedMinor: 250_000, status: "quoted" })
       .where(eq(vendorEnquiries.id, opened.id))
@@ -988,7 +940,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
   const reachPath = (listingId: string, weddingId = BOOTSTRAP_WEDDING_ID) =>
     `/api/organiser/weddings/${weddingId}/directory/${listingId}/reach`;
 
-  /** An app whose billing binding answers as `over` says, and records every call. */
   const withBilling = (
     over: Partial<BillingBinding>,
     {
@@ -1022,9 +973,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
     return { status: res.status, body: (await res.json()) as unknown };
   };
 
-  // The notice and `open` must agree for every answer billing can give: the
-  // notice shows exactly when the enquiry would go by email with the couple's
-  // address on it.
   it.each([
     ["holds vendor_pro", vendorProAnswer(true), true, false, "thread", "subscribed"],
     ["does not hold vendor_pro", vendorProAnswer(false), true, true, "email", "free"],
@@ -1042,7 +990,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
         status: 200,
         body: { listing: { id: DV_CLAIMED, repliesByEmail, canReceive: true } },
       });
-      // The read's span says what the gate answered.
       expect(
         spans.find((span) => span.name === "cire.directory.enquiryRouting")?.attributes.gate,
       ).toBe(gate);
@@ -1120,7 +1067,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
     }
     expect(billing.calls).toEqual([]);
     expect(db.select().from(vendorEnquiries).all()).toEqual([]);
-    // No CRM row either.
     expect(
       db
         .select()
@@ -1130,7 +1076,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
           (row) => row.directoryVendorId === DV_CLAIMED || row.directoryVendorId === DV_UNCLAIMED,
         ),
     ).toEqual([]);
-    // No claim token for the unowned listing nobody may enquire with.
     expect(
       db.select().from(vendorClaims).where(eq(vendorClaims.directoryVendorId, DV_UNCLAIMED)).all(),
     ).toEqual([]);
@@ -1160,7 +1105,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
       status: 200,
       body: { listing: { id: DV_CLAIMED, repliesByEmail: false, canReceive: false } },
     });
-    // A subscriber takes enquiries in a thread, address or none.
     const subscribed = withBilling(vendorProAnswer(true));
     subscribed.db
       .update(directoryVendors)
@@ -1248,7 +1192,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
           }),
         })
       ).status;
-    // The composer's reads used up: sending still goes ahead.
     const readsSpent = buildApp({
       app: {
         billingBinding: fakeBillingBinding(vendorProAnswer(true)).binding,
@@ -1261,7 +1204,6 @@ describe("POST /api/organiser/weddings/:weddingId/directory/:directoryVendorId/r
     expect((await detail(readsSpent.app, DV_CLAIMED)).status).toBe(429);
     expect(await send(readsSpent.app)).toBe(201);
 
-    // The writes used up: the composer still reads the listing.
     const writesSpent = buildApp({
       app: {
         billingBinding: fakeBillingBinding(vendorProAnswer(true)).binding,
@@ -1305,11 +1247,6 @@ describe("POST enquiries is rate-limited per user", () => {
 });
 
 describe("Crimson tier gate", () => {
-  // Enquiries belong to the vendors module, so a wedding below Crimson gets the
-  // same 402 its sibling vendor and directory routes give — Gold included. The
-  // portal never shows these routes to such a wedding; this is the answer to a
-  // direct API call. The gate runs before the handler, so any enquiry id will
-  // do.
   const paymentRequired = { error: "payment_required", tier: "crimson" };
   const threadPath = `${enquiriesPath}/enq_any/messages`;
 
@@ -1391,7 +1328,6 @@ describe("Crimson tier gate", () => {
   });
 
   it("the role gate answers first on reads too: a stranger gets 403, not 402", async () => {
-    // A 402 here would tell a stranger which weddings have paid for vendors.
     const { app } = buildApp({ tier: "gold" });
     const res = await req(app, enquiriesPath, { profileId: OTHER_OWNER });
     expect(res.status).toBe(403);
@@ -1420,7 +1356,6 @@ describe("Crimson tier gate", () => {
         }),
       });
     expect((await open()).status).toBe(402);
-    // With the limiter ahead of the gate this second call would be a 429.
     expect((await open()).status).toBe(402);
   });
 });

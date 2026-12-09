@@ -13,10 +13,6 @@ import { runCire } from "../observability";
 import type { OsnProfileDisplayResolver } from "../services/osn-bridge";
 import { runSheetService } from "../services/run-sheet";
 
-/** A person on the run sheet: their seat, and their name and photo when OSN
- *  resolved them. No role: a helper is not told who on the wedding is what.
- *  No OSN profile id either: the seat id is what a task's holders name, and a
- *  profile id is the same in every OSN app, so a reader has no use for it. */
 interface RunSheetPersonDto {
   hostId: string;
   handle?: string;

@@ -57,8 +57,6 @@ function buildDb(): Db {
       createdAt: now,
     })
     .run();
-  // Pre-0031 seat shape: no explicit role → the column's legacy DDL DEFAULT
-  // 'host'. The gate must treat it as an editor.
   db.insert(weddingHosts)
     .values({
       id: "whost_dora",
@@ -71,7 +69,6 @@ function buildDb(): Db {
   return db;
 }
 
-/** Stands in for the upstream osnAuth() plugin by resolving a fixed profile. */
 function buildApp(profileId?: string) {
   const db = buildDb();
   return new Elysia({ aot: false })
@@ -123,11 +120,6 @@ describe("weddingEditor", () => {
   });
 
   it("REFUSES a helper with 403 forbidden, not read_only_role", async () => {
-    // Its own test rather than a case folded into the viewer one: the status
-    // matches but the body deliberately does not. `read_only_role` is the
-    // portal's cue to offer "ask the owner for editor access", which is a
-    // sensible thing to say to a viewer and the wrong thing to say to a helper
-    // — it would also confirm the seat exists.
     const app = buildApp(HELPER);
     const res = await appRequest(app, `/weddings/${WEDDING_ID}/probe`);
     expect(res.status).toBe(403);
@@ -155,8 +147,6 @@ describe("weddingEditor", () => {
   });
 
   it("derives the wedding's slug for the owner and an editor co-host alike", async () => {
-    // The invite writes and image uploads build their URLs from it, and take it
-    // from here rather than reading the wedding row again.
     const db = buildDb();
     const slugApp = (profileId: string) =>
       new Elysia({ aot: false })

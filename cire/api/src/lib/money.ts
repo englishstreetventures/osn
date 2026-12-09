@@ -1,35 +1,9 @@
-/**
- * Minor units into money a person or a spreadsheet can read.
- *
- * The API stores every amount in minor units and hands them to the clients that
- * way. It prints money itself in two places: the CSV exports, which want a bare
- * decimal in one column with the currency in the next — "12.50", not "$12.50",
- * which a spreadsheet imports as text — and the emails and enquiry chat
- * messages it sends, which want the amount as a person reads it
- * ({@link formatMinor}).
- *
- * The exponent is NOT always 2. JPY has no minor unit at all (1000 minor units
- * is ¥1000, not ¥10) and KWD/BHD/JOD use 3, so a fixed `/ 100` mis-states a
- * foreign gift by 100× — the kind of wrong nobody notices until it is in front
- * of the couple. It is read off `Intl.NumberFormat`. The formatter and the
- * exponent are both memoised per currency, because constructing one resolves
- * locale and currency data and an export calls this once per row.
- *
- * `Intl.NumberFormat` THROWS on an unknown currency code, and a stored row can
- * carry whatever Stripe sent, so a rejected code is remembered as rejected and
- * falls back to 2 — the same shape as the portal's `cire/host/src/lib/money.ts`.
- */
-
-/** `null` marks a currency `Intl` rejected — remembered so it is tried once. */
 const formatters = new Map<string, Intl.NumberFormat | null>();
 
-/** Minor-unit exponent per currency, read once off the formatter above. */
 const exponents = new Map<string, number>();
 
 function formatterFor(currency: string): Intl.NumberFormat | null {
   const hit = formatters.get(currency);
-  // `null` is a remembered rejection and `undefined` a miss; nothing ever
-  // stores `undefined`, so this one comparison tells them apart.
   if (hit !== undefined) return hit;
   let built: Intl.NumberFormat | null = null;
   try {

@@ -23,13 +23,10 @@ import {
 } from "../schemas/seating";
 import { seatingService } from "../services/seating";
 
-// Sentinel parse hook — the handler parses by hand, so a malformed payload
-// degrades to the schema's 400 rather than a framework parse error.
 const manualParse = { parse: () => ({}) };
 
 type SetLike = { status?: number | string };
 
-/** A refusal with its status and the reason the portal reads. */
 const refuse = (set: SetLike, status: number, error: string) =>
   Effect.sync(() => {
     set.status = status;
@@ -38,28 +35,16 @@ const refuse = (set: SetLike, status: number, error: string) =>
 
 const invalidBody = (set: SetLike) => refuse(set, 400, "Missing or invalid fields");
 
-/** The role gate always provides the wedding; without it the request cannot
- *  be scoped, so it is refused rather than guessed. */
 const noWedding = (set: SetLike) => {
   set.status = 500;
   return { error: "Internal error" };
 };
 
-/** A defect: logged with the wedding only — a chart carries guest names, and
- *  a plan or table name may name a person, and none of them belongs in a log
- *  line — and answered as a generic 500. */
 const defect = (set: SetLike, weddingId: string, operation: string) =>
   Effect.logError("seating request failed", { weddingId, operation }).pipe(
     Effect.andThen(refuse(set, 500, "Internal error")),
   );
 
-/**
- * Seating chart — READ surface:
- *
- *   GET /api/organiser/weddings/:weddingId/seating/events/:eventId[?plan=<planId>]
- *
- * `weddingMember` — every co-host who reads modules, a viewer included.
- */
 const createSeatingReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -69,7 +54,6 @@ const createSeatingReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
         .use(weddingTier(db, "gold"))
         .get("/seating/events/:eventId", ({ weddingId, params, query, set }) => {
           if (!weddingId) return noWedding(set);
-          // Guest names and replies: never cached between requests.
           set.headers["cache-control"] = "no-store";
           return runCire(
             Effect.gen(function* () {
@@ -88,19 +72,6 @@ const createSeatingReadRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
         }),
     );
 
-/**
- * Seating plans — the writes that copy or delete a whole plan:
- *
- *   POST   …/seating/events/:eventId/plans                {name, copyFrom?}
- *   DELETE …/seating/plans/:planId
- *
- * Each can write or delete a plan's every table and seat, so both sit behind a
- * per-user limiter, mounted after osnAuth and before the editor gate so a
- * refused request costs the session lookup alone. A copy is also refused,
- * 409 `copy_budget`, past the rows a wedding may copy in one UTC day
- * (`MAX_COPIED_ROWS_PER_DAY`). `weddingEditor` — a viewer gets 403
- * `read_only_role`.
- */
 const createSeatingPlanRoutes = (
   db: Db,
   osnAuthOptions: OsnAuthOptions,
@@ -159,29 +130,6 @@ const createSeatingPlanRoutes = (
         }),
     );
 
-/**
- * Seating chart — WRITE surface:
- *
- *   POST   …/seating/events/:eventId/tables               {name, capacity}
- *   PATCH  …/seating/events/:eventId/tables/reorder       {orderedIds}
- *   PUT    …/seating/events/:eventId/guests/:guestId      {tableId | null}
- *   PUT    …/seating/events/:eventId/selected-plan        {planId}
- *   PATCH  …/seating/plans/:planId                        {name}
- *   POST   …/seating/plans/:planId/tables                 {name, capacity}
- *   PATCH  …/seating/plans/:planId/tables/reorder         {orderedIds}
- *   PUT    …/seating/plans/:planId/guests/:guestId        {tableId | null}
- *   PATCH  …/seating/tables/:tableId                      {name?, capacity?}
- *   DELETE …/seating/tables/:tableId
- *
- * The three addresses under `…/events/:eventId/` other than `selected-plan`
- * act on the event's plan in use. A table added there makes that plan when the
- * event has none, which is how an event's first table is set out; the reorder
- * and the seat are the addresses the portal from before plans calls.
- *
- * `weddingEditor` — a viewer gets 403 `read_only_role`. Every statement in the
- * service also scopes by the wedding, so another wedding's event, plan, table
- * or guest answers 404.
- */
 const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
   new Elysia({ prefix: "/api/organiser" })
     .use(osnAuth(osnAuthOptions))
@@ -350,8 +298,6 @@ const createSeatingWriteRoutes = (db: Db, osnAuthOptions: OsnAuthOptions) =>
           },
           manualParse,
         )
-        // `…/plans/:planId/tables/reorder` and `…/seating/tables/:tableId`
-        // differ in their second segment, so neither path can shadow the other.
         .patch(
           "/seating/plans/:planId/tables/reorder",
           async ({ weddingId, params, request, set }) => {

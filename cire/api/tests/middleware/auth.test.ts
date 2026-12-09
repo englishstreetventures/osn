@@ -49,7 +49,6 @@ describe("sessionAuth middleware", () => {
     const { app, db } = buildApp();
     const [first] = db.select({ id: families.id }).from(families).all();
     const familyId = first!.id;
-    // ttl=0 → expiresAt == now → already expired by the time validate runs.
     const { token } = await Effect.runPromise(
       sessionService.create(familyId, 0).pipe(Effect.provideService(DbService, db)),
     );

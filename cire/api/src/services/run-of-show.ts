@@ -6,11 +6,6 @@ import type { BatchItem } from "drizzle-orm/batch";
 import type { Db } from "../db";
 import type { RunOfShowItem } from "../schemas/import";
 
-// An event's run of show: how a read of `events` carries it, and the
-// statements an apply writes it with. The rows live in `run_of_show_items`
-// ([[cire-guest-event-editor]] §3.3), one per item, keyed by
-// `(event_id, sort_order)`; every write replaces an event's whole list.
-
 /**
  * The event's run of show as one column of an `events` read: a JSON array of
  * `[sort_order, time, label]` tuples, found through the items' primary key.
@@ -28,7 +23,6 @@ export function runOfShowFrom(json: string | null | undefined): RunOfShowItem[] 
   return tuples.toSorted((a, b) => a[0] - b[0]).map(([, time, label]) => ({ time, label }));
 }
 
-/** The column each position of an item's JSON tuple fills. */
 const TUPLE_FIELDS = ["eventId", "weddingId", "sortOrder", "time", "label"] as const;
 
 /**
@@ -76,8 +70,6 @@ export function runOfShowStatements(
         ),
     );
   }
-  // Drizzle inserts every column in schema order, so the select list is
-  // derived from that order.
   const selectList = Object.keys(getTableColumns(runOfShowItems)).map((key): SQL => {
     const position = (TUPLE_FIELDS as readonly string[]).indexOf(key);
     if (position < 0) throw new Error(`run_of_show_items column "${key}" has no tuple position`);
@@ -92,7 +84,6 @@ export function runOfShowStatements(
         ),
     );
 
-  // Each tuple as JSON, packed into payloads under the byte budget.
   let chunk: string[] = [];
   let bytes = 2;
   for (const { eventId, items } of lists) {

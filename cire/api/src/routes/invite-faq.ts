@@ -12,8 +12,6 @@ import { runCire } from "../observability";
 import { FaqEntryBody, FaqOrderBody } from "../schemas/invite-faq";
 import { inviteFaqService } from "../services/invite-faq";
 
-// Sentinel parse hook — the handlers parse JSON by hand so a malformed body
-// degrades to the schema's 400, as the other organiser write routes do.
 const manualParse = { parse: () => ({}) };
 
 const internalError = { error: "Internal error" } as const;

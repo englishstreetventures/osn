@@ -36,7 +36,6 @@ function buildDb(): Db {
   return db;
 }
 
-/** Stands in for the upstream osnAuth() plugin by resolving a fixed profile. */
 function buildApp(profileId?: string) {
   const db = buildDb();
   return new Elysia({ aot: false })
@@ -86,9 +85,6 @@ describe("weddingMember", () => {
   });
 
   it("REFUSES a helper — the read surface is not theirs", async () => {
-    // A helper holds a real seat on this wedding and is still turned away:
-    // this gate fronts the guest list, the budget, the registry, the vendors
-    // and the RSVPs, and a helper is someone handed a job on the day.
     const db = buildDb();
     db.insert(weddingHosts)
       .values({
@@ -107,8 +103,6 @@ describe("weddingMember", () => {
       );
     const res = await appRequest(app, `/weddings/${WEDDING_ID}/probe`);
     expect(res.status).toBe(403);
-    // The same body a stranger gets, so a probe cannot tell a helper's seat
-    // from no seat at all.
     expect(await jsonBody(res)).toEqual({ error: "forbidden" });
   });
 
@@ -157,8 +151,6 @@ describe("weddingMember", () => {
   });
 
   it("derives the wedding's slug for the owner and a co-host alike", async () => {
-    // The CSV exports name their download after the slug, and take it from
-    // here rather than reading the wedding row again.
     const db = buildDb();
     const slugApp = (profileId: string) =>
       new Elysia({ aot: false })

@@ -13,8 +13,6 @@ import { ownerOnlySettingsIn, UpdateSettingsBody } from "../schemas/settings";
 import { createWeddingSignals, type WeddingSignals } from "../services/realtime";
 import { weddingSettingsService } from "../services/wedding-settings";
 
-// Sentinel parse hook — same idiom as the other organiser POST/PUT routes: the
-// handler parses by hand so a malformed payload degrades to the schema's 400.
 const manualParse = { parse: () => ({}) };
 
 /**
@@ -83,16 +81,8 @@ export const createOrganiserSettingsRoutes = (
           return runCire(
             Effect.gen(function* () {
               const patch = yield* Schema.decodeUnknownEffect(UpdateSettingsBody)(raw);
-              // Shape first, then privilege: a malformed body is a 400 whoever
-              // sent it, so a co-host debugging a typo isn't told "forbidden".
               const ownerOnly = weddingIsOwner ? [] : ownerOnlySettingsIn(patch);
               if (ownerOnly.length > 0) {
-                // The portal never sends this body — a co-host's save carries
-                // the deadline pair alone — so every occurrence is a stale tab
-                // or a hand-crafted call, which is exactly the shape of a
-                // co-host probing owner-only fields. Log the field NAMES (a
-                // closed set from the schema, never caller-controlled text);
-                // the caller's id stays out of it, per the redaction rules.
                 yield* Effect.logWarning("settings owner-only fields refused", {
                   weddingId,
                   fields: ownerOnly,
@@ -106,8 +96,6 @@ export const createOrganiserSettingsRoutes = (
                 patch,
                 osnProfileId,
               );
-              // A moved date re-dated the checklist's seeded tasks: open
-              // checklists read them again.
               if (tasksRedated > 0) yield* signals.tasksChanged(weddingId, request);
               return { wedding };
             }).pipe(
@@ -123,19 +111,11 @@ export const createOrganiserSettingsRoutes = (
                     set.status = 404;
                     return { error: "wedding_not_found" };
                   }),
-                // A backdated deadline would lock the invite for every guest the
-                // moment it landed, and a guest turned away is never told the
-                // date moved. Refused for every caller, owner included — "today"
-                // stays available, since the deadline closes at the END of its
-                // day.
                 RsvpDeadlineInPast: () =>
                   Effect.sync(() => {
                     set.status = 400;
                     return { error: "rsvp_deadline_in_past" };
                   }),
-                // Money gifts are on and the couple's Stripe account settles in
-                // another currency (or has not said which). The portal tells the
-                // couple to turn money gifts off first.
                 CurrencyLockedByCashGifts: () =>
                   Effect.sync(() => {
                     set.status = 409;

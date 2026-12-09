@@ -14,18 +14,6 @@ import {
   WEBHOOK_TOLERANCE_SECONDS,
 } from "../../src/services/stripe";
 
-/**
- * The Stripe client, and the webhook check that decides whether a body is
- * allowed to move money's record.
- *
- * What is load-bearing here:
- *   - the form encoding IS the API contract (`capabilities[card_payments]`);
- *   - a retried "connect" cannot mint a second account for one couple;
- *   - Stripe's error MESSAGE never leaves the client — only its code;
- *   - the webhook check refuses an unsigned, mis-signed, stale or unconfigured
- *     delivery, and each for its own reason.
- */
-
 const SECRET = "whsec_test_secret";
 
 function stubFetch(handler: (url: string, init: RequestInit) => Response) {
@@ -37,18 +25,10 @@ function stubFetch(handler: (url: string, init: RequestInit) => Response) {
   return { impl, calls };
 }
 
-/**
- * Starts `call` under a test clock, moves the clock past `STRIPE_CALL_TIMEOUT`
- * and returns the reason the call failed with. A call the timeout does not
- * bound is still pending then, and comes back as "still running" within a
- * second of real time instead of hanging until bun's per-test limit.
- */
 function reasonAfterTimeout(call: Effect.Effect<unknown, StripeError>): Promise<string> {
   return Effect.runPromise(
     Effect.gen(function* () {
       const fiber = yield* Effect.forkChild(Effect.flip(call));
-      // Real time, so the call reaches its pending fetch or body read before
-      // the clock moves.
       yield* TestClock.withLive(Effect.sleep("20 millis"));
       yield* TestClock.adjust(STRIPE_CALL_TIMEOUT);
       const settled = yield* TestClock.withLive(
@@ -91,8 +71,6 @@ async function hmacHex(secret: string, payload: string): Promise<string> {
 
 describe("encodeStripeForm", () => {
   it("drops absent fields rather than sending them empty", () => {
-    // To Stripe an empty string is a value — "unset this field" — which is a
-    // different request from not naming the field at all.
     expect(encodeStripeForm({ email: null, country: "AU" })).toBe("country=AU");
     expect(encodeStripeForm({ email: undefined, country: "AU" })).toBe("country=AU");
   });
@@ -122,21 +100,14 @@ describe("createStripeClient", () => {
       chargesEnabled: true,
       payoutsEnabled: false,
       detailsSubmitted: true,
-      // Stripe sends the settlement currency lower-case; every currency this
-      // product compares or stores is upper-case, so the boundary normalises it.
       defaultCurrency: "AUD",
     });
     const call = calls[0];
     expect(call?.url).toBe("https://stripe.test/v1/accounts");
     const headers = call?.init.headers as Headers;
     expect(headers.get("authorization")).toBe("Bearer sk_test");
-    // A named, dated version on every call: without one Stripe answers in the
-    // platform account's default version, which a dashboard change can move.
     expect(headers.get("stripe-version")).toMatch(/^\d{4}-\d{2}-\d{2}\.[a-z]+$/);
     expect(headers.get("stripe-version")).toBe(STRIPE_API_VERSION);
-    // A double-submitted "connect" button must not mint two accounts for one
-    // couple — that failure needs a human at Stripe to unpick — and a press
-    // after the account was cleared twice must not get a cleared one back.
     expect(headers.get("idempotency-key")).toBe("cire-account-wed_1-2");
     expect(String(call?.init.body)).toContain(
       "capabilities%5Bcard_payments%5D%5Brequested%5D=true",
@@ -155,8 +126,6 @@ describe("createStripeClient", () => {
 
     const account = await Effect.runPromise(client.retrieveAccount("acct_123"));
 
-    // A brand-new account has no settlement currency yet. Null is the honest
-    // answer: the settings route reads it as "not known", not as a mismatch.
     expect(account.defaultCurrency).toBeNull();
   });
 
@@ -179,13 +148,9 @@ describe("createStripeClient", () => {
     expect(failure.reason).toBe("rejected");
     expect(failure.status).toBe(400);
     expect(failure.code).toBe("account_invalid");
-    // The account read is a GET at the account's own path — asserted here
-    // because every other test of it goes through an error path.
     const call = calls[0];
     expect(call?.init.method).toBe("GET");
     expect(call?.url).toContain("/v1/accounts/acct_missing");
-    // Stripe writes `message` for a developer's console and quotes the request
-    // back into it. Nothing that reaches a log line may carry it.
     expect(JSON.stringify(failure)).not.toContain("sk_live_abc");
   });
 
@@ -215,8 +180,6 @@ describe("createStripeClient", () => {
     const client = createStripeClient({ secretKey: "sk_test", fetchImpl: impl });
 
     expect(await reasonAfterTimeout(client.retrieveAccount("acct_1"))).toBe("timeout");
-    // Aborting the signal a fetch started with also errors its body stream,
-    // which is what releases a body that has stalled.
     expect(calls[0]?.init.signal?.aborted).toBe(true);
   });
 
@@ -268,7 +231,6 @@ describe("createStripeClient", () => {
     expect(body).toContain("return_url=https%3A%2F%2Fhost.test%2Freturn");
     const headers = calls[0]?.init.headers as Headers;
     expect(headers.get("content-type")).toBe("application/x-www-form-urlencoded");
-    // A fresh link each call: replaying a key would hand back a stale, expired one.
     expect(headers.get("idempotency-key")).toBeNull();
   });
 
@@ -299,21 +261,11 @@ describe("createCheckoutSession", () => {
     successUrl: "https://invite.test/x/registry?gift=thanks",
     cancelUrl: "https://invite.test/x/registry?gift=cancelled",
     metadata: { contributionId: "rct_1" },
-    // The one field a connected account cannot rewrite — the settle path reads
-    // it before it reads any metadata.
     clientReferenceId: "rct_1",
     idempotencyKey: "cire-gift-abc",
     expiresAt: 1_900_000_000,
   };
 
-  /**
-   * THE HEADER IS THE WHOLE MECHANISM. Without `Stripe-Account` the session is
-   * created on the PLATFORM's account: the money lands in cire's balance
-   * instead of the couple's, and the product is doing money transmission —
-   * the exact thing the Connect design exists to avoid. It is also the hardest
-   * failure to notice in production, because the guest still pays and still
-   * gets a receipt.
-   */
   it("acts as the couple's connected account, which is what makes the charge direct", async () => {
     const { impl, calls } = stubFetch(() => json({ id: "cs_1", url: "https://pay.test/cs_1" }));
     const client = createStripeClient({
@@ -329,7 +281,6 @@ describe("createCheckoutSession", () => {
     expect(call?.url).toBe("https://stripe.test/v1/checkout/sessions");
     const headers = call?.init.headers as Headers;
     expect(headers.get("stripe-account")).toBe("acct_couple");
-    // And the caller's key rides along: one press, one session.
     expect(headers.get("idempotency-key")).toBe("cire-gift-abc");
   });
 
@@ -344,7 +295,6 @@ describe("createCheckoutSession", () => {
     expect(body).toContain("line_items%5B0%5D%5Bprice_data%5D%5Bunit_amount%5D=12500");
     expect(body).toContain("line_items%5B0%5D%5Bprice_data%5D%5Bcurrency%5D=aud");
     expect(body).toContain("metadata%5BcontributionId%5D=rct_1");
-    // The page closes when the caller says, not after Stripe's default day.
     expect(body).toContain("expires_at=1900000000");
   });
 
@@ -366,13 +316,6 @@ describe("createPlatformCheckoutSession", () => {
     idempotencyKey: "cire-upgrade-upg_1",
   };
 
-  /**
-   * The MIRROR IMAGE of the gift session's own load-bearing test above. There,
-   * a missing `Stripe-Account` silently turns a couple's charge into cire's.
-   * Here, a PRESENT one would take an upgrade cire is owed and pay it into a
-   * couple's bank instead — and the organiser still pays and still gets a
-   * receipt either way, so neither failure announces itself.
-   */
   it("acts as the platform, never as a connected account", async () => {
     const { impl, calls } = stubFetch(() => json({ id: "cs_u1", url: "https://pay.test/cs_u1" }));
     const client = createStripeClient({
@@ -390,9 +333,6 @@ describe("createPlatformCheckoutSession", () => {
   });
 
   it("names a configured Price rather than pricing a line inline", async () => {
-    // The amount lives at Stripe. If this ever sends `price_data` again, a
-    // price change becomes an API deploy and cire-api starts holding money
-    // amounts.
     const { impl, calls } = stubFetch(() => json({ id: "cs_u1", url: "https://pay.test/cs_u1" }));
     const client = createStripeClient({ secretKey: "sk_test", fetchImpl: impl });
 
@@ -405,9 +345,6 @@ describe("createPlatformCheckoutSession", () => {
   });
 
   it("restricts payment to card, so no session can complete unpaid", async () => {
-    // A delayed debit completes the session in seconds and settles days later.
-    // Closing the option is what lets the settle path treat `completed` as
-    // "the money moved" rather than granting provisionally.
     const { impl, calls } = stubFetch(() => json({ id: "cs_u1", url: "https://pay.test/cs_u1" }));
     const client = createStripeClient({ secretKey: "sk_test", fetchImpl: impl });
 
@@ -443,14 +380,6 @@ describe("retrievePlatformCheckoutSession", () => {
     });
   });
 
-  /**
-   * THE DISTINCTION THIS METHOD EXISTS FOR. The gift reader collapses every
-   * non-`open` state to `null`, and for a gift that is right — a second
-   * contribution is a legitimate second gift. For an upgrade, `complete` means
-   * the money has very likely moved and the webhook is merely late, so the
-   * caller must wait. Collapsing it into `expired` mints a second payment page
-   * and charges twice for one entitlement.
-   */
   it("keeps complete and expired apart", async () => {
     expect(await read({ id: "cs_u1", status: "complete" })).toMatchObject({ status: "complete" });
     expect(await read({ id: "cs_u1", status: "expired" })).toEqual({
@@ -459,12 +388,6 @@ describe("retrievePlatformCheckoutSession", () => {
     });
   });
 
-  /**
-   * The daily reconciliation settles a paid session whose webhook never
-   * landed from this read alone, so what was paid has to come back with it.
-   * Anything Stripe did not say plainly reads as unpaid: settle grants and
-   * refunds nothing for an unpaid session.
-   */
   it("says what a complete session paid, and reads anything unclear as unpaid", async () => {
     expect(
       await read({
@@ -499,11 +422,6 @@ describe("retrievePlatformCheckoutSession", () => {
     });
   });
 
-  /**
-   * A person can refund a paid session in the dashboard while its webhook is
-   * still failing. The reconciliation must see that and record a refund, not
-   * grant a tier for money already given back.
-   */
   it("says when a complete session's charge has been refunded in full, and asks for the charge", async () => {
     const { impl, calls } = stubFetch(() =>
       json({
@@ -517,7 +435,6 @@ describe("retrievePlatformCheckoutSession", () => {
     const state = await Effect.runPromise(
       client.retrievePlatformCheckoutSession("cs_u1", { withPayment: true }),
     );
-    // A press of Upgrade asks for the state alone.
     await Effect.runPromise(client.retrievePlatformCheckoutSession("cs_u1"));
     expect(calls[1]?.url).not.toContain("expand");
     expect(state).toMatchObject({
@@ -529,8 +446,6 @@ describe("retrievePlatformCheckoutSession", () => {
   });
 
   it("reads a PaymentIntent or charge Stripe did not expand as nothing refunded", async () => {
-    // A bare id carries no charge, so nothing is known about refunds and none
-    // is assumed; the id still names the payment.
     expect(
       await read({
         id: "cs_u1",
@@ -557,7 +472,6 @@ describe("retrievePlatformCheckoutSession", () => {
       }),
     ).toMatchObject({ payment: { paymentIntentId: null, currency: null, refunded: false } });
     expect(await read({ id: "cs_u1" })).toEqual({ status: "expired", stripeStatus: null });
-    // Only a refund in full counts: a part refund still bought the tier.
     expect(
       await read({
         id: "cs_u1",
@@ -566,7 +480,6 @@ describe("retrievePlatformCheckoutSession", () => {
         payment_intent: { id: "pi_u1", latest_charge: { amount_refunded: 500, refunded: false } },
       }),
     ).toMatchObject({ payment: { refunded: false } });
-    // A charge Stripe marks refunded in full says so without an amount.
     expect(
       await read({
         id: "cs_u1",
@@ -577,8 +490,6 @@ describe("retrievePlatformCheckoutSession", () => {
     ).toMatchObject({ payment: { refunded: true } });
   });
 
-  // Each says what Stripe actually called it, so a caller that closes a row
-  // for good can tell Stripe's own `expired` from this reading of it.
   it("treats an open session with no URL left as expired", async () => {
     expect(await read({ id: "cs_u1", status: "open" })).toEqual({
       status: "expired",
@@ -587,9 +498,6 @@ describe("retrievePlatformCheckoutSession", () => {
   });
 
   it("treats an unrecognised status as expired, never as complete", async () => {
-    // The caller checks the wedding's tier before it ever probes, so a wrong
-    // `expired` costs a second session for a tier the wedding does not hold. A
-    // wrong `complete` would park a paying customer forever.
     expect(await read({ id: "cs_u1", status: "something_new" })).toEqual({
       status: "expired",
       stripeStatus: "something_new",
@@ -616,11 +524,6 @@ describe("expirePlatformCheckoutSession", () => {
     expect(headers.get("idempotency-key")).toBe("cire-upgrade-expire-cs_u1");
   });
 
-  /**
-   * Stripe refuses to expire a session that completed first. That refusal must
-   * reach the caller as a failure — it is the one signal that the page being
-   * replaced may have been paid.
-   */
   it("fails when Stripe refuses, and when the session did not come back expired", async () => {
     const refused = stubFetch(() =>
       json({ error: { code: "checkout_session_not_open", message: "..." } }, 400),
@@ -648,11 +551,6 @@ describe("createPlatformRefund", () => {
     idempotencyKey: "cire-upgrade-refund-upg_1",
   };
 
-  /**
-   * An upgrade is cire's own charge, so its refund is the platform's. Sent
-   * with a `Stripe-Account`, the request would ask a couple's account to
-   * refund a payment it never took.
-   */
   it("refunds the payment in full, as the platform, under the caller's key", async () => {
     const { impl, calls } = stubFetch(() => json({ id: "re_u1", status: "succeeded" }));
     const client = createStripeClient({
@@ -672,7 +570,6 @@ describe("createPlatformRefund", () => {
     const body = String(calls[0]?.init.body);
     expect(body).toContain("payment_intent=pi_u1");
     expect(body).toContain("metadata%5BpurchaseId%5D=upg_1");
-    // A full refund: no amount, so Stripe returns everything it took.
     expect(body).not.toContain("amount");
   });
 
@@ -733,7 +630,6 @@ describe("findPlatformRefund", () => {
       id: "re_cire",
     });
     expect(await Effect.runPromise(client.findPlatformRefund("pi_u1", "upg_2"))).toBeNull();
-    // A refund with no id is nobody's to record.
     const idless = stubFetch(() => json({ data: [{ metadata: { purchaseId: "upg_1" } }] }));
     const bare = createStripeClient({ secretKey: "sk_test", fetchImpl: idless.impl });
     expect(await Effect.runPromise(bare.findPlatformRefund("pi_u1", "upg_1"))).toBeNull();
@@ -764,9 +660,6 @@ describe("retrievePrice", () => {
   });
 
   it("fails on a price with no unit amount rather than reading it as free", async () => {
-    // Tiered and metered prices have a null `unit_amount`. Neither is something
-    // an upgrade can be priced with, so a misconfigured Price id is a failure —
-    // treating it as zero would put a free checkout in front of a customer.
     const { impl } = stubFetch(() => json({ unit_amount: null, currency: "aud" }));
     const client = createStripeClient({ secretKey: "sk_test", fetchImpl: impl });
     const failure = await Effect.runPromise(Effect.flip(client.retrievePrice("price_tiered")));
@@ -865,11 +758,6 @@ describe("verifyStripeWebhook", () => {
     expect(failure.reason).toBe("no-match");
   });
 
-  /**
-   * A valid signature is valid forever. Without the window, a delivery captured
-   * once can be replayed at any point in the future — against the handler that
-   * records money, which is the handler this exists for.
-   */
   it("refuses a delivery older than the tolerance, and one from the future", async () => {
     const stale = now - WEBHOOK_TOLERANCE_SECONDS - 1;
     const staleFailure = await Effect.runPromise(
@@ -909,11 +797,6 @@ describe("verifyStripeWebhook", () => {
     );
   });
 
-  /**
-   * With no signing secret nothing can be verified, so nothing is accepted.
-   * The alternative — trusting the body — is how a webhook endpoint becomes an
-   * unauthenticated write API.
-   */
   it("refuses everything when no signing secret is configured", async () => {
     const failure = await Effect.runPromise(
       Effect.flip(

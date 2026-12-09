@@ -5,24 +5,12 @@ import { join } from "node:path";
 
 import { databaseBefore } from "../test-helpers/archived-chain";
 
-// Data proof for migration 0073, which moves every wedding onto a plan tier.
-//
-// The backfill reads each wedding's legacy `wedding_entitlements` rows: `vendors`
-// or `capacity_1000` lift it to Crimson, `registry` or `capacity_500` to Gold,
-// and anything else leaves it on Ivory. The pending-purchase index narrows from
-// (wedding, entitlement) to (wedding), so a wedding holding two pending
-// per-module attempts must still migrate — which only works because the
-// expire sits between dropping the old index and creating the new one.
-//
-// Reads cire/db/migrations-archive/: the live baseline already contains this
-// migration, and replaying history is the point here.
 const MIGRATIONS_DIR = join(import.meta.dir, "..", "..", "..", "db", "migrations-archive");
 
 const MIG_0073 = "0073_wedding_tiers.sql";
 
 const numberOf = (file: string): number => Number(file.slice(0, 4));
 
-/** The archived chain's files numbered in [from, to), in the order wrangler ran them. */
 function chain(from: number, to: number): string[] {
   return readdirSync(MIGRATIONS_DIR)
     .filter((f) => f.endsWith(".sql"))
@@ -34,11 +22,6 @@ function apply(db: Database, file: string): void {
   db.exec(readFileSync(join(MIGRATIONS_DIR, file), "utf8"));
 }
 
-/**
- * A migration as wrangler sends it, one statement at a time, so a statement
- * SQLite refuses throws here: `exec` over the whole file can stop at a failed
- * statement without throwing.
- */
 function applyByStatement(db: Database, file: string): void {
   const statements = readFileSync(join(MIGRATIONS_DIR, file), "utf8")
     .split("--> statement-breakpoint")
@@ -53,7 +36,6 @@ function applyByStatement(db: Database, file: string): void {
   for (const statement of statements) db.run(statement);
 }
 
-// Each wedding's legacy entitlement rows, and the tier 0073 must give it.
 const FIXTURES: Record<string, { keys: string[]; tier: "ivory" | "gold" | "crimson" }> = {
   wed_none: { keys: [], tier: "ivory" },
   wed_templates: { keys: ["premium_templates"], tier: "ivory" },
@@ -71,7 +53,6 @@ const FIXTURES: Record<string, { keys: string[]; tier: "ivory" | "gold" | "crims
 
 const PURCHASE_STAMP = 1_790_000_000;
 
-/** The database as 0073 finds it: every earlier migration, then the fixtures. */
 function beforeMigration(): Database {
   const db = databaseBefore(MIG_0073, { foreignKeys: true });
   for (const [weddingId, { keys }] of Object.entries(FIXTURES)) {
@@ -86,9 +67,6 @@ function beforeMigration(): Database {
       ).run(weddingId, key);
     }
   }
-  // Two per-module attempts in flight on one wedding — legal under the old
-  // (wedding, entitlement) index, a violation of the new (wedding) one — and a
-  // settled purchase on another, which nothing may touch.
   const purchase = db.query(
     "INSERT INTO wedding_upgrade_purchases" +
       " (id, wedding_id, entitlement, status, checkout_session_id, created_by_osn_profile_id, created_at, updated_at)" +
@@ -186,7 +164,6 @@ describe("migration 0073", () => {
     expect(() => insert.run("upg_crimson", "wed_none", "crimson")).toThrow(
       /UNIQUE constraint failed: wedding_upgrade_purchases\.wedding_id$/,
     );
-    // Another wedding is unaffected.
     expect(() => insert.run("upg_other", "wed_ai", "crimson")).not.toThrow();
     db.close();
   });

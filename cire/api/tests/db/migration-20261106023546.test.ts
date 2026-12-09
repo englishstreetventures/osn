@@ -5,16 +5,6 @@ import { join } from "node:path";
 
 import { listMigrations, migrationStatements } from "../../../../scripts/migration-files";
 
-// Proof for migration 20261106023546_contribution_currency_check, which
-// rebuilds `registry_contributions` to add two CHECKs: `currency` is three
-// characters long, and `primary_currency` is NULL or three characters long.
-// The rebuild copies every gift; nothing about any gift may change, and a
-// stored gift that breaks a check stops the migration rather than being left
-// behind. The D1 replay of the same file is in d1-integration.test.ts.
-//
-// It is in the long-lived chain, the one dev and production ran, so the chain
-// before it is that directory: the previous baseline and everything after it,
-// in the order wrangler and Alchemy ran them.
 const MIGRATIONS_DIR = join(
   import.meta.dir,
   "..",
@@ -26,8 +16,6 @@ const MIGRATIONS_DIR = join(
 );
 const MIG_CURRENCY_CHECK = "20261106023546_contribution_currency_check.sql";
 
-/** A file as wrangler sends it, one statement at a time, so a statement
- *  SQLite refuses throws here. */
 function apply(db: Database, file: string): void {
   for (const statement of migrationStatements(readFileSync(join(MIGRATIONS_DIR, file), "utf8"))) {
     db.exec(statement);
@@ -44,13 +32,6 @@ function databaseBeforeCurrencyCheck(): Database {
   return db;
 }
 
-/**
- * One wedding with a cash fund and two gifts. `rct_full` sets every column,
- * each to a value no other column holds, so a column left out of the copy or
- * swapped with another of its type shows; `rct_sparse` leaves every nullable
- * column NULL. Neither has the default status, so a copy that drops `status`
- * shows too. `rct_full`'s codes are in lower case, which both checks allow.
- */
 function seeded(): Database {
   const db = databaseBeforeCurrencyCheck();
   db.exec(`
@@ -83,7 +64,6 @@ const gifts = (db: Database): Array<Record<string, unknown>> =>
     Record<string, unknown>
   >;
 
-/** Insert one gift on the seeded wedding; throws when SQLite refuses it. */
 function give(db: Database, id: string, currency: string, primaryCurrency: string | null): void {
   db.query(
     "INSERT INTO registry_contributions (id, wedding_id, family_id, amount_minor, currency, primary_currency, created_at, updated_at) VALUES (?, 'wed_a', 'fam_a', 100, ?, ?, 1, 1)",
@@ -92,8 +72,6 @@ function give(db: Database, id: string, currency: string, primaryCurrency: strin
 
 describe("migration 20261106023546 — a gift's currency is three characters", () => {
   it("rebuilds a table no foreign key, trigger or view names", () => {
-    // The rebuild's DROP TABLE cascades into any table whose foreign key points
-    // here, and drops any trigger on it; the chain before it holds neither.
     const db = databaseBeforeCurrencyCheck();
     expect(
       db
@@ -113,10 +91,6 @@ describe("migration 20261106023546 — a gift's currency is three characters", (
   });
 
   it("keeps every index under its name and every foreign key, and changes no other table", () => {
-    // A later migration names an index to drop or replace it, and the lockstep
-    // test compares indexes by their columns alone, so a rebuild that renamed
-    // one would pass there. The other tables' triggers are re-checked by
-    // SQLite when the copy is renamed; they must come through unchanged.
     const db = databaseBeforeCurrencyCheck();
     const shape = () => ({
       indexes: db

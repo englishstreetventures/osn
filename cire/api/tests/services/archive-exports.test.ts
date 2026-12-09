@@ -35,16 +35,9 @@ import { MAX_VENDOR_EXPORT_ROWS, vendorExportService } from "../../src/services/
 import { recordStatements } from "../test-helpers";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * Each file the archive adds stops its read one row past
- * its ceiling, in the database, so a wedding holding more never makes the
- * Worker receive, sort or print a row the file would not hold.
- */
-
 const W = "w1";
 const now = new Date("2026-10-01T00:00:00Z");
 
-/** Inserts `rows` in chunks bun:sqlite's bound-parameter limit allows. */
 function insertAll<T>(db: TestDb, table: Parameters<TestDb["insert"]>[0], rows: T[]) {
   for (let i = 0; i < rows.length; i += 200) {
     db.insert(table)
@@ -202,16 +195,11 @@ describe("each archive file stops its read one row past its ceiling", () => {
       const csv = await run(db, build(W));
       const reads = statements.filter((s) => s.sql.includes(table));
       expect(reads.map((s) => s.rowCounts)).toEqual([[ceiling + 1]]);
-      // The header and the ceiling's rows; no cell here holds a line break.
       expect(csv.trimEnd().split("\r\n")).toHaveLength(ceiling + 1);
     });
   }
 });
 
-/**
- * Each file the archive adds prints every column from its
- * own field, so no part of what a couple takes away is dropped or swapped.
- */
 describe("each archive file prints every column from its own field", () => {
   const at = new Date("2026-09-01T10:00:00Z");
 
@@ -625,8 +613,6 @@ describe("each archive file prints every column from its own field", () => {
       { id: "r2", guestId: "g_no", eventId: "evt_1", status: "declined", createdAt: at },
       { id: "r3", guestId: "g_maybe", eventId: "evt_1", status: "maybe", createdAt: at },
     ]);
-    // The plan in use is the newer one, so only the in-use term of the
-    // file's order puts it first: a cut at the ceiling drops plans not in use.
     insertAll(db, seatingPlans, [
       {
         id: "spl_a",

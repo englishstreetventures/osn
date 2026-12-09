@@ -112,7 +112,6 @@ describe("per-head bodies", () => {
     expect(create({ unitPriceMinor: 1, eventIds: ["e".repeat(65)] })._tag).toBe("Failure");
   });
 
-  // The ceiling keeps price x headcount far inside Number.MAX_SAFE_INTEGER.
   it("caps the price per head at the budget total's ceiling", () => {
     expect(create({ unitPriceMinor: 100_000_000_000 })._tag).toBe("Success");
     expect(create({ unitPriceMinor: 100_000_000_001 })._tag).toBe("Failure");

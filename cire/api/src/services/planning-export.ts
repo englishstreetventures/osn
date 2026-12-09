@@ -38,7 +38,6 @@ import { allPlansRowCount } from "./seating-export";
  */
 export const MAX_PLANNING_EXPORT_ROWS = 1000;
 
-/** One past the ceiling, so a cut is seen on the row that would be dropped. */
 const READ_AHEAD = MAX_PLANNING_EXPORT_ROWS + 1;
 
 type PlanningExport = "budget.csv" | "tasks.csv";
@@ -62,17 +61,11 @@ const BUDGET_HEADER = [
 
 const TASKS_HEADER = ["Timeframe", "Task", "Status", "Due", "Completed At", "Notes"];
 
-/** Display labels. An unknown key prints as stored. */
 const categoryLabel = new Map<string, string>(SERVICE_CATEGORIES.map((c) => [c.key, c.label]));
 const bucketLabel = new Map<string, string>(TIMEFRAME_BUCKETS.map((b) => [b.key, b.label]));
 
 const iso = (at: Date | number | null): string => (at === null ? "" : new Date(at).toISOString());
 
-/**
- * Keep the first `MAX_PLANNING_EXPORT_ROWS` rows, and say so when that cut any.
- * No row count: the reads stop one past the ceiling, so it could only ever
- * report that.
- */
 function capRows(
   rows: string[][],
   weddingId: string,
@@ -120,7 +113,6 @@ export const planningExportService = {
       const money = (minor: number | null): string =>
         minor === null ? "" : minorToDecimal(minor, currency);
 
-      // Already in line order; grouping keeps each line's payments in theirs.
       const paymentsByItem = new Map<string, PaymentDto[]>();
       for (const payment of snapshot.payments) {
         const list = paymentsByItem.get(payment.budgetItemId) ?? [];

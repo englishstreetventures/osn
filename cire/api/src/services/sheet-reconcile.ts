@@ -1,27 +1,3 @@
-/**
- * `cire-sheets` orphan reconciliation.
- *
- * Every change an organiser makes — a spreadsheet upload or an editor save —
- * stores two objects in the `cire-sheets` R2 bucket (binding `SHEETS`) and an
- * `imports` row naming them; applying it stores two more, its before-image
- * (`r2-imports.ts` for the key shapes, `checkpoint.ts` for the before-image).
- * They hold guest PII. The retention sweep, the stale-preview sweep, the purge
- * of deleted weddings and the before-image prune each delete these objects
- * best-effort after their D1 write, so a failed delete leaves an object no row
- * names and nothing retries. So does a request that stores the objects and then
- * fails before its row write.
- *
- * "Referenced" is decided per KEY, from the four key columns of `imports`,
- * never per import id: the prune keeps a change's row and NULLs its before
- * keys, so a row can exist while two of its objects are orphans.
- *
- * The walk and its guards are {@link reconcileOrphanObjects} in
- * `r2-reconcile.ts`. An empty `imports` table while sheets exist is one of those
- * guards: the run deletes nothing and logs a warning until any change row exists.
- * Another holds the run, and emails the operator, while `imports` has fewer
- * than half the rows counted before; the lookup counts them in the same scan
- * that names the keys.
- */
 import { imports } from "@cire/db";
 import { sql, type SQL } from "drizzle-orm";
 import { Effect } from "effect";
@@ -61,7 +37,6 @@ export const SHEET_POSITION_KEY = "reconcile/imports-position.json";
 /** The `SHEETS` binding as the reconciler uses it. `R2Bucket` satisfies it. */
 export type SheetsBucket = ReconcilableBucket & PositionBucket;
 
-/** The events-sheet key of any one `imports` row; undefined when there is none. */
 const liveSheetSample: Effect.Effect<string | undefined, never, DbService> = Effect.gen(
   function* () {
     const db = yield* DbService;

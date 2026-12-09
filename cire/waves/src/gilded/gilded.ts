@@ -1,27 +1,3 @@
-/**
- * The Gilded wave: a fixed frame handed over to or from the page by a wave of
- * the couple's gold that leaves the control pressed and crosses the screen.
- *
- * The hand-over is a same-document View Transition. The frame's picture is
- * held for the run and cut by a feathered circle on the wave's front
- * (`gilded.css`, `--cire-gilded-mask`), so the frame grows out of the source
- * over the live page, or the page grows back over it; a WebGL 2 canvas draws
- * the gold band, its crest, the colour left on the edges and the dust over the
- * transition (`overlay.ts`). The front, the mask and the gold come from one
- * function of progress (`wave.ts`), so they cannot drift apart. The page is
- * never pictured: what the mask reveals is the live DOM.
- *
- * The transition is the contract, the gold decoration: without WebGL 2, or
- * with a shader that will not build, the transition runs without the canvas.
- * Without View Transitions, and under reduced motion, the frame fades on the
- * panel-swap step (`--dur-slow`). Every path ends with the frame where
- * `revealed` asks, and calls `onHandover` and `onFinish` once.
- *
- * The frame is the caller's: any element, positioned by the caller. This owns
- * its `hidden` attribute, and between a wave's start and its hand-over its
- * `view-transition-name`.
- */
-
 import "./gilded.css";
 import { exposeHooks } from "../hooks";
 import { readColours } from "./colours";
@@ -62,19 +38,12 @@ const FRAME_NAME = "cire-gilded-frame";
 const FX_NAME = "cire-gilded-fx";
 const MASK = "--cire-gilded-mask";
 const DUR = "--cire-gilded-dur";
-/** The frame's picture before the front reaches it: clear, or whole. */
 const CLEAR = "linear-gradient(transparent, transparent)";
 const WHOLE = "linear-gradient(#000, #000)";
-/** A held wave's transition: long enough to screenshot at leisure. */
 const HELD_FOR = "600s";
-/** Past the run's end, a wave that has not ended is ended: never leave the
- *  organiser behind a frozen frame. */
 const DEADLINE_SLACK_MS = 2500;
-/** How recent a press on the source must be to lean the wave. */
 const PRESS_WINDOW_MS = 2000;
-/** The panel-swap step at a desk, for a page that does not define `--dur-slow`. */
 const FADE_FALLBACK_MS = 200;
-/** The top bar's height above the source the gold may reach into. */
 const ABOVE_SOURCE_PX = 8;
 
 interface Run {
@@ -82,10 +51,8 @@ interface Run {
   readonly stage: Stage;
   readonly colours: Colours;
   readonly overlay: Overlay | null;
-  /** The overlay canvas's corner less the frame's, in CSS pixels. */
   readonly offset: { readonly x: number; readonly y: number };
   vt: ViewTransition | null;
-  /** Resolves true once the transition runs, false if it never does. */
   ready: Promise<boolean>;
   p: number;
   t0: number;
@@ -102,7 +69,6 @@ interface Fade {
   settled: boolean;
 }
 
-/** Where a held wave stands; `null` when none is held. */
 let heldAt: number | null = null;
 const live = new Set<GildedWave>();
 
@@ -127,7 +93,6 @@ interface FadeTiming {
   readonly easing: string;
 }
 
-/** The panel-swap step and the arriving curve, from the page's own tokens. */
 function fadeTiming(): FadeTiming {
   const probe = document.createElement("span");
   probe.style.cssText =
@@ -151,7 +116,6 @@ export class GildedWave {
   private fade: Fade | null = null;
   private canvas: HTMLCanvasElement | null = null;
   private overlay: Overlay | null = null;
-  /** WebGL 2 or the shaders failed here once: no overlay from now on. */
   private bare = false;
   private press: { x: number; t: number } | null = null;
   private abort = new AbortController();
@@ -241,15 +205,12 @@ export class GildedWave {
   }
 
   private go(to: boolean) {
-    // A turn mid-way ends the one running where it was going, then leaves.
     if (this.run) this.end(this.run);
     if (this.fade) this.settle(this.fade);
     if (this.frame.hidden !== to) return;
     if (this.motionless() || typeof document.startViewTransition !== "function") this.fadeTo(to);
     else this.wave(to);
   }
-
-  // ─── The fade ───
 
   private fadeTo(to: boolean) {
     const { ms, easing } = fadeTiming();
@@ -281,10 +242,6 @@ export class GildedWave {
     this.opts.onFinish?.(fade.to);
   }
 
-  // ─── The wave ───
-
-  /** The frame's box, the overlay's, and the stage, with the frame shown
-   *  for a moment if it is hidden. */
   private measure() {
     const frame = this.frame;
     const hidden = frame.hidden;
@@ -345,7 +302,6 @@ export class GildedWave {
       (e) => {
         e.preventDefault();
         if (this.canvas !== canvas) return;
-        // Nothing to draw with now; the transition carries on without it.
         this.overlay = null;
         this.canvas = null;
         canvas.remove();
@@ -419,7 +375,6 @@ export class GildedWave {
     void run.ready.then((running) => this.start(run, running));
   }
 
-  /** The transition is up (or never came): hold, play, or end. */
   private start(run: Run, running: boolean) {
     if (!running) {
       this.end(run);
@@ -445,7 +400,6 @@ export class GildedWave {
     run.raf = requestAnimationFrame((next) => this.tick(run, next));
   }
 
-  /** The mask and the gold at `p`. */
   private frameAt(run: Run, p: number) {
     if (run.ended) return;
     run.p = p;
@@ -459,10 +413,7 @@ export class GildedWave {
       const stops = run.to
         ? `#000 ${a.toFixed(1)}px, transparent ${b.toFixed(1)}px`
         : `transparent ${a.toFixed(1)}px, #000 ${b.toFixed(1)}px`;
-      // On `<html>`, though every element under it then sees the change: the
-      // transition's pseudo-elements inherit from the document element alone,
-      // so a value on the frame or `<body>`, or one registered with
-      // `inherits: false`, never reaches the picture it cuts.
+      // WARNING: set this on <html> only: view-transition pseudo-elements inherit from the document element alone, so a value anywhere else never reaches them.
       document.documentElement.style.setProperty(
         MASK,
         `radial-gradient(circle at ${x}px ${y}px, ${stops})`,
@@ -471,7 +422,6 @@ export class GildedWave {
     run.overlay?.draw(run.stage, waveAt(run.stage, p), run.colours);
   }
 
-  /** The new side is live: the transition's names and variables go. */
   private handOver(run: Run, notify = true) {
     if (run.handed) return;
     run.handed = true;
@@ -486,7 +436,6 @@ export class GildedWave {
     if (notify) this.opts.onHandover?.(run.to);
   }
 
-  /** Ends `run` where it was going. */
   private end(run: Run, notify = true) {
     if (run.ended) return;
     run.ended = true;

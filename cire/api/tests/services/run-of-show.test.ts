@@ -18,7 +18,6 @@ import { stateExportService } from "../../src/services/state-export";
 import { tableExportService } from "../../src/services/table-export";
 import { recordStatements } from "../test-helpers";
 
-/** A fresh seeded database whose first event has a two-item run of show. */
 function seeded() {
   const db = createDb(":memory:");
   seedDb(db);
@@ -28,7 +27,6 @@ function seeded() {
     .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID))
     .orderBy(asc(events.sortOrder))
     .all();
-  // Written out of order: the reads give the organiser's.
   db.insert(runOfShowItems)
     .values([
       {
@@ -61,8 +59,6 @@ describe("runOfShowFrom", () => {
   });
 });
 
-// Every read that hands out events carries each one's run of show in the same
-// statement, so a run of show costs no statement of its own.
 describe("the events reads fold the run of show in", () => {
   it.each([
     ["the claim", () => claimService.lookup("TESTONE-IVY-AA11")],
@@ -110,7 +106,6 @@ describe("runOfShowStatements", () => {
       ],
     }));
     const statements = runOfShowStatements(db, BOOTSTRAP_WEDDING_ID, lists, [eventId]);
-    // One delete of the replaced list, then one insert for every list.
     expect(statements).toHaveLength(2);
     for (const statement of statements) await statement;
     for (const [n, id] of ids.entries()) {
@@ -129,7 +124,6 @@ describe("runOfShowStatements", () => {
       .where(eq(events.weddingId, BOOTSTRAP_WEDDING_ID))
       .all()
       .map((e) => e.id);
-    // Five full lists of three-byte characters: well past one payload.
     const lists = ids.map((id) => ({
       eventId: id,
       items: Array.from({ length: 40 }, (_, i) => ({
@@ -139,7 +133,6 @@ describe("runOfShowStatements", () => {
     }));
     const statements = runOfShowStatements(db, BOOTSTRAP_WEDDING_ID, lists, [eventId]);
     expect(statements.length).toBeGreaterThan(1);
-    // Each insert carries its items as one JSON parameter under the budget.
     const utf8 = new TextEncoder();
     for (const statement of statements) {
       const { params } = (statement as unknown as { toSQL(): { params: unknown[] } }).toSQL();

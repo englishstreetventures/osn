@@ -21,7 +21,7 @@ related:
   - "[[observability-setup]]"
 packages:
   - "@cire/api"
-last-reviewed: 2026-11-05
+last-reviewed: 2026-12-09
 ---
 
 # D1 Read Replication and the Sessions API
@@ -102,6 +102,10 @@ routes. The seam is `cire/api/src/db/d1-session.ts`:
 > fibers into shared microtask flushes — precisely where an async-context
 > mechanism could cross stores. `d1-session.test.ts` asserts it does not, with
 > two interleaved requests run through the real scheduler.
+
+**Keep one request's fiber out of another's.** That test holds only while no module-scope Effect primitive suspends one request's fiber and resumes it from another's: a shared `Deferred`, `Semaphore` or `Queue`, an `Effect.cached`, or a daemon fiber. Any of these can carry one request's session into another. Rerun `d1-session.test.ts` after an Effect major-version bump.
+
+**`runInD1Session` calls `withSession` unguarded.** A D1 binding without sessions fails the request loudly, rather than quietly serving every request from the primary.
 
 ### Noticing a lost context
 

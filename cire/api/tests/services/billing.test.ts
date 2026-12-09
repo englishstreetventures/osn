@@ -15,12 +15,6 @@ import { fakeBillingBinding } from "../test-helpers/billing-binding";
 import { captureLogs } from "../test-helpers/capture-logs";
 import { counterValue } from "../test-helpers/metrics-harness";
 
-/**
- * The billing client over the `BILLING` service binding. Each case is one way
- * a call can fail or answer, listed before the client was written; the
- * enquiry path and the routes build on these answers.
- */
-
 const ISSUER = "https://id.musubi.test";
 const ORG = "org_bloom";
 
@@ -163,7 +157,6 @@ describe("askVendorPro", () => {
         yield* TestClock.adjust("1000 millis");
         failFirst(new Error("binding blip"));
         yield* TestClock.withLive(Effect.sleep("20 millis"));
-        // Two seconds were left when the first call failed; one has gone.
         yield* TestClock.adjust("1999 millis");
         yield* TestClock.withLive(Effect.sleep("20 millis"));
         const beforeTheEnd = asking.pollUnsafe();

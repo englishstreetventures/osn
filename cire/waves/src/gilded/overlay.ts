@@ -1,15 +1,3 @@
-/**
- * The Gilded wave's gold, drawn with WebGL 2 over a View Transition: the band
- * that rides the front, a fine crest of light on it, the colour left on the
- * frame's edges with a hairline, and the dust. It never reads the page: the
- * page under it is the live one, revealed by the transition's mask, so this
- * layer owns only light.
- *
- * Decoration, never the contract: without WebGL 2, or with a shader the driver
- * will not compile, `createOverlay` answers `null` and the transition runs
- * without it.
- */
-
 import { dustAt, WAVE, type Stage, type WaveFrame } from "./wave";
 
 /** The overlay's colours: five for the band (OKLab), and the dust's two (sRGB). */
@@ -111,7 +99,6 @@ precision highp float; in float vA; in float vT; out vec4 o; uniform vec3 hi, go
 void main(){ vec2 c = gl_PointCoord * 2. - 1.; float m = smoothstep(1., .2, dot(c, c)); vec3 col = mix(gold, hi, vT * .6 + .4);
   float a = m * vA; o = vec4(col * a, a); }`;
 
-/** Antique gold for the rim on a light ground, and the light on the band. */
 const DEEP = [0.5, 0.36, 0.15] as const;
 const SHINE = [1, 0.96, 0.84] as const;
 
@@ -234,7 +221,6 @@ export function createOverlay(canvas: HTMLCanvasElement): Overlay | null {
       gl.uniform2f(dots.u("res"), stage.W, stage.H);
       gl.uniform3fv(dots.u("hi"), colours.hi);
       gl.uniform3fv(dots.u("gold"), colours.gold);
-      // Dust adds light, so on ivory it glints instead of reading as specks.
       gl.blendFunc(gl.ONE, gl.ONE);
       gl.bindVertexArray(dust);
       gl.bindBuffer(gl.ARRAY_BUFFER, dustBuf);

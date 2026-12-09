@@ -58,10 +58,8 @@ describe("remintFamilyCodes", () => {
     const db = createDb(":memory:");
     seedWedding(db, WED_A, "secure");
     seedWedding(db, WED_B, "simple");
-    // Wedding A: one legacy, one already-new.
     seedFamily(db, "fa1", WED_A, "SHARMA-A1B2C3D4", "Sharma");
     seedFamily(db, "fa2", WED_A, "PATEL-WIDGET-AB3K9-X7QPM", "Patel");
-    // Wedding B: one legacy — must NOT be touched when re-minting A.
     seedFamily(db, "fb1", WED_B, "OTHER-DEADBEEF", "Other");
 
     const result = await run(db, remintFamilyCodes(WED_A));
@@ -72,13 +70,10 @@ describe("remintFamilyCodes", () => {
     const fa2 = db.select().from(families).where(eq(families.id, "fa2")).all()[0]!;
     const fb1 = db.select().from(families).where(eq(families.id, "fb1")).all()[0]!;
 
-    // fa1 rotated to the new (secure → 4-segment) format.
     expect(fa1.publicId).not.toBe("SHARMA-A1B2C3D4");
     expect(isLegacyCode(fa1.publicId)).toBe(false);
     expect(fa1.publicId.split("-")).toHaveLength(4);
-    // fa2 (already new) untouched.
     expect(fa2.publicId).toBe("PATEL-WIDGET-AB3K9-X7QPM");
-    // Wedding B untouched (tenant scope).
     expect(fb1.publicId).toBe("OTHER-DEADBEEF");
   });
 
@@ -94,7 +89,6 @@ describe("remintFamilyCodes", () => {
     const second = await run(db, remintFamilyCodes(WED_A));
     expect(second.reminted).toBe(0);
     expect(second.skipped).toBe(1);
-    // Code unchanged on the second run.
     expect(db.select().from(families).where(eq(families.id, "fa1")).all()[0]!.publicId).toBe(code);
   });
 
@@ -122,8 +116,6 @@ describe("remintFamilyCodes", () => {
       })
       .run();
     await run(db, remintFamilyCodes(WED_A));
-    // The bulk re-mint deliberately leaves sessions alone — it's a code refresh,
-    // not a per-family revoke. (revoke-on-rotate is the regenerate-code path.)
     expect(db.select().from(sessions).where(eq(sessions.familyId, "fa1")).all()).toHaveLength(1);
   });
 
@@ -140,7 +132,6 @@ describe("remintFamilyCodes — chunking (>50 legacy families)", () => {
   it("commits in ≤50-statement batches and converges on every legacy code", async () => {
     const db = createDb(":memory:");
     seedWedding(db, WED_A, "secure");
-    // 60 legacy singleton groups → batches of [50, 10] under the D1 cap.
     for (let i = 0; i < 60; i++) {
       seedFamily(db, `fam_leg_${i}`, WED_A, `LEGACY-${i.toString(16).padStart(8, "0")}`, `Fam${i}`);
     }

@@ -1,8 +1,6 @@
 import { Schema } from "effect";
 
-/** Longest table or plan name, after trimming. */
 const MAX_TABLE_NAME_CHARS = 80;
-/** Largest table. A long banquet table or a head table is the case at the top. */
 const MAX_TABLE_CAPACITY = 100;
 /** Most tables one plan holds — and so the longest reorder a request sends,
  *  and the most tables one copy of a plan writes. */
@@ -19,7 +17,6 @@ export const MAX_COPIED_ROWS_PER_DAY = 3000;
  *  event's plans cost the database. */
 export const MAX_PLANS_PER_EVENT = 5;
 
-/** A name with something in it once trimmed, and no longer than the cap then. */
 const Name = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(MAX_TABLE_NAME_CHARS));
 
 const Capacity = Schema.Number.check(
@@ -27,9 +24,6 @@ const Capacity = Schema.Number.check(
   Schema.isBetween({ minimum: 1, maximum: MAX_TABLE_CAPACITY }),
 );
 
-/** A row id as the API mints them: word characters and hyphens only, which
- *  keeps an id safe inside the JSON path the reorder and the copy read it
- *  through. */
 const Id = Schema.String.check(
   Schema.isMinLength(1),
   Schema.isMaxLength(64),

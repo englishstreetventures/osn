@@ -1,13 +1,3 @@
-// Derives seed/dev-seed.sql from the canonical seed data in ./data. Run with
-// `bun run --cwd cire/db seed:generate` after editing anything under ./data —
-// the file is generated, never hand-edited. seed.test.ts fails CI if the
-// committed file drifts from what this emits.
-//
-//   bun run --cwd cire/db seed:generate         # regenerate dev-seed.sql
-//
-// The output is byte-for-byte deterministic so the in-repo file is a pure
-// function of ./data.
-
 import {
   bootstrapWedding,
   budgetItems,
@@ -36,22 +26,13 @@ import {
   type SeedRsvp,
 } from "./data";
 
-// SQL single-quote escaping: double any embedded apostrophe.
 const sql = (value: string): string => `'${value.replaceAll("'", "''")}'`;
 
-// The two null-aware emitters. Every optional column below is nullable in the
-// schema and meaningfully so — an unquoted estimate, a task with no due date, a
-// gift with no price — so a seed that coerced null to 0 or "" would be seeding a
-// state the app cannot produce.
 const sqlOrNull = (value: string | null): string => (value === null ? "NULL" : sql(value));
 const numOrNull = (value: number | null): string => (value === null ? "NULL" : String(value));
 
-// A reply's `created_at` (and its consent stamp) as an offset from seed time, so
-// seeded replies always read as recent however long ago the seed was written.
 const daysAgo = (n: number): string => `unixepoch() - ${86_400 * n}`;
 
-// D1 rejects very large statements, and a single INSERT carrying every synthetic
-// row would be one. Rows per INSERT for the synthetic blocks.
 const CHUNK = 200;
 
 const HEADER = `-- Local D1 dev seed for \`bun run db:seed\`.
@@ -82,8 +63,6 @@ ${RULE}
 ${body}`;
 }
 
-// Splits `rows` across as many INSERT statements as it takes to keep each one
-// under CHUNK value rows.
 function chunkedInsert(table: string, columns: string, rows: readonly string[]): string {
   const statements: string[] = [];
   for (let i = 0; i < rows.length; i += CHUNK) {
@@ -271,9 +250,6 @@ function guestsBlock(): string {
       );
     });
   }
-  // Re-join with commas only between the value rows (comment lines are not
-  // value rows). We render the value rows comma-separated and append the
-  // trailing semicolon; comment lines sit on their own line.
   const total = guests.reduce((n, f) => n + f.guests.length, 0);
   const body = renderCommentedValueRows(rows);
   return section(
@@ -283,8 +259,6 @@ ${body};`,
   );
 }
 
-// Joins value rows with ",\n" while leaving "-- comment" lines un-suffixed and
-// followed by a bare newline (matching the hand-written layout).
 function renderCommentedValueRows(lines: readonly string[]): string {
   const valueIndices = lines
     .map((line, i) => ({ line, i }))
@@ -326,9 +300,6 @@ function seatingBlock(): string {
     ${p.selected ? 1 : 0}, unixepoch(), unixepoch()
   )`,
   );
-  // The seed's plan when that row is there; otherwise the event's selected
-  // plan, which a database that held the chart before plans existed got from
-  // the plans migration under an id of its own.
   const tablePlan = (t: (typeof seatingTables)[number]) =>
     `COALESCE(
       (SELECT id FROM seating_plans WHERE id = ${sql(t.planId)} AND event_id = ${sql(t.eventId)}),
@@ -341,7 +312,6 @@ function seatingBlock(): string {
     ${sql(t.name)}, ${t.capacity}, ${t.sortOrder}, unixepoch(), unixepoch()
   )`,
   );
-  // A seat takes its table's plan, whichever that turned out to be.
   const seatRows = seats.map(
     (s) =>
       `  (${sql(s.tableId)}, (SELECT plan_id FROM seating_tables WHERE id = ${sql(s.tableId)}), ${sql(s.eventId)}, ${sql(s.guestId)}, unixepoch())`,
@@ -371,16 +341,8 @@ ${seatRows.join(",\n")};`,
 }
 
 function rsvpRow(rsvp: SeedRsvp): string {
-  // Consent is stamped iff there is dietary text — Art. 9(2)(a) consent
-  // authorises exactly that free-text, so a reply with none has nothing to
-  // consent to. Same rule the live write path applies
-  // (cire/api/src/services/rsvp.ts).
-  // Presets are special-category exactly as the free text is, so either one
-  // being present is what earns the stamp.
   const hasDietaryData = rsvp.dietary !== "" || rsvp.dietaryPresets !== "";
   const consentAt = hasDietaryData ? daysAgo(rsvp.daysAgo) : "NULL";
-  // The version names the words the writer ticked: an organiser's attestation
-  // or the guest's own consent.
   const version =
     rsvp.consentSource === "organiser_attested"
       ? ORGANISER_DIETARY_CONSENT_VERSION
@@ -401,10 +363,6 @@ INSERT OR IGNORE INTO rsvps (${RSVP_COLUMNS}) VALUES
 ${rows.join(",\n")};`,
   );
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Synthetic households — production scale
-// ─────────────────────────────────────────────────────────────────────────────
 
 function syntheticFamiliesBlock(): string {
   const rows = syntheticFamilies.map(familyRow);
@@ -462,13 +420,7 @@ function describeEvents(ids: readonly string[]): string {
   return ids.map((id) => SLUG_BY_ID.get(id) ?? id).join(" + ");
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Planning modules — budget, checklist, registry
-// ─────────────────────────────────────────────────────────────────────────────
-
 function budgetBlock(): string {
-  // Read through the declared row type, so the optional per-head price exists
-  // on every line rather than only on the one literal that sets it.
   const lines: readonly SeedBudgetItem[] = budgetItems;
   const rows = lines.map(
     (b, index) => `  (
@@ -667,7 +619,6 @@ export function generateSeedSql(): string {
     "",
     tasksBlock(),
     "",
-    // After the seats and the tasks above: an assignment is FK'd to both.
     taskAssigneesBlock(),
     "",
     faqsBlock(),
@@ -686,7 +637,6 @@ export function generateSeedSql(): string {
     "",
     rsvpsBlock(),
     "",
-    // After the families above: a claim is FK'd to the household that made it.
     registryClaimsBlock(),
     "",
     syntheticFamiliesBlock(),

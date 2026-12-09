@@ -3,7 +3,6 @@ import { describe, it, expect } from "bun:test";
 import { MIN_WORDS, WORDLIST } from "../../src/data/pleasant-wordlist";
 import { generateFamilyCode, normaliseSurname } from "../../src/services/family-code";
 
-// Crockford base32 alphabet (no I/L/O/U).
 const CROCKFORD = /^[0-9ABCDEFGHJKMNPQRSTVWXYZ]+$/;
 const WORDSET = new Set(WORDLIST.map((w) => w.toUpperCase()));
 
@@ -18,8 +17,6 @@ describe("pleasant wordlist", () => {
   });
 
   it("contains none of the obviously-bad words (wholesome sanity guard)", () => {
-    // Small deny-list of the kind of words the EFF list let through and the owner
-    // objected to. None of these should ever appear in a wedding-invite code.
     const DENY = [
       "bruise",
       "wound",
@@ -71,7 +68,6 @@ describe("normaliseSurname", () => {
 describe("generateFamilyCode", () => {
   function parts(code: string): { surname: string; word: string; hash: string } {
     const segs = code.split("-");
-    // secure groups the hash 5-5 → 4 segments; simple → 3 segments.
     const surname = segs[0]!;
     const word = segs[1]!;
     const hash = segs.slice(2).join("");
@@ -81,7 +77,7 @@ describe("generateFamilyCode", () => {
   it("secure (default): SURNAME-WORD-HHHHH-HHHHH, 10-char Crockford hash grouped 5-5", () => {
     const code = generateFamilyCode("Sharma");
     const segs = code.split("-");
-    expect(segs).toHaveLength(4); // SHARMA WORD HHHHH HHHHH
+    expect(segs).toHaveLength(4);
     const { surname, word, hash } = parts(code);
     expect(surname).toBe("SHARMA");
     expect(WORDSET.has(word)).toBe(true);
@@ -92,7 +88,7 @@ describe("generateFamilyCode", () => {
   it("simple: SURNAME-WORD-HHHHHH, 6-char ungrouped Crockford hash", () => {
     const code = generateFamilyCode("Sharma", "simple");
     const segs = code.split("-");
-    expect(segs).toHaveLength(3); // SHARMA WORD HHHHHH
+    expect(segs).toHaveLength(3);
     const { hash } = parts(code);
     expect(hash).toHaveLength(6);
     expect(CROCKFORD.test(hash)).toBe(true);
@@ -113,9 +109,7 @@ describe("generateFamilyCode", () => {
       words.add(word);
       hashes.add(hash);
     }
-    // 100 draws from 1296 words → overwhelmingly likely to see many distinct.
     expect(words.size).toBeGreaterThan(20);
-    // 100 distinct 50-bit hashes — collisions astronomically unlikely.
     expect(hashes.size).toBe(100);
   });
 });

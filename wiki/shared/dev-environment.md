@@ -10,7 +10,7 @@ related:
   - "[[cire-auth]]"
   - "[[oidc-provider]]"
   - "[[devloop-urls]]"
-last-reviewed: 2026-12-08
+last-reviewed: 2026-12-09
 ---
 
 # Dev environment (cire + OSN identity)
@@ -376,6 +376,16 @@ a list, a search and a dashboard count all have enough rows to be honest. **No
 real guest's details are copied into dev** — the synthetic names, codes and
 dietary notes are invented and deterministic. The seed is `INSERT OR IGNORE`,
 so it never overwrites a row a tester changed.
+
+`cire/db/seed/dev-seed.sql` is generated: after editing anything under
+`cire/db/seed/data/`, run `bun run --cwd cire/db seed:generate` and commit the
+output; never edit the SQL by hand. `cire/db/tests/seed/seed.test.ts`
+regenerates it and fails CI on any byte of drift, so `seed/data/households.ts`
+draws from a fixed-seed PRNG in a fixed order: never use `Math.random` or
+`Date.now` there, and append to a weighted list rather than reorder it. Seed
+rows skip the API's validators, so every value must still pass them. A budget
+category, for one, must be a key in `cire/api/src/lib/service-categories.ts`,
+or the row seeds and then refuses every organiser write.
 
 The osn seed holds the cire OIDC client row and cire-api's ARC key, nothing else.
 A re-import never re-enables a client or a key someone disabled or revoked in

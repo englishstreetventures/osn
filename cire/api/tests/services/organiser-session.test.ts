@@ -42,7 +42,6 @@ describe("organiserSessionService.create", () => {
         expect(session.handle).toBe("organiser");
         expect(session.displayName).toBe("Test Organiser");
         expect(session.avatarUrl).toBe("https://cdn.test.invalid/a.png");
-        // The column is second-precision, so the round trip drops milliseconds.
         expect(Math.floor(session.expiresAt.getTime() / 1000)).toBe(
           Math.floor(created.expiresAt.getTime() / 1000),
         );
@@ -227,7 +226,6 @@ describe("organiserSessionService.sweepExpired", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const created = yield* organiserSessionService.create(identity());
-        // A week and a day from now — past this session's expiry.
         const later = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000);
         expect(yield* organiserSessionService.sweepExpired(later)).toBe(1);
         expect(db.select().from(organiserSessions).all()).toHaveLength(0);
@@ -240,7 +238,6 @@ describe("organiserSessionService.sweepExpired", () => {
 });
 
 describe("organiserSessionService.refreshProfile", () => {
-  /** A whole second, the column's precision, so a stored checkpoint reads back equal. */
   const T0 = new Date("2026-12-01T10:00:00.000Z");
   const minutes = (n: number) => new Date(T0.getTime() + n * 60_000);
   const renamed: OsnProfileDisplay = {
@@ -249,7 +246,6 @@ describe("organiserSessionService.refreshProfile", () => {
     avatarUrl: "https://id.example.test/b.png",
   };
 
-  /** A resolver that answers `display` for the organiser, and counts its calls. */
   const resolverAnswering = (display: OsnProfileDisplay | null) => {
     const calls: (readonly string[])[] = [];
     const resolve: OsnProfileDisplayResolver = async (ids) => {
@@ -259,7 +255,6 @@ describe("organiserSessionService.refreshProfile", () => {
     return { resolve, calls };
   };
 
-  /** A live session whose profile columns were last taken from OSN at `checkedAt`. */
   const sessionCheckedAt = (checkedAt: Date | null) =>
     Effect.gen(function* () {
       const { token } = yield* organiserSessionService.create(identity());
@@ -389,8 +384,6 @@ describe("organiserSessionService.refreshProfile", () => {
     "keeps the stored columns when OSN does not answer, and waits five minutes to ask again",
     withDb(
       Effect.gen(function* () {
-        // The resolver is fail-soft: a failed call is an empty map, the same
-        // answer as a profile osn-api does not know.
         const { resolve, calls } = resolverAnswering(null);
         const { token, session } = yield* sessionCheckedAt(T0);
         const answer = yield* organiserSessionService.refreshProfile(session, resolve, minutes(10));

@@ -18,10 +18,6 @@ import { failingReadOf, loggingBinding, runWithFailingRead } from "../test-helpe
 import { allowPlusOne, guestNamed, seedPlusOne } from "../test-helpers/plus-one";
 import { insertWedding } from "../test-helpers/wedding";
 
-/**
- * A seeded database with both handles on its one connection: the promise handle
- * for setup and the Effect handle for the view and the CSV export.
- */
 const withDb =
   <A>(effect: Effect.Effect<A, unknown, DbService | EffectDbService>) =>
   () => {
@@ -36,18 +32,10 @@ const withDb =
     );
   };
 
-/** The export's own name for an event — the CSV header is built from it. */
 function eventName(data: { events: { id: string; name: string }[] }, eventId: string): string {
   return data.events.find((e) => e.id === eventId)!.name;
 }
 
-/**
- * Insert an RSVP row for a guest+event.
- *
- * `presets` goes in through `serialisePresets`, the same function the routes
- * write the column with — a hand-written string here would prove the export
- * against a column shape nothing produces.
- */
 function rsvp(
   db: Db,
   guestId: string,
@@ -71,7 +59,6 @@ function rsvp(
     .run();
 }
 
-/** A guest by first name in the bootstrap wedding (seed mints random ids). */
 function guestByName(db: Db, firstName: string): Effect.Effect<{ id: string }> {
   return Effect.gen(function* () {
     const rows = yield* Effect.promise(() =>
@@ -85,7 +72,6 @@ function guestByName(db: Db, firstName: string): Effect.Effect<{ id: string }> {
   });
 }
 
-/** An event id by slug. */
 function eventBySlug(db: Db, slug: string): Effect.Effect<{ id: string }> {
   return Effect.gen(function* () {
     const rows = yield* Effect.promise(() =>
@@ -104,7 +90,6 @@ describe("rsvpExportService.build", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date();
-        // Plant a synthetic host family + guest.
         db.insert(families)
           .values({
             id: "fam_host",
@@ -129,7 +114,6 @@ describe("rsvpExportService.build", () => {
           .run();
 
         const data = yield* rsvpExportService.build(BOOTSTRAP_WEDDING_ID);
-        // Still 6 — the host guest must not leak in.
         expect(data.rows).toHaveLength(6);
         expect(data.rows.find((r) => r.firstName === "Hosty")).toBeUndefined();
         expect(data.rows.find((r) => r.familyCode.startsWith("HOST-"))).toBeUndefined();
@@ -154,7 +138,6 @@ describe("rsvpExportService.build", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const data = yield* rsvpExportService.build(BOOTSTRAP_WEDDING_ID);
-        // Resolve each export event's startAt and assert non-decreasing order.
         const eventRows = yield* Effect.promise(() =>
           Promise.resolve(db.select({ id: events.id, startAt: events.startAt }).from(events).all()),
         );
@@ -172,19 +155,13 @@ describe("rsvpExportService.build", () => {
     withDb(
       Effect.gen(function* () {
         const db = yield* DbService;
-        // Ada (TESTONE family) is invited to catholic, hindu, reception — NOT
-        // kitchen-tea / mehendi.
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
         const hindu = yield* eventBySlug(db, "hindu");
         const reception = yield* eventBySlug(db, "reception");
 
-        // attending catholic (with dietary), declined hindu, maybe reception,
-        // no rsvp for the others she's invited to (none here — she's invited to
-        // exactly those three, so reception=maybe, none left as no_response).
         rsvp(db, ada.id, catholic.id, "attending", "Nut allergy");
         rsvp(db, ada.id, hindu.id, "declined");
-        // Leave reception with no RSVP → "No response" (invited, not answered).
 
         const data = yield* rsvpExportService.build(BOOTSTRAP_WEDDING_ID);
         const adaRow = data.rows.find((r) => r.firstName === "Ada")!;
@@ -196,7 +173,6 @@ describe("rsvpExportService.build", () => {
         expect(cellFor(catholic.id)).toBe("attending");
         expect(cellFor(hindu.id)).toBe("not_attending");
         expect(cellFor(reception.id)).toBe("no_response");
-        // She is NOT invited to kitchen-tea → blank cell.
         const kitchenTea = yield* eventBySlug(db, "kitchen-tea");
         expect(cellFor(kitchenTea.id)).toBe("not_invited");
       }),
@@ -223,11 +199,6 @@ describe("rsvpExportService.build", () => {
     "keeps a DIFFERENT dietary note per event instead of picking one",
     withDb(
       Effect.gen(function* () {
-        // The bug as reported from a live wedding: a guest marked "fish only"
-        // for one event and something else for another, and the download showed
-        // a single value. `rsvps.dietary` is per (guest, event), so any single
-        // column has to drop one of two answers that are BOTH true — and the
-        // caterer for each event needs their own.
         const db = yield* DbService;
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
@@ -242,7 +213,6 @@ describe("rsvpExportService.build", () => {
         expect(at(catholic.id)).toBe("Fish only");
         expect(at(reception.id)).toBe("Vegetarian");
 
-        // And both survive into the CSV, each under its own event's column.
         const csv = toCsv(data);
         const [header, ...lines] = csv.split("\r\n");
         const cols = header!.split(",");
@@ -257,8 +227,6 @@ describe("rsvpExportService.build", () => {
     "blanks the dietary cell for an event the guest declined, keeping the stored answer",
     withDb(
       Effect.gen(function* () {
-        // An organiser's status-only decline keeps the stored answer, but no
-        // caterer is cooking for a guest who is not coming.
         const db = yield* DbService;
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
@@ -277,10 +245,6 @@ describe("rsvpExportService.build", () => {
     "blanks the dietary cell for an event the guest is no longer invited to",
     withDb(
       Effect.gen(function* () {
-        // A reply that outlived its invitation. The status column already shows
-        // blank ("not_invited"), so the dietary column must too — a requirement
-        // sitting beside an empty status reads as a bug, and no caterer is
-        // cooking for a guest who isn't on the list.
         const db = yield* DbService;
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
@@ -304,7 +268,6 @@ describe("rsvpExportService.build", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date();
-        // A family + guest invited to nothing.
         db.insert(families)
           .values({
             id: "fam_lonely",
@@ -341,7 +304,6 @@ describe("rsvpExportService.build", () => {
       Effect.gen(function* () {
         const db = yield* DbService;
         const now = new Date();
-        // A second, real wedding with its own family/guest.
         insertWedding(db, {
           id: "wed_other_scope",
           slug: "other-scope",
@@ -394,25 +356,12 @@ describe("rsvp-export CSV serialisation", () => {
           "Guest First Name",
           "Guest Last Name",
         ]);
-        // Two trailing columns: writer provenance, then the plus-one's
-        // inviter, appended last so a saved spreadsheet's column letters hold.
-        // There is no aggregate "Dietary Requirements" column — it could only
-        // show one of a guest's per-event answers.
         expect(header.slice(-2)).toEqual(["Recorded By", "Plus-one Of"]);
         expect(header).not.toContain("Dietary Requirements");
-        // Each event contributes a PAIR, interleaved so the caterer for one
-        // event reads its status and its dietary note side by side.
         expect(header.slice(4, -2)).toEqual(
           data.events.flatMap((e) => [e.name, `${e.name} Dietary`]),
         );
         expect(header.length).toBe(4 + data.events.length * 2 + 2);
-        // Every data row is the same width as the header — an off-by-one in the
-        // interleave would shift every column after the first event.
-        //
-        // Splitting on "," is only a valid way to count columns while no cell
-        // needs RFC 4180 quoting, so assert that precondition rather than
-        // relying on it: a seed family name of "Smith, Jr." would otherwise make
-        // this fail for a reason that has nothing to do with the interleave.
         expect(csv).not.toContain('"');
         for (const line of csv.split("\r\n").slice(1)) {
           expect(line.split(",").length).toBe(header.length);
@@ -428,7 +377,6 @@ describe("rsvp-export CSV serialisation", () => {
         const db = yield* DbService;
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
-        // An organiser-recorded RSVP; a self-submitted one stays "Guest".
         rsvp(db, ada.id, catholic.id, "attending", "", "organiser_attested");
         const bo = yield* guestByName(db, "Bo");
         const reception = yield* eventBySlug(db, "reception");
@@ -438,7 +386,6 @@ describe("rsvp-export CSV serialisation", () => {
         const boRow = data.rows.find((r) => r.firstName === "Bo");
         expect(adaRow?.recordedBy).toBe("organiser");
         expect(boRow?.recordedBy).toBe("guest");
-        // Guests with no RSVP at all get a blank provenance cell.
         const noReply = data.rows.find((r) => r.recordedBy === "");
         expect(noReply).toBeDefined();
         const csv = toCsv(data);
@@ -470,12 +417,6 @@ describe("rsvp-export CSV serialisation", () => {
     "writes presets into the caterer's dietary cell, with the free text after them",
     withDb(
       Effect.gen(function* () {
-        // The CSV is what a caterer cooks from, and nothing else in this suite
-        // exports a non-empty `dietary_presets` — so the `formatDietaryCell`
-        // call on the build path is unasserted, and `parsePresets` is total, so
-        // a broken read gives `[]` and an empty-looking cell rather than an
-        // error. Three shapes, because the separator is where this breaks:
-        // presets alone must gain no trailing "; ", prose alone no leading one.
         const db = yield* DbService;
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
@@ -494,7 +435,6 @@ describe("rsvp-export CSV serialisation", () => {
         expect(dietaryFor(hindu.id)).toBe("Other; No onion");
         expect(dietaryFor(reception.id)).toBe("Coeliac");
 
-        // And the labels reach the file itself, not just the row model.
         const csv = toCsv(data);
         expect(csv).toContain("Vegetarian; Nuts");
       }),
@@ -506,10 +446,7 @@ describe("rsvp-export CSV serialisation", () => {
     expect(sanitiseCsvCell("+1")).toBe("'+1");
     expect(sanitiseCsvCell("-1")).toBe("'-1");
     expect(sanitiseCsvCell("@cmd")).toBe("'@cmd");
-    // Leading whitespace is a known bypass — the quote goes past it, right
-    // before the marker.
     expect(sanitiseCsvCell("  =EVIL()")).toBe("  '=EVIL()");
-    // Ordinary values are untouched.
     expect(sanitiseCsvCell("Ada")).toBe("Ada");
     expect(sanitiseCsvCell("")).toBe("");
   });
@@ -536,8 +473,6 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
     withDb(
       Effect.gen(function* () {
         const view = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
-        // The seed has the full event set; with no RSVPs every event has an empty
-        // guest list + zero counts but still appears.
         expect(view.events.length).toBeGreaterThan(0);
         for (const e of view.events) {
           expect(e.guests).toHaveLength(0);
@@ -580,21 +515,15 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
     "parses the presets column back into the dashboard view's guest rows",
     withDb(
       Effect.gen(function* () {
-        // The second of the two places that format a dietary answer. The CSV
-        // path and this one read the same column through different code, so a
-        // revert of either is only caught if both are asserted.
         const db = yield* DbService;
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
-        // Stored allergy-first; `serialisePresets` canonicalises, so the view
-        // gets diet-first whatever order it was picked in.
         rsvp(db, ada.id, catholic.id, "attending", "No onion", "guest", ["nuts", "vegetarian"]);
 
         const view = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
         const event = view.events.find((e) => e.id === catholic.id)!;
         const adaRow = event.guests.find((g) => g.guestId === ada.id)!;
         expect(adaRow.dietaryPresets).toEqual(["vegetarian", "nuts"]);
-        // The free text stays its own field — the view does not pre-join them.
         expect(adaRow.dietary).toBe("No onion");
       }),
     ),
@@ -625,7 +554,6 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
         );
         if (!boRow) throw new Error("missing guest");
         expect(boRow.familyId).not.toBe(adaRow.familyId);
-        // A second member of Ada's household, who answers for her.
         const cyId = crypto.randomUUID();
         db.insert(guests)
           .values({
@@ -644,7 +572,6 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
           .set({ submittedByGuestId: cyId, submittedViaLink: true })
           .where(and(eq(rsvps.guestId, ada.id), eq(rsvps.eventId, catholic.id)))
           .run();
-        // A submitter id from another household never surfaces a name.
         db.update(rsvps)
           .set({ submittedByGuestId: ada.id, submittedViaLink: false })
           .where(and(eq(rsvps.guestId, bo.id), eq(rsvps.eventId, catholic.id)))
@@ -687,13 +614,11 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
         const ada = yield* guestByName(db, "Ada");
         const catholic = yield* eventBySlug(db, "catholic");
 
-        // Before any reply: Ada (invited to catholic) is in `unresponded`.
         let view = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
         let event = view.events.find((e) => e.id === catholic.id)!;
         expect(event.unresponded.some((g) => g.guestId === ada.id)).toBe(true);
         expect(event.guests.some((g) => g.guestId === ada.id)).toBe(false);
 
-        // After she replies she moves out of `unresponded` into `guests`.
         rsvp(db, ada.id, catholic.id, "attending");
         view = yield* rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID);
         event = view.events.find((e) => e.id === catholic.id)!;
@@ -713,7 +638,6 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
         const hindu = yield* eventBySlug(db, "hindu");
         rsvp(db, ada.id, catholic.id, "attending", "No nuts");
         rsvp(db, ada.id, hindu.id, "attending");
-        // A co-host changed the catholic reply's status, keeping the guest's answer.
         db.update(rsvps)
           .set({ status: "declined", recordedByOsnProfileId: "usr_cohost" })
           .where(eq(rsvps.eventId, catholic.id))
@@ -771,11 +695,6 @@ describe("rsvpExportService.buildView (in-dashboard read-only view)", () => {
   );
 });
 
-/**
- * A named plus-one is an ordinary guest row, invited to their inviter's events,
- * so the per-event tallies count them once named and once they reply —
- * permission alone creates no row and counts toward nothing.
- */
 describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
   const setUp = () => {
     const db = createDb(":memory:");
@@ -792,8 +711,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
   };
   const HINDU = eventsSeed.hindu.id;
 
-  /** The household's reply for `guestId` to the Hindu ceremony, as the invite
-   *  stamps a plus-one's. */
   const replyAs = (db: Db, guestId: string, status: "attending" | "declined") =>
     db
       .insert(rsvps)
@@ -807,7 +724,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
       })
       .run();
 
-  /** Reorder the household so `guestId` comes last. */
   const moveLast = (db: Db, guestId: string) =>
     db.update(guests).set({ sortOrder: 9 }).where(eq(guests.id, guestId)).run();
 
@@ -846,7 +762,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
       plusOneOf: bo.id,
       consentSource: "inviter_attested",
     });
-    // Everyone else carries a null.
     expect(
       replied.guests.filter((g) => g.guestId !== samId).every((g) => g.plusOneOf === null),
     ).toBe(true);
@@ -867,9 +782,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
   });
 
   it("names the inviter on a reply to an event neither is invited to any more", async () => {
-    // A change that drops the household from an event removes the invitations
-    // and keeps the replies, so the plus-one's reply is still listed under it
-    // while the inviter, who never replied, is in neither list.
     const { db, run, hindu } = setUp();
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
@@ -887,8 +799,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
     const { db, run, hindu } = setUp();
     const bo = guestNamed(db, "Bo");
     const samId = seedPlusOne(db, bo.id, { firstName: "Sam" });
-    // The household reordered after Sam was named: Bo moved last, and Sam kept
-    // the number copied from Bo, now the lowest in the household.
     moveLast(db, bo.id);
 
     const event = hindu(await run(rsvpExportService.buildView(BOOTSTRAP_WEDDING_ID)));
@@ -943,7 +853,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
       .split("\r\n")
       .find((l) => l.includes(",Sam,"))!
       .split(",");
-    // Recorded By sits before the appended Plus-one Of column.
     expect(line.at(-2)).toBe("Household");
   });
 
@@ -966,9 +875,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
   });
 
   it("keeps 'Organiser' when the household's reply is read after the organiser's", async () => {
-    // The mirror of the case above: the organiser recorded the Hindu ceremony
-    // and the household answered the reception, so the rows come back the
-    // other way round.
     const { db, run } = setUp();
     const samId = seedPlusOne(db, guestNamed(db, "Bo").id, { firstName: "Sam" });
     db.insert(rsvps)
@@ -1000,7 +906,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
     expect(line.at(-2)).toBe("Organiser");
   });
 
-  /** The CSV's Recorded By cell for `firstName`, which sits before Plus-one Of. */
   const recordedByCell = (csv: string, firstName: string) =>
     csv
       .split("\r\n")
@@ -1020,7 +925,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
     expect(data.rows.find((r) => r.firstName === "Sam")?.recordedBy).toBe("household_host_status");
     const csv = toCsv(data);
     expect(recordedByCell(csv, "Sam")).toBe("Household (status by organiser)");
-    // Never the organiser's id.
     expect(csv).not.toContain("usr_cohost");
   });
 
@@ -1063,7 +967,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
       recordedByOsnProfileId,
       createdAt: new Date(),
     });
-    // Bo: the organiser's reply goes in first; Sam: last.
     db.insert(rsvps)
       .values([
         reply("r_bo_hindu", bo.id, HINDU, "guest", "usr_cohost"),
@@ -1108,9 +1011,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
   });
 
   it("names no inviter outside the plus-one's own household", async () => {
-    // A plus-one always shares their inviter's household, and the join says so
-    // itself rather than trusting every writer: a link pointing at a guest in
-    // another wedding, or in another household, yields no name.
     const { db, run, hindu } = setUp();
     const now = new Date();
     insertWedding(db, {
@@ -1172,7 +1072,6 @@ describe("rsvpExportService.buildView — plus-ones in the tallies", () => {
 });
 
 describe("rsvpExportService.buildView — the Effect path", () => {
-  // Each of the four reads is a defect when it fails, so the route answers 500.
   it.each([
     ["events", (q: string) => q.includes(`from "events"`)],
     ["the invited counts", (q: string) => q.includes("count(")],
@@ -1190,7 +1089,6 @@ describe("rsvpExportService.buildView — the Effect path", () => {
 });
 
 describe("rsvpExportService.build — the Effect path", () => {
-  // a failed read of any of the three queries is a defect, so the route's catchDefect answers it.
   it.each(["events", "guests", "rsvps"])(
     "a failed read of %s dies rather than failing typed",
     async (table) => {
@@ -1203,7 +1101,6 @@ describe("rsvpExportService.build — the Effect path", () => {
     },
   );
 
-  // two requests in two sessions each prepare the export's three statements on their own session.
   it("each concurrent request prepares its own statements on its own session", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -1226,7 +1123,6 @@ describe("rsvpExportService.build — the Effect path", () => {
     expect(logB).toHaveLength(3);
   });
 
-  // The rejection message names the statement and never the bound wedding id.
   it("does not render the bound wedding id in the failure", async () => {
     const db = createDb(":memory:");
     seedDb(db);
@@ -1245,7 +1141,6 @@ describe("rsvpExportService.build — the Effect path", () => {
   });
 });
 
-/** A host family whose one guest is invited to `eventId`: a row every count must leave out. */
 function plantInvitedHost(db: Db, eventId: string) {
   const now = new Date();
   db.insert(families)
@@ -1274,7 +1169,6 @@ function plantInvitedHost(db: Db, eventId: string) {
 }
 
 describe("rsvpExportService.buildView — host families", () => {
-  // A host family is invited like any guest, but the view counts and lists guests only.
   it(
     "leaves an invited host-family guest out of invited and unresponded",
     withDb(

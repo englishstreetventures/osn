@@ -1,8 +1,3 @@
-// `bun run plan:guard` as the production release runs it in cire/infra: the
-// stack's entry, the `--` before its arguments, and its exit code, over a
-// production plan in the shape `deploy --dry-run` logs it and over a real dev
-// deploy log (shared/infra/tests/fixtures), which the production guard refuses.
-
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +14,6 @@ const DEV_LOG = fileURLToPath(
   new URL("../../../shared/infra/tests/fixtures/alchemy-dev-cire.log", import.meta.url),
 );
 
-/** The production plan step's log: Alchemy's records, the plan lines last. */
 const PRODUCTION_LOG = [
   "$ CI=true DO_NOT_TRACK=1 bun alchemy deploy --stage production --dry-run",
   "[20:17:41.001] INFO: Plan · production",
@@ -32,11 +26,6 @@ const PRODUCTION_LOG = [
   "",
 ].join("\n");
 
-/**
- * The hosts each site's Worker holds now, as the domains step reads them:
- * each the host the declaration gives it, so no domain changes, whatever
- * PRODUCTION_HOST_HOLDS holds.
- */
 const LIVE_DOMAINS: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
   Object.entries(PRODUCTION_DOMAINS).map(([surface, host]) => [
     surface,
@@ -44,13 +33,8 @@ const LIVE_DOMAINS: Readonly<Record<string, readonly string[]>> = Object.fromEnt
   ]),
 );
 
-/** The live read of the stack's adopted resources, each as its declaration states it. */
 const LIVE_STATE: LiveState = matchingLive(PRODUCTION_ADOPTED);
 
-/**
- * Runs the entry over `log` as the workflow's guard step does, with no step
- * summary file, the site Workers holding `live`.
- */
 function guard(log: string, live: unknown = LIVE_DOMAINS, state: LiveState = LIVE_STATE) {
   const dir = mkdtempSync(join(tmpdir(), "cire-plan-guard-"));
   try {
@@ -88,7 +72,6 @@ function guard(log: string, live: unknown = LIVE_DOMAINS, state: LiveState = LIV
   }
 }
 
-/** The first release that adopts cire's API Workers and storage, as `deploy --dry-run` logs it. */
 const ADOPTION_LOG = [
   "[20:17:45.301] INFO: Plan: 1 to create, 4 to adopted, 1 binding changes",
   "[20:17:45.301] INFO: [CireApi] create",
@@ -178,9 +161,6 @@ describe("plan:guard, the cire stack's production plan guard", () => {
     ]);
   }, 30_000);
 
-  // A release that carries a migration plans the database as an update: the
-  // migrate step applies the files its ledger lacks, and nothing else can
-  // change on it while its read replication matches the declaration.
   const MIGRATION_LOG = [
     "[20:17:45.301] INFO: Plan: 1 to update",
     "[20:17:45.301] INFO: [CireDb] update",
@@ -213,7 +193,6 @@ describe("plan:guard, the cire stack's production plan guard", () => {
   }, 30_000);
 });
 
-/** The live state with cire-db's ledger counts changed by `change`. */
 function withLedger(change: Partial<LedgerCounts>): LiveState {
   return {
     ...LIVE_STATE,
