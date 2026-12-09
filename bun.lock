@@ -22,7 +22,7 @@
     },
     "cire/api": {
       "name": "@cire/api",
-      "version": "0.70.5",
+      "version": "0.71.0",
       "dependencies": {
         "@cire/db": "workspace:*",
         "@cire/dietary": "workspace:*",
@@ -288,7 +288,7 @@
     },
     "cire/vendor": {
       "name": "@cire/vendor",
-      "version": "0.2.44",
+      "version": "0.3.0",
       "dependencies": {
         "@astrojs/solid-js": "7.1.6",
         "@cire/theme": "workspace:*",
