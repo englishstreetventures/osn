@@ -18,6 +18,7 @@ import {
 import type { PurchaseReconcileReport } from "./types";
 
 const REFUND_WATCH_MS = 30 * 24 * 60 * 60_000;
+const OPEN_WATCH_MS = 7 * 24 * 60 * 60_000;
 
 type CheckOutcome =
   | "expired"
@@ -68,14 +69,21 @@ const checkOpen = (ctx: SellingContext, row: PurchaseRecord) =>
     }
     if (session.status === "complete") {
       const paid = paidReadBack(row, session);
-      if (paid === null) {
-        yield* Effect.logError(
-          "billing: a closed page does not read back as its purchase paid",
-        ).pipe(Effect.annotateLogs({ purchaseId: row.id }));
-        return NONE;
+      if (paid !== null) {
+        const moved = yield* settleCheckout(ctx, row, paid, (call) => call);
+        return yield* settled(ctx, moved);
       }
-      const moved = yield* settleCheckout(ctx, row, paid, (call) => call);
-      return yield* settled(ctx, moved);
+      yield* Effect.logError("billing: a closed page does not read back as its purchase paid").pipe(
+        Effect.annotateLogs({ purchaseId: row.id }),
+      );
+    }
+    if (ctx.now().getTime() >= row.expiresAt.getTime() + OPEN_WATCH_MS) {
+      const stopped = yield* ctx.purchases.stopPurchaseChecks({ id: row.id, status: "open" });
+      if (stopped) {
+        yield* Effect.logError(
+          "billing: an open purchase is no longer checked; a person must look at it",
+        ).pipe(Effect.annotateLogs({ purchaseId: row.id }));
+      }
     }
     return NONE;
   });
@@ -90,7 +98,7 @@ const checkRefunding = (ctx: SellingContext, row: PurchaseRecord, intent: string
     const moved = yield* applyRefunds(ctx, row, reading, "cron");
     if (moved !== null) return yield* settled(ctx, moved);
     const own = reading.own;
-    if (own !== null && own.id !== row.providerRefundId) metricRefund("adopted");
+    const adopting = own !== null && own.id !== row.providerRefundId;
     const askedAt = row.refundRequestedAt ?? row.statusChangedAt;
     if (now.getTime() >= askedAt.getTime() + ctx.tuning.refundGiveUpMs) {
       const watching = ownWaiting(own?.status);
@@ -101,6 +109,7 @@ const checkRefunding = (ctx: SellingContext, row: PurchaseRecord, intent: string
         },
       });
       if (givenUp !== null) {
+        if (adopting) metricRefund("adopted");
         metricRefund("gave_up");
         yield* Effect.logError("billing: a refund was given up after its retries").pipe(
           Effect.annotateLogs({ purchaseId: row.id }),
@@ -108,7 +117,17 @@ const checkRefunding = (ctx: SellingContext, row: PurchaseRecord, intent: string
       }
       return yield* settled(ctx, givenUp);
     }
-    if (own !== null) return NONE;
+    if (own !== null) {
+      const adopted =
+        adopting &&
+        (yield* ctx.purchases.recordRefundAttempt({
+          id: row.id,
+          refundId: own.id,
+          nextCheckAt: after(now, ctx.tuning.refundRetryMs),
+        }));
+      if (adopted) metricRefund("adopted");
+      return NONE;
+    }
     const created = yield* createRefundFor(ctx, row, "cron");
     return ["refundRetried", ...(yield* settled(ctx, created.moved))] as const;
   });

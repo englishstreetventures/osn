@@ -4,7 +4,7 @@ import { Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { BILLING_METRICS, type PurchaseChange, type PurchaseStorage } from "../../src";
-import { APP_ORIGIN, createHarness, DAY, HOUR, run } from "../support/billing";
+import { APP_ORIGIN, createHarness, DAY, HOUR, run, T0 } from "../support/billing";
 import { counterDelta } from "../support/metrics";
 import {
   buy,
@@ -306,6 +306,69 @@ describe("reconcilePurchases checks an open purchase past its page's expiry", ()
     ]);
   });
 
+  type PageMaker = (h: Harness, row: { providerSessionId: string | null }) => void;
+  const unsettledPages: readonly (readonly [string, PageMaker, boolean])[] = [
+    [
+      "complete but unpaid",
+      (h, row) => {
+        h.stripe.pay(row.providerSessionId!);
+        h.stripe.sessions.get(row.providerSessionId!)!.payment_status = "unpaid";
+      },
+      true,
+    ],
+    [
+      "complete for another purchase",
+      (h, row) => {
+        h.stripe.pay(row.providerSessionId!);
+        h.stripe.sessions.get(row.providerSessionId!)!.metadata = {
+          billing_purchase: "bpur_other",
+        };
+      },
+      true,
+    ],
+    ["still open", () => undefined, false],
+  ];
+
+  it.each(unsettledPages)(
+    "writes nothing but its next check, an hour on, when its page reads back %s",
+    async (_, make, logs) => {
+      const h = await sellingHarness();
+      const row = await started(h);
+      make(h, row);
+      h.setNow(row.expiresAt);
+      const { report, logged } = await reconcileLogged(h);
+      const after = (await find(h))!;
+      expect([after.status, after.nextCheckAt, h.changes]).toEqual([
+        "open",
+        new Date(row.expiresAt.getTime() + HOUR),
+        [],
+      ]);
+      expect(report).toMatchObject({ checked: 1, expired: 0, paid: 0, failed: 0 });
+      expect(logged.includes(row.id)).toBe(logs);
+    },
+  );
+
+  it.each(unsettledPages)(
+    "stops checking it, logging once, a week after its page expired when its page reads back %s",
+    async (_, make) => {
+      const h = await sellingHarness();
+      const row = await started(h);
+      make(h, row);
+      h.setNow(new Date(row.expiresAt.getTime() + 7 * DAY - 1));
+      await reconcile(h);
+      expect((await find(h))!.nextCheckAt).not.toBeNull();
+      h.setNow(new Date(row.expiresAt.getTime() + 7 * DAY + HOUR));
+      const { logged } = await reconcileLogged(h);
+      expect([(await find(h))!.status, (await find(h))!.nextCheckAt]).toEqual(["open", null]);
+      expect(logged).toContain("no longer checked");
+      expect(logged).toContain(row.id);
+      const reads = h.stripe.calls.length;
+      h.advance(DAY);
+      expect((await reconcile(h)).checked).toBe(0);
+      expect(h.stripe.calls.length).toBe(reads);
+    },
+  );
+
   it("counts it failed and leaves it open when its page reads back with an unknown status", async () => {
     const h = await sellingHarness();
     const row = await started(h);
@@ -361,6 +424,23 @@ describe("reconcilePurchases retries a refund", () => {
     const report = await reconcile(h);
     expect([report.refundRetried, refundCreates(h).length]).toEqual([0, 1]);
     expect([(await find(h))!.status, h.changes]).toEqual(["refunded", [change("refunded")]]);
+  });
+
+  it("records an adopted refund that is still pending, counting the adoption once", async () => {
+    const h = await sellingHarness();
+    await refundingWithLostAnswer(h, "pending");
+    const adopted = await counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "adopted" });
+    for (let visit = 0; visit < 2; visit += 1) {
+      h.advance(HOUR);
+      expect((await reconcile(h)).checked).toBe(1);
+    }
+    expect(await adopted()).toBe(1);
+    const row = (await find(h))!;
+    expect([row.status, row.providerRefundId, refundCreates(h).length]).toEqual([
+      "refunding",
+      h.stripe.refunds[0]!.id,
+      1,
+    ]);
   });
 
   it("settles as refunded_by_person with no create when a person refunded it all first", async () => {
@@ -476,6 +556,60 @@ describe("reconcilePurchases gives up on a refund", () => {
     expect(h.changes).toEqual([change("refund_failed"), change("refunded")]);
   });
 
+  it("stops watching it once that watched refund fails", async () => {
+    const h = await sellingHarness();
+    await paidPurchase(h);
+    h.stripe.refundStatuses.push("pending");
+    await run(h.cire.refundPurchase(ref()));
+    const asked = (await find(h))!.refundRequestedAt!;
+    h.setNow(new Date(asked.getTime() + 13 * DAY));
+    await reconcile(h);
+    await run(h.cire.acknowledgePurchase({ ...ref(), status: "refund_failed" }));
+    h.stripe.setRefundStatus(String(h.stripe.refunds[0]!.id), "failed");
+    h.advance(HOUR);
+    await reconcile(h);
+    const row = (await find(h))!;
+    expect([row.status, row.nextCheckAt, h.changes]).toEqual([
+      "refund_failed",
+      null,
+      [change("refund_failed")],
+    ]);
+    h.advance(HOUR);
+    expect((await reconcile(h)).checked).toBe(0);
+  });
+
+  it("gives up on nothing when the refund succeeded between its read and its write", async () => {
+    let racing = true;
+    const h = await sellingHarness({
+      wrap: (inner) => {
+        const purchases = inner.purchases!;
+        const succeeding: PurchaseStorage = {
+          ...purchases,
+          transitionPurchase: (input) => {
+            if (input.to !== "refund_failed" || !racing) return purchases.transitionPurchase(input);
+            racing = false;
+            return purchases
+              .transitionPurchase({ id: input.id, from: ["refunding"], to: "refunded", now: T0 })
+              .pipe(Effect.andThen(purchases.transitionPurchase(input)));
+          },
+        };
+        return { ...inner, purchases: succeeding };
+      },
+    });
+    await refundingAfterFailedCreate(h);
+    failRefundCreates(h);
+    const asked = (await find(h))!.refundRequestedAt!;
+    h.setNow(new Date(asked.getTime() + 13 * DAY));
+    const gaveUp = await counterDelta(BILLING_METRICS.refundOutcomes, { outcome: "gave_up" });
+    const report = await reconcile(h);
+    expect([report.refundFailed, await gaveUp(), (await find(h))!.status]).toEqual([
+      0,
+      0,
+      "refunded",
+    ]);
+    expect(h.changes.filter((c) => c.status === "refund_failed")).toEqual([]);
+  });
+
   it("stops watching it 30 days after the refund was asked for", async () => {
     const h = await sellingHarness();
     for (const reference of ["upg_1", "upg_2"]) {
@@ -501,6 +635,30 @@ describe("reconcilePurchases gives up on a refund", () => {
     expect(watched.nextCheckAt).toEqual(new Date(h.now().getTime() + HOUR));
     expect(logged).toContain(stopped.id);
     expect(logged).not.toContain(watched.id);
+  });
+});
+
+describe("reconcilePurchases Stripe calls", () => {
+  it("are at most three for a refund a person makes between the listing and the create", async () => {
+    const h = await sellingHarness();
+    const paid = await refundingAfterFailedCreate(h);
+    let refunded = false;
+    h.stripe.setIntercept((call) => {
+      if (refunded || call.method !== "GET" || call.path !== "/v1/refunds") return undefined;
+      refunded = true;
+      const listing = h.stripe.answer(call);
+      h.stripe.personRefund(paid.providerPaymentIntentId!);
+      return listing;
+    });
+    h.advance(HOUR);
+    const calls = h.stripe.calls.length;
+    const report = await reconcile(h);
+    expect(h.stripe.calls.slice(calls).map((c) => `${c.method} ${c.path}`)).toEqual([
+      "GET /v1/refunds",
+      "POST /v1/refunds",
+      "GET /v1/refunds",
+    ]);
+    expect([report.refundedByPerson, (await find(h))!.status]).toEqual([1, "refunded_by_person"]);
   });
 });
 
