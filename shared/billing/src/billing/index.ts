@@ -4,6 +4,7 @@ import { UnknownFeature } from "../errors";
 import { metricAccessChecked } from "../metrics";
 import { assertDistinctPlans, type AnyPlan, type FeatureIdOf, type PlanIdOf } from "../plans";
 import { decideFeature } from "../policy";
+import { assertDistinctCatalogue, type AnyProduct, type ProductIdOf } from "../products";
 import { applyAccess, decideStatus, forgetCustomer, readState } from "./access";
 import { createCatalogue, createCheckout } from "./checkout";
 import { createContext, type BillingContext } from "./context";
@@ -16,12 +17,19 @@ import { handleWebhook } from "./webhook";
  * the catalogue cache lives on it. Every method returns an Effect that needs
  * no services, so it runs on the consumer's own `ManagedRuntime`.
  */
-export function createBilling<const Plans extends readonly AnyPlan[]>(
-  options: BillingOptions<Plans>,
-): Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>> {
+export function createBilling<
+  const Plans extends readonly AnyPlan[],
+  const Products extends readonly AnyProduct[] = readonly [],
+>(
+  options: BillingOptions<Plans, Products>,
+): Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, ProductIdOf<Products>> {
+  const products: readonly AnyProduct[] = options.products ?? [];
   assertDistinctPlans(options.plans);
+  assertDistinctCatalogue(options.plans, products);
   const ctx: BillingContext = createContext({
     plans: options.plans,
+    products,
+    onPurchaseChanges: options.hooks?.onPurchaseChanges,
     storage: options.storage,
     provider: options.provider,
     policy: options.policy,
@@ -113,5 +121,5 @@ export function createBilling<const Plans extends readonly AnyPlan[]>(
 
     forgetCustomer: (input) => forgetCustomer(ctx, input.customerRef),
   };
-  return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>>;
+  return billing as Billing<PlanIdOf<Plans>, FeatureIdOf<Plans>, ProductIdOf<Products>>;
 }

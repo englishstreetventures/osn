@@ -24,6 +24,8 @@ export {
   type GrantStatus,
   type PaidPeriodStatus,
   type PortalError,
+  type PurchaseChange,
+  type PurchaseHookContext,
   type ReapplyReport,
   type ReconcileReport,
   type SubscriptionStatus,
@@ -46,6 +48,17 @@ export {
   type TaxBehavior,
 } from "./plans";
 export { DEFAULT_POLICY, type AccessPolicy, type AccessReason, type FeatureAccess } from "./policy";
+export {
+  defineProduct,
+  PURCHASE_STATUSES,
+  WAITING_STATUSES,
+  type AnyProduct,
+  type Product,
+  type ProductIdOf,
+  type ProductPrice,
+  type PurchaseStatus,
+  type WaitingStatus,
+} from "./products";
 export type { BillingProvider, ProviderEvent, TaxOptions } from "./provider/port";
 export type { BillingStorage } from "./storage/port";
 export { BILLING_METRICS } from "./metrics";

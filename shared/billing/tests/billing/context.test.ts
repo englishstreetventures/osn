@@ -1,12 +1,13 @@
+import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { createBilling, type BillingOptions } from "../../src";
+import { createBilling, defineProduct, type AnyProduct, type BillingOptions } from "../../src";
 import { createStripeProvider } from "../../src/stripe";
-import { APP_ORIGIN, createHarness, PLANS } from "../support/billing";
+import { APP_ORIGIN, createHarness, crimson, gold, PLANS } from "../support/billing";
 import { createTestStorage } from "../support/db";
 import { createFakeStripe } from "../support/fake-stripe";
 
-async function build(over: Partial<BillingOptions<typeof PLANS>>) {
+async function build(over: Partial<BillingOptions<typeof PLANS, readonly AnyProduct[]>>) {
   const { storage } = await createTestStorage();
   return createBilling({
     plans: PLANS,
@@ -73,4 +74,24 @@ describe("createBilling's configuration checks", () => {
       await expect(build({ returnOrigins })).rejects.toThrow(/returnOrigins/);
     },
   );
+});
+
+describe("createBilling's checks on products", () => {
+  const onPurchaseChanges = () => Effect.void;
+
+  it.each([
+    ["a plan's id", { id: "monthly" }],
+    ["a plan's lookup key", { lookupKey: "workspace_monthly_v1" }],
+    ["another product's id", { id: "wedding_crimson" }],
+    ["another product's lookup key", { lookupKey: "crimson_v1" }],
+  ])("refuses a product that takes %s", async (_, over) => {
+    const clash = defineProduct({ ...gold, ...over });
+    await expect(
+      build({ products: [crimson, clash], hooks: { onPurchaseChanges } }),
+    ).rejects.toThrow(/defined twice|used twice/);
+  });
+
+  it("refuses products with no onPurchaseChanges hook", async () => {
+    await expect(build({ products: [gold] })).rejects.toThrow(/onPurchaseChanges/);
+  });
 });

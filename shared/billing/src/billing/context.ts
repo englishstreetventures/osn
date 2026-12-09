@@ -2,14 +2,27 @@ import type { Effect } from "effect";
 
 import type { AnyPlan } from "../plans";
 import { DEFAULT_POLICY, type AccessPolicy } from "../policy";
+import type { AnyProduct } from "../products";
 import type { BillingProvider, TaxOptions } from "../provider/port";
 import type { BillingStorage } from "../storage/port";
-import { DEFAULT_TUNING, type AccessDecision, type AccessHookContext, type Tuning } from "./types";
+import {
+  DEFAULT_TUNING,
+  type AccessDecision,
+  type AccessHookContext,
+  type BillingHooks,
+  type Tuning,
+} from "./types";
+
+export type PurchaseChangesHook = NonNullable<BillingHooks<string, string>["onPurchaseChanges"]>;
 
 /** Everything a billing instance's modules share, resolved once at `createBilling`. */
 export interface BillingContext {
   readonly plans: readonly AnyPlan[];
   readonly planById: ReadonlyMap<string, AnyPlan>;
+  readonly products: readonly AnyProduct[];
+  readonly productById: ReadonlyMap<string, AnyProduct>;
+  /** Set exactly when products are configured. */
+  readonly onPurchaseChanges: PurchaseChangesHook | undefined;
   readonly featureIds: readonly string[];
   readonly storage: BillingStorage;
   readonly provider: BillingProvider;
@@ -27,6 +40,8 @@ export interface BillingContext {
 
 export function createContext(input: {
   plans: readonly AnyPlan[];
+  products: readonly AnyProduct[];
+  onPurchaseChanges: PurchaseChangesHook | undefined;
   storage: BillingStorage;
   provider: BillingProvider;
   policy: Partial<AccessPolicy> | undefined;
@@ -70,11 +85,18 @@ export function createContext(input: {
     returnOrigins.add(origin);
   }
   if (returnOrigins.size === 0) throw new Error("returnOrigins must name at least one origin");
+  const selling = input.products.length > 0;
+  if (selling && input.onPurchaseChanges === undefined) {
+    throw new Error("products need hooks.onPurchaseChanges, or a purchase change reaches no one");
+  }
   const features = new Set<string>();
   for (const plan of input.plans) for (const feature of plan.features) features.add(feature.id);
   return {
     plans: input.plans,
     planById: new Map(input.plans.map((plan) => [plan.id, plan])),
+    products: input.products,
+    productById: new Map(input.products.map((product) => [product.id, product])),
+    onPurchaseChanges: selling ? input.onPurchaseChanges : undefined,
     featureIds: [...features],
     storage: input.storage,
     provider: input.provider,

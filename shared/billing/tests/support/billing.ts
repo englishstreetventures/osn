@@ -4,6 +4,7 @@ import {
   createBilling,
   defineFeature,
   definePlan,
+  defineProduct,
   type AccessDecision,
   type BillingOptions,
   type BillingStorage,
@@ -45,6 +46,50 @@ export const annual = definePlan({
 });
 
 export const PLANS = [monthly, annual] as const;
+
+/** The one origin the harness's return URLs may point at. */
+export const APP_ORIGIN = "https://app.example.test";
+
+/** The origin wedding products send a buyer back to; not one of the instance's `returnOrigins`. */
+export const HOST_ORIGIN = "https://host.example.test";
+
+export const gold = defineProduct({
+  kind: "one_time",
+  id: "wedding_gold",
+  name: "Gold",
+  consumer: "cire",
+  lookupKey: "wedding_gold_v1",
+  price: { currency: "AUD", amount: 7900, taxBehavior: "inclusive" },
+  returnOrigins: [HOST_ORIGIN],
+  tax: { automatic: true },
+  paymentMethods: ["card"],
+});
+
+export const crimson = defineProduct({
+  kind: "one_time",
+  id: "wedding_crimson",
+  name: "Crimson",
+  consumer: "cire",
+  lookupKey: "crimson_v1",
+  price: { currency: "AUD", amount: 14_900, taxBehavior: "inclusive" },
+  returnOrigins: [HOST_ORIGIN],
+  tax: { automatic: true },
+  paymentMethods: ["card"],
+});
+
+export const badge = defineProduct({
+  kind: "one_time",
+  id: "badge",
+  name: "Badge",
+  consumer: "other",
+  lookupKey: "badge_v1",
+  price: { currency: "AUD", amount: 500, taxBehavior: "inclusive" },
+  returnOrigins: [APP_ORIGIN],
+  tax: { automatic: false },
+  paymentMethods: ["card"],
+});
+
+export const PRODUCTS = [gold, crimson, badge] as const;
 export const T0 = new Date("2030-06-01T00:00:00.000Z");
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -56,9 +101,6 @@ type HarnessOptions = Partial<
   /** Stands in front of the billing instance's storage, to count or race its calls. */
   readonly wrap?: (storage: BillingStorage) => BillingStorage;
 };
-
-/** The one origin the harness's return URLs may point at. */
-export const APP_ORIGIN = "https://app.example.test";
 
 export async function createHarness(options: HarnessOptions = {}) {
   const { storage, db, schema } = await createTestStorage();

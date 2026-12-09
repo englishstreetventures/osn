@@ -17,6 +17,7 @@ import type {
 import type { WebhookOutcome } from "../metrics";
 import type { AnyPlan, FeatureIdOf, PlanIdOf } from "../plans";
 import type { AccessPolicy, FeatureAccess } from "../policy";
+import type { AnyProduct, PurchaseStatus } from "../products";
 import type { BillingProvider, TaxOptions } from "../provider/port";
 import type { BillingStorage } from "../storage/port";
 
@@ -145,16 +146,43 @@ export interface AccessHookContext {
   readonly signal: AbortSignal;
 }
 
+/** A purchase's new status, for the consumer that started it. Carries no amount, URL or Stripe id. */
+export interface PurchaseChange {
+  readonly consumer: string;
+  readonly reference: string;
+  readonly status: PurchaseStatus;
+}
+
+export interface PurchaseHookContext {
+  /** Aborted when the hook runs past its timeout. */
+  readonly signal: AbortSignal;
+}
+
 export interface BillingHooks<FeatureId extends string, PlanId extends string> {
   /** Idempotent: called with the current decision on every write and every sweep visit. */
   readonly onAccess?: (
     decision: AccessDecision<FeatureId, PlanId>,
     context: AccessHookContext,
   ) => Effect.Effect<void, unknown>;
+  /**
+   * Hands each purchase change to its consumer once the change has committed.
+   * Required when products are configured. A failure or a timeout never fails
+   * the caller: the change waits for the cron's re-send, so the hook must
+   * accept a change it has seen before.
+   */
+  readonly onPurchaseChanges?: (
+    changes: readonly PurchaseChange[],
+    context: PurchaseHookContext,
+  ) => Effect.Effect<void, unknown>;
 }
 
-export interface BillingOptions<Plans extends readonly AnyPlan[]> {
+export interface BillingOptions<
+  Plans extends readonly AnyPlan[],
+  Products extends readonly AnyProduct[] = readonly [],
+> {
   readonly plans: Plans;
+  /** One-off products. With none, purchase events and the purchase cron never touch storage. */
+  readonly products?: Products;
   readonly storage: BillingStorage;
   readonly provider: BillingProvider;
   readonly policy?: Partial<AccessPolicy>;
@@ -252,7 +280,11 @@ export type ApplyError = AccessBusy | AccessHookError | BillingStorageError;
 
 export type ForgetError = ApplyError | BillingProviderError;
 
-export interface Billing<PlanId extends string, FeatureId extends string> {
+export interface Billing<
+  PlanId extends string,
+  FeatureId extends string,
+  ProductId extends string = never,
+> {
   checkout(
     input: CheckoutInput<PlanId>,
   ): Effect.Effect<{ readonly url: string; readonly reused: boolean }, CheckoutError>;
