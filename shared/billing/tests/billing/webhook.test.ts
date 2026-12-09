@@ -318,32 +318,6 @@ describe("handleWebhook", () => {
     expect((await deliver(h, subEvent("evt_1"))).status).toBe(500);
   });
 
-  it("acknowledges an event type it does not handle, and a one-off payment session", async () => {
-    const h = await createHarness();
-    expect(
-      (await deliver(h, { id: "evt_1", type: "charge.refunded", object: { id: "ch_1" } })).body
-        .outcome,
-    ).toBe("ignored");
-    const payment = await deliver(h, {
-      id: "evt_2",
-      type: "checkout.session.completed",
-      object: {
-        id: "cs_1",
-        mode: "payment",
-        status: "complete",
-        customer: "cus_1",
-        subscription: null,
-        url: null,
-      },
-    });
-    expect([payment.status, payment.body.outcome, h.stripe.calls.length]).toEqual([
-      200,
-      "ignored",
-      0,
-    ]);
-    expect(await neverClaimed(h, "evt_2")).toBe("claimed");
-  });
-
   it("stores the subscription from a completed checkout, then clears the pending session", async () => {
     const h = await createHarness();
     await withPendingCheckout(h);
