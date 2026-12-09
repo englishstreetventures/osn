@@ -25,7 +25,7 @@ enforced server-side as well, with test coverage in
 
 **Built 2026-07-26.** The page lives at `musubi/social/src/pages/AuthorizePage.tsx`
 and talks to the provider through `createAuthorizeClient` in
-`osn/client/src/authorize.ts`. Tests: `musubi/social/tests/components/AuthorizePage.test.tsx`
+`osn/client/src/authorize.ts`. Tests: `musubi/social/tests/components/AuthorizePage.dom.test.tsx`
 and `osn/client/tests/authorize.test.ts`.
 
 **Deployed 2026-07-26**, on `me.cireweddings.com` at first. **Moved to the

@@ -140,7 +140,7 @@ for a JSON object ([[production-deploy]] §7).
 
 `PulseHero.test.tsx` renders the hero and asserts the headline + the geo
 _fallback_ CTA (no `/api/geo` in the test env). Run with
-`bun run --cwd pulse/landing test:run`. `tests/worker/geo.test.ts` calls the
+`bun run --cwd pulse/landing test:run`. `tests/worker/geo.node.test.ts` calls the
 Worker entry with a stubbed `request.cf`: the JSON shape and private cache on
 `GET /api/geo`, every other path handed to the assets, 405 for any method but
 `GET` and `HEAD`, and the count's place (region, then city, then country). The dev smoke check

@@ -467,11 +467,12 @@
     // Off: both reject the layout AGENTS.md requires, tests in `tests/` at
     // the package root mirroring `src/`. They report 577 and 1,584 files.
     "landmines-structure/colocated-tests": "off",
-    "landmines-structure/test-file-names": "off"
-    // landmines-style (`no-comments`) and landmines-types
-    // (`no-explicit-return-types`) are not in jsPlugins, so neither rule can
-    // be switched on here by accident. no-comments waits on
-    // englishstreetventures/osn#2437.
+    "landmines-structure/test-file-names": "off",
+    // Code keeps directives, licence headers, TSDoc on exports, and one-line
+    // `// WARNING:` and `// DEFER:` comments: wiki/conventions/code-comments.md.
+    "landmines-style/no-comments": ["error", { "allow": ["WARNING", "DEFER"] }]
+    // landmines-types (`no-explicit-return-types`) is not in jsPlugins, so it
+    // cannot be switched on here by accident.
     // house/no-non-subscribing-store-read is scoped to cire/**/*-store.ts in
     // the "overrides" block below, not turned on here — the pattern it flags
     // (`cache.get(id)?.accessor()`) is a cire-specific organiser-cache
@@ -705,10 +706,11 @@
     // `shadcn/...`. Needs Node >= 20.19, and landmines needs 22.18: the
     // `lint` CI job and release.yml's lint count pin Node 24 for them.
     "@shadcn/lint",
-    // Only the testing and structure plugins: the rules above are all they
+    // The testing, structure and style plugins: the rules above are all they
     // hold that this repo runs.
     { "name": "landmines-testing", "specifier": "@interfere/landmines/testing" },
-    { "name": "landmines-structure", "specifier": "@interfere/landmines/structure" }
+    { "name": "landmines-structure", "specifier": "@interfere/landmines/structure" },
+    { "name": "landmines-style", "specifier": "@interfere/landmines/style" }
   ],
   "ignorePatterns": [
     "node_modules",

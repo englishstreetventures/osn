@@ -399,7 +399,7 @@ Three predicates answer the same question, and they are **not** interchangeable:
 
 The printout arm reads `String(err)` and matches `AuthExpiredError` as the error name at its head, bare or behind an optional `(FiberFailure)` prefix that the pattern accepts. It is anchored, so an `EnquiryApiError` whose message is a server's error code verbatim cannot match and sign the organiser out. The organiser portal's errors come from `@shared/rp-auth`'s `AuthExpiredError`, a plain `Error` subclass, not `@osn/client`'s `Data.TaggedError` — same name, different class.
 
-Both printout predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.test.ts` and `osn/client/tests/errors.test.ts`; the latter fails a real `Effect.runPromise` and checks the rejection is the `AuthExpiredError` instance itself, so an Effect upgrade that wraps rejections fails a test instead of a redirect.
+Both printout predicates guard the `String(err)` call. It throws on a null-prototype object, and they run inside `catch` blocks, so an unguarded throw there swaps a recoverable expiry for an unhandled rejection. Pinned by `cire/host/tests/lib/api.dom.test.ts` and `osn/client/tests/errors.test.ts`; the latter fails a real `Effect.runPromise` and checks the rejection is the `AuthExpiredError` instance itself, so an Effect upgrade that wraps rejections fails a test instead of a redirect.
 
 ## osn-api's ARC calls (account deletion)
 
@@ -535,7 +535,7 @@ Tests: `cire/api/tests/routes/organiser-account.test.ts`,
 `cire/api/tests/services/account-link.test.ts`, the D1 batch in
 `cire/api/tests/db/d1-integration.test.ts`, the query plans in
 `cire/api/tests/db/guest-account-links-index.test.ts`,
-`cire/host/tests/components/RemoveCireData.test.tsx`; end to end,
+`cire/host/tests/components/RemoveCireData.dom.test.tsx`; end to end,
 `tools/e2e/tests/flows/cire-guest-remove-data.flow.ts`.
 
 ## No overlap

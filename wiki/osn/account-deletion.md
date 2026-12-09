@@ -65,7 +65,7 @@ A sign-in started from Pulse or cire lands on Musubi's `/authorize`, which shows
 - "Keep my account" (the same `account_restore` step-up and `POST /account/restore`) carries the same sign-in on: the page reads the request again and shows the consent screen, and Allow gives the app its code. The request lives 10 minutes from the app's redirect, a keep does not extend it, and one that has expired by then ends with "This request has already been used or has expired.", "Your account is back." and a line to start again from the app.
 - No code is issued and no consent is recorded while the deletion is pending. A silent request (`prompt=none`) gets the answer a browser with no session gets.
 
-Tests: `osn/api/tests/routes/oidc.test.ts` ("GET /authorize for an account whose deletion is pending"), `musubi/social/tests/components/AuthorizePage.test.tsx` and `DeletionWindow.test.tsx`, `musubi/social/tests/components/AuthorizeDeletion.browser.test.tsx`; end to end, `tools/e2e/tests/flows/musubi-account-deletion.flow.ts` (from Pulse signed out, back to Pulse; from cire signed in, kept, into cire).
+Tests: `osn/api/tests/routes/oidc.test.ts` ("GET /authorize for an account whose deletion is pending"), `musubi/social/tests/components/AuthorizePage.dom.test.tsx` and `DeletionWindow.dom.test.tsx`, `musubi/social/tests/components/AuthorizeDeletion.browser.test.tsx`; end to end, `tools/e2e/tests/flows/musubi-account-deletion.flow.ts` (from Pulse signed out, back to Pulse; from cire signed in, kept, into cire).
 
 ## What happens, in order
 
