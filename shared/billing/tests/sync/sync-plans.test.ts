@@ -310,6 +310,72 @@ describe("syncPlans with products", () => {
     expect(created[0]!.form["recurring[interval]"]).toBeUndefined();
   });
 
+  it("reports a product whose lookup key is a plan's as a conflict and writes nothing", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    const clash = { ...gold, lookupKey: monthly.lookupKey };
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [clash], request, apply: true }),
+    );
+    expect([report.applied, report.conflicts, report.products[0]!.product.action]).toEqual([
+      false,
+      1,
+      "conflict",
+    ]);
+    expect(posts(stripe)).toEqual([]);
+  });
+
+  const goldInStripe = (stripe: ReturnType<typeof createFakeStripe>, planId: string | null) => {
+    stripe.products.set("billing_wedding_gold", {
+      id: "billing_wedding_gold",
+      object: "product",
+      name: "Gold",
+      tax_code: null,
+      metadata: { product_id: "wedding_gold" },
+    });
+    stripe.prices.push(
+      priceJson({
+        id: "price_g1",
+        lookupKey: gold.lookupKey,
+        product: "billing_wedding_gold",
+        planId,
+        unitAmount: 7900,
+        taxBehavior: "inclusive",
+        interval: null,
+      }),
+    );
+  };
+
+  it("refuses a price under a product's lookup key that names a plan, and writes nothing", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    goldInStripe(stripe, "monthly");
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [gold], request, apply: true }),
+    );
+    const price = report.products[0]!.price;
+    expect([report.applied, report.conflicts, price.action, price.diffs]).toEqual([
+      false,
+      1,
+      "conflict",
+      ["price_g1 names plan monthly"],
+    ]);
+    expect(posts(stripe)).toEqual([]);
+  });
+
+  it("tags an untagged price under a product's lookup key with the product id alone", async () => {
+    const { stripe, request } = setup();
+    matching(stripe);
+    goldInStripe(stripe, null);
+    const report = await Effect.runPromise(
+      syncPlans({ plans: PLANS, products: [gold], request, apply: true }),
+    );
+    expect(report.products[0]!.price.action).toBe("update_metadata");
+    expect(stripe.callsTo("POST", /^\/v1\/(prices|products)/).map((c) => [c.path, c.form])).toEqual(
+      [["/v1/prices/price_g1", { "metadata[product_id]": "wedding_gold" }]],
+    );
+  });
+
   it("reports a product whose id is a plan's as a conflict and writes nothing", async () => {
     const { stripe, request } = setup();
     matching(stripe);

@@ -69,6 +69,19 @@ describe("sync-plans script", () => {
     expect(out.join("\n")).toContain("gold: product create, price create");
   });
 
+  it("refuses a products export that is not a list, calling no Stripe", async () => {
+    const stripe = createFakeStripe();
+    const { out, io: deps } = io(stripe);
+    const code = await main(
+      ["--plans", plansModule("export const products = {};\n"), "--apply"],
+      { STRIPE_SECRET_KEY: "sk_test_x" },
+      deps,
+    );
+    expect(code).toBe(2);
+    expect(out.join("\n")).toContain("`products` export");
+    expect(stripe.calls).toEqual([]);
+  });
+
   it("refuses to run without a key", async () => {
     const stripe = createFakeStripe();
     const { io: deps } = io(stripe);
